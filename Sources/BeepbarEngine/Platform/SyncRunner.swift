@@ -100,7 +100,8 @@ public struct CoreSyncRunner: SyncRunner {
 }
 
 /// The database seams of one root, made over one `RootOperationGate`: a rename, a root adoption and a
-/// run can never overlap, because they are all admitted by the same instance (#457).
+/// run can never overlap, because they are all admitted by the same instance (#457). One per root:
+/// take both seams (`scopes` and `runner`) from the same instance.
 public struct EngineRootServices: Sendable {
     public let gate: RootOperationGate
     public let scopes: SyncDatabaseCourseScopes

@@ -43,17 +43,29 @@ struct EngineRunHardeningTests {
         await h.until { $0.account.state == .notConnected }
     }
 
+    /// Lets the scheduler run everything that can run (a build that skipped a wait would run ahead
+    /// here); the correct code is blocked, so nothing changes. No clock is involved.
+    private func letOthersRun() async { for _ in 0..<300 { await Task.yield() } }
+
     /// A credential failure the host reports still supersedes the run (it is not a user's sign-out). The
-    /// retired run keeps the folder's lease until it unwinds: shutdown waits for it.
+    /// retired run keeps the folder's lease until it unwinds, and shutdown waits for it: the order log
+    /// proves "old unwound" came before "shutdownReady", with shutdown held at its wait until then.
     @Test(arguments: [false, true]) func aSupersededRunIsAwaitedByShutdown(throughTheCommand: Bool) async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
         let gate = RunGate(), unwind = PlainGate()
-        let finished = LockedValue(false)
+        let order = LockedValue<[String]>([])
+        let seam = AsyncStream.makeStream(of: Void.self)
+        let recorder = h.recorder
+        h.engine.setObserver { event, generation in
+            recorder.record(event, generation)
+            if event == .shutdownReady { order.set(order.get + ["shutdownReady"]) }
+        }
+        await h.engine.setOnAwaitRetired { seam.continuation.yield() }
         h.runner.script { _, _ in
             try? await gate.wait()
             await unwind.wait()
-            finished.set(true)
+            order.set(order.get + ["old unwound"])
             return FakeSyncRunner.progress(added: 1)
         }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
@@ -61,31 +73,37 @@ struct EngineRunHardeningTests {
         #expect(h.engine.submit(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
         await h.until { !$0.sync.isActive }
         expectNothingRecorded(h)
-        #expect(finished.get == false)
         if throughTheCommand { #expect(h.engine.submit(.shutdown) == .ok) } else { h.engine.requestShutdown() }
-        Task { unwind.open() }
+        for await _ in seam.stream { break }  // shutdown is at its wait for the retired run
+        await letOthersRun()
+        #expect(!h.snapshot.isShutDown, "shutdown finished while the superseded run still held the folder")
+        #expect(order.get.isEmpty)
+        unwind.open()
         await h.until { $0.isShutDown }
-        #expect(finished.get, "the engine shut down while the superseded run still held the folder")
+        await h.recorder.waitForGeneration(h.snapshot.generation)
+        #expect(order.get == ["old unwound", "shutdownReady"])
         #expect(h.tap.count(.runEnded) == 0)
     }
 
-    /// The run after a superseded one waits for it to unwind, so it never meets its lease ("folder busy").
+    /// The run after a superseded one waits for it to unwind, so it never meets its lease ("folder busy"):
+    /// its `synchronize` comes only after the old run unwound.
     @Test func theNextRunWaitsForASupersededOneToReleaseTheFolder() async throws {
         let h = try await RunHarness.make(withAccess: true)
         defer { h.remove() }
         let unwind = PlainGate()
-        let leaseHeld = LockedValue(false)
+        let order = LockedValue<[String]>([])
         let calls = LockedValue(0)
+        let seam = AsyncStream.makeStream(of: Void.self)
+        await h.engine.setOnAwaitRetired { seam.continuation.yield() }
         h.runner.script { _, _ in
             let call = calls.get + 1
             calls.set(call)
             if call == 1 {
-                leaseHeld.set(true)
                 await unwind.wait()
-                leaseHeld.set(false)
+                order.set(order.get + ["old unwound"])
                 return FakeSyncRunner.progress(added: 9)
             }
-            if leaseHeld.get { throw RootOperationGateError.busy(.syncing(UUID())) }
+            order.set(order.get + ["new synchronize"])
             return FakeSyncRunner.progress(added: 2)
         }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
@@ -98,12 +116,15 @@ struct EngineRunHardeningTests {
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
         await h.until { $0.account.state == .connected }
         await h.until { !$0.courses.isLoading }
-        // The course list is refreshed by the run itself if the login did not.
         #expect(h.engine.submit(.startSync(.all)) == .ok)
-        await h.until { $0.sync.phase == .checking }
-        Task { unwind.open() }
+        for await _ in seam.stream { break }  // the new run is at its wait for the retired one
+        await letOthersRun()
+        #expect(h.runner.requests.count == 1 && calls.get == 1, "the new run reached the runner while the old one held the folder")
+        #expect(order.get.isEmpty)
+        unwind.open()
         await h.until { $0.sync.recentRuns.count == 1 && !$0.sync.isActive }
-        #expect(h.snapshot.sync.recentRuns[0].outcome == .completed(conflicts: 0, failures: 0), "the next run failed: \(h.snapshot.sync.recentRuns[0].outcome)")
+        #expect(order.get == ["old unwound", "new synchronize"])
+        #expect(h.snapshot.sync.recentRuns[0].outcome == .completed(conflicts: 0, failures: 0))
     }
 
     // MARK: M2 the refresh a run waits for
@@ -306,19 +327,45 @@ struct EngineRunHardeningTests {
         #expect(h.install.fakes.settings.value(EngineSettings.Key.savedResultRoots) == nil)
     }
 
-    /// Results saved before the index existed: only the current folder is known and cleared.
-    @Test func withoutTheIndexOnlyTheCurrentFolderIsCleared() async throws {
+    /// Results saved before the index existed (4.0.x) join it when the folder is restored at launch;
+    /// and with no index at all, the current folder is still cleared and nothing else is.
+    @Test func resultsOfEarlierVersionsJoinTheIndexAndAFolderWithoutOneIsStillCleared() async throws {
         let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
         let h = try await RunHarness.make(confirm: false) { install in
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        let settings = h.install.fakes.settings
+        #expect(settings.value(EngineSettings.Key.savedResultRoots) == .strings([h.install.rootID.uuidString]), "the restored folder did not join the index")
+
+        // Another folder's result, saved by this version and indexed: retiring the account clears it too.
+        let indexed = UUID()
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 5), in: settings, root: indexed)
+        settings.set(.strings([h.install.rootID.uuidString, indexed.uuidString]), for: EngineSettings.Key.savedResultRoots)
+        // And one nobody knows about (no index entry): it stays.
         let stranger = UUID()
-        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 5), in: h.install.fakes.settings, root: stranger)
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 6), in: settings, root: stranger)
         #expect(h.engine.submit(.signOut) == .ok)
         await h.until { $0.account.state == .notConnected }
-        #expect(h.install.fakes.settings.value(h.timeKey) == nil && h.savedSummary == nil)
-        #expect(EngineSettings.lastSuccessfulReconciliation(in: h.install.fakes.settings, root: stranger) != nil)
+        #expect(settings.value(h.timeKey) == nil && h.savedSummary == nil)
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: settings, root: indexed) == nil, "an indexed folder's result survived")
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: settings, root: stranger) != nil, "a folder nobody indexed was cleared")
+        #expect(settings.value(EngineSettings.Key.savedResultRoots) == nil)
+    }
+
+    @Test func withoutAnIndexOnlyTheCurrentFolderIsCleared() async throws {
+        let h = try await RunHarness.make(confirm: false) { install in
+            EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        let settings = h.install.fakes.settings
+        let stranger = UUID()
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 5), in: settings, root: stranger)
+        settings.set(nil, for: EngineSettings.Key.savedResultRoots)  // as 4.0.x left it: results, no index
+        #expect(h.engine.submit(.signOut) == .ok)
+        await h.until { $0.account.state == .notConnected }
+        #expect(settings.value(h.timeKey) == nil)
+        #expect(EngineSettings.lastSuccessfulReconciliation(in: settings, root: stranger) != nil)
     }
 }

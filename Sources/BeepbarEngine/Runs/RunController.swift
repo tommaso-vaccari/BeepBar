@@ -26,6 +26,8 @@ struct RunRuntime {
     var excludedStamp: CourseStamp?
     /// Test seam: awaited by `completeSync` after the summary is encoded and before it is published.
     var beforeRunState: (@Sendable () async -> Void)?
+    /// Test seam: fired just before a run or the shutdown waits for a superseded run to unwind.
+    var onAwaitRetired: (@Sendable () -> Void)?
 }
 
 /// Why a run could not even start looking for courses.
@@ -37,6 +39,7 @@ extension BeepbarEngine {
     /// Test seam: `hook` is awaited by the next completions after the summary is encoded and before it
     /// is published, the window in which a sign-out or a cancel must still stop the result.
     func setBeforeRunState(_ hook: (@Sendable () async -> Void)?) { runtime.beforeRunState = hook }
+    func setOnAwaitRetired(_ hook: (@Sendable () -> Void)?) { runtime.onAwaitRetired = hook }
 
     /// `.startSync`. Refusals follow 4.0.x: recovery blocked shows its state, a run or a course list
     /// load in flight refuses (`.busy`).
@@ -82,8 +85,12 @@ extension BeepbarEngine {
 
     private func runManual(_ operationID: UUID, scope: SyncRunScope, stamp: CourseStamp) async {
         // The previous run, if it was superseded, must have released the folder.
-        await runtime.retiredTask?.value
-        runtime.retiredTask = nil
+        // Cleared only if still the same task: a run superseded meanwhile has stored its own.
+        if let retired = runtime.retiredTask {
+            runtime.onAwaitRetired?()
+            await retired.value
+            if runtime.retiredTask == retired { runtime.retiredTask = nil }
+        }
         do {
             // A course ticked a moment ago has its scope written by a task of its own: the run must
             // see it, or the course's folder identity is never recorded (#456).
@@ -139,7 +146,9 @@ extension BeepbarEngine {
     }
 
     /// A run is live while it is the active one and the account, folder and site it started under
-    /// still hold. A superseded run is ended on the spot, recording nothing.
+    /// still hold. A superseded run is ended on the spot, recording nothing. Every stamp change
+    /// publishes in the same actor turn, and `publish` supersedes and cancels the run, so a run
+    /// cannot observe a changed stamp without having been cancelled already.
     private func isLive(_ operationID: UUID) -> Bool {
         guard state.sync.activeOperationID == operationID, !state.isShutDown else { return false }
         guard let stamp = runtime.stamp, isCurrent(stamp) else {
@@ -502,8 +511,11 @@ extension BeepbarEngine {
               let rootID = state.settings.rootID else { return }
         let stamp = courseStamp
         let timestamp = EngineSettings.lastSuccessfulReconciliation(in: platform.settings, root: rootID)
+        let savedSummary = EngineSettings.lastSuccessfulSummary(in: platform.settings, root: rootID)
+        // A result saved before the index existed (4.0.x) joins it, so retiring the account clears it.
+        if timestamp != nil || savedSummary != nil { recordSavedResultRoot(rootID) }
         var summary: SyncCompletionSummary?
-        if let data = EngineSettings.lastSuccessfulSummary(in: platform.settings, root: rootID) {
+        if let data = savedSummary {
             // A large Activity summary can take more than a frame to decode: off the actor.
             summary = await Task.detached(priority: .userInitiated) { try? JSONDecoder().decode(SyncCompletionSummary.self, from: data) }.value
         }

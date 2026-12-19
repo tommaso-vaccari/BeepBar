@@ -555,7 +555,10 @@ public actor BeepbarEngine {
             runtime.task?.cancel()
             await runtime.task?.value
             // A run superseded earlier may still be unwinding with the folder's lease.
-            await runtime.retiredTask?.value
+            if let retired = runtime.retiredTask {
+                runtime.onAwaitRetired?()
+                await retired.value
+            }
             // Everything already accepted lands first: a root adoption and a rename in flight, the scope
             // writes (a toggle just before quit) and the saved-list I/O. Each ends by itself (no network),
             // and the actor stays free while it waits, so their results are applied before the last snapshot.

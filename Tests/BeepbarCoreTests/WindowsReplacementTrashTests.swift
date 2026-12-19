@@ -135,7 +135,7 @@ struct WindowsReplacementTrashTests {
     }
 
     /// A crash after the second rename: the update is installed. Recovery commits it and never
-    /// puts the old copy back over it; the next sweep removes the copy once nothing refers to it.
+    /// puts the old copy back over it; the sweep after the operations loop removes the copy (#514).
     @Test func recoveryCommitsAReplacementThatFinishedAndSweepsItsCopy() async throws {
         let fixture = try Fixture()
         defer { fixture.remove() }
@@ -157,8 +157,6 @@ struct WindowsReplacementTrashTests {
         #expect(report.recovered == [operation.id])
         #expect(try fixture.read(path) == "update")
         #expect(try await database.baseline(rootID: rootID, remoteID: "file")?.sha256 == digest("update"))
-        #expect(try fixture.read(rollback.relativePath) == "synced")
-        try await store.sweepUnreferencedStages(referencedPaths: [])
         #expect(!fixture.exists(rollback.relativePath))
     }
 

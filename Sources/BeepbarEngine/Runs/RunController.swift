@@ -26,9 +26,12 @@ struct RunRuntime {
     var excludedStamp: CourseStamp?
     /// Test seam: awaited by `completeSync` after the summary is encoded and before it is published.
     var beforeRunState: (@Sendable () async -> Void)?
-    /// Test seam: fired just before a run or the shutdown waits for a superseded run to unwind.
-    var onAwaitRetired: (@Sendable () -> Void)?
+    /// Test seam: `.waiting` just before a run or the shutdown waits for a superseded run to unwind,
+    /// `.joined` right after it did. With no suspension between them the wait did not happen.
+    var onAwaitRetired: (@Sendable (RetiredWait) -> Void)?
 }
+
+enum RetiredWait: Sendable { case waiting, joined }
 
 /// Why a run could not even start looking for courses.
 private struct RunRefreshFailed: Error {}
@@ -39,7 +42,7 @@ extension BeepbarEngine {
     /// Test seam: `hook` is awaited by the next completions after the summary is encoded and before it
     /// is published, the window in which a sign-out or a cancel must still stop the result.
     func setBeforeRunState(_ hook: (@Sendable () async -> Void)?) { runtime.beforeRunState = hook }
-    func setOnAwaitRetired(_ hook: (@Sendable () -> Void)?) { runtime.onAwaitRetired = hook }
+    func setOnAwaitRetired(_ hook: (@Sendable (RetiredWait) -> Void)?) { runtime.onAwaitRetired = hook }
 
     /// `.startSync`. Refusals follow 4.0.x: recovery blocked shows its state, a run or a course list
     /// load in flight refuses (`.busy`).
@@ -144,8 +147,9 @@ extension BeepbarEngine {
     /// run and by shutdown.
     func awaitRetiredRun() async {
         guard let retired = runtime.retiredTask else { return }
-        runtime.onAwaitRetired?()
+        runtime.onAwaitRetired?(.waiting)
         await retired.value
+        runtime.onAwaitRetired?(.joined)
         // Cleared only if still the same task: a run superseded meanwhile has stored its own.
         if runtime.retiredTask == retired { runtime.retiredTask = nil }
     }

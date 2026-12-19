@@ -43,13 +43,10 @@ struct EngineRunHardeningTests {
         await h.until { $0.account.state == .notConnected }
     }
 
-    /// Lets the scheduler run everything that can run (a build that skipped a wait would run ahead
-    /// here); the correct code is blocked, so nothing changes. No clock is involved.
-    private func letOthersRun() async { for _ in 0..<3000 { await Task.yield() } }
-
     /// A credential failure the host reports still supersedes the run (it is not a user's sign-out). The
     /// retired run keeps the folder's lease until it unwinds, and shutdown waits for it: the order log
-    /// proves "old unwound" came before "shutdownReady", with shutdown held at its wait until then.
+    /// proves "old unwound" and "retired joined" came before "shutdownReady". Without the wait,
+    /// "retired joined" is logged in the same synchronous step as the seam, before "old unwound".
     @Test(arguments: [false, true]) func aSupersededRunIsAwaitedByShutdown(throughTheCommand: Bool) async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -61,7 +58,9 @@ struct EngineRunHardeningTests {
             recorder.record(event, generation)
             if event == .shutdownReady { order.set(order.get + ["shutdownReady"]) }
         }
-        await h.engine.setOnAwaitRetired { seam.continuation.yield() }
+        await h.engine.setOnAwaitRetired { phase in
+            if phase == .waiting { seam.continuation.yield() } else { order.set(order.get + ["retired joined"]) }
+        }
         h.runner.script { _, _ in
             try? await gate.wait()
             await unwind.wait()
@@ -75,13 +74,12 @@ struct EngineRunHardeningTests {
         expectNothingRecorded(h)
         if throughTheCommand { #expect(h.engine.submit(.shutdown) == .ok) } else { h.engine.requestShutdown() }
         for await _ in seam.stream { break }  // shutdown is at its wait for the retired run
-        await letOthersRun()
         #expect(!h.snapshot.isShutDown, "shutdown finished while the superseded run still held the folder")
         #expect(order.get.isEmpty)
         unwind.open()
         await h.until { $0.isShutDown }
         await h.recorder.waitForGeneration(h.snapshot.generation)
-        #expect(order.get == ["old unwound", "shutdownReady"])
+        #expect(order.get == ["old unwound", "retired joined", "shutdownReady"])
         #expect(h.tap.count(.runEnded) == 0)
     }
 
@@ -94,7 +92,9 @@ struct EngineRunHardeningTests {
         let order = LockedValue<[String]>([])
         let calls = LockedValue(0)
         let seam = AsyncStream.makeStream(of: Void.self)
-        await h.engine.setOnAwaitRetired { seam.continuation.yield() }
+        await h.engine.setOnAwaitRetired { phase in
+            if phase == .waiting { seam.continuation.yield() } else { order.set(order.get + ["retired joined"]) }
+        }
         h.runner.script { _, _ in
             let call = calls.get + 1
             calls.set(call)
@@ -118,12 +118,11 @@ struct EngineRunHardeningTests {
         await h.until { !$0.courses.isLoading }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         for await _ in seam.stream { break }  // the new run is at its wait for the retired one
-        await letOthersRun()
         #expect(h.runner.requests.count == 1 && calls.get == 1, "the new run reached the runner while the old one held the folder")
         #expect(order.get.isEmpty)
         unwind.open()
         await h.until { $0.sync.recentRuns.count == 1 && !$0.sync.isActive }
-        #expect(order.get == ["old unwound", "new synchronize"])
+        #expect(order.get == ["old unwound", "retired joined", "new synchronize"])
         #expect(h.snapshot.sync.recentRuns[0].outcome == .completed(conflicts: 0, failures: 0))
     }
 

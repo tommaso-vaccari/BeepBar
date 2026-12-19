@@ -12,6 +12,7 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
     private var released: Set<String> = []
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
     private var fetches = 0
+    private var fetchedUsers: [String: Int] = [:]
     private var validations = 0
     let started: AsyncStream<String>
     private let startedContinuation: AsyncStream<String>.Continuation
@@ -20,6 +21,8 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
 
     var fetchCount: Int { lock.withLock { fetches } }
     var validateCount: Int { lock.withLock { validations } }
+    /// The user id each token's course fetch was made with.
+    func fetchedUserID(_ token: String) -> Int? { lock.withLock { fetchedUsers[token] } }
 
     func answer(_ token: String, userID: Int = 1, _ result: Result<[RemoteCourseSummary], any Error>, hold: Bool = false) {
         lock.withLock {
@@ -44,7 +47,10 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
     }
 
     func fetchCourses(userID: Int, token: String) async throws -> [RemoteCourseSummary] {
-        lock.withLock { fetches += 1 }
+        lock.withLock {
+            fetches += 1
+            fetchedUsers[token] = userID
+        }
         startedContinuation.yield(token)
         if lock.withLock({ held.contains(token) }) {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -66,10 +72,33 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
     private let lock = NSLock()
     private var map: [String: AccessibleRoot] = [:]
     private var picked: [String] = []
+    private var held: Set<String> = []
+    private var released: Set<String> = []
+    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+    /// Holds `resolve` for `path` until `release(path)`.
+    func hold(_ path: String) { lock.withLock { _ = held.insert(path) } }
+    func release(_ path: String) {
+        let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            released.insert(path)
+            return waiting.removeValue(forKey: path)
+        }
+        continuation?.resume()
+    }
     var pickedPaths: [String] { lock.withLock { picked } }
     func map(_ path: String, to root: AccessibleRoot) { lock.withLock { map[path] = root } }
     func resolve(pickedPath: String) async throws -> AccessibleRoot {
-        lock.withLock { picked.append(pickedPath); return map[pickedPath] ?? AccessibleRoot(path: pickedPath) }
+        lock.withLock { picked.append(pickedPath) }
+        if lock.withLock({ held.contains(pickedPath) }) {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let already = lock.withLock { () -> Bool in
+                    if released.contains(pickedPath) { return true }
+                    waiting[pickedPath] = continuation
+                    return false
+                }
+                if already { continuation.resume() }
+            }
+        }
+        return lock.withLock { map[pickedPath] ?? AccessibleRoot(path: pickedPath) }
     }
 }
 
@@ -81,7 +110,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private let lock = NSLock()
     private var holdScopes = false
     private var holdUpserts = 0
-    private var failScopes = false
+    private var failScopes: (any Error)?
     private var events: [String] = []
     private var scopesWaiter: CheckedContinuation<Void, Never>?
     private var upsertWaiters: [CheckedContinuation<Void, Never>] = []
@@ -98,7 +127,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
     var log: [String] { lock.withLock { events } }
     func holdScopeReads() { lock.withLock { holdScopes = true } }
-    func failScopeReads() { lock.withLock { failScopes = true } }
+    func failScopeReads(with error: any Error = Injected()) { lock.withLock { failScopes = error } }
     /// Holds the next `count` upserts until `releaseUpsert`.
     func holdNextUpserts(_ count: Int) { lock.withLock { holdUpserts = count } }
 
@@ -122,9 +151,9 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
-        let (hold, fail) = lock.withLock { () -> (Bool, Bool) in events.append("scopes"); return (holdScopes, failScopes) }
+        let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }
         startedContinuation.yield("scopes")
-        if fail { throw Injected() }
+        if let fail { throw fail }
         if hold {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let already = lock.withLock { () -> Bool in
@@ -160,10 +189,16 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
+        lock.withLock { events.append("rename") }
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
 
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
+
+    func disableAllScopes(rootID: UUID) async throws {
+        lock.withLock { events.append("disableAll") }
+        try await inner.disableAllScopes(rootID: rootID)
+    }
 }
 
 extension FakePlatform {
@@ -182,4 +217,12 @@ extension FakePlatform {
 
 func remoteCourse(_ id: Int64, _ name: String) -> RemoteCourseSummary {
     RemoteCourseSummary(id: id, shortName: String(id), displayName: name, isVisible: true, startDate: nil, endDate: nil)
+}
+
+/// Every course list a publish carried, in order (collected from the engine's event tap).
+final class PublishedCourses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lists: [[Int64]] = []
+    func add(_ ids: [Int64]) { lock.withLock { lists.append(ids) } }
+    var all: [[Int64]] { lock.withLock { lists } }
 }

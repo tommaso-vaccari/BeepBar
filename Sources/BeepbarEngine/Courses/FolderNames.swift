@@ -100,14 +100,17 @@ extension BeepbarEngine {
             return .rejected(.state)
         }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
-        guard !state.courses.isLoading, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+        guard !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
         state.courses.renameErrors[id] = nil
         state.courses.renamingCourseID = id
         courseRuntime.renameSerial += 1
         let serial = courseRuntime.renameSerial
         let stamp = courseStamp
         let oldFolder = course.folder
-        Task { [weak self] in
+        // A just-ticked course's scope is written before the rename reads it.
+        let writes = courseRuntime.scopeWriteTask
+        courseRuntime.renameTask = Task { [weak self] in
+            await writes?.value
             var failure: (any Error)?
             var pending = false
             do {

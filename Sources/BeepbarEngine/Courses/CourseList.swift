@@ -64,6 +64,11 @@ struct CourseRuntime {
     var renameSerial: UInt64 = 0
     var restoreAttemptEpoch: UInt64?
     var rootTask: Task<Void, Never>?
+    var renameTask: Task<Void, Never>?
+    /// Test seam: called at the start of `restoreScopes`, before it waits for pending scope writes.
+    var beforeScopeRestore: (@Sendable () -> Void)?
+    /// A root is being adopted and its records restored: course changes wait (`.busy`).
+    var adoptingRoot = false
     var userID: Int?
     /// Scope writes run one after another through this task, so a just-ticked course's scope is in
     /// the database before anything that reads scopes starts. A run (#457) must
@@ -138,6 +143,7 @@ extension BeepbarEngine {
     func beginRefresh() -> CourseOutcome {
         guard let factory = platform.courseAPI else { return .rejected(.unsupported) }
         guard state.account.state == .connected else { return .rejected(.notSignedIn) }
+        guard !courseRuntime.adoptingRoot else { return .rejected(.busy) }
         guard !state.courses.isLoading else { return CourseOutcome() }
         let token: String
         do {
@@ -214,8 +220,11 @@ extension BeepbarEngine {
             }
             saveConfirmedCourseList(fetched.courses, token: token)
         case .failure(let error):
-            if error is CancellationError { return }
             state.courses.isLoading = false
+            if error is CancellationError {
+                publish([.courses], rejection: nil)
+                return
+            }
             let platformName = courseSite.platformName
             switch error {
             case let error as WeBeepAPIError where error == .invalidToken:
@@ -241,9 +250,12 @@ extension BeepbarEngine {
     /// none, and narrows the selection. Returns whether the selection setting changed. Folders reach
     /// `courseRuntime.folders` only if `stamp` still holds afterwards.
     func restoreScopes(for courses: [RemoteCourseSummary], stamp: CourseStamp) async throws -> Bool {
+        courseRuntime.beforeScopeRestore?()
         await courseRuntime.scopeWriteTask?.value
+        guard isCurrent(stamp) else { return false }
         guard let store = platform.courseScopes, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return false }
         let scopes = try await store.scopes(rootID: rootID)
+        guard isCurrent(stamp) else { return false }
         let remoteIDs = Set(courses.map(\.id))
         let scopesByCourse = Dictionary(scopes.map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
         let defaults = CourseFolders.defaultFolders(
@@ -256,9 +268,11 @@ extension BeepbarEngine {
                     storedFolder: scope.localFolder, storedCourseName: scope.displayName, currentCourseName: course.displayName,
                     courseID: course.id, currentDefaultFolder: defaults[course.id])
                 if let replacement {
+                    guard isCurrent(stamp) else { return false }
                     do {
                         try await store.renameFolder(rootPath: rootPath, rootID: rootID, courseID: course.id, from: scope.localFolder, to: replacement)
                         folders[course.id] = replacement
+                        guard isCurrent(stamp) else { return false }
                         try await store.upsertScope(SyncScope(
                             rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: replacement, enabled: scope.enabled))
                     } catch {
@@ -268,6 +282,7 @@ extension BeepbarEngine {
                 } else {
                     folders[course.id] = scope.localFolder
                     if scope.displayName != course.displayName {
+                        guard isCurrent(stamp) else { return false }
                         try? await store.upsertScope(SyncScope(
                             rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: scope.localFolder,
                             enabled: scope.enabled, managedDirectory: scope.managedDirectory))
@@ -277,6 +292,7 @@ extension BeepbarEngine {
                 let folder = defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
                 folders[course.id] = folder
                 if scopes.isEmpty {
+                    guard isCurrent(stamp) else { return false }
                     do {
                         try await store.upsertScope(SyncScope(
                             rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: folder,
@@ -289,7 +305,14 @@ extension BeepbarEngine {
         }
         guard isCurrent(stamp) else { return false }
         courseRuntime.folders.merge(folders) { _, new in new }
-        return updateSettings([.enabledCourses(selection)])
+        // The persisted list is repaired even when the in-memory set is unchanged (a missing or
+        // noncanonical value), once: the write below is skipped when `updateSettings` just wrote it.
+        let changed = updateSettings([.enabledCourses(selection)])
+        let canonical = SettingValue.strings(selection.map(String.init).sorted())
+        if platform.settings.value(EngineSettings.Key.enabledCourses) != canonical {
+            platform.settings.set(canonical, for: EngineSettings.Key.enabledCourses)
+        }
+        return changed
     }
 
     // MARK: The saved list
@@ -340,6 +363,8 @@ extension BeepbarEngine {
         state.courses.freshness = .unknown
         state.courses.isLoading = false
         state.courses.loadError = nil
+        state.courses.renameErrors = [:]
+        state.courses.rootError = nil
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log
         _ = enqueueCourseListIO { store in
@@ -407,3 +432,8 @@ extension BeepbarEngine {
     /// reads scopes, so a course ticked just before is already recorded.
     func awaitScopeWrites() async { await courseRuntime.scopeWriteTask?.value }
 }
+
+extension BeepbarEngine {
+    func setBeforeScopeRestore(_ tap: (@Sendable () -> Void)?) { courseRuntime.beforeScopeRestore = tap }
+}
+

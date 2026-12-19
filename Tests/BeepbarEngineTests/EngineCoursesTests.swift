@@ -60,8 +60,10 @@ struct EngineCoursesTests {
     }
 
     /// Starts an engine (one launch) and waits for its start-up restore.
-    private func launch(_ install: Install, withAccess: Bool = false) async -> (BeepbarEngine, EventRecorder) {
-        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform(withAccess: withAccess))
+    func launch(
+        _ install: Install, withAccess: Bool = false, tap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)? = nil
+    ) async -> (BeepbarEngine, EventRecorder) {
+        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform(withAccess: withAccess), eventTap: tap)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
         await engine.settleLaunch()
@@ -69,20 +71,32 @@ struct EngineCoursesTests {
     }
 
     /// Returns once `condition` holds for a published snapshot, waiting on delivered events only.
-    private func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (EngineSnapshot) -> Bool) async {
-        while !condition(engine.snapshot()) {
-            await recorder.waitForGeneration(engine.snapshot().generation + 1)
+    func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (EngineSnapshot) -> Bool) async {
+        while true {
+            // One snapshot for both the check and the generation to wait for: a publish between two
+            // reads would otherwise be waited for after it was missed.
+            let current = engine.snapshot()
+            if condition(current) { return }
+            await recorder.waitForGeneration(current.generation + 1)
             if Task.isCancelled { return }
         }
     }
 
-    private func refreshed(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+    /// Another refresh of an already confirmed list: returns when it has ended.
+    func refreshAgain(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        let before = engine.snapshot().generation
+        _ = engine.submit(.refreshCourses)
+        await until(engine, recorder) { $0.generation > before && !$0.courses.isLoading }
+        await engine.settleCourseListIO()
+    }
+
+    func refreshed(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
         _ = engine.submit(.refreshCourses)
         await until(engine, recorder) { $0.courses.freshness == .current }
         await engine.settleCourseListIO()
     }
 
-    private func staleMessage(_ install: Install, _ text: String) async {
+    func staleMessage(_ install: Install, _ text: String) async {
         for await message in install.fakes.log.messages where message.contains(text) { return }
     }
 
@@ -187,10 +201,18 @@ struct EngineCoursesTests {
         install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
         let (engine, recorder) = await launch(install)
         await refreshed(engine, recorder)
-        let written = try Data(contentsOf: install.file)
-        let (relaunched, second) = await launch(install)
-        await refreshed(relaunched, second)
-        #expect(try Data(contentsOf: install.file) == written, "an unchanged list was rewritten")
+        let original = try Data(contentsOf: install.file)
+        let savedAt = try CourseListSnapshotCodec.decode(original, expecting: install.identity("A"), now: install.fakes.clock.now()).savedAt
+        for _ in 0..<3 { await refreshAgain(engine, recorder) }
+        #expect(try Data(contentsOf: install.file) == original, "an unchanged list was rewritten")
+        let again = try CourseListSnapshotCodec.decode(Data(contentsOf: install.file), expecting: install.identity("A"), now: install.fakes.clock.now())
+        #expect(again.savedAt == savedAt)
+
+        // A changed list is written at once.
+        install.api.answer("A", .success([remoteCourse(1, "Analisi matematica"), remoteCourse(2, "Fisica")]))
+        await refreshAgain(engine, recorder)
+        let changed = try CourseListSnapshotCodec.decode(Data(contentsOf: install.file), expecting: install.identity("A"), now: install.fakes.clock.now())
+        #expect(changed.summaries.map(\.displayName) == ["Analisi matematica", "Fisica"])
     }
 
     /// Was `restoringASavedListRecordsNothing`, and the #98 rule: a restored list selects nothing.
@@ -415,13 +437,21 @@ struct EngineCoursesTests {
         #expect(engine.submit(.renameCourseFolder(id: 99, name: "x")) == .notFound)
         #expect(engine.submit(.setCourseEnabled(id: 99, enabled: true)) == .notFound)
         #expect(engine.submit(.setCourseEnabled(id: -1, enabled: true)) == .invalidArgument)
-        for bad in ["", "relative/path", "C:", "\u{0}", "C:folder"] {
+        for bad in ["", "relative/path", "C:", "\u{0}", "C:folder"] + Self.invalidHere {
             #expect(engine.submit(.setRoot(bad)) == .invalidArgument, "accepted \(bad.debugDescription)")
         }
-        for good in ["C:\\Users\\x\\BeepBar", "C:/x", "\\\\server\\share\\x", "/tmp/x"] {
+        for good in Self.validHere {
             #expect(BeepbarEngine.isAbsolutePath(good), "refused \(good)")
         }
     }
+
+#if os(Windows)
+    static let validHere = ["C:\\Users\\x\\BeepBar", "C:/x", "\\\\server\\share", "\\\\server\\share\\x"]
+    static let invalidHere = ["/x", "\\\\server", "\\\\", "\\x"]
+#else
+    static let validHere = ["/tmp/x", "/"]
+    static let invalidHere = ["C:\\x", "\\\\server\\share"]
+#endif
 
     @Test func commandsNeedAnAccountAndTheirSeams() async throws {
         let install = try await Install.make(token: nil)
@@ -457,7 +487,7 @@ struct EngineCoursesTests {
 
     // MARK: epochs and stale results
 
-    private func loginCallback(_ token: String) -> URL {
+    func loginCallback(_ token: String) -> URL {
         URL(string: "moodlemobile://token=" + Data("site:::\(token)".utf8).base64EncodedString())!
     }
 
@@ -468,7 +498,8 @@ struct EngineCoursesTests {
         install.api.answer("A", userID: 11, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]), hold: true)
         install.api.answer("B", userID: 22, .success([remoteCourse(3, "Chimica")]))
         install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 22)))
-        let (engine, recorder) = await launch(install)
+        let seen = PublishedCourses()
+        let (engine, recorder) = await launch(install, tap: { _, _, snapshot in seen.add(snapshot.courses.courses.map(\.id)) })
         _ = engine.submit(.refreshCourses)
         for await token in install.api.started where token == "A" { break }
         _ = engine.submit(.completeLogin(callbackURL: loginCallback("B"), cookies: []))
@@ -477,6 +508,8 @@ struct EngineCoursesTests {
         await staleMessage(install, "stale course refresh discarded")
         #expect(engine.snapshot().courses.courses.isEmpty && !engine.snapshot().courses.isLoading, "account A's late list reached the engine")
         await refreshed(engine, recorder)
+        #expect(install.api.fetchedUserID("B") == 22, "the previous account's Moodle id came back")
+        #expect(seen.all.allSatisfy { !$0.contains(1) && !$0.contains(2) }, "account A's late list reached the engine: \(seen.all)")
         #expect(engine.snapshot().courses.courses.map(\.id) == [3])
         #expect(engine.snapshot().courses.loadError == nil)
         let saved = try CourseListSnapshotCodec.decode(Data(contentsOf: install.file), expecting: install.identity("B"), now: install.fakes.clock.now())
@@ -506,7 +539,8 @@ struct EngineCoursesTests {
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
         install.scopes.holdScopeReads()
-        let (engine, recorder) = await launch(install)
+        let seen = PublishedCourses()
+        let (engine, recorder) = await launch(install, tap: { _, _, snapshot in seen.add(snapshot.courses.courses.map(\.id)) })
         // The launch restore found no file, so the first scope read is the refresh's.
         _ = engine.submit(.refreshCourses)
         for await message in install.scopes.started where message == "scopes" { break }
@@ -515,6 +549,8 @@ struct EngineCoursesTests {
         install.scopes.releaseScopeReads()
         await staleMessage(install, "stale course refresh discarded")
         await engine.settleCourseListIO()
+        let nothingPublished = seen.all.allSatisfy { $0.isEmpty }
+        #expect(nothingPublished, "a refresh that began for the previous account was published: \(seen.all)")
         #expect(engine.snapshot().courses.courses.isEmpty)
         #expect(engine.snapshot().courses.freshness == .unknown)
         #expect(!FileManager.default.fileExists(atPath: install.file.path))
@@ -600,7 +636,7 @@ struct EngineCoursesTests {
         let install = try await Install.make()
         defer { install.remove() }
         let credential = CourseListSnapshot.credentialFingerprint(token: "A", siteID: "polimi")
-        let savedAt = Int(install.fakes.clock.now().timeIntervalSince1970) - 3_600
+        let savedAt = install.fakes.clock.now().timeIntervalSince1970 - 3_600.5  // real files carry fractions
         let image = "https:\\/\\/webeep.polimi.it\\/webservice\\/pluginfile.php\\/1\\/course\\/overviewfiles\\/a.png"
         let first = "{\"displayName\":\"054221 - FONDAMENTI DI CALCOLO (2025-26)\",\"endDate\":1780000000,\"id\":1,\"imageURL\":\"\(image)\",\"isVisible\":true,\"shortName\":\"FDC\",\"startDate\":1760000000}"
         let second = "{\"displayName\":\"Fisica\",\"id\":2,\"shortName\":\"FIS\"}"
@@ -634,7 +670,7 @@ struct EngineCoursesTests {
                 rootID: install.rootID, courseID: course.id, displayName: course.displayName, localFolder: "corso-numero-\(course.id)", enabled: course.id % 2 == 0))
         }
         try await install.save(list, token: "A")
-        var best = Duration.seconds(10)
+        var runs: [Duration] = []
         for _ in 0..<5 {
             let clock = ContinuousClock()
             let start = clock.now
@@ -642,9 +678,11 @@ struct EngineCoursesTests {
             await engine.settleLaunch()
             let elapsed = clock.now - start
             #expect(engine.snapshot().courses.courses.count == 30)
-            best = min(best, elapsed)
+            runs.append(elapsed)
         }
-        print("COURSE-RESTORE-30 best of 5 (engine init to published list): \(best)")
+        let best = runs.min() ?? .zero
+        let median = runs.sorted()[runs.count / 2]
+        print("COURSE-RESTORE-30 cold \(runs[0]) best \(best) median \(median) of \(runs.count) (engine init to published list)")
         #expect(best < .milliseconds(20))
     }
 }

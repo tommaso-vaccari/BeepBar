@@ -15,7 +15,11 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     public func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
         let url = URL(fileURLWithPath: root.path)
         _ = try FileStore(root: url)
-        let id = try await database.rootID(canonicalPath: root.path) ?? UUID()
+        // A root registered before paths were resolved is still found by the path it was picked with.
+        let existing = try await database.rootID(canonicalPath: root.path)
+        var legacy: UUID?
+        if existing == nil, let picked = root.legacyPath, picked != root.path { legacy = try await database.rootID(canonicalPath: picked) }
+        let id = existing ?? legacy ?? UUID()
         try await database.registerRoot(id: id, canonicalPath: root.path, securityBookmark: root.bookmark)
         let report = try await gate.withLease(.recovering) {
             try await RecoveryCoordinator(rootID: id, database: database, fileStore: try FileStore(root: url)).recover()
@@ -36,6 +40,8 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     public func hasPendingFolderRename(rootID: UUID) async -> Bool {
         (try? await database.pendingScopeMoves(rootID: rootID).isEmpty) == false
     }
+
+    public func disableAllScopes(rootID: UUID) async throws { try await database.disableAllScopes(rootID: rootID) }
 }
 
 // MARK: `.setRoot`
@@ -43,13 +49,12 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
 extension BeepbarEngine {
     /// `.setRoot(path)`: resolves the picked path through `RootAccess`, registers and recovers the
     /// folder in the database (off the actor), then adopts it. A newer `.setRoot` supersedes an older
-    /// one still running. #457 adds the "sync active" refusal (`.busy`).
+    /// one still running (`rootSerial`). #457 adds the "sync active" refusal (`.busy`).
     func beginSetRoot(_ path: String) -> CourseOutcome {
         guard let access = platform.rootAccess, let store = platform.courseScopes else { return .rejected(.unsupported) }
         guard state.courses.renamingCourseID == nil else { return .rejected(.busy) }
         courseRuntime.rootSerial += 1
         let serial = courseRuntime.rootSerial
-        let stamp = courseStamp
         state.courses.rootError = nil
         // One adoption at a time: two recoveries of the root gate would collide as busy.
         let previous = courseRuntime.rootTask
@@ -62,13 +67,15 @@ extension BeepbarEngine {
             } catch {
                 result = .failure(error)
             }
-            await self?.finishSetRoot(serial: serial, stamp: stamp, result: result)
+            await self?.finishSetRoot(serial: serial, result: result)
         }
         return CourseOutcome()
     }
 
-    private func finishSetRoot(serial: UInt64, stamp: CourseStamp, result: Result<(AccessibleRoot, UUID), any Error>) async {
-        guard serial == courseRuntime.rootSerial, !state.isShutDown, stamp.account == state.account.accountEpoch else {
+    private func finishSetRoot(serial: UInt64, result: Result<(AccessibleRoot, UUID), any Error>) async {
+        // The root belongs to the installation, not to an account: only a newer `.setRoot` or a
+        // shutdown makes this result stale.
+        guard serial == courseRuntime.rootSerial, !state.isShutDown else {
             platform.log.log(.info, "stale root change discarded")
             return
         }
@@ -91,29 +98,50 @@ extension BeepbarEngine {
         state.courses.recoveryBlocked = false
         if updateSettings([.rootPath(root.path), .rootID(id)]) { events.append(.settings) }
         let adopted = courseStamp
-        let wasSaved: Bool
-        if case .saved = state.courses.freshness { wasSaved = true } else { wasSaved = false }
-        if wasSaved {
+        var refreshAfter = false
+        if case .saved = state.courses.freshness {
             // Only a list Moodle confirmed may create the new folder's records (#98): the saved one is
             // set aside and Moodle's list is loaded instead.
-            courseRuntime.list = []
-            state.courses.freshness = .unknown
-            state.courses.courses = []
-            let outcome = beginRefresh()
-            events.append(contentsOf: outcome.extra)
+            setAsideList()
+            refreshAfter = true
         } else if state.courses.freshness == .current, !courseRuntime.list.isEmpty {
             let confirmed = courseRuntime.list
+            // Course changes wait while the records are restored: the awaits below let other commands in.
+            courseRuntime.adoptingRoot = true
             do {
                 if try await restoreScopes(for: confirmed, stamp: adopted) { events.append(.settings) }
+                courseRuntime.adoptingRoot = false
             } catch {
-                state.courses.rootError = CourseMessages.rootUnusable
+                courseRuntime.adoptingRoot = false
+                guard isCurrent(adopted) else {
+                    publish(events, rejection: nil)
+                    return
+                }
+                // The root was adopted; only its records could not be read. An unfinished rename blocks
+                // course changes (#459); otherwise the list is set aside and Moodle's is loaded again.
+                if error is PendingCourseFolderRenameError {
+                    state.courses.recoveryBlocked = true
+                } else {
+                    setAsideList()
+                    refreshAfter = true
+                }
             }
-            guard isCurrent(adopted) else { return }
+            guard isCurrent(adopted) else {
+                publish(events, rejection: nil)
+                return
+            }
             // The saved list names its folder: saved again for this one.
-            if let token = (try? platform.credentials.load()) ?? nil { saveConfirmedCourseList(confirmed, token: token) }
+            if !refreshAfter, let token = (try? platform.credentials.load()) ?? nil { saveConfirmedCourseList(confirmed, token: token) }
         }
         rebuildCourseSnapshot()
+        if refreshAfter { events.append(contentsOf: beginRefresh().extra) }
         publish(events, rejection: nil)
+    }
+
+    private func setAsideList() {
+        courseRuntime.list = []
+        state.courses.freshness = .unknown
+        state.courses.courses = []
     }
 }
 

@@ -5,10 +5,14 @@ import Foundation
 public struct AccessibleRoot: Sendable, Equatable {
     public var path: String
     public var bookmark: Data?
+    /// The path the user picked when it differs from `path` (a symlink resolved by the Mac adapter): a
+    /// root registered under it before paths were resolved is found and moved to `path`, as 4.0.x does.
+    public var legacyPath: String?
 
-    public init(path: String, bookmark: Data? = nil) {
+    public init(path: String, bookmark: Data? = nil, legacyPath: String? = nil) {
         self.path = path
         self.bookmark = bookmark
+        self.legacyPath = legacyPath
     }
 }
 
@@ -21,5 +25,12 @@ public protocol RootAccess: Sendable {
 /// The picked path is the accessible one.
 public struct IdentityRootAccess: RootAccess {
     public init() {}
-    public func resolve(pickedPath: String) async throws -> AccessibleRoot { AccessibleRoot(path: pickedPath) }
+    public func resolve(pickedPath: String) async throws -> AccessibleRoot {
+#if os(Windows)
+        // Absolute and without `.`/`..`; case is kept. A drive root keeps its separator.
+        return AccessibleRoot(path: WindowsPath.full(pickedPath) ?? pickedPath)
+#else
+        return AccessibleRoot(path: pickedPath)
+#endif
+    }
 }

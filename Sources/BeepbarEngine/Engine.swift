@@ -310,8 +310,9 @@ public actor BeepbarEngine {
         switch command {
         case .setLanguage(let code):
             guard AppLanguage(rawValue: code) != nil else { return .invalidArgument }
-        case .updateSettings:
-            break
+        case .updateSettings(let changes):
+            // The selection and the root belong to the course and root commands.
+            guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
         case .signOut, .expireCredential, .credentialStorageFailed:
@@ -368,6 +369,8 @@ public actor BeepbarEngine {
             } else {
                 rejection = .invalidArgument
             }
+        case .updateSettings(let changes) where changes.contains(where: Self.isCourseOwned):
+            rejection = .invalidArgument
         case .updateSettings(let changes):
             // A site change would send the stored token to another host: refused whole (atomic)
             // while an account is stored or signing in.
@@ -376,6 +379,7 @@ public actor BeepbarEngine {
                 rejection = .state
             } else if updateSettings(changes) {
                 event = .settings
+                if changesSite { extra = siteChanged() }
             }
         case .wait(let deadline):
             let clock = platform.clock
@@ -460,6 +464,14 @@ public actor BeepbarEngine {
             extra = outcome.extra
             event = .courses
         case .shutdown:
+            // Everything already accepted lands first: a root adoption and a rename in flight, the scope
+            // writes (a toggle just before quit) and the saved-list I/O. Each ends by itself (no network),
+            // and the actor stays free while it waits, so their results are applied before the last snapshot.
+            // A refresh in flight is not awaited: it needs the network, and is dropped once `isShutDown` is set.
+            await courseRuntime.rootTask?.value
+            await courseRuntime.renameTask?.value
+            await courseRuntime.scopeWriteTask?.value
+            await settleCourseListIO()
             platform.settings.flush()
             state.isShutDown = true
             event = .shutdownReady
@@ -597,11 +609,21 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
 }
 
 extension BeepbarEngine {
-    /// `C:\x`, `C:/x`, `\\server\share` or `/x`; no NUL.
+    /// On Windows a drive-absolute path (`X:\` or `X:/`) or a full UNC path (`\\server\share`); `/x` and
+    /// `\\server` alone are not. Elsewhere a path starting with `/`. No NUL.
     static func isAbsolutePath(_ path: String) -> Bool {
         guard !path.isEmpty, !path.utf8.contains(0) else { return false }
-        if path.hasPrefix("/") || path.hasPrefix("\\\\") { return true }
+#if os(Windows)
         let scalars = Array(path.unicodeScalars)
-        return scalars.count >= 3 && scalars[0].properties.isAlphabetic && scalars[0].isASCII && scalars[1] == ":" && (scalars[2] == "\\" || scalars[2] == "/")
+        let isSeparator: (Unicode.Scalar) -> Bool = { $0 == "\\" || $0 == "/" }
+        if scalars.count >= 3, scalars[0].isASCII, scalars[0].properties.isAlphabetic, scalars[1] == ":", isSeparator(scalars[2]) { return true }
+        if scalars.count >= 2, scalars[0] == "\\", scalars[1] == "\\" {
+            let parts = path.dropFirst(2).split(whereSeparator: { $0 == "\\" || $0 == "/" })
+            return parts.count >= 2
+        }
+        return false
+#else
+        return path.hasPrefix("/")
+#endif
     }
 }

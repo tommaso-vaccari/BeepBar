@@ -8,7 +8,7 @@ extension BeepbarEngine {
     func setCourseEnabled(_ id: Int64, enabled: Bool) -> CourseOutcome {
         guard let course = courseRuntime.list.first(where: { $0.id == id }) else { return .rejected(.notFound) }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
-        guard !state.courses.isLoading, state.courses.renamingCourseID != id else { return .rejected(.busy) }
+        guard !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID != id else { return .rejected(.busy) }
         var selection = state.settings.enabledCourses
         if enabled { selection.insert(id) } else { selection.remove(id) }
         var outcome = CourseOutcome()
@@ -30,6 +30,30 @@ extension BeepbarEngine {
             }
         }
         return outcome
+    }
+
+    /// The settings only the course and root commands change: `.updateSettings` refuses them.
+    nonisolated static func isCourseOwned(_ change: SettingsChange) -> Bool {
+        switch change {
+        case .rootPath, .rootID, .enabledCourses: true
+        default: false
+        }
+    }
+
+    /// 4.0.x `selectSite`: course ids belong to one site, so the previous site's selection must not
+    /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
+    /// disables every scope of the root, ordered behind pending scope writes.
+    func siteChanged() -> [EngineEvent] {
+        forgetCourses()
+        _ = updateSettings([.enabledCourses([])])
+        if let store = platform.courseScopes, let rootID = state.settings.rootID {
+            let previous = courseRuntime.scopeWriteTask
+            courseRuntime.scopeWriteTask = Task {
+                await previous?.value
+                try? await store.disableAllScopes(rootID: rootID)
+            }
+        }
+        return [.courses]
     }
 
     private func scopeWriteFailed(courseID: Int64, stamp: CourseStamp) {

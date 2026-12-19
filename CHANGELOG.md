@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Home: uncheck watched lessons directly in the weekly layout, with progress and manual completion rules kept in sync.
 - Watchlist: completing a lesson removes its bookmark only after the progress was saved successfully.
 - Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
 - Undo restores an excluded file inside its renamed course folder.

@@ -274,7 +274,11 @@ struct RecordingsListing: Equatable {
     func isOpeningLecture(_ recording: RecmanRecording) -> Bool {
         access == .ready && openingAction(for: recording) == .play
     }
-    private var seenHistory: RecordingsSeenHistory
+    /// In-memory identity of this history, including resets within the same account.
+    @Published private(set) var progressIdentity = UUID()
+    private var seenHistory: RecordingsSeenHistory {
+        didSet { progressIdentity = UUID() }
+    }
     #if DEBUG
     /// Only the `--ui-preview --watchlist-preview` demo sets these (a fixture: no real data).
     static var previewUnseenIDs: Set<String> = []

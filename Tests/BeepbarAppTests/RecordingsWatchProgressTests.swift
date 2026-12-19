@@ -640,8 +640,11 @@ struct RecordingsWatchProgressTests {
         await settle("b is new") { controller.newCount(for: course) == 1 }
         let gate = FakeRecmanBrowser.Gate()
         gates.before = gate
-        controller.setDone(recording("b"), true)
+        var saved: [Bool] = []
+        let accepted = controller.setDone(recording("b"), true, onSave: { saved.append($0) })
+        #expect(accepted)
         await settle("held") { gate.isWaiting }
+        #expect(saved.isEmpty, "acceptance must not report a durable save")
         #expect(controller.watchProgress.isPending(recording("b")))
         #expect(!controller.watchProgress.isCompleted(recording("b")), "the committed value is shown while saving")
         gate.release()
@@ -649,6 +652,7 @@ struct RecordingsWatchProgressTests {
         #expect(!controller.watchProgress.isPending(recording("b")))
         #expect(controller.watchProgress.entry(for: recording("b")).completed == .manual)
         #expect(try storedEntry("b")?.completed == .manual)
+        #expect(saved == [true])
         await settle("new dot cleared") { controller.newCount(for: course) == 0 }
         controller.turnOff()
     }
@@ -660,16 +664,97 @@ struct RecordingsWatchProgressTests {
         defer { cleanUp() }
         let controller = await listedController()
         fault.isFailing = true
-        controller.setDone(recording("a"), true)
+        var saved: [Bool] = []
+        let accepted = controller.setDone(recording("a"), true, onSave: { saved.append($0) })
+        #expect(accepted)
         await controller.settleWatchProgress()
+        #expect(saved == [false])
         #expect(controller.listing(for: course)?.problem == .historyUnavailable)
         #expect(!controller.watchProgress.isPending(recording("a")))
         #expect(!controller.watchProgress.isCompleted(recording("a")))
         fault.isFailing = false
-        controller.setDone(recording("a"), true)
+        let retryAccepted = controller.setDone(recording("a"), true, onSave: { saved.append($0) })
+        #expect(retryAccepted)
         await controller.settleWatchProgress()
+        #expect(saved == [false, true])
         #expect(controller.watchProgress.isCompleted(recording("a")))
         controller.turnOff()
+    }
+
+    /// The callback can never authorize a follow-up write for a new identity.
+    @Test func aDoneSaveSuspendedAtResetReportsFailure() async {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        var saved: [Bool] = []
+        let accepted = controller.setDone(recording("a"), true, onSave: { saved.append($0) })
+        #expect(accepted)
+        await settle("mark save suspended") { gate.isWaiting }
+        controller.turnOff()
+        gates.after = nil
+        gate.release()
+        await settle("invalidated save reports failure") { saved == [false] }
+        #expect(!controller.watchProgress.isCompleted(recording("a")))
+    }
+
+    /// Home's weekly checkbox writes the same progress entry as the Course and Lecture pages.
+    /// A failed un-tick leaves the restored row done, then a confirmed retry keeps the position
+    /// and blocks the next close at the resumed position from automatically completing it.
+    @Test func homeCheckboxUntickUsesDurableProgressAndBlocksCompletion() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let recording = recording("a")
+        await play("a", on: controller)
+        world.player.tick(at: 5_700)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a")?.completed == .playback)
+        func row() throws -> HomeLesson {
+            let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
+            return try #require(HomeLive.lessons(courseID: 1, recordings: [recording], values: values,
+                isNew: { _ in false }, study: controller.study, manual: controller.manualLessons).first)
+        }
+        let marks = HomeMarkCoordinator(setDone: { _, done, onSave in controller.setDone(recording, done, onSave: onSave) },
+            entry: { _ in controller.committedEntry(of: recording) },
+            restore: { _, prior in await controller.restoreDone(recording, to: prior) },
+            scope: { controller.canEditProgress ? .init(account: controller.manualLessonOwner, site: "test", progressIdentity: controller.progressIdentity) : nil })
+        fault.isFailing = true
+        let initialRow = try row()
+        #expect(marks.toggle(initialRow))
+        await controller.settleWatchProgress()
+        let failedRow = try row()
+        #expect(failedRow.isDone && marks.saveFailure != nil)
+        fault.isFailing = false
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        #expect(marks.toggle(failedRow))
+        await settle("Home un-tick held") { gate.isWaiting }
+        let pendingRow = try row()
+        #expect(pendingRow.isDone && !pendingRow.canEdit)
+        gate.release()
+        await controller.settleWatchProgress()
+        let untickedRow = try row()
+        #expect(!untickedRow.isDone && untickedRow.canEdit)
+        #expect(marks.saveFailure == nil && marks.last == nil)
+        let entry = try #require(try storedEntry("a"))
+        #expect(entry.completed == nil && entry.autoCompletionBlocked && entry.furthest == 0.95)
+        await play("a", on: controller)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a")?.completed == nil)
+        let replayedRow = try row()
+        #expect(marks.toggle(replayedRow))
+        await controller.settleWatchProgress()
+        let retickedRow = try row()
+        #expect(retickedRow.isDone && marks.bannerMark != nil)
+        #expect(await marks.undo())
+        #expect(try storedEntry("a") == entry)
+        let progressIdentity = controller.progressIdentity
+        controller.turnOff()
+        #expect(controller.progressIdentity != progressIdentity)
+        marks.scopeChanged()
+        #expect(marks.last == nil && !marks.canUndo)
     }
 
     /// Un-ticking while the lecture plays past 90 % and then closing it doesn't undo the choice:
@@ -1577,6 +1662,134 @@ struct RecordingsWatchProgressTests {
         controller.turnOff()
     }
 
+    /// The bookmark and Undo are conditional on a successful SQLite write. A pending or failed
+    /// tick leaves the stored Watchlist untouched, and a later successful retry removes it.
+    @Test func watchlistTickRemovesOnlyAfterDurableSave() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Synthetic")
+        let bookmark = try #require(controller.study.bookmarks.first)
+        let undo = try #require(controller.captureWatchlistUndo(bookmark))
+        let originalStudy = defaults.data(forKey: RecordingsController.studyKey(owner: 42))
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        var saved: [Bool] = []
+        var removed: [Bool] = []
+        let accepted = controller.completeFromWatchlist(bookmark, takeOff: true) { save, removal in
+            saved.append(save); removed.append(removal)
+        }
+        #expect(accepted)
+        await settle("Watchlist tick held") { gate.isWaiting }
+        #expect(controller.study.bookmarks == [bookmark])
+        #expect(defaults.data(forKey: RecordingsController.studyKey(owner: 42)) == originalStudy)
+        #expect(controller.watchProgress.isPending(recording("a")) && saved.isEmpty)
+        fault.isFailing = true
+        gate.release()
+        await controller.settleWatchProgress()
+        #expect(saved == [false] && removed == [false])
+        #expect(controller.study.bookmarks == [bookmark])
+        #expect(defaults.data(forKey: RecordingsController.studyKey(owner: 42)) == originalStudy)
+        #expect(!controller.watchProgress.isPending(recording("a")))
+        #expect(!controller.watchProgress.isCompleted(recording("a")))
+
+        fault.isFailing = false
+        let retryAccepted = controller.completeFromWatchlist(bookmark, takeOff: true) { save, removal in
+            saved.append(save); removed.append(removal)
+        }
+        #expect(retryAccepted)
+        await controller.settleWatchProgress()
+        #expect(saved == [false, true] && removed == [false, true])
+        #expect(controller.watchProgress.isCompleted(recording("a")))
+        #expect(try storedEntry("a")?.completed == .manual)
+        #expect(controller.study.bookmarks.isEmpty)
+        let persisted = try #require(defaults.data(forKey: RecordingsController.studyKey(owner: 42)))
+        #expect(try PropertyListDecoder().decode(RecordingsStudyState.self, from: persisted).bookmarks.isEmpty)
+
+        #expect(await undo(true))
+        #expect(controller.study.bookmarks == [bookmark])
+        #expect(!controller.watchProgress.isCompleted(recording("a")))
+        #expect(try storedEntry("a")?.completed == nil)
+        controller.turnOff()
+    }
+
+    @Test func aReplacedBookmarkSurvivesItsOlderPendingWatchlistTick() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Original")
+        let bookmark = try #require(controller.study.bookmarks.first)
+        let undo = try #require(controller.captureWatchlistUndo(bookmark))
+        let gate = FakeRecmanBrowser.Gate()
+        gates.before = gate
+        var saved: [Bool] = []
+        var removed: [Bool] = []
+        let accepted = controller.completeFromWatchlist(bookmark, takeOff: true) { save, removal in
+            saved.append(save); removed.append(removal)
+        }
+        #expect(accepted)
+        await settle("Watchlist tick held") { gate.isWaiting }
+        controller.toggleWatchlist(recording("a"), courseName: "Original")
+        controller.toggleWatchlist(recording("a"), courseName: "Re-added")
+        let replacement = try #require(controller.study.bookmarks.first)
+        gate.release()
+        await controller.settleWatchProgress()
+        #expect(saved == [true] && removed == [false])
+        #expect(controller.study.bookmarks == [replacement])
+        #expect(controller.watchProgress.isCompleted(recording("a")))
+        #expect(await undo(false))
+        #expect(controller.study.bookmarks == [replacement])
+        controller.turnOff()
+    }
+
+    @Test func aWatchlistTickAndUndoCannotCrossAnIdentityReset() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "Synthetic")
+        let bookmark = try #require(controller.study.bookmarks.first)
+        let undo = try #require(controller.captureWatchlistUndo(bookmark))
+        let originalStudy = defaults.data(forKey: RecordingsController.studyKey(owner: 42))
+        let gate = FakeRecmanBrowser.Gate()
+        gates.after = gate
+        var saved: [Bool] = []
+        var removed: [Bool] = []
+        let accepted = controller.completeFromWatchlist(bookmark, takeOff: true) { save, removal in
+            saved.append(save); removed.append(removal)
+        }
+        #expect(accepted)
+        await settle("committed progress held before publication") { gate.isWaiting }
+        #expect(defaults.data(forKey: RecordingsController.studyKey(owner: 42)) == originalStudy)
+        controller.turnOff()
+        gates.after = nil
+        gate.release()
+        await settle("invalidated save reports failure") { saved == [false] }
+        #expect(removed == [false])
+        #expect(defaults.data(forKey: RecordingsController.studyKey(owner: 42)) == originalStudy)
+        #expect(await undo(true) == false)
+    }
+
+    @Test func linkedWatchlistTickSavesCompletionAndMembershipTogether() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let lesson = try controller.addManualLesson(link: manualLink, title: "Guest", courseName: "Synthetic", courseID: 42).get()
+        let bookmark = RecordingsStudyState.Bookmark(recording: lesson.recording, courseName: "Synthetic")
+        let undo = try #require(controller.captureWatchlistUndo(bookmark))
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.isWatchlisted == true)
+        defaults.resetWrites()
+        var saved: [Bool] = []
+        var removed: [Bool] = []
+        let accepted = controller.completeFromWatchlist(bookmark, takeOff: true) { save, removal in
+            saved.append(save); removed.append(removal)
+        }
+        #expect(accepted && saved == [true] && removed == [true])
+        #expect(defaults.writes == [RecordingsController.manualLessonsKey(owner: 42)], "one save for both changes")
+        let data = try #require(defaults.data(forKey: RecordingsController.manualLessonsKey(owner: 42)))
+        let stored = try #require(PropertyListDecoder().decode(ManualWebexLessons.self, from: data).lesson(id: lesson.id))
+        #expect(stored.progress?.isCompleted == true && !stored.isWatchlisted)
+        #expect(await undo(true))
+        #expect(controller.manualLessons.lesson(id: lesson.id)?.isWatchlisted == true)
+        #expect(!controller.watchProgress.isCompleted(lesson.recording))
+        controller.turnOff()
+    }
+
     /// A tick on the Watchlist page takes the lesson off by removing its bookmark (`setWatchlisted(_, false)`), which
     /// survives a relaunch; its Undo puts back the very bookmark saved before (course name, «unavailable»). Both are
     /// idempotent. Fails if the removal is not persisted, the Undo re-creates a different bookmark, or a repeat toggles.
@@ -1626,7 +1839,10 @@ struct RecordingsWatchProgressTests {
         world.player.close()
         #expect(controller.manualLessons.lesson(id: lesson.id)?.progress?.isCompleted == false, "closed at 50 %: not done")
 
-        controller.setDone(lesson.recording, true)
+        var manualSaves: [Bool] = []
+        let accepted = controller.setDone(lesson.recording, true, onSave: { manualSaves.append($0) })
+        #expect(accepted)
+        #expect(manualSaves == [true])
         #expect(row(lesson.recording, in: controller).isOn)
         #expect(!controller.watchProgress.isPending(lesson.recording), "the checkbox must not stay disabled")
         await controller.settleWatchProgress()

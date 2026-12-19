@@ -8,7 +8,7 @@ import QuickLook
 @MainActor struct HomeSource {
     var courses: () -> [HomeCourseInput]
     var toResolve: () -> Int
-    var setDone: (HomeLesson, Bool) -> Void
+    var setDone: (HomeLesson, Bool, @escaping @MainActor (Bool) -> Void) -> Bool
     /// The lesson's stored entry, read before «In aula» ticks it.
     var entry: (HomeLesson) -> RecordingWatchEntry?
     /// «Annulla»: puts that entry back after any save in flight; true only once it is restored.
@@ -81,7 +81,10 @@ struct HomeScreen: View {
         return HomeSource(
             courses: { courses(authentication) },
             toResolve: { ShellLiveState.pendingChoices(authentication) },
-            setDone: { lesson, done in if let recording = lesson.recording { recordings.setDone(recording, done) } },
+            setDone: { lesson, done, onSave in
+                guard let recording = lesson.recording else { return false }
+                return recordings.setDone(recording, done, onSave: onSave)
+            },
             entry: { lesson in lesson.recording.flatMap { recordings.committedEntry(of: $0) } },
             restore: { lesson, prior in
                 guard let recording = lesson.recording else { return false }
@@ -91,7 +94,7 @@ struct HomeScreen: View {
             canAddLesson: { recordings.canAddManualLesson },
             scope: {
                 guard recordings.isEnabled, recordings.canEditProgress, let owner = recordings.manualLessonOwner else { return nil }
-                return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id)
+                return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id, progressIdentity: recordings.progressIdentity)
             },
             play: { lesson in
                 guard recordings.access == .ready, let recording = lesson.recording else { return }
@@ -496,7 +499,7 @@ private struct HomeContent: View {
         .onChange(of: lessonKeys) { refreshLessons() }
         .onChange(of: observed.recordingsEnabled) { refreshLessons() }
         .onChange(of: observed.access) { refreshLessons() }
-        .onChange(of: observed.scope) { refreshLessons() }
+        .onChange(of: observed.scope) { marks.scopeChanged(); refreshLessons() }
         .padding(.leading, ComponentMetrics.contentPadding.leading).padding(.trailing, ComponentMetrics.contentPadding.trailing).padding(.bottom, ComponentMetrics.contentPadding.bottom)  // `.content { padding: 8px 16px 16px 8px }`
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
@@ -504,7 +507,7 @@ private struct HomeContent: View {
                 UndoBanner(text: record.message, wraps: true) { undoFile(record) }
                     .id(fileUndoID).padding(.bottom, ComponentMetrics.homeGap * 2)
                     .disabled(authentication.courseMaterialsBusy)
-            } else if let mark = marks.last, mark.id != dismissedMarkID {
+            } else if let mark = marks.bannerMark, mark.id != dismissedMarkID {
                 UndoBanner(text: marks.undoFailed ? HomeMarkCoordinator.failureText(mark) : HomeMarkCoordinator.bannerText(mark)) { undo() }
                     .id(mark.id)
                     .padding(.bottom, ComponentMetrics.homeGap * 2)
@@ -564,6 +567,7 @@ private struct HomeContent: View {
                     layoutPicker
                 }
             }
+            if let failure = marks.saveFailure { RecordingsBanner(text: failure.text) }
             // Keep the header and pane alive. Only the chosen course content gets a new identity.
             ZStack(alignment: .top) {
                 Group {

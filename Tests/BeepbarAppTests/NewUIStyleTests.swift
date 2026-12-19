@@ -299,6 +299,16 @@ struct NewUIStyleTests {
         #expect(CourseLessonRow.bookmarkVisible(isInWatchlist: false, showsActions: true))
     }
 
+    /// The prototype substitutes a custom SVG for these symbols. The saved version must fill the
+    /// same silhouette that the unsaved version outlines, even without hover or colour changes.
+    @Test func watchlistGlyphFillsTheBookmark() throws {
+        let outline = try #require(ProtoGlyph.layers(for: "bookmark")?.first)
+        let filled = try #require(ProtoGlyph.layers(for: "bookmark.fill")?.first)
+        #expect(!outline.filled)
+        #expect(filled.filled)
+        #expect(outline.d == filled.d)
+    }
+
     /// The grid card and the list row have their own radius and icon, as in app.css (`.pcard`: 16 pt,
     /// 34 pt icon with a 9 pt radius; `.cc`: 14 pt, 40 pt, 10 pt) (review of #336, P1-3).
     @Test func gridAndListTilesHaveTheirOwnMetrics() {

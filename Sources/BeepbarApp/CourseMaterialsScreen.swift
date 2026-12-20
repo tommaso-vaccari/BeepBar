@@ -168,6 +168,14 @@ struct CourseMaterialsContent: View {
     @State private var backWindow = false
     @State private var flashName: String?
     @State private var pendingRename: (CourseMaterialsFile, String)?
+    /// Finder-style view of the files; one global choice. The Lecture page's embedded list stays a list.
+    @AppStorage("materialsViewMode") private var storedMode = MaterialsViewMode.list.rawValue
+    /// The folder Icons and Gallery show, and the deepest folder Columns opens ("" is the course).
+    @State private var browsePath = ""
+    @State private var columnPath = ""
+    @State private var gridColumns = 1
+    @State private var scrollRequest: MaterialsScrollRequest?
+    private var mode: MaterialsViewMode { embedded || source.isPreviewFixture ? .list : (MaterialsViewMode(rawValue: storedMode) ?? .list) }
 
 
     /// Seed the isolated fixture before the first preference pass. onAppear state changes can
@@ -272,12 +280,29 @@ struct CourseMaterialsContent: View {
             VStack(spacing: 0) {
                 if !embedded {
                     ComponentPaneHeader(title: tr("Materiali", "Materials"), note: tr("\(model.total) file", englishCount(model.total, "file", "files"))) {
-                        ComponentSegment(items: CourseMaterialsModel.Filter.allCases.map { .init(id: $0.rawValue, title: $0.title) }, selection: $filter)
+                        HStack(spacing: 10) {
+                            MaterialsViewPicker(mode: Binding(get: { mode }, set: { storedMode = $0.rawValue }))
+                            ComponentSegment(items: CourseMaterialsModel.Filter.allCases.map { .init(id: $0.rawValue, title: $0.title) }, selection: $filter)
+                        }
                     }
-                    ComponentMaterialsHeader(selected: sort.rawValue, ascending: ascending) { key in
-                        if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
+                    if mode == .list {
+                        ComponentMaterialsHeader(selected: sort.rawValue, ascending: ascending) { key in
+                            if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
+                        }
+                    } else {
+                        MaterialsModeBar(showsPath: mode != .columns,
+                                         path: Binding(get: { browsePath }, set: { browsePath = $0; actions.select(nil) }),
+                                         sort: Binding(get: { sort.rawValue }, set: { key in
+                                             if key == sort.rawValue { ascending.toggle() } else { sort = .init(rawValue: key) ?? .name; ascending = true }
+                                         }))
                     }
                 }
+                if mode != .list {
+                    if showsExcluded {
+                        ScrollView { LazyVStack(spacing: 0) { excludedRows(model) }.padding(.horizontal, ComponentMetrics.row.horizontal) }
+                    } else { modeContent(model, texts: texts) }
+                } else {
+                ScrollViewReader { listProxy in
                 scroller {
                     LazyVStack(spacing: 0) {
                         if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
@@ -285,27 +310,18 @@ struct CourseMaterialsContent: View {
                             materialsRow(row, model: model, texts: texts).modifier(RowEntryMotion(entry: entry(for: row, at: entryIndexes?[row.id] ?? 0)))
                                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
                         }
-                        if showsExcluded {
-                            ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
-                                .modifier(EntranceModifier(duration: 0.28, pageOnly: false))
-                            ForEach(Array(model.excluded.enumerated()), id: \.element.id) { index, file in
-                                ComponentRow(title: file.name, subtitle: excludedSubtitle(file)) {
-                                    ComponentFileIcon(fileExtension: file.fileExtension)
-                                } trailing: {
-                                    if file.state == .trashed { disabledButton(.restore) }
-                                    ComponentButton(title: CourseMaterialsAction.include.title) { perform(.include, file) }
-                                        .disabled(!canPerform(.include, file) || source.busy)
-                                }.dropdownContextMenu { exampleMenu(file) }
-                                    .modifier(EntranceModifier(delay: 0.04 + Double(index) * 0.04, duration: 0.28, pageOnly: false))
-                            }
-                            if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
-                        }
+                        if showsExcluded { excludedRows(model) }
                     }.padding(.top, ComponentMaterialsMetrics.scrollTop)
                         .padding(.horizontal, ComponentMetrics.row.horizontal)
                         .padding(.bottom, ComponentMetrics.row.horizontal)
                         // Empty space deselects. A background only receives taps the rows (which own a
                         // contentShape and their own gestures) did not take, so a row click never deselects.
                         .background { Color.clear.contentShape(Rectangle()).onTapGesture { actions.select(nil); focused = true } }
+                }
+                .onChange(of: scrollRequest) { _, new in
+                    if let new, !embedded { listProxy.scrollTo("file:" + new.id) }
+                }
+                }
                 }
                 ForEach(source.excludedUpdates, id: \.remoteID) { update in
                     ComponentTableFooter(text: tr("«\(update.fileName)» (escluso) è stato aggiornato su WeBeep", "“\(update.fileName)” (excluded) was updated on WeBeep"))
@@ -324,16 +340,29 @@ struct CourseMaterialsContent: View {
         // selected trait stay; the selected row's own highlight is the visible feedback.
         .focusable().focusEffectDisabled().focused($focused)
         .onKeyPress(.return) {
-            guard !renameFocused, let file = model.previewTarget(selection: actions.selection), canPerform(.rename, file) else { return .ignored }
+            if mode != .list, let id = actions.selection, id.hasPrefix("folder:"), !renameFocused {
+                openFolder(String(id.dropFirst("folder:".count))); return .handled
+            }
+            guard !renameFocused, let file = target(actions.selection), canPerform(.rename, file) else { return .ignored }
             perform(.rename, file); return .handled
         }
         .onKeyPress(.space) {
-            guard !renameFocused, focused, let file = model.previewTarget(selection: actions.selection) else { return .ignored }
+            guard !renameFocused, focused, let file = target(actions.selection) else { return .ignored }
             perform(.preview, file); return .handled
         }
         // Tab must not carry the focus from the selected file to the sidebar's gear button, where the next
         // Return/Space would open Settings instead of acting on the file. Inside the rename field Tab stays untouched.
         .onKeyPress(.tab) { !renameFocused && actions.selection != nil ? .handled : .ignored }
+        .onKeyPress(.upArrow) { moveSelection(.upArrow) }
+        .onKeyPress(.downArrow) { moveSelection(.downArrow) }
+        .onKeyPress(.leftArrow) { moveSelection(.leftArrow) }
+        .onKeyPress(.rightArrow) { moveSelection(.rightArrow) }
+        .onChange(of: storedMode) { _, _ in
+            invalidateSelection()
+            // Land the new mode on what is selected.
+            let folder = target(actions.selection)?.folder ?? ""
+            browsePath = folder; columnPath = folder
+        }
         .onKeyPress(.escape) {
             if renaming != nil { renaming = nil; renameProblem = nil; pendingRename = nil; return .handled }
             guard actions.escape(panelOpen: samplePreview != nil || (contextExampleID != nil && !contextDismissed) || showsExcluded) else { return .ignored }
@@ -374,6 +403,22 @@ struct CourseMaterialsContent: View {
         // Publish board presentations upward: the shell hosts them above its entire page,
         // outside the split view and ScrollView clips. Live files retain system Quick Look.
         .transformPreference(ComponentMaterialsOverlayKey.self) { $0 += overlays }
+    }
+
+    @ViewBuilder private func excludedRows(_ model: CourseMaterialsModel) -> some View {
+        ComponentGroupHeader(title: tr("Esclusi", "Excluded"), note: tr("non vengono più scaricati", "no longer downloaded"))
+            .modifier(EntranceModifier(duration: 0.28, pageOnly: false))
+        ForEach(Array(model.excluded.enumerated()), id: \.element.id) { index, file in
+            ComponentRow(title: file.name, subtitle: excludedSubtitle(file)) {
+                ComponentFileIcon(fileExtension: file.fileExtension)
+            } trailing: {
+                if file.state == .trashed { disabledButton(.restore) }
+                ComponentButton(title: CourseMaterialsAction.include.title) { perform(.include, file) }
+                    .disabled(!canPerform(.include, file) || source.busy)
+            }.dropdownContextMenu { exampleMenu(file) }
+                .modifier(EntranceModifier(delay: 0.04 + Double(index) * 0.04, duration: 0.28, pageOnly: false))
+        }
+        if model.excluded.isEmpty { ComponentTableFooter(text: tr("Nessun file escluso.", "No excluded files.")) }
     }
 
     private var boardOverlays: [ComponentMaterialsOverlay] {
@@ -447,23 +492,7 @@ struct CourseMaterialsContent: View {
                                   select: { actions.select(file.id); focused = true },
                                   preview: { focused = true; perform(.preview, file) }, lazyMenuItems: { exampleMenu(file) }, mutationHelp: CourseMaterialsAction.wave5Help,
                                   live: liveActions(for: file)) {
-                if renaming?.id == file.id {
-                    TextField(tr("Nuovo nome", "New name"), text: $newName)
-                        .textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 24)
-                        .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: 6))
-                        .hairlineRing(cornerRadius: 6)
-                        .focused($renameFocused).onAppear { renameFocused = true }
-                        .onSubmit { submitRename(file, name: newName, confirmed: false) }
-                        .onChange(of: newName) { _, value in
-                            renameProblem = LocalFileActions.nameProblem(value).map { .invalidName($0) }
-                        }
-                        .accessibilityIdentifier("materials-rename")
-                } else if renameExampleID == file.id {
-                    ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("L23 Training in practice.pdf"), renaming: true, fillsWidth: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityIdentifier("materials-rename")
-                        .disabled(true).help(CourseMaterialsAction.wave5Help)
-                } else { Text(file.name).modifier(RenameFlashMotion(trigger: flashName == file.name, wash: false)) }
+                nameContent(file)
             }
             .modifier(RenameFlashMotion(trigger: flashName == file.name))
             .contentShape(Rectangle())
@@ -501,6 +530,27 @@ struct CourseMaterialsContent: View {
                 Text(row.name)
             }
         }
+    }
+
+    /// The file's name, or its inline rename field: shared by the list row and the other view modes.
+    @ViewBuilder private func nameContent(_ file: CourseMaterialsFile) -> some View {
+        if renaming?.id == file.id {
+            TextField(tr("Nuovo nome", "New name"), text: $newName)
+                .textFieldStyle(.plain).padding(.horizontal, 8).frame(height: 24)
+                .background(BeepbarStyle.Tokens.surface2.color, in: RoundedRectangle(cornerRadius: 6))
+                .hairlineRing(cornerRadius: 6)
+                .focused($renameFocused).onAppear { renameFocused = true }
+                .onSubmit { submitRename(file, name: newName, confirmed: false) }
+                .onChange(of: newName) { _, value in
+                    renameProblem = LocalFileActions.nameProblem(value).map { .invalidName($0) }
+                }
+                .accessibilityIdentifier("materials-rename")
+        } else if renameExampleID == file.id {
+            ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("L23 Training in practice.pdf"), renaming: true, fillsWidth: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("materials-rename")
+                .disabled(true).help(CourseMaterialsAction.wave5Help)
+        } else { Text(file.name).modifier(RenameFlashMotion(trigger: flashName == file.name, wash: false)) }
     }
 
     private func disabledButton(_ action: CourseMaterialsAction) -> some View {
@@ -618,7 +668,131 @@ struct CourseMaterialsContent: View {
         // Row/filter refresh invalidates selection lookups, never the user's queued mutation.
         pendingRename = nil; renaming = nil; renameProblem = nil
         actions.invalidate(); samplePreview = nil
-        if model.previewTarget(selection: actions.selection) == nil { actions.select(nil) }
+        let model = self.model
+        if let id = actions.selection, id.hasPrefix("folder:") {
+            if mode == .list || model.children(of: String(id.dropFirst("folder:".count))).isEmpty { actions.select(nil) }
+        } else if target(actions.selection) == nil { actions.select(nil) }
+        if !browsePath.isEmpty, model.children(of: browsePath).isEmpty { browsePath = "" }
+        if !columnPath.isEmpty, model.children(of: columnPath).isEmpty { columnPath = "" }
+    }
+
+    /// The selected file. The list only knows files in open folders; the other modes ignore disclosure.
+    private func target(_ selection: String?) -> CourseMaterialsFile? {
+        mode == .list ? model.previewTarget(selection: selection) : model.matchingFile(id: selection)
+    }
+
+    private func selectFile(_ file: CourseMaterialsFile) {
+        actions.select(file.id)
+        if mode == .columns { columnPath = file.folder }
+        focused = true
+    }
+
+    private func selectFolder(_ path: String) {
+        actions.select("folder:" + path)
+        if mode == .columns { columnPath = path }
+        focused = true
+    }
+
+    /// Double-click or Return on a folder: Icons and Gallery go into it, Columns already show it.
+    private func openFolder(_ path: String) {
+        switch mode {
+        case .icons, .gallery: browsePath = path; actions.select(nil)
+        case .columns: selectFolder(path)
+        case .list: break
+        }
+        focused = true
+    }
+
+    private func selectItem(_ id: String) {
+        if id.hasPrefix("folder:") { selectFolder(String(id.dropFirst("folder:".count))) }
+        else if let file = model.matchingFile(id: id) { selectFile(file) }
+        scrollRequest = MaterialsScrollRequest(id: id, nonce: (scrollRequest?.nonce ?? 0) + 1)
+    }
+
+    /// Arrow keys move the selection in every mode: up/down in the list, a grid's rows and columns' rows,
+    /// left/right along tiles, the strip and between columns.
+    private func moveSelection(_ key: KeyEquivalent) -> KeyPress.Result {
+        guard !renameFocused, !embedded, !source.isPreviewFixture else { return .ignored }
+        let model = self.model
+        var ids: [String] = []
+        var delta = 0
+        func parent(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+        func listing(_ prefix: String) -> [String] {
+            let children = model.children(of: prefix)
+            return children.folders.map(\.id) + children.files.map(\.id)
+        }
+        switch mode {
+        case .list:
+            guard key == .upArrow || key == .downArrow else { return .ignored }
+            ids = model.rows.compactMap { $0.file?.id }
+            delta = key == .downArrow ? 1 : -1
+        case .icons, .gallery:
+            let path = model.children(of: browsePath).isEmpty ? "" : browsePath
+            ids = listing(path)
+            switch key {
+            case .leftArrow: delta = -1
+            case .rightArrow: delta = 1
+            case .upArrow where mode == .icons: delta = -gridColumns
+            case .downArrow where mode == .icons: delta = gridColumns
+            default: return .ignored
+            }
+        case .columns:
+            let current = actions.selection
+            let file = model.matchingFile(id: current)
+            switch key {
+            case .upArrow, .downArrow:
+                let prefix: String
+                if let file { prefix = file.folder }
+                else if let current, current.hasPrefix("folder:") { prefix = parent(String(current.dropFirst("folder:".count))) }
+                else { prefix = "" }
+                ids = listing(prefix)
+                delta = key == .downArrow ? 1 : -1
+            case .rightArrow:
+                if let current, current.hasPrefix("folder:") {
+                    guard let first = listing(String(current.dropFirst("folder:".count))).first else { return .handled }
+                    selectItem(first)
+                } else if current == nil, let first = listing("").first { selectItem(first) }
+                return .handled
+            case .leftArrow:
+                if let file { file.folder.isEmpty ? actions.select(nil) : selectFolder(file.folder) }
+                else if let current, current.hasPrefix("folder:") {
+                    let up = parent(String(current.dropFirst("folder:".count)))
+                    if up.isEmpty { actions.select(nil); columnPath = "" } else { selectFolder(up) }
+                }
+                return .handled
+            default: return .ignored
+            }
+        }
+        guard !ids.isEmpty else { return .handled }
+        guard let index = actions.selection.flatMap({ ids.firstIndex(of: $0) }) else {
+            selectItem(delta < 0 ? ids[ids.count - 1] : ids[0]); return .handled
+        }
+        selectItem(ids[min(max(index + delta, 0), ids.count - 1)])
+        return .handled
+    }
+
+    /// Icons, Columns and Gallery. The list is drawn inline in `body`.
+    @ViewBuilder private func modeContent(_ model: CourseMaterialsModel, texts: FileTexts) -> some View {
+        let ctx = MaterialsBrowseContext(
+            model: model, identity: source.identity, hueIndex: source.hueIndex, selection: actions.selection,
+            scrollTarget: scrollRequest,
+            texts: { file in (texts[file].date, texts[file].size) },
+            resolve: source.resolve,
+            selectFile: { selectFile($0) }, selectFolder: { selectFolder($0) }, openFolder: { openFolder($0) },
+            preview: { file in focused = true; perform(.preview, file) },
+            deselect: { actions.select(nil); focused = true },
+            menu: { exampleMenu($0) },
+            name: { AnyView(nameContent($0)) })
+        switch mode {
+        case .icons:
+            MaterialsIconsView(ctx: ctx, path: model.children(of: browsePath).isEmpty ? "" : browsePath, columns: $gridColumns)
+        case .gallery:
+            MaterialsGalleryView(ctx: ctx, path: model.children(of: browsePath).isEmpty ? "" : browsePath)
+        case .columns:
+            MaterialsColumnsView(ctx: ctx, path: model.children(of: columnPath).isEmpty ? "" : columnPath)
+        case .list:
+            EmptyView()
+        }
     }
 
     fileprivate static func date(_ date: Date, relativeTo reference: Date?, formatter: DateFormatter? = nil) -> String {

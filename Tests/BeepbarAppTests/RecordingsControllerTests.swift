@@ -3444,6 +3444,8 @@ struct RecordingsControllerTests {
         let first = try #require(world.liveSessions.last)
 
         let other = await playing(controller, "other")
+        // The new lecture starts on Webex's own audio and switches once its filter is ready.
+        await settleOnTheFilter()
         #expect(first.isStopped, "the previous lecture's filter outlived it")
         let second = try #require(world.liveSessions.last)
         #expect(world.liveSessions.count == 2)
@@ -3823,7 +3825,7 @@ struct RecordingsControllerTests {
         current.onFailure(.streamRefused)
         browser.streamResults[second.id] = [.success(stream(second.id))]
         world.player.failDuringPlayback(at: 300)
-        await settle("recovered") { world.liveSessions.count == 3 }
+        await settle("recovered") { world.liveSessions.count == 3 && world.player.plays.last?.url == FakeLiveAudio.address }
         #expect(world.player.audioState == .on(.isolated))
         controller.turnOff()
     }

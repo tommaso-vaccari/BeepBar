@@ -114,12 +114,28 @@ internal sealed partial class HomePreview
         int onboarding = Array.IndexOf(args, "--preview-onboarding");
         int organizeIndex = Array.IndexOf(args, "--preview-organize");
         int homeLayoutIndex = Array.IndexOf(args, "--preview-home-layout");
+        int trayPanelIndex = Array.IndexOf(args, "--preview-tray-panel");
+        bool checkTrayControls = args.Contains("--check-tray-controls", StringComparer.Ordinal);
         bool launchQuickLook = args.Contains("--preview-quick-look", StringComparer.Ordinal);
-        if (!isParity && onboarding < 0 && organizeIndex < 0 && homeLayoutIndex < 0 && !launchQuickLook
+        if (!isParity && onboarding < 0 && organizeIndex < 0 && homeLayoutIndex < 0 && trayPanelIndex < 0 && !launchQuickLook && !checkTrayControls
             && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
-        bool trayBoard = board is "WinTray" or "WinTrayDark";
+        bool trayBoard = board is "WinTray" or "WinTrayDark" or "WinTrayExpanded" or "WinTrayExpandedDark"
+            or "WinTrayGrid" or "WinTrayGridDark" or "WinTrayGridOpen";
+        TrayPanelBoard panelMode = board switch
+        {
+            "WinTrayExpanded" or "WinTrayExpandedDark" => TrayPanelBoard.Expanded,
+            "WinTrayGrid" or "WinTrayGridDark" => TrayPanelBoard.Grid,
+            "WinTrayGridOpen" => TrayPanelBoard.GridOpen,
+            _ => TrayPanelBoard.List,
+        };
+        if (trayPanelIndex >= 0)
+        {
+            if (isParity || trayPanelIndex + 1 >= args.Length
+                || !Enum.TryParse(args[trayPanelIndex + 1], ignoreCase: true, out panelMode) || !Enum.IsDefined(panelMode))
+                return InvalidLaunch("--preview-tray-panel requires List, Expanded, Grid or GridOpen.");
+        }
         bool fullBoard = board == "WinPlayer";
         bool launchFullPlayer = fullBoard;
         int onboardingStep = board switch
@@ -157,16 +173,17 @@ internal sealed partial class HomePreview
         bool checkTray = args.Contains("--check-tray", StringComparer.Ordinal);
         int screenshot = Array.IndexOf(args, "--snapshot");
         string? snapshotPath = screenshot >= 0 && screenshot + 1 < args.Length ? args[screenshot + 1] : null;
-        if ((isParity || screenshot >= 0) && !string.Equals(Path.GetExtension(snapshotPath), ".png", StringComparison.OrdinalIgnoreCase))
+        if ((isParity || screenshot >= 0 || trayPanelIndex >= 0)
+            && !string.Equals(Path.GetExtension(snapshotPath), ".png", StringComparison.OrdinalIgnoreCase))
             return InvalidLaunch("--snapshot requires a PNG file path.");
-        if (isParity && checkTray) return InvalidLaunch("--check-tray launches the interactive shell.");
+        if ((isParity || trayPanelIndex >= 0) && checkTray) return InvalidLaunch("--check-tray launches the interactive shell.");
         int sizeIndex = Array.IndexOf(args, "--preview-size");
         SizeInt32? previewSize = null;
         if (sizeIndex >= 0)
         {
             string[] dimensions = sizeIndex + 1 < args.Length ? args[sizeIndex + 1].Split('x') : [];
             if (isParity || dimensions.Length != 2 || !int.TryParse(dimensions[0], out int w) || !int.TryParse(dimensions[1], out int h)
-                || w < 360 || h < 300)
+                || w < (trayPanelIndex >= 0 ? 260 : 360) || h < (trayPanelIndex >= 0 ? 270 : 300))
                 return InvalidLaunch("--preview-size expects width x height in DIPs (for example 640x480) on an interactive preview.");
             previewSize = new SizeInt32(w, h);
         }
@@ -258,16 +275,27 @@ internal sealed partial class HomePreview
             window = preview.LaunchOnboarding(onboardingStep, isParity, snapshotPath, previewSize, args.Contains("--check-preview", StringComparer.Ordinal));
             return true;
         }
-        if (trayBoard)
+        if (trayBoard || trayPanelIndex >= 0)
         {
-            var panel = preview.BuildTrayPanel(_ => { }, () => { });
-            panel.Width = PreviewTrayHost.PanelWidth;
-            panel.Height = 588; // WinTray .pnl reference surface; the live window measures its content.
-            window = new Window { Title = preview.S("beepbar_34eb1f"), Content = panel };
+            preview.trayGrid = panelMode is TrayPanelBoard.Grid or TrayPanelBoard.GridOpen;
+            if (panelMode is TrayPanelBoard.Expanded or TrayPanelBoard.GridOpen)
+                preview.expandedTrayCourse = board == "WinTrayExpandedDark" ? 104 : 102;
+            var trayWindow = new Window { Title = preview.S("beepbar_34eb1f") };
+            var panel = preview.BuildTrayPanel(_ => { }, trayWindow.Close);
+            panel.Width = previewSize?.Width ?? PreviewTrayHost.PanelWidth;
+            panel.Height = previewSize?.Height ?? (panelMode switch
+            {
+                TrayPanelBoard.Expanded => 695,
+                TrayPanelBoard.Grid => 550,
+                TrayPanelBoard.GridOpen => 677,
+                _ => 588,
+            });
+            window = trayWindow;
+            window.Content = panel;
             double panelScale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
             window.AppWindow.ResizeClient(new SizeInt32(
                 (int)Math.Round(panel.Width * panelScale), (int)Math.Round(panel.Height * panelScale)));
-            CaptureOnLoad(window, panel, snapshotPath!, includeBounds: true);
+            if (snapshotPath is not null) CaptureOnLoad(window, panel, snapshotPath, includeBounds: true);
             window.Activate();
             return true;
         }
@@ -337,6 +365,8 @@ internal sealed partial class HomePreview
                 }
                 window.DispatcherQueue.TryEnqueue(async () => await tray.CheckAndCapture(snapshotPath));
             }
+            else if (checkTrayControls && attached)
+                window.DispatcherQueue.TryEnqueue(tray.OpenForControlCheck);
         }
         window.Activate();
         return true;

@@ -15,7 +15,7 @@ internal sealed partial class HomePreview
     private long? expandedTrayCourse;
     private Action? refreshTrayLayout;
 
-    private FrameworkElement BuildTrayPanel(Action<Action?> open, Action quit)
+    private FrameworkElement BuildTrayPanel(Action<Action?> open, Action quit, Action? resize = null)
     {
         var root = new Grid { Background = Brush("BbAcrylicBrush"), RequestedTheme = navigation.RequestedTheme };
         AutomationProperties.SetAutomationId(root, "tray.panel");
@@ -40,6 +40,8 @@ internal sealed partial class HomePreview
         var grid = new ToggleButton { Content = new SymbolIcon(Symbol.ViewAll), Width = 36, Height = 30 };
         AutomationProperties.SetName(list, S("list_ead496"));
         AutomationProperties.SetName(grid, S("grid_a1b9db"));
+        AutomationProperties.SetAutomationId(list, "tray.layout.list");
+        AutomationProperties.SetAutomationId(grid, "tray.layout.grid");
         var layouts = new StackPanel { Orientation = Orientation.Horizontal };
         AutomationProperties.SetAutomationId(layouts, "tray.viewToggle");
         layouts.Children.Add(list);
@@ -56,7 +58,8 @@ internal sealed partial class HomePreview
         var coursesHeader = TrayRow(null, courseLabel, layouts, 32);
         AutomationProperties.SetAutomationId(coursesHeader, "tray.coursesHeader");
         body.Children.Add(coursesHeader);
-        var rows = new StackPanel { Spacing = 2 };
+        var rows = new StackPanel();
+        bool narrowTiles = false;
         AutomationProperties.SetAutomationId(rows, "tray.courses");
         body.Children.Add(rows);
 
@@ -107,12 +110,23 @@ internal sealed partial class HomePreview
         list.Click += (_, _) => { trayGrid = false; SetLayout(); };
         grid.Click += (_, _) => { trayGrid = true; SetLayout(); };
         refreshTrayLayout = SetLayout;
+        rows.SizeChanged += (_, e) =>
+        {
+            bool newCompact = e.NewSize.Width is > 0 and < 300;
+            if (narrowTiles == newCompact) return;
+            narrowTiles = newCompact;
+            if (trayGrid) RefreshCourses();
+        };
         SetLayout();
         RefreshHero();
         return root;
 
         void RefreshHero() => hero.Child = TrayHero(open, RefreshHero);
-        void RefreshCourses() => RenderTrayCourses(rows, open, RefreshCourses);
+        void RefreshCourses()
+        {
+            RenderTrayCourses(rows, open, RefreshCourses, RefreshHero, narrowTiles);
+            resize?.Invoke();
+        }
     }
 
     private Border TrayHero(Action<Action?> open, Action refresh)
@@ -187,86 +201,6 @@ internal sealed partial class HomePreview
         heroBody.Children.Add(TrayRow(null, Text(remaining, "BbCaptionTextStyle", secondary: true), done, 36));
         card.Child = heroBody;
         return card;
-    }
-
-    private void RenderTrayCourses(StackPanel rows, Action<Action?> open, Action refresh)
-    {
-        rows.Children.Clear();
-        Grid? pair = null;
-        for (int index = 0; index < fixture.Cards.Length; index++)
-        {
-            Course course = fixture.Cards[index];
-            bool expanded = expandedTrayCourse == course.CourseId;
-            var title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var courseNames = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            courseNames.Children.Add(Text(course.CourseId == 103 ? course.Name : course.ShortName, "BbBodyStrongTextStyle"));
-            if (course.Mark > 0) courseNames.Children.Add(Badge($"● {Count("new_03adbb", course.Mark)}", "BbNewBackgroundBrush", "BbNewInkBrush"));
-            title.Children.Add(courseNames);
-            var detailsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            detailsRow.Children.Add(Text(Count("to_watch_bb659b", course.ToWatch), "BbCaptionTextStyle", secondary: true));
-            if (course.Status is not null)
-            {
-                var (key, ink) = CourseStatus(course.Status);
-                detailsRow.Children.Add(Text("●", "BbCaptionTextStyle", color: ink));
-                detailsRow.Children.Add(Text(S(key), "BbCaptionTextStyle", secondary: true));
-            }
-            title.Children.Add(detailsRow);
-            var bars = BuildHistogram(course, 18);
-            bars.Width = 64;
-            bars.ColumnSpacing = 0.75;
-            var card = new Button
-            {
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Padding = new Thickness(8, 0, 12, 0), CornerRadius = Radius,
-                Background = expanded ? Brush("BbSelectionBrush") : new SolidColorBrush(Colors.Transparent),
-                BorderThickness = new Thickness(0),
-            };
-            if (trayGrid)
-            {
-                var tile = new StackPanel { Spacing = 4, Padding = new Thickness(0, 8, 0, 8) };
-                tile.Children.Add(TrayRow(TrayCourseArt(course, 38), Text(course.ShortName, "BbBodyStrongTextStyle"), null, 38));
-                tile.Children.Add(Text(Format("to_watch_h_99a75e", course.ToWatch, course.HoursLeft), "BbCaptionTextStyle", secondary: true));
-                card.Content = tile;
-                card.Background = Brush("BbControlBrush");
-            }
-            else
-            {
-                var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-                trailing.Children.Add(bars);
-                trailing.Children.Add(Text("›", "BbHeadingTextStyle", secondary: true));
-                var row = TrayRow(TrayCourseArt(course, 38), title, trailing, 56);
-                row.SizeChanged += (_, e) => bars.Visibility = e.NewSize.Width >= 300 ? Visibility.Visible : Visibility.Collapsed;
-                card.Content = row;
-            }
-
-            void OpenCourse() => open(() => SelectCourse(course.CourseId));
-            card.Click += (_, _) =>
-            {
-                expandedTrayCourse = expanded ? null : course.CourseId;
-                refresh();
-            };
-            AutomationProperties.SetName(card, course.Name);
-            AutomationProperties.SetAutomationId(card, $"tray.course[{index}]");
-            if (trayGrid)
-            {
-                if (pair is null || index % 2 == 0 || pair.Children.Count == 2)
-                {
-                    pair = new Grid { ColumnSpacing = 6 };
-                    pair.ColumnDefinitions.Add(new ColumnDefinition());
-                    pair.ColumnDefinitions.Add(new ColumnDefinition());
-                    rows.Children.Add(pair);
-                }
-                Grid.SetColumn(card, pair.Children.Count);
-                pair.Children.Add(card);
-            }
-            else rows.Children.Add(card);
-
-            if (!expanded) continue;
-            var details = new Button { Content = course.NextTitle ?? course.Name, HorizontalAlignment = HorizontalAlignment.Stretch };
-            details.Click += (_, _) => OpenCourse();
-            rows.Children.Add(details);
-            pair = null;
-        }
     }
 
     private void SelectCourse(long id) => SelectNavigationItem(id);

@@ -16,11 +16,13 @@ internal sealed partial class PreviewTrayHost
     private readonly Window main;
     private readonly NativeTrayIcon icon;
     private readonly Func<string, string> localize;
-    private readonly Func<Action<Action?>, Action, FrameworkElement> buildPanel;
+    private readonly Func<Action<Action?>, Action, Action, FrameworkElement> buildPanel;
     private Window? panel;
     private bool exiting;
+    private bool relayoutQueued;
+    private bool keepOpenForControlCheck;
 
-    internal PreviewTrayHost(Window main, Func<string, string> localize, Func<Action<Action?>, Action, FrameworkElement> buildPanel)
+    internal PreviewTrayHost(Window main, Func<string, string> localize, Func<Action<Action?>, Action, Action, FrameworkElement> buildPanel)
     {
         this.main = main;
         this.localize = localize;
@@ -49,6 +51,14 @@ internal sealed partial class PreviewTrayHost
         return true;
     }
 
+    internal void OpenForControlCheck()
+    {
+        // An external UI Automation client may activate another window before invoking a control.
+        keepOpenForControlCheck = true;
+        main.AppWindow.Hide();
+        TogglePanel();
+    }
+
     private void TogglePanel()
     {
         if (exiting) return;
@@ -66,7 +76,7 @@ internal sealed partial class PreviewTrayHost
 
     private Window CreatePanel()
     {
-        var window = new Window { Title = localize("beepbar_34eb1f"), Content = buildPanel(OpenMain, Quit) };
+        var window = new Window { Title = localize("beepbar_34eb1f"), Content = buildPanel(OpenMain, Quit, RequestRelayout) };
         var presenter = OverlappedPresenter.CreateForToolWindow();
         presenter.SetBorderAndTitleBar(false, false);
         presenter.IsResizable = false;
@@ -77,7 +87,8 @@ internal sealed partial class PreviewTrayHost
         window.AppWindow.IsShownInSwitchers = false;
         window.Activated += (_, e) =>
         {
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !icon.CursorIsOverIcon()) HidePanel();
+            if (!keepOpenForControlCheck && e.WindowActivationState == WindowActivationState.Deactivated && !icon.CursorIsOverIcon())
+                HidePanel();
         };
         window.AppWindow.Closing += (_, e) =>
         {
@@ -94,6 +105,16 @@ internal sealed partial class PreviewTrayHost
         };
         ((FrameworkElement)window.Content).KeyboardAccelerators.Add(escape);
         return window;
+    }
+
+    private void RequestRelayout()
+    {
+        if (exiting || relayoutQueued || panel?.AppWindow.IsVisible != true) return;
+        relayoutQueued = main.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            relayoutQueued = false;
+            if (!exiting && panel?.AppWindow.IsVisible == true) PositionPanel(icon.Anchor(), panel);
+        });
     }
 
     private void PositionPanel(PointInt32 anchor, Window window)
@@ -124,10 +145,17 @@ internal sealed partial class PreviewTrayHost
             x = anchor.X < work.X ? work.X : workRight - width;
             y = anchor.Y - height / 2;
         }
+        x = Math.Clamp(x, work.X, workRight - width);
+        y = Math.Clamp(y, work.Y, workBottom - height);
+        if (window.AppWindow.IsVisible)
+        {
+            // The borderless panel has the same client and window bounds. A single native
+            // resize and move keeps the open panel focused during an accordion change.
+            const uint noZOrderOrActivation = 0x0004 | 0x0010;
+            if (SetWindowPos(WindowNative.GetWindowHandle(window), 0, x, y, width, height, noZOrderOrActivation) != 0) return;
+        }
         window.AppWindow.ResizeClient(new SizeInt32(width, height));
-        window.AppWindow.Move(new PointInt32(
-            Math.Clamp(x, work.X, workRight - width),
-            Math.Clamp(y, work.Y, workBottom - height)));
+        window.AppWindow.Move(new PointInt32(x, y));
     }
 
     private void HidePanel()
@@ -203,5 +231,8 @@ internal sealed partial class PreviewTrayHost
 
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint window);
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 }
 #endif

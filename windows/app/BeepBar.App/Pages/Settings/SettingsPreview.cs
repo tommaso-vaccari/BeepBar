@@ -129,6 +129,16 @@ internal sealed partial class HomePreview
                             trayGrid = option == "Griglia";
                             refreshTrayLayout?.Invoke();
                         }
+                        else if (name == "Avanzamento")
+                        {
+                            trayProgressMode = option switch
+                            {
+                                "Torta" => TrayProgressMode.Pie,
+                                "Nascosto" => TrayProgressMode.Hidden,
+                                _ => TrayProgressMode.Histogram,
+                            };
+                            refreshTrayLayout?.Invoke();
+                        }
                         Draw();
                     }));
                 return Line(name, detail, controls);

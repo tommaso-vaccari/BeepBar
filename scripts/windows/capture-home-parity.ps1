@@ -5,7 +5,7 @@ param(
     [Parameter(Mandatory)] [string]$RunDirectory,
     [Parameter(Mandatory)] [string]$ReferenceDirectory,
     [string]$Python = 'python',
-    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark', 'WinTray', 'WinTrayDark', 'WinCourse', 'WinCourseDark', 'WinSettings', 'WinSettingsDark', 'WinSettingsAspetto', 'WinLecture', 'WinLectureDark', 'WinPlayer')]
+    [ValidateSet('WinHome', 'WinHomeDark', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark', 'WinTray', 'WinTrayDark', 'WinCourse', 'WinCourseDark', 'WinSettings', 'WinSettingsDark', 'WinSettingsAspetto', 'WinLecture', 'WinLectureDark', 'WinPlayer', 'WinOnboarding1', 'WinOnboarding2', 'WinOnboarding3', 'WinOnboardingDark')]
     [string[]]$Boards = @('WinHome', 'WinHomeDark')
 )
 
@@ -30,7 +30,7 @@ foreach ($board in $Boards) {
     foreach ($argument in '--parity', $board, '--snapshot', $snapshot) {
         $start.ArgumentList.Add($argument)
     }
-    if ($board -eq 'WinHome') { $start.ArgumentList.Add('--check-preview') }
+    if ($board -in @('WinHome', 'WinOnboarding1')) { $start.ArgumentList.Add('--check-preview') }
 
     $process = [Diagnostics.Process]::Start($start)
     try {
@@ -54,7 +54,9 @@ foreach ($board in $Boards) {
         }
     }
     $geometry = Get-Content -LiteralPath $bounds -Raw | ConvertFrom-Json
-    $surface = if ($board.StartsWith('WinTray')) { 'tray.panel' } else { 'window' }
+    $surface = if ($board.StartsWith('WinTray')) { 'tray.panel' }
+        elseif ($board.StartsWith('WinOnboarding')) { 'onboarding' }
+        else { 'window' }
     $window = @($geometry.elements | Where-Object name -eq $surface)
     if ($geometry.scale -le 0 -or $window.Count -ne 1 -or $geometry.elements.Count -le 1) {
         throw "Capture did not produce window and element bounds for $board."

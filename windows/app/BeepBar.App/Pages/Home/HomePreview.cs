@@ -111,12 +111,28 @@ internal sealed partial class HomePreview
         window = null;
         int parity = Array.IndexOf(args, "--parity");
         bool isParity = parity >= 0;
-        if (!isParity && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
+        int onboarding = Array.IndexOf(args, "--preview-onboarding");
+        if (!isParity && onboarding < 0 && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
         bool trayBoard = board is "WinTray" or "WinTrayDark";
         bool fullBoard = board == "WinPlayer";
         bool launchFullPlayer = fullBoard;
+        int onboardingStep = board switch
+        {
+            "WinOnboarding1" or "WinOnboardingDark" => 1,
+            "WinOnboarding2" => 2,
+            "WinOnboarding3" => 3,
+            _ => 0,
+        };
+        if (onboarding >= 0)
+        {
+            if (isParity) return InvalidLaunch("--preview-onboarding is for the interactive preview.");
+            onboardingStep = 1;
+            if (onboarding + 1 < args.Length && !args[onboarding + 1].StartsWith("--", StringComparison.Ordinal)
+                && (!int.TryParse(args[onboarding + 1], out onboardingStep) || onboardingStep is < 1 or > 3))
+                return InvalidLaunch("--preview-onboarding accepts an optional step between 1 and 3.");
+        }
         var target = board switch
         {
             "WinHome" or "WinHomeDark" => View.Home,
@@ -127,8 +143,8 @@ internal sealed partial class HomePreview
             "WinLecture" or "WinLectureDark" or "WinPlayer" => View.Lecture,
             _ => (View?)null,
         };
-        if (isParity && target is null && !trayBoard)
-            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews, WinCourse, WinSettings, WinTray, WinLecture and WinPlayer.");
+        if (isParity && target is null && !trayBoard && onboardingStep == 0)
+            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews, WinCourse, WinSettings, WinTray, WinLecture, WinPlayer and WinOnboarding.");
 
         bool checkTray = args.Contains("--check-tray", StringComparer.Ordinal);
         int screenshot = Array.IndexOf(args, "--snapshot");
@@ -151,7 +167,7 @@ internal sealed partial class HomePreview
         {
             string? page = pageIndex + 1 < args.Length ? args[pageIndex + 1] : null;
             launchFullPlayer = string.Equals(page, "Player", StringComparison.OrdinalIgnoreCase);
-            if (isParity) return InvalidLaunch("--preview-page is for the interactive preview.");
+            if (isParity || onboardingStep > 0) return InvalidLaunch("--preview-page requires the main interactive preview.");
             if (launchFullPlayer) target = View.Lecture;
             else if (Enum.TryParse(page, ignoreCase: true, out View view) && Enum.IsDefined(view)) target = view;
             else return InvalidLaunch("--preview-page requires Home, Watchlist, News, Course, Settings, Lecture or Player.");
@@ -166,6 +182,12 @@ internal sealed partial class HomePreview
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
             capturePlayer = snapshotPath is not null,
         };
+        if (onboardingStep > 0)
+        {
+            if (checkTray) return InvalidLaunch("--check-tray requires the main preview.");
+            window = preview.LaunchOnboarding(onboardingStep, isParity, snapshotPath, previewSize, args.Contains("--check-preview", StringComparer.Ordinal));
+            return true;
+        }
         if (trayBoard)
         {
             var panel = preview.BuildTrayPanel(_ => { }, () => { });
@@ -183,9 +205,7 @@ internal sealed partial class HomePreview
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
         window = new Window { Title = title, Content = root, ExtendsContentIntoTitleBar = true };
-        preview.previewWindow = window;
-        window.AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange) preview.UpdatePlaybackClock(); };
-        window.Closed += (_, _) => preview.playbackTimer?.Stop();
+        preview.BindPreviewPlayback(window);
         window.SetTitleBar(titleBar);
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "BeepBar.ico"));
         var display = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary);
@@ -248,6 +268,13 @@ internal sealed partial class HomePreview
         }
         window.Activate();
         return true;
+    }
+
+    private void BindPreviewPlayback(Window window)
+    {
+        previewWindow = window;
+        window.AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange) UpdatePlaybackClock(); };
+        window.Closed += (_, _) => playbackTimer?.Stop();
     }
 
     private static void CaptureOnLoad(Window window, FrameworkElement root, string path, bool includeBounds, Func<Task>? beforeCapture = null)

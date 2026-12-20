@@ -8,5 +8,40 @@
     "it": "BeepBar non può avviarsi: la libreria Core è alla versione {0}, ma l'app richiede la {1}. Reinstalla BeepBar.",
     "en": "BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.",
     "comment": "{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch"
+  },
+  "OnboardingWelcomeWindows": {
+    "it": "Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?",
+    "en": "Keeps course materials and recorded lectures on your PC, always up to date. Where do your courses come from?",
+    "comment": "Windows device wording for first run"
+  },
+  "OnboardingPolimiAccountWindows": {
+    "it": "Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.",
+    "en": "Sign in once with your Polimi credentials. They stay in Windows Credential Manager.",
+    "comment": "Windows first-run account board"
+  },
+  "OnboardingMoodleAccountWindows": {
+    "it": "Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.",
+    "en": "Sign in once with your university credentials. They stay in Windows Credential Manager.",
+    "comment": "Windows first-run account board for a Moodle area"
+  },
+  "OnboardingPreviewAccount": {
+    "it": "Collega account di prova",
+    "en": "Connect demo account",
+    "comment": "Confirmation for the first-run account fixture"
+  },
+  "OnboardingPreviewAccountNote": {
+    "it": "L’anteprima usa un account di prova. Non servono credenziali.",
+    "en": "The preview uses a demo account. No credentials are needed.",
+    "comment": "Makes the fixture boundary visible before sign-in"
+  },
+  "OnboardingPreviewRecordings": {
+    "it": "Collega le registrazioni di prova",
+    "en": "Connect demo recordings",
+    "comment": "Confirmation for the optional recordings fixture"
+  },
+  "OnboardingPreviewFolderNote": {
+    "it": "Scegli una cartella di esempio per l’anteprima.",
+    "en": "Choose an example folder for the preview.",
+    "comment": "The first-run fixture does not touch the user's filesystem"
   }
 }

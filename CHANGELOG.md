@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 2026-12-19
+## 2026-12-20
 
 ### Release highlights
 

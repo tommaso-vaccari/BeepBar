@@ -61,6 +61,10 @@ import os
         Task.detached(priority: .userInitiated) { await pipeline.prefetch() }
     }
 
+    func prepare(at position: TimeInterval, margin: TimeInterval) async throws -> ClosedRange<TimeInterval> {
+        try await pipeline.prepare(at: position, margin: margin)
+    }
+
     func stop() {
         guard !stopped else { return }
         stopped = true
@@ -577,6 +581,30 @@ actor LiveAudioPipeline {
             }
             throw CancellationError()
         }
+    }
+
+    /// Makes the segments that cover `position` and `position + margin` (as the player would ask
+    /// for them), so a player started on them finds them cached, and returns the span of media
+    /// time they cover. The last segment's span reaches `.infinity`: nothing follows it, so a
+    /// position near the end of the lecture is covered by it. Used to switch a lecture that began
+    /// on Webex's own audio over to this one (`RecordingsController.runEnhancedSwitch`).
+    func prepare(at position: Double, margin: Double) async throws -> ClosedRange<Double> {
+        let (lecture, _) = try await self.lecture()
+        let segments = lecture.segments
+        guard !segments.isEmpty else { throw PipelineError.notFound }
+        var starts: [Double] = []
+        var total = 0.0
+        for segment in segments { starts.append(total); total += segment.duration }
+        func index(at time: Double) -> Int {
+            let clamped = max(0, time)
+            return starts.lastIndex { $0 <= clamped } ?? 0
+        }
+        let first = index(at: position)
+        let last = max(first, index(at: position + margin))
+        // The player's own order: the segment it needs now, then the one after it.
+        for k in first...last { _ = try await segment(k) }
+        let end = last == segments.count - 1 ? Double.infinity : starts[last] + segments[last].duration
+        return starts[first]...end
     }
 
     /// Ends everything and deletes the session's files.

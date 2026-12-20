@@ -496,6 +496,13 @@ enum RecordingPlayerError: Error {
     /// reported the seek done. Playback still starts only once the item is ready AND this has
     /// landed, so the progress observer never reads a time from before the jump.
     private var earlySeek: (target: TimeInterval, landed: Bool)?
+    /// Set by the caller just before a `play` that swaps the audio source of the lecture on
+    /// screen (the switch from Webex's own audio to the enhanced one): the resume position is
+    /// then honoured even within `RecordingPlayerPolicy.resumeMargin` of the start, which would
+    /// otherwise play the first seconds again. Consumed by that `play`.
+    var exactResumeForNextPlay = false
+    /// The smallest resume position the current item honours (`exactResumeForNextPlay`).
+    private var resumeMinimum = RecordingPlayerPolicy.resumeMargin
     /// Where an in-flight seek is going. `currentTime()` still reports the old position until the
     /// seek lands, so repeated skips (a held L) accumulate from here, and a checkpoint taken
     /// meanwhile reports where the student is going.
@@ -721,7 +728,9 @@ enum RecordingPlayerError: Error {
         rateSupport = .unknown
         pendingSeekTarget = nil
         checkpointedSincePlaying = false
-        pendingStartAt = RecordingPlayerPolicy.acceptsStartAt(startAt) ? startAt : nil
+        resumeMinimum = exactResumeForNextPlay ? 0.25 : RecordingPlayerPolicy.resumeMargin
+        exactResumeForNextPlay = false
+        pendingStartAt = RecordingPlayerPolicy.acceptsStartAt(startAt, minimum: resumeMinimum) ? startAt : nil
         earlySeek = nil
         isResuming = pendingStartAt != nil
         playWhenSettled = true
@@ -1056,7 +1065,7 @@ enum RecordingPlayerError: Error {
             return
         }
         pendingStartAt = nil
-        let target = RecordingPlayerPolicy.resumePosition(startAt: startAt, duration: Self.seconds(item.duration))
+        let target = RecordingPlayerPolicy.resumePosition(startAt: startAt, duration: Self.seconds(item.duration), minimum: resumeMinimum)
         if let early = earlySeek, early.target == startAt {
             guard target != nil else {
                 // The duration says the position was too close to the end to resume: undo the early

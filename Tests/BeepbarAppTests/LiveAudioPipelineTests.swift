@@ -334,6 +334,23 @@ struct LiveAudioPipelineTests {
         await pipeline.stop()
     }
 
+    /// `prepare` makes the segments covering a position and a margin after it, and answers with
+    /// the media-time span they cover (open-ended after the last segment): what a player that
+    /// began on Webex's own audio waits for before switching to this session.
+    @Test func prepareMakesTheSegmentsAroundAPosition() async throws {
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let pipeline = pipeline(SyntheticWebex(fragments: 8), FakeFFmpeg(), FakeIsolator())
+        let inside = try await pipeline.prepare(at: 65, margin: 3)
+        #expect(inside == 60...90)
+        let straddling = try await pipeline.prepare(at: 88, margin: 3)
+        #expect(straddling == 60...120)
+        let last = try await pipeline.prepare(at: 235, margin: 3)
+        #expect(last.lowerBound == 210 && last.upperBound == .infinity)
+        let beyond = try await pipeline.prepare(at: 10_000, margin: 3)
+        #expect(beyond.lowerBound == 210)
+        await pipeline.stop()
+    }
+
     /// A piece replaced by one made with different surroundings while a segment still waits to
     /// use it stays on disk until that segment is made, and goes afterwards. Here segment 6
     /// waits for its next piece holding piece 6 (no lead-in, with its tail) when the step back

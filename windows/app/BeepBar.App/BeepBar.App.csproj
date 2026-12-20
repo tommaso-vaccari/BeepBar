@@ -40,6 +40,7 @@
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Content Include="Assets\AppIcon\Tiles\Square44x44Logo.targetsize-256.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\HomeCourses\*.png" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\..\docs\windows\contract\home\Home.json" LogicalName="BeepBar.Preview.Home.json" />
     <EmbeddedResource Include="Pages\Home\WinHome.Board.json" LogicalName="BeepBar.Preview.WinHome.json" />
   </ItemGroup>

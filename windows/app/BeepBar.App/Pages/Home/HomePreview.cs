@@ -42,7 +42,7 @@ internal sealed partial class HomePreview
         OpenPaneLength = 272, // win.css .side and .main
     };
     private readonly Grid body = new() { ColumnSpacing = 12 };
-    private readonly StackPanel detailColumn = new() { Spacing = 12 };
+    private readonly Grid detailColumn = new();
     private readonly Grid pageHeader = new() { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 12) };
     private readonly Border coursePanel;
     private readonly Border lessonPanel;
@@ -113,8 +113,9 @@ internal sealed partial class HomePreview
         bool isParity = parity >= 0;
         int onboarding = Array.IndexOf(args, "--preview-onboarding");
         int organizeIndex = Array.IndexOf(args, "--preview-organize");
+        int homeLayoutIndex = Array.IndexOf(args, "--preview-home-layout");
         bool launchQuickLook = args.Contains("--preview-quick-look", StringComparer.Ordinal);
-        if (!isParity && onboarding < 0 && organizeIndex < 0 && !launchQuickLook
+        if (!isParity && onboarding < 0 && organizeIndex < 0 && homeLayoutIndex < 0 && !launchQuickLook
             && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
@@ -138,7 +139,8 @@ internal sealed partial class HomePreview
         }
         var target = board switch
         {
-            "WinHome" or "WinHomeDark" or "WinCourseMenu" => View.Home,
+            "WinHome" or "WinHomeDark" or "WinHomeStriscia" or "WinHomeStrisciaDark" or "WinHomeRighe" or "WinHomeGriglia"
+                or "WinCourseMenu" => View.Home,
             "WinWatchlist" or "WinWatchlistDark" => View.Watchlist,
             "WinNews" or "WinNewsDark" => View.News,
             "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" or "WinCourseCtx"
@@ -223,6 +225,20 @@ internal sealed partial class HomePreview
         }
         bool dark = isParity ? board is "WinCourseExcluded" or "WinOrganize3" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
             : args.Contains("--dark", StringComparer.Ordinal);
+        HomeLayoutMode layout = board switch
+        {
+            "WinHomeStriscia" or "WinHomeStrisciaDark" => HomeLayoutMode.Strip,
+            "WinHomeRighe" => HomeLayoutMode.Rows,
+            "WinHomeGriglia" => HomeLayoutMode.Grid,
+            _ => isParity || snapshotPath is not null ? HomeLayoutMode.Column : SavedHomeLayout(),
+        };
+        if (homeLayoutIndex >= 0)
+        {
+            if (isParity || onboardingStep > 0 || organizeStep > 0 || launchQuickLook || homeLayoutIndex + 1 >= args.Length
+                || !Enum.TryParse(args[homeLayoutIndex + 1], ignoreCase: true, out layout) || !Enum.IsDefined(layout))
+                return InvalidLaunch("--preview-home-layout requires Column, Strip, Rows or Grid in the main interactive preview.");
+            target = View.Home;
+        }
         var preview = new HomePreview(dark, useContractFixture, isParity)
         {
             parityCourseSelection = board is "WinCourse" or "WinCourseDark",
@@ -230,6 +246,9 @@ internal sealed partial class HomePreview
             courseMenuBoard = menuVariant,
             initialOrganizeStep = organizeStep,
             initialQuickLook = launchQuickLook || board is "WinQuickLook" or "WinQuickLookDark",
+            homeLayout = layout,
+            persistHomeLayout = !isParity && snapshotPath is null && homeLayoutIndex < 0,
+            useExportedArtworkFallback = isParity,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
             capturePlayer = snapshotPath is not null,
         };
@@ -443,12 +462,9 @@ internal sealed partial class HomePreview
             commands.Children.Add(courseToolbar);
             Grid.SetColumn(courseMore, 2);
             commands.Children.Add(courseMore);
-            if (fixture.ViewLabel is not null)
-            {
-                var views = new DropDownButton { Content = fixture.ViewLabel, IsEnabled = false, Margin = new Thickness(0, 0, 10, 0) };
-                Grid.SetColumn(views, 1);
-                commands.Children.Add(views);
-            }
+            homeLayoutPicker = BuildHomeLayoutPicker(fixture.ViewLabel ?? S("view_6d01e1"));
+            Grid.SetColumn(homeLayoutPicker, 1);
+            commands.Children.Add(homeLayoutPicker);
             var status = new StackPanel
             {
                 Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
@@ -460,6 +476,13 @@ internal sealed partial class HomePreview
             commands.Children.Add(status);
             Grid.SetColumn(sync, 4);
             commands.Children.Add(sync);
+            Grid.SetColumn(commands, 1);
+            header.Children.Add(commands);
+        }
+        else
+        {
+            homeLayoutPicker = BuildHomeLayoutPicker(S("view_6d01e1"));
+            commands.Children.Add(homeLayoutPicker);
             Grid.SetColumn(commands, 1);
             header.Children.Add(commands);
         }
@@ -484,8 +507,13 @@ internal sealed partial class HomePreview
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.SizeChanged += (_, _) => PlacePanels();
+        coursePanel.SizeChanged += (_, _) => PlacePanels();
         body.Children.Add(coursePanel);
         Grid.SetColumn(detailColumn, 1);
+        detailColumn.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        detailColumn.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        detailColumn.ColumnDefinitions.Add(new ColumnDefinition());
+        detailColumn.ColumnDefinitions.Add(new ColumnDefinition());
         detailColumn.Children.Add(lessonPanel);
         detailColumn.Children.Add(filePanel);
         body.Children.Add(detailColumn);
@@ -499,6 +527,7 @@ internal sealed partial class HomePreview
         {
             watchlistPanel.MinHeight = Math.Max(0, args.NewSize.Height - 106);
             if (settingsPage is not null) settingsPage.Height = Math.Max(240, args.NewSize.Height - 36);
+            UpdateHomeLayoutTiles();
         };
         navigation.Content = pageScroll;
         navigation.SelectionChanged += (_, args) =>
@@ -599,6 +628,11 @@ internal sealed partial class HomePreview
 
     private void Render()
     {
+        if (homeLayoutPicker is { } picker)
+        {
+            picker.IsEnabled = currentView == View.Home;
+            picker.Visibility = currentView == View.Home || fixture.ViewLabel is not null ? Visibility.Visible : Visibility.Collapsed;
+        }
         DrawCourseToolbar(currentView == View.Course && courseFilter is long courseId ? courses[courseId] : null);
         courseToolbar.Visibility = currentView == View.Course && pageHeader.ActualWidth >= 730 ? Visibility.Visible : Visibility.Collapsed;
         if (currentView != View.Course)
@@ -608,7 +642,8 @@ internal sealed partial class HomePreview
         }
         bool hasDedicatedPage = currentView != View.Home;
         pageHeader.Visibility = currentView == View.Settings ? Visibility.Collapsed : Visibility.Visible;
-        pageHeader.Margin = new Thickness(0, 0, 0, currentView == View.Course ? 8 : 12);
+        pageHeader.Margin = new Thickness(0, 0, 0, currentView == View.Course ? 8
+            : currentView == View.Home && homeLayout != HomeLayoutMode.Column ? 6 : 12);
         body.Visibility = hasDedicatedPage ? Visibility.Collapsed : Visibility.Visible;
         secondaryPage.Visibility = hasDedicatedPage ? Visibility.Visible : Visibility.Collapsed;
         if (hasDedicatedPage)
@@ -639,17 +674,10 @@ internal sealed partial class HomePreview
             ? $"{Day(fixture.Date, "dddd d MMMM")}{(fixture.Date is null ? "" : " · ")}{Count("lessons_to_watch_b3e20a", fixture.ToWatchTotal)} · {Count("new_files_4344f0", fixture.NewFilesTotal)}"
             : string.Empty;
         resultsTitle.Visibility = resultsTitle.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        courseCards.Children.Clear();
         lessonRows.Children.Clear();
         fileRows.Children.Clear();
         if (currentView == View.Home)
-        {
-            foreach (Course course in fixture.Cards.Where(c => Matches(c.Name, c.ShortName)))
-            {
-                courseCards.Children.Add(CourseCard(course, courseCards.Children.Count));
-            }
-            ShowEmpty(courseCards, "no_results_769bd0");
-        }
+            RenderHomeCards(fixture.Cards.Where(c => Matches(c.Name, c.ShortName)).ToArray());
 
         foreach (Lesson lesson in fixture.LessonRows.Where(l => InCourse(l.CourseId) && Matches(l.Title, CourseName(l.CourseId))))
         {
@@ -688,12 +716,22 @@ internal sealed partial class HomePreview
     {
         bool hasCourses = currentView == View.Home;
         bool stack = hasCourses && body.ActualWidth is > 0 and < 700;
+        bool strip = hasCourses && homeLayout == HomeLayoutMode.Strip;
+        bool splitDetail = strip && !stack;
         body.ColumnDefinitions[0].Width = new GridLength(hasCourses ? 2 : 0, GridUnitType.Star);
         body.ColumnDefinitions[1].Width = new GridLength(stack ? 0 : 3, GridUnitType.Star);
-        body.ColumnSpacing = hasCourses && !stack ? 12 : 0;
-        body.RowSpacing = stack ? 12 : 0;
-        Grid.SetRow(detailColumn, stack ? 1 : 0);
-        Grid.SetColumn(detailColumn, stack ? 0 : 1);
+        body.ColumnSpacing = hasCourses && !stack && !strip ? 12 : 0;
+        body.RowSpacing = stack || strip ? 12 : 0;
+        Grid.SetColumnSpan(coursePanel, strip ? 2 : 1);
+        Grid.SetRow(detailColumn, stack || strip ? 1 : 0);
+        Grid.SetColumn(detailColumn, stack || strip ? 0 : 1);
+        Grid.SetColumnSpan(detailColumn, strip ? 2 : 1);
+        detailColumn.RowSpacing = splitDetail ? 0 : 12;
+        detailColumn.ColumnSpacing = splitDetail ? 12 : 0;
+        detailColumn.ColumnDefinitions[1].Width = new GridLength(splitDetail ? 1 : 0, GridUnitType.Star);
+        Grid.SetColumn(filePanel, splitDetail ? 1 : 0);
+        Grid.SetRow(filePanel, splitDetail ? 0 : 1);
+        SizeHomeLayoutPanels(stack, strip);
     }
 
     private void ShowEmpty(StackPanel panel, string key)
@@ -751,12 +789,7 @@ internal sealed partial class HomePreview
                     Text(course.NextProgress > 0 ? $"{course.NextProgress}%" : Duration(course.NextMinutes), "BbCaptionTextStyle", secondary: true), rowHeight: 36, inset: 0),
             };
             AutomationProperties.SetName(playNext, Format("resume_e7115f", course.NextTitle));
-            playNext.Click += (_, _) =>
-            {
-                var lesson = ReadCourseLessons(course).FirstOrDefault(candidate => candidate.Number == course.NextNumber)
-                    ?? new CourseLesson(course.NextNumber, course.NextTitle, fixture.Date ?? new DateOnly(2026, 12, 2), course.NextMinutes, course.NextProgress);
-                OpenLecture(course, lesson, play: true);
-            };
+            playNext.Click += (_, _) => OpenHomeNextLesson(course);
             next.Children.Add(playNext);
             var attended = Badge($"✓ {S("in_class_ebe6a9")}", "BbOkBackgroundBrush", "BbOkInkBrush");
             Grid.SetColumn(attended, 1);

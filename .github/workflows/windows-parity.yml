@@ -42,6 +42,10 @@ jobs:
           sparse-checkout: |
             docs/windows/parity/reference/WinHome.*
             docs/windows/parity/reference/WinHomeDark.*
+            docs/windows/parity/reference/WinHomeStriscia.*
+            docs/windows/parity/reference/WinHomeStrisciaDark.*
+            docs/windows/parity/reference/WinHomeRighe.*
+            docs/windows/parity/reference/WinHomeGriglia.*
             docs/windows/parity/reference/WinWatchlist.*
             docs/windows/parity/reference/WinWatchlistDark.*
             docs/windows/parity/reference/WinNews.*
@@ -94,7 +98,7 @@ jobs:
           ./scripts/windows/capture-home-parity.ps1 `
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
             -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
-            -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash,WinCourseMenu,WinCourseCtx,WinCourseDrag,WinCourseOrganized,WinCourseOrganizedDark,WinSheetOrganize,WinOrganize2,WinOrganize3,WinOrganize4,WinQuickLook,WinQuickLookDark
+            -Boards WinHome,WinHomeDark,WinHomeStriscia,WinHomeStrisciaDark,WinHomeRighe,WinHomeGriglia,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash,WinCourseMenu,WinCourseCtx,WinCourseDrag,WinCourseOrganized,WinCourseOrganizedDark,WinSheetOrganize,WinOrganize2,WinOrganize3,WinOrganize4,WinQuickLook,WinQuickLookDark
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
       - uses: actions/upload-artifact@v7
         with:

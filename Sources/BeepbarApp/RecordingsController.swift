@@ -342,6 +342,28 @@ struct RecordingsListing: Equatable {
     /// The kind of local filter the player is playing `audioLecture` through; nil when it plays
     /// Webex's own stream.
     private var enhancedAudioInUse: AudioEnhancementKind?
+    /// A Play with "Audio migliorato" on starts on Webex's own stream while the filter prepares
+    /// the part of the lecture the student is at; this is that wait, nil when none. `address` is
+    /// the filter's playlist, `generation` tells a switch that was replaced, cancelled or
+    /// finished from the task still working for it (`isCurrentSwitch`), `began` is when the
+    /// session started (for the log). Cleared by every path that ends the wait.
+    private var pendingEnhancement: PendingEnhancement?
+    private var enhancementTask: Task<Void, Never>?
+    private var enhancementGeneration = 0
+    private struct PendingEnhancement {
+        let recordingID: String
+        let kind: AudioEnhancementKind
+        let key: String
+        let address: URL
+        let generation: Int
+        let began: ContinuousClock.Instant
+    }
+    /// How far past the current position the filter's segments must reach before the switch,
+    /// so the new item does not run out of prepared audio the moment it starts.
+    nonisolated static let enhancedSwitchMargin: TimeInterval = 3
+    /// How many times the switch re-targets a position that moved on (a seek, a slow segment)
+    /// before it gives up and leaves the lecture on Webex's audio.
+    nonisolated static let enhancedSwitchAttempts = 8
     /// Where the filtered play started, for a filter that fails before anything played (the
     /// player then reports no position).
     private var enhancedStartAt: TimeInterval?
@@ -982,6 +1004,7 @@ struct RecordingsListing: Equatable {
         defaults.removeObject(forKey: Self.manualLessonsKey(owner: owner))
         // What enhanced audio remembers about this account's lectures. Never created just for
         // this: an enhancer that was never needed remembers nothing.
+        cancelEnhancedSwitch(reason: "identity-change", stopSession: false)
         audioEnhancer?.removeAll()
         studyLoaded = false
         loadStudy()
@@ -1344,6 +1367,7 @@ struct RecordingsListing: Equatable {
         forgetEmailOptOut()
         forgetExpiryNotice()
         // The filter reads this account's stream: it stops with it, and its memory goes.
+        cancelEnhancedSwitch(reason: "identity-change", stopSession: false)
         audioEnhancer?.removeAll()
         studyLoaded = false
         loadStudy()
@@ -3063,8 +3087,11 @@ struct RecordingsListing: Equatable {
     /// on and the filter hasn't failed for this lecture (so a failing filter can't loop).
     private func startPlayer(_ stream: RecordingStream, for recording: RecmanRecording, startAt: TimeInterval?, enhanced: AudioSwitch? = nil) {
         var played = stream
-        // Whatever stream this is, a recovery still waiting for its turn is moot.
+        // Whatever stream this is, a recovery still waiting for its turn is moot, and so is a
+        // switch to the filter that was waiting for the stream it replaces.
         cancelScheduledRecovery()
+        cancelEnhancedSwitch(reason: "superseded", stopSession: false)
+        var startedSession: (kind: AudioEnhancementKind, key: String, address: URL)?
         if let enhanced {
             enhancedAudioInUse = enhanced.kind
         } else {
@@ -3077,9 +3104,12 @@ struct RecordingsListing: Equatable {
                 audioLecture = (recording.id, key, stream)
                 let enhancer = currentAudioEnhancer()
                 let kind = preferredEnhancedAudioKind
+                // The player starts on Webex's own stream, not on the filter's address: the filter
+                // is ready only once its first segment is made (2-3 s), Webex's stream in a
+                // fraction of that. The filter works on the position meanwhile and the player
+                // switches to it (`runEnhancedSwitch`); `played` stays the original.
                 if defaults.bool(forKey: Self.prefersEnhancedAudioKey), enhancer.canStart(key), let url = enhancer.start(key: key, stream: stream.url, kind: kind) {
-                    played = RecordingStream(url: url, title: stream.title, duration: stream.duration, recordedAt: stream.recordedAt)
-                    enhancedAudioInUse = kind
+                    startedSession = (kind, key, url)
                 }
             } else {
                 audioLecture = nil
@@ -3097,6 +3127,8 @@ struct RecordingsListing: Equatable {
         let metadata = playbackMetadata(for: recording, stream: stream)
         playbackMetadata = (recording.id, metadata)
         (player as? RecordingPlayerController)?.prefersInlinePlayback = LectureOverlayPolicy.installs(route: lecturePlaybackRoute, recording: recording, owner: manualLessonOwner)
+        // A swap of audio source mid-lecture resumes exactly where it is, even in the first seconds.
+        (player as? RecordingPlayerController)?.exactResumeForNextPlay = enhanced != nil
         player.play(played.url, title: recording.title.isEmpty ? (stream.title ?? "") : recording.title, cookies: [], startAt: startAt, recordingID: recording.id, metadata: metadata)
         pendingPlayID = nil
         if let native = player as? RecordingPlayerController {
@@ -3104,6 +3136,9 @@ struct RecordingsListing: Equatable {
             let installs = LectureOverlayPolicy.installs(route: route, recording: recording, owner: manualLessonOwner)
             presentedLecture = installs ? route : nil
             native.configureLectureFullscreen(recordings: self, model: installs ? route.map { lectureModel(for: $0) } : nil)
+        }
+        if let startedSession {
+            beginEnhancedSwitch(recordingID: recording.id, kind: startedSession.kind, key: startedSession.key, address: startedSession.address)
         }
         publishAudioState()
         nowPlaying = nowPlaying.filter { $0.key == recording.id }
@@ -3208,6 +3243,7 @@ struct RecordingsListing: Equatable {
         menuPlayCourse = nil
         // The filter reads the going account's stream; its lecture is no one's now, and what
         // it remembers (lectures where it failed) goes with the account.
+        cancelEnhancedSwitch(reason: "identity-change", stopSession: false)
         audioEnhancer?.removeAll()
         audioLecture = nil
         enhancedAudioInUse = nil
@@ -3227,8 +3263,102 @@ struct RecordingsListing: Equatable {
         // The window is gone: no recovery may fetch, show a banner or open the browser for it.
         cancelScheduledRecovery()
         recoveryEpisode = nil
+        cancelEnhancedSwitch(reason: "closed", stopSession: false)
         audioEnhancer?.stop()
         enhancedAudioInUse = nil
+    }
+
+    // MARK: Switching to enhanced audio after the start
+
+    /// Starts waiting for the filter to be ready around where the lecture is, to switch to it.
+    /// The player is already playing Webex's own stream; the lecture, filter session and
+    /// generation are checked again at every step (`isCurrentSwitch`), so a lecture left, a
+    /// replaced stream or a turn-off ends the wait and the switch never lands late.
+    private func beginEnhancedSwitch(recordingID: String, kind: AudioEnhancementKind, key: String, address: URL) {
+        enhancementGeneration += 1
+        let pending = PendingEnhancement(recordingID: recordingID, kind: kind, key: key, address: address,
+                                         generation: enhancementGeneration, began: ContinuousClock.now)
+        pendingEnhancement = pending
+        enhancementTask?.cancel()
+        enhancementTask = Task { @MainActor [weak self] in await self?.runEnhancedSwitch(pending) }
+    }
+
+    /// Ends the wait for the filter without switching. `stopSession`: also stop the filter (a
+    /// turn-off, a kind change); callers that stop or replace it anyway pass false.
+    private func cancelEnhancedSwitch(reason: String, stopSession: Bool) {
+        guard pendingEnhancement != nil else { return }
+        pendingEnhancement = nil
+        enhancementTask?.cancel()
+        enhancementTask = nil
+        if stopSession { audioEnhancer?.stop() }
+        PlaybackDiagnostics.log.notice("player: enhanced audio switch skipped reason=\(reason, privacy: .public)")
+    }
+
+    private func isCurrentSwitch(_ pending: PendingEnhancement) -> Bool {
+        pendingEnhancement?.generation == pending.generation && !Task.isCancelled
+    }
+
+    /// Why the wait ended without a switch, when it was not cancelled from outside: the filter
+    /// is stopped, the lecture stays on Webex's audio.
+    private func abandonEnhancedSwitch(_ pending: PendingEnhancement, reason: String) {
+        guard isCurrentSwitch(pending) else { return }
+        pendingEnhancement = nil
+        enhancementTask = nil
+        audioEnhancer?.stop()
+        PlaybackDiagnostics.log.notice("player: enhanced audio switch skipped reason=\(reason, privacy: .public)")
+        publishAudioState()
+    }
+
+    /// Makes the filter ready where the lecture is and switches to it: the same replacement the
+    /// audio selector makes (`startPlayer` with an `AudioSwitch`), at the position the lecture
+    /// has reached, paused if it is paused. When the position moves on while a segment is made
+    /// (a seek, a slow segment) the filter is asked again for the new one, a few times.
+    private func runEnhancedSwitch(_ pending: PendingEnhancement) async {
+        let margin = Self.enhancedSwitchMargin
+        for _ in 0..<Self.enhancedSwitchAttempts {
+            guard isCurrentSwitch(pending), let player, player.isOpen, currentLectureID == pending.recordingID else { return }
+            let position = player.playbackPosition ?? 0
+            let preparation = await currentAudioEnhancer().prepare(key: pending.key, at: position, margin: margin)
+            guard isCurrentSwitch(pending), let open = self.player, open.isOpen, currentLectureID == pending.recordingID else { return }
+            switch preparation {
+            case .stale:
+                abandonEnhancedSwitch(pending, reason: "session-replaced")
+                return
+            case .failed(let failure):
+                // The filter's own failure marks the lecture, as a filter failing in playback
+                // does; Webex or the connection failing for now is not the filter's fault.
+                if failure == .unavailable { audioEnhancer?.markFailed(pending.key) }
+                abandonEnhancedSwitch(pending, reason: "failed-\(failure)")
+                return
+            case .ready(let span):
+                let now = open.playbackPosition ?? 0
+                // The last segment's span is open-ended, so the end of a lecture is covered.
+                guard span.contains(now), span.contains(now + margin) else { continue }
+                performEnhancedSwitch(pending, player: open, position: now)
+                return
+            }
+        }
+        abandonEnhancedSwitch(pending, reason: "position-moved")
+    }
+
+    private func performEnhancedSwitch(_ pending: PendingEnhancement, player: RecordingPlaying, position: TimeInterval) {
+        guard isEnabled, let lecture = audioLecture, lecture.recordingID == pending.recordingID, let recording = nowPlaying[pending.recordingID],
+              resumeOwner() != nil else {
+            abandonEnhancedSwitch(pending, reason: "lecture-changed")
+            return
+        }
+        let wasPlaying = player.isPlaying
+        let target = RecordingStream(url: pending.address, title: lecture.stream.title, duration: lecture.stream.duration, recordedAt: lecture.stream.recordedAt)
+        let began = pending.began
+        // Done waiting: cleared here, so `startPlayer` finds nothing to log as superseded.
+        pendingEnhancement = nil
+        enhancementTask = nil
+        startPlayer(target, for: recording, startAt: position, enhanced: AudioSwitch(kind: pending.kind))
+        // Paused at the switch: it lands silently and the lecture stays paused.
+        if !wasPlaying { player.pause() }
+        let elapsed = began.duration(to: ContinuousClock.now)
+        let ms = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+        PlaybackDiagnostics.log.notice("player: enhanced audio switched after=\(ms)ms")
     }
 
     private func currentAudioEnhancer() -> AudioEnhancer {
@@ -3249,7 +3379,7 @@ struct RecordingsListing: Equatable {
             player.showAudioEnhancement(nil, recordingID: id)
             return
         }
-        player.showAudioEnhancement(currentAudioEnhancer().state(for: lecture.key, inUse: enhancedAudioInUse, preferred: preferredEnhancedAudioKind), recordingID: id)
+        player.showAudioEnhancement(currentAudioEnhancer().state(for: lecture.key, inUse: enhancedAudioInUse ?? pendingEnhancement?.kind, preferred: preferredEnhancedAudioKind), recordingID: id)
     }
 
     /// The student's choice in the player's audio selector, for the lecture `id` that was on screen.
@@ -3267,6 +3397,23 @@ struct RecordingsListing: Equatable {
         guard isEnabled, let lecture = audioLecture, lecture.recordingID == id, currentLectureID == id,
               let recording = nowPlaying[id], resumeOwner() != nil else { return }
         let enhancer = currentAudioEnhancer()
+        // The lecture is still on Webex's audio, waiting for the filter: a choice changes what
+        // the wait is for; nothing reloads, since the player is already on the original.
+        if let pending = pendingEnhancement, pending.recordingID == id, case .use(let kind) = action, let player, player.isOpen {
+            guard kind != pending.kind else { return }
+            cancelEnhancedSwitch(reason: kind == nil ? "turned-off" : "kind-changed", stopSession: true)
+            if let kind {
+                if let url = enhancer.start(key: lecture.key, stream: lecture.stream.url, kind: kind) {
+                    defaults.set(kind.rawValue, forKey: Self.enhancedAudioKindKey)
+                    beginEnhancedSwitch(recordingID: id, kind: kind, key: lecture.key, address: url)
+                }
+            } else {
+                // "Spento" leaves the kind key alone: it stays the last kind used.
+                defaults.set(false, forKey: Self.prefersEnhancedAudioKey)
+            }
+            publishAudioState()
+            return
+        }
         guard case .use(let kind) = action, kind != enhancedAudioInUse, let player, player.isOpen else { return }
         let position = player.playbackPosition
         let wasPlaying = player.isPlaying

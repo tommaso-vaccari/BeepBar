@@ -358,7 +358,7 @@ private struct HomeContent: View {
     @AppStorage(HomeLayout.storageKey) private var storedLayout = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ShellSearchQuery private var query
-    @StateObject private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
+    @State private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
     @StateObject private var fileActions = CourseMaterialsActions()
     @State private var selectedFileID: String?
     @State private var showsFileUndo = false
@@ -686,34 +686,36 @@ private struct HomeContent: View {
                 }
             }
             ScrollView {
-                VStack(spacing: 0) {
-                    if model.lessonRows.isEmpty {
-                        emptyNote(model.lessonsEmptyNote(isWeek: layout == .settimana))
-                    }
-                    // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
-                    ForEach(Array(lessonPresentation.entries.enumerated()), id: \.element.id) { index, entry in
-                        let row = entry.row
-                        let visual = row.rowModel.completionVisual(entry.completing)
-                        LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
-                                  isCompleting: entry.completing, completionOrder: entry.order,
-                                  playEnabled: playPolicy != .disabled, playLabel: playPolicy == .signIn ? "\(playPolicy.label) · \(row.lesson.title)" : playPolicy.label,
-                                  play: { source.play(row.lesson) },
-                                  toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
-                                  toggleWatchlist: { source.toggleWatchlist(row.lesson) })
-                            .onTapGesture(count: 2) { if playPolicy != .disabled { source.play(row.lesson) } }
-                            .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
-                            .pageEntrance(index: index, base: 0.18)
-                            .transition(.opacity)
-                    }
-                    if model.moreLessons > 0 {
-                        ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
-                            .overlay(alignment: .trailing) {
-                                ComponentLink(title: tr("Watchlist ›", "Watchlist ›")) { open(HomeTarget.watchlist.route) }.padding(.trailing, 8)
-                            }
-                    }
-                }.padding(.horizontal, 8).padding(.bottom, 8)
-                // A restored lesson re-enters with the handoff’s .45 s row-back.
-                .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.45), value: lessonPresentation.entries.map(\.id))
+                HomeLessonEntries(presentation: lessonPresentation) { entries in
+                    VStack(spacing: 0) {
+                        if model.lessonRows.isEmpty {
+                            emptyNote(model.lessonsEmptyNote(isWeek: layout == .settimana))
+                        }
+                        // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            let row = entry.row
+                            let visual = row.rowModel.completionVisual(entry.completing)
+                            LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
+                                      isCompleting: entry.completing, completionOrder: entry.order,
+                                      playEnabled: playPolicy != .disabled, playLabel: playPolicy == .signIn ? "\(playPolicy.label) · \(row.lesson.title)" : playPolicy.label,
+                                      play: { source.play(row.lesson) },
+                                      toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
+                                      toggleWatchlist: { source.toggleWatchlist(row.lesson) })
+                                .onTapGesture(count: 2) { if playPolicy != .disabled { source.play(row.lesson) } }
+                                .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
+                                .pageEntrance(index: index, base: 0.18)
+                                .transition(.opacity)
+                        }
+                        if model.moreLessons > 0 {
+                            ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
+                                .overlay(alignment: .trailing) {
+                                    ComponentLink(title: tr("Watchlist ›", "Watchlist ›")) { open(HomeTarget.watchlist.route) }.padding(.trailing, 8)
+                                }
+                        }
+                    }.padding(.horizontal, 8).padding(.bottom, 8)
+                    // A restored lesson re-enters with the handoff’s .45 s row-back.
+                    .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.45), value: entries.map(\.id))
+                }
             }
         }
     }
@@ -912,6 +914,13 @@ nonisolated enum HomeFormat {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) { return tr("ieri \(time)", "yesterday \(time)") }
         return day(date)
     }
+}
+
+private struct HomeLessonEntries<Content: View>: View {
+    @ObservedObject var presentation: LessonCompletionPresentation<HomeLessonRow>
+    let content: ([LessonCompletionPresentation<HomeLessonRow>.Entry]) -> Content
+
+    var body: some View { content(presentation.entries) }
 }
 
 /// One course card (`.pcard`): tile and name, the new-lessons chip, the histogram with its status

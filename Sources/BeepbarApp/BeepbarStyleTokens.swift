@@ -732,9 +732,9 @@ struct LessonStrikeModifier: ViewModifier {
         self.sleep = sleep
     }
     @Published private(set) var entries: [Entry] = []
-    @Published private(set) var groups: [String: [Entry]] = [:]
+    private(set) var groups: [String: [Entry]] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
-    @Published private(set) var activeRows: [Row] = []
+    private(set) var activeRows: [Row] = []
     private(set) var activeIDs: [String] = []
     private var latestRows: [Row] = []
     private var latestCompleted: Set<String> = []
@@ -742,13 +742,17 @@ struct LessonStrikeModifier: ViewModifier {
     private var group: (Row) -> String = { _ in "" }
 
     func update(_ rows: [Row], completed: Set<String>, reduceMotion: Bool, limit: Int? = nil, group: @escaping (Row) -> String = { _ in "" }) {
+        rebuild(rows, completed: completed, reduceMotion: reduceMotion, limit: limit, group: group, previous: entries)
+    }
+
+    private func rebuild(_ rows: [Row], completed: Set<String>, reduceMotion: Bool, limit: Int?, group: @escaping (Row) -> String, previous: [Entry]) {
         self.group = group
         latestRows = rows; latestCompleted = completed; rowLimit = limit
         let live = rows.filter { !completed.contains($0.id) }
         let ids = Set(live.map(\.id))
         var next = live.map { Entry(row: $0) }
         var cascade = 0
-        for (index, old) in entries.enumerated() {
+        for (index, old) in previous.enumerated() {
             guard !ids.contains(old.id), completed.contains(old.id) else {
                 tasks.removeValue(forKey: old.id)?.cancel()
                 continue
@@ -764,31 +768,34 @@ struct LessonStrikeModifier: ViewModifier {
                         try await sleep(.seconds(0.65 + delay))
                         guard !Task.isCancelled, let self else { return }
                         withAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.32)) {
-                            if let i = self.entries.firstIndex(where: { $0.id == id }) { self.entries[i].closed = true }
-                            self.regroup()
+                            var next = self.entries
+                            if let i = next.firstIndex(where: { $0.id == id }) { next[i].closed = true }
+                            self.publish(next)
                         }
                         try await sleep(.seconds(0.35))
                         guard !Task.isCancelled else { return }
-                        self.entries.removeAll { $0.id == id }
                         self.tasks[id] = nil
-                        self.update(self.latestRows, completed: self.latestCompleted, reduceMotion: reduceMotion, limit: self.rowLimit, group: self.group)
+                        self.rebuild(self.latestRows, completed: self.latestCompleted, reduceMotion: reduceMotion, limit: self.rowLimit, group: self.group, previous: self.entries.filter { $0.id != id })
                     } catch { /* Undo/navigation invalidated this presentation, never its saved data. */ }
                 }
             }
         }
-        entries = limit.map { Array(next.prefix($0)) } ?? next
-        regroup()
+        publish(limit.map { Array(next.prefix($0)) } ?? next)
     }
 
-    private func regroup() {
-        groups = Dictionary(grouping: entries, by: { group($0.row) })
-        activeRows = entries.filter { !$0.completing }.map(\.row)
+    private func publish(_ next: [Entry]) {
+        let nextGroups = Dictionary(grouping: next, by: { group($0.row) })
+        guard next != entries || nextGroups != groups else { return }
+        groups = nextGroups
+        activeRows = next.filter { !$0.completing }.map(\.row)
         activeIDs = activeRows.map(\.id)
+        entries = next
     }
 
     func cancel() {
         for task in tasks.values { task.cancel() }
-        tasks.removeAll(); entries.removeAll(); groups.removeAll(); activeRows.removeAll(); activeIDs.removeAll(); latestRows.removeAll(); latestCompleted.removeAll()
+        tasks.removeAll(); latestRows.removeAll(); latestCompleted.removeAll()
+        publish([])
     }
 }
 

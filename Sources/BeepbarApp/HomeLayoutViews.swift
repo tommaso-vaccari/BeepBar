@@ -9,6 +9,8 @@ import SwiftUI
 struct HomeLayoutActions {
     let marks: HomeMarkCoordinator
     let play: (HomeLesson) -> Void
+    /// The pointer rests on or leaves a lesson's Play surface (`HomeSource.hint`).
+    var hint: (HomeLesson, Bool) -> Void = { _, _ in }
     let signIn: () -> Void
     let policy: HomePlayPolicy
     let open: (HomeTarget) -> Void
@@ -112,7 +114,10 @@ struct HomeGoStrip: View {
         .clipShape(shape)
         .hairlineRing(cornerRadius: 16)
         .scaleEffect(pressed && !reduceMotion ? 0.98 : 1)
-        .onHover { hovering = $0 }
+        .onHover {
+            hovering = $0
+            if case .play(let play) = go, !play.polimi, actions.policy != .disabled { actions.hint(play.lesson, $0) }
+        }
         .motionAnimation(pressed ? BeepbarStyle.Motion.press : BeepbarStyle.Motion.release, value: pressed)
         .pageEntrance()
         .padding(.horizontal, 12).padding(.bottom, 12)

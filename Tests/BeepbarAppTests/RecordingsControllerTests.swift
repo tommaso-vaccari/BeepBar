@@ -129,6 +129,22 @@ import SwiftUI
         return try result.get()
     }
 
+    /// What `prepareStream(for:player:)` (a lecture prepared ahead of its Play) answers for a
+    /// recording, and what holds it; unset, it is unavailable. Every call is in `calls` as `prepare <id>`.
+    var prepareResults: [String: Result<RecordingStream, Error>] = [:]
+    var prepareGates: [String: Gate] = [:]
+    var prepareCalls: [String] { calls.filter { $0.hasPrefix("prepare ") }.map { String($0.dropFirst(8)) } }
+    /// The remembered player link each prepare received (nil: none).
+    private(set) var preparePlayers: [URL?] = []
+
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream {
+        calls.append("prepare \(recording.id)")
+        preparePlayers.append(player)
+        try await prepareGates[recording.id]?.waitOrCancel()
+        guard let result = prepareResults[recording.id] else { throw RecmanBrowserError.playbackUnavailable }
+        return try result.get()
+    }
+
     static func cookie(_ name: String, value: String = "v", domain: String = "aunicalogin.polimi.it") -> HTTPCookie {
         HTTPCookie(properties: [.name: name, .value: value, .domain: domain, .path: "/", .secure: "TRUE"])!
     }
@@ -247,6 +263,14 @@ import SwiftUI
         current = (recordingID, startAt ?? 0, duration)
         afterPlay?()
     }
+
+    /// What the controller asked to prepare ahead, in order, and how many times it dropped it.
+    private(set) var prepared: [Play] = []
+    private(set) var discards = 0
+    func prepare(_ url: URL, startAt: TimeInterval?, recordingID: String) {
+        prepared.append(Play(url: url, title: "", startAt: startAt, recordingID: recordingID, cookies: 0))
+    }
+    func discardPrepared() { discards += 1 }
 
     /// Runs at the end of each `play`, inside the controller's call: lets a test act in the exact
     /// main-actor turn the player started.

@@ -19,6 +19,9 @@ import QuickLook
     var canAddLesson: () -> Bool
     var scope: () -> HomeMarkCoordinator.Scope?
     var play: (HomeLesson) -> Void
+    /// The pointer rests on (true) or leaves (false) the lesson's Play surface: an intent to play,
+    /// so the lecture can be prepared ahead (`RecordingsController.lectureHovered`).
+    var hint: (HomeLesson, Bool) -> Void = { _, _ in }
     var toggleWatchlist: (HomeLesson) -> Void
 }
 
@@ -101,6 +104,10 @@ struct HomeScreen: View {
                 guard recordings.access == .ready, let recording = lesson.recording else { return }
                 if let openLecture { openLecture(recording, lesson.courseID) }
                 else { recordings.play(recording, courseID: lesson.courseID) }
+            },
+            hint: { lesson, hovering in
+                guard recordings.access == .ready else { return }
+                recordings.lectureHovered(hovering ? lesson.recording : nil, hovering: hovering)
             },
             toggleWatchlist: { lesson in
                 guard let recording = lesson.recording else { return }
@@ -597,7 +604,7 @@ private struct HomeContent: View {
                         courseCards(model)
                     } else {
                         HomeLayoutBody(layout: layout, courses: courses, context: context,
-                                       actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) }))
+                                       actions: HomeLayoutActions(marks: marks, play: source.play, hint: source.hint, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) }))
                     }
                 }
                 .id(layout)
@@ -702,6 +709,7 @@ private struct HomeContent: View {
                                       toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
                                       toggleWatchlist: { source.toggleWatchlist(row.lesson) })
                                 .onTapGesture(count: 2) { if playPolicy != .disabled { source.play(row.lesson) } }
+                                .onHover { if playPolicy == .play { source.hint(row.lesson, $0) } }
                                 .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
                                 .pageEntrance(index: index, base: 0.18)
                                 .transition(.opacity)

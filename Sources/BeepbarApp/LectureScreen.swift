@@ -120,7 +120,7 @@ private struct LectureBoundScreen<Video: View, Materials: View>: View {
                             open: open, video: video, materials: materials, isNew: { recordings.isNew($0) }, showsMaterials: showsMaterials, problem: recordings.studyProblem)
             }
         }
-        .onAppear { visible = true; recordings.pageAppeared(); presentation.start() }
+        .onAppear { visible = true; recordings.pageAppeared(); presentation.start(); recordings.lecturePageAppeared(model.recording) }
         .onDisappear { visible = false; presentation.stop(); recordings.pageDisappeared() }
         // Audio recovery/state changes publish through the existing recordings controller.
         .onReceive(recordings.objectWillChange) { _ in

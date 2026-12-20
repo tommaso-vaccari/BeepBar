@@ -21,6 +21,10 @@ import BeepbarCore
     /// `--shell-preview` only: the window number to capture.
     var windowNumberForPreview: Int? { window?.windowNumber }
     var windowForPreview: NSWindow? { window }
+    /// The first-launch Tour places Settings itself (beside its callout): the top-left corner in AppKit
+    /// screen coordinates, honoured by the first placement and by every re-centring while it is set.
+    var tourTopLeft: CGPoint?
+    var windowForTour: NSWindow? { window }
     /// `--shell-preview` only: the window frame, and a tab switch as the user's click would do it.
     var frameForPreview: NSRect { window?.frame ?? .zero }
     func selectTabForPreview(_ tab: SettingsTab) { model.tab = tab }
@@ -47,6 +51,8 @@ import BeepbarCore
         let proposed: NSRect
         if placed {
             proposed = NSRect(x: window.frame.minX, y: window.frame.maxY - target.height, width: target.width, height: target.height)
+        } else if let top = tourTopLeft {
+            proposed = NSRect(x: top.x, y: top.y - target.height, width: target.width, height: target.height)
         } else {
             let bounds = anchor.frame ?? visible ?? window.frame
             proposed = NSRect(x: (bounds.midX - target.width / 2).rounded(), y: (bounds.midY - target.height / 2).rounded(),
@@ -67,6 +73,11 @@ import BeepbarCore
     private func center(_ window: NSWindow) {
         let anchor = ConfigurationWindowController.shared.settingsAnchor
         guard let visible = anchor.visible ?? NSScreen.main?.visibleFrame else { window.center(); return }
+        if let top = tourTopLeft {
+            let frame = NSRect(x: top.x, y: top.y - window.frame.height, width: window.frame.width, height: window.frame.height)
+            window.setFrame(ConfigurationWindowController.constrained(frame, toVisible: visible), display: true)
+            return
+        }
         let target = anchor.frame ?? visible
         let frame = NSRect(x: (target.midX - window.frame.width / 2).rounded(),
                            y: (target.midY - window.frame.height / 2).rounded(),

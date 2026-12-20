@@ -180,6 +180,7 @@ struct ShellSidebar: View {
                         SidebarPageRow(page: page, counts: counts(for: page), selected: shown == page)
                     }
                     .id(page)
+                    .tourTarget(page == .home ? .sidebarHome : page == .watchlist ? .sidebarWatchlist : page == .news ? .sidebarNews : nil)
 #if DEBUG
                     .modifier(SidebarProbe(name: page == .home ? "home" : nil))
 #endif
@@ -197,6 +198,7 @@ struct ShellSidebar: View {
                         }
                     }
                     .id(page)
+                    .tourTarget(course.id == groups.synced.first?.id ? .sidebarCourse : nil)
 #if DEBUG
                     .modifier(SidebarProbe(name: shown == page ? "selected" : nil))
 #endif
@@ -227,6 +229,7 @@ struct ShellSidebar: View {
                                     .equatable()
                             }
                             .id(ShellPage.course(course.id))
+                            .tourTarget(course.id == groups.unsynced.first?.id ? .sidebarUnsynced : nil)
                             .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }
                         }
                     }
@@ -822,6 +825,7 @@ private struct ShellSidebarPanel: View {
                 .modifier(MockupPanelSurface(radius: ShellMetrics.panelRadius))
                 .padding(ShellSidebar.panelInset)
                 .ignoresSafeArea()
+                .tourTarget(.sidebar)
         }
     }
 }

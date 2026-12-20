@@ -47,7 +47,19 @@ nonisolated struct TourPhase: Equatable, Sendable {
     let rect: CGRect
     let radius: CGFloat
     var stretch: TourStretch = []
+    /// The real element the cut-out follows. `rect` is only the fallback (and the design reference for the
+    /// card and the labels) when the element is not on screen.
+    var target: TourTarget? = nil
+    /// Growth of the target's rectangle, as the mockup's cut-out surrounds its element: left, top, right, bottom.
+    var outset = TourOutset.zero
+    /// A fixed height from the (outset) top, for a cut-out that is not a whole element (Novità's header and cards).
+    var height: CGFloat? = nil
     var hasCutOut: Bool { rect.width > 0 && rect.height > 0 }
+}
+
+nonisolated struct TourOutset: Equatable, Sendable {
+    var left: CGFloat = 0, top: CGFloat = 0, right: CGFloat = 0, bottom: CGFloat = 0
+    static let zero = TourOutset()
 }
 
 nonisolated enum TourTagSide: Equatable, Sendable { case left, right, neutral }
@@ -60,6 +72,11 @@ nonisolated struct TourTag: Equatable, Sendable {
     let side: TourTagSide
     /// The tag appears once the script's `tag` counter reaches this number.
     let order: Int
+    /// The element its thread points at: the label sits on the target's vertical centre, plus `dy`.
+    var target: TourTarget? = nil
+    var dy: CGFloat = 0
+    /// When set, the label's anchor edge is this far from the target's centre (instead of following the cut-out's edge).
+    var dx: CGFloat? = nil
 }
 
 /// What a script event does besides moving the cursor.
@@ -74,6 +91,9 @@ nonisolated struct TourEvent: Equatable, Sendable {
     var snap = false
     var duration = 900
     var ripple = false
+    /// The real element the cursor goes to (its centre plus `offset`); `cursor` is the design point when it is absent.
+    var target: TourTarget? = nil
+    var offset = CGPoint.zero
     var phase: Int? = nil
     var tag: Int? = nil
     var notification = false
@@ -92,6 +112,8 @@ nonisolated struct TourStep: Equatable, Sendable {
     let dim: Double
     let anchor: TourAnchor
     var cursorEnd: CGPoint? = nil
+    var cursorEndTarget: TourTarget? = nil
+    var cursorEndOffset = CGPoint.zero
     var tags: [TourTag] = []
     var script: [TourEvent] = []
     var notification = false
@@ -155,6 +177,10 @@ nonisolated struct TourState: Equatable, Sendable {
     var tag: Int
     var cursor: CGPoint?
     var cursorLast: CGPoint
+    var cursorTarget: TourTarget? = nil
+    var cursorOffset = CGPoint.zero
+    /// Changes exactly when the script moves the cursor, not when the element it rests on is measured again.
+    var cursorMove: String { "\(cursor?.x ?? -1),\(cursor?.y ?? -1),\(cursorTarget.map { "\($0)" } ?? "")" }
     var cursorDuration: Int
     var snap: Bool
     var ripple: Int
@@ -171,6 +197,7 @@ nonisolated struct TourState: Equatable, Sendable {
         let step = TourSteps.step(index)
         return TourState(step: index, phase: final ? step.phases.count - 1 : 0, tag: final ? 99 : 0,
                          cursor: final ? step.cursorEnd : nil, cursorLast: step.cursorEnd ?? CGPoint(x: 720, y: 450),
+                         cursorTarget: step.cursorEndTarget, cursorOffset: step.cursorEndOffset,
                          cursorDuration: 900, snap: false, ripple: 0, notification: final && step.notification,
                          isStatic: final, direction: direction, serial: serial)
     }
@@ -178,7 +205,7 @@ nonisolated struct TourState: Equatable, Sendable {
     /// Applies one script event.
     func applying(_ event: TourEvent) -> TourState {
         var next = self
-        if let cursor = event.cursor { next.cursor = cursor; next.cursorLast = cursor; next.cursorDuration = event.duration; next.snap = event.snap }
+        if let cursor = event.cursor { next.cursor = cursor; next.cursorLast = cursor; next.cursorTarget = event.target; next.cursorOffset = event.offset; next.cursorDuration = event.duration; next.snap = event.snap }
         if event.ripple { next.ripple += 1 }
         if let phase = event.phase { next.phase = phase }
         if let tag = event.tag { next.tag = tag }
@@ -216,6 +243,53 @@ nonisolated enum TourLayout {
 
     static let margin: CGFloat = 12
 
+    // MARK: Real anchors
+
+    /// The cut-out: the target's rectangle grown by the phase's outset, or the design rectangle when the
+    /// element is not on screen. A `nil` result means the design rectangle applies.
+    static func hole(for phase: TourPhase, target: CGRect?) -> CGRect? {
+        guard let target, phase.target != nil else { return nil }
+        var rect = CGRect(x: target.minX - phase.outset.left, y: target.minY - phase.outset.top,
+                          width: target.width + phase.outset.left + phase.outset.right,
+                          height: target.height + phase.outset.top + phase.outset.bottom)
+        if let height = phase.height { rect.size.height = min(height, max(0, target.maxY + phase.outset.bottom - rect.minY)) }
+        return rect
+    }
+
+    /// Where the demo cursor's tip goes: the target's centre plus `offset` when the element is on screen,
+    /// else the design point mapped into the window (or into the example scene, relative to its origin).
+    static func cursorPoint(design: CGPoint, target: CGRect?, offset: CGPoint, anchor: TourAnchor, in size: CGSize, example: (frame: CGRect, design: CGPoint)? = nil) -> CGPoint {
+        if let target { return CGPoint(x: target.midX + offset.x, y: target.midY + offset.y) }
+        if let example { return CGPoint(x: example.frame.minX + design.x - example.design.x, y: example.frame.minY + design.y - example.design.y) }
+        return point(design, anchor: anchor, in: size)
+    }
+
+    /// A label's anchor point. `.left` labels sit to the right of the cut-out with their left edge `x`;
+    /// `.right` ones to its left with their right edge at `x`. The gap to the cut-out is the mockup's.
+    static func tagOrigin(_ tag: TourTag, phase: TourPhase, hole: CGRect, target: CGRect?, holeIsReal: Bool = true, anchor: TourAnchor, in size: CGSize, example: (frame: CGRect, design: CGPoint)? = nil) -> CGPoint {
+        if holeIsReal, target == nil, phase.target != nil {
+            // The element is missing (no lesson in progress, say): keep the design offset from the cut-out.
+            let x: CGFloat
+            switch tag.side {
+            case .left: x = hole.maxX + (tag.x - phase.rect.maxX)
+            case .right: x = hole.minX - (phase.rect.minX - tag.x)
+            case .neutral: x = hole.minX + (tag.x - phase.rect.minX)
+            }
+            return CGPoint(x: x, y: hole.minY + (tag.y - 13 - phase.rect.minY))
+        }
+        if let target, phase.target != nil {
+            let x: CGFloat
+            switch tag.side {
+            case .left: x = hole.maxX + (tag.x - phase.rect.maxX)
+            case .right: x = hole.minX - (phase.rect.minX - tag.x)
+            case .neutral: x = hole.minX + (tag.x - phase.rect.minX)
+            }
+            return CGPoint(x: tag.dx.map { target.midX + $0 } ?? x, y: target.midY - 13 + tag.dy)
+        }
+        if let example { return CGPoint(x: example.frame.minX + tag.x - example.design.x, y: example.frame.minY + tag.y - 13 - example.design.y) }
+        return point(CGPoint(x: tag.x, y: tag.y - 13), anchor: anchor, in: size)
+    }
+
     /// Keep a floating element inside the visible window after measuring its actual size.
     static func clampedFrame(_ proposed: CGRect, in size: CGSize, margin: CGFloat = TourLayout.margin) -> CGRect {
         let width = min(proposed.width, max(0, size.width - 2 * margin))
@@ -233,8 +307,8 @@ nonisolated enum TourLayout {
         return clampedFrame(CGRect(x: x, y: margin, width: 236, height: 168), in: size)
     }
 
-    /// A real Settings view, scaled only when the compact window cannot fit it alongside
-    /// the callout. It scrolls at the available height; the Tour controls remain alongside.
+    /// Where the Tour puts the real Settings window (its top-left corner is what is used), so the callout
+    /// fits beside it even in the compact window. The window's height is its pane's own.
     static func settingsFrame(in size: CGSize) -> CGRect {
         let width = min(680, max(0, size.width - 340 - 4 * margin))
         let desiredX = point(CGPoint(x: 300, y: 40), anchor: .center, in: size).x
@@ -263,7 +337,7 @@ nonisolated enum TourLayout {
         } else if step.isFinale {
             proposed.origin = CGPoint(x: finaleMenu(in: size).maxX + 2 * margin, y: 60)
         } else if step.scene == .settingsLook {
-            proposed.origin = CGPoint(x: settingsFrame(in: size).maxX + margin, y: (size.height - measuredSize.height) / 2)
+            proposed.origin = CGPoint(x: (externalSpot ?? settingsFrame(in: size)).maxX + margin, y: (size.height - measuredSize.height) / 2)
         } else if let example {
             proposed.origin = CGPoint(x: example.maxX + margin, y: (size.height - measuredSize.height) / 2)
         } else if step.scene == .menuPanel {
@@ -309,43 +383,43 @@ nonisolated enum TourSteps {
             index: 2, id: "laterale", title: tr("Tutto in una colonna", "Everything in one column"),
             body: tr("Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.",
                      "Home, Watchlist and What's New at the top, then your courses. The ones you don't sync sit at the bottom."),
-            scene: .home, phases: [TourPhase(rect: r(88, 58, 232, 804), radius: 18, stretch: .height)],
-            card: r(350, 470, 340, 0), dim: 0.46, anchor: .leading, cursorEnd: p(240, 392),
-            tags: [TourTag(x: 334, y: 110, title: tr("Home · cosa guardare oggi", "Home · what to watch today"), side: .left, order: 1),
-                   TourTag(x: 334, y: 142, title: tr("Watchlist · le lezioni per dopo", "Watchlist · lessons for later"), side: .left, order: 2),
-                   TourTag(x: 334, y: 174, title: tr("Novità · cosa è arrivato", "What's New · what has arrived"), side: .left, order: 3),
-                   TourTag(x: 334, y: 250, title: tr("I tuoi corsi · tasto destro per il colore", "Your courses · right-click for the colour"), side: .left, order: 4),
-                   TourTag(x: 334, y: 390, title: tr("Non sincronizzati · li riattivi quando vuoi", "Not synced · turn them back on any time"), side: .left, order: 5)],
-            script: [TourEvent(at: 200, cursor: p(240, 330), snap: true), TourEvent(at: 400, cursor: p(240, 110), duration: 700), TourEvent(at: 1100, tag: 1),
-                     TourEvent(at: 1500, cursor: p(240, 142), duration: 400), TourEvent(at: 1900, tag: 2),
-                     TourEvent(at: 2300, cursor: p(240, 174), duration: 400), TourEvent(at: 2700, tag: 3),
-                     TourEvent(at: 3100, cursor: p(240, 250), duration: 600), TourEvent(at: 3600, tag: 4),
-                     TourEvent(at: 4000, cursor: p(240, 392), duration: 700), TourEvent(at: 4700, tag: 5)]))
+            scene: .home, phases: [TourPhase(rect: r(88, 58, 232, 804), radius: 18, stretch: .height, target: .sidebar)],
+            card: r(350, 470, 340, 0), dim: 0.46, anchor: .leading, cursorEnd: p(240, 392), cursorEndTarget: .sidebarUnsynced,
+            tags: [TourTag(x: 334, y: 110, title: tr("Home · cosa guardare oggi", "Home · what to watch today"), side: .left, order: 1, target: .sidebarHome),
+                   TourTag(x: 334, y: 142, title: tr("Watchlist · le lezioni per dopo", "Watchlist · lessons for later"), side: .left, order: 2, target: .sidebarWatchlist),
+                   TourTag(x: 334, y: 174, title: tr("Novità · cosa è arrivato", "What's New · what has arrived"), side: .left, order: 3, target: .sidebarNews),
+                   TourTag(x: 334, y: 250, title: tr("I tuoi corsi · tasto destro per il colore", "Your courses · right-click for the colour"), side: .left, order: 4, target: .sidebarCourse),
+                   TourTag(x: 334, y: 390, title: tr("Non sincronizzati · li riattivi quando vuoi", "Not synced · turn them back on any time"), side: .left, order: 5, target: .sidebarUnsynced)],
+            script: [TourEvent(at: 200, cursor: p(240, 330), snap: true), TourEvent(at: 400, cursor: p(240, 110), duration: 700, target: .sidebarHome), TourEvent(at: 1100, tag: 1),
+                     TourEvent(at: 1500, cursor: p(240, 142), duration: 400, target: .sidebarWatchlist), TourEvent(at: 1900, tag: 2),
+                     TourEvent(at: 2300, cursor: p(240, 174), duration: 400, target: .sidebarNews), TourEvent(at: 2700, tag: 3),
+                     TourEvent(at: 3100, cursor: p(240, 250), duration: 600, target: .sidebarCourse), TourEvent(at: 3600, tag: 4),
+                     TourEvent(at: 4000, cursor: p(240, 392), duration: 700, target: .sidebarUnsynced), TourEvent(at: 4700, tag: 5)]))
         steps.append(TourStep(
             index: 3, id: "lezioni", title: tr("Le lezioni, una per una", "Lessons, one by one"),
             body: tr("Il cerchio la segna «Fatta». La barra dice a che punto sei, i filtri tengono l’elenco corto.",
                      "The circle marks it «Done». The bar shows where you are, the filters keep the list short."),
-            scene: .course, phases: [TourPhase(rect: r(336, 254, 498, 600), radius: 18, stretch: .height)],
-            card: r(862, 480, 340, 0), dim: 0.46, anchor: .leading, cursorEnd: p(368, 430),
-            tags: [TourTag(x: 842, y: 354, title: tr("Barra: a che punto sei", "Bar: where you are"), side: .left, order: 1),
-                   TourTag(x: 842, y: 279, title: tr("Da fare · Tutte", "To do · All"), side: .left, order: 2),
-                   TourTag(x: 842, y: 426, title: tr("Cerchio: segna «Fatta»", "Circle: marks «Done»"), side: .left, order: 3)],
-            script: [TourEvent(at: 200, cursor: p(700, 600), snap: true), TourEvent(at: 600, cursor: p(712, 362), duration: 800), TourEvent(at: 1500, tag: 1),
-                     TourEvent(at: 1900, cursor: p(700, 288), duration: 600), TourEvent(at: 2600, ripple: true, tag: 2),
-                     TourEvent(at: 3100, cursor: p(368, 430), duration: 900), TourEvent(at: 4100, ripple: true, tag: 3)]))
+            scene: .course, phases: [TourPhase(rect: r(336, 254, 498, 600), radius: 18, stretch: .height, target: .lessonsPane)],
+            card: r(862, 480, 340, 0), dim: 0.46, anchor: .leading, cursorEnd: p(368, 430), cursorEndTarget: .lessonCheckbox,
+            tags: [TourTag(x: 842, y: 354, title: tr("Barra: a che punto sei", "Bar: where you are"), side: .left, order: 1, target: .lessonProgress),
+                   TourTag(x: 842, y: 279, title: tr("Da fare · Tutte", "To do · All"), side: .left, order: 2, target: .lessonFilter),
+                   TourTag(x: 842, y: 426, title: tr("Cerchio: segna «Fatta»", "Circle: marks «Done»"), side: .left, order: 3, target: .lessonCheckbox)],
+            script: [TourEvent(at: 200, cursor: p(700, 600), snap: true), TourEvent(at: 600, cursor: p(712, 362), duration: 800, target: .lessonProgress), TourEvent(at: 1500, tag: 1),
+                     TourEvent(at: 1900, cursor: p(700, 288), duration: 600, target: .lessonFilter), TourEvent(at: 2600, ripple: true, tag: 2),
+                     TourEvent(at: 3100, cursor: p(368, 430), duration: 900, target: .lessonCheckbox), TourEvent(at: 4100, ripple: true, tag: 3)]))
         steps.append(TourStep(
             index: 4, id: "materiali", title: tr("I materiali, in ordine", "Materials, in order"),
             body: tr("Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.",
                      "Space for a preview, right-click for actions, drag to organise."),
-            scene: .course, phases: [TourPhase(rect: r(846, 254, 498, 600), radius: 18, stretch: .height)],
-            card: r(486, 690, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(982, 502),
-            tags: [TourTag(x: 838, y: 394, title: tr("Spazio: anteprima rapida", "Space: Quick Look"), side: .right, order: 1),
-                   TourTag(x: 838, y: 514, title: tr("Tasto destro: rinomina, sposta, Cestino", "Right-click: rename, move, Trash"), side: .right, order: 2),
-                   TourTag(x: 838, y: 634, title: tr("Trascina in una cartella", "Drag into a folder"), side: .right, order: 3)],
-            script: [TourEvent(at: 200, cursor: p(1250, 560), snap: true), TourEvent(at: 500, cursor: p(960, 394), duration: 800),
-                     TourEvent(at: 1400, ripple: true, tag: 1), TourEvent(at: 1900, cursor: p(982, 502), duration: 600),
-                     TourEvent(at: 2600, ripple: true, tag: 2), TourEvent(at: 4400, cursor: p(940, 474), duration: 500),
-                     TourEvent(at: 5000, cursor: p(968, 656), duration: 800), TourEvent(at: 5900, tag: 3)]))
+            scene: .course, phases: [TourPhase(rect: r(846, 254, 498, 600), radius: 18, stretch: .height, target: .materialsPane)],
+            card: r(486, 690, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(982, 502), cursorEndTarget: .materialFile, cursorEndOffset: p(-90, 108),
+            tags: [TourTag(x: 838, y: 394, title: tr("Spazio: anteprima rapida", "Space: Quick Look"), side: .right, order: 1, target: .materialFile),
+                   TourTag(x: 838, y: 514, title: tr("Tasto destro: rinomina, sposta, Cestino", "Right-click: rename, move, Trash"), side: .right, order: 2, target: .materialFile, dy: 120),
+                   TourTag(x: 838, y: 634, title: tr("Trascina in una cartella", "Drag into a folder"), side: .right, order: 3, target: .materialFolder)],
+            script: [TourEvent(at: 200, cursor: p(1250, 560), snap: true), TourEvent(at: 500, cursor: p(960, 394), duration: 800, target: .materialFile, offset: p(-110, 0)),
+                     TourEvent(at: 1400, ripple: true, tag: 1), TourEvent(at: 1900, cursor: p(982, 502), duration: 600, target: .materialFile, offset: p(-90, 108)),
+                     TourEvent(at: 2600, ripple: true, tag: 2), TourEvent(at: 4400, cursor: p(940, 474), duration: 500, target: .materialFile, offset: p(-130, 80)),
+                     TourEvent(at: 5000, cursor: p(968, 656), duration: 800, target: .materialFolder, offset: p(-120, 0)), TourEvent(at: 5900, tag: 3)]))
         steps.append(TourStep(
             index: 5, id: "lezione", title: tr("Guarda, poi segna", "Watch, then mark"),
             body: tr("Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.",
@@ -360,10 +434,10 @@ nonisolated enum TourSteps {
             index: 6, id: "novita", title: tr("Novità e sincronizzazione", "What's New and sync"),
             body: tr("Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.",
                      "I sync on my own. A notification tells you when something arrives or when you need to choose."),
-            scene: .news, phases: [TourPhase(rect: r(330, 60, 1020, 320), radius: 18, stretch: .width)],
-            card: r(500, 440, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(1076, 92),
-            tags: [TourTag(x: 896, y: 86, title: tr("Sincronizza ora · ⌘R", "Sync now · ⌘R"), side: .right, order: 1)],
-            script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(1076, 92), duration: 900),
+            scene: .news, phases: [TourPhase(rect: r(330, 60, 1020, 320), radius: 18, stretch: .width, target: .page, outset: TourOutset(top: 50), height: 320)],
+            card: r(500, 440, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(1076, 92), cursorEndTarget: .syncButton,
+            tags: [TourTag(x: 896, y: 86, title: tr("Sincronizza ora · ⌘R", "Sync now · ⌘R"), side: .right, order: 1, target: .syncButton, dx: -180)],
+            script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(1076, 92), duration: 900, target: .syncButton),
                      TourEvent(at: 1900, ripple: true, tag: 1), TourEvent(at: 3800, notification: true)],
             notification: true))
         steps.append(TourStep(
@@ -371,13 +445,13 @@ nonisolated enum TourSteps {
             body: tr("Tocca una palette: l’app cambia subito. Qui anche tema, «Crea la tua» e colori dei corsi.",
                      "Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too."),
             scene: .settingsLook, phases: [TourPhase(rect: r(300, 40, 760, 772), radius: 18)],
-            card: r(1084, 300, 340, 0), dim: 0.24, anchor: .center, cursorEnd: p(420, 421),
-            tags: [TourTag(x: 700, y: 164, title: tr("Automatico segue il Mac", "Automatic follows the Mac"), side: .neutral, order: 1),
-                   TourTag(x: 560, y: 332, title: tr("Provale: l’app cambia subito", "Try them: the app changes at once"), side: .neutral, order: 2),
-                   TourTag(x: 560, y: 674, title: tr("Tasto destro su un corso per il colore", "Right-click a course for its colour"), side: .neutral, order: 3)],
-            script: [TourEvent(at: 600, cursor: p(1040, 300), snap: true), TourEvent(at: 800, cursor: p(767, 421), duration: 1000), TourEvent(at: 1500, tag: 1),
+            card: r(1084, 300, 340, 0), dim: 0.24, anchor: .center, cursorEnd: p(420, 421), cursorEndTarget: .paletteFirst, cursorEndOffset: p(0, -20),
+            tags: [TourTag(x: 700, y: 164, title: tr("Automatico segue il Mac", "Automatic follows the Mac"), side: .neutral, order: 1, target: .settingsTheme),
+                   TourTag(x: 560, y: 332, title: tr("Provale: l’app cambia subito", "Try them: the app changes at once"), side: .neutral, order: 2, target: .settingsPalettes),
+                   TourTag(x: 560, y: 674, title: tr("Tasto destro su un corso per il colore", "Right-click a course for its colour"), side: .neutral, order: 3, target: .settingsCourseColours)],
+            script: [TourEvent(at: 600, cursor: p(1040, 300), snap: true), TourEvent(at: 800, cursor: p(767, 421), duration: 1000, target: .paletteThird, offset: p(0, -20)), TourEvent(at: 1500, tag: 1),
                      TourEvent(at: 1900, ripple: true, action: .demoPalette(true)), TourEvent(at: 2300, tag: 2), TourEvent(at: 3300, tag: 3),
-                     TourEvent(at: 3800, cursor: p(420, 421), duration: 900), TourEvent(at: 4800, ripple: true, action: .demoPalette(false))],
+                     TourEvent(at: 3800, cursor: p(420, 421), duration: 900, target: .paletteFirst, offset: p(0, -20)), TourEvent(at: 4800, ripple: true, action: .demoPalette(false))],
             interactive: true))
         steps.append(TourStep(
             index: 8, id: "fine", title: tr("Sei pronto", "You're ready"), body: tr("Tre cose da ricordare:", "Three things to remember:"),

@@ -306,8 +306,10 @@ struct CourseMaterialsContent: View {
                 scroller {
                     LazyVStack(spacing: 0) {
                         if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
+                        let firstFile = model.rows.first { $0.file != nil }?.id, firstFolder = model.rows.first { $0.file == nil }?.id
                         ForEach(model.rows) { row in
                             materialsRow(row, model: model, texts: texts).modifier(RowEntryMotion(entry: entry(for: row, at: entryIndexes?[row.id] ?? 0)))
+                                .tourTarget(row.id == firstFile ? .materialFile : row.id == firstFolder ? .materialFolder : nil)
                                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
                         }
                         if showsExcluded { excludedRows(model) }

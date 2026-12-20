@@ -18,6 +18,8 @@ import BeepbarCore
     func perform(_ action: TourAction)
     /// An external scene's frame in the main window's coordinates (top-left origin).
     func externalSpot(for scene: TourScene) -> CGRect?
+    /// Where the tagged UI elements are now, in the main window's coordinates (top-left origin).
+    func targetFrames() -> [TourTarget: CGRect]
     /// The Tour is over: back to Home, Settings closed, the palette as it was.
     func finish()
 }
@@ -32,6 +34,9 @@ import BeepbarCore
     @Published private(set) var state: TourState?
     /// Step 1 follows the actual menu panel when it is open.
     @Published private(set) var measuredSpot: CGRect?
+    /// The real elements the step points at, measured when a step is shown, after its page settled and when the
+    /// window is resized: never polled.
+    @Published private(set) var targets: [TourTarget: CGRect] = [:]
 
     // The host creates the driver when mounted. Retain it until that host detaches.
     private(set) var driver: (any TourSceneDriving)?
@@ -73,6 +78,7 @@ import BeepbarCore
     func start() {
         cancelScript()
         measuredSpot = nil
+        targets = [:]
         state = TourState.initial(step: 0, final: reduceMotion, serial: 1)
         installKeyMonitor()
         showScene(of: 0)
@@ -85,6 +91,7 @@ import BeepbarCore
         let calm = reduceMotion
         state = TourState.initial(step: index, final: calm, serial: current.serial + 1, direction: index >= current.step ? 1 : -1)
         measuredSpot = nil
+        targets = [:]
         showScene(of: index)
         if !calm { play(TourSteps.step(index)) }
     }
@@ -106,6 +113,7 @@ import BeepbarCore
         state = nil
         pendingScene = nil
         measuredSpot = nil
+        targets = [:]
         removeKeyMonitor()
         TourFlag.markSeen(defaults)
         driver?.finish()
@@ -123,6 +131,7 @@ import BeepbarCore
     func showForPreview(step: Int) {
         cancelScript()
         measuredSpot = nil
+        targets = [:]
         state = TourState.initial(step: TourSequence.clamp(step), final: true, serial: 1)
         showScene(of: TourSequence.clamp(step))
     }
@@ -136,9 +145,13 @@ import BeepbarCore
 
     private func show(_ scene: TourScene) {
         driver?.show(scene)
-        if scene == .menuPanel {
-            measure(scene)
-        }
+        measure(scene)
+    }
+
+    /// The window changed size: measure again once its layout has settled.
+    func windowResized() {
+        guard let scene = state.map({ TourSteps.step($0.step).scene }) else { return }
+        Task { @MainActor [weak self] in self?.measureNow(scene) }
     }
 
     private func play(_ step: TourStep) {
@@ -153,15 +166,27 @@ import BeepbarCore
         }
     }
 
+    /// Measures now and again after the page, the external window's entrance and its layout have had time to
+    /// finish (a fixed few times, never polling at rest).
     private func measure(_ scene: TourScene) {
-        measuredSpot = driver?.externalSpot(for: scene)
-        tasks.append(Task { @MainActor [weak self, sleep] in
-            // Allow the external window's entrance/layout to finish; never poll at rest.
-            try? await sleep(.milliseconds(300))
-            guard !Task.isCancelled, let self,
-                  self.state.map({ TourSteps.step($0.step).scene }) == scene else { return }
-            self.measuredSpot = self.driver?.externalSpot(for: scene)
-        })
+        measureNow(scene)
+        for delay in [150, 450, 1000] {
+            tasks.append(Task { @MainActor [weak self, sleep] in
+                try? await sleep(.milliseconds(delay))
+                guard !Task.isCancelled, let self,
+                      self.state.map({ TourSteps.step($0.step).scene }) == scene else { return }
+                self.measureNow(scene)
+            })
+        }
+    }
+
+    private func measureNow(_ scene: TourScene) {
+        if scene == .menuPanel || scene == .settingsLook {
+            let spot = driver?.externalSpot(for: scene)
+            if spot != measuredSpot { measuredSpot = spot }
+        }
+        let frames = driver?.targetFrames() ?? [:]
+        if frames != targets { targets = frames }
     }
 
     private func cancelScript() {
@@ -207,8 +232,12 @@ import BeepbarCore
         self.menuPanel = menuPanel
     }
 
+    private var settingsOpenedByTour = false
+    private var annotationPanel: NSPanel?
+    private var mainWindow: NSWindow? { NSApp.windows.first(where: { $0 is ConfigurationWindow }) }
+
     func show(_ scene: TourScene) {
-        if scene != .settingsLook { demoPalette(false) }
+        if scene != .settingsLook { demoPalette(false); closeSettingsForTour() }
         if scene != .menuPanel { menuPanel?.closeForTour() }
         switch scene {
         case .home, .helpMenu: router.go(.home)
@@ -220,10 +249,56 @@ import BeepbarCore
         case .course, .lecture:
             if let authentication, let first = ShellLiveState.groups(authentication).synced.first { router.go(.course(first.id)) } else { router.go(.home) }
         case .settingsLook:
-            // The live Appearance controls are hosted by the Tour in the main window.
-            // A second Settings window could cover the callout on compact displays.
-            break
+            router.go(.home)
+            openSettingsForTour()
         }
+    }
+
+    /// Opens the real Settings window on Appearance, beside the callout (`TourLayout.settingsFrame`), as a child of
+    /// the main window so clicking the callout never sends it behind. The labels and the demo cursor are drawn
+    /// in a click-through panel over it: the Tour's own overlay lives in the main window, below Settings.
+    private func openSettingsForTour() {
+        guard let authentication, let main = mainWindow else { return }
+        let controller = SettingsWindowController.shared
+        if annotationPanel == nil { settingsOpenedByTour = !controller.isOpen }
+        let placement = TourLayout.settingsFrame(in: main.contentView?.bounds.size ?? main.frame.size)
+        controller.tourTopLeft = CGPoint(x: main.frame.minX + placement.minX, y: main.frame.maxY - placement.minY)
+        controller.show(authentication, section: .appearance)
+        guard let settings = controller.windowForTour else { return }
+        if settings.parent !== main { main.addChildWindow(settings, ordered: .above) }
+        let panel = annotationPanel ?? makeAnnotationPanel(frame: settings.frame)
+        annotationPanel = panel
+        panel.setFrame(settings.frame, display: true)
+        if panel.parent !== settings { settings.addChildWindow(panel, ordered: .above) }
+    }
+
+    private func makeAnnotationPanel(frame: CGRect) -> NSPanel {
+        let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.ignoresMouseEvents = true
+        panel.isReleasedWhenClosed = false
+        panel.contentView = NSHostingView(rootView: TourSettingsAnnotations(tour: .shared))
+        return panel
+    }
+
+    private func closeSettingsForTour() {
+        if let panel = annotationPanel {
+            panel.parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            annotationPanel = nil
+        }
+        let controller = SettingsWindowController.shared
+        controller.tourTopLeft = nil
+        if let settings = controller.windowForTour { settings.parent?.removeChildWindow(settings) }
+        if settingsOpenedByTour { controller.close() }
+        settingsOpenedByTour = false
+    }
+
+    func targetFrames() -> [TourTarget: CGRect] {
+        guard let main = mainWindow else { return [:] }
+        return TourTargetRegistry.shared.frames(in: main)
     }
 
     func perform(_ action: TourAction) {
@@ -242,6 +317,12 @@ import BeepbarCore
         let frame: CGRect?
         switch scene {
         case .menuPanel: frame = menuPanel?.tourFrame
+        case .settingsLook:
+            // The annotations follow the window the moment it is measured.
+            if let settings = SettingsWindowController.shared.windowForTour, let panel = annotationPanel, panel.frame != settings.frame {
+                panel.setFrame(settings.frame, display: true)
+            }
+            frame = SettingsWindowController.shared.windowForTour?.frame
         default: return nil
         }
         guard let frame, let main = NSApp.windows.first(where: { $0 is ConfigurationWindow }) else { return nil }
@@ -250,6 +331,7 @@ import BeepbarCore
     }
 
     func finish() {
+        closeSettingsForTour()
         menuPanel?.closeForTour()
         demoPalette(false)
         router.go(.home)
@@ -316,6 +398,7 @@ struct TourOverlayView: View {
         if let state = tour.state {
             GeometryReader { proxy in
                 TourLayer(state: state, size: proxy.size, measuredSpot: tour.measuredSpot, reduceMotion: reduceMotion || tour.reduceMotion, tour: tour, authentication: authentication)
+                    .onChange(of: proxy.size) { tour.windowResized() }
             }
             .transition(.opacity)
         }
@@ -358,15 +441,25 @@ private struct TourLayer: View {
         return nil
     }
 
+    /// The real element the cut-out follows, once it is measured on screen.
+    private var realHole: CGRect? {
+        guard exampleFrame == nil, let target = phase.target else { return nil }
+        return TourLayout.hole(for: phase, target: tour.targets[target])
+    }
+
+    /// The example scene's frame with the design origin its coordinates are relative to.
+    private var example: (frame: CGRect, design: CGPoint)? { exampleFrame.map { ($0, phase.rect.origin) } }
+
     private var hole: CGRect {
         let raw: CGRect
         if step.isFinale { raw = TourLayout.finaleMenu(in: size).insetBy(dx: -4, dy: -4) }
-        else if step.scene == .settingsLook { raw = TourLayout.settingsFrame(in: size) }
+        else if step.scene == .settingsLook { raw = measuredSpot ?? TourLayout.settingsFrame(in: size) }
         else if let exampleFrame { raw = exampleFrame }
         else if step.scene == .menuPanel, let measuredSpot {
             raw = measuredSpot
         }
         else if !phase.hasCutOut { return .zero }
+        else if let realHole { raw = realHole }
         else { raw = TourLayout.rect(phase.rect, anchor: step.anchor, stretch: phase.stretch, in: size) }
         let clipped = raw.intersection(CGRect(origin: .zero, size: size))
         if step.scene == .menuPanel, !clipped.isNull,
@@ -382,9 +475,6 @@ private struct TourLayer: View {
             if step.isFinale {
                 let frame = TourLayout.finaleMenu(in: size)
                 TourHelpMenu().offset(x: frame.minX, y: frame.minY)
-            }
-            if step.scene == .settingsLook {
-                TourSettingsDemo(authentication: authentication, frame: TourLayout.settingsFrame(in: size))
             }
             if let exampleFrame {
                 Group {
@@ -408,9 +498,10 @@ private struct TourLayer: View {
                 .animation(slide, value: step.dim)
             Color.clear.contentShape(TourDimShape(hole: step.interactive ? hole : .zero, radius: phase.radius), eoFill: true).onTapGesture {}
             if hole.width > 0, hole.height > 0 { spotlightRings(hole) }
-            tags
+            // Settings is its own window above this one: its labels and cursor are drawn over it (`TourSettingsAnnotations`).
+            if step.scene != .settingsLook { tags }
             notification
-            cursor
+            if step.scene != .settingsLook { cursor }
             card
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -471,11 +562,8 @@ private struct TourLayer: View {
             return CGPoint(x: TourLayout.menuGuideX(in: size, externalSpot: measuredSpot) + 340,
                            y: 22 + CGFloat(tag.order - 1) * 38)
         }
-        if step.scene == .settingsLook {
-            let frame = TourLayout.settingsFrame(in: size)
-            return CGPoint(x: frame.minX + 12, y: frame.minY + frame.height * CGFloat(tag.order) / 4)
-        }
-        return TourLayout.point(CGPoint(x: tag.x, y: tag.y - 13), anchor: step.anchor, in: size)
+        return TourLayout.tagOrigin(tag, phase: phase, hole: hole, target: tag.target.flatMap { tour.targets[$0] },
+                                    holeIsReal: realHole != nil, anchor: step.anchor, in: size, example: example)
     }
 
     // MARK: Notification (step 6)
@@ -483,8 +571,9 @@ private struct TourLayer: View {
     private var notification: some View {
         TourNotification()
             .frame(width: size.width, alignment: .trailing)
-            .padding(.trailing, 16)
-            .offset(y: 8)
+            // The mockup's notification sits 16 pt from the desktop's edge, 64 pt past this window's: it half leaves
+            // the window and never covers the sync button.
+            .offset(x: 64, y: 8)
             .opacity(state.notification ? 1 : 0)
             .offset(x: state.notification ? 0 : 408)
             .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft(0.6), value: state.notification)
@@ -495,12 +584,14 @@ private struct TourLayer: View {
     // MARK: Demo cursor
 
     @ViewBuilder private var cursor: some View {
-        let point = TourLayout.point(state.cursor ?? state.cursorLast, anchor: step.anchor, in: size)
+        let point = TourLayout.cursorPoint(design: state.cursor ?? state.cursorLast, target: state.cursorTarget.flatMap { tour.targets[$0] },
+                                           offset: state.cursorOffset, anchor: step.anchor, in: size, example: example)
         let visible = state.cursor != nil && !reduceMotion
         TourCursor(ripple: state.ripple, isStatic: state.isStatic)
             .offset(x: point.x, y: point.y)
             .opacity(visible ? 1 : 0)
-            .animation(state.snap || reduceMotion ? nil : BeepbarStyle.Motion.ease(Double(state.cursorDuration) / 1000), value: point)
+            // Animated by the script's moves only: a re-measure that nudges the target (a page settling) just snaps.
+            .animation(state.snap || reduceMotion ? nil : BeepbarStyle.Motion.ease(Double(state.cursorDuration) / 1000), value: state.cursorMove)
             .animation(.easeOut(duration: 0.3), value: visible)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -608,35 +699,46 @@ private struct TourCourseDemo: View {
     }
 }
 
-/// The same live Settings screen as the separate window, embedded for this one step so
-/// a floating window can never obscure the Tour's controls. A smaller area scrolls.
-private struct TourSettingsDemo: View {
-    let authentication: WeBeepAuthenticationController
-    let frame: CGRect
-    @StateObject private var model: SettingsScreenModel
-
-    init(authentication: WeBeepAuthenticationController, frame: CGRect) {
-        self.authentication = authentication
-        self.frame = frame
-        let model = SettingsScreenModel()
-        model.tab = .look
-        model.lockedHeight = max(0, frame.height / max(0.01, frame.width / SettingsScreen.width) - 12)
-        _model = StateObject(wrappedValue: model)
-    }
+/// The Tour's labels and demo cursor over the real Settings window. Hosted by a click-through panel that is a
+/// child of that window (`ShellTourDriver`); everything is positioned from the measured elements, in the window's
+/// own coordinates (the main window's measurements minus the Settings window's origin).
+private struct TourSettingsAnnotations: View {
+    @ObservedObject var tour: TourController
 
     var body: some View {
-        let scale = max(0.01, frame.width / SettingsScreen.width)
-        let height = max(0, frame.height / scale - 12)
-        SettingsScreen(authentication: authentication, model: model)
-            .frame(width: SettingsScreen.width, height: height)
-            .padding(.top, 12)
-            .clipShape(RoundedRectangle(cornerRadius: 18))
-            .scaleEffect(scale, anchor: .topLeading)
-            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-            .clipped()
-            .offset(x: frame.minX, y: frame.minY)
-            .onChange(of: height, initial: true) { _, height in model.lockedHeight = height }
-            .onChange(of: model.tab) { _, _ in model.lockedHeight = height }
+        GeometryReader { proxy in
+            if let state = tour.state, let spot = tour.measuredSpot, TourSteps.step(state.step).scene == .settingsLook {
+                let step = TourSteps.step(state.step)
+                let phase = step.phases[0]
+                let reduce = tour.reduceMotion
+                ZStack(alignment: .topLeading) {
+                    ForEach(Array(step.tags.enumerated()), id: \.offset) { _, tag in
+                        if let target = tag.target.flatMap({ tour.targets[$0] }) {
+                            let origin = CGPoint(x: proxy.size.width * (tag.x - phase.rect.minX) / max(1, phase.rect.width), y: target.minY - spot.minY - 2)
+                            TourFloatingLayout(size: proxy.size, origin: origin, rightAligned: false) {
+                                TourTagView(tag: tag, shown: state.tag >= tag.order, reduceMotion: reduce)
+                            }
+                        }
+                    }
+                    cursor(state, spot: spot, reduce: reduce)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func cursor(_ state: TourState, spot: CGRect, reduce: Bool) -> some View {
+        if let target = state.cursorTarget.flatMap({ tour.targets[$0] }) {
+            let point = CGPoint(x: target.midX - spot.minX + state.cursorOffset.x, y: target.midY - spot.minY + state.cursorOffset.y)
+            let visible = state.cursor != nil && !reduce
+            TourCursor(ripple: state.ripple, isStatic: state.isStatic)
+                .offset(x: point.x, y: point.y)
+                .opacity(visible ? 1 : 0)
+                .animation(state.snap || reduce ? nil : BeepbarStyle.Motion.ease(Double(state.cursorDuration) / 1000), value: state.cursorMove)
+                .animation(.easeOut(duration: 0.3), value: visible)
+        }
     }
 }
 

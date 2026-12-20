@@ -57,6 +57,8 @@ struct CourseLessonRow: View {
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
+    /// The first rows of a course page carry the Tour's targets (the done circle, the progress bar).
+    var tourMarks = false
     @State private var hovering = false
     @FocusState private var focused: Control?
     private enum Control: Hashable { case done, play, watchlist }
@@ -70,6 +72,7 @@ struct CourseLessonRow: View {
         HStack(spacing: ComponentMetrics.row.gap) {
             DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone, cascade: completionOrder)
                 .focused($focused, equals: .done)
+                .tourTarget(tourMarks ? .lessonCheckbox : nil)
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)
                 .accessibilityHidden(!model.checkboxVisible)
@@ -88,7 +91,7 @@ struct CourseLessonRow: View {
             }
             Spacer(minLength: 0)
             if model.isOpening { ComponentSpinner() }
-            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex).accessibilityHidden(true) }
+            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex).tourTarget(tourMarks ? .lessonProgress : nil).accessibilityHidden(true) }
             Text(model.meta)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)

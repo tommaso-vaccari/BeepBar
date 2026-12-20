@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Improved
+
+- Course files: choose between Icons, List, Columns and Gallery views, with Quick Look thumbnails, and smoother scrolling in the list.
+- Recordings start sooner: the Webex sign-in is renewed in the background before you press Play, and enhanced audio prepares its first segment faster.
+
 ## 2026-12-20
 
 ### Release highlights

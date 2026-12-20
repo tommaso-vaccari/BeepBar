@@ -113,7 +113,9 @@ internal sealed partial class HomePreview
         bool isParity = parity >= 0;
         int onboarding = Array.IndexOf(args, "--preview-onboarding");
         int organizeIndex = Array.IndexOf(args, "--preview-organize");
-        if (!isParity && onboarding < 0 && organizeIndex < 0 && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
+        bool launchQuickLook = args.Contains("--preview-quick-look", StringComparer.Ordinal);
+        if (!isParity && onboarding < 0 && organizeIndex < 0 && !launchQuickLook
+            && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
         bool trayBoard = board is "WinTray" or "WinTrayDark";
@@ -141,7 +143,8 @@ internal sealed partial class HomePreview
             "WinNews" or "WinNewsDark" => View.News,
             "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" or "WinCourseCtx"
                 or "WinCourseDrag" or "WinCourseOrganized" or "WinCourseOrganizedDark"
-                or "WinSheetOrganize" or "WinOrganize2" or "WinOrganize3" or "WinOrganize4" => View.Course,
+                or "WinSheetOrganize" or "WinOrganize2" or "WinOrganize3" or "WinOrganize4"
+                or "WinQuickLook" or "WinQuickLookDark" => View.Course,
             "WinSettings" or "WinSettingsDark" or "WinSettingsAspetto" => View.Settings,
             "WinLecture" or "WinLectureDark" or "WinPlayer" => View.Lecture,
             _ => (View?)null,
@@ -212,6 +215,12 @@ internal sealed partial class HomePreview
                 return InvalidLaunch("--preview-organize requires a step between 1 and 4 in the main interactive preview.");
             target = View.Course;
         }
+        if (launchQuickLook)
+        {
+            if (isParity || onboardingStep > 0 || organizeStep > 0)
+                return InvalidLaunch("--preview-quick-look requires the main interactive preview.");
+            target = View.Course;
+        }
         bool dark = isParity ? board is "WinCourseExcluded" or "WinOrganize3" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
             : args.Contains("--dark", StringComparer.Ordinal);
         var preview = new HomePreview(dark, useContractFixture, isParity)
@@ -220,6 +229,7 @@ internal sealed partial class HomePreview
             courseMaterialsBoard = materialsVariant,
             courseMenuBoard = menuVariant,
             initialOrganizeStep = organizeStep,
+            initialQuickLook = launchQuickLook || board is "WinQuickLook" or "WinQuickLookDark",
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
             capturePlayer = snapshotPath is not null,
         };
@@ -279,6 +289,7 @@ internal sealed partial class HomePreview
         }
 
         if (target == View.Lecture) preview.OpenSampleLecture(launchFullPlayer);
+        if (preview.initialQuickLook) preview.OpenSampleQuickLook();
         if (snapshotPath is not null && !checkTray)
         {
             CaptureOnLoad(window, root, snapshotPath, includeBounds: isParity || previewSize is not null, async () =>
@@ -530,20 +541,20 @@ internal sealed partial class HomePreview
         add.Invoked += async (_, args) =>
         {
             args.Handled = true;
-            if (organizeLayer.Visibility != Visibility.Visible) await AddWebexLesson();
+            if (organizeLayer.Visibility != Visibility.Visible && !IsQuickLookOpen) await AddWebexLesson();
         };
         root.KeyboardAccelerators.Add(add);
         var settingsShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = (VirtualKey)0xbc, Modifiers = VirtualKeyModifiers.Control };
         settingsShortcut.Invoked += (_, args) =>
         {
             args.Handled = true;
-            if (organizeLayer.Visibility != Visibility.Visible) ShowSettings();
+            if (organizeLayer.Visibility != Visibility.Visible && !IsQuickLookOpen) ShowSettings();
         };
         root.KeyboardAccelerators.Add(settingsShortcut);
         var fullShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F };
         fullShortcut.Invoked += (_, e) =>
         {
-            if (currentView != View.Lecture || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is TextBox) return;
+            if (IsQuickLookOpen || currentView != View.Lecture || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is TextBox) return;
             e.Handled = true;
             if (fullPlayer.Visibility == Visibility.Visible) ExitFullPlayer(); else ShowFullPlayer();
         };
@@ -559,7 +570,7 @@ internal sealed partial class HomePreview
         var undoMaterialShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = VirtualKeyModifiers.Control };
         undoMaterialShortcut.Invoked += (_, e) =>
         {
-            if (organizeLayer.Visibility == Visibility.Visible || currentView != View.Course || courseFilter is not long id || editingMaterial is not null
+            if (IsQuickLookOpen || organizeLayer.Visibility == Visibility.Visible || currentView != View.Course || courseFilter is not long id || editingMaterial is not null
                 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is TextBox) return;
             e.Handled = UndoMaterialChange(courses[id]);
         };
@@ -575,6 +586,7 @@ internal sealed partial class HomePreview
         root.Children.Add(fullPlayer);
         AddCourseMenuCapture(root);
         AttachOrganizeLayer(root);
+        AttachQuickLookLayer(root);
         return (root, title);
     }
 

@@ -90,7 +90,8 @@ internal sealed partial class HomePreview
         return course.CourseId == 101 ? [.. files, .. InitiallyExcludedMaterials] : files;
     }
 
-    private FrameworkElement BuildMaterialFileRow(Course course, CourseMaterial file, CourseMaterial[] files, int index)
+    private FrameworkElement BuildMaterialFileRow(Course course, CourseMaterial file, CourseMaterial[] files,
+        CourseMaterial[] quickLookFiles, int index)
     {
         var id = MaterialId(course.CourseId, file);
         string title = materialEdits.Name(id);
@@ -162,16 +163,21 @@ internal sealed partial class HomePreview
         AutomationProperties.SetAutomationId(rowButton, $"course.materials.row[{index}]");
         ConfigureMaterialDrag(rowButton, id);
         rowButton.ContextFlyout = MenuFlyoutWith(close => BuildFileMenu(course, file, files, rowButton, close, PreviewFile, BeginRename, TrashFile));
-        rowButton.DoubleTapped += async (_, _) => await PreviewFile();
+        rowButton.DoubleTapped += (_, _) => PreviewFile();
         rowButton.KeyDown += async (_, e) =>
         {
             if (e.Key == VirtualKey.F2) { e.Handled = true; BeginRename(); }
             else if (e.Key == VirtualKey.Delete) { e.Handled = true; await TrashFile(); }
-            else if (e.Key is VirtualKey.Space or VirtualKey.Enter) { e.Handled = true; await PreviewFile(); }
+            else if (e.Key == VirtualKey.Space) { e.Handled = true; PreviewFile(); }
+            else if (e.Key == VirtualKey.Enter)
+            {
+                e.Handled = true;
+                await ShowPreviewMaterialPath(course, id, rowButton, S("open_with_default_app_3ac5d7"));
+            }
         };
         return rowButton;
 
-        Task PreviewFile() => OpenCourseMaterialPreview(file with { Name = title, Folder = materialEdits.Folder(id) }, rowButton);
+        void PreviewFile() => OpenCourseMaterialPreview(course, file, quickLookFiles, rowButton);
 
         void BeginRename() => BeginMaterialRename(course, id);
 
@@ -186,14 +192,16 @@ internal sealed partial class HomePreview
         RenderCourse(course);
     }
 
-    private async Task RequestMaterialTrash(Course course, PreviewMaterialId id, FrameworkElement anchor)
+    private async Task<bool> RequestMaterialTrash(Course course, PreviewMaterialId id, FrameworkElement anchor)
     {
         string title = materialEdits.Name(id);
         if (!await ConfirmMaterialChange(anchor, S("move_to_trash_c226bf"),
-            $"{title} · {S("no_longer_downloaded_31a62d")}", S("move_to_trash_c226bf"))) return;
+            $"{title} · {S("no_longer_downloaded_31a62d")}", S("move_to_trash_c226bf"))) return false;
         StagePreviewTrash(id);
         if (editingMaterial == id) { editingMaterial = null; seededRename = null; }
         if (currentView == View.Course && courseFilter == course.CourseId) RenderCourse(course);
+        else if (currentView == View.Lecture) RenderLecture();
+        return true;
     }
 
     private Grid MaterialFileGrid(FrameworkElement label, CourseMaterial file, string displayName)

@@ -296,8 +296,10 @@ internal sealed partial class HomePreview
             MaterialsFilter.Yours => file.State is "mine" or "conflict",
             _ => true,
         });
+        var groups = SortMaterialFolders(course, matching).ToArray();
+        var quickLookFiles = groups.SelectMany(group => group).ToArray();
         int index = 0;
-        foreach (var folder in SortMaterialFolders(course, matching))
+        foreach (var folder in groups)
         {
             var folderKey = (course.CourseId, folder.Key);
             bool expanded = MaterialFolderOpensByDefault(folder.Key) != toggledCourseFolders.Contains(folderKey);
@@ -335,7 +337,7 @@ internal sealed partial class HomePreview
             foreach (CourseMaterial file in folder)
             {
                 if (exampleDrop && position == 1) list.Children.Add(ExampleDropPosition(course));
-                list.Children.Add(BuildMaterialFileRow(course, file, materials, index++));
+                list.Children.Add(BuildMaterialFileRow(course, file, materials, quickLookFiles, index++));
                 position++;
             }
         }
@@ -503,15 +505,5 @@ internal sealed partial class HomePreview
 
     private static DateOnly MondayOf(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));
 
-    private async Task OpenCourseMaterialPreview(CourseMaterial file, FrameworkElement anchor)
-    {
-        if (anchor.XamlRoot is not { } xamlRoot) return;
-        var dialog = new ContentDialog
-        {
-            XamlRoot = xamlRoot, Title = file.Name, Content = $"{file.Folder} · {file.Size} · {Day(file.Date, "d MMM yyyy")}",
-            CloseButtonText = S("close_c35e5c"),
-        };
-        await dialog.ShowAsync();
-    }
 }
 #endif

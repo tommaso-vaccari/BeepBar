@@ -312,16 +312,23 @@ internal sealed partial class HomePreview
             ? materials.Where(file => file.Name.StartsWith("Lecture 15", StringComparison.Ordinal)
                 || file.Name.StartsWith("Lab 06", StringComparison.Ordinal) || file.Name == "Appunti L15.md")
             : materials.Where(file => file.Name.Contains($"Lecture {lesson.Number:00}", StringComparison.Ordinal));
+        var quickLookFiles = files.ToArray();
         int index = 0;
-        foreach (CourseMaterial file in files)
+        foreach (CourseMaterial file in quickLookFiles)
         {
             var id = MaterialId(course.CourseId, file);
             string title = materialEdits.Name(id);
             string folder = materialEdits.Folder(id);
-            var row = Row(new SymbolIcon(Symbol.Document) { Width = 28, Foreground = Brush("BbAccentBrush") },
-                title, $"{folder} · {file.Size}", rowHeight: 50);
-            row.Background = new SolidColorBrush(Colors.Transparent);
-            row.DoubleTapped += async (_, _) => await OpenCourseMaterialPreview(file with { Name = title, Folder = folder }, row);
+            var row = new Button
+            {
+                Content = Row(new SymbolIcon(Symbol.Document) { Width = 28, Foreground = Brush("BbAccentBrush") },
+                    title, $"{folder} · {file.Size}", rowHeight: 50),
+                Padding = new Thickness(0), BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Background = new SolidColorBrush(Colors.Transparent),
+            };
+            row.Click += (_, _) => OpenCourseMaterialPreview(course, file, quickLookFiles, row);
+            AutomationProperties.SetName(row, title);
             AutomationProperties.SetAutomationId(row, $"lecture.materials.row[{index++}]");
             rows.Children.Add(row);
         }

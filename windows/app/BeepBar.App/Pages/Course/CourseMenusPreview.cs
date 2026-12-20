@@ -110,12 +110,16 @@ internal sealed partial class HomePreview
     }
 
     private Border BuildFileMenu(Course course, CourseMaterial file, CourseMaterial[] files, FrameworkElement anchor,
-        Action close, Func<Task> preview, Action rename, Func<Task> trash)
+        Action close, Action preview, Action rename, Func<Task> trash)
     {
         var id = MaterialId(course.CourseId, file);
         var items = new StackPanel();
-        items.Children.Add(MenuButton(Symbol.Preview, S("preview_5419f1"), async () => { close(); await preview(); }));
-        items.Children.Add(MenuButton(Symbol.OpenFile, S("open_50fe3c"), async () => { close(); await preview(); }));
+        items.Children.Add(MenuButton(Symbol.Preview, S("preview_5419f1"), () => { close(); preview(); }));
+        items.Children.Add(MenuButton(Symbol.OpenFile, S("open_50fe3c"), async () =>
+        {
+            close();
+            await ShowPreviewMaterialPath(course, id, anchor, S("open_with_default_app_3ac5d7"));
+        }));
         items.Children.Add(MenuButton(Symbol.Folder, S("open_folder_b4b8f7"), async () => { close(); await ShowCourseFolder(course, anchor); }));
         items.Children.Add(MenuSeparator());
         items.Children.Add(MenuButton(Symbol.Edit, S("rename_4133b8"), () => { close(); rename(); }));
@@ -246,7 +250,7 @@ internal sealed partial class HomePreview
             var file = files.FirstOrDefault(item => item.Name.StartsWith("Lecture 22", StringComparison.Ordinal)) ?? files[0];
             var id = MaterialId(course.CourseId, file);
             menu = BuildFileMenu(course, file, files, canvas, close: () => canvas.Visibility = Visibility.Collapsed,
-                () => OpenCourseMaterialPreview(file, root), () => BeginMaterialRename(course, id),
+                () => OpenCourseMaterialPreview(course, file, files, root), () => BeginMaterialRename(course, id),
                 () => RequestMaterialTrash(course, id, root));
             (x, y) = (844, 338);
         }

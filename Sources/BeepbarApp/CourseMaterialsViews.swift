@@ -142,8 +142,7 @@ struct MaterialsThumbnail: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .hairlineRing(cornerRadius: 6)
             } else {
-                ComponentFileIcon(fileExtension: file.fileExtension, hueIndex: ctx.hueIndex)
-                    .scaleEffect(min(side / 30, 5))
+                MaterialsDocumentGlyph(fileExtension: file.fileExtension, hueIndex: ctx.hueIndex, side: min(side, 170))
             }
         }
         .frame(width: fills ? nil : side, height: fills ? nil : side)
@@ -264,9 +263,7 @@ struct MaterialsFolderTile: View {
     var body: some View {
         let selected = ctx.selection == folder.id
         VStack(spacing: 6) {
-            ComponentFileIcon(folder: true, hueIndex: ctx.hueIndex)
-                .scaleEffect(compact ? 1.7 : 2.5)
-                .frame(width: compact ? 52 : 72, height: compact ? 52 : 72)
+            MaterialsFolderGlyph(hueIndex: ctx.hueIndex, side: compact ? 52 : 72)
             if !compact {
                 VStack(spacing: 1) {
                     Text(folder.name)
@@ -508,7 +505,7 @@ struct MaterialsGalleryView: View {
                     }
                 } else if let folder {
                     VStack(spacing: 10) {
-                        ComponentFileIcon(folder: true, hueIndex: ctx.hueIndex).scaleEffect(5).frame(maxHeight: .infinity)
+                        MaterialsFolderGlyph(hueIndex: ctx.hueIndex, side: 170).frame(maxHeight: .infinity)
                         Text(folder.name).font(BeepbarStyle.font(BeepbarStyle.TypeSize.headline, .semibold))
                             .foregroundStyle(BeepbarStyle.Tokens.label.color)
                         Text(tr("\(folder.count) file", englishCount(folder.count, "file", "files")))
@@ -576,5 +573,140 @@ struct MaterialsModeBar: View {
                     .disabled(index == parts.count - 1)
             }
         }
+    }
+}
+
+// MARK: - Large glyphs (Icons, Columns preview, Gallery)
+
+/// The course hue for a tile, in the current appearance. Out-of-range indexes wrap instead of trapping.
+private func materialsHue(_ index: Int, _ scheme: ColorScheme) -> RGBA {
+    let hues = CoursePalette.hues
+    return hues[((index % hues.count) + hues.count) % hues.count].solid(for: scheme)
+}
+
+/// A folder drawn at its own size in the course's colour (the list's 16 pt glyph scaled up looked flat and
+/// blurry): a deeper back panel with its tab, a softly lit front panel and a hairline, like the course covers.
+struct MaterialsFolderGlyph: View {
+    let hueIndex: Int
+    let side: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let base = materialsHue(hueIndex, scheme)
+        let dark = scheme == .dark
+        let back = dark ? base.mixed(0.62, with: .black(1)) : base.shaded(0.08)
+        let frontTop = dark ? base.mixed(0.82, with: .white(1)) : base.mixed(0.58, with: .white(1))
+        let frontBottom = dark ? base.mixed(0.7, with: .black(1)) : base.mixed(0.82, with: .white(1))
+        let width = side * 0.9, height = side * 0.7
+        let radius = side * 0.09
+        ZStack(alignment: .bottom) {
+            // Back panel with the tab on its top-left edge.
+            ZStack(alignment: .topLeading) {
+                UnevenRoundedRectangle(topLeadingRadius: radius * 0.7, bottomLeadingRadius: 0, bottomTrailingRadius: 0,
+                                       topTrailingRadius: radius * 0.7, style: .continuous)
+                    .fill(back.color).frame(width: width * 0.42, height: height * 0.2)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(back.color).frame(width: width, height: height * 0.86).offset(y: height * 0.12)
+            }
+            .frame(width: width, height: height, alignment: .topLeading)
+            // Front panel, lit from the top.
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(LinearGradient(colors: [frontTop.color, frontBottom.color], startPoint: .top, endPoint: .bottom))
+                .overlay(alignment: .top) {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(RGBA.white(dark ? 0.18 : 0.55).color, lineWidth: max(0.5, side / 96))
+                        .mask(LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center))
+                }
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(base.shaded(0.35).with(alpha: dark ? 0.35 : 0.18).color, lineWidth: 0.5))
+                .frame(width: width, height: height * 0.74)
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A document drawn at its own size: a light page with a folded corner in the course's colour, a few faint
+/// lines and the file kind's label, so files sit with their course like the covers and folders do.
+struct MaterialsDocumentGlyph: View {
+    let fileExtension: String
+    let hueIndex: Int
+    let side: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let base = materialsHue(hueIndex, scheme)
+        let dark = scheme == .dark
+        let width = side * 0.7, height = side * 0.88
+        let fold = side * 0.2
+        let radius = side * 0.06
+        let page = MaterialsPageShape(fold: fold, radius: radius)
+        ZStack(alignment: .topLeading) {
+            page.fill(BeepbarStyle.Tokens.surface2.color)
+            page.strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5)
+            // The folded corner, in the course tint.
+            MaterialsFoldShape(radius: radius * 0.6)
+                .fill(LinearGradient(colors: [base.mixed(dark ? 0.85 : 0.55, with: .white(1)).color, base.color],
+                                     startPoint: .bottomLeading, endPoint: .topTrailing))
+                .frame(width: fold, height: fold)
+                .offset(x: width - fold)
+            // Faint text lines in the course tint.
+            VStack(alignment: .leading, spacing: side * 0.05) {
+                ForEach(0..<4, id: \.self) { line in
+                    Capsule().fill(base.with(alpha: dark ? 0.32 : 0.22).color)
+                        .frame(width: width * (line == 3 ? 0.36 : 0.58), height: max(1.5, side * 0.03))
+                }
+            }
+            .padding(.leading, width * 0.15).padding(.top, height * 0.3)
+        }
+        .frame(width: width, height: height)
+        .overlay(alignment: .bottomLeading) {
+            Text(FileKindColor.label(for: fileExtension))
+                .font(.system(size: max(7, side * 0.13), weight: .heavy)).lineLimit(1).fixedSize()
+                .foregroundStyle(.white)
+                .padding(.horizontal, side * 0.05).padding(.vertical, side * 0.012)
+                .background(FileKindColor.color(for: fileExtension),
+                            in: RoundedRectangle(cornerRadius: side * 0.035, style: .continuous))
+                .padding(.leading, width * 0.13).padding(.bottom, height * 0.12)
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A page whose top-right corner is cut for the fold.
+private struct MaterialsPageShape: InsettableShape {
+    let fold: CGFloat
+    let radius: CGFloat
+    var inset: CGFloat = 0
+    func inset(by amount: CGFloat) -> MaterialsPageShape { var copy = self; copy.inset += amount; return copy }
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: inset)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX + radius, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX - fold, y: r.minY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + fold))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - radius))
+        p.addQuadCurve(to: CGPoint(x: r.maxX - radius, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX + radius, y: r.maxY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY - radius), control: CGPoint(x: r.minX, y: r.maxY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.minY + radius))
+        p.addQuadCurve(to: CGPoint(x: r.minX + radius, y: r.minY), control: CGPoint(x: r.minX, y: r.minY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The fold: a triangle from the cut edge to the page's inner corner, its inner corner rounded.
+private struct MaterialsFoldShape: Shape {
+    let radius: CGFloat
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        p.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
+        p.addQuadCurve(to: CGPoint(x: rect.minX, y: rect.maxY - radius), control: CGPoint(x: rect.minX, y: rect.maxY))
+        p.closeSubpath()
+        return p
     }
 }

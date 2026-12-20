@@ -4,7 +4,8 @@
 
 ### Improved
 
-- Course files: choose between Icons, List, Columns and Gallery views, with Quick Look thumbnails, and smoother scrolling in the list.
+- Course files: choose between Icons, List, Columns and Gallery views, with Quick Look thumbnails and folders in the course's colour, and smoother scrolling in the list.
+- Course files no longer show system clutter such as .DS_Store, ._ files or Thumbs.db.
 - Recordings start sooner: the Webex sign-in is renewed in the background before you press Play, and with enhanced audio on a lecture starts on the original audio at once and switches to enhanced audio within a few seconds.
 
 ## 2026-12-20

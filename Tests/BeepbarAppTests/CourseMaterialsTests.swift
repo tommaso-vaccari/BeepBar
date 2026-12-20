@@ -33,6 +33,25 @@ import BeepbarCore
 
     /// New/Yours show exactly their states, automatically expand matching paths and do not
     /// leak excluded entries or leave empty folders from another filter.
+    /// System clutter (.DS_Store, AppleDouble files, Thumbs.db, __MACOSX…) is never listed: no rows, no count, not
+    /// in the excluded section, not in the other view modes. Other hidden items such as .git and .venv stay listed.
+    @Test func systemClutterIsNotListed() {
+        func hidden(_ id: String, _ path: String, _ state: CourseMaterialsFile.State = .personal) -> CourseMaterialsFile {
+            var entry = file(id, path, 0, 10, state); entry.isHiddenLocal = true; return entry
+        }
+        let model = CourseMaterialsModel(files: [file("a", "Slide/A.pdf"), file("m", "muon/main.py", 0, 10, .personal),
+            hidden("ds", ".DS_Store"), hidden("ds2", "muon/.DS_Store"), hidden("ad", "Slide/._A.pdf"),
+            file("tb", "Slide/Thumbs.db", 0, 10, .personal), file("mx", "__MACOSX/Slide/A.pdf", 0, 10, .personal),
+            hidden("t", "muon/.DS_Store", .trashed), hidden("g", "muon/.git/HEAD"), hidden("v", "muon/.venv/bin/python")])
+        #expect(model.total == 4)
+        #expect(model.excluded.isEmpty)
+        #expect(model.rows.compactMap(\.file).map(\.id).sorted() == ["a", "g", "m", "v"])
+        #expect(model.children(of: "muon").folders.map(\.name) == [".git", ".venv"])
+        #expect(model.children(of: "").files.isEmpty)
+        #expect(!CourseMaterialsFile.isSystemClutter(path: "Notes/.env"))
+        #expect(!CourseMaterialsFile.isSystemClutter(path: "Slide/Icon.pdf"))
+    }
+
     @Test func filtersAndBadges() {
         var model = CourseMaterialsModel(files: fixtures, filter: .new, collapsed: ["Slide", "Slide/Sub"])
         #expect(model.rows.compactMap(\.file).map(\.id) == ["b"])

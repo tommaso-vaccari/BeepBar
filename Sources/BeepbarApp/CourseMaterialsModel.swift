@@ -25,6 +25,19 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     /// Folder part of `path` ("" for a file at the course root).
     var folder: String { (path as NSString).deletingLastPathComponent }
     var isExcluded: Bool { state == .excluded || state == .trashed }
+    /// Files the operating system leaves in folders (Finder and Windows Explorer metadata, AppleDouble
+    /// resource forks, volume bookkeeping folders). Matched by name, never by the hidden flag.
+    var isSystemClutter: Bool { Self.isSystemClutter(path: path) }
+    nonisolated static let systemClutterNames: Set<String> = [".DS_Store", ".localized", "Icon\r", "Thumbs.db", "ehthumbs.db",
+                                                              "ehthumbs_vista.db", "desktop.ini", "Desktop.ini", ".directory"]
+    nonisolated static let systemClutterFolders: Set<String> = [".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems",
+                                                                ".DocumentRevisions-V100", "$RECYCLE.BIN", "__MACOSX"]
+    nonisolated static func isSystemClutter(path: String) -> Bool {
+        let components = path.split(separator: "/").map(String.init)
+        guard let name = components.last else { return false }
+        if systemClutterNames.contains(name) || name.hasPrefix("._") { return true }
+        return components.dropLast().contains { systemClutterFolders.contains($0) }
+    }
     var badge: String? {
         switch state {
         case .new: tr("Nuovo", "New")
@@ -137,6 +150,10 @@ nonisolated struct CourseMaterialsModel {
             var folders = [""]
             var seen: Set<String> = [""]
             for file in files {
+                // Operating-system clutter (.DS_Store, AppleDouble files, Thumbs.db…) is never course material:
+                // not listed in any view or count. Other hidden items (.git, .venv, a user's dotfiles) stay
+                // visible on purpose (owner decision, 20 Dec 2026).
+                if file.isSystemClutter { continue }
                 if file.isExcluded { excluded.append(file); continue }
                 active.append(file)
                 let folder = (file.path as NSString).deletingLastPathComponent

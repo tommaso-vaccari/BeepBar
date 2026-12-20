@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- First-launch tour: highlights and guidance follow the live layout as the window changes size, with callouts and labels placed beside the corresponding controls.
+
 ## 2026-12-20
 
 ### Release highlights

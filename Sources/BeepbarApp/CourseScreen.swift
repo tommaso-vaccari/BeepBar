@@ -73,6 +73,7 @@ struct CourseScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
+            .tourTarget(.materialsPane)
             .courseEntrance(token: courseID, delay: 0.07)
         }
         .padding(ComponentMetrics.contentPadding)

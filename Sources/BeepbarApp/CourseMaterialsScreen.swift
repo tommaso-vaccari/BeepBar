@@ -261,6 +261,13 @@ struct CourseMaterialsContent: View {
         // Read presentation state during body evaluation, not inside SwiftUI's deferred
         // preference transform, so opening/closing the panel invalidates this publisher.
         let overlays = boardOverlays
+        // Derived once per body. Each read compares the whole `files` array with the cache's key, so
+        // reading `model` or `fileText` inside the row builder paid that comparison once per row.
+        let model = self.model
+        let texts = fileText
+        // Row entry motion needs a row's position only during the second after a user action.
+        let entryIndexes: [String: Int]? = expandAnchor == nil ? nil
+            : Dictionary(model.rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         surface {
             VStack(spacing: 0) {
                 if !embedded {
@@ -274,8 +281,8 @@ struct CourseMaterialsContent: View {
                 scroller {
                     LazyVStack(spacing: 0) {
                         if model.rows.isEmpty { ComponentTableFooter(text: model.emptyText) }
-                        ForEach(Array(model.rows.enumerated()), id: \.element.id) { index, row in
-                            materialsRow(row).modifier(RowEntryMotion(entry: entry(for: row, at: index)))
+                        ForEach(model.rows) { row in
+                            materialsRow(row, model: model, texts: texts).modifier(RowEntryMotion(entry: entry(for: row, at: entryIndexes?[row.id] ?? 0)))
                                 .transition(.asymmetric(insertion: .identity, removal: .opacity))
                         }
                         if showsExcluded {
@@ -432,9 +439,8 @@ struct CourseMaterialsContent: View {
             trashEnabled: !source.busy && CourseMaterialsAction.trash.enabled(for: file, live: live))
     }
 
-    @ViewBuilder private func materialsRow(_ row: CourseMaterialsRow) -> some View {
+    @ViewBuilder private func materialsRow(_ row: CourseMaterialsRow, model: CourseMaterialsModel, texts: FileTexts) -> some View {
         if let file = row.file {
-            let texts = fileText  // one cache read per row, not one per column
             ComponentMaterialsRow(title: file.name, fileExtension: file.fileExtension, depth: row.depth,
                                   selected: actions.selection == file.id, fresh: file.state == .new, badge: file.badge,
                                   modified: texts[file].date, size: texts[file].size, hueIndex: source.hueIndex,
@@ -466,17 +472,16 @@ struct CourseMaterialsContent: View {
             .accessibilityIdentifier("materials-file-\(file.id)")
             .accessibilityAddTraits(actions.selection == file.id ? .isSelected : [])
             .accessibilityAction(named: CourseMaterialsAction.preview.title) { perform(.preview, file) }
-            .anchorPreference(key: ComponentMaterialsOverlayKey.self, value: .bounds) { anchor in
-                if source.isPreviewFixture, samplePreview?.id == file.id {
+            .modifier(FixtureAnchor(active: source.isPreviewFixture && (samplePreview?.id == file.id || (contextExampleID == file.id && !contextDismissed))) { anchor in
+                if samplePreview?.id == file.id {
                     return [.init(kind: .quickLookOrigin, anchor: anchor, content: { _ in AnyView(EmptyView()) })]
                 }
-                guard source.isPreviewFixture, contextExampleID == file.id, !contextDismissed else { return [] }
                 return [.init(kind: .context, anchor: anchor, menuHeight: ComponentMaterialsOverlayHost.menuHeight(items: exampleMenu(file)),
                               menuRowOffset: ComponentMaterialsOverlayHost.menuRowOffset(items: exampleMenu(file), id: CourseMaterialsAction.rename.rawValue), content: { _ in
                     AnyView(ComponentMenu(items: exampleMenu(file), opaque: true, dismiss: { contextDismissed = true })
                         .help(CourseMaterialsAction.wave5Help).accessibilityIdentifier("materials-context"))
                 })]
-            }
+            })
         } else {
             let path = String(row.id.dropFirst("folder:".count))
             ComponentMaterialsRow(title: row.name, depth: row.depth, folder: true,
@@ -654,6 +659,20 @@ struct CourseMaterialsContent: View {
         while value >= 1000, unit < units.count - 1 { value /= 1000; unit += 1 }
         let number = megabyteFormatter()
         return "\(number.string(from: NSNumber(value: value)) ?? "") \(units[unit])"
+    }
+}
+
+/// Publishes a row's bounds as an overlay anchor, and only for the row that needs one (the fixture's
+/// previewed or context-menu row). Every row used to carry the anchor preference, so each layout pass
+/// of a scrolling list reduced one preference value per visible row for nothing. `active` is constant
+/// for a live source, so a live row never changes structure.
+private struct FixtureAnchor: ViewModifier {
+    let active: Bool
+    let overlays: (Anchor<CGRect>) -> [ComponentMaterialsOverlay]
+    func body(content: Content) -> some View {
+        if active {
+            content.anchorPreference(key: ComponentMaterialsOverlayKey.self, value: .bounds, transform: overlays)
+        } else { content }
     }
 }
 

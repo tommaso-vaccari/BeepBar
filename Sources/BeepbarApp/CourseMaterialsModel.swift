@@ -206,22 +206,72 @@ nonisolated struct CourseMaterialsModel {
         }
     }
 
+    /// The files in the current sort. Shared by the list's rows and the other view modes' folders.
+    func sortedFiles(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {
+        let names = entries.map(\.name)
+        return entries.indices.sorted { lhs, rhs in
+            let comparison: ComparisonResult
+            switch sort {
+            case .name: comparison = names[lhs].localizedStandardCompare(names[rhs])
+            case .date: comparison = entries[lhs].modified.compare(entries[rhs].modified)
+            case .size:
+                let a = entries[lhs].bytes, b = entries[rhs].bytes
+                comparison = a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+            }
+            if comparison == .orderedSame { return entries[lhs].id < entries[rhs].id }
+            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }.map { entries[$0] }
+    }
+
+    /// A folder as the Icons, Columns and Gallery modes show it; `path` is relative to the course.
+    struct FolderEntry: Identifiable, Equatable {
+        let path: String
+        let name: String
+        /// Files in the folder and everything below it.
+        let count: Int
+        var id: String { "folder:" + path }
+    }
+    struct Children: Equatable {
+        let folders: [FolderEntry]
+        let files: [CourseMaterialsFile]
+        var isEmpty: Bool { folders.isEmpty && files.isEmpty }
+    }
+    /// Filled lazily per folder; the model itself is replaced when its inputs change, so the boxes never go stale.
+    private final class ChildrenBox { var byPath: [String: Children] = [:] }
+    private let childrenBox = ChildrenBox()
+
+    /// The immediate contents of `prefix` ("" is the course root): subfolders in listing order, files in the
+    /// current sort. Ignores `collapsed`, which only belongs to the list's disclosure triangles.
+    func children(of prefix: String) -> Children {
+        if let cached = childrenBox.byPath[prefix] { return cached }
+        var folders: [FolderEntry] = []
+        var counts: [String: Int] = [:]
+        var leaves: [CourseMaterialsFile] = []
+        let lead = prefix.isEmpty ? "" : prefix + "/"
+        for file in matching where lead.isEmpty || file.path.hasPrefix(lead) {
+            let rest = lead.isEmpty ? file.path : String(file.path.dropFirst(lead.count))
+            if let slash = rest.firstIndex(of: "/"), slash != rest.startIndex {
+                let name = String(rest[..<slash])
+                if counts[name] == nil { folders.append(FolderEntry(path: lead + name, name: name, count: 0)) }
+                counts[name, default: 0] += 1
+            } else { leaves.append(file) }
+        }
+        let result = Children(folders: folders.map { FolderEntry(path: $0.path, name: $0.name, count: counts[$0.name] ?? 0) },
+                              files: sortedFiles(leaves))
+        childrenBox.byPath[prefix] = result
+        return result
+    }
+
+    /// A visible file by id regardless of folder disclosure (the non-list modes ignore `collapsed`).
+    func matchingFile(id: String?) -> CourseMaterialsFile? {
+        guard let id else { return nil }
+        return matching.first { $0.id == id }
+    }
+
     private func makeRows() -> [CourseMaterialsRow] {
         let visible = matching
         func orderedRows(_ entries: [CourseMaterialsFile], depth: Int) -> [CourseMaterialsRow] {
-            let names = entries.map(\.name)
-            return entries.indices.sorted { lhs, rhs in
-                let comparison: ComparisonResult
-                switch sort {
-                case .name: comparison = names[lhs].localizedStandardCompare(names[rhs])
-                case .date: comparison = entries[lhs].modified.compare(entries[rhs].modified)
-                case .size:
-                    let a = entries[lhs].bytes, b = entries[rhs].bytes
-                    comparison = a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
-                }
-                if comparison == .orderedSame { return entries[lhs].id < entries[rhs].id }
-                return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-            }.map { CourseMaterialsRow(id: "file:" + entries[$0].id, name: names[$0], depth: depth, count: 0, file: entries[$0]) }
+            sortedFiles(entries).map { CourseMaterialsRow(id: "file:" + $0.id, name: $0.name, depth: depth, count: 0, file: $0) }
         }
         func walk(_ prefix: String, depth: Int, entries: [CourseMaterialsFile]) -> [CourseMaterialsRow] {
             var folders: [String] = []

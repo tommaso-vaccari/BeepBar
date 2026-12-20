@@ -1,0 +1,464 @@
+import BeepbarCore
+import Foundation
+
+// The courses slice (#456): the list (restored from disk, then confirmed by Moodle), its freshness
+// (#98), selection (Enablement.swift), folder names (FolderNames.swift) and the root folder
+// (Root/Root.swift). Everything here runs on the engine actor; the network, the disk and the sync
+// database are awaited by tasks that re-enter the actor and are discarded when `CourseStamp` no
+// longer matches.
+
+/// One course as the `COURSES` read model carries it.
+public struct CourseSnapshot: Sendable, Equatable {
+    public let id: Int64
+    public let shortName: String
+    public let displayName: String
+    /// The folder under the root: the saved one, else the default.
+    public let folder: String
+    public internal(set) var isEnabled: Bool
+    public let isVisible: Bool?
+    public let startDate: Date?
+    public let endDate: Date?
+    public let imageURL: URL?
+}
+
+/// The `COURSES` read model.
+public struct CoursesSnapshot: Sendable, Equatable {
+    /// In the window's order (selected first, then by name); toggling does not reorder.
+    public internal(set) var courses: [CourseSnapshot] = []
+    /// `.saved` is a list read from disk that Moodle has not confirmed in this session (#98).
+    public internal(set) var freshness: CourseListFreshness = .unknown
+    public internal(set) var isLoading = false
+    public internal(set) var loadError: BilingualText?
+    public internal(set) var renamingCourseID: Int64?
+    public internal(set) var renameErrors: [Int64: BilingualText] = [:]
+    /// An unfinished folder rename blocks course changes until recovery (#459) settles it. The list can
+    /// stay `.current` meanwhile, so runs (#457) must be refused while this is set.
+    public internal(set) var recoveryBlocked = false
+    /// Why the last `.setRoot` did not take effect; cleared by the next one.
+    public internal(set) var rootError: BilingualText?
+    /// Bumped whenever the sync folder changes. Work started for an older root is discarded.
+    public internal(set) var rootEpoch: UInt64 = 0
+
+    /// What a sync may select: the enabled courses, and only once Moodle confirmed the list in this
+    /// session. A list restored from disk selects nothing (#98).
+    public var selectedForSync: Set<Int64> {
+        freshness == .current ? Set(courses.lazy.filter(\.isEnabled).map(\.id)) : []
+    }
+}
+
+/// The start-up restore task, set from the nonisolated initializer; tests await it.
+final class LaunchBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    func set(_ task: Task<Void, Never>) { lock.lock(); self.task = task; lock.unlock() }
+    func get() -> Task<Void, Never>? { lock.lock(); defer { lock.unlock() }; return task }
+}
+
+/// Engine-private bookkeeping of the slice; none of it is published.
+struct CourseRuntime {
+    /// The list in display order.
+    var list: [RemoteCourseSummary] = []
+    /// Folders known for the current root (saved ones and the defaults chosen for a restored list).
+    var folders: [Int64: String] = [:]
+    var refreshSerial: UInt64 = 0
+    var rootSerial: UInt64 = 0
+    var renameSerial: UInt64 = 0
+    var restoreAttemptEpoch: UInt64?
+    var rootTask: Task<Void, Never>?
+    var renameTask: Task<Void, Never>?
+    /// The refresh in flight, so a run (#457) can wait for the list it needs.
+    var refreshTask: Task<Void, Never>?
+    /// What the last refresh failed with (nil when it succeeded or none ran): a run that needed the
+    /// list ends with this error, as the 4.0.x run does with the one `refreshCourseList` throws.
+    var lastRefreshError: (any Error)?
+    /// Test seam: called at the start of `restoreScopes`, before it waits for pending scope writes.
+    var beforeScopeRestore: (@Sendable () -> Void)?
+    /// A root is being adopted and its records restored: course changes wait (`.busy`).
+    var adoptingRoot = false
+    var userID: Int?
+    /// The network-return watch of a course list that failed for the connection (#168).
+    var watch: Task<Void, Never>?
+    /// Scope writes run one after another through this task, so a just-ticked course's scope is in
+    /// the database before anything that reads scopes starts. A run (#457) must
+    /// `await awaitScopeWrites()` before it reads them; `restoreScopes` already does.
+    var scopeWriteTask: Task<Void, Never>?
+    /// Saved-list reads, writes and deletions in the order they were issued (actor calls from
+    /// separate tasks carry no ordering promise).
+    var listIO: Task<Void, Never>?
+}
+
+/// What a command did beyond its own `.courses` event.
+struct CourseOutcome {
+    var rejection: EngineStatus?
+    var extra: [EngineEvent] = []
+    static func rejected(_ status: EngineStatus) -> CourseOutcome { CourseOutcome(rejection: status) }
+}
+
+/// The account, root and site a piece of work started under. Its result is applied only if all three
+/// still hold (the account epoch is #455's).
+struct CourseStamp: Equatable {
+    var account: UInt64
+    var root: UInt64
+    var site: String
+}
+
+enum CourseMessages {
+    static let saveSelectionFailed = BilingualText("Impossibile salvare la selezione del corso.", "Couldn't save the course selection.")
+    static let invalidFolderName = BilingualText("Nome cartella non valido.", "Invalid folder name.")
+    static let renameFailed = BilingualText("Rinomina non riuscita.", "Rename failed.")
+    static let pendingRename = BilingualText(
+        "La rinomina di una cartella del corso è rimasta a metà. Premi «Riprova recupero» dal menu per completarla: fino ad allora sincronizzazione e rinomine sono sospese. I tuoi file restano conservati.",
+        "A course folder rename was left unfinished. Choose “Retry recovery” from the menu to complete it: until then, syncing and renaming are paused. Your files are preserved.")
+    static let folderExists = BilingualText("Esiste già una cartella con questo nome.", "A folder with this name already exists.")
+    static let genericLoad = BilingualText("Impossibile aggiornare i corsi. Riprova.", "Couldn't refresh courses. Try again.")
+    static let rootUnusable = BilingualText(
+        "Non è stato possibile usare questa cartella. Scegline un'altra.", "This folder couldn't be used. Choose another one.")
+    static func timedOut(_ platform: String) -> BilingualText {
+        BilingualText("\(platform) non risponde. Riprova.", "\(platform) isn't responding. Try again.")
+    }
+    static func loadFailed(_ platform: String) -> BilingualText {
+        BilingualText("Impossibile aggiornare i corsi da \(platform). Riprova.", "Couldn't refresh courses from \(platform). Try again.")
+    }
+}
+
+extension BeepbarEngine {
+    var courseSite: MoodleSite { MoodleSite.site(id: state.settings.moodleSite) }
+
+    var courseStamp: CourseStamp {
+        CourseStamp(account: state.account.accountEpoch, root: state.courses.rootEpoch, site: courseSite.id)
+    }
+
+    func isCurrent(_ stamp: CourseStamp) -> Bool { !state.isShutDown && stamp == courseStamp }
+
+    /// Rebuilds the published list from `courseRuntime.list`, the folders and the selection setting.
+    func rebuildCourseSnapshot() {
+        let runtime = courseRuntime
+        let defaults = CourseFolders.defaultFolders(for: runtime.list, saved: runtime.folders)
+        let enabled = state.settings.enabledCourses
+        state.courses.courses = runtime.list.map {
+            CourseSnapshot(
+                id: $0.id, shortName: $0.shortName, displayName: $0.displayName,
+                folder: runtime.folders[$0.id] ?? defaults[$0.id] ?? LocalPathPolicy.defaultCourseFolder($0.displayName),
+                isEnabled: enabled.contains($0.id), isVisible: $0.isVisible, startDate: $0.startDate, endDate: $0.endDate,
+                imageURL: $0.imageURL)
+        }
+    }
+
+    // MARK: Refresh from Moodle
+
+    /// `.refreshCourses`: asks Moodle for the enrolled courses, off the actor. A refresh already
+    /// running answers this one too.
+    /// While a run is active only the run's own refresh (`forRun`) is accepted: 4.0.x defers a list
+    /// load asked for during a sync until it ends, and a refresh could rename folders under the run.
+    func beginRefresh(forRun: Bool = false) -> CourseOutcome {
+        guard let factory = platform.courseAPI else { return .rejected(.unsupported) }
+        guard state.account.state == .connected else { return .rejected(.notSignedIn) }
+        guard !courseRuntime.adoptingRoot, forRun || !state.sync.isActive else { return .rejected(.busy) }
+        guard !state.courses.isLoading else { return CourseOutcome() }
+        let token: String
+        do {
+            guard let stored = try platform.credentials.load() else { throw CredentialStoreError.absent }
+            token = stored
+        } catch {
+            // As `.credentialStorageFailed`: anything but a failed write forgets the account.
+            var outcome = CourseOutcome.rejected(.notSignedIn)
+            if (error as? CredentialStoreError) != .write {
+                resetAccount()
+                outcome.extra = [.account]
+            }
+            return outcome
+        }
+        state.courses.isLoading = true
+        state.courses.loadError = nil
+        courseRuntime.lastRefreshError = nil
+        courseRuntime.refreshSerial += 1
+        let serial = courseRuntime.refreshSerial
+        let stamp = courseStamp
+        let api = factory(courseSite)
+        let known = state.account.userID ?? courseRuntime.userID
+        courseRuntime.refreshTask = Task { [weak self] in
+            let result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>
+            do {
+                let userID: Int
+                if let known { userID = known } else { userID = try await api.validateToken(token).userID }
+                result = .success((userID, try await api.fetchCourses(userID: userID, token: token)))
+            } catch {
+                result = .failure(error)
+            }
+            await self?.finishRefresh(serial: serial, stamp: stamp, token: token, result: result, forRun: forRun)
+        }
+        return CourseOutcome()
+    }
+
+    private func finishRefresh(
+        serial: UInt64, stamp: CourseStamp, token: String, result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>,
+        forRun: Bool
+    ) async {
+        func isLive() -> Bool { serial == courseRuntime.refreshSerial && isCurrent(stamp) }
+        guard isLive() else {
+            platform.log.log(.info, "stale course refresh discarded")
+            return
+        }
+        // One watch per failure episode: any outcome ends it, a new connection failure starts it again.
+        stopCourseWatch()
+        var events: [EngineEvent] = []
+        switch result {
+        case .success(let fetched):
+            courseRuntime.userID = fetched.userID
+            let selection: Bool
+            do {
+                selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
+            } catch {
+                guard isLive() else { return }
+                if error is PendingCourseFolderRenameError { state.courses.recoveryBlocked = true }
+                courseRuntime.lastRefreshError = error
+                state.courses.loadError = CourseMessages.genericLoad
+                state.courses.isLoading = false
+                publish([.courses], rejection: nil)
+                return
+            }
+            guard isLive() else {
+                platform.log.log(.info, "stale course refresh discarded")
+                return
+            }
+            if selection { events.append(.settings) }
+            courseRuntime.list = CourseFolders.orderedForDisplay(fetched.courses, enabledCourseIDs: state.settings.enabledCourses)
+            state.courses.freshness = .current
+            state.courses.isLoading = false
+            state.courses.loadError = nil
+            rebuildCourseSnapshot()
+            if state.account.state == .expired {
+                // Moodle accepted the token again.
+                if updateSettings([.credentialExpired(false)]) && !events.contains(.settings) { events.append(.settings) }
+                state.account.state = .connected
+                events.append(.account)
+            }
+            saveConfirmedCourseList(fetched.courses, token: token)
+        case .failure(let error):
+            state.courses.isLoading = false
+            courseRuntime.lastRefreshError = error
+            if error is CancellationError {
+                publish([.courses], rejection: nil)
+                return
+            }
+            let platformName = courseSite.platformName
+            switch error {
+            case let error as WeBeepAPIError where error == .invalidToken:
+                if state.account.state == .connected {
+                    if updateSettings([.credentialExpired(true)]) { events.append(.settings) }
+                    state.account.state = .expired
+                    events.append(.account)
+                }
+            case let error as WeBeepAPIError where error == .network(.timedOut):
+                state.courses.loadError = CourseMessages.timedOut(platformName)
+                if !forRun { startCourseWatch() }
+            case let error as WeBeepAPIError:
+                state.courses.loadError = CourseMessages.loadFailed(platformName)
+                // Only a connection failure can end when the network comes back; a server error or a
+                // malformed answer waits for the refresh command (4.0.x `loadCourses`). A refresh made by an
+                // automatic run is not watched: the schedule's watch owns that retry, and its run refreshes the list.
+                if case .network = error, !forRun { startCourseWatch() }
+            default:
+                state.courses.loadError = CourseMessages.genericLoad
+            }
+        }
+        events.append(.courses)
+        publish(events, rejection: nil)
+    }
+
+    /// Reconciles a confirmed list with the root's records: renames folders of courses whose name
+    /// changed (generated names only), refreshes stored names, creates the records of a root that has
+    /// none, and narrows the selection. Returns whether the selection setting changed. Folders reach
+    /// `courseRuntime.folders` only if `stamp` still holds afterwards.
+    func restoreScopes(for courses: [RemoteCourseSummary], stamp: CourseStamp) async throws -> Bool {
+        courseRuntime.beforeScopeRestore?()
+        await courseRuntime.scopeWriteTask?.value
+        guard isCurrent(stamp) else { return false }
+        guard let store = platform.courseScopes, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return false }
+        let scopes = try await store.scopes(rootID: rootID)
+        guard isCurrent(stamp) else { return false }
+        let remoteIDs = Set(courses.map(\.id))
+        let scopesByCourse = Dictionary(scopes.map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
+        let defaults = CourseFolders.defaultFolders(
+            for: courses, saved: Dictionary(scopes.map { ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first }))
+        let selection = CourseFolders.restoredEnabledCourseIDs(scopes: scopes, current: state.settings.enabledCourses, remoteIDs: remoteIDs)
+        var folders: [Int64: String] = [:]
+        for course in courses {
+            if let scope = scopesByCourse[course.id], !scope.localFolder.isEmpty {
+                let replacement = LocalPathPolicy.generatedCourseFolderReplacement(
+                    storedFolder: scope.localFolder, storedCourseName: scope.displayName, currentCourseName: course.displayName,
+                    courseID: course.id, currentDefaultFolder: defaults[course.id])
+                if let replacement {
+                    guard isCurrent(stamp) else { return false }
+                    do {
+                        try await store.renameFolder(rootPath: rootPath, rootID: rootID, courseID: course.id, from: scope.localFolder, to: replacement)
+                        folders[course.id] = replacement
+                        guard isCurrent(stamp) else { return false }
+                        try await store.upsertScope(SyncScope(
+                            rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: replacement, enabled: scope.enabled))
+                    } catch {
+                        folders[course.id] = scope.localFolder
+                        if await store.hasPendingFolderRename(rootID: rootID) { throw PendingCourseFolderRenameError() }
+                    }
+                } else {
+                    folders[course.id] = scope.localFolder
+                    if scope.displayName != course.displayName {
+                        guard isCurrent(stamp) else { return false }
+                        try? await store.upsertScope(SyncScope(
+                            rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: scope.localFolder,
+                            enabled: scope.enabled, managedDirectory: scope.managedDirectory))
+                    }
+                }
+            } else {
+                let folder = defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
+                folders[course.id] = folder
+                if scopes.isEmpty {
+                    guard isCurrent(stamp) else { return false }
+                    do {
+                        try await store.upsertScope(SyncScope(
+                            rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: folder,
+                            enabled: selection.contains(course.id)))
+                    } catch {
+                        state.courses.renameErrors[course.id] = CourseMessages.saveSelectionFailed
+                    }
+                }
+            }
+        }
+        guard isCurrent(stamp) else { return false }
+        courseRuntime.folders.merge(folders) { _, new in new }
+        // The persisted list is repaired even when the in-memory set is unchanged (a missing or
+        // noncanonical value), once: the write below is skipped when `updateSettings` just wrote it.
+        let changed = updateSettings([.enabledCourses(selection)])
+        let canonical = SettingValue.strings(selection.map(String.init).sorted())
+        if platform.settings.value(EngineSettings.Key.enabledCourses) != canonical {
+            platform.settings.set(canonical, for: EngineSettings.Key.enabledCourses)
+        }
+        return changed
+    }
+
+    // MARK: The saved list
+
+    func enqueueCourseListIO<Value: Sendable>(_ work: @escaping @Sendable (CourseListSnapshotStore) async -> Value) -> Task<Value, Never>? {
+        guard let store = platform.courseListCache else { return nil }
+        let previous = courseRuntime.listIO
+        let task = Task { () -> Value in
+            await previous?.value
+            return await work(store)
+        }
+        courseRuntime.listIO = Task { _ = await task.value }
+        return task
+    }
+
+    /// Resolves once every saved-list read, write and deletion issued so far has finished.
+    func settleCourseListIO() async { await courseRuntime.listIO?.value }
+
+    /// Resolves once the start-up restore and every saved-list operation it issued have finished.
+    func settleLaunch() async {
+        await launchBox.get()?.value
+        await settleCourseListIO()
+    }
+
+    /// Saves a list Moodle just confirmed, without waiting: the store writes only when the list
+    /// changed or a day has passed, and refuses it if the account was forgotten meanwhile.
+    func saveConfirmedCourseList(_ courses: [RemoteCourseSummary], token: String) {
+        guard let rootID = state.settings.rootID else { return }
+        let identity = CourseListSnapshot.Identity(siteID: courseSite.id, rootID: rootID, token: token)
+        let epoch = Int(state.account.accountEpoch)
+        let now = platform.clock.now()
+        let log = platform.log
+        _ = enqueueCourseListIO { store in
+            do { try await store.save(courses, identity: identity, epoch: epoch, now: now) } catch {
+                log.log(.error, "saved course list not written errorType=\(String(reflecting: type(of: error)))")
+            }
+        }
+    }
+
+    /// The account goes (sign-out, a new sign-in, the stored credential gone): the list and its saved
+    /// copy go with it, and a refresh, restore or save still running for it is dropped. The caller
+    /// has already bumped the account epoch.
+    func forgetCourses() {
+        stopCourseWatch()
+        courseRuntime.refreshSerial += 1
+        courseRuntime.list = []
+        courseRuntime.userID = nil
+        state.courses.courses = []
+        state.courses.freshness = .unknown
+        state.courses.isLoading = false
+        state.courses.loadError = nil
+        state.courses.renameErrors = [:]
+        state.courses.rootError = nil
+        // What the old account's runs showed or left to announce is not the new account's (#457, #410).
+        state.sync.excludedUpdates = []
+        runtime.excludedStamp = nil
+        clearSavedSyncResults()
+        let epoch = Int(state.account.accountEpoch)
+        let log = platform.log
+        _ = enqueueCourseListIO { store in
+            do { try await store.delete(retiringEpochsBelow: epoch) } catch {
+                log.log(.error, "saved course list not deleted errorType=\(String(reflecting: type(of: error)))")
+            }
+        }
+    }
+
+    /// Local work at start, never the network: ages out an expired file, deletes the list of an
+    /// account that is gone, or shows the saved list. The restore happens before any refresh, so the
+    /// list is on screen without waiting for Moodle (#98).
+    func launchCourses() async {
+        guard platform.courseListCache != nil else { return }
+        let now = platform.clock.now()
+        _ = enqueueCourseListIO { store in _ = await store.removeIfExpired(now: now) }
+        if state.account.state == .notConnected {
+            let epoch = Int(state.account.accountEpoch)
+            _ = enqueueCourseListIO { store in try? await store.delete(retiringEpochsBelow: epoch) }
+        } else {
+            await restoreSavedCourseList()
+        }
+    }
+
+    /// Shows the list saved at an earlier launch while nothing is on screen. Only a list saved for
+    /// this site, this folder and this very sign-in is accepted. Folders come from the database,
+    /// read only: a saved list records nothing and selects nothing (`restoreScopes` does that once
+    /// Moodle has answered). Anything that changes meanwhile makes the result stale, and it is dropped.
+    func restoreSavedCourseList() async {
+        guard platform.courseListCache != nil, state.courses.freshness == .unknown, courseRuntime.list.isEmpty,
+              courseRuntime.restoreAttemptEpoch != state.account.accountEpoch, state.account.state != .notConnected,
+              let rootID = state.settings.rootID else { return }
+        let stamp = courseStamp
+        courseRuntime.restoreAttemptEpoch = stamp.account
+        // A token that cannot be read shows nothing; the refresh that follows reports it.
+        guard let token = (try? platform.credentials.load()) ?? nil else { return }
+        let identity = CourseListSnapshot.Identity(siteID: stamp.site, rootID: rootID, token: token)
+        let now = platform.clock.now()
+        guard let read = enqueueCourseListIO({ await $0.load(expecting: identity, now: now) }) else { return }
+        let outcome = await read.value
+        guard case .restored(let snapshot) = outcome else {
+            if case .discarded(let reason) = outcome { platform.log.log(.info, "saved course list discarded reason=\(reason)") }
+            return
+        }
+        var scopes: [SyncScope] = []
+        if let store = platform.courseScopes {
+            // Without the database's folders the list would show names it does not have: nothing then.
+            guard let read = try? await store.scopes(rootID: rootID) else { return }
+            scopes = read
+        }
+        guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return }
+        let saved = Dictionary(scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
+        let summaries = snapshot.summaries
+        let defaults = CourseFolders.defaultFolders(for: summaries, saved: saved)
+        for course in summaries {
+            courseRuntime.folders[course.id] = saved[course.id] ?? defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
+        }
+        courseRuntime.list = CourseFolders.orderedForDisplay(summaries, enabledCourseIDs: state.settings.enabledCourses)
+        state.courses.freshness = .saved(snapshot.savedAt)
+        rebuildCourseSnapshot()
+        publish([.courses], rejection: nil)
+    }
+
+    /// Resolves once every scope write issued so far has finished. A run (#457) awaits this before it
+    /// reads scopes, so a course ticked just before is already recorded.
+    func awaitScopeWrites() async { await courseRuntime.scopeWriteTask?.value }
+}
+
+extension BeepbarEngine {
+    func setBeforeScopeRestore(_ tap: (@Sendable () -> Void)?) { courseRuntime.beforeScopeRestore = tap }
+}

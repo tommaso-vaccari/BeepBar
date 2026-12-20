@@ -283,7 +283,7 @@ actor CourseMaterialsRepository {
                         path: String(entry.path.value.dropFirst(prefix.count)),
                         modified: entry.modified.map { Date(timeIntervalSince1970: Double($0) / 1_000_000_000) } ?? .distantPast,
                         bytes: entry.size, state: remoteID == nil ? .personal : .synced,
-                        rootPath: entry.path, identity: entry.identity)
+                        rootPath: entry.path, identity: entry.identity, isHiddenLocal: remoteID == nil && entry.isHidden)
                 }
                 files += exclusions.filter {
                     $0.phase == .excluded && ($0.courseID == scope.courseID || ($0.courseID == nil && $0.relativePath.value.hasPrefix(prefix)))

@@ -109,6 +109,7 @@ private func create(_ root: UnsafePointer<CChar>?, _ database: UnsafePointer<CCh
 }
 
 /// ABI version, `major << 16 | minor`; keep in step with `BEEPBAR_ABI_VERSION` in BeepbarHeadless.h.
+/// Stays 0.1 until the first 0.2 symbol is exported; both values change together in that same PR (#462).
 @_cdecl("beepbar_abi_version")
 public func beepbarABIVersion() -> UInt32 { (0 << 16) | 1 }
 

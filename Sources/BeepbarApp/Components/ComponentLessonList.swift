@@ -30,6 +30,8 @@ struct CourseLessonRowModel: Identifiable, Equatable {
     /// The lecture is being opened: a spinner stands before the length.
     var isOpening = false
 
+    var watchlistSymbol: String { isInWatchlist ? "bookmark.fill" : "bookmark" }
+
     /// What VoiceOver reads after the title: the status as a word (the dot and the bold title carry
     /// it visually only), then the date line and the length. Parts that are empty are dropped.
     var accessibilityValue: String {
@@ -55,6 +57,8 @@ struct CourseLessonRow: View {
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
+    /// The first rows of a course page carry the Tour's targets (the done circle, the progress bar).
+    var tourMarks = false
     @State private var hovering = false
     @FocusState private var focused: Control?
     private enum Control: Hashable { case done, play, watchlist }
@@ -68,6 +72,7 @@ struct CourseLessonRow: View {
         HStack(spacing: ComponentMetrics.row.gap) {
             DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone, cascade: completionOrder)
                 .focused($focused, equals: .done)
+                .tourTarget(tourMarks && model.checkboxVisible ? .lessonCheckbox : nil)
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)
                 .accessibilityHidden(!model.checkboxVisible)
@@ -86,7 +91,7 @@ struct CourseLessonRow: View {
             }
             Spacer(minLength: 0)
             if model.isOpening { ComponentSpinner() }
-            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex).accessibilityHidden(true) }
+            if let progress = model.progress { LessonProgressBar(fraction: progress, hueIndex: model.hueIndex).tourTarget(tourMarks ? .lessonProgress : nil).accessibilityHidden(true) }
             Text(model.meta)
                 .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
                 .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -132,9 +137,9 @@ struct CourseLessonRow: View {
                     .disabled(!model.playEnabled)
                     .opacity(showsActions ? 1 : 0)
                     .allowsHitTesting(showsActions)
-                IconButton(systemImage: model.isInWatchlist ? "bookmark.fill" : "bookmark",
+                IconButton(systemImage: model.watchlistSymbol,
                            label: LessonRow.watchlistActionLabel(isInWatchlist: model.isInWatchlist),
-                           isOn: model.isInWatchlist, glyphSize: 14, action: toggleWatchlist)
+                           isOn: model.isInWatchlist, glyphSize: 16, action: toggleWatchlist)
                     .focused($focused, equals: .watchlist)
                     .opacity(bookmarkShown ? 1 : 0)
                     .allowsHitTesting(bookmarkShown)

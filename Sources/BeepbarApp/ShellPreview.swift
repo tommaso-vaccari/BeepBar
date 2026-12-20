@@ -24,7 +24,9 @@ import BeepbarCore
 ///   `--window-origin=x,y` fixes the window's top-left on screen;
 ///   `--trigger=<action>@<seconds>[,…]` runs a UI action after a delay, for motion capture
 ///     (actions: `organize-open`, `organize-next`, `organize-step-<1..4>`, `shortcuts-open`, `shortcuts-close`,
-///      `unsync-open`, `add-sheet-open`, `add-sheet-close`, `go-home|go-watchlist|go-news|go-course-<id>`, `sync-state-<state>`);
+///      `unsync-open`, `add-sheet-open`, `add-sheet-close`, `go-home|go-watchlist|go-news|go-course-<id>`, `sync-state-<state>`,
+///      `tour-start`, `tour-next`, `tour-back`, `tour-step-<0..8>`);
+///   `--snapshot-delay=<seconds>` delays the offscreen snapshot for following longer motion scripts;
 ///   the line `shell-preview-ready` on stderr: printed once the window is up and the run loop has idled,
 ///     the capture scripts' cue to take a still.
 @MainActor enum PreviewFlags {
@@ -125,7 +127,11 @@ import BeepbarCore
         case "go-home": router.go(.home)
         case "go-watchlist": router.go(.watchlist)
         case "go-news": router.go(.news)
+        case "tour-start": TourController.shared.start()
+        case "tour-next": TourController.shared.next()
+        case "tour-back": TourController.shared.back()
         default:
+            if action.hasPrefix("tour-step-"), let step = Int(action.dropFirst("tour-step-".count)) { TourController.shared.go(step) }
             if action.hasPrefix("go-course-"), let id = Int64(action.dropFirst("go-course-".count)) { router.go(.course(id)) }
             if action.hasPrefix("sync-state-") { router.previewSyncState = ShellSyncState(rawValue: String(action.dropFirst("sync-state-".count))) }
         }
@@ -297,11 +303,18 @@ import BeepbarCore
                 // `--sidebar-scroll=N` (with a short `--height=`): scrolls the sidebar's list N pt,
                 // to check that its rows clip below the traffic-light strip.
                 if let offset = value("sidebar-scroll").flatMap(Double.init) { scrollSidebar(in: window, by: offset) }
+                if value("tour") == "1", let panel = NSApp.windows.first(where: { $0 is MenuPanelWindow && $0.isVisible }) {
+                    fputs("shell-preview-tour-panel \(panel.windowNumber) frame \(panel.frame)\n", stderr)
+                }
                 await PreviewFlags.announceReady()
                 // `--shell-snapshot=<png>`: the window's views drawn offscreen (2x), for when the screen is
                 // locked or asleep and `screencapture -l` cannot read the window. Layers with live blur
                 // (glass) are approximated; layout, fonts, colours and sizes are exact.
-                if let path = (value("shell-snapshot") ?? value("snapshot")), let view = window.contentView?.superview ?? window.contentView {
+                if let path = (value("shell-snapshot") ?? value("snapshot")) {
+                    if let delay = value("snapshot-delay").flatMap(Double.init), delay.isFinite, delay > 0 {
+                        try? await Task.sleep(for: .seconds(delay))
+                    }
+                    guard let view = window.contentView?.superview ?? window.contentView else { return }
                     let bounds = view.bounds
                     if let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(bounds.width * 2), pixelsHigh: Int(bounds.height * 2),
                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,

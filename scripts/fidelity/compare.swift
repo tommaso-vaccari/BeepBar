@@ -105,7 +105,10 @@ func json(_ url: URL) -> [String: Any]? {
     (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
 }
 let designDir = rootURL.appendingPathComponent("docs/new-ui/design")
-let canvasBoards = (json(designDir.appendingPathComponent("canvas.json"))?["boards"] as? [String: [String: Any]]) ?? [:]
+let canvasJSON = json(designDir.appendingPathComponent("canvas.json"))
+// "boards" (exports up to 15 Dec) or "artboards" (18 Dec export onwards).
+let canvasBoards = (canvasJSON?["boards"] as? [String: [String: Any]])
+    ?? Dictionary(((canvasJSON?["artboards"] as? [[String: Any]]) ?? []).compactMap { a in (a["file"] as? String).map { ($0, a) } }) { first, _ in first }
 let appMap = (json(rootURL.appendingPathComponent("scripts/fidelity/boards-app.json"))?["boards"] as? [String: [String: Any]]) ?? [:]
 func title(_ b: String) -> String { (canvasBoards[b + ".dc.html"]?["title"] as? String) ?? b }
 func canvasSize(_ b: String) -> (Double, Double) {

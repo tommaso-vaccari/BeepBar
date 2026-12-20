@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "phase": "conflicts",
+  "progress": null,
+  "summary": {
+    "completedAt": "2026-12-18T11:20:00Z",
+    "added": 3,
+    "updated": 1,
+    "unchanged": 120,
+    "preservedLocal": 0,
+    "conflicts": 0,
+    "failures": 0,
+    "courses": [
+      {
+        "courseId": 101,
+        "added": 3,
+        "updated": 1,
+        "failures": 0
+      }
+    ]
+  },
+  "failure": null,
+  "conflictCount": 2,
+  "excludedUpdateCount": 0,
+  "nextAutomaticRun": "2026-12-18T14:20:00Z",
+  "schedule": {
+    "isWanted": false,
+    "intervalSeconds": 28800,
+    "retryPending": false,
+    "pause": null
+  }
+}

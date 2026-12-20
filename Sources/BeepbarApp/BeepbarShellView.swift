@@ -53,6 +53,7 @@ struct BeepbarShellView: View {
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language, palette: paletteController.generation))
+            .tourOverlay(authentication: authentication, router: router)
             .onChange(of: authentication.needsOnboarding) { _, needsOnboarding in
                 if needsOnboarding { leaveLectureFullscreen() }
             }
@@ -174,7 +175,6 @@ struct BeepbarShellView: View {
                 router.unsyncingCourseID = nil
             }
             .modifier(DropdownHost())
-            .tourOverlay(authentication: authentication, router: router)
             .opacity(lectureFullscreen ? 0 : 1)
             .allowsHitTesting(!lectureFullscreen)
             .accessibilityHidden(lectureFullscreen)
@@ -313,6 +313,7 @@ struct BeepbarShellView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .topLeading) {
                     pageContent
+                        .tourTarget(.page)
                         // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
                         .modifier(ShellPageBirth())
                         .id(pageKind)
@@ -553,6 +554,7 @@ struct BeepbarShellView: View {
                                   accessibilityLabel: authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"),
                                   entrance: .settle) { perform(.syncNow) }
                         .disabled(!authentication.canSynchronize)
+                        .tourTarget(.syncButton)
                 }
             }
             ShellCap(horizontalPadding: ShellTitleBarMetrics.searchPadding, gap: ShellTitleBarMetrics.searchGap) {

@@ -163,7 +163,7 @@ struct LiveAudioFFmpegComparison {
         let requests = [0, 1, 2, 8, 1]
         for (isolation, kind) in [(true, AudioEnhancementKind.isolated), (true, .levelled), (false, .isolated)] {
             let comparisons = FFmpegComparisons()
-            let isolator: LiveAudioVoiceIsolating? = isolation ? try #require(AppleVoiceIsolator.preferred()) : nil
+            let isolator: LiveAudioVoiceIsolating? = isolation ? AppleVoiceIsolator.preferred() : nil
             let session = try LiveAudioSession(stream: address, ffmpeg: candidate, onFailure: { _ in },
                 fetcher: DiskLecture(folder: lecture), runner: ComparingRunner(reference: reference, comparisons: comparisons),
                 isolator: isolator, kind: kind, parent: folder.appendingPathComponent(UUID().uuidString))
@@ -265,6 +265,7 @@ private struct TimedIsolator: LiveAudioVoiceIsolating {
         defer { steps.add("isolate", Date().timeIntervalSince(start)) }
         try await inner.isolate(input, from: first, count: count, to: output)
     }
+    func warmUp() async { await inner.warmUp() }
 }
 
 /// The synthetic lecture from disk, as Webex serves it: the playlist whole, the file by range.

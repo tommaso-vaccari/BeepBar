@@ -26,6 +26,7 @@ import BeepbarCore
     /// stale delayed step (end of the entrance, end of the close) never acts on a newer state.
     private let presentation = MenuPanelPresentation()
     private var motionToken = 0
+    private var tourOwnsPanel = false
     /// The status item's button, set once by `StatusItemController`: the panel hangs under it.
     weak var button: NSStatusBarButton?
     private lazy var dispatch: @Sendable (MenuPanelAction) -> Void = Self.makeDispatcher { [weak self] action in
@@ -75,23 +76,48 @@ import BeepbarCore
         close()
     }
 
-    func show() {
+    /// The guiding Tour presents the actual status panel without starting a browser warm-up,
+    /// taking keyboard focus or dismissing it on clicks in the Tour card. Only the Tour's own
+    /// opening belongs to it; a panel already open by the user retains its normal lifecycle.
+    func showForTour() {
+        guard !isShown || presentation.closing else { return }
+        show(demonstration: true)
+    }
+
+    func closeForTour() {
+        guard tourOwnsPanel else { return }
+        close()
+    }
+
+    var tourFrame: CGRect? { isShown ? panel?.frame : nil }
+
+    func show() { show(demonstration: false) }
+
+    private func show(demonstration: Bool) {
+        tourOwnsPanel = demonstration
         // Rebuilt from memory so «alle 10:42» and «riprovo alle» are current at every opening.
         authentication.refreshMenuPanel()
         // Opening the panel predicts a Play from it: warm the Recordings browser (a no-op when the
         // feature is off or there is no saved session; see `RecordingsController.warmUp`).
-        authentication.recordingsIfCreated?.warmUp(.menuOpened)
+        if !demonstration { authentication.recordingsIfCreated?.warmUp(.menuOpened) }
         let snapshot = authentication.menuBarSnapshot.panel
-        let panel = panel ?? makePanel()
-        let wasVisible = panel.isVisible && !presentation.closing
+        let existingPanel = panel
+        let wasVisible = existingPanel?.isVisible == true && !presentation.closing
         motionToken += 1
         let token = motionToken
         if !wasVisible { presentation.open() }
-        host?.rootView = makeView(snapshot)
+        let panel: MenuPanelWindow
+        if let existingPanel {
+            panel = existingPanel
+            host?.rootView = makeView(snapshot)
+        } else {
+            panel = makePanel(snapshot)
+        }
         resize(panel, anchoredTo: button)
         if !wasVisible { animateOpening(panel) }
+        panel.ignoresMouseEvents = demonstration
         panel.orderFrontRegardless()
-        panel.makeKey()
+        if !demonstration { panel.makeKey() }
         if !wasVisible {
             // The entrance window closes after the last stagger (about 0.8 s), so cards that
             // scroll in later do not animate.
@@ -103,7 +129,7 @@ import BeepbarCore
         button?.highlight(true)
         keepButtonHighlightedAfterClick(token: token)
         authentication.isMenuPanelShown = true
-        installMonitors(panel: panel, button: button)
+        if demonstration { removeMonitors() } else { installMonitors(panel: panel, button: button) }
     }
 
     /// Keeps the status item's selected «halo» while the panel is open, as system menu bar items do
@@ -127,6 +153,7 @@ import BeepbarCore
         guard let panel, panel.isVisible, !presentation.closing else { return }
         // State and monitors change at once; only the window's removal waits for `bb-panel-out`
         // (0.14 s), so a click that follows already sees a closed panel.
+        tourOwnsPanel = false
         removeMonitors()
         button?.highlight(false)
         authentication.isMenuPanelShown = false
@@ -301,7 +328,7 @@ import BeepbarCore
 
     // MARK: Window
 
-    private func makePanel() -> MenuPanelWindow {
+    private func makePanel(_ snapshot: MenuPanelSnapshot) -> MenuPanelWindow {
         let panel = MenuPanelWindow(contentRect: NSRect(x: 0, y: 0, width: PanelMetrics.panel.width, height: 200),
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
@@ -312,7 +339,7 @@ import BeepbarCore
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let host = NSHostingView(rootView: makeView(authentication.menuBarSnapshot.panel))
+        let host = NSHostingView(rootView: makeView(snapshot))
         host.sizingOptions = [.intrinsicContentSize]
         host.wantsLayer = true
         host.layer?.cornerRadius = PanelMetrics.panel.radius

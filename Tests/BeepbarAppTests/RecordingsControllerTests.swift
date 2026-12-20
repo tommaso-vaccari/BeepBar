@@ -1,3 +1,4 @@
+import XCTest
 import AppKit
 import Combine
 import AVFoundation
@@ -70,18 +71,21 @@ import SwiftUI
     private(set) var isOpen = false
     private(set) var calls: [String] = [] {
         didSet {
-            // A test awaiting a call is resumed by the call itself, with no polling.
-            let ready = callWaiters.filter { calls.contains($0.call) }
-            callWaiters.removeAll { waiter in ready.contains { $0.id == waiter.id } }
-            ready.forEach { $0.continuation.resume() }
+            if let waiter = callWaiter, calls.contains(waiter.call) {
+                callWaiter = nil
+                waiter.expectation.fulfill()
+            }
         }
     }
-    private var callWaiters: [(id: UUID, call: String, continuation: CheckedContinuation<Void, Never>)] = []
+    private var callWaiter: (call: String, expectation: XCTestExpectation)?
 
-    /// Returns once `calls` holds `call`, immediately when it already does.
-    func waitForCall(_ call: String) async {
+    func waitForCall(_ call: String) async throws {
         if calls.contains(call) { return }
-        await withCheckedContinuation { callWaiters.append((UUID(), call, $0)) }
+        let expectation = XCTestExpectation(description: call)
+        callWaiter = (call, expectation)
+        defer { callWaiter = nil }
+        let result = await XCTWaiter.fulfillment(of: [expectation], timeout: 10)
+        try #require(result == .completed, "Browser never received \(call)")
     }
     /// The cookie names each `open(cookies:)` received.
     private(set) var openedWith: [[String]] = []
@@ -122,6 +126,22 @@ import SwiftUI
         calls.append("quiet \(recording.id)")
         try await quietGates[recording.id]?.waitOrCancel()
         guard let result = quietResults[recording.id] else { throw RecmanBrowserError.playbackUnavailable }
+        return try result.get()
+    }
+
+    /// What `prepareStream(for:player:)` (a lecture prepared ahead of its Play) answers for a
+    /// recording, and what holds it; unset, it is unavailable. Every call is in `calls` as `prepare <id>`.
+    var prepareResults: [String: Result<RecordingStream, Error>] = [:]
+    var prepareGates: [String: Gate] = [:]
+    var prepareCalls: [String] { calls.filter { $0.hasPrefix("prepare ") }.map { String($0.dropFirst(8)) } }
+    /// The remembered player link each prepare received (nil: none).
+    private(set) var preparePlayers: [URL?] = []
+
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream {
+        calls.append("prepare \(recording.id)")
+        preparePlayers.append(player)
+        try await prepareGates[recording.id]?.waitOrCancel()
+        guard let result = prepareResults[recording.id] else { throw RecmanBrowserError.playbackUnavailable }
         return try result.get()
     }
 
@@ -244,6 +264,14 @@ import SwiftUI
         afterPlay?()
     }
 
+    /// What the controller asked to prepare ahead, in order, and how many times it dropped it.
+    private(set) var prepared: [Play] = []
+    private(set) var discards = 0
+    func prepare(_ url: URL, startAt: TimeInterval?, recordingID: String) {
+        prepared.append(Play(url: url, title: "", startAt: startAt, recordingID: recordingID, cookies: 0))
+    }
+    func discardPrepared() { discards += 1 }
+
     /// Runs at the end of each `play`, inside the controller's call: lets a test act in the exact
     /// main-actor turn the player started.
     var afterPlay: (() -> Void)?
@@ -364,8 +392,34 @@ import SwiftUI
         self.kind = kind
         self.onFailure = onFailure
     }
-    func stop() { stops += 1 }
+    func stop() {
+        stops += 1
+        releasePrepare()
+    }
     var isStopped: Bool { stops > 0 }
+
+    // `prepare`: ready at once unless a test holds it, so a test decides when the filter has
+    // made the segment the player waits for, with no clock involved.
+    private(set) var prepareCalls: [(position: TimeInterval, margin: TimeInterval)] = []
+    var holdPrepare = false
+    var prepareSpan: ClosedRange<TimeInterval> = 0...TimeInterval.infinity
+    /// Answers given first, one per call, before `prepareSpan`.
+    var prepareSpans: [ClosedRange<TimeInterval>] = []
+    var prepareError: Error?
+    private var held: [CheckedContinuation<Void, Never>] = []
+    func prepare(at position: TimeInterval, margin: TimeInterval) async throws -> ClosedRange<TimeInterval> {
+        prepareCalls.append((position, margin))
+        if holdPrepare { await withCheckedContinuation { held.append($0) } }
+        if let prepareError { throw prepareError }
+        return prepareSpans.isEmpty ? prepareSpan : prepareSpans.removeFirst()
+    }
+    /// Lets the held `prepare` calls answer, and the ones after them answer at once.
+    func releasePrepare() {
+        holdPrepare = false
+        let waiting = held
+        held = []
+        waiting.forEach { $0.resume() }
+    }
 }
 
 /// Settings that record every write, to prove that a visit with nothing new writes nothing.
@@ -510,6 +564,8 @@ final class SessionFileProbe: @unchecked Sendable {
     var liveSessions: [FakeLiveAudio] = []
     /// Whether starting a live filter throws, as when no local port can be had.
     var liveSessionFails = false
+    /// New filter sessions hold their `prepare` until the test releases it.
+    var holdLivePrepare = false
     var owner: Int? = 42
     var polimi = true
     var now = Date(timeIntervalSince1970: 1_790_000_000)
@@ -612,6 +668,7 @@ struct RecordingsControllerTests {
                 struct NoPort: Error {}
                 if world.liveSessionFails { throw NoPort() }
                 let session = FakeLiveAudio(stream: stream, ffmpeg: ffmpeg, kind: kind, onFailure: onFailure)
+                session.holdPrepare = world.holdLivePrepare
                 world.liveSessions.append(session)
                 return session
             }, legacyCopies: nil) },
@@ -2464,17 +2521,29 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    @Test func courseLessonLookupTracksBookmarkChanges() async {
+    @Test func courseLessonLookupTracksBookmarkChanges() async throws {
         defer { cleanUp() }
         let controller = await readyController()
         let lesson = recording("lesson", course)
         let cache = CourseLessonsLive.LookupCache()
-        let identity = RecordingsStudyState.identity(lesson)
-        #expect(!cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+
+        // Keep the course's lookup cache alive while another surface updates the controller.
+        func row() throws -> CourseLessonRowModel {
+            let watchlisted = cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted
+            let lessons = CourseLessonsLive.lessons(archive: [lesson], manual: [],
+                values: RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress),
+                isNew: { _ in false }, watchlisted: watchlisted, openingID: nil, canPlay: true)
+            return CourseLessonsFormat.row(try #require(lessons.first), hueIndex: 1, calendar: .current, locale: .current)
+        }
+
+        let before = try row()
+        #expect(!before.isInWatchlist && before.watchlistSymbol == "bookmark")
         controller.toggleWatchlist(lesson, courseName: "NLA")
-        #expect(cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+        let saved = try row()
+        #expect(saved.isInWatchlist && saved.watchlistSymbol == "bookmark.fill")
         controller.toggleWatchlist(lesson, courseName: "NLA")
-        #expect(!cache.value(archive: [lesson], recordings: controller, courseID: 1).watchlisted.contains(identity))
+        let removed = try row()
+        #expect(!removed.isInWatchlist && removed.watchlistSymbol == "bookmark")
     }
 
     /// Explicit study choices survive a restart without waiting for any course listing.
@@ -3089,6 +3158,146 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
+    /// Waits for a Play started with enhanced audio on to have switched to the filter (the fake
+    /// filter is ready at once), the state most filter tests start from.
+    private func settleOnTheFilter() async {
+        await settle("switched to the filter") { world.player.plays.last?.url == FakeLiveAudio.address }
+    }
+
+    /// Plays `id` with "Audio migliorato" left on and the filter held before its first segment:
+    /// the lecture is on Webex's own stream, the filter session exists and waits.
+    private func playingWithFilterHeld(_ controller: RecordingsController, _ id: String) async throws -> (RecmanRecording, FakeLiveAudio) {
+        defaults.set(true, forKey: RecordingsController.prefersEnhancedAudioKey)
+        let lecture = recording(id)
+        browser.streamResults[lecture.id] = [.success(stream(lecture.id))]
+        world.holdLivePrepare = true
+        controller.play(lecture)
+        await settle("lecture playing") { world.player.plays.last?.recordingID == lecture.id }
+        let session = try #require(world.liveSessions.last)
+        await settle("the filter asked to prepare") { !session.prepareCalls.isEmpty }
+        return (lecture, session)
+    }
+
+    /// A Play with enhanced audio on starts on Webex's own stream at once (not on the filter's
+    /// address, which waits for its first segment) and switches to the filter, at the position
+    /// the lecture has reached, once the filter has made it. Guards against a Play that waits
+    /// for the filter again, and a switch that restarts the lecture or never happens.
+    @Test func aPlayStartsOnTheOriginalAndSwitchesWhenTheFilterIsReady() async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let (lecture, session) = try await playingWithFilterHeld(controller, "audio")
+        #expect(world.player.plays.last?.url == stream(lecture.id).url, "the Play waited for the filter")
+        #expect(world.player.audioState == .on(.isolated), "the selector doesn't show what was asked for")
+        #expect(session.stream == stream(lecture.id).url)
+        let plays = world.player.plays.count
+
+        world.player.move(to: 42)
+        session.releasePrepare()
+        await settle("switched to the filter") { world.player.plays.last?.url == FakeLiveAudio.address }
+        #expect(world.player.plays.count == plays + 1)
+        #expect(world.player.plays.last?.startAt == 42)
+        #expect(world.player.plays.last?.recordingID == lecture.id)
+        #expect(world.player.isPlaying)
+        #expect(world.player.audioState == .on(.isolated))
+        #expect(!session.isStopped)
+        #expect(browser.streamCalls == ["stream \(lecture.id)"], "the switch asked Webex for a new stream")
+        controller.turnOff()
+    }
+
+    /// A lecture paused when the filter is ready switches silently and stays paused.
+    @Test func aPausedLectureSwitchesAndStaysPaused() async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let (_, session) = try await playingWithFilterHeld(controller, "audio")
+        world.player.pause(at: 77)
+        session.releasePrepare()
+        await settle("switched to the filter") { world.player.plays.last?.url == FakeLiveAudio.address }
+        #expect(world.player.plays.last?.startAt == 77)
+        #expect(!world.player.isPlaying, "a paused lecture started playing at the switch")
+        controller.turnOff()
+    }
+
+    /// The student seeks while the filter works on the old position: the filter is asked again
+    /// for the new one, and the switch lands there, not at the old position.
+    @Test func aSeekBeforeTheSwitchRetargetsTheFilter() async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let (_, session) = try await playingWithFilterHeld(controller, "audio")
+        world.player.move(to: 600)
+        session.prepareSpans = [0...30]
+        session.prepareSpan = 570...630
+        session.releasePrepare()
+        await settle("asked again for the new position") { session.prepareCalls.count == 2 }
+        #expect(session.prepareCalls.last?.position == 600)
+        await settle("switched to the filter") { world.player.plays.last?.url == FakeLiveAudio.address }
+        #expect(world.player.plays.last?.startAt == 600)
+        controller.turnOff()
+    }
+
+    /// Enhanced audio turned off before the switch: the filter stops, nothing switches, the
+    /// lecture is not reloaded.
+    @Test func turningOffBeforeTheSwitchCancelsIt() async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let (lecture, session) = try await playingWithFilterHeld(controller, "audio")
+        let plays = world.player.plays.count
+        world.player.chooseAudio(.use(nil))
+        #expect(session.isStopped)
+        #expect(world.player.audioState == .off(preferred: .isolated))
+        #expect(!defaults.bool(forKey: RecordingsController.prefersEnhancedAudioKey))
+        session.releasePrepare()
+        await drainTasks()
+        #expect(world.player.plays.count == plays, "the lecture was reloaded or switched late")
+        #expect(world.player.plays.last?.url == stream(lecture.id).url)
+        controller.turnOff()
+    }
+
+    /// Another lecture played before the switch: the first filter is stopped and its late
+    /// answer never switches the new lecture.
+    @Test func aNewLectureBeforeTheSwitchNeverSwitchesLate() async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let (_, first) = try await playingWithFilterHeld(controller, "audio")
+        let (other, second) = try await playingWithFilterHeld(controller, "other")
+        #expect(first.isStopped)
+        let plays = world.player.plays.count
+        first.releasePrepare()
+        await drainTasks()
+        #expect(world.player.plays.count == plays, "the first lecture's filter switched late")
+        #expect(world.player.plays.last?.url == stream(other.id).url)
+        second.releasePrepare()
+        await settle("the new lecture switched") { world.player.plays.last?.url == FakeLiveAudio.address }
+        #expect(world.player.plays.last?.recordingID == other.id)
+        controller.turnOff()
+    }
+
+    /// The filter failing before the switch leaves the lecture on Webex's audio, with no
+    /// reload and no recovery; its own failure is marked for the lecture, a passing network
+    /// one is not.
+    @Test(arguments: [LiveAudioFailure.unavailable, .network])
+    func aFilterFailingBeforeTheSwitchLeavesTheOriginal(failure: LiveAudioFailure) async throws {
+        defer { cleanUp() }
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let (lecture, session) = try await playingWithFilterHeld(controller, "audio")
+        let plays = world.player.plays.count
+        session.onFailure(failure)
+        session.prepareError = URLError(failure == .network ? .timedOut : .badServerResponse)
+        session.releasePrepare()
+        await settle("the filter stopped") { session.isStopped }
+        await drainTasks()
+        #expect(world.player.plays.count == plays)
+        #expect(world.player.plays.last?.url == stream(lecture.id).url)
+        if case .failed = world.player.audioState { #expect(failure == .unavailable) } else { #expect(failure == .network) }
+        #expect(world.opened.isEmpty, "the browser opened")
+        controller.turnOff()
+    }
+
     /// The kind the student left on decides what a Play starts: the bool alone (what the switch
     /// stored before there was a choice) starts `.isolated`; with the kind key set to
     /// `levelled`, `.levelled`; an unrecognised value falls back to `.isolated`. Guards against
@@ -3235,6 +3444,8 @@ struct RecordingsControllerTests {
         let first = try #require(world.liveSessions.last)
 
         let other = await playing(controller, "other")
+        // The new lecture starts on Webex's own audio and switches once its filter is ready.
+        await settleOnTheFilter()
         #expect(first.isStopped, "the previous lecture's filter outlived it")
         let second = try #require(world.liveSessions.last)
         #expect(world.liveSessions.count == 2)
@@ -3343,7 +3554,7 @@ struct RecordingsControllerTests {
         browser.streamResults[lecture.id] = [.success(stream(lecture.id))]
         controller.play(lecture)
         await settle("lecture playing") { world.player.plays.last?.recordingID == lecture.id }
-        #expect(world.player.plays.last?.url == FakeLiveAudio.address)
+        await settleOnTheFilter()
         let start = world.player.plays.last?.startAt
         world.liveSessions.last?.onFailure(.unavailable)
         world.player.failBeforeReady()
@@ -3372,7 +3583,9 @@ struct RecordingsControllerTests {
 
         for report in reports { session.onFailure(report) }
         world.player.failDuringPlayback(at: 900)
-        await settle("recovered") { world.liveSessions.count == 2 }
+        // The fresh stream starts on the original audio and switches to the filter once its
+        // segment is ready: wait for that switch, not just for the new session.
+        await settle("recovered") { world.liveSessions.count == 2 && world.player.plays.last?.url == FakeLiveAudio.address }
         #expect(session.isStopped)
         #expect(world.liveSessions.last?.stream == fresh.url)
         #expect(world.player.plays.last?.url == FakeLiveAudio.address)
@@ -3398,6 +3611,7 @@ struct RecordingsControllerTests {
         browser.streamResults[lecture.id] = [.success(stream(lecture.id)), .success(stream(lecture.id))]
         controller.play(lecture)
         await settle("lecture playing") { world.player.plays.last?.recordingID == lecture.id }
+        await settleOnTheFilter()
         let start = world.player.plays.last?.startAt
         for report in reports { world.liveSessions.last?.onFailure(report) }
         world.player.failBeforeReady()
@@ -3427,6 +3641,7 @@ struct RecordingsControllerTests {
         browser.playbackResults[lecture.id] = .success(playerLink(lecture.id))
         controller.play(lecture)
         await settle("lecture playing") { world.player.plays.last?.recordingID == lecture.id }
+        await settleOnTheFilter()
         let plays = world.player.plays.count
         let session = try #require(world.liveSessions.last)
         session.onFailure(.streamRefused)
@@ -3503,6 +3718,7 @@ struct RecordingsControllerTests {
         #expect(world.enhancersMade == 0)
         controller.play(recording("audio"))
         await settle("filtered") { world.liveSessions.count == 1 }
+        await settleOnTheFilter()
         world.liveSessions.last?.onFailure(.unavailable)
         world.player.failDuringPlayback(at: 60)
         #expect({ if case .failed = world.player.audioState { true } else { false } }())
@@ -3604,12 +3820,16 @@ struct RecordingsControllerTests {
         world.player.chooseAudio(.use(.isolated))
         let old = try #require(world.liveSessions.last)
         let second = await playing(controller, "second")
+        // The second lecture starts on Webex's own audio; its filter session exists only once it
+        // switches. Taking `liveSessions.last` earlier would pick the first lecture's session.
+        await settleOnTheFilter()
         let current = try #require(world.liveSessions.last)
+        #expect(current !== old)
         old.onFailure(.unavailable)
         current.onFailure(.streamRefused)
         browser.streamResults[second.id] = [.success(stream(second.id))]
         world.player.failDuringPlayback(at: 300)
-        await settle("recovered") { world.liveSessions.count == 3 }
+        await settle("recovered") { world.liveSessions.count == 3 && world.player.plays.last?.url == FakeLiveAudio.address }
         #expect(world.player.audioState == .on(.isolated))
         controller.turnOff()
     }
@@ -3901,7 +4121,7 @@ struct RecordingsControllerTests {
         controller.turnOff()
     }
 
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func retryingFailedNextOpensTheSelectedLecture() async throws {
+    @Test func retryingFailedNextOpensTheSelectedLecture() async throws {
         defer { cleanUp() }
         browser.streamResults["a"] = [.success(stream("a"))]
         browser.streamResults["b"] = [.failure(RecmanBrowserError.needsEmail), .success(stream("b"))]
@@ -4973,6 +5193,8 @@ struct RecordingsControllerTests {
         try #require(world.liveSessions.last).onFailure(.streamRefused)
         world.player.failDuringPlayback(at: 900, error: nil)
         await settle("first recovery") { world.liveSessions.count == 2 }
+        // The fresh stream starts on Webex's own audio: fail it only once it is on the filter again.
+        await settleOnTheFilter()
         try #require(world.liveSessions.last).onFailure(.network)
         world.player.failDuringPlayback(at: 950, error: nil)
         await settle("second recovery") { world.liveSessions.count == 3 }
@@ -5763,7 +5985,8 @@ struct RecordingsControllerTests {
         #expect(world.player.plays.count == 2)
         try #require(world.liveSessions.last).onFailure(.streamRefused)
         world.player.failDuringPlayback(at: 700)
-        await settle("a resumed") { world.player.plays.count == 3 }
+        // `>=`: the recovered stream starts on Webex's audio and may switch to the filter at once.
+        await settle("a resumed") { world.player.plays.count >= 3 }
         #expect(browser.recoveredPlayer == first.player)
         controller.turnOff()
     }

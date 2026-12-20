@@ -948,6 +948,25 @@ private struct ContentResponse: Decodable {
     let timecreated: TimeInterval?
     let contenthash: String?
     let isexternalfile: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case type, filename, filepath, filesize, fileurl, timemodified, timecreated, contenthash, isexternalfile
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        type = try container.decodeIfPresent(String.self, forKey: .type)
+        filename = try container.decodeIfPresent(String.self, forKey: .filename)
+        filepath = try container.decodeIfPresent(String.self, forKey: .filepath)
+        filesize = try container.decodeIfPresent(Int64.self, forKey: .filesize)
+        fileurl = try container.decodeIfPresent(String.self, forKey: .fileurl)
+        timemodified = try container.decodeIfPresent(TimeInterval.self, forKey: .timemodified)
+        // #415: only a publication hint (the weekly-layout fallback covers its absence), so a value
+        // of an unexpected type must not drop an otherwise valid file. Every other field stays strict.
+        timecreated = try? container.decodeIfPresent(TimeInterval.self, forKey: .timecreated)
+        contenthash = try container.decodeIfPresent(String.self, forKey: .contenthash)
+        isexternalfile = try container.decodeIfPresent(Bool.self, forKey: .isexternalfile)
+    }
 }
 
 /// One course's links as a sync run saw them. `isComplete` is `RemoteCourseContents.linksAreComplete`:

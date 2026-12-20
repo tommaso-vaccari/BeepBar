@@ -1,3 +1,4 @@
+import XCTest
 import AppKit
 import BeepbarCore
 import SwiftUI
@@ -700,7 +701,7 @@ private struct ComponentCSS {
 
 extension ComponentCSSParityTests {
     /// A page must be able to wire Quick Look's visible Open action; a decorative empty button fails.
-    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func quickLookOpenDispatchesTheCallersAction() async throws {
+    @MainActor @Test func quickLookOpenDispatchesTheCallersAction() async throws {
         var opened = 0
         let host = NSHostingView(rootView: ComponentQuickLook(title: "Lecture 15.pdf", subtitle: "1 / 3", pages: 3,
             selectedPage: .constant(0), open: { opened += 1 }) { Color.white })
@@ -721,7 +722,7 @@ extension ComponentCSSParityTests {
 
     /// .alert .ab .btn spans the 268 pt inner width, including primary and secondary actions.
     /// This catches a full-width stack whose buttons still have their intrinsic widths.
-    @MainActor @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func alertButtonsFillTheDialog() async throws {
+    @MainActor @Test func alertButtonsFillTheDialog() async throws {
         let host = NSHostingView(rootView: ComponentAlert(title: tr("Non sincronizzare più NAML?", "Stop syncing NAML?"),
             message: tr("I file restano sul Mac.", "Files stay on your Mac.")) {
                 Color.clear
@@ -860,18 +861,18 @@ extension ProbeHostedUI {
 
     /// Quick Look must open from the harness fixture itself in both appearances, centred
     /// above the real split pane. Closing it must also update the deferred preference host.
-    @Test(.disabled("Wedges the main thread of the parallel pass under CI load (hung two runs of #437); see #428, re-enable in 4.0.2")) func quickLookFloatsAbovePane() async throws {
+    @Test func quickLookFloatsAbovePane() async throws {
         #if DEBUG
         for scheme in [ColorScheme.light, .dark] {
-            let host = NSHostingView(rootView: materialsShell(state: "quicklook", scheme: scheme))
+            let probe = QuickLookLayoutProbe()
+            let host = NSHostingView(rootView: materialsShell(state: "quicklook", scheme: scheme)
+                .environment(\.quickLookProbe, probe))
             let window = componentTestWindow(host: host, size: NSSize(width: 1280, height: 760))
             AssistiveClient.acquire()
             defer { window.close(); AssistiveClient.release() }
             for size in [NSSize(width: 1280, height: 760), NSSize(width: 1100, height: 700)] {
                 window.setContentSize(size)
                 host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(150))
-                let panel = try await element("materials-quicklook", host: host, window: window)
                 // The overlay host covers the detail column: the window minus the sidebar column.
                 // Centring on the whole window (or clipping to Materials) fails these checks.
                 var page = host.convertToScreenBounds()
@@ -891,11 +892,19 @@ extension ProbeHostedUI {
                 let shiftX: CGFloat = left - (page.width - size.width) / 2
                 let shiftY: CGFloat = top - (page.height - size.height) / 2
                 let expected = CGPoint(x: page.midX + shiftX, y: page.midY - shiftY)
-                await settleFrame(of: panel) { frame in
-                    abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1 &&
-                        abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1 &&
-                        abs(frame.midX - expected.x) < 1 && abs(frame.midY - expected.y) < 1
+                let bounds = host.convertToScreenBounds()
+                let landed = XCTestExpectation(description: "Quick Look reached its final frame")
+                probe.changed = { local in
+                    guard let local, abs(local.width - size.width) < 1, abs(local.height - size.height) < 1,
+                          abs(bounds.minX + local.midX - expected.x) < 1 else { return }
+                    landed.fulfill()
                 }
+                probe.changed?(probe.frame)
+                let result = await XCTWaiter.fulfillment(of: [landed], timeout: 10)
+                try #require(result == .completed, "Quick Look missing or misplaced for \(scheme), \(windowSize), last frame \(String(describing: probe.frame)), expected screen center \(expected)")
+                let panel = try #require(componentAccessibilityElements(window).first {
+                    $0.accessibilityIdentifier?() == "materials-quicklook"
+                }, "Missing materials-quicklook accessibility element")
                 let frame = try #require(panel.accessibilityFrame?())
                 #expect(abs(frame.width - min(ComponentMetrics.quickLook.width, page.width)) < 1)
                 #expect(abs(frame.height - min(ComponentMetrics.quickLook.height, page.height)) < 1)
@@ -904,14 +913,14 @@ extension ProbeHostedUI {
                 #expect(page.contains(frame))
                 #expect(frame.width > 420) // Cannot be a panel clipped/sized to Materials.
             }
-            let close = try await labelled(tr("Chiudi", "Close"), host: host, window: window)
-            #expect(close.accessibilityPerformPress?() == true)
-            for _ in 0..<750 {
-                host.layoutSubtreeIfNeeded()
-                if !componentAccessibilityElements(window).contains(where: { $0.accessibilityIdentifier?() == "materials-quicklook" }) { break }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            #expect(!componentAccessibilityElements(window).contains { $0.accessibilityIdentifier?() == "materials-quicklook" })
+            let close = try #require(componentAccessibilityElements(window).first {
+                $0.accessibilityLabel?() == tr("Chiudi", "Close") && $0.accessibilityRole?() == .button
+            }, "Missing Quick Look Close button")
+            let changed = XCTestExpectation(description: "Quick Look disappeared")
+            probe.changed = { if $0 == nil { changed.fulfill() } }
+            try #require(close.accessibilityPerformPress?() == true)
+            let result = await XCTWaiter.fulfillment(of: [changed], timeout: 10)
+            #expect(result == .completed && probe.frame == nil, "Quick Look remained mounted after Close")
         }
         #endif
     }
@@ -919,7 +928,7 @@ extension ProbeHostedUI {
     /// The actual shell/harness path must align Rename with Lecture 22, as on AppCourseCtx.
     /// Centring the entire tall menu on the row puts it over Slide and fails this assertion.
     /// Native right-click anchoring remains AppKit-owned; no synthetic gestures are needed.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func contextMenuFollowsRow() async throws {
+    @Test func contextMenuFollowsRow() async throws {
         #expect(ComponentMenu.opaqueColor.light.alpha == 1)
         #expect(ComponentMenu.opaqueColor.dark.alpha == 1)
         #if DEBUG
@@ -967,7 +976,7 @@ extension ProbeHostedUI {
 
     /// A narrow page wraps the whole message above the footer instead of clipping it inside
     /// the materials pane; no text is elided and Undo remains disabled for this fixture.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func trashBannerClearsFooter() async throws {
+    @Test func trashBannerClearsFooter() async throws {
         let sentence = tr("«Problem set 8.pdf» nel Cestino · non verrà più scaricato", "“Problem set 8.pdf” in Trash · will no longer be downloaded")
         let bannerView = UndoBanner(text: sentence, icon: .trash, wraps: true, undo: {})
         #expect(bannerView.text == sentence)
@@ -1039,7 +1048,7 @@ extension ProbeHostedUI {
     }
 
     /// The field's painted/editable bounds, not only an outer wrapper, fill the name column.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func renameFillsNameColumn() async throws {
+    @Test func renameFillsNameColumn() async throws {
         let host = NSHostingView(rootView: ComponentMaterialsRow(title: "Lecture 23.pdf", modified: "29 ott", size: "3,1 MB") {
             ComponentField(label: tr("Nuovo nome", "New name"), text: .constant("Lecture 23.pdf"), renaming: true, fillsWidth: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1065,7 +1074,7 @@ extension ProbeHostedUI {
         let field = try #require(found)
         let frame = try #require(field.accessibilityFrame?())
         #expect(field.accessibilityRole?() == .textField)
-        #expect((field as? NSObject)?.accessibilityAttributeValue(.value) as? String == "Lecture 23.pdf")
+        #expect((field as? NSObject)?.value(forKey: "accessibilityValue") as? String == "Lecture 23.pdf")
         // The editable bounds span the whole name column, within the field's 8 pt side
         // padding; a field sized to its text (about 100 pt here) fails this by far.
         #expect(frame.width <= expected + 8)
@@ -1074,7 +1083,7 @@ extension ProbeHostedUI {
 
     /// Choosing a menu item dismisses before dispatch; disabled mutations neither dispatch
     /// nor dismiss. This is the same ComponentMenu callback used by the row's popover.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func menuDismissesBeforeDispatch() async throws {
+    @Test func menuDismissesBeforeDispatch() async throws {
         var events: [String] = []
         let host = NSHostingView(rootView: ComponentMenu(items: [
             .init(id: "open", title: tr("Apri", "Open"), action: { events.append("open") }),
@@ -1116,7 +1125,7 @@ extension ProbeHostedUI {
 
     /// Previous/next, Finder and Open use their supplied callbacks; the two mutations remain
     /// disabled. Separate navigation-model tests cover missing targets and both ends.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2")) func quickLookChromeActions() async throws {
+    @Test func quickLookChromeActions() async throws {
         var events: [String] = []
         let host = NSHostingView(rootView: ComponentQuickLook(title: "A.pdf", subtitle: "1 / 1", pages: 3,
             selectedPage: .constant(0), close: { events.append("close") }, open: { events.append("open") },

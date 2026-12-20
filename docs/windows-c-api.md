@@ -7,7 +7,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 ## Design rules
 
 - **Coarse-grained.** The shell asks for whole operations (start, cancel, read state). Nothing crosses the boundary per file.
-- **Plain C types only.** Opaque pointers, `int32_t`, `int64_t`, `uint32_t` and NUL-terminated UTF-8 strings. No structs passed by value, no `bool`, no C enums in signatures (the state values are `int32_t` constants), and no memory that one side allocates and the other frees.
+- **Plain C types only.** Opaque pointers, `int32_t`, `int64_t`, `uint32_t` and NUL-terminated UTF-8 strings. No structs passed by value, no `bool`, no C enums in signatures (the state values are `int32_t` constants), and no memory that one side allocates and the other frees. 0.2 replaces this last rule: memory still returns to the allocator that produced it (`beepbar_string_free`), and 0.2 signatures add `uint64_t`, `int32_t *` and `char **` out-parameters.
 - **Calling convention.** Windows x64 has a single calling convention, so no annotation is needed. An ARM64 or x86 build must recheck this rule before shipping.
 - **Swift stays inside.** No Swift error, object or exception crosses the boundary. Every failure becomes a return value or a state.
 
@@ -112,4 +112,321 @@ The project needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` for `LibraryImpo
 
 ## Not yet covered
 
-The calls planned in #260 arrive as minor bumps: richer progress events, conflict resolution, token and cookie handover, and account disconnection. Real sync arrives once #255 is done. The shell language decision and the idle-resource measurement in #257 remain open.
+The calls planned in #260 arrive as minor bumps: richer progress events, conflict resolution, token and cookie handover, and account disconnection. Real sync arrives once #255 is done. The shell language decision and the idle-resource measurement in #257 remain open. The [0.2 engine contract](#02-engine-contract-462-not-yet-exported) below specifies these calls.
+
+---
+
+# 0.2 engine contract (#462, not yet exported)
+
+Status: **contract only.** The 0.2 declarations are in the header, but the DLL does not export them yet. `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` stay `0.1` until the first 0.2 symbol is exported. Both change together, in that PR. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+
+Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
+
+*Decided (owner, 2026-12-18):* #462 stays at 0.1. The first #463 export PR bumps the header and the DLL to 0.2 together and exports every declared function. An operation whose slice has not landed returns `E_UNSUPPORTED`. A read then sets `*out_json` to `NULL`. That PR verifies the exported symbols on x64 and arm64. Real feature tests are required before release.
+
+## Lifecycle
+
+1. `beepbar_engine_create(config_json, &status)` returns a handle, or `NULL` with `status` set. It makes no network call.
+2. `beepbar_engine_set_observer(e, cb, context)` registers the observer. `NULL` clears it.
+3. Commands and reads follow.
+4. `beepbar_engine_request_shutdown(e)` stops new work and cancels runs safely. It returns `OK` (accepted). `SHUTDOWN_READY` follows.
+5. `beepbar_engine_destroy(e)` releases the handle. Without a prior shutdown handshake, pending commands are dropped. The DLL is never unloaded.
+
+*Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
+
+### `config_json`, schemaVersion 1
+
+```json
+{"schemaVersion":1,"appDataDir":"C:\\Users\\x\\AppData\\Local\\BeepBar","logDir":"C:\\...\\Logs","language":"it","channel":"stable"}
+```
+
+`appDataDir` and `logDir` are absolute. `language` is `it` or `en`. `channel` is `stable` or `beta`. Unknown keys are ignored.
+
+| Outcome | `*status` |
+|---|---|
+| Success | `OK` |
+| Malformed JSON, a missing key, a bad value | `E_INVALID_ARGUMENT` |
+| `schemaVersion` other than 1 | `E_UNSUPPORTED` |
+| A directory that cannot be created | `E_IO` |
+
+*Decided (owner, 2026-12-18):* a saved language takes precedence over the create-time default. `config_json.language` is used only when no language is stored.
+
+### After `request_shutdown`
+
+Once `request_shutdown` has returned `OK`:
+
+- Every command returns `E_STATE`, and so does a second `request_shutdown`.
+- `read` keeps returning the last snapshot.
+- `set_observer` keeps working, so `NULL` still releases `context`.
+- `SHUTDOWN_READY` is the last event.
+- The handle stays valid, and `destroy` is still required.
+
+After `destroy`, the handle must never be used again.
+
+## Status codes
+
+Fixed values (§5.3, `EngineStatus` in `Sources/BeepbarEngine/Engine.swift`). Append-only.
+
+| Code | Name | Meaning |
+|---|---|---|
+| 0 | `BEEPBAR_OK` | Done, or accepted for asynchronous commands. |
+| -1 | `BEEPBAR_E_INVALID_ARGUMENT` | NULL, not absolute, out of range, malformed UTF-8. Every invalid input gives this code. |
+| -2 | `BEEPBAR_E_BUSY` | A conflicting operation is running (one sync per process, root locked). |
+| -3 | `BEEPBAR_E_NOT_SIGNED_IN` | The command needs an account. |
+| -4 | `BEEPBAR_E_NOT_FOUND` | Unknown course, choice or model id. |
+| -5 | `BEEPBAR_E_STATE` | Not valid in the current state. Also returned for a call from inside the observer, and after shutdown. |
+| -6 | `BEEPBAR_E_IO` | Disk or database failure. Details are in the status model and the log. |
+| -7 | `BEEPBAR_E_UNSUPPORTED` | Not available in this build or ABI. |
+| -99 | `BEEPBAR_E_INTERNAL` | Bug, logged with context. Treat any unknown negative code the same way. |
+
+Domain failures of a run (network, expired account, conflict) are states in a read model, not return codes.
+
+## Commands
+
+Every command returns `int32_t`. An **async** command returns `OK` meaning "accepted": the outcome arrives as state, announced by an event. Synchronous validation checks the arguments and the **last published snapshot**, so it can be stale. The engine re-checks and records any refusal in the state.
+
+Any command can also return:
+
+- `E_INVALID_ARGUMENT`, including for a `NULL` handle;
+- `E_STATE`, from inside the observer or after shutdown;
+- `E_UNSUPPORTED`;
+- `E_INTERNAL`.
+
+| Function | Async | Additional codes | Event |
+|---|---|---|---|
+| `beepbar_engine_request_shutdown(e)` | yes | — | `SHUTDOWN_READY` |
+| `beepbar_account_complete_login(e, callback_url)` | yes | — | `ACCOUNT` |
+| `beepbar_account_sign_out(e)` | yes | — | `ACCOUNT` |
+| `beepbar_root_set(e, absolute_path)` | yes | `BUSY` | `SETTINGS` |
+| `beepbar_course_set_enabled(e, course_id, enabled)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` | `COURSES` |
+| `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
+| `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY`, `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
+| `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
+| `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
+| `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
+| `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
+| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
+| `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
+| `beepbar_host_set_power(e, low_power)` | yes | — | `SYNC_STATUS`, if it changes |
+
+Argument rules:
+
+- Boolean parameters are `int32_t`, 0 or 1. Any other value is `E_INVALID_ARGUMENT`.
+- `scope` is `BEEPBAR_SCOPE_ALL` (0, with `course_id` 0) or `BEEPBAR_SCOPE_COURSE` (1, with `course_id > 0`).
+- `rename_folder` `name` is one relative component. No separators, not `.` or `..`, not a reserved Windows name. Otherwise `E_INVALID_ARGUMENT`.
+- `choice_resolve` `option` is the index into that choice's `options` array in `PENDING_CHOICES` (#461).
+  - Out of range: `E_INVALID_ARGUMENT`.
+  - Unknown or already resolved `choice_id`: `E_NOT_FOUND`.
+
+*Decided (owner, 2026-12-18):* signing out with no account, or cancelling an idle sync, returns `OK` and emits no event.
+
+*Decided (owner, 2026-12-18):* the sync commands are `beepbar_engine_sync_start` and `beepbar_engine_sync_cancel`. The 0.1 `beepbar_sync_*` names stay taken, and C has no overloading. The remaining 0.1 consumers migrate to the engine, and the old sync exports are retired after that transition.
+
+### Settings setters
+
+These signatures were decided by the owner (2026-12-18). They cover engine settings only (#454). Per-UI visual settings (palette, appearance, home layout, tour seen, window frame, player progress) are not in the ABI.
+
+| Function | Values |
+|---|---|
+| `beepbar_settings_set_language(e, const char *language)` | `"it"`, `"en"` |
+| `beepbar_settings_set_auto_sync_enabled(e, int32_t enabled)` | 0, 1 |
+| `beepbar_settings_set_auto_sync_interval(e, int32_t minutes)` | 30, 60, 120, 240, 480. Stored as seconds, as in 4.0.x. |
+| `beepbar_settings_set_data_saver(e, int32_t enabled)` | 0, 1 |
+| `beepbar_settings_set_notifications_enabled(e, int32_t enabled)` | 0, 1 |
+| `beepbar_settings_set_moodle_site(e, const char *site)` | `MoodleSite.id`. See below. |
+| `beepbar_settings_set_onboarding_completed(e, int32_t completed)` | 0, 1 |
+| root path | `beepbar_root_set` |
+
+- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`. The setter returns `E_STATE` while an account is stored.
+- **Stored interval:** a stored value outside the set loads as 480 (`validatedAutomaticInterval`).
+- **Language change:** after a `SETTINGS` event that changes the language, the UI re-reads every model it shows.
+
+## Read models
+
+`beepbar_engine_read(e, model, arg, &out_json)` never blocks and never waits for engine work. It encodes the last published snapshot. The JSON is cached per generation inside the engine, but every successful read returns a **new buffer**, which the caller must free.
+
+The checks run in this order:
+
+1. A `NULL` engine or a `NULL` `out_json`: `E_INVALID_ARGUMENT`.
+2. An unknown model: `E_NOT_FOUND`.
+3. A bad `arg`: `E_INVALID_ARGUMENT`.
+4. An unknown course: `E_NOT_FOUND`.
+
+| Id | Model | `arg` |
+|---|---|---|
+| 1 | `HOME` | 0 |
+| 2 | `COURSES` | 0 |
+| 3 | `COURSE` | course id (> 0) |
+| 4 | `NEWS` | 0 |
+| 5 | `SETTINGS` | 0 |
+| 6 | `TRAY` | 0 |
+| 7 | `SYNC_STATUS` | 0 |
+| 8 | `ACCOUNT` | 0 |
+| 9 | `PENDING_CHOICES` | 0 |
+| 10 | `TOUR` | 0 |
+| 11 | `NOTIFICATIONS` | 0 |
+
+The ids are fixed and append-only.
+
+### Notifications (model 11)
+
+*Decided (owner, 2026-12-18):* model 11 is appended, and event 6 `NOTIFICATION` is kept. Deduplication stays in the engine.
+
+```jsonc
+{"schemaVersion":1,"generation":7,"lastId":41,"items":[
+  {"id":41,"kind":"newMaterials","title":"...","body":"...","actionIds":["open"],"destination":"activity","createdAt":"2026-12-18T10:00:00Z"}]}
+```
+
+The document holds the pending (unacknowledged) items in ascending `id` order and follows the encoding convention below. The fields are in `docs/windows/contract/notifications.schema.json`.
+
+- **Ids.** Ids are stable and strictly increasing per engine data directory. They are never reused and they persist across launches.
+- **Read.** A read has no side effects. Repeat reads return the same items until they are acknowledged. A read never consumes a notification; only the ack does.
+- **Event.** Event 6 `NOTIFICATION` is coalesced like the other events, so one wake-up may cover several new items. The host reads the model and processes the pending items in ascending `id` order, starting after the last id it acknowledged.
+- **Ack.** The host stops at the first item it fails to accept (show it, or queue it to the OS toast API). It then calls `beepbar_engine_notifications_ack(e, up_to_id)` with the id of the last item it accepted before that failure. Every pending item with `id <= up_to_id` is acknowledged. Items after the failed one stay pending, so none is skipped and none is shown twice.
+  - The ack is idempotent. `OK` means accepted. A read made just after the ack may still list the acknowledged items, so the host filters them by id.
+  - Ids start at 1. `up_to_id` 0 is a no-op that returns `OK`. A negative value returns `E_INVALID_ARGUMENT`.
+  - `up_to_id` need not be a pending id. An id that was already acknowledged, dropped by the cap, or never assigned (ids may have gaps) acknowledges only the pending items at or below it, and returns `OK`.
+  - `up_to_id` above the highest id ever published in a `NOTIFICATIONS` snapshot returns `E_INVALID_ARGUMENT`. This check uses the last published snapshot, the same as other synchronous validation.
+  - Inside the observer and after shutdown, it returns `E_STATE`, like the other commands.
+- **Retry.** A failed item stays pending, and so does every item after it. The host retries from that item on the next `NOTIFICATION` event, or from its own retry timer. The engine does not announce an unchanged pending list again.
+- **Lifetime.** Pending items persist across launches until they are acknowledged. The engine deduplicates them, so the same remote event never creates two ids. After `create` and `set_observer`, the host reads `NOTIFICATIONS` once to pick up the items left from the last launch. Delivery is at least once. An item that was accepted but not acknowledged before a crash, or before `request_shutdown`, is shown again at the next launch. After `request_shutdown` the ack returns `E_STATE`, so the host acknowledges before it requests shutdown.
+- **Cap.** At most 100 items stay pending. Beyond that, the oldest item is dropped and the drop is logged. The number is indicative, like the budgets. A dropped item is never delivered, and acknowledging up to or past its id is a no-op. The engine keeps its deduplication key, so the same remote event does not come back under a new id. Dropping at the cap is the only case in which an item can be lost without an ack; the "no loss" test applies below the cap.
+- **Testing.** Tests belong to #463 and #472. They cover:
+  - two items before one coalesced wake-up;
+  - repeat reads;
+  - a failed delivery followed by a retry;
+  - an ack that neither delivers a duplicate nor loses the other item.
+
+### Encoding convention
+
+- Keys are camelCase.
+- `schemaVersion` comes first and `generation` second.
+- Dates are ISO-8601 UTC strings.
+- Enums are strings.
+- Absent values are written as `null`. No key is omitted.
+
+### Semantic ids only
+
+Read models contain no platform values: no colours, no SF Symbol or Fluent glyph names, no fonts, points or `CGRect`, and no OS paths with a scheme. They carry semantic ids instead: an `iconKey` such as `"folder"`, a `hueIndex`, enum strings, counts, ISO-8601 dates and localized text. Each UI maps the ids to its own resources. A fixture that contains a platform value fails review.
+
+### Schemas
+
+**Authoritative field lists:** `docs/windows/contract/<model>.schema.json` (JSON Schema, one per model, `additionalProperties: false`) and the golden fixtures `docs/windows/contract/<model>/<state>.json`. The fixtures are written by an engine test (`BEEPBAR_CONTRACT_RECORD=1`) and the test fails on any unrecorded change, so a field change is a reviewed diff of those files. The field lists in this document are a summary only; the schemas win.
+
+Summary of the final shapes (all follow the encoding convention above):
+
+- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`.
+- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable).
+- **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*resolved: owner decision on #441, 2026-12-19: the 12 engine phases are exported; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate) and `schedule {isWanted, intervalSeconds, retryPending, pause}` (`pause` is null or `{kind: hotspot|lowDataMode|metered, title, compactDetail, detail}` with the localized words of the Data Saver pause).
+- **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `pause` (as in `SYNC_STATUS.schedule.pause`), `nextLesson`, `courses[]`.
+- **NOTIFICATIONS:** `lastId` (the highest id ever assigned; an ack above it is invalid) and `items[] {id, kind, title, body, actionIds, destination, createdAt}` (pending items only, ascending `id`; `title` and `body` in the engine language; `destination` is `conflicts|activity|home|recordings`). The engine keeps no last-acknowledged watermark, and its internal acknowledgement bookkeeping (excluded updates, site and folder ids) is not exported.
+- **HOME, COURSES, COURSE(id), NEWS, PENDING_CHOICES:** see the schemas. Course colours are `hueIndex` (0-9), file icons are `iconKey`. Fields with no engine source yet (lessons, materials, news, pending choices) are fed through presentation inputs until #459 and #460.
+- **TOUR:** steps with id, localized title and body, scene, labels, `anchor` (`leading|center|trailing`), `dim`, `phases[{target, hasCutOut}]`, `tags[{target, title, side, order}]` and a `script` of events (`at`, `phase` index, `tag` index, `ripple`, `notification`, `action`, and `target`, the element a click or action points at), with no geometry or cursor positions. *Resolved: owner decision on #441, 2026-12-19: semantic target ids.* The Windows UI maps each id to its own element. The ids are stable and append-only: `window`, `tray.icon`, `tray.panel`, `tray.syncButton`, `tray.nextLesson`, `tray.markDone`, `tray.courses`, `sidebar`, `sidebar.home`, `sidebar.watchlist`, `sidebar.news`, `sidebar.courses`, `sidebar.unsynced`, `course.lessons`, `course.progressBar`, `course.filters`, `course.doneCircle`, `course.materials`, `materials.preview`, `materials.contextMenu`, `materials.dragTarget`, `lecture.player`, `lecture.speed`, `lecture.markDone`, `lecture.watchlist`, `news.toolbar`, `news.syncButton`, `settings.appearance`, `settings.themeAuto`, `settings.palettes`, `settings.courseColors`, `help.menu`, `help.tour`. The step texts are still the Mac's wording; Windows copy needs owner approval (`TODO(#480)` in the engine's `TourSteps`).
+
+**Generation.** The `generation` of a read-model document is always the engine snapshot's generation. Models that also depend on host-supplied inputs (lessons, materials, news, notifications) are cached on (snapshot generation, inputs revision): the host's input source bumps the revision on any change, and the document keeps the snapshot's generation.
+
+Versioning is unchanged: adding a field is a minor change, renaming, removing or retyping one bumps `schemaVersion`, and readers ignore unknown fields. The ABI symbol and the model ids stay append-only.
+
+## Events
+
+The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of type `beepbar_engine_observer_t`. An event carries no payload: the UI reads the model again.
+
+| Id | Event | Read |
+|---|---|---|
+| 1 | `SYNC_STATUS` | `SYNC_STATUS` (also `TRAY`, `HOME`) |
+| 2 | `COURSES` | `COURSES`, `COURSE` |
+| 3 | `NEWS` | `NEWS` |
+| 4 | `ACCOUNT` | `ACCOUNT` |
+| 5 | `SETTINGS` | `SETTINGS`; on a language change, every shown model |
+| 6 | `NOTIFICATION` | `NOTIFICATIONS` (model 11) |
+| 7 | `PENDING_CHOICES` | `PENDING_CHOICES` |
+| 8 | `RUN_ENDED` | `SYNC_STATUS` |
+| 9 | `SHUTDOWN_READY` | — |
+
+### Generation
+
+- There is one engine-wide counter for every kind. It starts at 0 at `create` and increments for each published snapshot, so an observer sees gaps.
+- A document's `generation` is that of the snapshot it was encoded from. It is at least the generation of any event already delivered. Compare generations per model, and ignore a read older than the one already rendered.
+- Delivered generations never decrease. One command may emit several kinds with the same generation.
+
+### Coalescing
+
+- Events are coalesced per kind. A new event replaces the pending one of its kind, carries the newer generation and moves to the back of the queue, so delivered generations never decrease.
+- `SYNC_STATUS` events are limited to 10 per second or fewer.
+- **`RUN_ENDED` is not coalesced.** There is exactly one per run, carrying that run's generation. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
+- An unknown event id is never delivered. A host ignores any id it does not know.
+
+## Memory
+
+- **Strings in** are borrowed, NUL-terminated UTF-8, valid only for the call. Malformed UTF-8 gives `E_INVALID_ARGUMENT`.
+- **Buffers out** are allocated by the Core. The caller owns them and releases them **only** with `beepbar_string_free(void *)`. Never use `free`, `LocalFree`, `CoTaskMemFree` or a .NET allocator.
+- **One allocator.** The DLL allocates and frees with `malloc` and `free` of the DLL's C runtime, inside the shim. No Swift or .NET allocator crosses the boundary.
+- **Errors.** On every error, if `out_json` is not `NULL`, `*out_json` is set to `NULL`.
+- **Freeing.** `beepbar_string_free(NULL)` is a no-op. Freeing twice is undefined.
+- **Free from anywhere.** `beepbar_string_free` may be called from any thread, at any time, concurrently with other calls, from inside the observer and after `destroy`. A buffer does not depend on the engine.
+- **Size cap.** A document is smaller than 1 MiB. A larger one gives `E_INTERNAL` and is logged.
+- **Input validation.** The shim validates every input and uses no force unwrap. A Swift trap terminates the process.
+
+## Threading and reentrancy
+
+- **Serialized calls.** The caller serializes calls on the engine, typically from the UI thread, as in 0.1. `beepbar_string_free` is exempt (see Memory).
+- **No blocking.** No call blocks on network or disk, except `create`, which loads the settings file.
+- **Delivery context.** The observer runs on **one serial Core delivery context**, in generation order, one call at a time. It never runs inside a `beepbar_*` call. The shim never calls it while holding a lock that a `beepbar_*` call takes.
+- **Observer rules.** The observer must not call `beepbar_*` and must not block. Hand the event off asynchronously (`PostMessageW`, `DispatcherQueue.TryEnqueue`) and read from the UI thread.
+- **Reentrancy.** Calling `beepbar_*` from inside the observer is a contract violation, and it never deadlocks. The shim detects it per thread:
+  - every `int32_t` function returns `E_STATE` and changes nothing, including `read` (which also sets `*out_json = NULL`) and `set_observer`;
+  - `destroy` is a no-op;
+  - `beepbar_string_free` works normally.
+
+  The smoke test for this comes in #463.
+- **No callback after return.** `set_observer` and `destroy`, called from outside the observer, guarantee that, once they return, no callback is running or will start, and the previous `context` may then be freed. To do so they **may wait for an in-flight callback to return**.
+  - The wait is bounded, because the observer must not block or call `beepbar_*`.
+  - A blocking hand-off from the observer (`SendMessageW`, `Dispatcher.Invoke`) deadlocks against these calls.
+  - `destroy` waits only for an in-flight callback, never for engine work. It clears the observer first, then cancels the work and does not wait for it.
+  - The #453 engine does not give this guarantee itself (`setObserver`: "a call already in flight may still finish"). The shim implements it.
+
+## Scheduler split
+
+- The engine owns the scheduling **policy**: interval, eligibility, backoff and what to run.
+- The host owns the **timer**: `NSBackgroundActivityScheduler` on macOS, a native timer on Windows. It calls `beepbar_host_tick` when the timer fires.
+- The host reports OS state through `beepbar_host_set_network` and `beepbar_host_set_power`.
+- `nextAutomaticRun` in `SYNC_STATUS` is an estimate and may be `null`.
+- The Core has no timer of its own.
+
+## Versioning (0.2)
+
+- `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` become `0.2` in the same PR as the first 0.2 export, never before.
+- 0.x requires an **exact** app/DLL match: both ship in the same MSI. 1.0 is cut at the first public Windows release.
+- JSON `schemaVersion` (§5.6): adding a field is a minor change. Renaming or removing a field, or changing its type or meaning, is a major change and bumps `schemaVersion`. Readers ignore unknown fields.
+- An ABI symbol-list snapshot test (#463) fails on any change to the exports that comes without a version decision.
+
+| Version | Change |
+|---|---|
+| 0.2 (planned) | engine handle, typed commands, JSON read models, events, `beepbar_string_free`; the 0.1 `beepbar_sync_*` functions are kept |
+
+## Bindings (0.2)
+
+```csharp
+static unsafe partial class Native {
+    [LibraryImport("BeepbarCore", StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial nint beepbar_engine_create(string configJson, out int status);
+    [LibraryImport("BeepbarCore")]
+    internal static partial int beepbar_engine_set_observer(nint engine, delegate* unmanaged<nint, int, ulong, void> cb, nint context);
+    [LibraryImport("BeepbarCore")]
+    internal static partial int beepbar_engine_read(nint engine, int model, long arg, out nint json);
+    [LibraryImport("BeepbarCore")] internal static partial void beepbar_string_free(nint buffer);
+}
+// [UnmanagedCallersOnly] static void OnEvent(nint context, int ev, ulong generation) => post to the UI thread;
+```
+
+Wrap the `json` pointer in a `SafeHandle` whose `ReleaseHandle` calls `beepbar_string_free`. Decode it with `Marshal.PtrToStringUTF8`, or as a span straight into `System.Text.Json`. The other 0.1 binding rules still apply: `AllowUnsafeBlocks`, a static `[UnmanagedCallersOnly]` callback, and `context` through a `GCHandle`.
+
+## Call budgets (indicative until the #467 harness exists)
+
+| Path | Budget |
+|---|---|
+| `beepbar_engine_read`, generation unchanged (cached JSON) | ≤ 20 µs overhead |
+| Command call until `submit` returns | ≤ 10 µs |
+| Encode of the largest model (course with 500 files, B4) | ≤ 2 ms |
+
+PRs report measured values labelled "indicative".

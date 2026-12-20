@@ -95,6 +95,8 @@ nonisolated enum ComponentMetrics {
     static let avatar = ComponentDimensions(width: 30, height: 30, font: 11)
     static let card = ComponentDimensions(radius: 16, padding: 12, gap: 8)
     static let histogram = ComponentDimensions(height: 18, gap: 2)
+    /// Home cards' bars stop at 10 pt wide (18 pt tall): slim bars, not squares, for short courses.
+    static let homeHistogramMaxBar: CGFloat = 10
     static let histogramBar = ComponentDimensions(radius: 2)
     static let pie = ComponentDimensions(width: 18, height: 18)
     static let dot = ComponentDimensions(width: 6, height: 6)
@@ -130,6 +132,8 @@ nonisolated enum ComponentMetrics {
     static let search = ComponentDimensions(width: 200, horizontal: 12, gap: 6)
     static let capsule = ComponentDimensions(height: 36, radius: 18)
     static let viewToggle = ComponentDimensions(width: 28, height: 20, radius: 7)
+    /// Four icon choices beside the 28 pt course refresh button.
+    static let homeLayoutToggle = ComponentDimensions(width: 24, height: 24, radius: 7)
     static let banner = ComponentDimensions(height: 44, radius: 14, gap: 10)
     static let statusIcon = ComponentDimensions(width: 16, height: 16)
     static let resume = ComponentDimensions(radius: 12, padding: 12, gap: 12)

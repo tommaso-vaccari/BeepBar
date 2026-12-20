@@ -23,6 +23,7 @@ import BeepbarCore
     @Published private(set) var generation: Int
 
     private let preferences: PalettePreferences
+    private var tourDemoOriginal: AppPaletteID?
 
     init(defaults: UserDefaults = .standard) {
         preferences = PalettePreferences(defaults: defaults)
@@ -39,7 +40,8 @@ import BeepbarCore
     /// Applies a built-in palette (or the saved custom one): persisted, then drawn with the cross-fade.
     func select(_ id: AppPaletteID, animated: Bool = true) {
         let target: AppPaletteID = id == .custom && custom == nil ? AppPalette.defaultID : id
-        guard target != selection else { return }
+        guard target != selection || tourDemoOriginal != nil else { return }
+        tourDemoOriginal = nil
         let palette = target == .custom ? PaletteMath.customPalette(custom!) : AppPalette.builtIn(target)
         let signpost = PerformanceTrace.shared.begin("appearance.apply", category: .ui)
         defer { PerformanceTrace.shared.end("appearance.apply", category: .ui, state: signpost) }
@@ -53,6 +55,7 @@ import BeepbarCore
 
     /// Saves the custom palette and uses it («Salva e usa» / «Salva»).
     func saveCustom(_ config: CustomPaletteConfig, animated: Bool = true) {
+        tourDemoOriginal = nil
         let clean = config.sanitized
         let palette = PaletteMath.customPalette(clean)
         PaletteTransition.run(animated: animated) {
@@ -63,6 +66,20 @@ import BeepbarCore
             PaletteRuntime.install(palette)
             generation = PaletteRuntime.generation
         }
+    }
+
+    /// The scripted Tour momentarily demonstrates a palette. A real user choice (including
+    /// clicking the previewed palette) supersedes this demonstration and is persisted normally.
+    func beginTourDemo() {
+        guard tourDemoOriginal == nil else { return }
+        tourDemoOriginal = selection
+        previewSelect(selection == .carta ? .nitido : .carta)
+    }
+
+    func endTourDemo() {
+        guard let original = tourDemoOriginal else { return }
+        tourDemoOriginal = nil
+        previewSelect(original, custom: custom)
     }
 
     /// Debug harness only (`--palette-custom=`): a saved custom palette shown on its card, not selected.

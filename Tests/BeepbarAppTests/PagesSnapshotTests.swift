@@ -60,7 +60,7 @@ extension ProbeHostedUI {
 
     /// #343 draws pending cards instead of tables. Inserting choices must keep the actual
     /// choice controls below the toolbar and preserve the already rendered last-sync file.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func choicesInsertedWhileActivityIsOpenStayBelowToolbar() async throws {
+    @Test(.timeLimit(.minutes(2))) func choicesInsertedWhileActivityIsOpenStayBelowToolbar() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
@@ -104,7 +104,7 @@ extension ProbeHostedUI {
 
     /// The shortcut, sidebar and resolution route each reload once. Rebuilding the shell preserves the
     /// resolved route's empty message without replaying its refresh or arming another scroll.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func activityEntryRefreshesOnceAndTheResolveMessageSurvivesRebuilding() async throws {
+    @Test(.timeLimit(.minutes(2))) func activityEntryRefreshesOnceAndTheResolveMessageSurvivesRebuilding() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
@@ -157,7 +157,7 @@ extension ProbeHostedUI {
     /// "Mantieni la mia" and "Usa la versione remota" still call the controller's single resolver
     /// (it marks the conflict as being resolved at once), and a remote change's choices call the
     /// remote-change one. The page only draws; the lists come from the controller.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2)), arguments: ["Mantieni la mia", "Usa la versione remota", "Lascia qui"])
+    @Test(.timeLimit(.minutes(2)), arguments: ["Mantieni la mia", "Usa la versione remota", "Lascia qui"])
     func theButtonsReachTheControllersResolvers(title: String) async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
@@ -199,7 +199,7 @@ extension ProbeHostedUI {
     /// Each button asks for its own resolution: "Mantieni la mia" is `.keepLocal`, "Usa la versione
     /// remota" is `.useRemote`, and nothing else is asked. Fails when the two closures are swapped,
     /// which the controller-level test above cannot tell (both mark the conflict as resolving).
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2)), arguments: [("Mantieni la mia", ConflictResolution.keepLocal), ("Usa la versione remota", ConflictResolution.useRemote)])
+    @Test(.timeLimit(.minutes(2)), arguments: [("Mantieni la mia", ConflictResolution.keepLocal), ("Usa la versione remota", ConflictResolution.useRemote)])
     func eachConflictButtonAsksForItsOwnResolution(title: String, expected: ConflictResolution) async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
@@ -230,7 +230,7 @@ extension ProbeHostedUI {
     }
 
     /// News's choice buttons must fit the supported minimum window.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(3))) func pagesFitTheMinimumWindow() async throws {
+    @Test(.timeLimit(.minutes(3))) func pagesFitTheMinimumWindow() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
@@ -248,7 +248,7 @@ extension ProbeHostedUI {
 
     /// Last-sync filters moved from a native segment to a menu (#343). Drive its actual actions:
     /// All/New keep the added file; Updated/Problems hide it, while pending choices stay present.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(3))) func activityFilterMenuKeepsItsLabelsAndFiltersOnlyLastSync() async throws {
+    @Test(.timeLimit(.minutes(3))) func activityFilterMenuKeepsItsLabelsAndFiltersOnlyLastSync() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()
@@ -296,7 +296,7 @@ extension ProbeHostedUI {
 
     /// #343 resolves in a dedicated tab. Repeated routes must reload and reveal the first card,
     /// keep the saved summary intact, and restore its file when the user returns to File.
-    @Test(.disabled("Hosted-UI test that can wedge the main thread of the parallel pass under CI load (#428, umbrella #429); re-enable in 4.0.2"), .timeLimit(.minutes(2))) func reopeningResolutionScrollsAndKeepsLastSync() async throws {
+    @Test(.timeLimit(.minutes(2))) func reopeningResolutionScrollsAndKeepsLastSync() async throws {
         AssistiveClient.acquire()
         defer { AssistiveClient.release() }
         let shell = try await MeasuredShell()

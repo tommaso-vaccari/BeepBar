@@ -10,9 +10,13 @@ Config/LocalSigning.xcconfig
 xcuserdata/
 *.xcuserstate
 
-# Shared instructions and private local agent context
+# Shared instructions (AGENTS.md, CLAUDE.md) and private local agent context
 !/AGENTS.md
+!/CLAUDE.md
 /AGENTS.override.md
+/CLAUDE.local.md
 
 # Generated UI fidelity evidence
 /FidelityReports/
+# Design references: `git worktree add .design origin/design` (see the design branch README)
+/.design/

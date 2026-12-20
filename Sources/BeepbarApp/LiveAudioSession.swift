@@ -54,6 +54,15 @@ import os
         }
         self.pipeline = pipeline
         playlistURL = URL(string: "http://127.0.0.1:\(server.port)\(prefix)\(AudioEnhancement.playlistName)")!
+        // The Play waits for the first segment, and the player takes a moment to ask for the
+        // playlist: Webex's playlist and init section are fetched meanwhile, and the voice model
+        // is loaded, so neither is on the wait that follows. A failure here is not reported:
+        // the first request tries again and reports its own.
+        Task.detached(priority: .userInitiated) { await pipeline.prefetch() }
+    }
+
+    func prepare(at position: TimeInterval, margin: TimeInterval) async throws -> ClosedRange<TimeInterval> {
+        try await pipeline.prepare(at: position, margin: margin)
     }
 
     func stop() {
@@ -103,45 +112,121 @@ struct URLSessionLiveAudioFetcher: LiveAudioFetching {
     /// A playlist is ~40 KB for 2.5 hours; anything above this is not one.
     static let playlistLimit: Int64 = 4 * 1024 * 1024
     private let session: URLSession
+    private let transfers = FetchTransfers()
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
         configuration.httpMaximumConnectionsPerHost = 4
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: transfers, delegateQueue: nil)
     }
 
-    func close() { session.invalidateAndCancel() }
+    func close() {
+        transfers.markClosed()
+        session.invalidateAndCancel()
+    }
 
     func fetch(_ url: URL, range: AudioEnhancement.ByteRangeLecture.Span?) async throws -> (data: Data, url: URL) {
         guard url.scheme == "https" else { throw LiveAudioFetchError.unexpected }
+        // A task cannot be made on an invalidated session: a fetch that outlives `close` ends as a cancellation.
+        guard !transfers.isClosed else { throw CancellationError() }
         var request = URLRequest(url: url)
         if let range { request.setValue(range.rangeHeader, forHTTPHeaderField: "Range") }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else { throw LiveAudioFetchError.unexpected }
-        if [401, 403, 404, 410].contains(http.statusCode) { throw LiveAudioFetchError.refused(http.statusCode) }
-        if http.statusCode == 429 || (500...599).contains(http.statusCode) { throw LiveAudioFetchError.unavailableNow(http.statusCode) }
+        // The body arrives in the delegate's chunks, not byte by byte through `AsyncBytes`: that
+        // loop cost seconds of CPU per 30-second fragment on the Play's critical path (both
+        // fragments of the first segment). The checks that ran before the first byte was read
+        // (status, range, size) run when the headers arrive, and the request is cancelled then
+        // (or as soon as the body exceeds the limit) instead of downloading what would be refused.
+        let task = session.dataTask(with: request)
+        let limit = range.map { Int64($0.length) } ?? Self.playlistLimit
+        // A cancellation that lands before the transfer is registered must still reach the task.
+        let phase = OSAllocatedUnfairLock(initialState: (started: false, cancelled: false))
+        let (data, finalURL) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                transfers.start(task, limit: limit, range: range, continuation: continuation)
+                let cancelled = phase.withLock { state -> Bool in state.started = true; return state.cancelled }
+                task.resume()
+                if cancelled { task.cancel() }
+            }
+        } onCancel: {
+            if phase.withLock({ state -> Bool in state.cancelled = true; return state.started }) { task.cancel() }
+        }
+        if let range, data.count != range.length { throw LiveAudioFetchError.unexpected }
+        return (data, finalURL ?? url)
+    }
+}
+
+/// The delegate of `URLSessionLiveAudioFetcher`'s session: one transfer per task, kept until the
+/// task completes, which resumes its continuation exactly once.
+private final class FetchTransfers: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private struct Transfer {
         let limit: Int64
+        let range: AudioEnhancement.ByteRangeLecture.Span?
+        let continuation: CheckedContinuation<(Data, URL?), Error>
+        var data = Data()
+        var finalURL: URL?
+        var refusal: LiveAudioFetchError?
+    }
+    private let transfers = OSAllocatedUnfairLock(initialState: [Int: Transfer]())
+    private let closed = OSAllocatedUnfairLock(initialState: false)
+    var isClosed: Bool { closed.withLock { $0 } }
+    func markClosed() { closed.withLock { $0 = true } }
+
+    func start(_ task: URLSessionDataTask, limit: Int64, range: AudioEnhancement.ByteRangeLecture.Span?,
+               continuation: CheckedContinuation<(Data, URL?), Error>) {
+        transfers.withLock { $0[task.taskIdentifier] = Transfer(limit: limit, range: range, continuation: continuation) }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let refusal = transfers.withLock { transfers -> LiveAudioFetchError? in
+            guard let transfer = transfers[dataTask.taskIdentifier] else { return .unexpected }
+            let refusal = Self.check(response, limit: transfer.limit, range: transfer.range)
+            transfers[dataTask.taskIdentifier]?.refusal = refusal
+            transfers[dataTask.taskIdentifier]?.finalURL = response.url
+            if refusal == nil, response.expectedContentLength > 0 { transfers[dataTask.taskIdentifier]?.data.reserveCapacity(Int(min(response.expectedContentLength, transfer.limit))) }
+            return refusal
+        }
+        completionHandler(refusal == nil ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let tooMuch = transfers.withLock { transfers -> Bool in
+            guard var transfer = transfers[dataTask.taskIdentifier] else { return true }
+            transfer.data.append(data)
+            if Int64(transfer.data.count) > transfer.limit { transfer.refusal = .unexpected }
+            transfers[dataTask.taskIdentifier] = transfer
+            return transfer.refusal != nil
+        }
+        if tooMuch { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let transfer = transfers.withLock({ $0.removeValue(forKey: task.taskIdentifier) }) else { return }
+        if let refusal = transfer.refusal {
+            transfer.continuation.resume(throwing: refusal)
+        } else if let error {
+            transfer.continuation.resume(throwing: error)
+        } else {
+            transfer.continuation.resume(returning: (transfer.data, transfer.finalURL))
+        }
+    }
+
+    private static func check(_ response: URLResponse, limit: Int64, range: AudioEnhancement.ByteRangeLecture.Span?) -> LiveAudioFetchError? {
+        guard let http = response as? HTTPURLResponse else { return .unexpected }
+        if [401, 403, 404, 410].contains(http.statusCode) { return .refused(http.statusCode) }
+        if http.statusCode == 429 || (500...599).contains(http.statusCode) { return .unavailableNow(http.statusCode) }
         if let range {
             // A 200 would be the whole 1 GB file: refused before reading any of it.
             guard http.statusCode == 206,
                   let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
-                  contentRange.hasPrefix("bytes \(range.offset)-\(range.offset + range.length - 1)/") else { throw LiveAudioFetchError.unexpected }
-            limit = range.length
+                  contentRange.hasPrefix("bytes \(range.offset)-\(range.offset + range.length - 1)/") else { return .unexpected }
         } else {
-            guard http.statusCode == 200 else { throw LiveAudioFetchError.unexpected }
-            limit = Self.playlistLimit
+            guard http.statusCode == 200 else { return .unexpected }
         }
-        if response.expectedContentLength > limit { throw LiveAudioFetchError.unexpected }
-        var data = Data()
-        data.reserveCapacity(Int(min(limit, 8 * 1024 * 1024)))
-        for try await byte in bytes {
-            data.append(byte)
-            if data.count > limit { throw LiveAudioFetchError.unexpected }
-        }
-        if let range, data.count != range.length { throw LiveAudioFetchError.unexpected }
-        return (data, response.url ?? url)
+        if response.expectedContentLength > limit { return .unexpected }
+        return nil
     }
 }
 
@@ -165,6 +250,11 @@ struct FFmpegRunner: LiveAudioProcessRunning {
     /// Launch has its own deadline: `Process.run()` can block before returning a pid.
     var startupLimit: TimeInterval = 5
     var launch: @Sendable (Process) throws -> Void = { try $0.run() }
+    /// Runs `work` after `delay` seconds: the runner's only clock, so tests release the deadlines
+    /// themselves instead of racing a loaded machine's spawn latency against real time.
+    var schedule: @Sendable (TimeInterval, @escaping @Sendable () -> Void) -> Void = { delay, work in
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: work)
+    }
 
     func run(_ executable: URL, _ arguments: [String]) async throws {
         let process = Process()
@@ -175,6 +265,7 @@ struct FFmpegRunner: LiveAudioProcessRunning {
         process.standardError = FileHandle.nullDevice
         let control = ProcessControl()
         let launch = launch
+        let schedule = schedule
         let startupLimit = startupLimit
         let timeLimit = timeLimit
         let status: Int32 = try await withTaskCancellationHandler {
@@ -183,12 +274,12 @@ struct FFmpegRunner: LiveAudioProcessRunning {
                 process.terminationHandler = { finished in
                     control.finished(finished.processIdentifier, status: finished.terminationReason == .exit ? finished.terminationStatus : -1)
                 }
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + startupLimit) { control.timeout(startupOnly: true) }
+                schedule(startupLimit) { control.timeout(startupOnly: true) }
                 DispatchQueue.global(qos: .utility).async {
                     do {
                         try launch(process)
                         if control.launched(process.processIdentifier) {
-                            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeLimit) { control.timeout(startupOnly: false) }
+                            schedule(timeLimit) { control.timeout(startupOnly: false) }
                         }
                     } catch {
                         control.launchFailed(error)
@@ -436,6 +527,15 @@ actor LiveAudioPipeline {
         self.report = report
     }
 
+    /// Starts what the first request needs anyway: the lecture's layout and init section (`lecture`,
+    /// shared with the requests, so one fetch) and the isolator's warm-up. Never throws or reports.
+    func prefetch() async {
+        let isolator = isolator
+        async let warm: Void = { await isolator?.warmUp() }()
+        _ = try? await lecture()
+        await warm
+    }
+
     func playlist() async throws -> Data {
         try await reporting {
             let (lecture, _) = try await self.lecture()
@@ -481,6 +581,30 @@ actor LiveAudioPipeline {
             }
             throw CancellationError()
         }
+    }
+
+    /// Makes the segments that cover `position` and `position + margin` (as the player would ask
+    /// for them), so a player started on them finds them cached, and returns the span of media
+    /// time they cover. The last segment's span reaches `.infinity`: nothing follows it, so a
+    /// position near the end of the lecture is covered by it. Used to switch a lecture that began
+    /// on Webex's own audio over to this one (`RecordingsController.runEnhancedSwitch`).
+    func prepare(at position: Double, margin: Double) async throws -> ClosedRange<Double> {
+        let (lecture, _) = try await self.lecture()
+        let segments = lecture.segments
+        guard !segments.isEmpty else { throw PipelineError.notFound }
+        var starts: [Double] = []
+        var total = 0.0
+        for segment in segments { starts.append(total); total += segment.duration }
+        func index(at time: Double) -> Int {
+            let clamped = max(0, time)
+            return starts.lastIndex { $0 <= clamped } ?? 0
+        }
+        let first = index(at: position)
+        let last = max(first, index(at: position + margin))
+        // The player's own order: the segment it needs now, then the one after it.
+        for k in first...last { _ = try await segment(k) }
+        let end = last == segments.count - 1 ? Double.infinity : starts[last] + segments[last].duration
+        return starts[first]...end
     }
 
     /// Ends everything and deletes the session's files.
@@ -1106,12 +1230,47 @@ final class LoopbackHTTPServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "io.github.tvaccari.beepbar.live-audio", attributes: .concurrent)
     private let handler: Handler
     private struct State {
-        var connections: Set<Int32> = []
+        var connections: [Int32: Connection] = [:]
         var stopped = false
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
+    private let closeDescriptor: @Sendable (Int32) -> Void
 
-    init(handler: @escaping Handler) throws {
+    /// One accepted socket. OWNERSHIP RULE: the connection owns its descriptor and closes it
+    /// exactly once, whoever gets there first: the serving path, the server's `stop`, or this
+    /// object's `deinit` when every holder let go (for example a response block that never ran
+    /// because the server was released first). Nothing else calls `close` on an accepted
+    /// descriptor, so it cannot leak with the server and cannot be closed twice, which could
+    /// close an unrelated socket that reused the number. `shutdown` and `close` share one lock,
+    /// so a shutdown never reaches a descriptor that has been closed and reused.
+    /// (Issue #414; the Windows port, #491, must keep the same rule for its sockets.)
+    private final class Connection: @unchecked Sendable {
+        let fd: Int32
+        private let release: @Sendable (Int32) -> Void
+        private let lock = OSAllocatedUnfairLock(initialState: true)  // true while open
+        init(fd: Int32, release: @escaping @Sendable (Int32) -> Void) {
+            self.fd = fd
+            self.release = release
+        }
+        /// Unblocks pending reads and writes without giving up the descriptor.
+        func shutdown() {
+            lock.withLock { isOpen in
+                if isOpen { Darwin.shutdown(fd, SHUT_RDWR) }
+            }
+        }
+        func close() {
+            lock.withLock { isOpen in
+                guard isOpen else { return }
+                isOpen = false
+                release(fd)
+            }
+        }
+        deinit { close() }
+    }
+
+    /// `closeDescriptor` is the seam tests use to observe the release of accepted sockets.
+    init(closeDescriptor: @escaping @Sendable (Int32) -> Void = { _ = Darwin.close($0) }, handler: @escaping Handler) throws {
+        self.closeDescriptor = closeDescriptor
         self.handler = handler
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.EMFILE) }
@@ -1145,10 +1304,9 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         let stopping = state.withLock { state -> Bool in
             guard !state.stopped else { return false }
             state.stopped = true
-            // Unblocks their reads and writes; each connection closes its own descriptor. Under
-            // the lock `finish` closes them under: a descriptor read here and shut down after
-            // releasing it could by then be closed and reused by another socket of the app.
-            for fd in state.connections { shutdown(fd, SHUT_RDWR) }
+            // Unblocks their reads and writes; each connection closes its own descriptor (see
+            // `Connection`), which stays safe even if this server is gone by then.
+            for connection in state.connections.values { connection.shutdown() }
             return true
         }
         guard stopping else { return }
@@ -1170,31 +1328,37 @@ final class LoopbackHTTPServer: @unchecked Sendable {
             setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &receive, socklen_t(MemoryLayout<timeval>.size))
             var send = timeval(tv_sec: 30, tv_usec: 0)
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &send, socklen_t(MemoryLayout<timeval>.size))
+            let connection = Connection(fd: fd, release: closeDescriptor)
             let admitted = state.withLock { state -> Bool in
                 guard !state.stopped, state.connections.count < Self.maximumConnections else { return false }
-                state.connections.insert(fd)
+                state.connections[fd] = connection
                 return true
             }
             guard admitted else {
-                close(fd)
+                connection.close()
                 continue
             }
-            queue.async { [weak self] in self?.serve(fd) }
+            queue.async { [weak self] in
+                guard let self else { return connection.close() }
+                self.serve(connection)
+            }
         }
     }
 
-    private func serve(_ fd: Int32) {
-        guard let request = readRequest(fd) else { return finish(fd) }
+    private func serve(_ connection: Connection) {
+        let fd = connection.fd
+        guard let request = readRequest(fd) else { return finish(connection) }
         let handler = handler
+        let queue = queue
         Task.detached { [weak self] in
             let response: Response = request.method == "GET" || request.method == "HEAD" ? await handler(request.path) : Response(status: 405, contentType: "text/plain", body: Data())
-            self?.queue.async { [weak self] in
-                guard let self else {
-                    close(fd)
-                    return
-                }
-                self.write(response, for: request, to: fd)
-                self.finish(fd)
+            // `queue` and `connection` are held strongly here, not through `self`: the block must
+            // run, and close the descriptor, even when the server was released while rendering.
+            let server = self
+            queue.async {
+                guard let server else { return connection.close() }
+                server.write(response, for: request, to: fd)
+                server.finish(connection)
             }
         }
     }
@@ -1268,10 +1432,8 @@ final class LoopbackHTTPServer: @unchecked Sendable {
         }
     }
 
-    private func finish(_ fd: Int32) {
-        state.withLock { state in
-            state.connections.remove(fd)
-            close(fd)
-        }
+    private func finish(_ connection: Connection) {
+        _ = state.withLock { $0.connections.removeValue(forKey: connection.fd) }
+        connection.close()
     }
 }

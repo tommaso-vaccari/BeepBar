@@ -25,7 +25,6 @@ struct ComponentFileIcon: View {
                 let shape = UnevenRoundedRectangle(topLeadingRadius: 3, bottomLeadingRadius: 3, bottomTrailingRadius: 3, topTrailingRadius: 7)
                 shape.fill(BeepbarStyle.Tokens.surface2.color)
                     .overlay(shape.strokeBorder(BeepbarStyle.Tokens.hair.color, lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.06), radius: 1, y: 1)
                     .overlay(alignment: .bottom) {
                         Text(FileKindColor.label(for: fileExtension)).font(.system(size: ComponentMetrics.fileLabel.font, weight: .heavy))
                             .lineLimit(1).fixedSize().foregroundStyle(.white)

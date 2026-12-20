@@ -274,7 +274,11 @@ struct RecordingsListing: Equatable {
     func isOpeningLecture(_ recording: RecmanRecording) -> Bool {
         access == .ready && openingAction(for: recording) == .play
     }
-    private var seenHistory: RecordingsSeenHistory
+    /// In-memory identity of this history, including resets within the same account.
+    @Published private(set) var progressIdentity = UUID()
+    private var seenHistory: RecordingsSeenHistory {
+        didSet { progressIdentity = UUID() }
+    }
     #if DEBUG
     /// Only the `--ui-preview --watchlist-preview` demo sets these (a fixture: no real data).
     static var previewUnseenIDs: Set<String> = []
@@ -338,6 +342,28 @@ struct RecordingsListing: Equatable {
     /// The kind of local filter the player is playing `audioLecture` through; nil when it plays
     /// Webex's own stream.
     private var enhancedAudioInUse: AudioEnhancementKind?
+    /// A Play with "Audio migliorato" on starts on Webex's own stream while the filter prepares
+    /// the part of the lecture the student is at; this is that wait, nil when none. `address` is
+    /// the filter's playlist, `generation` tells a switch that was replaced, cancelled or
+    /// finished from the task still working for it (`isCurrentSwitch`), `began` is when the
+    /// session started (for the log). Cleared by every path that ends the wait.
+    private var pendingEnhancement: PendingEnhancement?
+    private var enhancementTask: Task<Void, Never>?
+    private var enhancementGeneration = 0
+    private struct PendingEnhancement {
+        let recordingID: String
+        let kind: AudioEnhancementKind
+        let key: String
+        let address: URL
+        let generation: Int
+        let began: ContinuousClock.Instant
+    }
+    /// How far past the current position the filter's segments must reach before the switch,
+    /// so the new item does not run out of prepared audio the moment it starts.
+    nonisolated static let enhancedSwitchMargin: TimeInterval = 3
+    /// How many times the switch re-targets a position that moved on (a seek, a slow segment)
+    /// before it gives up and leaves the lecture on Webex's audio.
+    nonisolated static let enhancedSwitchAttempts = 8
     /// Where the filtered play started, for a filter that fails before anything played (the
     /// player then reports no position).
     private var enhancedStartAt: TimeInterval?
@@ -447,6 +473,36 @@ struct RecordingsListing: Equatable {
     private var warmFailedAt: Date?
     private var warmObservers: [NSObjectProtocol] = []
     private var warmStopped = false
+    /// When the Webex ticket was last seen to work (a Play's stream answer, or a warm-up's
+    /// renewal) and when a renewal last failed: `WebexTicketWarmPolicy`. Memory only, cleared at
+    /// every reset point (`forgetWarmState`) and when the browser closes (its store goes with it).
+    private var webexTicketConfirmedAt: Date?
+    private var webexRenewFailedAt: Date?
+    // MARK: Prepared lecture state (see `lectureIntent`)
+    /// The one lecture prepared ahead: its stream (resolved without a sign-in), the account that
+    /// asked and when. The item itself loads in the player's preparing engine
+    /// (`RecordingPlaying.prepare`). Memory only; dropped by `forgetPrepared`.
+    private struct PreparedLecture {
+        let owner: Int
+        let identity: String
+        let stream: RecordingStream
+        let at: Date
+    }
+    private var preparedLecture: PreparedLecture?
+    private var lastPrepareStartedAt: Date?
+    /// The prepare the worker runs now, as its own task so a Play of another lecture can stop it.
+    private var runningPrepare: (identity: String, task: Task<RecordingStream, Error>)?
+    private var preparedExpiry: Task<Void, Never>?
+    private var intentTask: Task<Void, Never>?
+    private var intentSerial = 0
+    /// How long the pointer rests before an intent counts, how long a preparation is kept, the
+    /// shortest time between two hover-started preparations, and the clock the first and the
+    /// second wait on (tests pass a controlled sleeper).
+    let intentDwell: TimeInterval
+    let prepareTimeToLive: TimeInterval
+    let prepareMinimumInterval: TimeInterval
+    private let prepareSleep: @Sendable (TimeInterval) async throws -> Void
+    private(set) var preparesStarted = 0
     private let notificationCenter: NotificationCenter
     private let workspaceNotificationCenter: NotificationCenter
     private(set) var warmUpsStarted = 0
@@ -457,7 +513,7 @@ struct RecordingsListing: Equatable {
     nonisolated static let browserGraceDefault: TimeInterval = 60
     /// Cancels the running `.learn` lookup when something else is queued (see `queue`).
     private func cancelLearnIfBlocking() {
-        if runningLearn != nil, queue.contains(where: { if case .learn = $0 { false } else { true } }) { runningLearn?.cancel() }
+        if runningLearn != nil, queue.contains(where: { if case .learn = $0 { false } else if case .prepare = $0 { false } else { true } }) { runningLearn?.cancel() }
     }
     /// The lookup of an added lesson's details, if one is running: a Play cancels it, so a Play
     /// never waits behind it.
@@ -536,6 +592,9 @@ struct RecordingsListing: Equatable {
     /// records the count when queued; a retry that finds it changed was overtaken by an un-tick.
     private var untickCounts: [String: Int] = [:]
     private var pendingBookmarkRemoval: [String: Int] = [:]
+    /// A Watchlist tick can remove only the bookmark it was started with. An explicit membership
+    /// change, an un-tick or a reset supersedes that intent while the progress save is pending.
+    private var pendingWatchlistTickRemoval: [String: UUID] = [:]
     /// The bulk save that holds each course's lock (`watchProgress.pendingCourses`). Only that
     /// save releases it, also when it stops at an identity change that resets nothing (the
     /// WeBeep account changing with no saved Polimi session): without this the whole course
@@ -680,6 +739,10 @@ struct RecordingsListing: Equatable {
         /// Open the browser and enter the archive ahead of a Play (`warmUp`). Quiet: whatever goes
         /// wrong is dropped, never shown, and no window can open.
         case warm
+        /// Resolve a lecture's stream and load its item paused, ahead of a Play the student has
+        /// shown an intent for (`lectureIntent`). Quiet like `.warm`: marks nothing opened, shows
+        /// nothing, opens no window and signs in nowhere. `owner` is the account that asked.
+        case prepare(RecmanRecording, owner: Int)
     }
 
     /// What to do about a lecture that failed in the player.
@@ -778,8 +841,16 @@ struct RecordingsListing: Equatable {
         warmEnvironment: AutomaticSyncEnvironment? = nil,
         isAppActive: @escaping @MainActor () -> Bool = { NSApp?.isActive ?? false },
         notificationCenter: NotificationCenter = .default,
-        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        intentDwell: TimeInterval = PlaybackPreparePolicy.defaultDwell,
+        prepareTimeToLive: TimeInterval = PlaybackPreparePolicy.defaultTimeToLive,
+        prepareMinimumInterval: TimeInterval = PlaybackPreparePolicy.defaultMinimumInterval,
+        prepareSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     ) {
+        self.intentDwell = intentDwell
+        self.prepareTimeToLive = prepareTimeToLive
+        self.prepareMinimumInterval = prepareMinimumInterval
+        self.prepareSleep = prepareSleep
         self.warmIdleWindow = warmIdleWindow
         self.warmEnvironment = warmEnvironment
         self.notificationCenter = notificationCenter
@@ -908,6 +979,7 @@ struct RecordingsListing: Equatable {
         studyLoaded = true
         studyOwner = owner
         pendingBookmarkRemoval = [:]
+        pendingWatchlistTickRemoval = [:]
         // Course identifiers can be shared by accounts; never carry their UI choices across owners.
         collapsedWatchlistSections.removeAll()
         study = RecordingsStudyState()
@@ -969,6 +1041,7 @@ struct RecordingsListing: Equatable {
         defaults.removeObject(forKey: Self.manualLessonsKey(owner: owner))
         // What enhanced audio remembers about this account's lectures. Never created just for
         // this: an enhancer that was never needed remembers nothing.
+        cancelEnhancedSwitch(reason: "identity-change", stopSession: false)
         audioEnhancer?.removeAll()
         studyLoaded = false
         loadStudy()
@@ -1170,11 +1243,12 @@ struct RecordingsListing: Equatable {
     /// writes). Like the store, nothing is written when nothing changes, and never on a tick:
     /// only checkpoints and the checkbox reach here. The lesson stays out of everything keyed by
     /// course (summaries, the menu bar, acknowledgements).
-    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) {
+    @discardableResult
+    private func applyManualProgress(_ event: RecordingProgressEvent, to recording: RecmanRecording, owner: Int, autoRemove: Bool = false) -> Bool {
         let identity = RecordingsStudyState.identity(recording)
         let isTick = event.isTick
         defer { if isTick { watchProgress.setPending(false, for: identity) } }
-        guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return }
+        guard let writer = manualLessonsWriter, writer == owner, var lesson = manualLessons.lesson(id: recording.id) else { return false }
         // An ended session's position now lives in the entry: as in `commitProgress`.
         if case .checkpoint(_, true) = event, sessions[recording.id] == nil { watchProgress.setLive(nil, for: identity) }
         let new: RecordingWatchEntry?
@@ -1184,7 +1258,7 @@ struct RecordingsListing: Equatable {
         case .restoreManual(let prior): new = RecordingWatchProgress.restoreManual(lesson.progress, prior: prior)
         }
         let remove = autoRemove && lesson.courseID != nil && lesson.isWatchlisted
-        guard new != nil || remove else { return }
+        guard new != nil || remove else { return true }
         if let new { lesson.progress = new }
         if remove { lesson.isWatchlisted = false }
         var updated = storedManualLessons
@@ -1192,8 +1266,9 @@ struct RecordingsListing: Equatable {
         guard saveManualLessons(updated, owner: owner) else {
             if isTick { studyProblem = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.") }
             log.error("Couldn't save a manual lesson's progress")
-            return
+            return false
         }
+        return true
     }
 
     /// What a Play of a manual lesson learned from Webex (`ManualWebexLesson.learn`): its title
@@ -1222,7 +1297,7 @@ struct RecordingsListing: Equatable {
 
     /// Changes membership without deleting a linked lesson or its progress.
     func toggleWatchlist(_ recording: RecmanRecording, courseName: String) {
-        pendingBookmarkRemoval[RecordingsStudyState.identity(recording)] = nil
+        cancelBookmarkRemoval(RecordingsStudyState.identity(recording))
         if ManualWebexLesson.isManual(recording) {
             loadStudy()
             guard canAddManualLesson, let owner = studyOwner, owner == ownerUserID(),
@@ -1250,7 +1325,7 @@ struct RecordingsListing: Equatable {
     /// it was asked to be.
     @discardableResult
     func setWatchlisted(_ bookmark: RecordingsStudyState.Bookmark, _ on: Bool) -> Bool {
-        pendingBookmarkRemoval[bookmark.id] = nil
+        cancelBookmarkRemoval(bookmark.id)
         let recording = bookmark.recording
         if ManualWebexLesson.isManual(recording) {
             loadStudy()
@@ -1329,6 +1404,7 @@ struct RecordingsListing: Equatable {
         forgetEmailOptOut()
         forgetExpiryNotice()
         // The filter reads this account's stream: it stops with it, and its memory goes.
+        cancelEnhancedSwitch(reason: "identity-change", stopSession: false)
         audioEnhancer?.removeAll()
         studyLoaded = false
         loadStudy()
@@ -1593,12 +1669,7 @@ struct RecordingsListing: Equatable {
         // A saved session is what there is to warm: without one the browser would open only to
         // be refused, and a student who never signed in must see no WebKit at all. A session
         // candidate waiting for its first opening is left to that opening (its file fallback).
-        let context = BrowserWarmPolicy.Context(
-            isEnabled: isEnabled && isAvailable(),
-            isReady: access == .ready && owner != nil && (sessionOwner ?? owner) == owner && sessionCandidate == nil && (sessionExpiration != nil || browser?.isOpen == true),
-            appIsActive: isAppActive(), pageIsVisible: visiblePages > 0, lowPowerMode: false, network: nil,
-            secondsSinceFailure: warmFailedAt.map { now().timeIntervalSince($0) },
-            stoppedUntilSignIn: warmStopped)
+        let context = warmGateContext(owner: owner)
         let early = BrowserWarmPolicy.earlyDecision(signal: signal, context: context)
         guard early == .warm else {
             if case .skip(let reason) = early { PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)") }
@@ -1606,7 +1677,11 @@ struct RecordingsListing: Equatable {
         }
         // Already open or busy (a listing, a Play, a warm job): the signal only moves the close
         // out. No task and no network read on every app switch.
-        if browser?.isOpen == true || worker != nil || !queue.isEmpty {
+        // The exception: an open, idle browser whose Webex ticket is due for renewal gets a
+        // `.warm` job (the archive part is then a script call), so the ticket is renewed while the
+        // student is about to use Recordings, not inside the Play.
+        let ticketDue = browser?.isOpen == true && worker == nil && queue.isEmpty && webexTicketDecision() == .renew
+        if !ticketDue, browser?.isOpen == true || worker != nil || !queue.isEmpty {
             lastWarmSignal = now()
             if worker == nil, queue.isEmpty, !pagesHoldBrowser { scheduleBrowserGraceClose() }
             return
@@ -1618,7 +1693,7 @@ struct RecordingsListing: Equatable {
             if !context.lowPowerMode { context.network = await environment.currentNetwork() }
             // Read again after the network was asked: the switch, the account or a Play may have moved.
             guard let self, generation == self.generation, self.isEnabled, self.access == .ready,
-                  self.ownerUserID() == owner, self.browser?.isOpen != true, self.worker == nil, self.queue.isEmpty else { return }
+                  self.ownerUserID() == owner, ticketDue || self.browser?.isOpen != true, self.worker == nil, self.queue.isEmpty else { return }
             let decision = BrowserWarmPolicy.decision(signal: signal, context: context)
             if case .skip(let reason) = decision {
                 PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)")
@@ -1629,6 +1704,73 @@ struct RecordingsListing: Equatable {
             self.queue.append(.warm)
             self.startWorker()
         }
+    }
+
+    /// The warm-up's gating inputs, read now (Low Power Mode and the network are read by the
+    /// caller afterwards). Shared by the browser warm-up and `lectureIntent`.
+    private func warmGateContext(owner: Int?) -> BrowserWarmPolicy.Context {
+        BrowserWarmPolicy.Context(
+            isEnabled: isEnabled && isAvailable(),
+            isReady: access == .ready && owner != nil && (sessionOwner ?? owner) == owner && sessionCandidate == nil && (sessionExpiration != nil || browser?.isOpen == true),
+            appIsActive: isAppActive(), pageIsVisible: visiblePages > 0, lowPowerMode: false, network: nil,
+            secondsSinceFailure: warmFailedAt.map { now().timeIntervalSince($0) },
+            stoppedUntilSignIn: warmStopped)
+    }
+
+    private func webexTicketDecision() -> WebexTicketWarmPolicy.Decision {
+        WebexTicketWarmPolicy.decision(
+            confirmedAge: webexTicketConfirmedAt.map { now().timeIntervalSince($0) },
+            secondsSinceFailure: webexRenewFailedAt.map { now().timeIntervalSince($0) },
+            hasEmail: confirmedEmail != nil)
+    }
+
+    /// The warm-up's second step, after the archive was entered: renews the Webex ticket when it
+    /// has not been seen to work for `WebexTicketWarmPolicy.freshWindow`, so a Play finds it valid
+    /// and skips the ~3.7 s hidden Webex sign-in. Names no recording and fetches no stream or link.
+    /// Silent and bounded: a failure only backs off (`webexRenewFailedAt`), never stops the
+    /// archive warm-up, and the renewal is capped at `WebexTicketWarmPolicy.renewalCap`, so a Play
+    /// queued behind it (the worker serves one job at a time, so it joins this renewal instead of
+    /// starting a second sign-in) waits no longer than the sign-in it would have run itself. Only
+    /// the worker's own cancellation ends the drain.
+    private func warmWebexTicket(browser: RecmanBrowsing, generation: Int) async throws {
+        switch webexTicketDecision() {
+        case .fresh:
+            PlaybackDiagnostics.log.notice("warm: webex ticket fresh")
+            return
+        case .skip(let reason):
+            PlaybackDiagnostics.log.notice("warm: webex ticket skipped reason=\(reason.rawValue, privacy: .public)")
+            return
+        case .renew: break
+        }
+        guard let email = confirmedEmail else { return }
+        let owner = ownerUserID()
+        let renewal = Task { try await browser.renewWebexTicket(email: email) }
+        let cap = Task { [browserGraceSleep] in
+            do { try await browserGraceSleep(WebexTicketWarmPolicy.renewalCap) } catch { return }
+            renewal.cancel()
+        }
+        var failure: Error?
+        do {
+            try await withTaskCancellationHandler { try await renewal.value } onCancel: { renewal.cancel(); cap.cancel() }
+            cap.cancel()
+        } catch {
+            cap.cancel()
+            // The worker's own cancellation passes through; the cap's does not.
+            if error is CancellationError, Task.isCancelled { throw error }
+            failure = error
+        }
+        guard generation == self.generation, ownerUserID() == owner else { return }
+        if let failure {
+            webexRenewFailedAt = now()
+            PlaybackDiagnostics.log.notice("warm: webex ticket skipped reason=renewal-failed error=\(PlaybackDiagnostics.errorName(failure), privacy: .public)")
+        } else {
+            webexTicketConfirmedAt = now()
+            webexRenewFailedAt = nil
+            PlaybackDiagnostics.log.notice("warm: webex ticket renewed")
+        }
+        // The sign-in leaves the web view blank: enter the archive again so a Play still finds it.
+        // Best effort; a Polimi that needs the user is the next Play's to find.
+        do { try await browser.warmArchive() } catch is CancellationError { throw CancellationError() } catch {}
     }
 
     /// Whether a visible page keeps the browser: a minimized window shows none.
@@ -1664,7 +1806,168 @@ struct RecordingsListing: Equatable {
         lastWarmSignal = nil
         warmFailedAt = nil
         warmStopped = false
+        webexTicketConfirmedAt = nil
+        webexRenewFailedAt = nil
         queue.removeAll { if case .warm = $0 { true } else { false } }
+        forgetPrepared()
+        lastPrepareStartedAt = nil
+    }
+
+    // MARK: Intent to play: preparing a lecture ahead
+
+    /// The pointer rests (`hovering`) on a lecture's Play button or row, or leaves it. After
+    /// `intentDwell` of rest it is a `.hover` intent; leaving, or resting on another lecture,
+    /// cancels the wait, so scrolling past rows prepares nothing.
+    func lectureHovered(_ recording: RecmanRecording?, hovering: Bool) {
+        intentTask?.cancel()
+        intentTask = nil
+        intentSerial += 1
+        guard hovering, let recording else { return }
+        let serial = intentSerial
+        let sleep = prepareSleep
+        let dwell = intentDwell
+        intentTask = Task { @MainActor [weak self] in
+            do { try await sleep(dwell) } catch { return }
+            guard let self, self.intentSerial == serial else { return }
+            self.intentTask = nil
+            self.lectureIntent(recording, .hover)
+        }
+    }
+
+    /// The Lecture page of `recording` is on screen: the strongest signal, with no dwell.
+    func lecturePageAppeared(_ recording: RecmanRecording) { lectureIntent(recording, .lecturePage) }
+
+    /// The student is probably about to play `recording`: resolve its stream and load its item
+    /// paused, so the Play finds both ready. **A prepare is not a Play.** It runs as a quiet
+    /// `.prepare` job on the same worker (so it never races a listing or a Play), under the
+    /// warm-up's gating (feature on, a saved session, no Low Power Mode, no hotspot or Low Data
+    /// Mode network) and a rate limit, resolves the stream without any Webex sign-in
+    /// (`RecmanBrowsing.prepareStream`), opens no window, and never marks the lecture opened or
+    /// seen, acknowledges nothing, starts no watch session, writes no progress, touches neither
+    /// Now Playing nor the clipboard. One lecture is held at a time, for `prepareTimeToLive`; a
+    /// Play of it uses it (`playNatively`), a Play of another lecture drops it.
+    func lectureIntent(_ recording: RecmanRecording, _ intent: PlaybackIntent) {
+        guard let environment = warmEnvironment, let owner = resumeOwner() else { return }
+        let identity = RecordingsStudyState.identity(recording)
+        // A Play or a recovery is the real work: never queue behind or beside it.
+        guard !hasPlayOrRecovery else { return }
+        let early = PlaybackPreparePolicy.earlyDecision(intent: intent, context: intentContext(for: recording, owner: owner), timeToLive: prepareTimeToLive, minimumInterval: prepareMinimumInterval)
+        guard early == .prepare else {
+            if case .skip(let reason) = early { PlaybackDiagnostics.log.notice("prepare: skipped reason=\(reason.name, privacy: .public)") }
+            return
+        }
+        let generation = self.generation
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let lowPower = environment.isLowPowerModeEnabled()
+            var network: NetworkPathConditions?
+            if !lowPower { network = await environment.currentNetwork() }
+            // Read again after the network was asked: a Play, the account or a reset may have moved.
+            guard generation == self.generation, self.resumeOwner() == owner, !self.hasPlayOrRecovery else { return }
+            var current = self.intentContext(for: recording, owner: owner)
+            current.gate.lowPowerMode = lowPower
+            current.gate.network = network
+            let decision = PlaybackPreparePolicy.decision(intent: intent, context: current, timeToLive: self.prepareTimeToLive, minimumInterval: self.prepareMinimumInterval)
+            if case .skip(let reason) = decision {
+                PlaybackDiagnostics.log.notice("prepare: skipped reason=\(reason.name, privacy: .public)")
+                return
+            }
+            // One at a time: whatever another lecture had queued or running gives way to this one.
+            self.queue.removeAll { if case .prepare = $0 { true } else { false } }
+            if let running = self.runningPrepare, running.identity != identity { running.task.cancel() }
+            self.lastPrepareStartedAt = self.now()
+            self.lastWarmSignal = self.now()
+            self.preparesStarted += 1
+            self.queue.append(.prepare(recording, owner: owner))
+            self.startWorker()
+        }
+    }
+
+    private func intentContext(for recording: RecmanRecording, owner: Int) -> PlaybackPreparePolicy.Context {
+        let identity = RecordingsStudyState.identity(recording)
+        let held = preparedLecture.flatMap { $0.owner == owner && $0.identity == identity ? now().timeIntervalSince($0.at) : nil }
+        let queued = queue.contains { job in
+            if case .prepare(let other, _) = job { RecordingsStudyState.identity(other) == identity } else { false }
+        }
+        let inFlight: TimeInterval? = runningPrepare?.identity == identity || queued ? 0 : nil
+        return PlaybackPreparePolicy.Context(
+            gate: warmGateContext(owner: owner),
+            secondsSinceLastPrepare: lastPrepareStartedAt.map { now().timeIntervalSince($0) },
+            heldAgeOfSame: held ?? inFlight,
+            isPlaying: currentLectureID == recording.id && player?.isOpen == true)
+    }
+
+    /// The worker's `.prepare` job. Silent: whatever goes wrong (a lapsed ticket, a session that
+    /// needs the user, Polimi or Webex not answering, a Play taking over) drops the preparation and
+    /// tells nobody; only the next Play does the work again, as it always did.
+    private func runPrepare(_ recording: RecmanRecording, owner: Int, browser: RecmanBrowsing, generation: Int) async {
+        let identity = RecordingsStudyState.identity(recording)
+        guard resumeOwner() == owner else { return }
+        let remembered = playerLinks.link(owner: owner, identity: identity, now: now())
+        let lookup = Task { try await browser.prepareStream(for: recording, player: remembered) }
+        runningPrepare = (identity, lookup)
+        defer { if runningPrepare?.identity == identity { runningPrepare = nil } }
+        let started = ContinuousClock.now
+        let result: Result<RecordingStream, Error> = await withTaskCancellationHandler {
+            await lookup.result
+        } onCancel: {
+            lookup.cancel()
+        }
+        guard generation == self.generation, resumeOwner() == owner, !Task.isCancelled else { return }
+        switch result {
+        case .failure(let error):
+            let (cause, _) = Self.streamFailureCause(error)
+            PlaybackDiagnostics.log.notice("prepare: dropped error=\(PlaybackDiagnostics.errorName(cause), privacy: .public)")
+        case .success(let stream):
+            // A newer click or intent replaced this one while it was looked up.
+            guard runningPrepare?.identity == identity else { return }
+            // The stream API just answered: the Webex ticket works right now, and the link is a
+            // good one (the same bookkeeping a Play does after its lookup).
+            webexTicketConfirmedAt = now()
+            if let link = stream.player { playerLinks.store(link, owner: owner, identity: identity, now: now()) }
+            let startAt = RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording))
+            preparedLecture = PreparedLecture(owner: owner, identity: identity, stream: stream, at: now())
+            currentPlayer().prepare(stream.url, startAt: startAt, recordingID: recording.id)
+            scheduleExpiry(of: identity)
+            let elapsed = started.duration(to: .now)
+            PlaybackDiagnostics.log.notice("prepare: ready after=\(Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000), privacy: .public)ms")
+        }
+    }
+
+    /// Drops the prepared lecture when its time to live ends.
+    private func scheduleExpiry(of identity: String) {
+        preparedExpiry?.cancel()
+        let ttl = prepareTimeToLive
+        let sleep = prepareSleep
+        preparedExpiry = Task { @MainActor [weak self] in
+            do { try await sleep(ttl) } catch { return }
+            guard let self, self.preparedLecture?.identity == identity else { return }
+            PlaybackDiagnostics.log.notice("prepare: expired")
+            self.forgetPrepared()
+        }
+    }
+
+    /// Nothing prepared outlives its identity or its time: an account change, a turn-off, a
+    /// sign-out, a reset, the browser closing or a Play of another lecture end here. Safe with
+    /// nothing prepared.
+    private func forgetPrepared() {
+        intentTask?.cancel()
+        intentTask = nil
+        intentSerial += 1
+        preparedExpiry?.cancel()
+        preparedExpiry = nil
+        runningPrepare?.task.cancel()
+        runningPrepare = nil
+        queue.removeAll { if case .prepare = $0 { true } else { false } }
+        if preparedLecture != nil { PlaybackDiagnostics.log.notice("prepare: dropped") }
+        preparedLecture = nil
+        player?.discardPrepared()
+    }
+
+    /// Whether `recording` is the lecture prepared ahead and still held (for tests and views).
+    func isPrepared(_ recording: RecmanRecording) -> Bool {
+        guard let held = preparedLecture else { return false }
+        return held.identity == RecordingsStudyState.identity(recording) && held.owner == resumeOwner()
     }
 
     // MARK: Page
@@ -1822,7 +2125,7 @@ struct RecordingsListing: Equatable {
         scheduledRecovery != nil || runningRecoveryGeneration == generation || runningPlayGeneration == generation || queue.contains { job in
             switch job {
             case .recover, .open(_, .play, _): true
-            case .list, .open, .learn, .warm: false
+            case .list, .open, .learn, .warm, .prepare: false
             }
         }
     }
@@ -2084,7 +2387,17 @@ struct RecordingsListing: Equatable {
         }
         // A newer click replaces a menu Play: its failure is no longer the menu's.
         menuPlay = nil
-        if action == .play { PlaybackTimeline.shared.begin() }
+        if action == .play {
+            PlaybackTimeline.shared.begin()
+            // A Play preempts a preparation: a queued one is moot, a running one of another lecture
+            // is stopped, and one of this lecture is left to finish: the Play is queued behind it on
+            // the same worker and finds it ready, instead of restarting the lookup.
+            queue.removeAll { if case .prepare = $0 { true } else { false } }
+            if let running = runningPrepare, running.identity != RecordingsStudyState.identity(recording) { running.task.cancel() }
+            intentTask?.cancel()
+            intentTask = nil
+            intentSerial += 1
+        }
         openingRequest += 1
         runningLink?.cancel()
         runningPlay?.task.cancel()
@@ -2145,7 +2458,7 @@ struct RecordingsListing: Equatable {
     private static func isOpening(_ job: Job) -> Bool {
         switch job {
         case .open, .recover: true
-        case .list, .learn, .warm: false
+        case .list, .learn, .warm, .prepare: false
         }
     }
 
@@ -2288,6 +2601,7 @@ struct RecordingsListing: Equatable {
         unsavedCheckpoints = [:]
         untickCounts = [:]
         pendingBookmarkRemoval = [:]
+        pendingWatchlistTickRemoval = [:]
         bulkTokens = [:]
         progressChain = nil
         watchSummaryOwner = nil
@@ -2574,6 +2888,8 @@ struct RecordingsListing: Equatable {
     }
 
     private func drain(_ generation: Int) async {
+        // Finer marks of a Play waiting for this worker (`play: timing`): ignored when none is.
+        PlaybackTimeline.shared.detail("worker")
         let browser = currentBrowser()
         // Whether a Play finds the session warm: the browser was already open when the worker
         // reached it (a warm-up, a listing or an earlier Play opened it).
@@ -2586,11 +2902,12 @@ struct RecordingsListing: Equatable {
             guard generation == self.generation else { return }
             await browser.open(cookies: saved.cookies)
             guard generation == self.generation else { return }
+            PlaybackTimeline.shared.detail("browser")
             browserSessionSaved = saved.candidateSerial == nil && !saved.fileCookies.isEmpty
             // Taken by this opening, whatever the entry's outcome (#234), unless only quiet
             // lookups (`.learn`) opened it: they never save the session, so the candidate stays
             // for the next real opening.
-            if !queue.allSatisfy({ if case .learn = $0 { true } else if case .warm = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
+            if !queue.allSatisfy({ if case .learn = $0 { true } else if case .warm = $0 { true } else if case .prepare = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
             if saved.candidateSerial != nil { fileFallback = saved.fileCookies }
         }
         guard generation == self.generation else { return }
@@ -2668,6 +2985,8 @@ struct RecordingsListing: Equatable {
                         warmFailedAt = nil
                         browserWasOpen = true
                         PlaybackDiagnostics.log.notice("warm: archive entered")
+                        try await warmWebexTicket(browser: browser, generation: generation)
+                        guard generation == self.generation else { return }
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
@@ -2684,6 +3003,10 @@ struct RecordingsListing: Equatable {
                         // was; the sign-in is the student's next Play.
                         if queue.isEmpty, !pagesHoldBrowser { lastWarmSignal = nil; closeBrowser() }
                     }
+                    continue
+                case .prepare(let recording, let owner):
+                    await runPrepare(recording, owner: owner, browser: browser, generation: generation)
+                    guard generation == self.generation else { return }
                     continue
                 case .learn(let id, let owner):
                     // Best effort and silent: whatever goes wrong (no Webex session, offline, a
@@ -2929,8 +3252,22 @@ struct RecordingsListing: Equatable {
         let linkOwner = resumeOwner()
         let linkIdentity = RecordingsStudyState.identity(recording)
         let remembered = linkOwner.flatMap { playerLinks.link(owner: $0, identity: linkIdentity, now: now()) }
+        // A lecture prepared ahead (`lectureIntent`) for this very recording and account, inside its
+        // time to live, spares the whole lookup: the player already has its item loading. Another
+        // lecture's preparation is a miss and goes with this Play; an expired or foreign one is stale.
+        let prepared = PlaybackPreparePolicy.status(
+            heldOwner: preparedLecture?.owner, heldIdentity: preparedLecture?.identity,
+            age: preparedLecture.map { now().timeIntervalSince($0.at) }, owner: linkOwner, identity: linkIdentity,
+            timeToLive: prepareTimeToLive)
+        PlaybackTimeline.shared.notePrepared(prepared.rawValue)
+        PlaybackDiagnostics.log.notice("play: prepared=\(prepared.rawValue, privacy: .public)")
+        // An expired or foreign preparation is dropped, in the player too: its item must not be reused.
+        if prepared == .stale { forgetPrepared() }
+        let preparedStream = prepared == .hit ? preparedLecture?.stream : nil
         do {
-            if let remembered {
+            if let preparedStream {
+                stream = preparedStream
+            } else if let remembered {
                 PlaybackDiagnostics.log.notice("play: remembered player link")
                 stream = try await browser.recoverStream(for: recording, player: remembered, email: confirmedEmail)
             } else {
@@ -2962,8 +3299,15 @@ struct RecordingsListing: Equatable {
         recoveryEpisode = nil
         PlaybackDiagnostics.log.notice("play: stream found, handing it to the player")
         PlaybackTimeline.shared.mark(.streamLookup)
+        // The stream API just answered with a stream: the Webex ticket works right now.
+        webexTicketConfirmedAt = now()
         // Only a link the archive or Webex just confirmed is remembered, under the account that asked.
         if let linkOwner, let link = stream.player { playerLinks.store(link, owner: linkOwner, identity: linkIdentity, now: now()) }
+        // The player takes the prepared item over (`RecordingPlayerController.play`) or drops it:
+        // either way the preparation is spent.
+        preparedExpiry?.cancel()
+        preparedExpiry = nil
+        preparedLecture = nil
         startPlayer(stream, for: recording, startAt: RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
         markOpened(recording)
     }
@@ -2981,8 +3325,11 @@ struct RecordingsListing: Equatable {
     /// on and the filter hasn't failed for this lecture (so a failing filter can't loop).
     private func startPlayer(_ stream: RecordingStream, for recording: RecmanRecording, startAt: TimeInterval?, enhanced: AudioSwitch? = nil) {
         var played = stream
-        // Whatever stream this is, a recovery still waiting for its turn is moot.
+        // Whatever stream this is, a recovery still waiting for its turn is moot, and so is a
+        // switch to the filter that was waiting for the stream it replaces.
         cancelScheduledRecovery()
+        cancelEnhancedSwitch(reason: "superseded", stopSession: false)
+        var startedSession: (kind: AudioEnhancementKind, key: String, address: URL)?
         if let enhanced {
             enhancedAudioInUse = enhanced.kind
         } else {
@@ -2995,9 +3342,12 @@ struct RecordingsListing: Equatable {
                 audioLecture = (recording.id, key, stream)
                 let enhancer = currentAudioEnhancer()
                 let kind = preferredEnhancedAudioKind
+                // The player starts on Webex's own stream, not on the filter's address: the filter
+                // is ready only once its first segment is made (2-3 s), Webex's stream in a
+                // fraction of that. The filter works on the position meanwhile and the player
+                // switches to it (`runEnhancedSwitch`); `played` stays the original.
                 if defaults.bool(forKey: Self.prefersEnhancedAudioKey), enhancer.canStart(key), let url = enhancer.start(key: key, stream: stream.url, kind: kind) {
-                    played = RecordingStream(url: url, title: stream.title, duration: stream.duration, recordedAt: stream.recordedAt)
-                    enhancedAudioInUse = kind
+                    startedSession = (kind, key, url)
                 }
             } else {
                 audioLecture = nil
@@ -3015,6 +3365,8 @@ struct RecordingsListing: Equatable {
         let metadata = playbackMetadata(for: recording, stream: stream)
         playbackMetadata = (recording.id, metadata)
         (player as? RecordingPlayerController)?.prefersInlinePlayback = LectureOverlayPolicy.installs(route: lecturePlaybackRoute, recording: recording, owner: manualLessonOwner)
+        // A swap of audio source mid-lecture resumes exactly where it is, even in the first seconds.
+        (player as? RecordingPlayerController)?.exactResumeForNextPlay = enhanced != nil
         player.play(played.url, title: recording.title.isEmpty ? (stream.title ?? "") : recording.title, cookies: [], startAt: startAt, recordingID: recording.id, metadata: metadata)
         pendingPlayID = nil
         if let native = player as? RecordingPlayerController {
@@ -3022,6 +3374,9 @@ struct RecordingsListing: Equatable {
             let installs = LectureOverlayPolicy.installs(route: route, recording: recording, owner: manualLessonOwner)
             presentedLecture = installs ? route : nil
             native.configureLectureFullscreen(recordings: self, model: installs ? route.map { lectureModel(for: $0) } : nil)
+        }
+        if let startedSession {
+            beginEnhancedSwitch(recordingID: recording.id, kind: startedSession.kind, key: startedSession.key, address: startedSession.address)
         }
         publishAudioState()
         nowPlaying = nowPlaying.filter { $0.key == recording.id }
@@ -3126,6 +3481,7 @@ struct RecordingsListing: Equatable {
         menuPlayCourse = nil
         // The filter reads the going account's stream; its lecture is no one's now, and what
         // it remembers (lectures where it failed) goes with the account.
+        cancelEnhancedSwitch(reason: "identity-change", stopSession: false)
         audioEnhancer?.removeAll()
         audioLecture = nil
         enhancedAudioInUse = nil
@@ -3145,8 +3501,102 @@ struct RecordingsListing: Equatable {
         // The window is gone: no recovery may fetch, show a banner or open the browser for it.
         cancelScheduledRecovery()
         recoveryEpisode = nil
+        cancelEnhancedSwitch(reason: "closed", stopSession: false)
         audioEnhancer?.stop()
         enhancedAudioInUse = nil
+    }
+
+    // MARK: Switching to enhanced audio after the start
+
+    /// Starts waiting for the filter to be ready around where the lecture is, to switch to it.
+    /// The player is already playing Webex's own stream; the lecture, filter session and
+    /// generation are checked again at every step (`isCurrentSwitch`), so a lecture left, a
+    /// replaced stream or a turn-off ends the wait and the switch never lands late.
+    private func beginEnhancedSwitch(recordingID: String, kind: AudioEnhancementKind, key: String, address: URL) {
+        enhancementGeneration += 1
+        let pending = PendingEnhancement(recordingID: recordingID, kind: kind, key: key, address: address,
+                                         generation: enhancementGeneration, began: ContinuousClock.now)
+        pendingEnhancement = pending
+        enhancementTask?.cancel()
+        enhancementTask = Task { @MainActor [weak self] in await self?.runEnhancedSwitch(pending) }
+    }
+
+    /// Ends the wait for the filter without switching. `stopSession`: also stop the filter (a
+    /// turn-off, a kind change); callers that stop or replace it anyway pass false.
+    private func cancelEnhancedSwitch(reason: String, stopSession: Bool) {
+        guard pendingEnhancement != nil else { return }
+        pendingEnhancement = nil
+        enhancementTask?.cancel()
+        enhancementTask = nil
+        if stopSession { audioEnhancer?.stop() }
+        PlaybackDiagnostics.log.notice("player: enhanced audio switch skipped reason=\(reason, privacy: .public)")
+    }
+
+    private func isCurrentSwitch(_ pending: PendingEnhancement) -> Bool {
+        pendingEnhancement?.generation == pending.generation && !Task.isCancelled
+    }
+
+    /// Why the wait ended without a switch, when it was not cancelled from outside: the filter
+    /// is stopped, the lecture stays on Webex's audio.
+    private func abandonEnhancedSwitch(_ pending: PendingEnhancement, reason: String) {
+        guard isCurrentSwitch(pending) else { return }
+        pendingEnhancement = nil
+        enhancementTask = nil
+        audioEnhancer?.stop()
+        PlaybackDiagnostics.log.notice("player: enhanced audio switch skipped reason=\(reason, privacy: .public)")
+        publishAudioState()
+    }
+
+    /// Makes the filter ready where the lecture is and switches to it: the same replacement the
+    /// audio selector makes (`startPlayer` with an `AudioSwitch`), at the position the lecture
+    /// has reached, paused if it is paused. When the position moves on while a segment is made
+    /// (a seek, a slow segment) the filter is asked again for the new one, a few times.
+    private func runEnhancedSwitch(_ pending: PendingEnhancement) async {
+        let margin = Self.enhancedSwitchMargin
+        for _ in 0..<Self.enhancedSwitchAttempts {
+            guard isCurrentSwitch(pending), let player, player.isOpen, currentLectureID == pending.recordingID else { return }
+            let position = player.playbackPosition ?? 0
+            let preparation = await currentAudioEnhancer().prepare(key: pending.key, at: position, margin: margin)
+            guard isCurrentSwitch(pending), let open = self.player, open.isOpen, currentLectureID == pending.recordingID else { return }
+            switch preparation {
+            case .stale:
+                abandonEnhancedSwitch(pending, reason: "session-replaced")
+                return
+            case .failed(let failure):
+                // The filter's own failure marks the lecture, as a filter failing in playback
+                // does; Webex or the connection failing for now is not the filter's fault.
+                if failure == .unavailable { audioEnhancer?.markFailed(pending.key) }
+                abandonEnhancedSwitch(pending, reason: "failed-\(failure)")
+                return
+            case .ready(let span):
+                let now = open.playbackPosition ?? 0
+                // The last segment's span is open-ended, so the end of a lecture is covered.
+                guard span.contains(now), span.contains(now + margin) else { continue }
+                performEnhancedSwitch(pending, player: open, position: now)
+                return
+            }
+        }
+        abandonEnhancedSwitch(pending, reason: "position-moved")
+    }
+
+    private func performEnhancedSwitch(_ pending: PendingEnhancement, player: RecordingPlaying, position: TimeInterval) {
+        guard isEnabled, let lecture = audioLecture, lecture.recordingID == pending.recordingID, let recording = nowPlaying[pending.recordingID],
+              resumeOwner() != nil else {
+            abandonEnhancedSwitch(pending, reason: "lecture-changed")
+            return
+        }
+        let wasPlaying = player.isPlaying
+        let target = RecordingStream(url: pending.address, title: lecture.stream.title, duration: lecture.stream.duration, recordedAt: lecture.stream.recordedAt)
+        let began = pending.began
+        // Done waiting: cleared here, so `startPlayer` finds nothing to log as superseded.
+        pendingEnhancement = nil
+        enhancementTask = nil
+        startPlayer(target, for: recording, startAt: position, enhanced: AudioSwitch(kind: pending.kind))
+        // Paused at the switch: it lands silently and the lecture stays paused.
+        if !wasPlaying { player.pause() }
+        let elapsed = began.duration(to: ContinuousClock.now)
+        let ms = Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000)
+        PlaybackDiagnostics.log.notice("player: enhanced audio switched after=\(ms)ms")
     }
 
     private func currentAudioEnhancer() -> AudioEnhancer {
@@ -3167,7 +3617,7 @@ struct RecordingsListing: Equatable {
             player.showAudioEnhancement(nil, recordingID: id)
             return
         }
-        player.showAudioEnhancement(currentAudioEnhancer().state(for: lecture.key, inUse: enhancedAudioInUse, preferred: preferredEnhancedAudioKind), recordingID: id)
+        player.showAudioEnhancement(currentAudioEnhancer().state(for: lecture.key, inUse: enhancedAudioInUse ?? pendingEnhancement?.kind, preferred: preferredEnhancedAudioKind), recordingID: id)
     }
 
     /// The student's choice in the player's audio selector, for the lecture `id` that was on screen.
@@ -3185,6 +3635,23 @@ struct RecordingsListing: Equatable {
         guard isEnabled, let lecture = audioLecture, lecture.recordingID == id, currentLectureID == id,
               let recording = nowPlaying[id], resumeOwner() != nil else { return }
         let enhancer = currentAudioEnhancer()
+        // The lecture is still on Webex's audio, waiting for the filter: a choice changes what
+        // the wait is for; nothing reloads, since the player is already on the original.
+        if let pending = pendingEnhancement, pending.recordingID == id, case .use(let kind) = action, let player, player.isOpen {
+            guard kind != pending.kind else { return }
+            cancelEnhancedSwitch(reason: kind == nil ? "turned-off" : "kind-changed", stopSession: true)
+            if let kind {
+                if let url = enhancer.start(key: lecture.key, stream: lecture.stream.url, kind: kind) {
+                    defaults.set(kind.rawValue, forKey: Self.enhancedAudioKindKey)
+                    beginEnhancedSwitch(recordingID: id, kind: kind, key: lecture.key, address: url)
+                }
+            } else {
+                // "Spento" leaves the kind key alone: it stays the last kind used.
+                defaults.set(false, forKey: Self.prefersEnhancedAudioKey)
+            }
+            publishAudioState()
+            return
+        }
         guard case .use(let kind) = action, kind != enhancedAudioInUse, let player, player.isOpen else { return }
         let position = player.playbackPosition
         let wasPlaying = player.isPlaying
@@ -3531,8 +3998,14 @@ struct RecordingsListing: Equatable {
     /// a failed save says so with the history banner and leaves the saved value. Un-ticking also
     /// forgets the crossing the playing session has seen, at once rather than at commit: a close
     /// queued behind the un-tick must already carry the reset session.
+    /// An accepted click invokes `onSave` once, with false on failure or identity change. The
+    /// return value only reports acceptance, not whether the asynchronous write committed.
     @discardableResult
-    func setDone(_ recording: RecmanRecording, _ done: Bool) -> Bool {
+    func setDone(_ recording: RecmanRecording, _ done: Bool, onSave: (@MainActor (Bool) -> Void)? = nil) -> Bool {
+        setDone(recording, done, removingManualBookmark: false, onSave: onSave)
+    }
+
+    private func setDone(_ recording: RecmanRecording, _ done: Bool, removingManualBookmark: Bool, onSave: (@MainActor (Bool) -> Void)?) -> Bool {
         // The key first: a recording without a valid course key can't be written, and must not
         // leave its checkbox pending forever. A manual lesson has none and is saved with the
         // lessons instead (`applyManualProgress`, which clears the pending state itself).
@@ -3542,11 +4015,60 @@ struct RecordingsListing: Equatable {
         if !done {
             sessions[recording.id]?.progress.resetCrossing()
             untickCounts[identity, default: 0] += 1
-            pendingBookmarkRemoval[identity] = nil
+            cancelBookmarkRemoval(identity)
         }
         watchProgress.setPending(true, for: identity)
-        enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0])
+        enqueueProgress(.manual(done: done), for: recording, owner: owner, serial: nil, untickEpoch: untickCounts[identity, default: 0], autoRemove: removingManualBookmark, onSave: onSave)
         return true
+    }
+
+    private func cancelBookmarkRemoval(_ identity: String) {
+        pendingBookmarkRemoval[identity] = nil
+        pendingWatchlistTickRemoval[identity] = nil
+    }
+
+    /// A Watchlist completion removes the bookmark only after its progress write was accepted by
+    /// the store. A manual lesson's progress and membership live in the same store and commit in
+    /// one save. Archive bookmarks stay until SQLite commits, and any newer membership choice wins.
+    /// The callback reports the save and whether this operation actually removed a bookmark.
+    @discardableResult
+    func completeFromWatchlist(_ bookmark: RecordingsStudyState.Bookmark, takeOff: Bool,
+                               onSave: @escaping @MainActor (Bool, Bool) -> Void) -> Bool {
+        let recording = bookmark.recording
+        let identity = bookmark.id
+        guard !watchProgress.pending.contains(identity) else { return false }
+        if ManualWebexLesson.isManual(recording) {
+            let wasWatchlisted = manualLessons.lesson(id: recording.id)?.isWatchlisted == true
+            return setDone(recording, true, removingManualBookmark: takeOff, onSave: { [weak self] saved in
+                let removed = saved && takeOff && wasWatchlisted && self?.manualLessons.lesson(id: recording.id)?.isWatchlisted == false
+                onSave(saved, removed)
+            })
+        }
+        let token = UUID()
+        if takeOff, study.contains(recording) { pendingWatchlistTickRemoval[identity] = token }
+        let accepted = setDone(recording, true, onSave: { [weak self] saved in
+            guard let self else { onSave(false, false); return }
+            let mayRemove = self.pendingWatchlistTickRemoval[identity] == token
+            if mayRemove { self.pendingWatchlistTickRemoval[identity] = nil }
+            let removed = saved && mayRemove && self.study.contains(recording) && self.setWatchlisted(bookmark, false)
+            onSave(saved, removed)
+        })
+        if !accepted, pendingWatchlistTickRemoval[identity] == token { pendingWatchlistTickRemoval[identity] = nil }
+        return accepted
+    }
+
+    /// Capture the exact prior progress and identity before queuing the Watchlist completion.
+    /// Undo restores membership only when that completion actually took the bookmark off.
+    func captureWatchlistUndo(_ bookmark: RecordingsStudyState.Bookmark) -> (@MainActor (Bool) async -> Bool)? {
+        guard let owner = resumeOwner() else { return nil }
+        let history = seenHistory
+        let prior = committedEntry(of: bookmark.recording)
+        return { [weak self] removed in
+            guard let self, self.isCurrentIdentity(history, owner: owner) else { return false }
+            if removed, !self.setWatchlisted(bookmark, true) { return false }
+            let restored = await self.restoreDone(bookmark.recording, to: prior)
+            return restored && self.isCurrentIdentity(history, owner: owner)
+        }
     }
 
     /// Undo waits for the mark's durable save, otherwise setDone rejects a pending row (#347).
@@ -3588,8 +4110,8 @@ struct RecordingsListing: Equatable {
             // A lesson added by link has no archive history: the lessons' own store saves it
             // synchronously, so no write can be in flight.
             watchProgress.setPending(true, for: identity)
-            applyManualProgress(event, to: recording, owner: owner)
-            return manualLessons.lesson(id: recording.id)?.progress?.isCompleted != true
+            let committed = applyManualProgress(event, to: recording, owner: owner)
+            return committed && manualLessons.lesson(id: recording.id)?.progress?.isCompleted != true
         }
         watchProgress.setPending(true, for: identity)
         let history = seenHistory
@@ -3642,7 +4164,7 @@ struct RecordingsListing: Equatable {
                 sessions[recording.id]?.progress.resetCrossing()
                 let identity = RecordingsStudyState.identity(recording)
                 untickCounts[identity, default: 0] += 1
-                pendingBookmarkRemoval[identity] = nil
+                cancelBookmarkRemoval(identity)
             }
         }
         watchProgress.setPending(true, for: identities, course: key)
@@ -3778,9 +4300,10 @@ struct RecordingsListing: Equatable {
     /// The history actor is captured now, not when the write runs: a write queued before a reset
     /// must reach the old (invalidated) actor and be refused, never the next namespace. The
     /// owner travels with the event too and is checked again at commit (`isCurrentIdentity`).
-    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false) {
+    private func enqueueProgress(_ event: RecordingProgressEvent, for recording: RecmanRecording, owner: Int, serial: Int?, untickEpoch: Int, autoRemove: Bool = false, onSave: (@MainActor (Bool) -> Void)? = nil) {
         guard let key = Self.courseKey(of: recording) else {
-            if ManualWebexLesson.isManual(recording) { applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove) }
+            let saved = ManualWebexLesson.isManual(recording) && applyManualProgress(event, to: recording, owner: owner, autoRemove: autoRemove)
+            onSave?(saved)
             return
         }
         if autoRemove, let serial, study.contains(recording) {
@@ -3792,7 +4315,8 @@ struct RecordingsListing: Equatable {
         progressChain = Task { [weak self] in
             await previous?.value
             await reset?.value
-            await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
+            let committed = await self?.commitProgress(event, for: recording, key: key, owner: owner, history: history, serial: serial, untickEpoch: untickEpoch)
+            onSave?(committed != nil && self?.isCurrentIdentity(history, owner: owner) == true)
         }
     }
 
@@ -4444,7 +4968,7 @@ struct RecordingsListing: Equatable {
             openingFailure = (RecordingsStudyState.identity(recording), action, problem)
             // `openingProblem` is shown by the page; with none on screen a menu Play asks for it.
             needsPage = takeMenuPlayNeedingPage(failing: job, queued: false)
-        case .recover, .learn, .warm:
+        case .recover, .learn, .warm, .prepare:
             // Not a click: `recoverPlayback` already told the lecture's window (#197) and only
             // rethrows a cancellation or a lapsed session. `.learn` never throws out of `drain`.
             break
@@ -4470,7 +4994,7 @@ struct RecordingsListing: Equatable {
             // A Play or Copy still waiting is dropped with the rest: it says why instead of the
             // click doing nothing.
             case .open(let recording, let action, _): openingFailure = (RecordingsStudyState.identity(recording), action, problem)
-            case .recover, .learn, .warm: break
+            case .recover, .learn, .warm, .prepare: break
             }
         }
         clearQueue(background: .unavailable)
@@ -4727,6 +5251,8 @@ struct RecordingsListing: Equatable {
         browserGraceTask = nil
         browserGraceSerial += 1
         browserSessionSaved = false
+        webexTicketConfirmedAt = nil
+        forgetPrepared()
         browser?.close()
         browser = nil
         sessionLoad = nil

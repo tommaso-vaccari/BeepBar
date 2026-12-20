@@ -134,12 +134,12 @@ struct CourseLessonsScreen<Materials: View>: View {
             }
             .onDisappear {
                 recordings.pageDisappeared()
-                router?.lessonSelectionCount = 0
+                router?.setLessonSelectionCount(0)
                 router?.setLessonsShowAll(false)
             }
             .onChange(of: sidebar.keys) { refresh() }
             .onChange(of: showsBrowser) { refresh() }
-            .onChange(of: selection.count) { router?.lessonSelectionCount = selection.count }
+            .onChange(of: selection.count) { router?.setLessonSelectionCount(selection.count) }
             .onChange(of: filter) { router?.setLessonsShowAll(filter == .all) }
             .modifier(ToolbarSearch(text: $query, prompt: tr("Cerca lezioni", "Search lessons"), isShown: !_query.isShared))
             .overlaySheet(isPresented: $addingLesson, glass: true) {
@@ -172,8 +172,8 @@ struct CourseLessonsScreen<Materials: View>: View {
                 // replayed whenever another course replaces this one.
                 cover(model, snapshot, source).courseEntrance(token: courseID)
                 HStack(spacing: gap) {
-                    pane { lessonsPane(model, snapshot, source) }.frame(width: width).courseEntrance(token: courseID, delay: 0.07)
-                    pane { materials }.frame(width: width).courseEntrance(token: courseID, delay: 0.14)
+                    pane { lessonsPane(model, snapshot, source) }.tourTarget(.lessonsPane).frame(width: width).courseEntrance(token: courseID, delay: 0.07)
+                    pane { materials }.tourTarget(.materialsPane).frame(width: width).courseEntrance(token: courseID, delay: 0.14)
                 }
             }
             .padding(inset)
@@ -200,6 +200,24 @@ struct CourseLessonsScreen<Materials: View>: View {
 
     private func refresh(force: Bool = false) {
         recordings.refresh(sidebar.keys, selected: entry?.key, force: force, showing: showsBrowser)
+    }
+
+    /// The row's context menu (a method of its own: inline, the row's modifier chain is too much for the type checker).
+    private func rowMenu(_ row: CourseLessonRowModel, _ source: CourseLessonsSource) -> [ComponentMenu.Item] {
+        var items = RecordingMenuItems.dropdownItems(source.menu(row.id), perform: { item in
+            if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
+        })
+        if sampleSource == nil, openLecture != nil {
+            items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { if let recording = source.recording(row.id) { recordings.playInSeparateWindow(recording) } }, at: 0)
+        }
+        return items
+    }
+
+    /// The pointer rests on or leaves a row: an intent to play, so its lecture is prepared ahead
+    /// (`RecordingsController.lectureHovered`, which waits for the pointer to rest).
+    private func rowHovered(_ row: CourseLessonRowModel, _ source: CourseLessonsSource, _ hovering: Bool) {
+        guard row.playEnabled, sampleSource == nil, recordings.access == .ready else { return }
+        recordings.lectureHovered(hovering ? source.recording(row.id) : nil, hovering: hovering)
     }
 
     private func play(_ id: String, _ source: CourseLessonsSource) {
@@ -244,6 +262,7 @@ struct CourseLessonsScreen<Materials: View>: View {
                                  selection: Binding(get: { filter.rawValue }, set: { filter = CourseLessonFilter(rawValue: $0) ?? .all; selection = [] }))
                     // Keep both labels readable; the optional count yields first (#339).
                     .fixedSize(horizontal: true, vertical: false)
+                    .tourTarget(.lessonFilter)
                 IconButton(systemImage: "plus", label: tr("Aggiungi una lezione con un link Webex", "Add a lesson with a Webex link"), action: beginManualLesson)
                     .help(tr("Aggiungi una lezione con un link Webex (⌘N)", "Add a lesson with a Webex link (⌘N)"))
                     .disabled(!snapshot.canAddLesson)
@@ -334,6 +353,7 @@ struct CourseLessonsScreen<Materials: View>: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0, pinnedViews: []) {
+                    let firstWeekID = model.weeks.first?.id
                     ForEach(model.weeks) { week in
                         ComponentGroupHeader(title: week.title, note: week.note)
                             .contentShape(Rectangle())
@@ -346,22 +366,17 @@ struct CourseLessonsScreen<Materials: View>: View {
                             CourseLessonRow(model: row, isSelected: selection.contains(row.id), completionOrder: completionOrder[row.id] ?? 0,
                                             play: { play(row.id, source) },
                                             toggleDone: { toggle(row, source) },
-                                            toggleWatchlist: { source.toggleWatchlist(row.id) })
+                                            toggleWatchlist: { source.toggleWatchlist(row.id) },
+                                            tourMarks: week.id == firstWeekID && rowIndex < 2)
                                 .pageEntrance(index: rowIndex, base: 0.18)
                                 .id(row.id)
                                 // A double click opens the player; the click that starts it must not
                                 // also toggle the selection a second time.
                                 .onTapGesture(count: 2) { play(row.id, source) }
                                 .onTapGesture { tap(row.id) }
-                                .dropdownContextMenu {
-                                    var items = RecordingMenuItems.dropdownItems(source.menu(row.id), perform: { item in
-                                        if item == .deleteLesson { deleting = source.recording(row.id) } else { source.perform(item, row.id) }
-                                    })
-                                    if sampleSource == nil, openLecture != nil {
-                                        items.insert(RecordingMenuItems.playInWindow(enabled: row.playEnabled) { if let recording = source.recording(row.id) { recordings.playInSeparateWindow(recording) } }, at: 0)
-                                    }
-                                    return items
-                                }
+                                // A pointer resting on the row is an intent to play: the lecture is prepared ahead.
+                                .onHover { rowHovered(row, source, $0) }
+                                .dropdownContextMenu { rowMenu(row, source) }
                         }
                     }
                     // Room under the last row for the floating selection bar.

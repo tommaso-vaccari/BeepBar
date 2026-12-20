@@ -245,6 +245,7 @@ final class StatusItemController: NSObject {
             Self.setIcon(authentication.menuBarSnapshot, animated: true, animator: iconAnimator)
         }
         authentication.onMenuPanelChange = { [panel] snapshot in panel.update(snapshot) }
+        TourController.shared.menuPanel = panel
 #if !UI_PERFORMANCE_HARNESS
         panel.button = statusItem.button
         statusItem.button?.target = self
@@ -450,7 +451,7 @@ final class StatusItemController: NSObject {
     var isKey: Bool { window?.isKeyWindow == true }
 
     /// Publishes on every change of the router, so the menus' context follows the page.
-    var routerChanges: AnyPublisher<Void, Never> { router.objectWillChange.map { _ in () }.eraseToAnyPublisher() }
+    var routerChanges: AnyPublisher<Void, Never> { router.objectWillChange.map { _ in () }.merge(with: router.menuChanges).eraseToAnyPublisher() }
 
     /// Opens the window on `route` (nil keeps the page). A Settings route opens the Settings
     /// window instead; a Recordings route opens the destination the student last chose.

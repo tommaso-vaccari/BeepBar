@@ -326,37 +326,80 @@ struct ComponentSwatches: View {
     }
 }
 
-/// .vtg: the compact list/grid switch used by course cards in the panel.
+/// .vtg: the compact icon switch used by course cards in the panel and in Home.
 ///
-/// The selected pill is one shape that slides between the two buttons (`.vtg::before`,
-/// `translate .34s var(--spring)`, 30 pt for the grid), not a background that appears under the
-/// chosen button; the buttons only recolour (`color .2s`). Reduce Motion moves it without the slide.
-struct ComponentViewToggle: View {
-    @Binding var grid: Bool
+/// The selected pill slides between the buttons (`.vtg::before`); the glyphs only recolour.
+/// Reduce Motion moves the pill immediately.
+struct ComponentViewToggle<Value: Hashable>: View {
+    struct Item: Identifiable {
+        let id: Value
+        let title: String
+        let glyph: PanelSVGGlyph
+    }
+
+    let items: [Item]
+    @Binding var selection: Value
+    var dimensions = ComponentMetrics.viewToggle
+    var showsHelp = false
+    /// Shows only the chosen item until the pointer (or keyboard focus) reaches the control, then
+    /// opens to every choice. Home uses it so the switch reads as one setting, not four buttons.
+    var collapsesUntilHover = false
+
+    @State private var hovering = false
+    @FocusState private var focused: Value?
+
+    /// The other choices keep their place in the row and their accessibility element while
+    /// collapsed: they only lose their width, so VoiceOver still lists and presses every choice.
+    private var expanded: Bool { !collapsesUntilHover || hovering || focused != nil }
+
     var body: some View {
-        HStack(spacing: 2) {
-            // `.vtg`: three plain lines (`M4 6h16M4 12h16M4 18h16`), no bullets.
-            button(PanelSVGGlyph.list(size: 12), title: tr("Elenco", "List"), selected: !grid) { grid = false }
-            button(PanelSVGGlyph.grid(size: 12), title: tr("Griglia", "Grid"), selected: grid) { grid = true }
+        HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let shown = expanded || item.id == selection
+                button(item)
+                    .padding(.leading, index == 0 || !expanded ? 0 : 2)
+                    .frame(width: shown ? nil : 0, alignment: .center)
+                    .opacity(shown ? 1 : 0)
+                    .clipped()
+            }
         }
         .background(alignment: .leading) {
-            RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius)
-                .fill(ComponentTokens.viewSelected.color)
-                .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
-                .shadow(color: .black.opacity(0.15), radius: 0.75, y: 0.5)
-                .offset(x: grid ? ComponentMetrics.viewToggle.width + 2 : 0)
-                .motionAnimation(BeepbarStyle.Motion.selection, value: grid)
+            if let index = items.firstIndex(where: { $0.id == selection }) {
+                RoundedRectangle(cornerRadius: dimensions.radius)
+                    .fill(ComponentTokens.viewSelected.color)
+                    .frame(width: dimensions.width, height: dimensions.height)
+                    .shadow(color: .black.opacity(0.15), radius: 0.75, y: 0.5)
+                    .offset(x: expanded ? CGFloat(index) * (dimensions.width + 2) : 0)
+                    .motionAnimation(BeepbarStyle.Motion.selection, value: selection)
+            }
         }
         .padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(RoundedRectangle(cornerRadius: 9))
+        .onHover { inside in if collapsesUntilHover { hovering = inside } }
+        .motionAnimation(BeepbarStyle.Motion.selection, value: expanded)
     }
-    private func button(_ glyph: PanelSVGGlyph, title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            glyph
-                .frame(width: ComponentMetrics.viewToggle.width, height: ComponentMetrics.viewToggle.height)
+
+    @ViewBuilder private func button(_ item: Item) -> some View {
+        let selected = item.id == selection
+        let button = Button { selection = item.id } label: {
+            item.glyph
+                .frame(width: dimensions.width, height: dimensions.height)
                 .foregroundStyle((selected ? BeepbarStyle.Tokens.label : BeepbarStyle.Tokens.secondary).color)
                 .motionAnimation(BeepbarStyle.Motion.selection, value: selected)
-                .contentShape(RoundedRectangle(cornerRadius: ComponentMetrics.viewToggle.radius))
-        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale)).componentFocus(7).accessibilityLabel(title).accessibilityAddTraits(selected ? .isSelected : [])
+                .contentShape(RoundedRectangle(cornerRadius: dimensions.radius))
+        }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale))
+            .componentFocus(dimensions.radius).accessibilityLabel(item.title).accessibilityAddTraits(selected ? .isSelected : [])
+            .focused($focused, equals: item.id)
+        if showsHelp { button.help(item.title) } else { button }
+    }
+}
+
+extension ComponentViewToggle where Value == Bool {
+    init(grid: Binding<Bool>) {
+        self.init(items: [
+            .init(id: false, title: tr("Elenco", "List"), glyph: PanelSVGGlyph.list(size: 12)),
+            .init(id: true, title: tr("Griglia", "Grid"), glyph: PanelSVGGlyph.grid(size: 12))
+        ], selection: grid)
     }
 }
 

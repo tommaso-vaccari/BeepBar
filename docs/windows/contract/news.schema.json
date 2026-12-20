@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NEWS (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "generation", "counts", "items"],
+  "properties": {
+    "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
+    "counts": {"type": "object", "additionalProperties": false, "required": ["all", "lessons", "files", "toResolve"], "properties": {"all": {"type": "integer"}, "lessons": {"type": "integer"}, "files": {"type": "integer"}, "toResolve": {"type": "integer"}}}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "courseId", "kind", "title", "folder", "detail", "date"], "properties": {"id": {"type": "string"}, "courseId": {"type": "integer"}, "kind": {"type": "string", "enum": ["lesson", "added", "updated", "removed", "moved", "failed"]}, "title": {"type": "string"}, "folder": {"type": "string"}, "detail": {"type": "string"}, "date": {"type": "string", "format": "date-time"}}}}
+  }
+}

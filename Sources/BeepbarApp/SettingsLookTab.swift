@@ -143,11 +143,13 @@ struct SettingsLookView: View {
             .padding(EdgeInsets(top: 14, leading: 16, bottom: 12, trailing: 16))
             .accessibilityIdentifier(SettingsFeature.theme.rawValue)
         }
+        .tourTarget(.settingsTheme)
         ComponentSettingsGroup(title: tr("Palette", "Palette")) {
             paletteGrid.padding(EdgeInsets(top: 14, leading: 16, bottom: 16, trailing: 16))
                 .accessibilityIdentifier(SettingsFeature.palette.rawValue)
         }
-        courseColors
+        .tourTarget(.settingsPalettes)
+        courseColors.tourTarget(.settingsCourseColours)
     }
 
     // MARK: Palette cards
@@ -183,6 +185,7 @@ struct SettingsLookView: View {
         .buttonStyle(PressScaleStyle())
         .accessibilityLabel("\(id.name): \(id.caption)").accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityIdentifier("palette-\(id.rawValue)")
+        .tourTarget(id == AppPaletteID.builtIn[0] ? .paletteFirst : id == AppPaletteID.builtIn[2] ? .paletteThird : nil)
     }
 
     /// The seventh card takes two grid cells, as in the mockup: the preview (the saved custom palette,

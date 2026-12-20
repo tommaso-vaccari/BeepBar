@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "phase": "ready",
+  "progress": null,
+  "summary": null,
+  "failure": null,
+  "conflictCount": 0,
+  "excludedUpdateCount": 0,
+  "nextAutomaticRun": "2026-12-18T14:20:00Z",
+  "schedule": {
+    "isWanted": true,
+    "intervalSeconds": 28800,
+    "retryPending": true,
+    "pause": {
+      "kind": "hotspot",
+      "title": "In pausa per Risparmio dati",
+      "compactDetail": "In attesa del Wi-Fi",
+      "detail": "Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito."
+    }
+  }
+}

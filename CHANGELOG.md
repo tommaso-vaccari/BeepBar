@@ -2,15 +2,13 @@
 
 ## Unreleased
 
-- First-launch tour: highlights and guidance follow the live layout as the window changes size, with callouts and labels placed beside the corresponding controls.
-
 ## 2026-12-20
 
 ### Release highlights
 
 - Recordings start much sooner: BeepBar prepares a lecture when you point at it or open its page, keeps the Webex sign-in fresh in the background, and with enhanced audio on starts at once on the original audio.
 - Course files can be shown as Icons, List, Columns or Gallery, like the Finder, with folders in the course's colour and smoother scrolling.
-- The first-launch tour now points at the real controls in any window size and ends in the real Settings window.
+- The first-launch tour keeps its animated spotlight and guidance aligned with the real controls as the window changes size, and ends in the real Settings window.
 - Untick a watched lesson right from the Home, and switch between the four Home layouts from the course pane.
 - Courses without a picture get their own generated cover.
 - Course lessons show their Watchlist bookmark, and completing a lesson removes the bookmark only once your progress is saved.
@@ -33,7 +31,7 @@
 ### Fixed
 
 - Watchlist: completing a lesson removes its bookmark only after the progress was saved successfully.
-- First-launch Tour: highlights, labels and the pointer follow the real controls at any window size, the menu bar panel step shows the panel with its rows labelled, guidance and finale stay reachable in compact windows, and the Appearance step opens the real Settings window.
+- First-launch Tour: the cutout, animated outline, labels and pointer follow the actual controls as the window is resized. Callouts and labels stay beside their targets, including in compact windows and the different course material views. The menu bar panel shows its labelled rows, the finale stays reachable, and the Appearance step opens the real Settings window.
 - Undo restores an excluded file inside its renamed course folder.
 - Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)

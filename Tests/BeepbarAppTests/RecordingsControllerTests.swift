@@ -3581,7 +3581,9 @@ struct RecordingsControllerTests {
 
         for report in reports { session.onFailure(report) }
         world.player.failDuringPlayback(at: 900)
-        await settle("recovered") { world.liveSessions.count == 2 }
+        // The fresh stream starts on the original audio and switches to the filter once its
+        // segment is ready: wait for that switch, not just for the new session.
+        await settle("recovered") { world.liveSessions.count == 2 && world.player.plays.last?.url == FakeLiveAudio.address }
         #expect(session.isStopped)
         #expect(world.liveSessions.last?.stream == fresh.url)
         #expect(world.player.plays.last?.url == FakeLiveAudio.address)

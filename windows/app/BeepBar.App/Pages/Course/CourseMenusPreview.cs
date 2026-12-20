@@ -37,7 +37,8 @@ internal sealed partial class HomePreview
         courseMore.Visibility = course is null ? Visibility.Collapsed : Visibility.Visible;
         if (course is null) return;
         var organize = new Button { Content = S("organize_538a0f") };
-        organize.Click += async (_, _) => await ShowCourseFolder(course, organize, organizing: true);
+        organize.Click += (_, _) => ShowOrganizeWizard(course);
+        AutomationProperties.SetAutomationId(organize, "course.toolbar.organize");
         var openFolder = new Button { Content = S("open_folder_b4b8f7") };
         openFolder.Click += async (_, _) => await ShowCourseFolder(course, openFolder);
         AutomationProperties.SetAutomationId(courseMore, "course.toolbar.more");
@@ -70,7 +71,13 @@ internal sealed partial class HomePreview
         items.Children.Add(MenuSeparator());
         items.Children.Add(MenuButton(Symbol.Edit, S("rename_folder_2b27c5"), async () => { close(); await RenameCourseFolder(course, anchor); }));
         if (includeOrganizer)
-            items.Children.Add(MenuButton(Symbol.MoveToFolder, S("organize_folders_4e1909"), async () => { close(); await ShowCourseFolder(course, anchor, organizing: true); }));
+        {
+            items.Children.Add(MenuButton(Symbol.MoveToFolder, S("organize_folders_4e1909"), () => { close(); ShowOrganizeWizard(course); }));
+            if (CurrentLayout(course) != PreviewCourseLayout.WeBeep)
+                items.Children.Add(MenuButton(Symbol.Undo,
+                    culture.TwoLetterISOLanguageName == "it" ? "Ripristina il layout di WeBeep" : "Restore the WeBeep layout",
+                    () => { close(); ShowOrganizeWizard(course, 2, restore: true); }));
+        }
         items.Children.Add(MenuHeading(S("colour_397c5f")));
         var swatches = new Grid { ColumnSpacing = 7, RowSpacing = 6, Padding = new Thickness(8, 2, 8, 8) };
         for (int i = 0; i < 10; i++)
@@ -120,17 +127,10 @@ internal sealed partial class HomePreview
             items.Children.Add(MenuButton(Symbol.Folder, folder, async () =>
             {
                 close();
-                if (HasMaterialNameInFolder(id, folder, materialEdits.Name(id), files))
+                if (!MoveFixtureMaterial(course, id, folder, files))
                 {
                     await ShowCourseMessage(anchor, S("move_to_21a374"), S("an_item_with_this_name_already_exists_3e6764"));
-                    return;
                 }
-                materialEdits.Move(id, folder);
-                var destination = (course.CourseId, folder);
-                if (folder == "Esami" && materialsFilter == MaterialsFilter.All && filter.Length == 0) toggledCourseFolders.Add(destination);
-                else toggledCourseFolders.Remove(destination);
-                materialNotice = new(course.CourseId, $"{materialEdits.Name(id)} → {folder}", new(id, null, currentFolder));
-                RenderCourse(course);
             }));
         }
         items.Children.Add(MenuSeparator());
@@ -178,11 +178,11 @@ internal sealed partial class HomePreview
         return heading;
     }
 
-    private Task ShowCourseFolder(Course course, FrameworkElement anchor, bool organizing = false)
+    private Task ShowCourseFolder(Course course, FrameworkElement anchor)
     {
         var folders = CourseMaterialFixtures(course).Select(file => materialEdits.Folder(MaterialId(course.CourseId, file))).Distinct();
         string path = PreviewCoursePath(course);
-        return ShowCourseMessage(anchor, S(organizing ? "organize_folders_4e1909" : "course_folder_b6afcc"),
+        return ShowCourseMessage(anchor, S("course_folder_b6afcc"),
             $"{path}\n\n{string.Join("\n", folders)}");
     }
 

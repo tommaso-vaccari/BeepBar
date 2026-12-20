@@ -11,7 +11,7 @@ namespace BeepBar.App;
 
 internal sealed partial class HomePreview
 {
-    private enum CourseMaterialsBoard { Default, Excluded, Rename, Trash }
+    private enum CourseMaterialsBoard { Default, Excluded, Rename, Trash, Drag, Organized }
 
     // Keep commands keyed by fixture identity even after changing the name shown in the UI.
     private readonly record struct PreviewMaterialId(long CourseId, string Folder, string OriginalName);
@@ -80,6 +80,8 @@ internal sealed partial class HomePreview
         }
         else if (courseMaterialsBoard == CourseMaterialsBoard.Trash)
             StagePreviewTrash(new PreviewMaterialId(101, "Problem set", "Problem set 8.pdf"));
+        else if (courseMaterialsBoard == CourseMaterialsBoard.Organized)
+            SeedOrganizedMaterials(course);
     }
 
     private CourseMaterial[] CourseMaterialFixtures(Course course)
@@ -158,6 +160,7 @@ internal sealed partial class HomePreview
         };
         AutomationProperties.SetName(rowButton, title);
         AutomationProperties.SetAutomationId(rowButton, $"course.materials.row[{index}]");
+        ConfigureMaterialDrag(rowButton, id);
         rowButton.ContextFlyout = MenuFlyoutWith(close => BuildFileMenu(course, file, files, rowButton, close, PreviewFile, BeginRename, TrashFile));
         rowButton.DoubleTapped += async (_, _) => await PreviewFile();
         rowButton.KeyDown += async (_, e) =>

@@ -112,7 +112,8 @@ internal sealed partial class HomePreview
         int parity = Array.IndexOf(args, "--parity");
         bool isParity = parity >= 0;
         int onboarding = Array.IndexOf(args, "--preview-onboarding");
-        if (!isParity && onboarding < 0 && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
+        int organizeIndex = Array.IndexOf(args, "--preview-organize");
+        if (!isParity && onboarding < 0 && organizeIndex < 0 && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
         bool trayBoard = board is "WinTray" or "WinTrayDark";
@@ -138,7 +139,9 @@ internal sealed partial class HomePreview
             "WinHome" or "WinHomeDark" or "WinCourseMenu" => View.Home,
             "WinWatchlist" or "WinWatchlistDark" => View.Watchlist,
             "WinNews" or "WinNewsDark" => View.News,
-            "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" or "WinCourseCtx" => View.Course,
+            "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" or "WinCourseCtx"
+                or "WinCourseDrag" or "WinCourseOrganized" or "WinCourseOrganizedDark"
+                or "WinSheetOrganize" or "WinOrganize2" or "WinOrganize3" or "WinOrganize4" => View.Course,
             "WinSettings" or "WinSettingsDark" or "WinSettingsAspetto" => View.Settings,
             "WinLecture" or "WinLectureDark" or "WinPlayer" => View.Lecture,
             _ => (View?)null,
@@ -180,6 +183,8 @@ internal sealed partial class HomePreview
             "WinCourseExcluded" => CourseMaterialsBoard.Excluded,
             "WinCourseRename" => CourseMaterialsBoard.Rename,
             "WinCourseTrash" => CourseMaterialsBoard.Trash,
+            "WinCourseDrag" => CourseMaterialsBoard.Drag,
+            "WinCourseOrganized" or "WinCourseOrganizedDark" => CourseMaterialsBoard.Organized,
             _ => CourseMaterialsBoard.Default,
         };
         int materialsIndex = Array.IndexOf(args, "--preview-materials");
@@ -187,7 +192,7 @@ internal sealed partial class HomePreview
         {
             string? mode = materialsIndex + 1 < args.Length ? args[materialsIndex + 1] : null;
             if (isParity || onboardingStep > 0 || !Enum.TryParse(mode, ignoreCase: true, out materialsVariant) || !Enum.IsDefined(materialsVariant))
-                return InvalidLaunch("--preview-materials requires Excluded, Rename, Trash or Default in the main interactive preview.");
+                return InvalidLaunch("--preview-materials requires Excluded, Rename, Trash, Drag, Organized or Default in the main interactive preview.");
             target = View.Course;
         }
         var menuVariant = board switch { "WinCourseMenu" => CourseMenuBoard.Course, "WinCourseCtx" => CourseMenuBoard.File, _ => CourseMenuBoard.None };
@@ -199,13 +204,22 @@ internal sealed partial class HomePreview
                 return InvalidLaunch("--preview-menu requires Course or File in the main interactive preview.");
             target = menuVariant == CourseMenuBoard.Course ? View.Home : View.Course;
         }
-        bool dark = isParity ? board is "WinCourseExcluded" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
+        int organizeStep = board switch { "WinSheetOrganize" => 1, "WinOrganize2" => 2, "WinOrganize3" => 3, "WinOrganize4" => 4, _ => 0 };
+        if (organizeIndex >= 0)
+        {
+            if (isParity || onboardingStep > 0 || organizeIndex + 1 >= args.Length
+                || !int.TryParse(args[organizeIndex + 1], out organizeStep) || organizeStep is < 1 or > 4)
+                return InvalidLaunch("--preview-organize requires a step between 1 and 4 in the main interactive preview.");
+            target = View.Course;
+        }
+        bool dark = isParity ? board is "WinCourseExcluded" or "WinOrganize3" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
             : args.Contains("--dark", StringComparer.Ordinal);
         var preview = new HomePreview(dark, useContractFixture, isParity)
         {
             parityCourseSelection = board is "WinCourse" or "WinCourseDark",
             courseMaterialsBoard = materialsVariant,
             courseMenuBoard = menuVariant,
+            initialOrganizeStep = organizeStep,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
             capturePlayer = snapshotPath is not null,
         };
@@ -516,11 +530,15 @@ internal sealed partial class HomePreview
         add.Invoked += async (_, args) =>
         {
             args.Handled = true;
-            await AddWebexLesson();
+            if (organizeLayer.Visibility != Visibility.Visible) await AddWebexLesson();
         };
         root.KeyboardAccelerators.Add(add);
         var settingsShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = (VirtualKey)0xbc, Modifiers = VirtualKeyModifiers.Control };
-        settingsShortcut.Invoked += (_, args) => { args.Handled = true; ShowSettings(); };
+        settingsShortcut.Invoked += (_, args) =>
+        {
+            args.Handled = true;
+            if (organizeLayer.Visibility != Visibility.Visible) ShowSettings();
+        };
         root.KeyboardAccelerators.Add(settingsShortcut);
         var fullShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F };
         fullShortcut.Invoked += (_, e) =>
@@ -541,7 +559,7 @@ internal sealed partial class HomePreview
         var undoMaterialShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = VirtualKeyModifiers.Control };
         undoMaterialShortcut.Invoked += (_, e) =>
         {
-            if (currentView != View.Course || courseFilter is not long id || editingMaterial is not null
+            if (organizeLayer.Visibility == Visibility.Visible || currentView != View.Course || courseFilter is not long id || editingMaterial is not null
                 || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is TextBox) return;
             e.Handled = UndoMaterialChange(courses[id]);
         };
@@ -556,6 +574,7 @@ internal sealed partial class HomePreview
         Grid.SetRowSpan(fullPlayer, 2);
         root.Children.Add(fullPlayer);
         AddCourseMenuCapture(root);
+        AttachOrganizeLayer(root);
         return (root, title);
     }
 

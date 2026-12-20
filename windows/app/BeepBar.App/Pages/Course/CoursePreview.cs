@@ -297,11 +297,10 @@ internal sealed partial class HomePreview
             _ => true,
         });
         int index = 0;
-        foreach (var folder in matching.GroupBy(file => materialEdits.Folder(MaterialId(course.CourseId, file))))
+        foreach (var folder in SortMaterialFolders(course, matching))
         {
             var folderKey = (course.CourseId, folder.Key);
-            bool expanded = (folder.Key != "Esami" || materialsFilter != MaterialsFilter.All || filter.Length > 0)
-                != toggledCourseFolders.Contains(folderKey);
+            bool expanded = MaterialFolderOpensByDefault(folder.Key) != toggledCourseFolders.Contains(folderKey);
             var folderButton = new Button
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -317,9 +316,28 @@ internal sealed partial class HomePreview
             };
             AutomationProperties.SetName(folderButton, folder.Key);
             AutomationProperties.SetAutomationId(folderButton, $"course.materials.row[{index++}]");
-            list.Children.Add(folderButton);
+            ConfigureFolderDrop(folderButton, course, folder.Key, materials);
+            bool exampleDrop = IsExampleDropTarget(course, folder.Key)
+                && materialsFilter == MaterialsFilter.All && filter.Length == 0;
+            if (exampleDrop)
+            {
+                var anchor = new Grid();
+                anchor.Children.Add(folderButton);
+                var ghost = ExampleDragGhost(course);
+                ghost.VerticalAlignment = VerticalAlignment.Top;
+                Canvas.SetZIndex(anchor, 1);
+                anchor.Children.Add(ghost);
+                list.Children.Add(anchor);
+            }
+            else list.Children.Add(folderButton);
             if (!expanded) continue;
-            foreach (CourseMaterial file in folder) list.Children.Add(BuildMaterialFileRow(course, file, materials, index++));
+            int position = 0;
+            foreach (CourseMaterial file in folder)
+            {
+                if (exampleDrop && position == 1) list.Children.Add(ExampleDropPosition(course));
+                list.Children.Add(BuildMaterialFileRow(course, file, materials, index++));
+                position++;
+            }
         }
         if (index == 0) list.Children.Add(Text(S("no_results_769bd0"), "BbBodyTextStyle", secondary: true));
         if (showExcluded && excluded.Length > 0) list.Children.Add(BuildExcludedMaterials(course, excluded));

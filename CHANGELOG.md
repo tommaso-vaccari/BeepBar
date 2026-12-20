@@ -2,16 +2,13 @@
 
 ## Unreleased
 
-### Improved
-
-- Course files: choose between Icons, List, Columns and Gallery views, with Quick Look thumbnails and folders in the course's colour, and smoother scrolling in the list.
-- Course files no longer show system clutter such as .DS_Store, ._ files or Thumbs.db.
-- Recordings start sooner: the Webex sign-in is renewed in the background before you press Play, and with enhanced audio on a lecture starts on the original audio at once and switches to enhanced audio within a few seconds. Pointing at a lesson or opening its page now prepares it, so Play starts almost at once.
-
 ## 2026-12-20
 
 ### Release highlights
 
+- Recordings start much sooner: BeepBar prepares a lecture when you point at it or open its page, keeps the Webex sign-in fresh in the background, and with enhanced audio on starts at once on the original audio.
+- Course files can be shown as Icons, List, Columns or Gallery, like the Finder, with folders in the course's colour and smoother scrolling.
+- The first-launch tour now points at the real controls in any window size and ends in the real Settings window.
 - Untick a watched lesson right from the Home, and switch between the four Home layouts from the course pane.
 - Courses without a picture get their own generated cover.
 - Course lessons show their Watchlist bookmark, and completing a lesson removes the bookmark only once your progress is saved.
@@ -19,6 +16,9 @@
 
 ### Improved
 
+- Course files: choose between Icons, List, Columns and Gallery views, with Quick Look thumbnails and folders in the course's colour, and smoother scrolling in the list.
+- Course files no longer show system clutter such as .DS_Store, ._ files or Thumbs.db.
+- Recordings start sooner: the Webex sign-in is renewed in the background before you press Play, and with enhanced audio on a lecture starts on the original audio at once and switches to enhanced audio within a few seconds. Pointing at a lesson or opening its page now prepares it, so Play starts almost at once.
 - Home: uncheck watched lessons directly in the weekly layout, with progress and manual completion rules kept in sync.
 - Switch between the four Home course layouts directly from the course pane, with a smooth transition.
 - Course lesson bookmarks are filled for lessons in the Watchlist, with a larger icon and an easier-to-click target.
@@ -31,7 +31,7 @@
 ### Fixed
 
 - Watchlist: completing a lesson removes its bookmark only after the progress was saved successfully.
-- Fix the first-launch Tour: show the menu bar panel, keep guidance and finale reachable in compact windows, and demonstrate Appearance without obscuring its controls.
+- First-launch Tour: highlights, labels and the pointer follow the real controls at any window size, the menu bar panel step shows the panel with its rows labelled, guidance and finale stay reachable in compact windows, and the Appearance step opens the real Settings window.
 - Undo restores an excluded file inside its renamed course folder.
 - Undo of a renamed file now follows verified sync replacements without moving an unrelated file.
 - Preserve a material’s assigned week when restoring it from Trash. (#409)

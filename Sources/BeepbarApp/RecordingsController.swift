@@ -478,6 +478,31 @@ struct RecordingsListing: Equatable {
     /// every reset point (`forgetWarmState`) and when the browser closes (its store goes with it).
     private var webexTicketConfirmedAt: Date?
     private var webexRenewFailedAt: Date?
+    // MARK: Prepared lecture state (see `lectureIntent`)
+    /// The one lecture prepared ahead: its stream (resolved without a sign-in), the account that
+    /// asked and when. The item itself loads in the player's preparing engine
+    /// (`RecordingPlaying.prepare`). Memory only; dropped by `forgetPrepared`.
+    private struct PreparedLecture {
+        let owner: Int
+        let identity: String
+        let stream: RecordingStream
+        let at: Date
+    }
+    private var preparedLecture: PreparedLecture?
+    private var lastPrepareStartedAt: Date?
+    /// The prepare the worker runs now, as its own task so a Play of another lecture can stop it.
+    private var runningPrepare: (identity: String, task: Task<RecordingStream, Error>)?
+    private var preparedExpiry: Task<Void, Never>?
+    private var intentTask: Task<Void, Never>?
+    private var intentSerial = 0
+    /// How long the pointer rests before an intent counts, how long a preparation is kept, the
+    /// shortest time between two hover-started preparations, and the clock the first and the
+    /// second wait on (tests pass a controlled sleeper).
+    let intentDwell: TimeInterval
+    let prepareTimeToLive: TimeInterval
+    let prepareMinimumInterval: TimeInterval
+    private let prepareSleep: @Sendable (TimeInterval) async throws -> Void
+    private(set) var preparesStarted = 0
     private let notificationCenter: NotificationCenter
     private let workspaceNotificationCenter: NotificationCenter
     private(set) var warmUpsStarted = 0
@@ -488,7 +513,7 @@ struct RecordingsListing: Equatable {
     nonisolated static let browserGraceDefault: TimeInterval = 60
     /// Cancels the running `.learn` lookup when something else is queued (see `queue`).
     private func cancelLearnIfBlocking() {
-        if runningLearn != nil, queue.contains(where: { if case .learn = $0 { false } else { true } }) { runningLearn?.cancel() }
+        if runningLearn != nil, queue.contains(where: { if case .learn = $0 { false } else if case .prepare = $0 { false } else { true } }) { runningLearn?.cancel() }
     }
     /// The lookup of an added lesson's details, if one is running: a Play cancels it, so a Play
     /// never waits behind it.
@@ -714,6 +739,10 @@ struct RecordingsListing: Equatable {
         /// Open the browser and enter the archive ahead of a Play (`warmUp`). Quiet: whatever goes
         /// wrong is dropped, never shown, and no window can open.
         case warm
+        /// Resolve a lecture's stream and load its item paused, ahead of a Play the student has
+        /// shown an intent for (`lectureIntent`). Quiet like `.warm`: marks nothing opened, shows
+        /// nothing, opens no window and signs in nowhere. `owner` is the account that asked.
+        case prepare(RecmanRecording, owner: Int)
     }
 
     /// What to do about a lecture that failed in the player.
@@ -812,8 +841,16 @@ struct RecordingsListing: Equatable {
         warmEnvironment: AutomaticSyncEnvironment? = nil,
         isAppActive: @escaping @MainActor () -> Bool = { NSApp?.isActive ?? false },
         notificationCenter: NotificationCenter = .default,
-        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
+        workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+        intentDwell: TimeInterval = PlaybackPreparePolicy.defaultDwell,
+        prepareTimeToLive: TimeInterval = PlaybackPreparePolicy.defaultTimeToLive,
+        prepareMinimumInterval: TimeInterval = PlaybackPreparePolicy.defaultMinimumInterval,
+        prepareSleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }
     ) {
+        self.intentDwell = intentDwell
+        self.prepareTimeToLive = prepareTimeToLive
+        self.prepareMinimumInterval = prepareMinimumInterval
+        self.prepareSleep = prepareSleep
         self.warmIdleWindow = warmIdleWindow
         self.warmEnvironment = warmEnvironment
         self.notificationCenter = notificationCenter
@@ -1632,12 +1669,7 @@ struct RecordingsListing: Equatable {
         // A saved session is what there is to warm: without one the browser would open only to
         // be refused, and a student who never signed in must see no WebKit at all. A session
         // candidate waiting for its first opening is left to that opening (its file fallback).
-        let context = BrowserWarmPolicy.Context(
-            isEnabled: isEnabled && isAvailable(),
-            isReady: access == .ready && owner != nil && (sessionOwner ?? owner) == owner && sessionCandidate == nil && (sessionExpiration != nil || browser?.isOpen == true),
-            appIsActive: isAppActive(), pageIsVisible: visiblePages > 0, lowPowerMode: false, network: nil,
-            secondsSinceFailure: warmFailedAt.map { now().timeIntervalSince($0) },
-            stoppedUntilSignIn: warmStopped)
+        let context = warmGateContext(owner: owner)
         let early = BrowserWarmPolicy.earlyDecision(signal: signal, context: context)
         guard early == .warm else {
             if case .skip(let reason) = early { PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)") }
@@ -1672,6 +1704,17 @@ struct RecordingsListing: Equatable {
             self.queue.append(.warm)
             self.startWorker()
         }
+    }
+
+    /// The warm-up's gating inputs, read now (Low Power Mode and the network are read by the
+    /// caller afterwards). Shared by the browser warm-up and `lectureIntent`.
+    private func warmGateContext(owner: Int?) -> BrowserWarmPolicy.Context {
+        BrowserWarmPolicy.Context(
+            isEnabled: isEnabled && isAvailable(),
+            isReady: access == .ready && owner != nil && (sessionOwner ?? owner) == owner && sessionCandidate == nil && (sessionExpiration != nil || browser?.isOpen == true),
+            appIsActive: isAppActive(), pageIsVisible: visiblePages > 0, lowPowerMode: false, network: nil,
+            secondsSinceFailure: warmFailedAt.map { now().timeIntervalSince($0) },
+            stoppedUntilSignIn: warmStopped)
     }
 
     private func webexTicketDecision() -> WebexTicketWarmPolicy.Decision {
@@ -1766,6 +1809,165 @@ struct RecordingsListing: Equatable {
         webexTicketConfirmedAt = nil
         webexRenewFailedAt = nil
         queue.removeAll { if case .warm = $0 { true } else { false } }
+        forgetPrepared()
+        lastPrepareStartedAt = nil
+    }
+
+    // MARK: Intent to play: preparing a lecture ahead
+
+    /// The pointer rests (`hovering`) on a lecture's Play button or row, or leaves it. After
+    /// `intentDwell` of rest it is a `.hover` intent; leaving, or resting on another lecture,
+    /// cancels the wait, so scrolling past rows prepares nothing.
+    func lectureHovered(_ recording: RecmanRecording?, hovering: Bool) {
+        intentTask?.cancel()
+        intentTask = nil
+        intentSerial += 1
+        guard hovering, let recording else { return }
+        let serial = intentSerial
+        let sleep = prepareSleep
+        let dwell = intentDwell
+        intentTask = Task { @MainActor [weak self] in
+            do { try await sleep(dwell) } catch { return }
+            guard let self, self.intentSerial == serial else { return }
+            self.intentTask = nil
+            self.lectureIntent(recording, .hover)
+        }
+    }
+
+    /// The Lecture page of `recording` is on screen: the strongest signal, with no dwell.
+    func lecturePageAppeared(_ recording: RecmanRecording) { lectureIntent(recording, .lecturePage) }
+
+    /// The student is probably about to play `recording`: resolve its stream and load its item
+    /// paused, so the Play finds both ready. **A prepare is not a Play.** It runs as a quiet
+    /// `.prepare` job on the same worker (so it never races a listing or a Play), under the
+    /// warm-up's gating (feature on, a saved session, no Low Power Mode, no hotspot or Low Data
+    /// Mode network) and a rate limit, resolves the stream without any Webex sign-in
+    /// (`RecmanBrowsing.prepareStream`), opens no window, and never marks the lecture opened or
+    /// seen, acknowledges nothing, starts no watch session, writes no progress, touches neither
+    /// Now Playing nor the clipboard. One lecture is held at a time, for `prepareTimeToLive`; a
+    /// Play of it uses it (`playNatively`), a Play of another lecture drops it.
+    func lectureIntent(_ recording: RecmanRecording, _ intent: PlaybackIntent) {
+        guard let environment = warmEnvironment, let owner = resumeOwner() else { return }
+        let identity = RecordingsStudyState.identity(recording)
+        // A Play or a recovery is the real work: never queue behind or beside it.
+        guard !hasPlayOrRecovery else { return }
+        let early = PlaybackPreparePolicy.earlyDecision(intent: intent, context: intentContext(for: recording, owner: owner), timeToLive: prepareTimeToLive, minimumInterval: prepareMinimumInterval)
+        guard early == .prepare else {
+            if case .skip(let reason) = early { PlaybackDiagnostics.log.notice("prepare: skipped reason=\(reason.name, privacy: .public)") }
+            return
+        }
+        let generation = self.generation
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let lowPower = environment.isLowPowerModeEnabled()
+            var network: NetworkPathConditions?
+            if !lowPower { network = await environment.currentNetwork() }
+            // Read again after the network was asked: a Play, the account or a reset may have moved.
+            guard generation == self.generation, self.resumeOwner() == owner, !self.hasPlayOrRecovery else { return }
+            var current = self.intentContext(for: recording, owner: owner)
+            current.gate.lowPowerMode = lowPower
+            current.gate.network = network
+            let decision = PlaybackPreparePolicy.decision(intent: intent, context: current, timeToLive: self.prepareTimeToLive, minimumInterval: self.prepareMinimumInterval)
+            if case .skip(let reason) = decision {
+                PlaybackDiagnostics.log.notice("prepare: skipped reason=\(reason.name, privacy: .public)")
+                return
+            }
+            // One at a time: whatever another lecture had queued or running gives way to this one.
+            self.queue.removeAll { if case .prepare = $0 { true } else { false } }
+            if let running = self.runningPrepare, running.identity != identity { running.task.cancel() }
+            self.lastPrepareStartedAt = self.now()
+            self.lastWarmSignal = self.now()
+            self.preparesStarted += 1
+            self.queue.append(.prepare(recording, owner: owner))
+            self.startWorker()
+        }
+    }
+
+    private func intentContext(for recording: RecmanRecording, owner: Int) -> PlaybackPreparePolicy.Context {
+        let identity = RecordingsStudyState.identity(recording)
+        let held = preparedLecture.flatMap { $0.owner == owner && $0.identity == identity ? now().timeIntervalSince($0.at) : nil }
+        let queued = queue.contains { job in
+            if case .prepare(let other, _) = job { RecordingsStudyState.identity(other) == identity } else { false }
+        }
+        let inFlight: TimeInterval? = runningPrepare?.identity == identity || queued ? 0 : nil
+        return PlaybackPreparePolicy.Context(
+            gate: warmGateContext(owner: owner),
+            secondsSinceLastPrepare: lastPrepareStartedAt.map { now().timeIntervalSince($0) },
+            heldAgeOfSame: held ?? inFlight,
+            isPlaying: currentLectureID == recording.id && player?.isOpen == true)
+    }
+
+    /// The worker's `.prepare` job. Silent: whatever goes wrong (a lapsed ticket, a session that
+    /// needs the user, Polimi or Webex not answering, a Play taking over) drops the preparation and
+    /// tells nobody; only the next Play does the work again, as it always did.
+    private func runPrepare(_ recording: RecmanRecording, owner: Int, browser: RecmanBrowsing, generation: Int) async {
+        let identity = RecordingsStudyState.identity(recording)
+        guard resumeOwner() == owner else { return }
+        let remembered = playerLinks.link(owner: owner, identity: identity, now: now())
+        let lookup = Task { try await browser.prepareStream(for: recording, player: remembered) }
+        runningPrepare = (identity, lookup)
+        defer { if runningPrepare?.identity == identity { runningPrepare = nil } }
+        let started = ContinuousClock.now
+        let result: Result<RecordingStream, Error> = await withTaskCancellationHandler {
+            await lookup.result
+        } onCancel: {
+            lookup.cancel()
+        }
+        guard generation == self.generation, resumeOwner() == owner, !Task.isCancelled else { return }
+        switch result {
+        case .failure(let error):
+            let (cause, _) = Self.streamFailureCause(error)
+            PlaybackDiagnostics.log.notice("prepare: dropped error=\(PlaybackDiagnostics.errorName(cause), privacy: .public)")
+        case .success(let stream):
+            // A newer click or intent replaced this one while it was looked up.
+            guard runningPrepare?.identity == identity else { return }
+            // The stream API just answered: the Webex ticket works right now, and the link is a
+            // good one (the same bookkeeping a Play does after its lookup).
+            webexTicketConfirmedAt = now()
+            if let link = stream.player { playerLinks.store(link, owner: owner, identity: identity, now: now()) }
+            let startAt = RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording))
+            preparedLecture = PreparedLecture(owner: owner, identity: identity, stream: stream, at: now())
+            currentPlayer().prepare(stream.url, startAt: startAt, recordingID: recording.id)
+            scheduleExpiry(of: identity)
+            let elapsed = started.duration(to: .now)
+            PlaybackDiagnostics.log.notice("prepare: ready after=\(Int(elapsed.components.seconds * 1000 + elapsed.components.attoseconds / 1_000_000_000_000_000), privacy: .public)ms")
+        }
+    }
+
+    /// Drops the prepared lecture when its time to live ends.
+    private func scheduleExpiry(of identity: String) {
+        preparedExpiry?.cancel()
+        let ttl = prepareTimeToLive
+        let sleep = prepareSleep
+        preparedExpiry = Task { @MainActor [weak self] in
+            do { try await sleep(ttl) } catch { return }
+            guard let self, self.preparedLecture?.identity == identity else { return }
+            PlaybackDiagnostics.log.notice("prepare: expired")
+            self.forgetPrepared()
+        }
+    }
+
+    /// Nothing prepared outlives its identity or its time: an account change, a turn-off, a
+    /// sign-out, a reset, the browser closing or a Play of another lecture end here. Safe with
+    /// nothing prepared.
+    private func forgetPrepared() {
+        intentTask?.cancel()
+        intentTask = nil
+        intentSerial += 1
+        preparedExpiry?.cancel()
+        preparedExpiry = nil
+        runningPrepare?.task.cancel()
+        runningPrepare = nil
+        queue.removeAll { if case .prepare = $0 { true } else { false } }
+        if preparedLecture != nil { PlaybackDiagnostics.log.notice("prepare: dropped") }
+        preparedLecture = nil
+        player?.discardPrepared()
+    }
+
+    /// Whether `recording` is the lecture prepared ahead and still held (for tests and views).
+    func isPrepared(_ recording: RecmanRecording) -> Bool {
+        guard let held = preparedLecture else { return false }
+        return held.identity == RecordingsStudyState.identity(recording) && held.owner == resumeOwner()
     }
 
     // MARK: Page
@@ -1923,7 +2125,7 @@ struct RecordingsListing: Equatable {
         scheduledRecovery != nil || runningRecoveryGeneration == generation || runningPlayGeneration == generation || queue.contains { job in
             switch job {
             case .recover, .open(_, .play, _): true
-            case .list, .open, .learn, .warm: false
+            case .list, .open, .learn, .warm, .prepare: false
             }
         }
     }
@@ -2185,7 +2387,17 @@ struct RecordingsListing: Equatable {
         }
         // A newer click replaces a menu Play: its failure is no longer the menu's.
         menuPlay = nil
-        if action == .play { PlaybackTimeline.shared.begin() }
+        if action == .play {
+            PlaybackTimeline.shared.begin()
+            // A Play preempts a preparation: a queued one is moot, a running one of another lecture
+            // is stopped, and one of this lecture is left to finish: the Play is queued behind it on
+            // the same worker and finds it ready, instead of restarting the lookup.
+            queue.removeAll { if case .prepare = $0 { true } else { false } }
+            if let running = runningPrepare, running.identity != RecordingsStudyState.identity(recording) { running.task.cancel() }
+            intentTask?.cancel()
+            intentTask = nil
+            intentSerial += 1
+        }
         openingRequest += 1
         runningLink?.cancel()
         runningPlay?.task.cancel()
@@ -2246,7 +2458,7 @@ struct RecordingsListing: Equatable {
     private static func isOpening(_ job: Job) -> Bool {
         switch job {
         case .open, .recover: true
-        case .list, .learn, .warm: false
+        case .list, .learn, .warm, .prepare: false
         }
     }
 
@@ -2676,6 +2888,8 @@ struct RecordingsListing: Equatable {
     }
 
     private func drain(_ generation: Int) async {
+        // Finer marks of a Play waiting for this worker (`play: timing`): ignored when none is.
+        PlaybackTimeline.shared.detail("worker")
         let browser = currentBrowser()
         // Whether a Play finds the session warm: the browser was already open when the worker
         // reached it (a warm-up, a listing or an earlier Play opened it).
@@ -2688,11 +2902,12 @@ struct RecordingsListing: Equatable {
             guard generation == self.generation else { return }
             await browser.open(cookies: saved.cookies)
             guard generation == self.generation else { return }
+            PlaybackTimeline.shared.detail("browser")
             browserSessionSaved = saved.candidateSerial == nil && !saved.fileCookies.isEmpty
             // Taken by this opening, whatever the entry's outcome (#234), unless only quiet
             // lookups (`.learn`) opened it: they never save the session, so the candidate stays
             // for the next real opening.
-            if !queue.allSatisfy({ if case .learn = $0 { true } else if case .warm = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
+            if !queue.allSatisfy({ if case .learn = $0 { true } else if case .warm = $0 { true } else if case .prepare = $0 { true } else { false } }) { consumeCandidate(saved.candidateSerial) }
             if saved.candidateSerial != nil { fileFallback = saved.fileCookies }
         }
         guard generation == self.generation else { return }
@@ -2788,6 +3003,10 @@ struct RecordingsListing: Equatable {
                         // was; the sign-in is the student's next Play.
                         if queue.isEmpty, !pagesHoldBrowser { lastWarmSignal = nil; closeBrowser() }
                     }
+                    continue
+                case .prepare(let recording, let owner):
+                    await runPrepare(recording, owner: owner, browser: browser, generation: generation)
+                    guard generation == self.generation else { return }
                     continue
                 case .learn(let id, let owner):
                     // Best effort and silent: whatever goes wrong (no Webex session, offline, a
@@ -3033,8 +3252,22 @@ struct RecordingsListing: Equatable {
         let linkOwner = resumeOwner()
         let linkIdentity = RecordingsStudyState.identity(recording)
         let remembered = linkOwner.flatMap { playerLinks.link(owner: $0, identity: linkIdentity, now: now()) }
+        // A lecture prepared ahead (`lectureIntent`) for this very recording and account, inside its
+        // time to live, spares the whole lookup: the player already has its item loading. Another
+        // lecture's preparation is a miss and goes with this Play; an expired or foreign one is stale.
+        let prepared = PlaybackPreparePolicy.status(
+            heldOwner: preparedLecture?.owner, heldIdentity: preparedLecture?.identity,
+            age: preparedLecture.map { now().timeIntervalSince($0.at) }, owner: linkOwner, identity: linkIdentity,
+            timeToLive: prepareTimeToLive)
+        PlaybackTimeline.shared.notePrepared(prepared.rawValue)
+        PlaybackDiagnostics.log.notice("play: prepared=\(prepared.rawValue, privacy: .public)")
+        // An expired or foreign preparation is dropped, in the player too: its item must not be reused.
+        if prepared == .stale { forgetPrepared() }
+        let preparedStream = prepared == .hit ? preparedLecture?.stream : nil
         do {
-            if let remembered {
+            if let preparedStream {
+                stream = preparedStream
+            } else if let remembered {
                 PlaybackDiagnostics.log.notice("play: remembered player link")
                 stream = try await browser.recoverStream(for: recording, player: remembered, email: confirmedEmail)
             } else {
@@ -3070,6 +3303,11 @@ struct RecordingsListing: Equatable {
         webexTicketConfirmedAt = now()
         // Only a link the archive or Webex just confirmed is remembered, under the account that asked.
         if let linkOwner, let link = stream.player { playerLinks.store(link, owner: linkOwner, identity: linkIdentity, now: now()) }
+        // The player takes the prepared item over (`RecordingPlayerController.play`) or drops it:
+        // either way the preparation is spent.
+        preparedExpiry?.cancel()
+        preparedExpiry = nil
+        preparedLecture = nil
         startPlayer(stream, for: recording, startAt: RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
         markOpened(recording)
     }
@@ -4730,7 +4968,7 @@ struct RecordingsListing: Equatable {
             openingFailure = (RecordingsStudyState.identity(recording), action, problem)
             // `openingProblem` is shown by the page; with none on screen a menu Play asks for it.
             needsPage = takeMenuPlayNeedingPage(failing: job, queued: false)
-        case .recover, .learn, .warm:
+        case .recover, .learn, .warm, .prepare:
             // Not a click: `recoverPlayback` already told the lecture's window (#197) and only
             // rethrows a cancellation or a lapsed session. `.learn` never throws out of `drain`.
             break
@@ -4756,7 +4994,7 @@ struct RecordingsListing: Equatable {
             // A Play or Copy still waiting is dropped with the rest: it says why instead of the
             // click doing nothing.
             case .open(let recording, let action, _): openingFailure = (RecordingsStudyState.identity(recording), action, problem)
-            case .recover, .learn, .warm: break
+            case .recover, .learn, .warm, .prepare: break
             }
         }
         clearQueue(background: .unavailable)
@@ -5014,6 +5252,7 @@ struct RecordingsListing: Equatable {
         browserGraceSerial += 1
         browserSessionSaved = false
         webexTicketConfirmedAt = nil
+        forgetPrepared()
         browser?.close()
         browser = nil
         sessionLoad = nil

@@ -66,6 +66,12 @@ struct RecmanStreamFailure: Error {
     /// never signs in and never shows a window, so a missing or lapsed Webex session simply
     /// throws and the lesson keeps its added-date until its first Play. Default: unavailable.
     func quietStream(for recording: RecmanRecording) async throws -> RecordingStream
+    /// The stream of `recording` for a lecture the student has only shown an intent to play
+    /// (`RecordingsController.lectureIntent`): as `recoverStream` / `stream`, but never signs in
+    /// to Webex and never shows a window. A lookup that would need the user (a lapsed Webex
+    /// ticket, a Polimi session that needs the user) throws and the caller drops it silently.
+    /// `player` is the remembered player link, tried before the archive. Default: unavailable.
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream
     /// Gets the browser onto the archive ahead of a Play (`RecordingsController.warmUp`). Never
     /// opens a window: a session that needs the user throws, and the caller drops it quietly.
     /// Default: nothing to warm.
@@ -83,6 +89,7 @@ extension RecmanBrowsing {
         try await stream(for: recording, email: email)
     }
     func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
     func warmArchive() async throws {}
     func renewWebexTicket(email: PolimiEmail) async throws {}
 }
@@ -402,6 +409,7 @@ extension RecmanBrowsing {
             throw error
         }
         diagnose("stream: step=archive-player-link found form=\(WebexPlayerLink.isLoader(player) ? "loader" : "other")")
+        PlaybackTimeline.shared.detail("link")
         do {
             var result = try await stream(player: player, email: email)
             result.player = player
@@ -436,6 +444,26 @@ extension RecmanBrowsing {
         } catch {
             throw RecmanStreamFailure(player: player, underlying: error)
         }
+    }
+
+    func prepareStream(for recording: RecmanRecording, player remembered: URL?) async throws -> RecordingStream {
+        // No email on purpose (as `quietStream`): `WebexStreamResolver.stream` stops with
+        // `needsEmail` where it would sign in, so a prepare can never start a Webex sign-in, and
+        // `interactive: false` keeps any window off the screen.
+        if let remembered, RecmanURLPolicy.playbackURL(remembered) == remembered {
+            do {
+                var result = try await stream(player: remembered, email: nil, interactive: false)
+                result.player = remembered
+                return result
+            } catch RecmanBrowserError.playbackUnavailable {
+                // The remembered link is stale: the archive's own answer, as a Play does.
+            }
+        }
+        let player = try await playbackURL(for: recording)
+        PlaybackTimeline.shared.detail("link")
+        var result = try await stream(player: player, email: nil, interactive: false)
+        result.player = player
+        return result
     }
 
     func quietStream(for recording: RecmanRecording) async throws -> RecordingStream {

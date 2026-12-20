@@ -112,8 +112,12 @@ public final class PlaybackTimeline: @unchecked Sendable {
 
     public static func extraFields(marks: [PlaybackPhase: UInt64], details: [(name: String, at: UInt64)], prepared: String?) -> [String] {
         var fields: [String] = []
-        var previous = marks[.browserOpen] ?? marks[.request]
+        // Each mark is the time since the one before it; the first after the worker reached the
+        // Play counts from that moment, the earlier ones (worker, browser) from the click.
+        var previous = marks[.request]
+        let reached = marks[.browserOpen]
         for detail in details {
+            if let reached, detail.at >= reached, let before = previous, before < reached { previous = reached }
             if let start = previous { fields.append("\(detail.name)=\(Int((Double(detail.at &- start) / 1_000_000).rounded()))ms") }
             previous = detail.at
         }

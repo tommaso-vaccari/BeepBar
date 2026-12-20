@@ -127,12 +127,14 @@ public enum PlaybackPreparePolicy {
 
     // MARK: Light start (lever 2)
 
-    /// The peak bit rate (bits per second) the first item asks AVPlayer for, so it picks a light
-    /// HLS variant for its first segment. Zero lifts the cap (AVFoundation's "no limit").
-    public static let startUpPeakBitRate: Double = 1_200_000
-    /// How long after the first frame the cap is lifted.
-    public static let defaultQualityLiftDelay: TimeInterval = 4
-    /// The forward buffer for the start-up when the stream turns out to have a single variant
-    /// (the cap would do nothing): small, restored with the cap.
+    // Webex serves a lecture as one fragmented MP4 sliced by EXT-X-BYTERANGE (`ByteRangeLecture`:
+    // the enhanced audio refuses a master playlist, and works on every lecture it was tried on),
+    // so the stream is a single variant and a `preferredPeakBitRate` cap would choose nothing.
+    // The start-up is shortened by asking for a small forward buffer instead.
+
+    /// How far ahead the first item buffers while it starts (seconds of media), instead of the
+    /// ordinary `RecordingPlayerController.forwardBufferDuration`.
     public static let startUpForwardBuffer: TimeInterval = 6
+    /// How long after the first frame the ordinary forward buffer is restored.
+    public static let defaultQualityLiftDelay: TimeInterval = 4
 }

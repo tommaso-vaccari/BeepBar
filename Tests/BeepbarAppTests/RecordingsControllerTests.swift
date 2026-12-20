@@ -3820,7 +3820,11 @@ struct RecordingsControllerTests {
         world.player.chooseAudio(.use(.isolated))
         let old = try #require(world.liveSessions.last)
         let second = await playing(controller, "second")
+        // The second lecture starts on Webex's own audio; its filter session exists only once it
+        // switches. Taking `liveSessions.last` earlier would pick the first lecture's session.
+        await settleOnTheFilter()
         let current = try #require(world.liveSessions.last)
+        #expect(current !== old)
         old.onFailure(.unavailable)
         current.onFailure(.streamRefused)
         browser.streamResults[second.id] = [.success(stream(second.id))]

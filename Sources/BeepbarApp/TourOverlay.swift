@@ -170,7 +170,7 @@ import BeepbarCore
     /// finish (a fixed few times, never polling at rest).
     private func measure(_ scene: TourScene) {
         measureNow(scene)
-        for delay in [150, 450, 1000] {
+        for delay in [150, 450, 1000, 2000] {
             tasks.append(Task { @MainActor [weak self, sleep] in
                 try? await sleep(.milliseconds(delay))
                 guard !Task.isCancelled, let self,
@@ -181,11 +181,11 @@ import BeepbarCore
     }
 
     private func measureNow(_ scene: TourScene) {
+        let frames = driver?.targetFrames() ?? [:]
         if scene == .menuPanel || scene == .settingsLook {
-            let spot = driver?.externalSpot(for: scene)
+            let spot = driver?.externalSpot(for: scene) ?? (scene == .menuPanel ? frames[.menuPanel] : nil)
             if spot != measuredSpot { measuredSpot = spot }
         }
-        let frames = driver?.targetFrames() ?? [:]
         if frames != targets { targets = frames }
     }
 
@@ -242,8 +242,9 @@ import BeepbarCore
         switch scene {
         case .home, .helpMenu: router.go(.home)
         case .menuPanel:
+            // The panel is drawn inside the tour (`TourLayer.menuPanelReplica`), where it can be placed under the labels
+            // and measured; the status item's own window may lie outside this one, or on another display.
             router.go(.home)
-            menuPanel?.showForTour()
         case .news: router.go(.news)
         // The lecture page would start playback, so the player step keeps the course page behind it.
         case .course, .lecture:
@@ -397,7 +398,7 @@ struct TourOverlayView: View {
     var body: some View {
         if let state = tour.state {
             GeometryReader { proxy in
-                TourLayer(state: state, size: proxy.size, measuredSpot: tour.measuredSpot, reduceMotion: reduceMotion || tour.reduceMotion, tour: tour, authentication: authentication)
+                TourLayer(state: state, size: proxy.size, measuredSpot: tour.measuredSpot, targets: tour.targets, reduceMotion: reduceMotion || tour.reduceMotion, tour: tour, authentication: authentication)
                     .onChange(of: proxy.size) { tour.windowResized() }
             }
             .transition(.opacity)
@@ -426,6 +427,9 @@ private struct TourLayer: View {
     let state: TourState
     let size: CGSize
     let measuredSpot: CGRect?
+    /// A stored copy, not read through `tour`: SwiftUI skips this body when its inputs compare equal, so a re-measure
+    /// (a page settling after its entrance) must change an input.
+    let targets: [TourTarget: CGRect]
     let reduceMotion: Bool
     let tour: TourController
     let authentication: WeBeepAuthenticationController
@@ -444,7 +448,7 @@ private struct TourLayer: View {
     /// The real element the cut-out follows, once it is measured on screen.
     private var realHole: CGRect? {
         guard exampleFrame == nil, let target = phase.target else { return nil }
-        return TourLayout.hole(for: phase, target: tour.targets[target])
+        return TourLayout.hole(for: phase, target: targets[target])
     }
 
     /// The example scene's frame with the design origin its coordinates are relative to.
@@ -497,6 +501,7 @@ private struct TourLayer: View {
                 .animation(slide, value: hole)
                 .animation(slide, value: step.dim)
             Color.clear.contentShape(TourDimShape(hole: step.interactive ? hole : .zero, radius: phase.radius), eoFill: true).onTapGesture {}
+            if step.scene == .menuPanel { menuPanelReplica }
             if hole.width > 0, hole.height > 0 { spotlightRings(hole) }
             // Settings is its own window above this one: its labels and cursor are drawn over it (`TourSettingsAnnotations`).
             if step.scene != .settingsLook { tags }
@@ -509,6 +514,21 @@ private struct TourLayer: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Tour di BeepBar", "BeepBar Tour"))
         .accessibilityValue(tr("Passo \(state.step) di 7: \(step.title)", "Step \(state.step) of 7: \(step.title)"))
+    }
+
+    // MARK: Menu bar panel (step 1)
+
+    /// The status panel itself (same view and snapshot as the real one), at the window's top right. It appears when the
+    /// script's click on the icon lands (`phase` 1), as the mockup's does.
+    private var menuPanelReplica: some View {
+        TourMenuPanel(authentication: authentication, maxCardsHeight: max(200, size.height - 330))
+            .fixedSize()
+            .frame(width: size.width - 12, height: size.height, alignment: .topTrailing)
+            .offset(y: 12)
+            .opacity(state.phase >= 1 ? 1 : 0)
+            .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.28), value: state.phase)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     // MARK: Cut-out
@@ -538,19 +558,12 @@ private struct TourLayer: View {
             ForEach(Array(step.tags.enumerated()), id: \.offset) { _, tag in
                 let origin = tagOrigin(tag)
                 TourFloatingLayout(size: size, origin: origin, rightAligned: tag.side == .right) {
-                    TourTagView(tag: displayTag(tag), shown: state.tag >= tag.order, reduceMotion: reduceMotion)
+                    TourTagView(tag: tag, shown: state.tag >= tag.order, reduceMotion: reduceMotion)
                 }
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-
-    private func displayTag(_ tag: TourTag) -> TourTag {
-        guard step.scene == .menuPanel else { return tag }
-        // The real panel may lie outside the window. The companion labels belong in the
-        // callout rather than pretending their thread can reach another AppKit window.
-        return TourTag(x: tag.x, y: tag.y, title: tag.title, side: .neutral, order: tag.order)
     }
 
     private func tagOrigin(_ tag: TourTag) -> CGPoint {
@@ -559,10 +572,14 @@ private struct TourLayer: View {
             return CGPoint(x: menu.minX + 8, y: menu.maxY + 14)
         }
         if step.scene == .menuPanel {
+            // Labels sit to the panel's left, their threads ending on the row they name.
+            if let spot = measuredSpot, let row = tag.target.flatMap({ targets[$0] }) {
+                return CGPoint(x: spot.minX - 10, y: row.midY - 13)
+            }
             return CGPoint(x: TourLayout.menuGuideX(in: size, externalSpot: measuredSpot) + 340,
                            y: 22 + CGFloat(tag.order - 1) * 38)
         }
-        return TourLayout.tagOrigin(tag, phase: phase, hole: hole, target: tag.target.flatMap { tour.targets[$0] },
+        return TourLayout.tagOrigin(tag, phase: phase, hole: hole, target: tag.target.flatMap { targets[$0] },
                                     holeIsReal: realHole != nil, anchor: step.anchor, in: size, example: example)
     }
 
@@ -584,7 +601,7 @@ private struct TourLayer: View {
     // MARK: Demo cursor
 
     @ViewBuilder private var cursor: some View {
-        let point = TourLayout.cursorPoint(design: state.cursor ?? state.cursorLast, target: state.cursorTarget.flatMap { tour.targets[$0] },
+        let point = TourLayout.cursorPoint(design: state.cursor ?? state.cursorLast, target: state.cursorTarget.flatMap { targets[$0] },
                                            offset: state.cursorOffset, anchor: step.anchor, in: size, example: example)
         let visible = state.cursor != nil && !reduceMotion
         TourCursor(ripple: state.ripple, isStatic: state.isStatic)
@@ -1075,5 +1092,28 @@ private struct TourSkipStyle: ButtonStyle {
             .padding(.trailing, -8)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .onHover { hovered = $0 }
+    }
+}
+
+
+/// The menu bar panel as the tour shows it: the real `MenuPanelView`, filled once when the step appears (a snapshot
+/// per frame would redo the work for nothing). The screenshot harness fills it with the boards' sample data.
+private struct TourMenuPanel: View {
+    let authentication: WeBeepAuthenticationController
+    let maxCardsHeight: CGFloat
+    @State private var snapshot: MenuPanelSnapshot?
+
+    var body: some View {
+        MenuPanelView(snapshot: snapshot ?? authentication.menuBarSnapshot.panel, dispatch: { _ in },
+                      maxCardsHeight: maxCardsHeight, artwork: authentication.courseArtwork)
+            .task {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
+                    snapshot = MenuPanelPreview.snapshot(authentication, state: .ok)
+                    return
+                }
+                #endif
+                snapshot = authentication.menuBarSnapshot.panel
+            }
     }
 }

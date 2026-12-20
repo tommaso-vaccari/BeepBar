@@ -87,9 +87,9 @@ struct PanelHeroView: View {
                         .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                     switch resume.mark {
                     case .mark(let label, let action)?:
-                        ComponentMarkButton(compact: true) { dispatch(action) }.help(label).accessibilityLabel(label)
+                        ComponentMarkButton(compact: true) { dispatch(action) }.help(label).accessibilityLabel(label).tourTarget(.panelDone)
                     case .undo(let label, let action)?:
-                        ComponentMarkButton(undo: true, compact: true) { dispatch(action) }.help(label).accessibilityLabel(label)
+                        ComponentMarkButton(undo: true, compact: true) { dispatch(action) }.help(label).accessibilityLabel(label).tourTarget(.panelDone)
                     case nil: EmptyView()
                     }
                 }.frame(minHeight: 28)

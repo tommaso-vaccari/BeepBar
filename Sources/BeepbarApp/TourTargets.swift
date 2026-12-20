@@ -16,6 +16,7 @@ nonisolated enum TourTarget: Hashable, Sendable {
     case lessonsPane, lessonFilter, lessonCheckbox, lessonProgress
     case materialsPane, materialFile, materialFolder
     case page, syncButton
+    case menuPanel, panelStatus, panelResume, panelDone, panelCourses
     case settingsTheme, settingsPalettes, settingsCourseColours, paletteFirst, paletteThird
 }
 

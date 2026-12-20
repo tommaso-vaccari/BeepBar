@@ -339,7 +339,8 @@ nonisolated enum TourLayout {
         } else if step.scene == .settingsLook {
             proposed.origin = CGPoint(x: (externalSpot ?? settingsFrame(in: size)).maxX + margin, y: (size.height - measuredSize.height) / 2)
         } else if let example {
-            proposed.origin = CGPoint(x: example.maxX + margin, y: (size.height - measuredSize.height) / 2)
+            // Beside the example scene, at the height the mockup puts the callout.
+            proposed.origin.x = example.maxX + margin
         } else if step.scene == .menuPanel {
             proposed.origin = CGPoint(x: menuGuideX(in: size, externalSpot: externalSpot),
                                       y: max(186, size.height * 0.53))
@@ -370,15 +371,15 @@ nonisolated enum TourSteps {
             body: tr("Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
                      "One click on the icon: next lesson, «Done» and courses. It fills in while it syncs."),
             scene: .menuPanel, phases: [TourPhase(rect: r(1243, 0, 52, 26), radius: 13), TourPhase(rect: r(1040, 0, 392, 550), radius: 22)],
-            card: r(660, 400, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(1394, 244),
-            tags: [TourTag(x: 1030, y: 60, title: tr("Stato e sincronizza", "Status and sync"), side: .right, order: 1),
-                   TourTag(x: 1030, y: 162, title: tr("La prossima lezione", "The next lesson"), side: .right, order: 2),
-                   TourTag(x: 1030, y: 236, title: tr("«Fatta»: l’hai vista", "«Done»: you've watched it"), side: .right, order: 3),
-                   TourTag(x: 1030, y: 330, title: tr("I tuoi corsi, un clic e vai", "Your courses, one click away"), side: .right, order: 4)],
+            card: r(660, 400, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(1394, 244), cursorEndTarget: .panelDone,
+            tags: [TourTag(x: 1030, y: 60, title: tr("Stato e sincronizza", "Status and sync"), side: .right, order: 1, target: .panelStatus),
+                   TourTag(x: 1030, y: 162, title: tr("La prossima lezione", "The next lesson"), side: .right, order: 2, target: .panelResume),
+                   TourTag(x: 1030, y: 236, title: tr("«Fatta»: l’hai vista", "«Done»: you've watched it"), side: .right, order: 3, target: .panelDone),
+                   TourTag(x: 1030, y: 330, title: tr("I tuoi corsi, un clic e vai", "Your courses, one click away"), side: .right, order: 4, target: .panelCourses)],
             script: [TourEvent(at: 200, cursor: p(1150, 300), snap: true), TourEvent(at: 450, cursor: p(1272, 14), duration: 900),
                      TourEvent(at: 1450, ripple: true, phase: 1),
                      TourEvent(at: 2100, tag: 1), TourEvent(at: 2500, tag: 2), TourEvent(at: 2900, tag: 3), TourEvent(at: 3300, tag: 4),
-                     TourEvent(at: 3600, cursor: p(1394, 244), duration: 800), TourEvent(at: 4500, ripple: true)]))
+                     TourEvent(at: 3600, cursor: p(1394, 244), duration: 800, target: .panelDone), TourEvent(at: 4500, ripple: true)]))
         steps.append(TourStep(
             index: 2, id: "laterale", title: tr("Tutto in una colonna", "Everything in one column"),
             body: tr("Home, Watchlist e Novità in alto, poi i tuoi corsi. Quelli che non sincronizzi stanno in fondo.",

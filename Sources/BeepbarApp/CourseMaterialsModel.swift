@@ -16,6 +16,7 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     var remoteUpdatedAt: Date? = nil
     var updatedOnMoodle = false
     var isLocallyModified = false
+    var isHiddenLocal = false
     var excludedEdits: String? {
         isExcluded && isLocallyModified ? tr("Modifiche tue nel Cestino", "Your edits are in the Trash") : nil
     }
@@ -178,12 +179,10 @@ nonisolated struct CourseMaterialsModel {
         }
     }
     var matching: [CourseMaterialsFile] {
-        active.filter { file in
-            switch filter {
-            case .all: true
-            case .new: file.state == .new
-            case .mine: file.state == .modified || file.state == .personal
-            }
+        switch filter {
+        case .all: active
+        case .new: active.filter { $0.state == .new }
+        case .mine: active.filter { $0.state == .modified || $0.state == .personal }
         }
     }
 
@@ -209,17 +208,20 @@ nonisolated struct CourseMaterialsModel {
 
     private func makeRows() -> [CourseMaterialsRow] {
         let visible = matching
-        func ordered(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {
-            entries.sorted { lhs, rhs in
+        func orderedRows(_ entries: [CourseMaterialsFile], depth: Int) -> [CourseMaterialsRow] {
+            let names = entries.map(\.name)
+            return entries.indices.sorted { lhs, rhs in
                 let comparison: ComparisonResult
                 switch sort {
-                case .name: comparison = lhs.name.localizedStandardCompare(rhs.name)
-                case .date: comparison = lhs.modified.compare(rhs.modified)
-                case .size: comparison = lhs.bytes == rhs.bytes ? .orderedSame : lhs.bytes < rhs.bytes ? .orderedAscending : .orderedDescending
+                case .name: comparison = names[lhs].localizedStandardCompare(names[rhs])
+                case .date: comparison = entries[lhs].modified.compare(entries[rhs].modified)
+                case .size:
+                    let a = entries[lhs].bytes, b = entries[rhs].bytes
+                    comparison = a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
                 }
-                if comparison == .orderedSame { return lhs.id < rhs.id }
+                if comparison == .orderedSame { return entries[lhs].id < entries[rhs].id }
                 return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-            }
+            }.map { CourseMaterialsRow(id: "file:" + entries[$0].id, name: names[$0], depth: depth, count: 0, file: entries[$0]) }
         }
         func walk(_ prefix: String, depth: Int, entries: [CourseMaterialsFile]) -> [CourseMaterialsRow] {
             var folders: [String] = []
@@ -243,7 +245,7 @@ nonisolated struct CourseMaterialsModel {
                 result.append(CourseMaterialsRow(id: "folder:" + path, name: folder, depth: depth, count: count, file: nil))
                 if filter != .all || !collapsed.contains(path) { result += walk(path, depth: depth + 1, entries: nested) }
             }
-            result += ordered(leaves).map { CourseMaterialsRow(id: "file:" + $0.id, name: $0.name, depth: depth, count: 0, file: $0) }
+            result += orderedRows(leaves, depth: depth)
             return result
         }
         return walk("", depth: 0, entries: visible)

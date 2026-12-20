@@ -8,7 +8,7 @@ import BeepbarCore
 struct CourseScreen: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
-    @ObservedObject var router: ShellRouter
+    let router: ShellRouter
     let courseID: Int64
     var compactLayout = false
 

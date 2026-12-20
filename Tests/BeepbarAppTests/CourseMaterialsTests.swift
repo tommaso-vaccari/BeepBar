@@ -63,6 +63,18 @@ import BeepbarCore
         #expect(model.rows.compactMap(\.file).map(\.id) == ["a", "z"])
     }
 
+    @Test func nameSortPreservesNaturalOrderTiesAndFolders() {
+        let files = [file("ten", "S/File 10.pdf"), file("z", "S/File 2.pdf"), file("a", "S/File 2.pdf"),
+                     file("hidden", "S/Sub/File 1.pdf"), file("other", "T/File 3.pdf")]
+        var model = CourseMaterialsModel(files: files, collapsed: ["S/Sub"])
+        #expect(model.rows.map(\.id) == ["folder:S", "folder:S/Sub", "file:a", "file:z", "file:ten", "folder:T", "file:other"])
+        #expect(model.rows.first { $0.id == "file:a" }?.name == "File 2.pdf")
+        model.ascending = false
+        #expect(model.rows.compactMap(\.file).map(\.id) == ["ten", "a", "z", "other"])
+        model.collapsed = []
+        #expect(model.rows.first { $0.id == "file:hidden" }?.depth == 2)
+    }
+
     /// Footer totals describe the full course, never the active filter. Time appears only when
     /// known and the link exists exactly when there are excluded/trash entries.
     @Test func footerAndExcludedLink() {

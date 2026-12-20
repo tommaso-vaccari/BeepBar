@@ -451,6 +451,11 @@ struct RecordingsListing: Equatable {
     private var warmFailedAt: Date?
     private var warmObservers: [NSObjectProtocol] = []
     private var warmStopped = false
+    /// When the Webex ticket was last seen to work (a Play's stream answer, or a warm-up's
+    /// renewal) and when a renewal last failed: `WebexTicketWarmPolicy`. Memory only, cleared at
+    /// every reset point (`forgetWarmState`) and when the browser closes (its store goes with it).
+    private var webexTicketConfirmedAt: Date?
+    private var webexRenewFailedAt: Date?
     private let notificationCenter: NotificationCenter
     private let workspaceNotificationCenter: NotificationCenter
     private(set) var warmUpsStarted = 0
@@ -1616,7 +1621,11 @@ struct RecordingsListing: Equatable {
         }
         // Already open or busy (a listing, a Play, a warm job): the signal only moves the close
         // out. No task and no network read on every app switch.
-        if browser?.isOpen == true || worker != nil || !queue.isEmpty {
+        // The exception: an open, idle browser whose Webex ticket is due for renewal gets a
+        // `.warm` job (the archive part is then a script call), so the ticket is renewed while the
+        // student is about to use Recordings, not inside the Play.
+        let ticketDue = browser?.isOpen == true && worker == nil && queue.isEmpty && webexTicketDecision() == .renew
+        if !ticketDue, browser?.isOpen == true || worker != nil || !queue.isEmpty {
             lastWarmSignal = now()
             if worker == nil, queue.isEmpty, !pagesHoldBrowser { scheduleBrowserGraceClose() }
             return
@@ -1628,7 +1637,7 @@ struct RecordingsListing: Equatable {
             if !context.lowPowerMode { context.network = await environment.currentNetwork() }
             // Read again after the network was asked: the switch, the account or a Play may have moved.
             guard let self, generation == self.generation, self.isEnabled, self.access == .ready,
-                  self.ownerUserID() == owner, self.browser?.isOpen != true, self.worker == nil, self.queue.isEmpty else { return }
+                  self.ownerUserID() == owner, ticketDue || self.browser?.isOpen != true, self.worker == nil, self.queue.isEmpty else { return }
             let decision = BrowserWarmPolicy.decision(signal: signal, context: context)
             if case .skip(let reason) = decision {
                 PlaybackDiagnostics.log.notice("warm: skipped reason=\(reason.rawValue, privacy: .public)")
@@ -1639,6 +1648,62 @@ struct RecordingsListing: Equatable {
             self.queue.append(.warm)
             self.startWorker()
         }
+    }
+
+    private func webexTicketDecision() -> WebexTicketWarmPolicy.Decision {
+        WebexTicketWarmPolicy.decision(
+            confirmedAge: webexTicketConfirmedAt.map { now().timeIntervalSince($0) },
+            secondsSinceFailure: webexRenewFailedAt.map { now().timeIntervalSince($0) },
+            hasEmail: confirmedEmail != nil)
+    }
+
+    /// The warm-up's second step, after the archive was entered: renews the Webex ticket when it
+    /// has not been seen to work for `WebexTicketWarmPolicy.freshWindow`, so a Play finds it valid
+    /// and skips the ~3.7 s hidden Webex sign-in. Names no recording and fetches no stream or link.
+    /// Silent and bounded: a failure only backs off (`webexRenewFailedAt`), never stops the
+    /// archive warm-up, and the renewal is capped at `WebexTicketWarmPolicy.renewalCap`, so a Play
+    /// queued behind it (the worker serves one job at a time, so it joins this renewal instead of
+    /// starting a second sign-in) waits no longer than the sign-in it would have run itself. Only
+    /// the worker's own cancellation ends the drain.
+    private func warmWebexTicket(browser: RecmanBrowsing, generation: Int) async throws {
+        switch webexTicketDecision() {
+        case .fresh:
+            PlaybackDiagnostics.log.notice("warm: webex ticket fresh")
+            return
+        case .skip(let reason):
+            PlaybackDiagnostics.log.notice("warm: webex ticket skipped reason=\(reason.rawValue, privacy: .public)")
+            return
+        case .renew: break
+        }
+        guard let email = confirmedEmail else { return }
+        let owner = ownerUserID()
+        let renewal = Task { try await browser.renewWebexTicket(email: email) }
+        let cap = Task { [browserGraceSleep] in
+            do { try await browserGraceSleep(WebexTicketWarmPolicy.renewalCap) } catch { return }
+            renewal.cancel()
+        }
+        var failure: Error?
+        do {
+            try await withTaskCancellationHandler { try await renewal.value } onCancel: { renewal.cancel(); cap.cancel() }
+            cap.cancel()
+        } catch {
+            cap.cancel()
+            // The worker's own cancellation passes through; the cap's does not.
+            if error is CancellationError, Task.isCancelled { throw error }
+            failure = error
+        }
+        guard generation == self.generation, ownerUserID() == owner else { return }
+        if let failure {
+            webexRenewFailedAt = now()
+            PlaybackDiagnostics.log.notice("warm: webex ticket skipped reason=renewal-failed error=\(PlaybackDiagnostics.errorName(failure), privacy: .public)")
+        } else {
+            webexTicketConfirmedAt = now()
+            webexRenewFailedAt = nil
+            PlaybackDiagnostics.log.notice("warm: webex ticket renewed")
+        }
+        // The sign-in leaves the web view blank: enter the archive again so a Play still finds it.
+        // Best effort; a Polimi that needs the user is the next Play's to find.
+        do { try await browser.warmArchive() } catch is CancellationError { throw CancellationError() } catch {}
     }
 
     /// Whether a visible page keeps the browser: a minimized window shows none.
@@ -1674,6 +1739,8 @@ struct RecordingsListing: Equatable {
         lastWarmSignal = nil
         warmFailedAt = nil
         warmStopped = false
+        webexTicketConfirmedAt = nil
+        webexRenewFailedAt = nil
         queue.removeAll { if case .warm = $0 { true } else { false } }
     }
 
@@ -2679,6 +2746,8 @@ struct RecordingsListing: Equatable {
                         warmFailedAt = nil
                         browserWasOpen = true
                         PlaybackDiagnostics.log.notice("warm: archive entered")
+                        try await warmWebexTicket(browser: browser, generation: generation)
+                        guard generation == self.generation else { return }
                     } catch is CancellationError {
                         throw CancellationError()
                     } catch {
@@ -2973,6 +3042,8 @@ struct RecordingsListing: Equatable {
         recoveryEpisode = nil
         PlaybackDiagnostics.log.notice("play: stream found, handing it to the player")
         PlaybackTimeline.shared.mark(.streamLookup)
+        // The stream API just answered with a stream: the Webex ticket works right now.
+        webexTicketConfirmedAt = now()
         // Only a link the archive or Webex just confirmed is remembered, under the account that asked.
         if let linkOwner, let link = stream.player { playerLinks.store(link, owner: linkOwner, identity: linkIdentity, now: now()) }
         startPlayer(stream, for: recording, startAt: RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
@@ -4795,6 +4866,7 @@ struct RecordingsListing: Equatable {
         browserGraceTask = nil
         browserGraceSerial += 1
         browserSessionSaved = false
+        webexTicketConfirmedAt = nil
         browser?.close()
         browser = nil
         sessionLoad = nil

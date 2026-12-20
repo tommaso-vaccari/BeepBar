@@ -17,9 +17,11 @@ internal static class PreviewCapture
     {
         root.UpdateLayout();
         double scale = root.XamlRoot.RasterizationScale;
-        var bounds = includeBounds ? ReadBounds(root, scale) : null;
         var bitmap = new RenderTargetBitmap();
         await bitmap.RenderAsync(root);
+        // Rendering can finish a pending NavigationView resize. Read the resulting layout
+        // so the compact-pane transition does not leave the PNG and bounds on different layouts.
+        var bounds = includeBounds ? ReadBounds(root, scale) : null;
         using var reader = DataReader.FromBuffer(await bitmap.GetPixelsAsync());
         var pixels = new byte[reader.UnconsumedBufferLength];
         reader.ReadBytes(pixels);

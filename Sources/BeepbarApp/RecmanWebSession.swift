@@ -70,6 +70,10 @@ struct RecmanStreamFailure: Error {
     /// opens a window: a session that needs the user throws, and the caller drops it quietly.
     /// Default: nothing to warm.
     func warmArchive() async throws
+    /// Renews the Webex ticket ahead of a Play (`RecordingsController.warmUp`): the same hidden
+    /// Webex sign-in a Play runs when Webex refuses its ticket, without naming a recording and
+    /// never with a window (a sign-in that needs the user throws `needsSignIn`). Default: nothing.
+    func renewWebexTicket(email: PolimiEmail) async throws
     /// Stops whatever is running and discards the browser and its cookies.
     func close()
 }
@@ -80,6 +84,7 @@ extension RecmanBrowsing {
     }
     func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
     func warmArchive() async throws {}
+    func renewWebexTicket(email: PolimiEmail) async throws {}
 }
 
 /// The hidden browser that reaches Polimi's lecture-recordings archive (Recman) and reads it.
@@ -249,6 +254,23 @@ extension RecmanBrowsing {
         let operation = beginOperation()
         if try await isOnArchive(operation: operation) { return }
         try await enterInBackground(operation: operation)
+    }
+
+    /// Where a warm-up's Webex sign-in is sent back to: a playback page of no recording (an all-zero
+    /// id), so the sign-in names none. `WebexSignInNavigation` cancels the load of any playback
+    /// page, so it is never requested.
+    private static let renewalReturnPage = WebexPlayerLink.playbackPage(fromPlayerURL: URL(string: "https://\(WebexSite.host)/webappng/sites/\(WebexSite.name)/recording/playback/00000000000000000000000000000000")!)!
+
+    /// The warm-up's Webex sign-in: forgets the (possibly lapsed) ticket, then runs the hidden
+    /// sign-in a Play would run, never interactive. One operation like any other, so the
+    /// controller's worker never starts it while a listing or a Play runs. Leaves the web view
+    /// blank, as every Webex sign-in does: the caller enters the archive again.
+    func renewWebexTicket(email: PolimiEmail) async throws {
+        let operation = beginOperation()
+        diagnose("warm: webex ticket renewal start")
+        await forgetWebexTicket()
+        try ensureCurrent(operation)
+        try await signInToWebex(loginURL: WebexSignIn.loginURL(playbackPage: Self.renewalReturnPage, email: email), interactive: false, operation: operation)
     }
 
     var listingAttempts = 2

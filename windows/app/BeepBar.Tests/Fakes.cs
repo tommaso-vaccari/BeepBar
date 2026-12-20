@@ -12,6 +12,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int CreateStatus = Status.Ok;
     public string ModelJson = "{}";
     public int ReadStatus = Status.Ok;
+    public (int Model, long Arg) LastRead;
     public int SetObserverStatus = Status.Ok;
     public bool? ContextAliveAtDestroy;
 
@@ -36,6 +37,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
 
     public int EngineRead(nint engine, int model, long arg, out nint json)
     {
+        LastRead = (model, arg);
         json = 0;
         if (ReadStatus != Status.Ok) return ReadStatus;
         json = Marshal.StringToCoTaskMemUTF8(ModelJson);

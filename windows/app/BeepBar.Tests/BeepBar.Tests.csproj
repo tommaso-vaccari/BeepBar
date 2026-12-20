@@ -11,6 +11,8 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
-    <Content Include="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\docs\windows\contract\**\*.json"
+             Exclude="..\..\..\docs\windows\contract\*.schema.json"
+             Link="ContractFixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

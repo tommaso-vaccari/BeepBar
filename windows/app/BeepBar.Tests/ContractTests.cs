@@ -1,90 +1,101 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
 public class ContractTests
 {
-    private static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", name));
+    private static readonly string FixtureRoot = Path.Combine(AppContext.BaseDirectory, "ContractFixtures");
+
+    internal static string Fixture(string folder, string name) =>
+        File.ReadAllText(Path.Combine(FixtureRoot, folder, name + ".json"));
 
     [Fact]
-    public void Settings_fixture_deserializes()
+    public void Every_golden_fixture_round_trips_with_generated_models()
     {
-        var m = ContractJson.Parse<SettingsModel>(Fixture("settings.json"));
-        Assert.Equal(12UL, m.Generation);
-        Assert.Equal(Language.It, m.Language);
-        Assert.Equal(60, m.AutoSync.IntervalMinutes);
-        Assert.Equal(@"C:\Users\x\BeepBar", m.RootPath);
-    }
+        var checkedPaths = new List<string>();
+        Check<AccountModel>("account");
+        Check<CourseModel>("course");
+        Check<CoursesModel>("courses");
+        Check<HomeModel>("home");
+        Check<NewsModel>("news");
+        Check<NotificationsModel>("notifications");
+        Check<PendingChoicesModel>("pendingChoices");
+        Check<SettingsModel>("settings");
+        Check<SyncStatusModel>("syncStatus");
+        Check<TourModel>("tour");
+        Check<TrayModel>("tray");
 
-    [Fact]
-    public void Account_fixture_deserializes()
-    {
-        var m = ContractJson.Parse<AccountModel>(Fixture("account.json"));
-        Assert.Equal(AccountState.Connected, m.State);
-        Assert.Null(m.DisplayName);
-    }
+        Assert.Equal(Directory.GetFiles(FixtureRoot, "*.json", SearchOption.AllDirectories).Order(), checkedPaths.Order());
 
-    [Fact]
-    public void SyncStatus_fixture_deserializes()
-    {
-        var m = ContractJson.Parse<SyncStatusModel>(Fixture("sync-status.json"));
-        Assert.Equal(SyncPhase.Running, m.Phase);
-        Assert.Equal(480, m.Progress!.Total);
-        Assert.Null(m.Summary);
-        Assert.Equal(new DateTimeOffset(2026, 12, 18, 14, 0, 0, TimeSpan.Zero), m.NextAutomaticRun);
+        void Check<T>(string folder) where T : IReadModel
+        {
+            var files = Directory.GetFiles(Path.Combine(FixtureRoot, folder), "*.json");
+            Assert.NotEmpty(files);
+            foreach (string path in files)
+            {
+                string original = File.ReadAllText(path);
+                var model = ContractJson.Parse<T>(original);
+                var encoded = JsonSerializer.SerializeToNode(model, ContractJson.Strict);
+                Assert.True(JsonNode.DeepEquals(JsonNode.Parse(original), encoded), $"Round trip changed {path}");
+                checkedPaths.Add(path);
+            }
+        }
     }
-
-    [Fact]
-    public void Unknown_member_is_rejected()
-    {
-        var json = Fixture("account.json").Replace("\"displayName\"", "\"extra\":1,\"displayName\"");
-        Assert.Throws<JsonException>(() => ContractJson.Parse<AccountModel>(json));
-    }
-
-    [Fact]
-    public void Missing_member_is_rejected_even_when_nullable()
-    {
-        var json = Fixture("account.json").Replace(",\"displayName\":null", "");
-        Assert.Throws<JsonException>(() => ContractJson.Parse<AccountModel>(json));
-    }
-
-    [Fact]
-    public void Unknown_enum_string_is_rejected()
-    {
-        var json = Fixture("account.json").Replace("connected", "bogus");
-        Assert.Throws<JsonException>(() => ContractJson.Parse<AccountModel>(json));
-    }
-
-    private static string Account(string body) => "{\"schemaVersion\":1,\"generation\":3," + body + "}";
 
     [Theory]
-    [InlineData("{\"SchemaVersion\":1,\"generation\":3,\"state\":\"connected\",\"displayName\":null}")]          // PascalCase key
-    [InlineData("{\"SCHEMAVERSION\":1,\"generation\":3,\"state\":\"connected\",\"displayName\":null}")]          // upper-case key
-    [InlineData("{\"schemaVersion\":\"1\",\"generation\":3,\"state\":\"connected\",\"displayName\":null}")]      // number as string
-    [InlineData("{\"schemaVersion\":1,\"generation\":\"3\",\"state\":\"connected\",\"displayName\":null}")]      // generation as string
-    [InlineData("{\"schemaVersion\":1,\"generation\":3,\"state\":\"Connected\",\"displayName\":null}")]          // enum wrong case
-    [InlineData("{\"schemaVersion\":1,\"generation\":3,\"state\":\"CONNECTED\",\"displayName\":null}")]
-    [InlineData("{\"schemaVersion\":1,\"generation\":3,\"state\":\"connected,expired\",\"displayName\":null}")]  // comma list
-    [InlineData("{\"schemaVersion\":1,\"generation\":3,\"state\":0,\"displayName\":null}")]                      // enum as integer
-    [InlineData("{\"schemaVersion\":1,\"generation\":3,\"generation\":4,\"state\":\"connected\",\"displayName\":null}")] // duplicate key
-    [InlineData("{\"schemaVersion\":2,\"generation\":3,\"state\":\"connected\",\"displayName\":null}")]          // schemaVersion 2
-    [InlineData("{\"schemaVersion\":0,\"generation\":3,\"state\":\"connected\",\"displayName\":null}")]
-    public void Probe_cases_are_rejected(string json)
+    [InlineData("\"schemaVersion\":1", "\"SchemaVersion\":1")]
+    [InlineData("\"schemaVersion\":1", "\"SCHEMAVERSION\":1")]
+    [InlineData("\"schemaVersion\":1", "\"schemaVersion\":\"1\"")]
+    [InlineData("\"generation\":7", "\"generation\":\"7\"")]
+    [InlineData("\"state\":\"connected\"", "\"state\":\"Connected\"")]
+    [InlineData("\"state\":\"connected\"", "\"state\":\"CONNECTED\"")]
+    [InlineData("\"state\":\"connected\"", "\"state\":\"connected,expired\"")]
+    [InlineData("\"state\":\"connected\"", "\"state\":\"bogus\"")]
+    [InlineData("\"state\":\"connected\"", "\"state\":0")]
+    [InlineData("\"generation\":7", "\"generation\":7,\"generation\":4")]
+    [InlineData("\"schemaVersion\":1", "\"schemaVersion\":2")]
+    [InlineData("\"schemaVersion\":1", "\"schemaVersion\":0")]
+    [InlineData("\"feedback\":null", "\"extra\":1,\"feedback\":null")]
+    public void Invalid_members_are_rejected(string original, string replacement)
     {
+        string fixture = JsonNode.Parse(Fixture("account", "SettingsAccount"))!.ToJsonString();
+        Assert.Contains(original, fixture);
+        string json = fixture.Replace(original, replacement);
         Assert.ThrowsAny<JsonException>(() => ContractJson.Parse<AccountModel>(json));
     }
 
+    [Fact]
+    public void Missing_required_nullable_member_is_rejected()
+    {
+        var json = JsonNode.Parse(Fixture("account", "SettingsAccount"))!.AsObject();
+        Assert.True(json.Remove("feedback"));
+        Assert.ThrowsAny<JsonException>(() => ContractJson.Parse<AccountModel>(json.ToJsonString()));
+    }
+
     [Theory]
-    [InlineData("2026-12-18T14:00:00+01:00")]   // not UTC
-    [InlineData("2026-12-18T14:00:00")]         // no zone
-    [InlineData("2026-12-18T14:00:00+00:00")]   // UTC but not written with Z
-    [InlineData("1766066400")]                  // not an ISO string
-    [InlineData("2026-12-18Z")]                 // date only
-    [InlineData("18 Dec 2026 14:00Z")]          // not ISO-8601
+    [InlineData("2026-12-18T14:00:00+01:00")]
+    [InlineData("2026-12-18T14:00:00")]
+    [InlineData("2026-12-18T14:00:00+00:00")]
+    [InlineData("1766066400")]
+    [InlineData("2026-12-18Z")]
+    [InlineData("18 Dec 2026 14:00Z")]
     public void Non_utc_dates_are_rejected(string date)
     {
-        var json = Fixture("sync-status.json").Replace("2026-12-18T14:00:00Z", date);
-        Assert.ThrowsAny<JsonException>(() => ContractJson.Parse<SyncStatusModel>(json));
+        var json = JsonNode.Parse(Fixture("syncStatus", "TraySyncing"))!.AsObject();
+        json["nextAutomaticRun"] = date;
+        Assert.ThrowsAny<JsonException>(() => ContractJson.Parse<SyncStatusModel>(json.ToJsonString()));
+    }
+
+    [Fact]
+    public void Fractional_utc_dates_keep_their_precision()
+    {
+        const string date = "2026-12-18T14:20:00.1234567Z";
+        var json = JsonNode.Parse(Fixture("syncStatus", "TraySyncing"))!.AsObject();
+        json["nextAutomaticRun"] = date;
+        var snapshot = ContractJson.Parse<SyncStatusModel>(json.ToJsonString());
+        var encoded = JsonSerializer.SerializeToNode(snapshot, ContractJson.Strict);
+        Assert.Equal(date, (string?)encoded!["nextAutomaticRun"]);
     }
 }

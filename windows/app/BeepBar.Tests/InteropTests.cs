@@ -1,4 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
@@ -95,6 +98,47 @@ public class InteropTests
         Assert.Equal(Status.Unsupported, engine.Read(Model.Account, 0, out var json));
         Assert.Null(json);
         Assert.Equal(0, _native.StringsFreed);
+    }
+
+    [Fact]
+    public void Typed_home_read_accepts_additive_fields_and_frees_the_buffer()
+    {
+        var fixture = JsonNode.Parse(ContractTests.Fixture("home", "Home"))!.AsObject();
+        fixture["futureField"] = "visible only to newer clients";
+        fixture["cards"]![0]!["futureCardField"] = true;
+        _native.ModelJson = fixture.ToJsonString();
+        using var engine = NewEngine();
+
+        Assert.Equal(Status.Ok, engine.Read<HomeModel>(0, out var home));
+        Assert.Equal((Model.Home, 0L), _native.LastRead);
+        Assert.NotNull(home);
+        Assert.Equal(7UL, home.Generation);
+        Assert.NotEmpty(home.Cards);
+        Assert.Equal(1, _native.StringsFreed);
+    }
+
+    [Fact]
+    public void Typed_course_read_preserves_the_argument_and_core_status()
+    {
+        _native.ReadStatus = Status.Unsupported;
+        using var engine = NewEngine();
+
+        Assert.Equal(Status.Unsupported, engine.Read<CourseModel>(101L, out var course));
+        Assert.Equal((Model.Course, 101L), _native.LastRead);
+        Assert.Null(course);
+        Assert.Equal(0, _native.StringsFreed);
+    }
+
+    [Fact]
+    public void Typed_read_rejects_an_incompatible_schema_after_freeing_the_buffer()
+    {
+        var fixture = JsonNode.Parse(ContractTests.Fixture("home", "Home"))!.AsObject();
+        fixture["schemaVersion"] = 2;
+        _native.ModelJson = fixture.ToJsonString();
+        using var engine = NewEngine();
+
+        Assert.Throws<JsonException>(() => engine.Read<HomeModel>(0, out _));
+        Assert.Equal(1, _native.StringsFreed);
     }
 
     [Fact]

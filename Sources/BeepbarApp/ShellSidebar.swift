@@ -217,6 +217,7 @@ struct ShellSidebar: View {
                                 .padding(.trailing, ShellMetrics.sectionHeaderPadding)
                                 .opacity(unsyncedHeaderHover ? 1 : 0)
                         }.contentShape(Rectangle())
+                        .tourTarget(.sidebarUnsynced)
                         .onHover { unsyncedHeaderHover = $0 }
                     }
                     .buttonStyle(.plain)
@@ -227,9 +228,6 @@ struct ShellSidebar: View {
                             SidebarItem(selected: false, cursor: selectionCursor, action: { open(.course(course.id)) }) {
                                 SidebarCourseRow(course: course, shortcut: nil, dimmed: true, selected: false)
                                     .equatable()
-                                    // Inside the item: tagged outside, the marker's AppKit view replaced the
-                                    // item's accessibility element and hid its «Sincronizza …» label.
-                                    .tourTarget(course.id == groups.unsynced.first?.id ? .sidebarUnsynced : nil)
                             }
                             .id(ShellPage.course(course.id))
                             .contextMenu { CourseOrganizeScreen.unsyncedMenu(course: course, authentication: authentication, open: open) }

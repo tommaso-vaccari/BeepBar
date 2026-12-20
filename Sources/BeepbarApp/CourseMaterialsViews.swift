@@ -222,6 +222,7 @@ struct MaterialsFileTile: View {
     let file: CourseMaterialsFile
     let ctx: MaterialsBrowseContext
     var compact = false
+    var tourMark = false
 
     var body: some View {
         let selected = ctx.selection == file.id
@@ -244,6 +245,7 @@ struct MaterialsFileTile: View {
             }
         }
         .materialsHighlight(selected: selected, radius: BeepbarStyle.Radius.tile)
+        .tourTarget(tourMark ? .materialFile : nil)
         .materialsTaps(select: { ctx.selectFile(file) }, open: { ctx.preview(file) })
         .dropdownContextMenu { ctx.menu(file) }
         .help(compact ? file.name : "")
@@ -259,6 +261,7 @@ struct MaterialsFolderTile: View {
     let folder: CourseMaterialsModel.FolderEntry
     let ctx: MaterialsBrowseContext
     var compact = false
+    var tourMark = false
 
     var body: some View {
         let selected = ctx.selection == folder.id
@@ -280,6 +283,7 @@ struct MaterialsFolderTile: View {
         .frame(width: compact ? 62 : nil, height: compact ? 62 : nil)
         .frame(maxWidth: compact ? nil : .infinity, minHeight: compact ? nil : 118, alignment: .top)
         .materialsHighlight(selected: selected, radius: BeepbarStyle.Radius.tile)
+        .tourTarget(tourMark ? .materialFolder : nil)
         .materialsTaps(select: { ctx.selectFolder(folder.path) }, open: { ctx.openFolder(folder.path) })
         .help(compact ? folder.name : "")
         .accessibilityElement(children: .combine)
@@ -308,8 +312,8 @@ struct MaterialsIconsView: View {
                 VStack(spacing: 0) {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: Self.tileWidth, maximum: Self.tileWidth + 14), spacing: Self.gap, alignment: .top)],
                               alignment: .leading, spacing: Self.gap) {
-                        ForEach(children.folders) { MaterialsFolderTile(folder: $0, ctx: ctx) }
-                        ForEach(children.files) { MaterialsFileTile(file: $0, ctx: ctx) }
+                        ForEach(children.folders) { MaterialsFolderTile(folder: $0, ctx: ctx, tourMark: $0.id == children.folders.first?.id) }
+                        ForEach(children.files) { MaterialsFileTile(file: $0, ctx: ctx, tourMark: $0.id == children.files.first?.id) }
                     }
                     .padding(.horizontal, ComponentMetrics.row.horizontal).padding(.vertical, 10)
                     .onGeometryChange(for: Int.self) { proxy in
@@ -382,6 +386,7 @@ private struct MaterialsColumn: View {
                         let onPath = openPath == folder.path || openPath.hasPrefix(folder.path + "/")
                         MaterialsColumnRow(title: folder.name, folder: true, hueIndex: ctx.hueIndex, fresh: false,
                                            selected: selected, onPath: onPath && !selected)
+                            .tourTarget(folder.id == children.folders.first?.id ? .materialFolder : nil)
                             .materialsTaps(select: { ctx.selectFolder(folder.path) }, open: { ctx.openFolder(folder.path) })
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel(folder.name)
@@ -393,6 +398,7 @@ private struct MaterialsColumn: View {
                         MaterialsColumnRow(title: file.name, fileExtension: file.fileExtension, hueIndex: ctx.hueIndex,
                                            fresh: file.state == .new, selected: selected, onPath: false,
                                            name: ctx.name(file))
+                            .tourTarget(file.id == children.files.first?.id ? .materialFile : nil)
                             .materialsTaps(select: { ctx.selectFile(file) }, open: { ctx.preview(file) })
                             .dropdownContextMenu { ctx.menu(file) }
                             .accessibilityElement(children: .combine)
@@ -491,6 +497,7 @@ struct MaterialsGalleryView: View {
                 if let current {
                     VStack(spacing: 10) {
                         MaterialsThumbnail(file: current, ctx: ctx, side: 560, fills: true)
+                            .tourTarget(.materialFile)
                             .onTapGesture(count: 2) { ctx.preview(current) }
                         VStack(spacing: 3) {
                             ctx.name(current)
@@ -524,8 +531,8 @@ struct MaterialsGalleryView: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack(spacing: 6) {
-                        ForEach(children.folders) { MaterialsFolderTile(folder: $0, ctx: ctx, compact: true) }
-                        ForEach(children.files) { MaterialsFileTile(file: $0, ctx: ctx, compact: true) }
+                        ForEach(children.folders) { MaterialsFolderTile(folder: $0, ctx: ctx, compact: true, tourMark: $0.id == children.folders.first?.id) }
+                        ForEach(children.files) { MaterialsFileTile(file: $0, ctx: ctx, compact: true, tourMark: current == nil && $0.id == children.files.first?.id) }
                     }.padding(.horizontal, ComponentMetrics.row.horizontal).padding(.vertical, 8)
                 }
                 .modifier(MaterialsScrollOnRequest(request: ctx.scrollTarget, proxy: proxy, anchor: .center))

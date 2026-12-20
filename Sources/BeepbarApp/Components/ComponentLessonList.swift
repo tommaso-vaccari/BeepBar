@@ -72,7 +72,7 @@ struct CourseLessonRow: View {
         HStack(spacing: ComponentMetrics.row.gap) {
             DoneCheckbox(isDone: model.isDone, label: model.isDone ? tr("Segna come da fare", "Mark as to do") : tr("Segna come fatta", "Mark as done"), toggle: toggleDone, cascade: completionOrder)
                 .focused($focused, equals: .done)
-                .tourTarget(tourMarks ? .lessonCheckbox : nil)
+                .tourTarget(tourMarks && model.checkboxVisible ? .lessonCheckbox : nil)
                 .disabled(!model.checkboxEnabled)
                 .opacity(model.checkboxVisible ? 1 : 0)
                 .accessibilityHidden(!model.checkboxVisible)

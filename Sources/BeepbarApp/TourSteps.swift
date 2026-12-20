@@ -259,7 +259,7 @@ nonisolated enum TourLayout {
     /// Where the demo cursor's tip goes: the target's centre plus `offset` when the element is on screen,
     /// else the design point mapped into the window (or into the example scene, relative to its origin).
     static func cursorPoint(design: CGPoint, target: CGRect?, offset: CGPoint, anchor: TourAnchor, in size: CGSize, example: (frame: CGRect, design: CGPoint)? = nil) -> CGPoint {
-        if let target { return CGPoint(x: target.midX + offset.x, y: target.midY + offset.y) }
+        if let target { return CGPoint(x: min(max(target.midX + offset.x, target.minX), target.maxX), y: min(max(target.midY + offset.y, target.minY), target.maxY)) }
         if let example { return CGPoint(x: example.frame.minX + design.x - example.design.x, y: example.frame.minY + design.y - example.design.y) }
         return point(design, anchor: anchor, in: size)
     }
@@ -307,12 +307,13 @@ nonisolated enum TourLayout {
         return clampedFrame(CGRect(x: x, y: margin, width: 236, height: 168), in: size)
     }
 
-    /// Where the Tour puts the real Settings window (its top-left corner is what is used), so the callout
-    /// fits beside it even in the compact window. The window's height is its pane's own.
+    /// Settings uses a fixed native window width. Reserve room for a narrower wrapping card
+    /// at compact sizes, and keep the window aligned with the same region as the overlay.
     static func settingsFrame(in size: CGSize) -> CGRect {
-        let width = min(680, max(0, size.width - 340 - 4 * margin))
+        let width: CGFloat = 680
         let desiredX = point(CGPoint(x: 300, y: 40), anchor: .center, in: size).x
-        let x = min(max(margin, desiredX), max(margin, size.width - width - 340 - 2 * margin))
+        let cardWidth = min(340, max(0, size.width - width - 3 * margin))
+        let x = min(max(margin, desiredX), max(margin, size.width - width - cardWidth - 2 * margin))
         return CGRect(x: x, y: margin, width: width, height: min(772, max(0, size.height - 2 * margin)))
     }
 
@@ -322,30 +323,73 @@ nonisolated enum TourLayout {
         return CGRect(x: x, y: 80, width: width, height: min(492, max(0, size.height - 80 - margin)))
     }
 
-    /// Keep each of the four explanatory tags and the card together on the side opposite
-    /// the actual panel, even if the status item is on another display or outside this window.
-    static func menuGuideX(in size: CGSize, externalSpot: CGRect?) -> CGFloat {
-        let right = externalSpot.map { $0.midX < size.width / 2 } ?? false
-        return right ? min(size.width - 340 - margin, size.width / 2 + margin)
-                     : max(margin, size.width / 2 - 340 - margin)
+    /// Available space for the card and the side labels, derived from the actual spotlight.
+    /// Course panes change width with the sidebar and the window; settings keeps its real width.
+    static func guideRegion(for step: TourStep, in size: CGSize, spotlight: CGRect? = nil, example: CGRect? = nil) -> CGRect {
+        let viewport = CGRect(origin: .zero, size: size).insetBy(dx: margin, dy: margin)
+        if step.isWelcome { return viewport }
+        let raw = example ?? spotlight ?? (step.scene == .settingsLook ? settingsFrame(in: size) : rect(step.phases.last!.rect, anchor: step.anchor, stretch: step.phases.last!.stretch, in: size))
+        let hole = raw.intersection(CGRect(origin: .zero, size: size))
+        if hole.isNull || hole.isEmpty { return viewport }
+        if step.isFinale {
+            let x = finaleMenu(in: size).maxX + 2 * margin
+            return CGRect(x: x, y: viewport.minY, width: max(0, viewport.maxX - x), height: viewport.height)
+        }
+        if step.scene == .news {
+            let y = min(viewport.maxY, hole.maxY + margin)
+            return CGRect(x: viewport.minX, y: y, width: viewport.width, height: max(0, viewport.maxY - y))
+        }
+        let left = CGRect(x: viewport.minX, y: viewport.minY, width: max(0, hole.minX - 2 * margin), height: viewport.height)
+        let rightX = min(viewport.maxX, hole.maxX + margin)
+        let right = CGRect(x: rightX, y: viewport.minY, width: max(0, viewport.maxX - rightX), height: viewport.height)
+        let prefersLeft = example == nil && (step.index == 4 || step.scene == .menuPanel)
+        let preferred = prefersLeft ? left : right
+        let alternate = prefersLeft ? right : left
+        return preferred.width >= min(step.card.width, 220) || preferred.width >= alternate.width ? preferred : alternate
     }
 
-    static func cardFrame(for step: TourStep, measuredSize: CGSize, in size: CGSize, externalSpot: CGRect? = nil, example: CGRect? = nil) -> CGRect {
-        var proposed = rect(CGRect(origin: step.card.origin, size: measuredSize), anchor: step.anchor, in: size)
+    static func cardFrame(for step: TourStep, measuredSize: CGSize, in size: CGSize, externalSpot: CGRect? = nil,
+                          example: CGRect? = nil, labelsBottom: CGFloat? = nil) -> CGRect {
+        let region = guideRegion(for: step, in: size, spotlight: externalSpot, example: example)
+        let width = min(measuredSize.width, region.width)
+        var proposed = rect(CGRect(origin: step.card.origin, size: CGSize(width: width, height: measuredSize.height)), anchor: step.anchor, in: size)
         if step.isWelcome {
-            proposed.origin = CGPoint(x: (size.width - measuredSize.width) / 2, y: (size.height - measuredSize.height) / 2)
-        } else if step.isFinale {
-            proposed.origin = CGPoint(x: finaleMenu(in: size).maxX + 2 * margin, y: 60)
+            proposed.origin = CGPoint(x: region.midX - width / 2, y: region.midY - measuredSize.height / 2)
         } else if step.scene == .settingsLook {
-            proposed.origin = CGPoint(x: (externalSpot ?? settingsFrame(in: size)).maxX + margin, y: (size.height - measuredSize.height) / 2)
-        } else if let example {
-            // Beside the example scene, at the height the mockup puts the callout.
-            proposed.origin.x = example.maxX + margin
-        } else if step.scene == .menuPanel {
-            proposed.origin = CGPoint(x: menuGuideX(in: size, externalSpot: externalSpot),
-                                      y: max(186, size.height * 0.53))
+            proposed.origin = CGPoint(x: region.minX, y: region.midY - measuredSize.height / 2)
+        } else if step.isFinale {
+            proposed.origin = CGPoint(x: region.minX, y: 60)
+        } else if step.scene == .news {
+            proposed.origin.y = region.minY + (region.height - measuredSize.height) / 2
+        } else if step.scene == .lecture {
+            proposed.origin.x = region.minX
+        } else {
+            proposed.origin.x = step.index == 4 || step.scene == .menuPanel ? region.maxX - width : region.minX
+            // Move the card down when the measured rows reach it. At smaller heights the label
+            // layout uses the remaining room above the clamped card.
+            if let labelsBottom { proposed.origin.y = max(proposed.minY, labelsBottom + margin) }
         }
+        proposed.origin.x = min(max(proposed.minX, region.minX), region.maxX - width)
+        proposed.origin.y = min(max(proposed.minY, region.minY), max(region.minY, region.maxY - measuredSize.height))
         return clampedFrame(proposed, in: size)
+    }
+
+    /// Place labels in target order along a shared column, preserving their preferred vertical centres
+    /// where possible. Work backwards from the bottom to keep the last label above the callout.
+    static func stackedTagFrames(_ proposed: [CGRect], in region: CGRect, gap: CGFloat = 6) -> [CGRect] {
+        var frames = proposed
+        let order = frames.indices.sorted { frames[$0].midY < frames[$1].midY }
+        var bottom = region.maxY
+        for index in order.reversed() {
+            frames[index].origin.y = min(frames[index].minY, bottom - frames[index].height)
+            bottom = frames[index].minY - gap
+        }
+        var top = region.minY
+        for index in order {
+            frames[index].origin.y = max(frames[index].minY, top)
+            top = frames[index].maxY + gap
+        }
+        return frames
     }
 
 }
@@ -415,7 +459,7 @@ nonisolated enum TourSteps {
             scene: .course, phases: [TourPhase(rect: r(846, 254, 498, 600), radius: 18, stretch: .height, target: .materialsPane)],
             card: r(486, 690, 340, 0), dim: 0.46, anchor: .trailing, cursorEnd: p(982, 502), cursorEndTarget: .materialFile, cursorEndOffset: p(-90, 108),
             tags: [TourTag(x: 838, y: 394, title: tr("Spazio: anteprima rapida", "Space: Quick Look"), side: .right, order: 1, target: .materialFile),
-                   TourTag(x: 838, y: 514, title: tr("Tasto destro: rinomina, sposta, Cestino", "Right-click: rename, move, Trash"), side: .right, order: 2, target: .materialFile, dy: 120),
+                   TourTag(x: 838, y: 514, title: tr("Tasto destro: rinomina, sposta, Cestino", "Right-click: rename, move, Trash"), side: .right, order: 2, target: .materialFile),
                    TourTag(x: 838, y: 634, title: tr("Trascina in una cartella", "Drag into a folder"), side: .right, order: 3, target: .materialFolder)],
             script: [TourEvent(at: 200, cursor: p(1250, 560), snap: true), TourEvent(at: 500, cursor: p(960, 394), duration: 800, target: .materialFile, offset: p(-110, 0)),
                      TourEvent(at: 1400, ripple: true, tag: 1), TourEvent(at: 1900, cursor: p(982, 502), duration: 600, target: .materialFile, offset: p(-90, 108)),
@@ -426,11 +470,11 @@ nonisolated enum TourSteps {
             body: tr("Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.",
                      "Speed and enhanced audio in the player; below it «Done» and Watchlist, so you never lose your place."),
             scene: .lecture, phases: [TourPhase(rect: r(336, 118, 660, 458), radius: 18)],
-            card: r(1030, 200, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(962, 528),
-            tags: [TourTag(x: 670, y: 405, title: tr("Velocità e voce livellata", "Speed and levelled voice"), side: .neutral, order: 1)],
-            script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(769, 456), duration: 900), TourEvent(at: 1900, tag: 1),
-                     TourEvent(at: 2300, cursor: p(820, 528), duration: 700), TourEvent(at: 3100, ripple: true),
-                     TourEvent(at: 3600, cursor: p(962, 528), duration: 500), TourEvent(at: 4200, ripple: true)]))
+            card: r(1030, 200, 340, 0), dim: 0.46, anchor: .center, cursorEnd: p(962, 528), cursorEndTarget: .lectureWatchlist,
+            tags: [TourTag(x: 670, y: 405, title: tr("Velocità e voce livellata", "Speed and levelled voice"), side: .neutral, order: 1, target: .lectureSpeed)],
+            script: [TourEvent(at: 700, cursor: p(900, 300), snap: true), TourEvent(at: 900, cursor: p(769, 456), duration: 900, target: .lectureSpeed), TourEvent(at: 1900, tag: 1),
+                     TourEvent(at: 2300, cursor: p(820, 528), duration: 700, target: .lectureDone), TourEvent(at: 3100, ripple: true),
+                     TourEvent(at: 3600, cursor: p(962, 528), duration: 500, target: .lectureWatchlist), TourEvent(at: 4200, ripple: true)]))
         steps.append(TourStep(
             index: 6, id: "novita", title: tr("Novità e sincronizzazione", "What's New and sync"),
             body: tr("Sincronizzo da solo. Una notifica ti avvisa se arriva qualcosa o serve una tua scelta.",

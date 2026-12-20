@@ -32,10 +32,9 @@ import BeepbarCore
     static var autoStartAllowed = false
 
     @Published private(set) var state: TourState?
-    /// Step 1 follows the actual menu panel when it is open.
+    /// The measured menu replica or real Settings window.
     @Published private(set) var measuredSpot: CGRect?
-    /// The real elements the step points at, measured when a step is shown, after its page settled and when the
-    /// window is resized: never polled.
+    /// The real elements the step points at, updated by layout changes while the Tour is active.
     @Published private(set) var targets: [TourTarget: CGRect] = [:]
 
     // The host creates the driver when mounted. Retain it until that host detaches.
@@ -43,6 +42,7 @@ import BeepbarCore
     weak var menuPanel: MenuPanelController?
     private var pendingScene: TourScene?
     private var tasks: [Task<Void, Never>] = []
+    private var measurementTask: Task<Void, Never>?
     private var keyMonitor: Any?
     private let defaults: UserDefaults
     private let reduceMotionProvider: @MainActor () -> Bool
@@ -148,10 +148,19 @@ import BeepbarCore
         measure(scene)
     }
 
-    /// The window changed size: measure again once its layout has settled.
-    func windowResized() {
-        guard let scene = state.map({ TourSteps.step($0.step).scene }) else { return }
-        Task { @MainActor [weak self] in self?.measureNow(scene) }
+    /// Layout changes can arrive in batches from several hosting views. Read the current scene
+    /// once on the next main-actor turn, after SwiftUI/AppKit have applied the changes.
+    @discardableResult func geometryChanged() -> Task<Void, Never>? {
+        guard state != nil else { return nil }
+        if let measurementTask { return measurementTask }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.measurementTask = nil
+            guard let state = self.state else { return }
+            self.measureNow(TourSteps.step(state.step).scene)
+        }
+        measurementTask = task
+        return task
     }
 
     private func play(_ step: TourStep) {
@@ -166,26 +175,16 @@ import BeepbarCore
         }
     }
 
-    /// Measures now and again after the page, the external window's entrance and its layout have had time to
-    /// finish (a fixed few times, never polling at rest).
     private func measure(_ scene: TourScene) {
         measureNow(scene)
-        for delay in [150, 450, 1000, 2000] {
-            tasks.append(Task { @MainActor [weak self, sleep] in
-                try? await sleep(.milliseconds(delay))
-                guard !Task.isCancelled, let self,
-                      self.state.map({ TourSteps.step($0.step).scene }) == scene else { return }
-                self.measureNow(scene)
-            })
-        }
+        geometryChanged()
     }
 
     private func measureNow(_ scene: TourScene) {
+        let external = driver?.externalSpot(for: scene)
         let frames = driver?.targetFrames() ?? [:]
-        if scene == .menuPanel || scene == .settingsLook {
-            let spot = driver?.externalSpot(for: scene) ?? (scene == .menuPanel ? frames[.menuPanel] : nil)
-            if spot != measuredSpot { measuredSpot = spot }
-        }
+        let spot = scene == .menuPanel ? external ?? frames[.menuPanel] : external
+        if spot != measuredSpot { measuredSpot = spot }
         if frames != targets { targets = frames }
     }
 
@@ -234,9 +233,13 @@ import BeepbarCore
 
     private var settingsOpenedByTour = false
     private var annotationPanel: NSPanel?
+    private var settingsPlacementFrame: CGRect?
+    private var savedColumns: NavigationSplitViewVisibility?
     private var mainWindow: NSWindow? { NSApp.windows.first(where: { $0 is ConfigurationWindow }) }
 
     func show(_ scene: TourScene) {
+        if savedColumns == nil { savedColumns = router.columnVisibility }
+        router.columnVisibility = .all
         if scene != .settingsLook { demoPalette(false); closeSettingsForTour() }
         if scene != .menuPanel { menuPanel?.closeForTour() }
         switch scene {
@@ -262,8 +265,10 @@ import BeepbarCore
         guard let authentication, let main = mainWindow else { return }
         let controller = SettingsWindowController.shared
         if annotationPanel == nil { settingsOpenedByTour = !controller.isOpen }
-        let placement = TourLayout.settingsFrame(in: main.contentView?.bounds.size ?? main.frame.size)
-        controller.tourTopLeft = CGPoint(x: main.frame.minX + placement.minX, y: main.frame.maxY - placement.minY)
+        let overlay = TourTargetRegistry.shared.overlayFrame(in: main)
+        let placement = TourLayout.settingsFrame(in: overlay.size)
+        controller.tourTopLeft = CGPoint(x: overlay.minX + placement.minX, y: overlay.maxY - placement.minY)
+        settingsPlacementFrame = overlay
         controller.show(authentication, section: .appearance)
         guard let settings = controller.windowForTour else { return }
         if settings.parent !== main { main.addChildWindow(settings, ordered: .above) }
@@ -292,6 +297,7 @@ import BeepbarCore
         }
         let controller = SettingsWindowController.shared
         controller.tourTopLeft = nil
+        settingsPlacementFrame = nil
         if let settings = controller.windowForTour { settings.parent?.removeChildWindow(settings) }
         if settingsOpenedByTour { controller.close() }
         settingsOpenedByTour = false
@@ -299,7 +305,7 @@ import BeepbarCore
 
     func targetFrames() -> [TourTarget: CGRect] {
         guard let main = mainWindow else { return [:] }
-        return TourTargetRegistry.shared.frames(in: main)
+        return TourTargetRegistry.shared.frames(in: main, settings: annotationPanel == nil ? nil : SettingsWindowController.shared.windowForTour)
     }
 
     func perform(_ action: TourAction) {
@@ -315,20 +321,22 @@ import BeepbarCore
     }
 
     func externalSpot(for scene: TourScene) -> CGRect? {
-        let frame: CGRect?
-        switch scene {
-        case .menuPanel: frame = menuPanel?.tourFrame
-        case .settingsLook:
-            // The annotations follow the window the moment it is measured.
-            if let settings = SettingsWindowController.shared.windowForTour, let panel = annotationPanel, panel.frame != settings.frame {
-                panel.setFrame(settings.frame, display: true)
-            }
-            frame = SettingsWindowController.shared.windowForTour?.frame
-        default: return nil
+        guard scene == .settingsLook, let main = mainWindow,
+              let settings = SettingsWindowController.shared.windowForTour, settings.isVisible else { return nil }
+        let overlay = TourTargetRegistry.shared.overlayFrame(in: main)
+        let currentSpot = TourTargetRegistry.local(settings.frame, in: overlay)
+        let guide = TourLayout.guideRegion(for: TourSteps.step(7), in: overlay.size, spotlight: currentSpot)
+        if settingsPlacementFrame != overlay || guide.width < 220 {
+            settingsPlacementFrame = overlay
+            let placement = TourLayout.settingsFrame(in: overlay.size)
+            let top = CGPoint(x: overlay.minX + placement.minX, y: overlay.maxY - placement.minY)
+            SettingsWindowController.shared.tourTopLeft = top
+            let proposed = CGRect(x: top.x, y: top.y - settings.frame.height, width: settings.frame.width, height: settings.frame.height)
+            let frame = main.screen.map { ConfigurationWindowController.constrained(proposed, toVisible: $0.visibleFrame) } ?? proposed
+            if settings.frame != frame { settings.setFrame(frame, display: true) }
         }
-        guard let frame, let main = NSApp.windows.first(where: { $0 is ConfigurationWindow }) else { return nil }
-        let m = main.frame
-        return CGRect(x: frame.minX - m.minX, y: m.maxY - frame.maxY, width: frame.width, height: frame.height)
+        if let panel = annotationPanel, panel.frame != settings.frame { panel.setFrame(settings.frame, display: true) }
+        return TourTargetRegistry.local(settings.frame, in: overlay)
     }
 
     func finish() {
@@ -336,6 +344,8 @@ import BeepbarCore
         menuPanel?.closeForTour()
         demoPalette(false)
         router.go(.home)
+        if let savedColumns { router.columnVisibility = savedColumns }
+        savedColumns = nil
     }
 
 }
@@ -350,6 +360,9 @@ struct TourHost: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // The tour owns the main window's controls while it is showing a scene. Settings
+            // is a separate native window and remains interactive during its tour step.
+            .allowsHitTesting(!tour.isActive)
             .overlay {
                 if !authentication.needsOnboarding {
                     TourOverlayView(tour: tour, authentication: authentication).ignoresSafeArea()
@@ -358,14 +371,32 @@ struct TourHost: ViewModifier {
             // The host is outside the shell's palette/language identity. Changing a palette
             // during the Tour must not destroy the scene driver or mark the Tour as finished.
             .task(id: authentication.needsOnboarding) {
-                guard !authentication.needsOnboarding else { tour.detach(); return }
+                guard !authentication.needsOnboarding else {
+                    TourTargetRegistry.shared.onGeometryChange = nil
+                    tour.detach()
+                    return
+                }
+                TourTargetRegistry.shared.onGeometryChange = { TourController.shared.geometryChanged() }
                 tour.attach(ShellTourDriver(authentication: authentication, router: router, menuPanel: tour.menuPanel))
                 guard Self.isDue(authentication, tour: tour) else { return }
                 await tour.waitForWelcomeAnimation()
                 guard !Task.isCancelled, Self.isDue(authentication, tour: tour) else { return }
                 tour.start()
             }
-            .onDisappear { tour.detach() }
+            .onDisappear {
+                TourTargetRegistry.shared.onGeometryChange = nil
+                tour.detach()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { notification in
+                if notification.object is ConfigurationWindow || notification.object as? NSWindow === SettingsWindowController.shared.windowForTour {
+                    tour.geometryChanged()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMoveNotification)) { notification in
+                if notification.object is ConfigurationWindow || notification.object as? NSWindow === SettingsWindowController.shared.windowForTour {
+                    tour.geometryChanged()
+                }
+            }
             // Closing the window mid-tour counts as leaving it: the Tour does not come back by itself.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { notification in
                 if notification.object is ConfigurationWindow { tour.end() }
@@ -399,27 +430,93 @@ struct TourOverlayView: View {
         if let state = tour.state {
             GeometryReader { proxy in
                 TourLayer(state: state, size: proxy.size, measuredSpot: tour.measuredSpot, targets: tour.targets, reduceMotion: reduceMotion || tour.reduceMotion, tour: tour, authentication: authentication)
-                    .onChange(of: proxy.size) { tour.windowResized() }
+                    .tourTarget(.overlay)
+                    .onChange(of: proxy.size) { tour.geometryChanged() }
             }
             .transition(.opacity)
         }
     }
 }
 
-/// The animated shape of the dim: the window minus the rounded cut-out.
+/// All spotlight paint uses the same top-left window coordinates. Scaling the pulse around
+/// the opening's centre must never change the placement of either permanent outline.
+nonisolated struct TourSpotlightGeometry {
+    var hole: CGRect
+    var radius: CGFloat
+
+    var hasHole: Bool { hole.width > 0 && hole.height > 0 }
+
+    func contour(outset: CGFloat = 0, scale: CGFloat = 1) -> Path {
+        guard hasHole else { return Path() }
+        let expanded = hole.insetBy(dx: -outset, dy: -outset)
+        let rect = CGRect(x: hole.midX - expanded.width * scale / 2,
+                          y: hole.midY - expanded.height * scale / 2,
+                          width: expanded.width * scale, height: expanded.height * scale)
+        let corner = (radius + outset) * scale
+        return Path(roundedRect: rect, cornerSize: CGSize(width: corner, height: corner), style: .continuous)
+    }
+
+    func mask(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addPath(contour())
+        return path
+    }
+}
+
+/// The hit blocker shares the same geometry as the visible dim.
 private struct TourDimShape: Shape {
     var hole: CGRect
     var radius: CGFloat
 
-    var animatableData: AnimatablePair<CGRect.AnimatableData, CGFloat> {
-        get { AnimatablePair(hole.animatableData, radius) }
-        set { hole.animatableData = newValue.first; radius = newValue.second }
+    func path(in rect: CGRect) -> Path {
+        TourSpotlightGeometry(hole: hole, radius: radius).mask(in: rect)
+    }
+}
+
+/// Draw the dim, two outlines and animated pulse together from one interpolated rectangle.
+/// A Canvas always uses its own viewport origin, whether its pulse is active or paused.
+struct TourSpotlight: View, Animatable {
+    nonisolated var hole: CGRect
+    nonisolated var radius: CGFloat
+    nonisolated var dim: CGFloat
+    let dark: Bool
+    let focus: Color
+    let pulsing: Bool
+    let serial: Int
+    @State private var pulseStart = Date()
+
+    nonisolated var animatableData: AnimatablePair<CGRect.AnimatableData, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(hole.animatableData, AnimatablePair(radius, dim)) }
+        set {
+            hole.animatableData = newValue.first
+            radius = newValue.second.first
+            dim = newValue.second.second
+        }
     }
 
-    func path(in rect: CGRect) -> Path {
-        var path = Path(rect.insetBy(dx: -4000, dy: -4000))
-        path.addRoundedRect(in: hole, cornerSize: CGSize(width: radius, height: radius), style: .continuous)
-        return path
+    var body: some View {
+        TimelineView(.animation(paused: !pulsing)) { timeline in
+            Canvas { context, size in
+                let geometry = TourSpotlightGeometry(hole: hole, radius: radius)
+                let tint = dark ? Color.black : Color(.sRGB, red: 8 / 255, green: 16 / 255, blue: 40 / 255)
+                context.fill(geometry.mask(in: CGRect(origin: .zero, size: size)), with: .color(tint.opacity(dim)), style: FillStyle(eoFill: true))
+                guard geometry.hasHole else { return }
+                context.stroke(geometry.contour(outset: 3), with: .color(focus), lineWidth: 3)
+                context.stroke(geometry.contour(outset: 0.75), with: .color(.white.opacity(dark ? 0.7 : 0.92)), lineWidth: 1.5)
+                if pulsing {
+                    // The slow pulse waits one second, then repeats without changing the fixed rings.
+                    let elapsed = timeline.date.timeIntervalSince(pulseStart) - 1
+                    let phase = elapsed < 0 ? 1 : elapsed.truncatingRemainder(dividingBy: 2.6) / 2.6
+                    let progress = BeepbarStyle.Motion.Curve.ease.value(min(phase / 0.7, 1))
+                    let opacity = phase >= 0.7 ? 0 : 0.8 * (1 - progress)
+                    context.stroke(geometry.contour(outset: 4, scale: 1 + 0.025 * progress),
+                                   with: .color(focus.opacity(opacity)), lineWidth: 2)
+                }
+            }
+        }
+        .onChange(of: serial) { pulseStart = Date() }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -438,8 +535,9 @@ private struct TourLayer: View {
     private var step: TourStep { TourSteps.step(state.step) }
     private var phase: TourPhase { step.phases[min(state.phase, step.phases.count - 1)] }
     private var dark: Bool { scheme == .dark }
+    private var menuIconFrame: CGRect { CGRect(x: size.width - 64, y: 12, width: 52, height: 26) }
     private var exampleFrame: CGRect? {
-        if step.scene == .lecture || (step.scene == .course && ShellLiveState.groups(authentication).synced.isEmpty) {
+        if step.scene == .lecture || (step.scene == .course && (ShellLiveState.groups(authentication).synced.isEmpty || (state.step == 3 && authentication.recordingsIfCreated?.isEnabled == false))) {
             return TourLayout.exampleFrame(in: size)
         }
         return nil
@@ -459,11 +557,13 @@ private struct TourLayer: View {
         if step.isFinale { raw = TourLayout.finaleMenu(in: size).insetBy(dx: -4, dy: -4) }
         else if step.scene == .settingsLook { raw = measuredSpot ?? TourLayout.settingsFrame(in: size) }
         else if let exampleFrame { raw = exampleFrame }
+        else if step.scene == .menuPanel, state.phase == 0 { raw = menuIconFrame }
         else if step.scene == .menuPanel, let measuredSpot {
             raw = measuredSpot
         }
         else if !phase.hasCutOut { return .zero }
         else if let realHole { raw = realHole }
+        else if phase.target != nil { return .zero }
         else { raw = TourLayout.rect(phase.rect, anchor: step.anchor, stretch: phase.stretch, in: size) }
         let clipped = raw.intersection(CGRect(origin: .zero, size: size))
         if step.scene == .menuPanel, !clipped.isNull,
@@ -472,6 +572,8 @@ private struct TourLayer: View {
     }
 
     private var slide: Animation? { reduceMotion ? nil : BeepbarStyle.Motion.ease(0.6) }
+    private var usesSideGuidance: Bool { step.scene == .menuPanel || state.step == 2 || step.scene == .course }
+    private var visibleTags: [TourTag] { step.tags.filter { tag in tag.target.map { targets[$0] != nil } ?? true } }
 
     var body: some View {
         let hole = hole
@@ -495,22 +597,36 @@ private struct TourLayer: View {
                 .allowsHitTesting(false)
                 .offset(x: exampleFrame.minX, y: exampleFrame.minY)
             }
-            // The dim and its click blocker: clicks go through the cut-out only where the step is interactive.
-            TourDimShape(hole: hole, radius: phase.radius)
-                .fill(dark ? Color.black.opacity(step.dim) : Color(.sRGB, red: 8 / 255, green: 16 / 255, blue: 40 / 255, opacity: step.dim), style: FillStyle(eoFill: true))
-                .animation(slide, value: hole)
+            if step.scene == .menuPanel {
+                menuPanelReplica
+                if state.phase == 0 {
+                    Image(nsImage: MenuBarIcon.image(for: .idle))
+                        .foregroundStyle(BeepbarStyle.Tokens.label.color)
+                        .frame(width: hole.width, height: hole.height)
+                        .tourGlass(13, shadow: false)
+                        .offset(x: hole.minX, y: hole.minY)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            TourSpotlight(hole: hole, radius: phase.radius, dim: step.dim, dark: dark,
+                          focus: BeepbarStyle.Tokens.focus.color,
+                          pulsing: !reduceMotion && !state.isStatic && hole.width > 0 && hole.height > 0,
+                          serial: state.serial)
+                .frame(width: size.width, height: size.height)
+                .animation(slide, value: state.step)
+                .animation(slide, value: state.phase)
                 .animation(slide, value: step.dim)
             Color.clear.contentShape(TourDimShape(hole: step.interactive ? hole : .zero, radius: phase.radius), eoFill: true).onTapGesture {}
-            if step.scene == .menuPanel { menuPanelReplica }
-            if hole.width > 0, hole.height > 0 { spotlightRings(hole) }
             // Settings is its own window above this one: its labels and cursor are drawn over it (`TourSettingsAnnotations`).
-            if step.scene != .settingsLook { tags }
+            if step.scene != .settingsLook && !usesSideGuidance { tags }
             notification
             if step.scene != .settingsLook { cursor }
-            card
+            guidance
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .transaction { if reduceMotion { $0.animation = nil } }
+        .clipped()
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tr("Tour di BeepBar", "BeepBar Tour"))
         .accessibilityValue(tr("Passo \(state.step) di 7: \(step.title)", "Step \(state.step) of 7: \(step.title)"))
@@ -531,31 +647,11 @@ private struct TourLayer: View {
             .accessibilityHidden(true)
     }
 
-    // MARK: Cut-out
-
-    /// `0 0 0 1.5px rgba(255,255,255,.92), 0 0 0 4.5px var(--focus)` around the cut-out, and the slow pulse.
-    private func spotlightRings(_ hole: CGRect) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: phase.radius + 3, style: .continuous)
-                .strokeBorder(BeepbarStyle.Tokens.focus.color, lineWidth: 3)
-                .frame(width: hole.width + 9, height: hole.height + 9)
-                .offset(x: hole.minX - 4.5, y: hole.minY - 4.5)
-            RoundedRectangle(cornerRadius: phase.radius + 1.5, style: .continuous)
-                .strokeBorder(Color.white.opacity(dark ? 0.7 : 0.92), lineWidth: 1.5)
-                .frame(width: hole.width + 3, height: hole.height + 3)
-                .offset(x: hole.minX - 1.5, y: hole.minY - 1.5)
-            if !reduceMotion && !state.isStatic { TourPulse(radius: phase.radius, hole: hole).id(state.serial) }
-        }
-        .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .animation(slide, value: hole)
-        .allowsHitTesting(false)
-    }
-
     // MARK: Tags
 
     private var tags: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(Array(step.tags.enumerated()), id: \.offset) { _, tag in
+            ForEach(visibleTags, id: \.order) { tag in
                 let origin = tagOrigin(tag)
                 TourFloatingLayout(size: size, origin: origin, rightAligned: tag.side == .right) {
                     TourTagView(tag: tag, shown: state.tag >= tag.order, reduceMotion: reduceMotion)
@@ -571,13 +667,9 @@ private struct TourLayer: View {
             let menu = TourLayout.finaleMenu(in: size)
             return CGPoint(x: menu.minX + 8, y: menu.maxY + 14)
         }
-        if step.scene == .menuPanel {
-            // Labels sit to the panel's left, their threads ending on the row they name.
-            if let spot = measuredSpot, let row = tag.target.flatMap({ targets[$0] }) {
-                return CGPoint(x: spot.minX - 10, y: row.midY - 13)
-            }
-            return CGPoint(x: TourLayout.menuGuideX(in: size, externalSpot: measuredSpot) + 340,
-                           y: 22 + CGFloat(tag.order - 1) * 38)
+        if let target = tag.target.flatMap({ targets[$0] }) {
+            if step.scene == .lecture { return CGPoint(x: target.midX - 100, y: target.minY - 34) }
+            if step.scene == .news { return CGPoint(x: target.minX - TourLayout.margin, y: target.midY - 13) }
         }
         return TourLayout.tagOrigin(tag, phase: phase, hole: hole, target: tag.target.flatMap { targets[$0] },
                                     holeIsReal: realHole != nil, anchor: step.anchor, in: size, example: example)
@@ -588,9 +680,8 @@ private struct TourLayer: View {
     private var notification: some View {
         TourNotification()
             .frame(width: size.width, alignment: .trailing)
-            // The mockup's notification sits 16 pt from the desktop's edge, 64 pt past this window's: it half leaves
-            // the window and never covers the sync button.
-            .offset(x: 64, y: 8)
+            // The toolbar is part of the spotlight; put the notification below it.
+            .offset(x: -TourLayout.margin, y: hole.maxY + TourLayout.margin)
             .opacity(state.notification ? 1 : 0)
             .offset(x: state.notification ? 0 : 408)
             .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft(0.6), value: state.notification)
@@ -601,9 +692,12 @@ private struct TourLayer: View {
     // MARK: Demo cursor
 
     @ViewBuilder private var cursor: some View {
-        let point = TourLayout.cursorPoint(design: state.cursor ?? state.cursorLast, target: state.cursorTarget.flatMap { targets[$0] },
-                                           offset: state.cursorOffset, anchor: step.anchor, in: size, example: example)
-        let visible = state.cursor != nil && !reduceMotion
+        let target = state.cursorTarget.flatMap { targets[$0] }
+        let design = state.cursor ?? state.cursorLast
+        let point = step.scene == .menuPanel && state.cursorTarget == nil && design.y < TourLayout.designOrigin.y
+            ? CGPoint(x: menuIconFrame.midX, y: menuIconFrame.midY)
+            : TourLayout.cursorPoint(design: design, target: target, offset: state.cursorOffset, anchor: step.anchor, in: size, example: example)
+        let visible = state.cursor != nil && !reduceMotion && (state.cursorTarget == nil || target != nil)
         TourCursor(ripple: state.ripple, isStatic: state.isStatic)
             .offset(x: point.x, y: point.y)
             .opacity(visible ? 1 : 0)
@@ -616,31 +710,57 @@ private struct TourLayer: View {
 
     // MARK: Card
 
-    private var card: some View {
-        TourCalloutLayout(size: size, step: step, externalSpot: measuredSpot, example: exampleFrame) {
+    private var guidance: some View {
+        let spotlight = step.scene == .menuPanel ? measuredSpot : hole
+        let tags = usesSideGuidance ? visibleTags : []
+        let preferredY = tags.map { tag in (tag.target.flatMap { targets[$0] }?.midY ?? hole.midY) + tag.dy }
+        return TourGuidanceLayout(size: size, step: step, spotlight: spotlight, example: exampleFrame, preferredY: preferredY) {
             TourCard(state: state, tour: tour, reduceMotion: reduceMotion)
+            ForEach(tags, id: \.order) { tag in
+                TourTagView(tag: tag, shown: state.tag >= tag.order, reduceMotion: reduceMotion,
+                            sideOverride: TourLayout.guideRegion(for: step, in: size, spotlight: spotlight, example: exampleFrame).midX < (exampleFrame ?? spotlight ?? .zero).midX ? .right : .left)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .animation(reduceMotion ? nil : BeepbarStyle.Motion.springSoft(0.65), value: state.step)
         .transition(.opacity)
     }
 }
 
-/// Measures the actual SwiftUI content before placing it, including translated text and
-/// longer labels. A full-size layout layer proposes only the card's natural width to it.
-private struct TourCalloutLayout: Layout {
+/// Measures the translated labels and callout together so their positions stay in the free
+/// space beside the real spotlight, including when a compact card needs extra lines.
+private struct TourGuidanceLayout: Layout {
     let size: CGSize
     let step: TourStep
-    let externalSpot: CGRect?
+    let spotlight: CGRect?
     let example: CGRect?
+    let preferredY: [CGFloat]
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { size }
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let card = subviews.first else { return }
-        let width = min(step.card.width, max(0, size.width - 2 * TourLayout.margin))
+        let region = TourLayout.guideRegion(for: step, in: size, spotlight: spotlight, example: example)
+        let width = min(step.card.width, region.width)
         let measured = card.sizeThatFits(ProposedViewSize(width: width, height: nil))
-        let frame = TourLayout.cardFrame(for: step, measuredSize: CGSize(width: width, height: measured.height), in: size, externalSpot: externalSpot, example: example)
+        let labels = subviews.dropFirst()
+        let onLeft = region.midX < (example ?? spotlight ?? .zero).midX
+        let proposed = zip(labels, preferredY).map { label, y in
+            let width = min(label.sizeThatFits(.unspecified).width, region.width)
+            let measured = label.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            return CGRect(x: onLeft ? region.maxX - width : region.minX,
+                          y: y - measured.height / 2, width: width, height: measured.height)
+        }
+        let frame = TourLayout.cardFrame(for: step, measuredSize: CGSize(width: width, height: measured.height), in: size,
+                                         externalSpot: spotlight, example: example, labelsBottom: proposed.map(\.maxY).max())
         card.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
                    proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        let labelRegion = CGRect(x: region.minX, y: region.minY, width: region.width, height: max(0, frame.minY - region.minY - TourLayout.margin))
+        let frames = TourLayout.stackedTagFrames(proposed, in: labelRegion)
+        for (label, frame) in zip(labels, frames) {
+            label.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                        proposal: ProposedViewSize(width: frame.width, height: frame.height))
+        }
     }
 }
 
@@ -672,12 +792,12 @@ private struct TourLectureDemo: View {
                 .font(BeepbarStyle.font(12, .semibold)).foregroundStyle(BeepbarStyle.Tokens.secondary.color)
             Text("Gradient descent and momentum").font(BeepbarStyle.font(17, .semibold))
             ComponentLectureVideo(video: ComponentLectureSampleSlide(compact: true),
-                                  controls: LecturePlayerChrome(presentation: player, hueIndex: 1))
+                                  controls: LecturePlayerChrome(presentation: player, hueIndex: 1, tourDemo: true))
             HStack(spacing: 12) {
-                DoneCheckbox(isDone: false, label: tr("Fatta", "Done")) {}
+                DoneCheckbox(isDone: false, label: tr("Fatta", "Done")) {}.tourTarget(.lectureDone)
                 Text(tr("Fatta", "Done"))
                 Spacer()
-                IconButton(systemImage: "bookmark.fill", label: tr("Watchlist", "Watchlist"), isOn: true) {}
+                IconButton(systemImage: "bookmark.fill", label: tr("Watchlist", "Watchlist"), isOn: true) {}.tourTarget(.lectureWatchlist)
             }.font(BeepbarStyle.font(13))
         }
         .foregroundStyle(BeepbarStyle.Tokens.label.color)
@@ -703,12 +823,22 @@ private struct TourCourseDemo: View {
                         Spacer()
                         IconButton(systemImage: "ellipsis", label: tr("Azioni", "Actions")) {}
                     }.padding(8)
+                        .tourTarget(name.hasSuffix(".pdf") ? .materialFile : nil)
                     Divider()
                 }
+                HStack {
+                    Image(systemName: "folder.fill").foregroundStyle(BeepbarStyle.Tokens.accent.color)
+                    Text(tr("Settimana 9", "Week 9")).font(BeepbarStyle.font(13))
+                    Spacer()
+                }.padding(8).tourTarget(.materialFolder)
             } else {
+                ComponentSegment(items: [.init(id: "todo", title: tr("Da fare", "To do")),
+                                         .init(id: "all", title: tr("Tutte", "All"))], selection: .constant("todo"))
+                    .tourTarget(.lessonFilter)
                 ForEach(Array(["Gradient descent and momentum", "Adam and adaptive methods", "Neural networks"].enumerated()), id: \.offset) { index, title in
                     CourseLessonRow(model: CourseLessonRowModel(id: "tour-\(index)", title: title,
-                        subtitle: tr("Lezione registrata", "Recorded lecture"), hueIndex: 1, meta: "96 min", isInWatchlist: index == 0))
+                        subtitle: tr("Lezione registrata", "Recorded lecture"), hueIndex: 1, progress: index == 0 ? 0.6 : nil,
+                        meta: "96 min", isInWatchlist: index == 0), tourMarks: index == 0)
                 }
             }
             Spacer(minLength: 0)
@@ -726,12 +856,11 @@ private struct TourSettingsAnnotations: View {
         GeometryReader { proxy in
             if let state = tour.state, let spot = tour.measuredSpot, TourSteps.step(state.step).scene == .settingsLook {
                 let step = TourSteps.step(state.step)
-                let phase = step.phases[0]
                 let reduce = tour.reduceMotion
                 ZStack(alignment: .topLeading) {
                     ForEach(Array(step.tags.enumerated()), id: \.offset) { _, tag in
                         if let target = tag.target.flatMap({ tour.targets[$0] }) {
-                            let origin = CGPoint(x: proxy.size.width * (tag.x - phase.rect.minX) / max(1, phase.rect.width), y: target.minY - spot.minY - 2)
+                            let origin = CGPoint(x: target.minX - spot.minX, y: target.minY - spot.minY - 30)
                             TourFloatingLayout(size: proxy.size, origin: origin, rightAligned: false) {
                                 TourTagView(tag: tag, shown: state.tag >= tag.order, reduceMotion: reduce)
                             }
@@ -795,28 +924,6 @@ private struct TourHelpMenu: View {
     }
 }
 
-private struct TourPulse: View {
-    let radius: CGFloat
-    let hole: CGRect
-    @State private var start = Date()
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            // `tr-pulse 2.6s var(--ease) 1s infinite`: 0% .8 / scale 1, 70% and 100% 0 / scale 1.025.
-            let elapsed = timeline.date.timeIntervalSince(start) - 1
-            let phase = elapsed < 0 ? 1 : (elapsed.truncatingRemainder(dividingBy: 2.6)) / 2.6
-            let k = BeepbarStyle.Motion.Curve.ease.value(min(phase / 0.7, 1))
-            RoundedRectangle(cornerRadius: radius + 5, style: .continuous)
-                .strokeBorder(BeepbarStyle.Tokens.focus.color, lineWidth: 2)
-                .frame(width: hole.width + 10, height: hole.height + 10)
-                .scaleEffect(1 + 0.025 * k)
-                .opacity(phase >= 0.7 ? 0 : 0.8 * (1 - k))
-                .offset(x: hole.minX - 5, y: hole.minY - 5)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-    }
-}
-
 // MARK: - Pieces
 
 /// `.lgm`: translucent glass fill over a material, the hairline rim and the long soft shadow.
@@ -834,30 +941,32 @@ private struct TourTagView: View {
     let tag: TourTag
     let shown: Bool
     let reduceMotion: Bool
+    var sideOverride: TourTagSide? = nil
+    private var side: TourTagSide { sideOverride ?? tag.side }
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Text(tag.title)
             .font(BeepbarStyle.font(12, .semibold))
             .foregroundStyle(BeepbarStyle.Tokens.label.color)
-            .lineLimit(1)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 11)
-            .frame(height: 26)
+            .padding(.vertical, 5)
+            .frame(minHeight: 26)
             .background(ComponentTokens.glassMenu.color, in: Capsule())
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.35), radius: 9, y: 8)
-            .overlay(alignment: tag.side == .right ? .trailing : .leading) { thread }
+            .overlay(alignment: side == .right ? .trailing : .leading) { thread }
             .opacity(shown ? 1 : 0)
-            .scaleEffect(shown || reduceMotion ? 1 : 0.9, anchor: tag.side == .right ? .trailing : .leading)
+            .scaleEffect(shown || reduceMotion ? 1 : 0.9, anchor: side == .right ? .trailing : .leading)
             .animation(reduceMotion ? .linear(duration: 0.2) : BeepbarStyle.Motion.spring(0.4), value: shown)
     }
 
     /// `.tr-tag.r::after` / `::before`: a 14 pt line leaving the label and a 5 pt dot on the target.
     @ViewBuilder private var thread: some View {
-        if tag.side != .neutral {
-            let sign: CGFloat = tag.side == .right ? 1 : -1
+        if side != .neutral {
+            let sign: CGFloat = side == .right ? 1 : -1
             let label = BeepbarStyle.Tokens.label.color
             ZStack {
                 Rectangle().fill(label.opacity(0.6)).frame(width: 14, height: 1.5).offset(x: sign * 7)
@@ -1020,17 +1129,29 @@ private struct TourCard: View {
             .frame(height: 18)
             title(17, 22)
             bodyText(13, 18)
-            HStack(spacing: 6) {
-                TourDots(index: state.step)
-                Spacer(minLength: 0)
-                if TourSequence.canGoBack(from: state.step) {
-                    Button(tr("Indietro", "Back")) { tour.back() }.buttonStyle(BeepbarButtonStyle(kind: .ghost))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    TourDots(index: state.step).fixedSize()
+                    Spacer(minLength: 0)
+                    navigationButtons
                 }
-                nextButton
+                VStack(alignment: .leading, spacing: 8) {
+                    TourDots(index: state.step)
+                    navigationButtons.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .padding(.top, 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var navigationButtons: some View {
+        HStack(spacing: 6) {
+            if TourSequence.canGoBack(from: state.step) {
+                Button(tr("Indietro", "Back")) { tour.back() }.buttonStyle(BeepbarButtonStyle(kind: .ghost))
+            }
+            nextButton
+        }.fixedSize(horizontal: true, vertical: false)
     }
 
     // Finale

@@ -98,6 +98,8 @@ private struct TourMarker: NSViewRepresentable {
 extension View {
     /// Marks this view as something the first-launch Tour can point at (`TourTargets.swift`).
     @ViewBuilder func tourTarget(_ target: TourTarget?) -> some View {
-        if let target { background { TourMarker(target: target) } } else { self }
+        // The marker is an empty AppKit view with nothing to say to VoiceOver. Tag the content inside a
+        // control rather than the control itself, or the view can replace the control's accessibility element.
+        if let target { background { TourMarker(target: target).accessibilityHidden(true) } } else { self }
     }
 }

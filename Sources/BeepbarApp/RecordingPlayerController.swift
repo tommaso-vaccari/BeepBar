@@ -521,6 +521,9 @@ enum RecordingPlayerError: Error {
     private var bufferRestoreTask: Task<Void, Never>?
     /// How long after the first frame the forward buffer returns to its ordinary size.
     let qualityLiftDelay: TimeInterval
+    /// Waits out `qualityLiftDelay`. Separate from `sleep` so the buffer restore is never mistaken
+    /// for (or counted with) the stall and resume waits; nil uses `sleep`.
+    private let liftSleep: (@Sendable (TimeInterval) async throws -> Void)?
     /// The resume position waiting for the item to become ready.
     private var pendingStartAt: TimeInterval?
     /// The resume seek issued before the item was ready (`play`), so the item loads at the resume
@@ -710,8 +713,10 @@ enum RecordingPlayerError: Error {
          progressInterval: TimeInterval = RecordingPlayerController.progressInterval,
          nowPlaying: NowPlayingPublishing = SystemNowPlaying(),
          artworkLoader: RecordingArtwork.Loader? = nil,
-         qualityLiftDelay: TimeInterval = PlaybackPreparePolicy.defaultQualityLiftDelay) {
+         qualityLiftDelay: TimeInterval = PlaybackPreparePolicy.defaultQualityLiftDelay,
+         liftSleep: (@Sendable (TimeInterval) async throws -> Void)? = nil) {
         self.qualityLiftDelay = qualityLiftDelay
+        self.liftSleep = liftSleep
         self.progressInterval = CMTime(seconds: progressInterval, preferredTimescale: 600)
         self.nowPlaying = nowPlaying
         self.artworkLoader = artworkLoader
@@ -963,7 +968,7 @@ enum RecordingPlayerError: Error {
     private func scheduleBufferRestore(generation observed: Int) {
         guard let item = startUpItem, bufferRestoreTask == nil else { return }
         let delay = qualityLiftDelay
-        let sleep = self.sleep
+        let sleep = liftSleep ?? self.sleep
         bufferRestoreTask = Task { @MainActor [weak self, weak item] in
             do { try await sleep(delay) } catch { return }
             guard let self, self.generation == observed, let item, self.startUpItem === item else { return }

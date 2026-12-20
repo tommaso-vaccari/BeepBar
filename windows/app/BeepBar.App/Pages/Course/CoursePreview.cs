@@ -120,7 +120,7 @@ internal sealed partial class HomePreview
             ?? lessons.FirstOrDefault(lesson => !CourseLessonDone(course, lesson));
         var resume = new Button { Content = next is null ? S("all_done_4396d8") : Format("resume_lesson_aaf63c", next.Number), IsEnabled = next is not null };
         AutomationProperties.SetAutomationId(resume, "course.cover.button[0]");
-        if (next is not null) resume.Click += (_, _) => QueueCourseLesson(course, next, openWatchlist: true);
+        if (next is not null) resume.Click += (_, _) => OpenLecture(course, next, play: true);
         actions.Children.Add(resume);
         var attended = new Button { Content = $"✓  {S("in_class_ebe6a9")}", IsEnabled = next is not null };
         AutomationProperties.SetAutomationId(attended, "course.cover.button[1]");
@@ -204,7 +204,7 @@ internal sealed partial class HomePreview
             queue.Click += (_, _) =>
             {
                 foreach (CourseLesson lesson in lessons.Where(lesson => selectedCourseLessons.Contains(lesson.Number)))
-                    QueueCourseLesson(course, lesson, openWatchlist: false);
+                    QueueCourseLesson(course, lesson);
                 selectedCourseLessons.Clear();
                 RenderCourse(course);
             };
@@ -227,8 +227,8 @@ internal sealed partial class HomePreview
         if (selected)
         {
             trailing.Children.Add(TrayButton(Symbol.Play, Format("resume_lesson_aaf63c", lesson.Number),
-                () => QueueCourseLesson(course, lesson, openWatchlist: true), 28));
-            trailing.Children.Add(TrayButton(Symbol.Bookmarks, S("watchlist_c24fbf"), () => QueueCourseLesson(course, lesson, openWatchlist: false), 28));
+                () => OpenLecture(course, lesson, play: true), 28));
+            trailing.Children.Add(TrayButton(Symbol.Bookmarks, S("watchlist_c24fbf"), () => QueueCourseLesson(course, lesson), 28));
         }
         else
         {
@@ -443,10 +443,10 @@ internal sealed partial class HomePreview
         selectedCourseLessons.Remove(lesson.Number);
         string id = $"l{course.CourseId}-{lesson.Number}";
         if (watchlist.Any(entry => entry.Id == id)) SetWatchlistDone(id, done);
-        else RenderCourse(course);
+        else Render();
     }
 
-    private void QueueCourseLesson(Course course, CourseLesson lesson, bool openWatchlist)
+    private void QueueCourseLesson(Course course, CourseLesson lesson)
     {
         string id = $"l{course.CourseId}-{lesson.Number}";
         if (!watchlist.Any(entry => entry.Id == id))
@@ -456,7 +456,6 @@ internal sealed partial class HomePreview
                 progress is null ? WatchlistGroup.Queue : WatchlistGroup.Resume, progress));
             UpdateWatchlistBadge();
         }
-        if (openWatchlist) Select(View.Watchlist);
     }
 
     private static DateOnly MondayOf(DateOnly date) => date.AddDays(-(((int)date.DayOfWeek + 6) % 7));

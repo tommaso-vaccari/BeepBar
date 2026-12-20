@@ -159,7 +159,7 @@ internal sealed partial class HomePreview
         titleText.MaxLines = 2;
         titleText.TextWrapping = TextWrapping.Wrap;
         headings.Children.Add(titleText);
-        var resume = TrayButton(Symbol.Play, S("watchlist_c24fbf"), () => open(() => Select(View.Watchlist)), 48);
+        var resume = TrayButton(Symbol.Play, S("play_15ccab"), () => open(() => OpenSavedLecture(entry)), 48);
         AutomationProperties.SetAutomationId(resume, "tray.next.play");
         resume.CornerRadius = new CornerRadius(resume.Width / 2);
         resume.Background = Brush(CourseColor(course));
@@ -269,8 +269,7 @@ internal sealed partial class HomePreview
         }
     }
 
-    private void SelectCourse(long id) =>
-        navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, id));
+    private void SelectCourse(long id) => SelectNavigationItem(id);
 
     private Border TrayCourseArt(Course course, double size) => new()
     {

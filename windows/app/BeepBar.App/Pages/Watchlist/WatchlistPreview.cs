@@ -119,6 +119,11 @@ internal sealed partial class HomePreview
         string date = Day(entry.Date, "ddd d MMM");
         string detail = entry.Group == WatchlistGroup.Link ? S("added_from_a_webex_link_80eacb") + date : date;
         var row = Row(leading, title, detail, trailing, rowHeight: 50);
+        if (entry.CourseId is not null && entry.Number is not null)
+        {
+            row.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+            row.DoubleTapped += (_, _) => OpenSavedLecture(entry);
+        }
         AutomationProperties.SetAutomationId(row, $"watchlist.row[{index}]");
         return row;
     }

@@ -54,7 +54,7 @@ internal sealed partial class HomePreview
     private View currentView;
     private bool parityCourseSelection;
 
-    private enum View { Home, Watchlist, News, Course, Settings }
+    private enum View { Home, Watchlist, News, Course, Settings, Lecture }
 
     private HomePreview(bool dark, bool useContractFixture, bool isParity)
     {
@@ -115,6 +115,8 @@ internal sealed partial class HomePreview
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
         bool trayBoard = board is "WinTray" or "WinTrayDark";
+        bool fullBoard = board == "WinPlayer";
+        bool launchFullPlayer = fullBoard;
         var target = board switch
         {
             "WinHome" or "WinHomeDark" => View.Home,
@@ -122,10 +124,11 @@ internal sealed partial class HomePreview
             "WinNews" or "WinNewsDark" => View.News,
             "WinCourse" or "WinCourseDark" => View.Course,
             "WinSettings" or "WinSettingsDark" or "WinSettingsAspetto" => View.Settings,
+            "WinLecture" or "WinLectureDark" or "WinPlayer" => View.Lecture,
             _ => (View?)null,
         };
         if (isParity && target is null && !trayBoard)
-            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews, WinCourse, WinSettings and WinTray (and supported variants).");
+            return InvalidLaunch("Unknown parity board. Supported pages: WinHome, WinWatchlist, WinNews, WinCourse, WinSettings, WinTray, WinLecture and WinPlayer.");
 
         bool checkTray = args.Contains("--check-tray", StringComparer.Ordinal);
         int screenshot = Array.IndexOf(args, "--snapshot");
@@ -146,11 +149,12 @@ internal sealed partial class HomePreview
         int pageIndex = Array.IndexOf(args, "--preview-page");
         if (pageIndex >= 0)
         {
-            if (isParity || pageIndex + 1 >= args.Length
-                || !Enum.TryParse(args[pageIndex + 1], ignoreCase: true, out View page)
-                || page is not (View.Home or View.Watchlist or View.News or View.Course or View.Settings))
-                return InvalidLaunch("--preview-page requires Home, Watchlist, News, Course or Settings.");
-            target = page;
+            string? page = pageIndex + 1 < args.Length ? args[pageIndex + 1] : null;
+            launchFullPlayer = string.Equals(page, "Player", StringComparison.OrdinalIgnoreCase);
+            if (isParity) return InvalidLaunch("--preview-page is for the interactive preview.");
+            if (launchFullPlayer) target = View.Lecture;
+            else if (Enum.TryParse(page, ignoreCase: true, out View view) && Enum.IsDefined(view)) target = view;
+            else return InvalidLaunch("--preview-page requires Home, Watchlist, News, Course, Settings, Lecture or Player.");
         }
         bool useContractFixture = args.Contains("--contract-fixture", StringComparer.Ordinal);
         if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
@@ -160,6 +164,7 @@ internal sealed partial class HomePreview
         {
             parityCourseSelection = isParity && target == View.Course,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
+            capturePlayer = snapshotPath is not null,
         };
         if (trayBoard)
         {
@@ -174,23 +179,28 @@ internal sealed partial class HomePreview
             window.Activate();
             return true;
         }
-        var (root, titleBar) = preview.Build(target ?? View.Home);
+        var (root, titleBar) = preview.Build(target == View.Lecture ? View.Home : target ?? View.Home);
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
         window = new Window { Title = title, Content = root, ExtendsContentIntoTitleBar = true };
+        preview.previewWindow = window;
+        window.AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange) preview.UpdatePlaybackClock(); };
+        window.Closed += (_, _) => preview.playbackTimer?.Stop();
         window.SetTitleBar(titleBar);
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "BeepBar.ico"));
         var display = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary);
         var area = display.WorkArea;
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
-        int width = (int)Math.Round((previewSize?.Width ?? BoardWidth) * scale);
-        int height = (int)Math.Round((previewSize?.Height ?? BoardHeight) * scale);
+        double boardWidth = fullBoard ? 1440 : BoardWidth;
+        double boardHeight = fullBoard ? 900 : BoardHeight;
+        int width = (int)Math.Round((previewSize?.Width ?? boardWidth) * scale);
+        int height = (int)Math.Round((previewSize?.Height ?? boardHeight) * scale);
         if (isParity)
         {
             // With a custom title bar, the WinUI root can extend past the Win32 client area.
             // Capture a fixed CSS-sized root so that the extra caption area does not change board geometry.
-            root.Width = BoardWidth;
-            root.Height = BoardHeight;
+            root.Width = boardWidth;
+            root.Height = boardHeight;
             root.HorizontalAlignment = HorizontalAlignment.Left;
             root.VerticalAlignment = VerticalAlignment.Top;
             window.AppWindow.ResizeClient(new SizeInt32(width, height));
@@ -207,6 +217,7 @@ internal sealed partial class HomePreview
             }
         }
 
+        if (target == View.Lecture) preview.OpenSampleLecture(launchFullPlayer);
         if (snapshotPath is not null && !checkTray)
         {
             CaptureOnLoad(window, root, snapshotPath, includeBounds: isParity || previewSize is not null, async () =>
@@ -215,8 +226,10 @@ internal sealed partial class HomePreview
                 {
                     preview.Select(View.Home);
                     await preview.CheckNavigationAndSearch();
+                    preview.CheckLecturePreview();
                 }
-                if (target is View view && preview.currentView != view) preview.Select(view);
+                if (target == View.Lecture && preview.currentView != View.Lecture) preview.OpenSampleLecture(launchFullPlayer);
+                else if (target is View view && preview.currentView != view) preview.Select(view);
             });
         }
         else
@@ -398,26 +411,12 @@ internal sealed partial class HomePreview
         };
         navigation.ItemInvoked += (_, args) =>
         {
-            if (currentView == View.Settings && args.InvokedItemContainer is NavigationViewItem item) NavigateTo(item);
+            if (currentView is View.Settings or View.Lecture && args.InvokedItemContainer is NavigationViewItem item) NavigateTo(item);
         };
         if (initialView == View.Settings) Select(View.Home);
         Select(initialView);
         Render();
 
-        void NavigateTo(NavigationViewItem item)
-        {
-            courseFilter = item.Tag is long id ? id : null;
-            currentView = item.Tag is View view ? view : View.Course;
-            pageTitle.Text = currentView switch
-            {
-                View.Course when courseFilter is long selected => courses[selected].ShortName,
-                View.Watchlist => S("watchlist_c24fbf"),
-                View.News => S("what_s_new_4e976d"),
-                _ => S("home_e1cbe5"),
-            };
-            pageScroll.ChangeView(null, 0, null, disableAnimation: true);
-            Render();
-        }
         var title = new TitleBar
         {
             Height = 40, Title = S("beepbar_34eb1f"), RightHeader = search,
@@ -452,11 +451,29 @@ internal sealed partial class HomePreview
         var settingsShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = (VirtualKey)0xbc, Modifiers = VirtualKeyModifiers.Control };
         settingsShortcut.Invoked += (_, args) => { args.Handled = true; ShowSettings(); };
         root.KeyboardAccelerators.Add(settingsShortcut);
+        var fullShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F };
+        fullShortcut.Invoked += (_, e) =>
+        {
+            if (currentView != View.Lecture || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is TextBox) return;
+            e.Handled = true;
+            if (fullPlayer.Visibility == Visibility.Visible) ExitFullPlayer(); else ShowFullPlayer();
+        };
+        root.KeyboardAccelerators.Add(fullShortcut);
+        var exitFullShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.Escape };
+        exitFullShortcut.Invoked += (_, e) =>
+        {
+            if (fullPlayer.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            ExitFullPlayer();
+        };
+        root.KeyboardAccelerators.Add(exitFullShortcut);
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(title);
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
+        Grid.SetRowSpan(fullPlayer, 2);
+        root.Children.Add(fullPlayer);
         return (root, title);
     }
 
@@ -478,6 +495,7 @@ internal sealed partial class HomePreview
         {
             if (currentView == View.Watchlist) RenderWatchlist();
             else if (currentView == View.News) RenderNews();
+            else if (currentView == View.Lecture) RenderLecture();
             else if (currentView == View.Settings)
             {
                 settingsPage ??= BuildSettingsPreview();
@@ -605,12 +623,21 @@ internal sealed partial class HomePreview
             var next = new Grid { ColumnSpacing = 6 };
             next.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             next.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            next.Children.Add(new Border
+            var playNext = new Button
             {
                 Background = Brush("BbSurface2Brush"), CornerRadius = Radius, Padding = new Thickness(8, 0, 8, 0), Height = 36,
-                Child = Row(new SymbolIcon(Symbol.Play) { Foreground = Brush(color) }, $"L{course.NextNumber} · {course.NextTitle}", null,
+                BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Content = Row(new SymbolIcon(Symbol.Play) { Foreground = Brush(color) }, $"L{course.NextNumber} · {course.NextTitle}", null,
                     Text(course.NextProgress > 0 ? $"{course.NextProgress}%" : Duration(course.NextMinutes), "BbCaptionTextStyle", secondary: true), rowHeight: 36, inset: 0),
-            });
+            };
+            AutomationProperties.SetName(playNext, Format("resume_e7115f", course.NextTitle));
+            playNext.Click += (_, _) =>
+            {
+                var lesson = ReadCourseLessons(course).FirstOrDefault(candidate => candidate.Number == course.NextNumber)
+                    ?? new CourseLesson(course.NextNumber, course.NextTitle, fixture.Date ?? new DateOnly(2026, 12, 2), course.NextMinutes, course.NextProgress);
+                OpenLecture(course, lesson, play: true);
+            };
+            next.Children.Add(playNext);
             var attended = Badge($"✓ {S("in_class_ebe6a9")}", "BbOkBackgroundBrush", "BbOkInkBrush");
             Grid.SetColumn(attended, 1);
             next.Children.Add(attended);
@@ -721,11 +748,35 @@ internal sealed partial class HomePreview
     {
         if (view == View.Course) SelectCourse(fixture.Cards[0].CourseId);
         else if (view == View.Settings) ShowSettings();
-        else navigation.SelectedItem = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, view));
+        else SelectNavigationItem(view);
+    }
+
+    private void SelectNavigationItem(object tag)
+    {
+        var target = navigation.MenuItems.OfType<NavigationViewItem>().First(item => Equals(item.Tag, tag));
+        if (ReferenceEquals(navigation.SelectedItem, target)) NavigateTo(target);
+        else navigation.SelectedItem = target;
+    }
+
+    private void NavigateTo(NavigationViewItem item)
+    {
+        if (currentView == View.Lecture) LeaveLecture();
+        courseFilter = item.Tag is long id ? id : null;
+        currentView = item.Tag is View view ? view : View.Course;
+        pageTitle.Text = currentView switch
+        {
+            View.Course when courseFilter is long selected => courses[selected].ShortName,
+            View.Watchlist => S("watchlist_c24fbf"),
+            View.News => S("what_s_new_4e976d"),
+            _ => S("home_e1cbe5"),
+        };
+        pageScroll?.ChangeView(null, 0, null, disableAnimation: true);
+        Render();
     }
 
     private void ShowSettings()
     {
+        if (currentView == View.Lecture) LeaveLecture();
         currentView = View.Settings;
         pageScroll?.ChangeView(null, 0, null, disableAnimation: true);
         Render();

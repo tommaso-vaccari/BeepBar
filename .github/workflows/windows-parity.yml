@@ -27,7 +27,7 @@ permissions:
 
 jobs:
   home:
-    name: Compare Home, Course, Watchlist, News, Settings and tray
+    name: Compare Home, Course, Watchlist, News, Settings, tray, Lecture and Player
     runs-on: windows-2022
     timeout-minutes: 12
     steps:
@@ -53,6 +53,9 @@ jobs:
             docs/windows/parity/reference/WinSettings.*
             docs/windows/parity/reference/WinSettingsDark.*
             docs/windows/parity/reference/WinSettingsAspetto.*
+            docs/windows/parity/reference/WinLecture.*
+            docs/windows/parity/reference/WinLectureDark.*
+            docs/windows/parity/reference/WinPlayer.*
           sparse-checkout-cone-mode: false
       - uses: actions/setup-dotnet@v5
         with:
@@ -73,7 +76,7 @@ jobs:
           ./scripts/windows/capture-home-parity.ps1 `
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
             -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
-            -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto
+            -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
       - uses: actions/upload-artifact@v7
         with:

@@ -5193,6 +5193,8 @@ struct RecordingsControllerTests {
         try #require(world.liveSessions.last).onFailure(.streamRefused)
         world.player.failDuringPlayback(at: 900, error: nil)
         await settle("first recovery") { world.liveSessions.count == 2 }
+        // The fresh stream starts on Webex's own audio: fail it only once it is on the filter again.
+        await settleOnTheFilter()
         try #require(world.liveSessions.last).onFailure(.network)
         world.player.failDuringPlayback(at: 950, error: nil)
         await settle("second recovery") { world.liveSessions.count == 3 }

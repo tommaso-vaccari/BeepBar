@@ -63,10 +63,17 @@ internal sealed partial class HomePreview
             if (parityCourseSelection && course.CourseId == 101) selectedCourseLessons.UnionWith(new[] { 16, 17, 18 });
             showAllCourseLessons = false;
             materialsFilter = MaterialsFilter.All;
+            editingMaterial = null;
+            materialScrollOffset = 0;
+            scrollToExcluded = false;
         }
+        else if (materialsScroll is { IsLoaded: true }) materialScrollOffset = materialsScroll.VerticalOffset;
+        InitializeMaterialBoard(course);
+        materialFeedback.Content = null;
+        materialFeedback.Visibility = Visibility.Collapsed;
 
         CourseLesson[] lessons = ReadCourseLessons(course);
-        CourseMaterial[] materials = ReadCourseMaterials(course);
+        CourseMaterial[] materials = CourseMaterialFixtures(course);
         int watched = lessons.Count(lesson => CourseLessonDone(course, lesson));
         coursePage.Children.Clear();
         coursePage.Children.Add(BuildCourseCover(course, lessons, watched));
@@ -97,22 +104,24 @@ internal sealed partial class HomePreview
         panes.Unloaded += (_, _) => coursePage.SizeChanged -= ResizePane;
         coursePage.Children.Add(panes);
         Arrange();
+        DrawMaterialFeedback(course);
 
         void ResizePane(object sender, SizeChangedEventArgs args) => Arrange();
     }
 
     private Border BuildCourseCover(Course course, CourseLesson[] lessons, int watched)
     {
-        string ink = "BbOnAccentBrush";
         var cover = new StackPanel { Spacing = 5, VerticalAlignment = VerticalAlignment.Bottom };
-        var title = Text(course.Name, "BbHeroTitleTextStyle", color: ink);
+        var title = Text(course.Name, "BbHeroTitleTextStyle");
+        title.Foreground = OnMedia;
         title.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(title, "course.cover.title");
         cover.Children.Add(title);
         string status = course.Status is null ? string.Empty : $"● {S(CourseStatus(course.Status).Key)} · ";
         var metadata = Text(
             $"{status}{Format("to_watch_h_99a75e", lessons.Length - watched, course.HoursLeft)} · {Format("done_1c066a", Count("lessons_52d306", lessons.Length), watched)} · {course.ShortName}",
-            "BbCaptionTextStyle", color: ink);
+            "BbCaptionTextStyle");
+        metadata.Foreground = OnMedia;
         metadata.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(metadata, "course.cover.meta");
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom };
@@ -259,20 +268,29 @@ internal sealed partial class HomePreview
 
     private Border BuildCourseMaterialsPane(Course course, CourseMaterial[] materials)
     {
+        var excluded = materials.Where(file => materialEdits.IsExcluded(MaterialId(course.CourseId, file))).ToArray();
+        int downloaded = materials.Length - excluded.Length;
+        bool showExcluded = showExcludedMaterials.Contains(course.CourseId);
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
         foreach (var (option, label) in new[]
         {
             (MaterialsFilter.All, S("all_4a237e")), (MaterialsFilter.New, S("new_8a5281")), (MaterialsFilter.Yours, S("yours_11edd9")),
         })
-            tabs.Children.Add(CourseToggle(label, materialsFilter == option, () => { materialsFilter = option; RenderCourse(course); }));
+            tabs.Children.Add(CourseToggle(label, materialsFilter == option, () =>
+            {
+                materialsFilter = option;
+                editingMaterial = null;
+                RenderCourse(course);
+            }));
 
-        var heading = CoursePaneHeading("course.materials.header", S("materials_c1d7e8"), Count("files_edab2b", materials.Length), tabs);
+        var heading = CoursePaneHeading("course.materials.header", S("materials_c1d7e8"), Count("files_edab2b", downloaded), tabs);
         var list = new StackPanel();
         var labels = CourseFileColumns(Text(S("name_aa7f99"), "BbCaptionStrongTextStyle", secondary: true),
             S("modified_e62fac"), S("size_378b8a"), 32);
         labels.Background = Brush("BbFillBrush");
         list.Children.Add(labels);
-        var matching = materials.Where(file => Matches(file.Name, file.Folder) && materialsFilter switch
+        var matching = materials.Where(file => !materialEdits.IsExcluded(MaterialId(course.CourseId, file)) &&
+            Matches(materialEdits.Name(MaterialId(course.CourseId, file)), file.Folder) && materialsFilter switch
         {
             MaterialsFilter.New => file.State == "new",
             MaterialsFilter.Yours => file.State is "mine" or "conflict",
@@ -301,36 +319,32 @@ internal sealed partial class HomePreview
             AutomationProperties.SetAutomationId(folderButton, $"course.materials.row[{index++}]");
             list.Children.Add(folderButton);
             if (!expanded) continue;
-            foreach (CourseMaterial file in folder)
-            {
-                var label = Text(file.Name, "BbBodyStrongTextStyle");
-                var badge = file.State switch
-                {
-                    "new" => Badge(S("new_373317"), "BbNewBackgroundBrush", "BbNewInkBrush"),
-                    "mine" => Badge(S("edited_by_you_228724"), "BbFill2Brush", "BbSecondaryBrush"),
-                    _ => null,
-                };
-                var name = TrayRow(new SymbolIcon(Symbol.Document) { Width = 24, Foreground = Brush("BbAccentBrush") }, label, badge, 36);
-                if (badge is not null) name.SizeChanged += (_, e) => badge.Visibility = e.NewSize.Width < 240 ? Visibility.Collapsed : Visibility.Visible;
-                name.Margin = new Thickness(24, 0, 0, 0);
-                var fileRow = CourseFileColumns(name, file.Time ?? Day(file.Date, "d MMM"), file.Size, 38);
-                AutomationProperties.SetAutomationId(fileRow, $"course.materials.row[{index++}]");
-                list.Children.Add(fileRow);
-                var context = new MenuFlyout();
-                var details = new MenuFlyoutItem { Text = S("preview_5419f1") };
-                details.Click += async (_, _) => await OpenCourseMaterialPreview(file, fileRow);
-                context.Items.Add(details);
-                fileRow.ContextFlyout = context;
-                fileRow.DoubleTapped += async (_, _) => await OpenCourseMaterialPreview(file, fileRow);
-            }
+            foreach (CourseMaterial file in folder) list.Children.Add(BuildMaterialFileRow(course, file, materials, index++));
         }
         if (index == 0) list.Children.Add(Text(S("no_results_769bd0"), "BbBodyTextStyle", secondary: true));
+        if (showExcluded && excluded.Length > 0) list.Children.Add(BuildExcludedMaterials(course, excluded));
 
+        string excludes = excluded.Length == 1 ? S("1_excluded_46086b") : Count("excluded_ef977a", excluded.Length);
+        string status = $"{Count("files_edab2b", downloaded)} · {Format("updated_at_bb14b1", fixture.LastSync ?? string.Empty)}";
+        var footerText = Text(excluded.Length > 0 ? $"{status} · {excludes}" : status, "BbCaptionTextStyle", secondary: true);
+        footerText.TextWrapping = TextWrapping.Wrap;
+        FrameworkElement footerContent = footerText;
+        if (excluded.Length > 0)
+        {
+            var toggle = new HyperlinkButton { Content = showExcluded ? S("hide_excluded_64c996") : excludes, Padding = new Thickness(0) };
+            AutomationProperties.SetAutomationId(toggle, "course.materials.toggleExcluded");
+            toggle.Click += (_, _) =>
+            {
+                if (!showExcludedMaterials.Add(course.CourseId)) showExcludedMaterials.Remove(course.CourseId);
+                else scrollToExcluded = true;
+                editingMaterial = null;
+                RenderCourse(course);
+            };
+            footerContent = ResponsiveHeader(footerText, toggle, 345, 8);
+        }
         var footer = new Border
         {
-            MinHeight = 35, Padding = new Thickness(15, 5, 15, 5), Background = Brush("BbFillBrush"),
-            Child = Text($"{Count("files_edab2b", materials.Length)} · {Format("updated_at_bb14b1", fixture.LastSync ?? string.Empty)}",
-                "BbCaptionTextStyle", secondary: true),
+            MinHeight = 35, Padding = new Thickness(15, 5, 15, 5), Background = Brush("BbFillBrush"), Child = footerContent,
         };
         AutomationProperties.SetAutomationId(footer, "course.materials.footer");
         return CoursePane("course.materials", heading, list, footer);
@@ -381,6 +395,17 @@ internal sealed partial class HomePreview
         pane.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         pane.Children.Add(header);
         var scroll = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        if (id == "course.materials")
+        {
+            materialsScroll = scroll;
+            double offset = materialScrollOffset;
+            bool toEnd = scrollToExcluded;
+            scrollToExcluded = false;
+            scroll.Loaded += (_, _) =>
+            {
+                if (toEnd || offset > 0) scroll.ChangeView(null, toEnd ? scroll.ScrollableHeight : offset, null, disableAnimation: true);
+            };
+        }
         Grid.SetRow(scroll, 1);
         pane.Children.Add(scroll);
         if (footer is not null)

@@ -307,7 +307,7 @@ internal sealed partial class HomePreview
     {
         var rows = new StackPanel { Spacing = 2 };
         rows.Children.Add(Text(S("materials_for_this_lesson_e5d8cd"), "BbSubtitleTextStyle"));
-        var materials = ReadCourseMaterials(course);
+        var materials = ReadCourseMaterials(course).Where(file => !materialEdits.IsExcluded(MaterialId(course.CourseId, file)));
         var files = IsSampleLecture(course, lesson)
             ? materials.Where(file => file.Name.StartsWith("Lecture 15", StringComparison.Ordinal)
                 || file.Name.StartsWith("Lab 06", StringComparison.Ordinal) || file.Name == "Appunti L15.md")
@@ -315,10 +315,11 @@ internal sealed partial class HomePreview
         int index = 0;
         foreach (CourseMaterial file in files)
         {
+            string title = materialEdits.Name(MaterialId(course.CourseId, file));
             var row = Row(new SymbolIcon(Symbol.Document) { Width = 28, Foreground = Brush("BbAccentBrush") },
-                file.Name, $"{file.Folder} · {file.Size}", rowHeight: 50);
+                title, $"{file.Folder} · {file.Size}", rowHeight: 50);
             row.Background = new SolidColorBrush(Colors.Transparent);
-            row.DoubleTapped += async (_, _) => await OpenCourseMaterialPreview(file, row);
+            row.DoubleTapped += async (_, _) => await OpenCourseMaterialPreview(file with { Name = title }, row);
             AutomationProperties.SetAutomationId(row, $"lecture.materials.row[{index++}]");
             rows.Children.Add(row);
         }

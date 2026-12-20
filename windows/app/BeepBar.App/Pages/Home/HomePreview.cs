@@ -138,7 +138,7 @@ internal sealed partial class HomePreview
             "WinHome" or "WinHomeDark" => View.Home,
             "WinWatchlist" or "WinWatchlistDark" => View.Watchlist,
             "WinNews" or "WinNewsDark" => View.News,
-            "WinCourse" or "WinCourseDark" => View.Course,
+            "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" => View.Course,
             "WinSettings" or "WinSettingsDark" or "WinSettingsAspetto" => View.Settings,
             "WinLecture" or "WinLectureDark" or "WinPlayer" => View.Lecture,
             _ => (View?)null,
@@ -175,10 +175,27 @@ internal sealed partial class HomePreview
         bool useContractFixture = args.Contains("--contract-fixture", StringComparer.Ordinal);
         if (isParity && useContractFixture) return InvalidLaunch("--parity reads the selected board's fixture.");
 
-        bool dark = isParity ? board?.EndsWith("Dark", StringComparison.Ordinal) == true : args.Contains("--dark", StringComparer.Ordinal);
+        var materialsVariant = board switch
+        {
+            "WinCourseExcluded" => CourseMaterialsBoard.Excluded,
+            "WinCourseRename" => CourseMaterialsBoard.Rename,
+            "WinCourseTrash" => CourseMaterialsBoard.Trash,
+            _ => CourseMaterialsBoard.Default,
+        };
+        int materialsIndex = Array.IndexOf(args, "--preview-materials");
+        if (materialsIndex >= 0)
+        {
+            string? mode = materialsIndex + 1 < args.Length ? args[materialsIndex + 1] : null;
+            if (isParity || onboardingStep > 0 || !Enum.TryParse(mode, ignoreCase: true, out materialsVariant) || !Enum.IsDefined(materialsVariant))
+                return InvalidLaunch("--preview-materials requires Excluded, Rename, Trash or Default in the main interactive preview.");
+            target = View.Course;
+        }
+        bool dark = isParity ? board is "WinCourseExcluded" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
+            : args.Contains("--dark", StringComparer.Ordinal);
         var preview = new HomePreview(dark, useContractFixture, isParity)
         {
-            parityCourseSelection = isParity && target == View.Course,
+            parityCourseSelection = board is "WinCourse" or "WinCourseDark",
+            courseMaterialsBoard = materialsVariant,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
             capturePlayer = snapshotPath is not null,
         };
@@ -247,6 +264,7 @@ internal sealed partial class HomePreview
                     preview.Select(View.Home);
                     await preview.CheckNavigationAndSearch();
                     preview.CheckLecturePreview();
+                    preview.CheckMaterialFixtureEdits();
                 }
                 if (target == View.Lecture && preview.currentView != View.Lecture) preview.OpenSampleLecture(launchFullPlayer);
                 else if (target is View view && preview.currentView != view) preview.Select(view);
@@ -494,11 +512,21 @@ internal sealed partial class HomePreview
             ExitFullPlayer();
         };
         root.KeyboardAccelerators.Add(exitFullShortcut);
+        var undoMaterialShortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = VirtualKeyModifiers.Control };
+        undoMaterialShortcut.Invoked += (_, e) =>
+        {
+            if (currentView != View.Course || courseFilter is not long id || editingMaterial is not null
+                || Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root.XamlRoot) is TextBox) return;
+            e.Handled = UndoMaterialChange(courses[id]);
+        };
+        root.KeyboardAccelerators.Add(undoMaterialShortcut);
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(title);
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
+        Grid.SetRow(materialFeedback, 1);
+        root.Children.Add(materialFeedback);
         Grid.SetRowSpan(fullPlayer, 2);
         root.Children.Add(fullPlayer);
         return (root, title);
@@ -513,6 +541,11 @@ internal sealed partial class HomePreview
 
     private void Render()
     {
+        if (currentView != View.Course)
+        {
+            materialFeedback.Content = null;
+            materialFeedback.Visibility = Visibility.Collapsed;
+        }
         bool hasDedicatedPage = currentView != View.Home;
         pageHeader.Visibility = currentView == View.Settings ? Visibility.Collapsed : Visibility.Visible;
         pageHeader.Margin = new Thickness(0, 0, 0, currentView == View.Course ? 8 : 12);

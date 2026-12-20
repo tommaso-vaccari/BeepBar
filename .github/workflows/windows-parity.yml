@@ -50,6 +50,9 @@ jobs:
             docs/windows/parity/reference/WinTrayDark.*
             docs/windows/parity/reference/WinCourse.*
             docs/windows/parity/reference/WinCourseDark.*
+            docs/windows/parity/reference/WinCourseExcluded.*
+            docs/windows/parity/reference/WinCourseRename.*
+            docs/windows/parity/reference/WinCourseTrash.*
             docs/windows/parity/reference/WinSettings.*
             docs/windows/parity/reference/WinSettingsDark.*
             docs/windows/parity/reference/WinSettingsAspetto.*
@@ -80,7 +83,7 @@ jobs:
           ./scripts/windows/capture-home-parity.ps1 `
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
             -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
-            -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark
+            -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
       - uses: actions/upload-artifact@v7
         with:

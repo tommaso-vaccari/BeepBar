@@ -315,11 +315,13 @@ internal sealed partial class HomePreview
         int index = 0;
         foreach (CourseMaterial file in files)
         {
-            string title = materialEdits.Name(MaterialId(course.CourseId, file));
+            var id = MaterialId(course.CourseId, file);
+            string title = materialEdits.Name(id);
+            string folder = materialEdits.Folder(id);
             var row = Row(new SymbolIcon(Symbol.Document) { Width = 28, Foreground = Brush("BbAccentBrush") },
-                title, $"{file.Folder} · {file.Size}", rowHeight: 50);
+                title, $"{folder} · {file.Size}", rowHeight: 50);
             row.Background = new SolidColorBrush(Colors.Transparent);
-            row.DoubleTapped += async (_, _) => await OpenCourseMaterialPreview(file with { Name = title }, row);
+            row.DoubleTapped += async (_, _) => await OpenCourseMaterialPreview(file with { Name = title, Folder = folder }, row);
             AutomationProperties.SetAutomationId(row, $"lecture.materials.row[{index++}]");
             rows.Children.Add(row);
         }

@@ -15,15 +15,17 @@ internal sealed partial class HomePreview
 
     // Keep commands keyed by fixture identity even after changing the name shown in the UI.
     private readonly record struct PreviewMaterialId(long CourseId, string Folder, string OriginalName);
-    private readonly record struct PreviewMaterialUndo(PreviewMaterialId Id, string? PreviousName);
+    private readonly record struct PreviewMaterialUndo(PreviewMaterialId Id, string? PreviousName, string? PreviousFolder = null);
     private sealed record PreviewMaterialNotice(long CourseId, string Text, PreviewMaterialUndo Undo);
 
     private sealed class PreviewMaterialEdits
     {
         private readonly Dictionary<PreviewMaterialId, string> renamed = [];
+        private readonly Dictionary<PreviewMaterialId, string> moved = [];
         private readonly HashSet<PreviewMaterialId> excluded = [];
 
         internal string Name(PreviewMaterialId id) => renamed.GetValueOrDefault(id, id.OriginalName);
+        internal string Folder(PreviewMaterialId id) => moved.GetValueOrDefault(id, id.Folder);
         internal bool IsExcluded(PreviewMaterialId id) => excluded.Contains(id);
         internal void Exclude(PreviewMaterialId id) => excluded.Add(id);
         internal void Restore(PreviewMaterialId id) => excluded.Remove(id);
@@ -31,6 +33,11 @@ internal sealed partial class HomePreview
         {
             if (name == id.OriginalName) renamed.Remove(id);
             else renamed[id] = name;
+        }
+        internal void Move(PreviewMaterialId id, string folder)
+        {
+            if (folder == id.Folder) moved.Remove(id);
+            else moved[id] = folder;
         }
     }
 
@@ -151,17 +158,7 @@ internal sealed partial class HomePreview
         };
         AutomationProperties.SetName(rowButton, title);
         AutomationProperties.SetAutomationId(rowButton, $"course.materials.row[{index}]");
-        var context = new MenuFlyout();
-        var details = new MenuFlyoutItem { Text = S("preview_5419f1") };
-        details.Click += async (_, _) => await PreviewFile();
-        var rename = new MenuFlyoutItem { Text = S("rename_4133b8") };
-        rename.Click += (_, _) => BeginRename();
-        var trash = new MenuFlyoutItem { Text = S("move_to_trash_c226bf") };
-        trash.Click += async (_, _) => await TrashFile();
-        context.Items.Add(details);
-        context.Items.Add(rename);
-        context.Items.Add(trash);
-        rowButton.ContextFlyout = context;
+        rowButton.ContextFlyout = MenuFlyoutWith(close => BuildFileMenu(course, file, files, rowButton, close, PreviewFile, BeginRename, TrashFile));
         rowButton.DoubleTapped += async (_, _) => await PreviewFile();
         rowButton.KeyDown += async (_, e) =>
         {
@@ -171,24 +168,29 @@ internal sealed partial class HomePreview
         };
         return rowButton;
 
-        Task PreviewFile() => OpenCourseMaterialPreview(file with { Name = title }, rowButton);
+        Task PreviewFile() => OpenCourseMaterialPreview(file with { Name = title, Folder = materialEdits.Folder(id) }, rowButton);
 
-        void BeginRename()
-        {
-            if (materialDialogOpen) return;
-            editingMaterial = id;
-            seededRename = null;
-            RenderCourse(course);
-        }
+        void BeginRename() => BeginMaterialRename(course, id);
 
-        async Task TrashFile()
-        {
-            if (!await ConfirmMaterialChange(rowButton, S("move_to_trash_c226bf"),
-                $"{title} · {S("no_longer_downloaded_31a62d")}", S("move_to_trash_c226bf"))) return;
-            StagePreviewTrash(id);
-            if (editingMaterial == id) { editingMaterial = null; seededRename = null; }
-            if (currentView == View.Course && courseFilter == course.CourseId) RenderCourse(course);
-        }
+        Task TrashFile() => RequestMaterialTrash(course, id, rowButton);
+    }
+
+    private void BeginMaterialRename(Course course, PreviewMaterialId id)
+    {
+        if (materialDialogOpen) return;
+        editingMaterial = id;
+        seededRename = null;
+        RenderCourse(course);
+    }
+
+    private async Task RequestMaterialTrash(Course course, PreviewMaterialId id, FrameworkElement anchor)
+    {
+        string title = materialEdits.Name(id);
+        if (!await ConfirmMaterialChange(anchor, S("move_to_trash_c226bf"),
+            $"{title} · {S("no_longer_downloaded_31a62d")}", S("move_to_trash_c226bf"))) return;
+        StagePreviewTrash(id);
+        if (editingMaterial == id) { editingMaterial = null; seededRename = null; }
+        if (currentView == View.Course && courseFilter == course.CourseId) RenderCourse(course);
     }
 
     private Grid MaterialFileGrid(FrameworkElement label, CourseMaterial file, string displayName)
@@ -223,16 +225,23 @@ internal sealed partial class HomePreview
 
     private string? RenameMaterialError(PreviewMaterialId id, string proposed, CourseMaterial[] files)
     {
-        if (string.IsNullOrWhiteSpace(proposed) || proposed is "." or ".." || proposed.EndsWith('.')
-            || proposed.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-            return "rename_failed_cf5a5c";
+        if (!ValidMaterialName(proposed)) return "rename_failed_cf5a5c";
+        return HasMaterialNameInFolder(id, materialEdits.Folder(id), proposed, files) ? "an_item_with_this_name_already_exists_3e6764" : null;
+    }
+
+    private static bool ValidMaterialName(string value) =>
+        !string.IsNullOrWhiteSpace(value) && value is not ("." or "..") && !value.EndsWith('.')
+        && value.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+
+    private bool HasMaterialNameInFolder(PreviewMaterialId id, string folder, string name, CourseMaterial[] files)
+    {
         foreach (CourseMaterial file in files)
         {
             var other = MaterialId(id.CourseId, file);
-            if (other != id && other.Folder == id.Folder && string.Equals(materialEdits.Name(other), proposed, StringComparison.OrdinalIgnoreCase))
-                return "an_item_with_this_name_already_exists_3e6764";
+            if (other != id && materialEdits.Folder(other) == folder && string.Equals(materialEdits.Name(other), name, StringComparison.OrdinalIgnoreCase))
+                return true;
         }
-        return null;
+        return false;
     }
 
     private void EndMaterialRename(Course course)
@@ -310,8 +319,9 @@ internal sealed partial class HomePreview
     private bool UndoMaterialChange(Course course)
     {
         if (materialNotice?.Undo is not { } action || action.Id.CourseId != course.CourseId) return false;
-        if (action.PreviousName is null) materialEdits.Restore(action.Id);
-        else materialEdits.Rename(action.Id, action.PreviousName);
+        if (action.PreviousFolder is not null) materialEdits.Move(action.Id, action.PreviousFolder);
+        else if (action.PreviousName is not null) materialEdits.Rename(action.Id, action.PreviousName);
+        else materialEdits.Restore(action.Id);
         materialNotice = null;
         RenderCourse(course);
         return true;
@@ -328,7 +338,9 @@ internal sealed partial class HomePreview
             throw new InvalidOperationException("The renamed material lost its identity when excluded.");
         edits.Restore(first);
         edits.Rename(first, first.OriginalName);
+        edits.Move(first, "Esami");
         if (edits.IsExcluded(first) || edits.Name(first) != other.OriginalName ||
+            edits.Folder(first) != "Esami" || edits.Folder(other) != "Slide" ||
             RenameMaterialError(first, "Lecture 23 - training IN Practice.pdf", NamlMaterials) is null ||
             RenameMaterialError(first, @"..\bad.pdf", NamlMaterials) is null ||
             RenameMaterialError(first, "L16.pdf", NamlMaterials) is not null)

@@ -119,7 +119,7 @@ internal sealed partial class HomePreview
         cover.Children.Add(title);
         string status = course.Status is null ? string.Empty : $"● {S(CourseStatus(course.Status).Key)} · ";
         var metadata = Text(
-            $"{status}{Format("to_watch_h_99a75e", lessons.Length - watched, course.HoursLeft)} · {Format("done_1c066a", Count("lessons_52d306", lessons.Length), watched)} · {course.ShortName}",
+            $"{status}{Format("to_watch_h_99a75e", lessons.Length - watched, course.HoursLeft)} · {Format("done_1c066a", Count("lessons_52d306", lessons.Length), watched)} · {PreviewCoursePath(course)}",
             "BbCaptionTextStyle");
         metadata.Foreground = OnMedia;
         metadata.TextWrapping = TextWrapping.Wrap;
@@ -290,14 +290,14 @@ internal sealed partial class HomePreview
         labels.Background = Brush("BbFillBrush");
         list.Children.Add(labels);
         var matching = materials.Where(file => !materialEdits.IsExcluded(MaterialId(course.CourseId, file)) &&
-            Matches(materialEdits.Name(MaterialId(course.CourseId, file)), file.Folder) && materialsFilter switch
+            Matches(materialEdits.Name(MaterialId(course.CourseId, file)), materialEdits.Folder(MaterialId(course.CourseId, file))) && materialsFilter switch
         {
             MaterialsFilter.New => file.State == "new",
             MaterialsFilter.Yours => file.State is "mine" or "conflict",
             _ => true,
         });
         int index = 0;
-        foreach (var folder in matching.GroupBy(file => file.Folder))
+        foreach (var folder in matching.GroupBy(file => materialEdits.Folder(MaterialId(course.CourseId, file))))
         {
             var folderKey = (course.CourseId, folder.Key);
             bool expanded = (folder.Key != "Esami" || materialsFilter != MaterialsFilter.All || filter.Length > 0)

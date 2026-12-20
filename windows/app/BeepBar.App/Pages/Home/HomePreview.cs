@@ -135,10 +135,10 @@ internal sealed partial class HomePreview
         }
         var target = board switch
         {
-            "WinHome" or "WinHomeDark" => View.Home,
+            "WinHome" or "WinHomeDark" or "WinCourseMenu" => View.Home,
             "WinWatchlist" or "WinWatchlistDark" => View.Watchlist,
             "WinNews" or "WinNewsDark" => View.News,
-            "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" => View.Course,
+            "WinCourse" or "WinCourseDark" or "WinCourseExcluded" or "WinCourseRename" or "WinCourseTrash" or "WinCourseCtx" => View.Course,
             "WinSettings" or "WinSettingsDark" or "WinSettingsAspetto" => View.Settings,
             "WinLecture" or "WinLectureDark" or "WinPlayer" => View.Lecture,
             _ => (View?)null,
@@ -190,12 +190,22 @@ internal sealed partial class HomePreview
                 return InvalidLaunch("--preview-materials requires Excluded, Rename, Trash or Default in the main interactive preview.");
             target = View.Course;
         }
+        var menuVariant = board switch { "WinCourseMenu" => CourseMenuBoard.Course, "WinCourseCtx" => CourseMenuBoard.File, _ => CourseMenuBoard.None };
+        int menuIndex = Array.IndexOf(args, "--preview-menu");
+        if (menuIndex >= 0)
+        {
+            string? mode = menuIndex + 1 < args.Length ? args[menuIndex + 1] : null;
+            if (isParity || onboardingStep > 0 || !Enum.TryParse(mode, ignoreCase: true, out menuVariant) || menuVariant is not (CourseMenuBoard.Course or CourseMenuBoard.File))
+                return InvalidLaunch("--preview-menu requires Course or File in the main interactive preview.");
+            target = menuVariant == CourseMenuBoard.Course ? View.Home : View.Course;
+        }
         bool dark = isParity ? board is "WinCourseExcluded" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
             : args.Contains("--dark", StringComparer.Ordinal);
         var preview = new HomePreview(dark, useContractFixture, isParity)
         {
             parityCourseSelection = board is "WinCourse" or "WinCourseDark",
             courseMaterialsBoard = materialsVariant,
+            courseMenuBoard = menuVariant,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
             capturePlayer = snapshotPath is not null,
         };
@@ -348,12 +358,15 @@ internal sealed partial class HomePreview
                 Tag = course.CourseId,
             };
             var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            label.Children.Add(new Border { Background = Brush(CourseColor(course)), CornerRadius = Radius, Width = 22, Height = 22 });
+            var swatch = new Border { Background = Brush(CourseColor(course)), CornerRadius = Radius, Width = 22, Height = 22 };
+            courseSwatches.Add(course.CourseId, swatch);
+            label.Children.Add(swatch);
             label.Children.Add(Text(course.ShortName, "BbBodyTextStyle"));
             item.Content = label;
             if (course.NewFiles + course.Mark > 0) item.InfoBadge = new InfoBadge { Value = course.NewFiles + course.Mark, Background = Brush("BbNewBrush") };
             AutomationProperties.SetName(item, course.Name);
             AutomationProperties.SetAutomationId(item, $"nav.item[{navIndex++}]");
+            item.ContextFlyout = MenuFlyoutWith(close => BuildCourseMenu(course, item, close));
             navigation.MenuItems.Add(item);
         }
         if (fixture.Unsynced is { Length: > 0 })
@@ -392,23 +405,35 @@ internal sealed partial class HomePreview
         headings.Children.Add(resultsTitle);
         resultsTitle.TextWrapping = TextWrapping.Wrap;
         header.Children.Add(headings);
-        var commands = new Grid { ColumnSpacing = 10, VerticalAlignment = VerticalAlignment.Center };
-        commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var commands = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < 5; i++) commands.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         commands.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         commands.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var sync = new Button { Content = S("sync_36d337"), IsEnabled = false, HorizontalAlignment = HorizontalAlignment.Left };
         if (fixture.LastSync is not null)
         {
             AutomationProperties.SetAutomationId(commands, "page.commandBar");
-            if (fixture.ViewLabel is not null) commands.Children.Add(new DropDownButton { Content = fixture.ViewLabel, IsEnabled = false });
-            var status = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            courseToolbar.Visibility = courseMore.Visibility = Visibility.Collapsed;
+            courseToolbar.Margin = courseMore.Margin = new Thickness(0, 0, 10, 0);
+            commands.Children.Add(courseToolbar);
+            Grid.SetColumn(courseMore, 2);
+            commands.Children.Add(courseMore);
+            if (fixture.ViewLabel is not null)
+            {
+                var views = new DropDownButton { Content = fixture.ViewLabel, IsEnabled = false, Margin = new Thickness(0, 0, 10, 0) };
+                Grid.SetColumn(views, 1);
+                commands.Children.Add(views);
+            }
+            var status = new StackPanel
+            {
+                Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            };
             status.Children.Add(Text("●", "BbCaptionTextStyle", color: "BbOkInkBrush"));
             status.Children.Add(Text(Format("updated_at_bb14b1", fixture.LastSync), "BbCaptionTextStyle", secondary: true));
-            Grid.SetColumn(status, 1);
+            Grid.SetColumn(status, 3);
             commands.Children.Add(status);
-            Grid.SetColumn(sync, 2);
+            Grid.SetColumn(sync, 4);
             commands.Children.Add(sync);
             Grid.SetColumn(commands, 1);
             header.Children.Add(commands);
@@ -418,13 +443,14 @@ internal sealed partial class HomePreview
         header.SizeChanged += (_, e) =>
         {
             bool narrow = e.NewSize.Width < 540;
+            courseToolbar.Visibility = currentView == View.Course && e.NewSize.Width >= 730 ? Visibility.Visible : Visibility.Collapsed;
             header.ColumnSpacing = narrow ? 0 : 12;
             Grid.SetRow(commands, narrow ? 1 : 0);
             Grid.SetColumn(commands, narrow ? 0 : 1);
             commands.Margin = new Thickness(0, narrow ? 8 : 0, 0, 0);
-            bool wrapCommands = e.NewSize.Width < 400;
+            bool wrapCommands = e.NewSize.Width < (currentView == View.Course ? 440 : 400);
             Grid.SetRow(sync, wrapCommands ? 1 : 0);
-            Grid.SetColumn(sync, wrapCommands ? 0 : 2);
+            Grid.SetColumn(sync, wrapCommands ? 1 : 4);
             commands.RowSpacing = wrapCommands ? 6 : 0;
         };
 
@@ -529,6 +555,7 @@ internal sealed partial class HomePreview
         root.Children.Add(materialFeedback);
         Grid.SetRowSpan(fullPlayer, 2);
         root.Children.Add(fullPlayer);
+        AddCourseMenuCapture(root);
         return (root, title);
     }
 
@@ -541,6 +568,8 @@ internal sealed partial class HomePreview
 
     private void Render()
     {
+        DrawCourseToolbar(currentView == View.Course && courseFilter is long courseId ? courses[courseId] : null);
+        courseToolbar.Visibility = currentView == View.Course && pageHeader.ActualWidth >= 730 ? Visibility.Visible : Visibility.Collapsed;
         if (currentView != View.Course)
         {
             materialFeedback.Content = null;
@@ -782,7 +811,7 @@ internal sealed partial class HomePreview
         return bars;
     }
 
-    private static string CourseColor(Course course) => $"BbCourse{course.HueIndex % 10 + 1:00}Brush";
+    private string CourseColor(Course course) => $"BbCourse{courseHues.GetValueOrDefault(course.CourseId, course.HueIndex) % 10 + 1:00}Brush";
 
     private static (string Key, string Ink) CourseStatus(string status) => status switch
     {

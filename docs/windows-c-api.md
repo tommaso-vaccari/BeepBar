@@ -134,6 +134,8 @@ Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #
 
 *Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
 
+`destroy` does not wait for engine work, so the old engine can outlive it for a moment. Until it is released, `create` returns `NULL` with `E_BUSY`; the host retries.
+
 ### `config_json`, schemaVersion 1
 
 ```json

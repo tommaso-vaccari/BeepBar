@@ -109,7 +109,9 @@ typedef void *beepbar_engine_t;
    Directories absolute; unknown keys ignored. Returns NULL on error and sets *status
    (if status is not NULL): malformed JSON, missing key or bad value E_INVALID_ARGUMENT;
    schemaVersion other than 1 E_UNSUPPORTED; a directory that cannot be created E_IO.
-   *status = OK on success. Opens nothing on the network; loads the settings file. */
+   *status = OK on success. Opens nothing on the network; loads the settings file.
+   One live engine per process: E_BUSY while one exists, and for a moment after destroy
+   until the old engine is released; retry. */
 beepbar_engine_t beepbar_engine_create(const char *config_json, int32_t *status);
 
 /* cb(context, event, generation). No payload: read the model again. Serial Core context,

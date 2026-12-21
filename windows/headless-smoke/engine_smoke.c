@@ -131,8 +131,13 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);
     beepbar_engine_destroy(engine);
 
-    /* Destroy releases the live slot, so a new engine can be created. */
-    beepbar_engine_t again = beepbar_engine_create(config, &status);
+    /* The slot frees once the destroyed engine is really gone; until then create says E_BUSY. */
+    beepbar_engine_t again = NULL;
+    for (int i = 0; i < 1000; ++i) {
+        again = beepbar_engine_create(config, &status);
+        if (again != NULL || status != BEEPBAR_E_BUSY) break;
+        pause_short();
+    }
     CHECK(again != NULL && status == BEEPBAR_OK);
     beepbar_engine_destroy(again);
     return 0;

@@ -35,6 +35,21 @@ struct StaticPowerStatus: PowerStatus {
     var isLowPower: Bool { false }
 }
 
+/// Releases the process's engine slot when the settings store lets go of it, which is after the engine
+/// and every task still holding it are gone and after the store's last write (its `deinit` runs before
+/// its properties are released).
+final class LeasedSettingsFile: SettingsFile {
+    private let file: PrivateSettingsFile
+
+    init(_ file: PrivateSettingsFile) { self.file = file }
+
+    deinit { EngineSlot.shared.release() }
+
+    func read() throws -> Data? { try file.read() }
+    func replace(with data: Data) throws { try file.replace(with: data) }
+    func moveAsideCorrupt() throws { try file.moveAsideCorrupt() }
+}
+
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped
 /// rather than stopping the engine. Rotation, size cap and redaction are not in slice 1.
 final class EngineFileLog: EngineLog, @unchecked Sendable {

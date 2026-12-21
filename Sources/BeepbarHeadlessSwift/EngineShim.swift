@@ -135,6 +135,8 @@ final class EngineHandle: @unchecked Sendable {
 }
 
 /// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
+/// After destroy the slot stays claimed until the old engine is really gone (`LeasedSettingsFile`), so two
+/// engines never write the same data directory.
 final class EngineSlot: @unchecked Sendable {
     static let shared = EngineSlot()
     private let lock = NSLock()
@@ -231,7 +233,7 @@ enum EngineFactory {
         }
         let clock = SystemEngineClock()
         let log = EngineFileLog(directory: logURL)
-        let settings = JSONSettingsStore(file: PrivateSettingsFile(directory: appURL), clock: clock, log: log)
+        let settings = JSONSettingsStore(file: LeasedSettingsFile(PrivateSettingsFile(directory: appURL)), clock: clock, log: log)
         let platform = EnginePlatform(
             clock: clock, settings: settings, credentials: DPAPICredentialStore(directory: appURL),
             network: StaticNetworkStatus(), power: StaticPowerStatus(),
@@ -289,8 +291,8 @@ public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
     handle.engine.requestShutdown()
+    // The slot is not released here: `LeasedSettingsFile` does it once the engine is gone.
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
-    EngineSlot.shared.release()
 }
 
 @_cdecl("beepbar_engine_set_observer")

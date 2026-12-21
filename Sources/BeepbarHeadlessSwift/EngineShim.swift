@@ -173,6 +173,8 @@ enum EngineFactory {
               let language = AppLanguage(rawValue: config.language),
               config.channel == "stable" || config.channel == "beta"
         else { return .failure(.invalidArgument) }
+        // TODO(#463, later slice): `channel` is validated but not stored. EngineConfig has no channel field and
+        // the coordinator decided not to invent one here; the consuming slice decides where it lives.
         return .success(EngineConfigDocument(appDataDir: config.appDataDir, logDir: config.logDir, language: language))
     }
 

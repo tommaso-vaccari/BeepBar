@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Core.Interop;
 
@@ -45,6 +47,17 @@ public sealed unsafe class Engine : IDisposable
         int status = _native.EngineRead(_handle.DangerousGetHandle(), model, arg, out nint buffer);
         using var core = new CoreString(_native, buffer);
         if (status == Status.Ok && !core.IsInvalid) json = core.ToString();
+        return status;
+    }
+
+    /// <summary>Reads a typed snapshot from an engine created against ABI 0.2 or newer.</summary>
+    /// <exception cref="JsonException">The Core reported success with an invalid or missing model.</exception>
+    public int Read<T>(long arg, out T? snapshot) where T : class, IReadModel
+    {
+        snapshot = null;
+        int status = Read(T.ModelId, arg, out string? json);
+        if (status == Status.Ok)
+            snapshot = ContractJson.ParseReadModel<T>(json ?? throw new JsonException("Core returned no read model"));
         return status;
     }
 

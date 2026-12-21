@@ -17,7 +17,14 @@ internal sealed partial class HomePreview
 
     private FrameworkElement BuildTrayPanel(Action<Action?> open, Action quit, Action? resize = null)
     {
-        var root = new Grid { Background = Brush("BbAcrylicBrush"), RequestedTheme = navigation.RequestedTheme };
+        bool dark = navigation.RequestedTheme == ElementTheme.Dark;
+        var acrylic = ((SolidColorBrush)Brush("BbAcrylicBrush")).Color;
+        var tint = ((SolidColorBrush)Brush("BbTint1Brush")).Color;
+        var panelBackground = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+        panelBackground.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(acrylic, tint, dark ? .45 : .34) });
+        panelBackground.GradientStops.Add(new GradientStop { Offset = dark ? .50 : .46, Color = acrylic });
+        panelBackground.GradientStops.Add(new GradientStop { Offset = 1, Color = acrylic });
+        var root = new Grid { Background = panelBackground, RequestedTheme = navigation.RequestedTheme };
         AutomationProperties.SetAutomationId(root, "tray.panel");
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -28,8 +35,8 @@ internal sealed partial class HomePreview
         var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 0) };
         var hero = new Border();
         body.Children.Add(hero);
-        var list = new ToggleButton { Content = new SymbolIcon(Symbol.List), Width = 36, Height = 30 };
-        var grid = new ToggleButton { Content = new SymbolIcon(Symbol.ViewAll), Width = 36, Height = 30 };
+        var list = new ToggleButton { Width = 32, Height = 24, Padding = new Thickness(0) };
+        var grid = new ToggleButton { Width = 32, Height = 24, Padding = new Thickness(0) };
         AutomationProperties.SetName(list, S("list_ead496"));
         AutomationProperties.SetName(grid, S("grid_a1b9db"));
         AutomationProperties.SetAutomationId(list, "tray.layout.list");
@@ -76,7 +83,9 @@ internal sealed partial class HomePreview
         var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         commands.Children.Add(TrayButton(Symbol.Folder, S("open_courses_folder_a23c9d"), null, 40));
         commands.Children.Add(TrayButton(Symbol.Setting, S("settings_456822"), () => open(ShowSettings), 40));
-        commands.Children.Add(TrayButton(Symbol.Cancel, S("quit_beepbar_337fc3"), quit, 40));
+        var quitButton = TrayButton(Symbol.Cancel, S("quit_beepbar_337fc3"), quit, 40);
+        quitButton.Content = TrayGlyph("power", 18, Brush("BbLabelBrush"));
+        commands.Children.Add(quitButton);
         for (int i = 0; i < commands.Children.Count; i++)
             AutomationProperties.SetAutomationId(commands.Children[i], $"tray.tile[{i}]");
         var footer = new Border
@@ -97,6 +106,11 @@ internal sealed partial class HomePreview
         {
             list.IsChecked = !trayGrid;
             grid.IsChecked = trayGrid;
+            list.Background = Brush(trayGrid ? "BbFill2Brush" : "BbSurface2Brush");
+            grid.Background = Brush(trayGrid ? "BbSurface2Brush" : "BbFill2Brush");
+            list.BorderThickness = grid.BorderThickness = new Thickness(0);
+            list.Content = TrayGlyph("list", 14, Brush(trayGrid ? "BbSecondaryBrush" : "BbLabelBrush"));
+            grid.Content = TrayGlyph("grid", 14, Brush(trayGrid ? "BbLabelBrush" : "BbSecondaryBrush"));
             RefreshCourses();
         }
         list.Click += (_, _) => { trayGrid = false; SetLayout(); };
@@ -169,7 +183,7 @@ internal sealed partial class HomePreview
         AutomationProperties.SetAutomationId(resume, "tray.next.play");
         resume.CornerRadius = new CornerRadius(resume.Width / 2);
         resume.Background = Brush(CourseColor(course));
-        resume.Foreground = Brush("BbOnAccentBrush");
+        resume.Foreground = WhitePlaybackGlyph;
         var heroBody = new StackPanel { Spacing = 12 };
         heroBody.Children.Add(TrayRow(TrayCourseArt(course, 56), headings, resume, 65));
         var progressFill = new Border
@@ -207,7 +221,13 @@ internal sealed partial class HomePreview
     {
         Width = size, Height = size, CornerRadius = new CornerRadius(size / 2),
         Background = Brush(background), VerticalAlignment = VerticalAlignment.Center,
-        Child = new SymbolIcon(glyph) { Foreground = Brush(foreground) },
+        Child = glyph switch
+        {
+            Symbol.Accept => TrayGlyph("check", 14, WhitePlaybackGlyph),
+            Symbol.Pause => TrayGlyph("pause", 14, Brush(foreground)),
+            Symbol.Play => PreviewPlayGlyph(Brush(foreground)),
+            _ => new SymbolIcon(glyph) { Foreground = Brush(foreground) },
+        },
     };
 
     private static Grid TrayRow(FrameworkElement? leading, FrameworkElement content, FrameworkElement? trailing, double height)
@@ -232,11 +252,35 @@ internal sealed partial class HomePreview
         return row;
     }
 
+    private static FrameworkElement TrayGlyph(string name, double size, Brush ink)
+    {
+        string data = name switch
+        {
+            "power" => "M12 3 L12 12 M7 5 A9 9 0 1 0 17 5",
+            "grid" => "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z",
+            "list" => "M3 6 H5 M9 6 H21 M3 12 H5 M9 12 H21 M3 18 H5 M9 18 H21",
+            "check" => "M5 12 L10 17 L19 7",
+            "pause" => "M9 6 V18 M15 6 V18",
+            _ => "M0 0",
+        };
+        var canvas = new Grid { Width = 24, Height = 24 };
+        var path = (Microsoft.UI.Xaml.Shapes.Path)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+            $"<Path xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{data}' />");
+        path.Stroke = ink;
+        path.StrokeThickness = 1.8;
+        path.StrokeStartLineCap = PenLineCap.Round;
+        path.StrokeEndLineCap = PenLineCap.Round;
+        path.StrokeLineJoin = PenLineJoin.Round;
+        canvas.Children.Add(path);
+        return new Viewbox { Width = size, Height = size, Child = canvas };
+    }
+
     private static Button TrayButton(Symbol glyph, string name, Action? action, double size)
     {
         var button = new Button
         {
-            Content = new SymbolIcon(glyph), Width = size, Height = size, Padding = new Thickness(0),
+            Content = glyph == Symbol.Play ? (IconElement)PreviewPlayGlyph() : new SymbolIcon(glyph),
+            Width = size, Height = size, Padding = new Thickness(0),
             IsEnabled = action is not null, BorderThickness = new Thickness(0), Background = new SolidColorBrush(Colors.Transparent),
         };
         if (action is not null) button.Click += (_, _) => action();

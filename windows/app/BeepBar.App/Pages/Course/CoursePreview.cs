@@ -1,5 +1,6 @@
 #if DEBUG
 using Microsoft.UI;
+using Windows.Foundation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -127,7 +128,21 @@ internal sealed partial class HomePreview
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Bottom };
         var next = lessons.FirstOrDefault(lesson => lesson.Progress is > 0 and < 100 && !CourseLessonDone(course, lesson))
             ?? lessons.FirstOrDefault(lesson => !CourseLessonDone(course, lesson));
-        var resume = new Button { Content = next is null ? S("all_done_4396d8") : Format("resume_lesson_aaf63c", next.Number), IsEnabled = next is not null };
+        var resumeLabel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        const double resumeGlyphSize = 24;
+        var resumeInk = (Brush)SlidePalette["BbLabelBrush"];
+        resumeLabel.Children.Add(new Border
+        {
+            Width = resumeGlyphSize, Height = resumeGlyphSize, CornerRadius = new CornerRadius(resumeGlyphSize / 2),
+            Background = Brush(CourseColor(course)), VerticalAlignment = VerticalAlignment.Center,
+            Child = PreviewPlayGlyph(WhitePlaybackGlyph),
+        });
+        var resumeText = Text(next is null ? S("all_done_4396d8") : Format("resume_lesson_aaf63c", next.Number), "BbBodyStrongTextStyle");
+        resumeText.Foreground = resumeInk;
+        resumeText.VerticalAlignment = VerticalAlignment.Center;
+        resumeLabel.Children.Add(resumeText);
+        var resume = new Button { Content = resumeLabel, Background = WhitePlaybackGlyph,
+            Foreground = resumeInk, IsEnabled = next is not null };
         AutomationProperties.SetAutomationId(resume, "course.cover.button[0]");
         if (next is not null) resume.Click += (_, _) => OpenLecture(course, next, play: true);
         actions.Children.Add(resume);
@@ -143,10 +158,16 @@ internal sealed partial class HomePreview
             title.Style = (Style)Application.Current.Resources[e.NewSize.Width < 520 ? "BbDialogTitleTextStyle" : "BbHeroTitleTextStyle"];
         };
         cover.Children.Add(detail);
+        var tint = ((SolidColorBrush)Brush(CourseColor(course))).Color;
+        var backdrop = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        backdrop.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(tint, MediaBackdrop, .26) });
+        backdrop.GradientStops.Add(new GradientStop { Offset = .58, Color = tint });
+        backdrop.GradientStops.Add(new GradientStop { Offset = 1, Color = Blend(tint, WhitePlaybackGlyph.Color, .12) });
         var container = new Border
         {
             MinHeight = 148, Padding = new Thickness(24, 20, 24, 20), CornerRadius = Radius,
-            Background = Brush(CourseColor(course)), Child = cover,
+            Background = backdrop, BorderBrush = new SolidColorBrush(Blend(tint, WhitePlaybackGlyph.Color, .20)),
+            BorderThickness = new Thickness(1), Child = cover,
         };
         AutomationProperties.SetAutomationId(container, "course.cover");
         return container;
@@ -194,7 +215,8 @@ internal sealed partial class HomePreview
         if (selectedCourseLessons.Count > 0)
         {
             var commands = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-            var done = new Button { Content = S("mark_as_done_a68d26") };
+            var done = new Button { Content = IconLabel(Symbol.Accept, S("mark_as_done_a68d26")),
+                Background = Brush("BbAccentBrush"), Foreground = Brush("BbOnAccentBrush") };
             done.Click += (_, _) =>
             {
                 foreach (int number in selectedCourseLessons)
@@ -219,8 +241,17 @@ internal sealed partial class HomePreview
             };
             commands.Children.Add(queue);
             commands.Children.Add(TrayButton(Symbol.Cancel, S("close_c35e5c"), () => { selectedCourseLessons.Clear(); RenderCourse(course); }, 32));
-            footer = Surface(ResponsiveHeader(Text(Count("lessons_selected_a7838a", selectedCourseLessons.Count), "BbBodyStrongTextStyle"),
-                commands, 425, 8), "course.lessons.selectionBar", new Thickness(10));
+            var selectionBar = Surface(ResponsiveHeader(Text(Count("lessons_selected_a7838a", selectedCourseLessons.Count), "BbBodyStrongTextStyle"),
+                commands, 425, 8), "course.lessons.selectionBar", new Thickness(12, 8, 12, 8));
+            var surface = ((SolidColorBrush)Brush("BbLayerSolidBrush")).Color;
+            var tint = ((SolidColorBrush)Brush(CourseColor(course))).Color;
+            var bar = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            bar.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(surface, tint, .18) });
+            bar.GradientStops.Add(new GradientStop { Offset = 1, Color = Blend(surface, tint, .06) });
+            selectionBar.Background = bar;
+            selectionBar.BorderBrush = new SolidColorBrush(Blend(surface, tint, .30));
+            selectionBar.BorderThickness = new Thickness(1);
+            footer = selectionBar;
             footer.Margin = new Thickness(14, 4, 14, 14);
         }
         return CoursePane("course.lessons", heading, lessonList, footer, overlayFooter: true);

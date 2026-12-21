@@ -3,6 +3,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace BeepBar.App;
 
@@ -68,7 +70,7 @@ internal sealed partial class HomePreview
                 foreach (var row in rows) group.Children.Add(row);
                 body.Children.Add(group);
             }
-            FrameworkElement Line(string name, string? detail, FrameworkElement control)
+            FrameworkElement Line(string name, string? detail, FrameworkElement control, bool folder = false)
             {
                 var words = new StackPanel { Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
                 words.Children.Add(Text(name, "BbBodyStrongTextStyle"));
@@ -83,7 +85,13 @@ internal sealed partial class HomePreview
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                grid.Children.Add(words);
+                if (folder)
+                {
+                    var icon = OnboardingFolderIcon(24, 22);
+                    icon.VerticalAlignment = VerticalAlignment.Center;
+                    grid.Children.Add(TrayRow(icon, words, null, 36));
+                }
+                else grid.Children.Add(words);
                 control.VerticalAlignment = VerticalAlignment.Center;
                 Grid.SetColumn(control, 1);
                 grid.Children.Add(control);
@@ -143,7 +151,7 @@ internal sealed partial class HomePreview
                     }));
                 return Line(name, detail, controls);
             }
-            FrameworkElement Action(string name, string? detail, params string[] actions)
+            FrameworkElement Actions(string name, string? detail, bool folder, params string[] actions)
             {
                 var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 foreach (var action in actions)
@@ -151,8 +159,9 @@ internal sealed partial class HomePreview
                     // Fixture actions deliberately do not access accounts, files or the network.
                     buttons.Children.Add(new Button { Content = action, IsEnabled = false });
                 }
-                return Line(name, detail, buttons);
+                return Line(name, detail, buttons, folder);
             }
+            FrameworkElement Action(string name, string? detail, params string[] actions) => Actions(name, detail, false, actions);
             if (useLiveSettings)
             {
                 body.Children.Add(LiveSettingsNotice());
@@ -161,9 +170,12 @@ internal sealed partial class HomePreview
                     if (liveSettingsSnapshot is { } snapshot)
                         DrawLiveSettings(snapshot, Group, Line);
                     if (settingsTab == 0)
+                    {
+                        Group(S("SettingsStartupPreview"), Toggle(S("open_beepbar_at_login_4b4c8a"), S("HybridSettingsExamples"), true));
                         Group(S("HybridSettingsDemoTray"),
                             Segments("Corsi", null, "Elenco", "Elenco", "Griglia"),
                             Segments("Avanzamento", null, "Istogramma", "Istogramma", "Torta", "Nascosto"));
+                    }
                     return;
                 }
             }
@@ -172,21 +184,13 @@ internal sealed partial class HomePreview
                 case 0:
                     Group("Avvio", Toggle("Apri BeepBar al login", "Resta nell'area di notifica e controlla le novità.", true),
                         Pick("Lingua", null, "Italiano", "Italiano", "English"));
-                    Group("Cartella dei materiali", Action(@"Documenti\Polimi", "Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.", "Mostra", "Cambia…"));
+                    Group("Cartella dei materiali", Actions(@"Documenti\Polimi", "Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.", true, "Mostra", "Cambia…"));
                     Group("Pannello nell'area di notifica", Segments("Corsi", null, "Elenco", "Elenco", "Griglia"),
                         Segments("Avanzamento", "Le barre e la torta usano il colore del corso; lo stato è il pallino con la parola.", "Istogramma", "Istogramma", "Torta", "Nascosto"));
                     break;
                 case 1:
                     Group("Tema", Pick("Tema", "Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.", "Sistema", "Chiaro", "Scuro", "Sistema"));
-                    var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-                    foreach (var (name, index) in new[] { ("Politecnico", 0), ("Personalizzata", 1) })
-                    {
-                        var button = new Button { Content = name, BorderThickness = new Thickness(settingsPalette == index ? 2 : 1),
-                            BorderBrush = Brush(settingsPalette == index ? "BbAccentBrush" : "BbHairlineBrush"), MinHeight = 64 };
-                        button.Click += (_, _) => { settingsPalette = index; Draw(); };
-                        choices.Children.Add(button);
-                    }
-                    Group("Palette", Surface(choices, "settings.palette", new Thickness(18)));
+                    Group("Palette", BuildPaletteCards(Draw));
                     var expand = new Button { Content = settingsColorsOpen ? "Nascondi i corsi" : "Mostra i corsi" };
                     expand.Click += (_, _) => { settingsColorsOpen = !settingsColorsOpen; Draw(); };
                     Group("Colori dei corsi", Line("Colori dei corsi", "Dieci colori per palette: cambiando palette i corsi li seguono e le tue scelte restano.", expand));
@@ -247,6 +251,86 @@ internal sealed partial class HomePreview
         Draw();
         if (useLiveSettings) liveSettingsLoad ??= LoadLiveSettings(Draw);
         return root;
+    }
+    private Grid BuildPaletteCards(Action redraw)
+    {
+        (string Name, string? Artwork, string Detail)[] palettes =
+        [
+            ("Politecnico", "politecnico", "Blu d’ateneo e cielo lombardo"),
+            ("Classica", "classica", "Grafite sobrio, come Windows"),
+            ("Carta", "carta", "Avorio caldo e terracotta"),
+            ("Nebbia", "nebbia", "Ardesia fredda, quieta e tecnica"),
+            ("Nitido", "nitido", "Neutri puliti, contrasto alto"),
+            ("Aurora", "aurora", "Pastelli lilla, pesca e menta"),
+            ("Personalizzata", null, "Scegli accento, neutri e sfondo"),
+        ];
+        var cards = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
+        AutomationProperties.SetAutomationId(cards, "settings.palette");
+        for (int i = 0; i < palettes.Length; i++)
+        {
+            int index = i;
+            var (name, artwork, detail) = palettes[i];
+            var labels = new StackPanel { Spacing = 6 };
+            var thumbnail = new Border
+            {
+                Height = 96, CornerRadius = Radius, Background = Brush("BbFill2Brush"),
+                BorderThickness = new Thickness(1), BorderBrush = Brush("BbHairlineBrush"),
+            };
+            if (artwork is null)
+            {
+                thumbnail.Child = new FontIcon
+                {
+                    Glyph = "\uE710", FontSize = (double)Application.Current.Resources["BbTypeDialogTitleSize"], Foreground = Brush("BbSecondaryBrush"),
+                };
+            }
+            else
+            {
+                thumbnail.Child = new Image
+                {
+                    Source = new SvgImageSource(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "SettingsPalettes", $"{artwork}.svg"))),
+                    Stretch = Stretch.UniformToFill,
+                };
+            }
+            labels.Children.Add(thumbnail);
+            labels.Children.Add(Text(name, "BbBodyStrongTextStyle"));
+            var caption = Text(detail, "BbCaptionTextStyle", secondary: true);
+            caption.TextWrapping = TextWrapping.Wrap;
+            labels.Children.Add(caption);
+            var card = new ToggleButton
+            {
+                Content = labels, IsChecked = settingsPalette == index,
+                BorderThickness = new Thickness(2),
+                BorderBrush = Brush(settingsPalette == index ? "BbAccentBrush" : "BbHairlineBrush"),
+                HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top,
+                Padding = new Thickness(6),
+            };
+            AutomationProperties.SetName(card, name);
+            card.Click += (_, _) => { settingsPalette = index; redraw(); };
+            cards.Children.Add(card);
+        }
+
+        int visibleColumns = 0;
+        void Arrange(double width)
+        {
+            int columns = Math.Clamp((int)(width + cards.ColumnSpacing) / 160, 1, 4);
+            if (visibleColumns == columns) return;
+            visibleColumns = columns;
+            cards.ColumnDefinitions.Clear();
+            cards.RowDefinitions.Clear();
+            for (int i = 0; i < columns; i++) cards.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < palettes.Length; i += columns)
+                cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int i = 0; i < cards.Children.Count; i++)
+            {
+                var card = (FrameworkElement)cards.Children[i];
+                Grid.SetColumn(card, i % columns);
+                Grid.SetRow(card, i / columns);
+            }
+        }
+        cards.SizeChanged += (_, e) => Arrange(e.NewSize.Width);
+        Arrange(640);
+        return cards;
     }
 }
 #endif

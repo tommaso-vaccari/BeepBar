@@ -213,7 +213,8 @@ internal sealed partial class HomePreview
                 var caption = Text($"L{lesson.Number} · {lesson.Title}", "BbCaptionStrongTextStyle");
                 caption.TextTrimming = TextTrimming.CharacterEllipsis;
                 var amount = Text(lesson.Progress > 0 ? $"{lesson.Progress}%" : Duration(lesson.Minutes), "BbCaptionTextStyle", secondary: true);
-                var label = TrayRow(new SymbolIcon(Symbol.Play) { Foreground = Brush(CourseColor(course)), Width = 20 },
+                var leading = new Border { Width = 20, Child = PreviewPlayGlyph(Brush(CourseColor(course))) };
+                var label = TrayRow(leading,
                     caption, amount, 30);
                 label.ColumnSpacing = 6;
                 label.SizeChanged += (_, e) => amount.Visibility = e.NewSize.Width < 176 ? Visibility.Collapsed : Visibility.Visible;

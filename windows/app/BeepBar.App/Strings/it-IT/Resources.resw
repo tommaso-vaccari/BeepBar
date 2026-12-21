@@ -1318,6 +1318,7 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="zoom_the_video_in_out_bf5064" xml:space="preserve"><value>Ingrandisci / riduci il video</value><comment>Mac: Sources/BeepbarApp/RecordingPlayerControls.swift</comment></data>
   <data name="HybridSettingsReadOnly" xml:space="preserve"><value>Dal Core di BeepBar · Sola lettura</value></data>
   <data name="HybridSettingsExamples" xml:space="preserve"><value>Questi controlli modificano solo l’anteprima.</value></data>
+  <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value></data>
   <data name="HybridSettingsDemoTray" xml:space="preserve"><value>Anteprima del pannello di notifica</value></data>
   <data name="HybridSettingsLoading" xml:space="preserve"><value>Lettura delle impostazioni dal Core di BeepBar…</value></data>
   <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.</value></data>

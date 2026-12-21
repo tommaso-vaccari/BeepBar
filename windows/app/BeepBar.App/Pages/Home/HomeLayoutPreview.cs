@@ -243,7 +243,7 @@ internal sealed partial class HomePreview
             Width = playSize, Height = playSize, CornerRadius = new CornerRadius(playSize / 2),
             Background = HomeArtworkBrush(course), HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 12, 12),
-            Child = new SymbolIcon(Symbol.Play) { Foreground = Brush("BbOnAccentBrush") },
+            Child = PreviewPlayGlyph(WhitePlaybackGlyph),
         };
         cover.Children.Add(play);
 

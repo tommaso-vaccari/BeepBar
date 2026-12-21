@@ -73,7 +73,7 @@ internal sealed partial class HomePreview
     }
 
     private void DrawLiveSettings(SettingsModel snapshot, Action<string, FrameworkElement[]> group,
-        Func<string, string?, FrameworkElement, FrameworkElement> line)
+        Func<string, string?, FrameworkElement, bool, FrameworkElement> line)
     {
         string OnOff(bool value) => S(value ? "HybridSettingsOn" : "HybridSettingsOff");
         FrameworkElement Row(string id, string label, string value)
@@ -82,7 +82,7 @@ internal sealed partial class HomePreview
             text.TextWrapping = TextWrapping.Wrap;
             text.MaxWidth = 290;
             AutomationProperties.SetAutomationId(text, $"liveSettings.{id}");
-            return line(S(label), null, text);
+            return line(S(label), null, text, id == "folder");
         }
 
         switch (settingsTab)

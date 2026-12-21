@@ -170,11 +170,16 @@ internal sealed partial class HomePreview
                         PreviewCourseLayout.Week => S("one_folder_per_week_of_lessons_handy_for_reviewi_6e1a7b"),
                         _ => S("the_sections_of_the_course_page_797108"),
                     };
+                    var choiceTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    choiceTitle.Children.Add(Wrap(Label(mode), "BbBodyStrongTextStyle"));
+                    if (mode == PreviewCourseLayout.Module)
+                        choiceTitle.Children.Add(Badge(S("recommended_a58497"), "BbFill2Brush", "BbSecondaryBrush"));
+                    if (mode == current)
+                        choiceTitle.Children.Add(Badge(S("now_f80d04"), "BbFill2Brush", "BbSecondaryBrush"));
                     var radio = new RadioButton { GroupName = "organize-layout", IsChecked = selected == mode,
                         Content = new StackPanel { Spacing = 3, Children =
                         {
-                            Wrap(Label(mode) + (mode == PreviewCourseLayout.Module ? $"   {S("recommended_a58497")}" : "")
-                                + (mode == current ? $"   {S("now_f80d04")}" : ""), "BbBodyStrongTextStyle"),
+                            choiceTitle,
                             Wrap(sub, "BbCaptionTextStyle", true)
                         } } };
                     var choice = Surface(radio, $"course.organize.choice.{mode}", new Thickness(14, 12, 14, 12));
@@ -194,6 +199,8 @@ internal sealed partial class HomePreview
                 {
                     item.MinHeight = 68;
                     item.Background = Brush(active ? "BbSelectionBrush" : "BbSurfaceBrush");
+                    item.CornerRadius = Radius;
+                    item.BorderThickness = new Thickness(active ? 2 : 1);
                     item.BorderBrush = Brush(active ? "BbAccentBrush" : "BbHairlineBrush");
                 }
             }

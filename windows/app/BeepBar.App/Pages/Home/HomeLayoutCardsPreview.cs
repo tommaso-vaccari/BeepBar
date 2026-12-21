@@ -63,9 +63,9 @@ internal sealed partial class HomePreview
             {
                 Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = HomeArtworkBrush(course),
                 VerticalAlignment = VerticalAlignment.Center,
-                BorderThickness = new Thickness(1), BorderBrush = Brush("BbFill2Brush"),
-                Child = new FontIcon { Glyph = "\uE768", FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"],
-                    Foreground = Brush("BbOnAccentBrush") },
+                BorderThickness = new Thickness(1),
+                BorderBrush = iconOnly ? new SolidColorBrush(Blend(tint, WhitePlaybackGlyph.Color, .24)) : Brush("BbFill2Brush"),
+                Child = PreviewPlayGlyph(WhitePlaybackGlyph),
             };
             var label = Text(playTitle, "BbCaptionStrongTextStyle");
             label.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -111,9 +111,12 @@ internal sealed partial class HomePreview
             ring.Children.Add(new ProgressRing { IsIndeterminate = false, Value = progress, Width = size - 4, Height = size - 4,
                 Foreground = Brush(color), Background = Brush("BbFill2Brush"), IsTabStop = false });
             var count = Text($"{watched}/{course.Histogram.Length}", "BbCaptionStrongTextStyle");
-            count.HorizontalAlignment = HorizontalAlignment.Center;
-            count.VerticalAlignment = VerticalAlignment.Center;
-            ring.Children.Add(count);
+            count.TextTrimming = TextTrimming.None;
+            ring.Children.Add(new Viewbox
+            {
+                Width = size - 12, Height = size - 12, StretchDirection = StretchDirection.DownOnly,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = count,
+            });
             return ring;
         }
 

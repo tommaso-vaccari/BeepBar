@@ -17,7 +17,7 @@ internal sealed partial class HomePreview
     private const int OnboardingWidth = 680;
     private const int OnboardingHeight = 600;
     private static readonly Uri PreviewIcon = new("ms-appx:///Assets/AppIcon/BeepBar.ico");
-    private static readonly Uri OnboardingLogo = new("ms-appx:///Assets/AppIcon/Tiles/Square44x44Logo.targetsize-256.png");
+    private static readonly Uri OnboardingLogo = new(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "Tiles", "OnboardingHero.png"));
 
     // Fixture IDs and labels follow MoodleSite.unipd in the shared model.
     private static readonly (string Id, string Name)[] PadovaAreas =
@@ -252,9 +252,11 @@ internal sealed partial class HomePreview
 
         Border SiteChoice(int index, string title, string subtitle, bool selected, string site)
         {
+            var labels = OnboardingLabels(title, subtitle);
+            labels.Margin = new Thickness(12, 0, 0, 0);
             var row = new RadioButton
             {
-                Content = OnboardingLabels(title, subtitle), IsChecked = selected, GroupName = "OnboardingSite",
+                Content = labels, IsChecked = selected, GroupName = "OnboardingSite",
                 HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, Padding = new Thickness(0),
             };
             AutomationProperties.SetName(row, title);
@@ -352,7 +354,8 @@ internal sealed partial class HomePreview
         }
         return new Image
         {
-            Source = new BitmapImage(OnboardingLogo), Width = 88, Height = 88,
+            Source = new BitmapImage(OnboardingLogo), Width = 140, Height = 140,
+            Margin = new Thickness(0, -8, 0, -32),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
     }

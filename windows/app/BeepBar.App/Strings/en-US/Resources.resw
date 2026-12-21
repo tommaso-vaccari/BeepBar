@@ -1318,6 +1318,7 @@ If loading fails, close and try again, or press Reload.</value><comment>{0=site.
   <data name="zoom_the_video_in_out_bf5064" xml:space="preserve"><value>Zoom the video in / out</value><comment>Mac: Sources/BeepbarApp/RecordingPlayerControls.swift</comment></data>
   <data name="HybridSettingsReadOnly" xml:space="preserve"><value>From BeepBar Core · Read-only</value></data>
   <data name="HybridSettingsExamples" xml:space="preserve"><value>These controls change the preview only.</value></data>
+  <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value></data>
   <data name="HybridSettingsDemoTray" xml:space="preserve"><value>Notification panel preview</value></data>
   <data name="HybridSettingsLoading" xml:space="preserve"><value>Reading settings from BeepBar Core…</value></data>
   <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Settings are unavailable. Check that the Core 0.2 DLL and its dependencies are in the app folder.</value></data>

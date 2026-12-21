@@ -308,6 +308,7 @@ internal sealed partial class HomePreview
             return true;
         }
         var (root, titleBar) = preview.Build(target == View.Lecture ? View.Home : target ?? View.Home);
+        if (snapshotPath is not null && !launchFullPlayer) preview.AddCapturedCaption(root);
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
         window = new Window { Title = title, Content = root, ExtendsContentIntoTitleBar = true };
@@ -385,7 +386,11 @@ internal sealed partial class HomePreview
     {
         previewWindow = window;
         window.AppWindow.Changed += (_, e) => { if (e.DidVisibilityChange) UpdatePlaybackClock(); };
-        window.Closed += (_, _) => playbackTimer?.Stop();
+        window.Closed += (_, _) =>
+        {
+            miniPlayer?.Close();
+            playbackTimer?.Stop();
+        };
     }
 
     private static void CaptureOnLoad(Window window, FrameworkElement root, string path, bool includeBounds, Func<Task>? beforeCapture = null)
@@ -417,7 +422,8 @@ internal sealed partial class HomePreview
 
     private (Grid Root, TitleBar TitleBar) Build(View initialView)
     {
-        navigation.Background = Brush("BbMicaBrush");
+        navigation.Background = new SolidColorBrush(Colors.Transparent);
+        navigation.Resources["NavigationViewContentBackground"] = Brush("BbLayerBrush");
         var home = Nav(S("home_e1cbe5"), Symbol.Home, View.Home, "nav.item[0]");
         navigation.MenuItems.Add(home);
         navigation.MenuItems.Add(Nav(S("watchlist_c24fbf"), Symbol.Bookmarks, View.Watchlist, "nav.item[1]",
@@ -586,7 +592,7 @@ internal sealed partial class HomePreview
         {
             Height = 40,
             Title = useLiveSettings ? $"{S("beepbar_34eb1f")} — {S("preview_5419f1")}" : S("beepbar_34eb1f"),
-            RightHeader = search,
+            RightHeader = BuildSearchTrigger(),
             IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) },
         };
         AutomationProperties.SetAutomationId(title, "titlebar");
@@ -606,7 +612,11 @@ internal sealed partial class HomePreview
             navigation.IsPaneOpen = !compact;
         };
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
-        find.Invoked += (_, args) => args.Handled = search.Focus(FocusState.Keyboard);
+        find.Invoked += (_, args) =>
+        {
+            OpenSearch();
+            args.Handled = true;
+        };
         root.KeyboardAccelerators.Add(find);
         var add = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control };
         add.Invoked += async (_, args) =>
@@ -648,6 +658,7 @@ internal sealed partial class HomePreview
         root.KeyboardAccelerators.Add(undoMaterialShortcut);
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(BuildWindowTint());
         root.Children.Add(title);
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
@@ -827,7 +838,7 @@ internal sealed partial class HomePreview
             {
                 Background = Brush("BbSurface2Brush"), CornerRadius = Radius, Padding = new Thickness(8, 0, 8, 0), Height = 36,
                 BorderThickness = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Content = Row(new SymbolIcon(Symbol.Play) { Foreground = Brush(color) }, $"L{course.NextNumber} · {course.NextTitle}", null,
+                Content = Row(PreviewPlayGlyph(Brush(color)), $"L{course.NextNumber} · {course.NextTitle}", null,
                     Text(course.NextProgress > 0 ? $"{course.NextProgress}%" : Duration(course.NextMinutes), "BbCaptionTextStyle", secondary: true), rowHeight: 36, inset: 0),
             };
             AutomationProperties.SetName(playNext, Format("resume_e7115f", course.NextTitle));
@@ -983,13 +994,23 @@ internal sealed partial class HomePreview
         var top = new Grid { ColumnSpacing = 8, MinHeight = 32 };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var heading = Text(title, "BbSubtitleTextStyle");
+        heading.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(heading, $"home.pane.title[{index}]");
         AutomationProperties.SetAutomationId(top, $"home.pane.header[{index}]");
-        labels.Children.Add(heading);
-        if (subtitle is not null) labels.Children.Add(Text(subtitle, "BbCaptionTextStyle", secondary: true));
-        top.Children.Add(labels);
+        if (subtitle is not null)
+        {
+            heading.Text = string.Empty;
+            heading.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = title });
+            heading.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run
+            {
+                Text = "\u2002\u2009" + subtitle,
+                FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"],
+                FontWeight = (Windows.UI.Text.FontWeight)Application.Current.Resources["BbTypeCaptionWeight"],
+                Foreground = Brush("BbSecondaryBrush"),
+            });
+        }
+        top.Children.Add(heading);
         if (action is not null) { Grid.SetColumn(action, 1); top.Children.Add(action); }
         stack.Children.Add(top);
         stack.Children.Add(contents);
@@ -1005,8 +1026,16 @@ internal sealed partial class HomePreview
     {
         Background = Brush(background), CornerRadius = (CornerRadius)Application.Current.Resources["BbRadiusControl"],
         Padding = new Thickness(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center,
-        Child = Text(text, "BbCaptionStrongTextStyle", color: foreground),
+        Child = CenteredBadgeText(text, foreground),
     };
+
+    private TextBlock CenteredBadgeText(string text, string foreground)
+    {
+        var label = Text(text, "BbCaptionStrongTextStyle", color: foreground);
+        label.TextAlignment = TextAlignment.Center;
+        label.VerticalAlignment = VerticalAlignment.Center;
+        return label;
+    }
 
     private Border Surface(FrameworkElement content, string id, Thickness? padding = null)
     {
@@ -1024,6 +1053,12 @@ internal sealed partial class HomePreview
         var chip = courses.TryGetValue(courseId, out var course)
             ? Badge(course.ShortName, "BbFill2Brush", CourseColor(course))
             : Badge(S("lessons_fd7e5a"), "BbFill2Brush", "BbSecondaryBrush");
+        if (course is not null)
+        {
+            var tint = ((SolidColorBrush)Brush(CourseColor(course))).Color;
+            tint.A = 30;
+            chip.Background = new SolidColorBrush(tint);
+        }
         chip.MinWidth = 52;
         return chip;
     }
@@ -1067,13 +1102,18 @@ internal sealed partial class HomePreview
             throw new InvalidOperationException("Home preview did not navigate to the selected course.");
 
         navigation.SelectedItem = home;
-        await SetSearchForCheck(fixture.FileRows[0].File.Name);
-        var filtered = fileRows.Children.OfType<Grid>().SingleOrDefault();
-        if (courseFilter is not null || filtered is null || AutomationProperties.GetAutomationId(filtered) != "home.newFiles.row[0]")
-            throw new InvalidOperationException("Home preview did not filter the file rows.");
-        await SetSearchForCheck(string.Empty);
-        if (fileRows.Children.OfType<Grid>().Count() != fixture.FileRows.Length)
-            throw new InvalidOperationException("Home preview did not reset the search.");
+        OpenSearch();
+        try
+        {
+            await SetSearchForCheck(fixture.FileRows[0].File.Name).WaitAsync(TimeSpan.FromSeconds(4));
+            var filtered = fileRows.Children.OfType<Grid>().SingleOrDefault();
+            if (courseFilter is not null || filtered is null || AutomationProperties.GetAutomationId(filtered) != "home.newFiles.row[0]")
+                throw new InvalidOperationException("Home preview did not filter the file rows.");
+            await SetSearchForCheck(string.Empty).WaitAsync(TimeSpan.FromSeconds(4));
+            if (fileRows.Children.OfType<Grid>().Count() != fixture.FileRows.Length)
+                throw new InvalidOperationException("Home preview did not reset the search.");
+        }
+        finally { searchFlyout?.Hide(); }
 
         Select(View.Watchlist);
         if (!ReferenceEquals(secondaryPage.Content, watchlistPanel) || watchlistRows.Children.Count != 3)

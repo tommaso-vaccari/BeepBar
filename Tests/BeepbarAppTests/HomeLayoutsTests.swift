@@ -183,6 +183,47 @@ import BeepbarCore
         #expect(plan.bigNumber == "In pari")
     }
 
+    @Test func pendingSummaryContributesToMosaicWithoutCreatingPlayAction() {
+        let link = ShellCourseLink(id: 1, abbreviation: "C1", name: "Course 1", hueIndex: 1)
+        let input = HomeCourseInput(link: link, lessonsState: .loading,
+                                    summary: CourseWatchSummary(done: 1, total: 7, remainingMinutes: 360, unknownDurationCount: 0))
+        let card = HomeModel.make(courses: [input], toResolve: 0).cards[0]
+        let pending = HomeLayoutCourse(card: card, lessons: [], calendar: cal)
+        let ctx = HomeLayoutContext(now: date(12, 2, 10), calendar: cal)
+        let go = HomeGo.make(courses: [pending], context: ctx)
+        guard case .pending(let title) = go else { Issue.record("expected pending state"); return }
+        #expect(title == card.pendingNote)
+        let plan = HomeMosaicPlan.make(courses: [pending], go: go, context: ctx)
+        #expect(plan.tiles.map(\.courseID) == [1])
+        #expect(plan.bigNumber == "6")
+        #expect(plan.caption.contains("6"))
+        #expect(!plan.allCaughtUp)
+
+        let loaded = course(2, [lesson(2, 1, date(11, 1), minutes: 60)])
+        let mixed = [pending, loaded]
+        let mixedGo = HomeGo.make(courses: mixed, context: ctx)
+        guard case .play(let play) = mixedGo else { Issue.record("expected loaded lesson"); return }
+        #expect(play.courseID == 2)
+        #expect(play.why.contains("Lezione disponibile"))
+        let mixedPlan = HomeMosaicPlan.make(courses: mixed, go: mixedGo, context: ctx)
+        #expect(mixedPlan.tiles.map(\.courseID) == [1, 2])
+        #expect(mixedPlan.bigNumber == "7")
+        #expect(mixedPlan.caption.contains("7"))
+
+        let unknownCard = HomeModel.make(courses: [HomeCourseInput(link: link, lessonsState: .failed)], toResolve: 0).cards[0]
+        let unknown = HomeLayoutCourse(card: unknownCard, lessons: [], calendar: cal)
+        let unknownGo = HomeGo.make(courses: [unknown], context: ctx)
+        let unknownPlan = HomeMosaicPlan.make(courses: [unknown], go: unknownGo, context: ctx)
+        #expect(unknownPlan.bigNumber == "—")
+        #expect(!unknownPlan.allCaughtUp)
+        let completed = course(2, [lesson(2, 1, date(11, 1), done: true)])
+        let mixedUnknown = [completed, unknown]
+        let mixedUnknownGo = HomeGo.make(courses: mixedUnknown, context: ctx)
+        let mixedUnknownPlan = HomeMosaicPlan.make(courses: mixedUnknown, go: mixedUnknownGo, context: ctx)
+        #expect(mixedUnknownPlan.bigNumber == "—")
+        #expect(!mixedUnknownPlan.allCaughtUp)
+    }
+
     // MARK: Choice
 
     /// An existing user (nothing stored) and an unknown stored value both get today's Home.

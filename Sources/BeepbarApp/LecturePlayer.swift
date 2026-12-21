@@ -190,6 +190,7 @@ struct LecturePlayerChrome: View {
     @ObservedObject var presentation: LecturePlayerPresentation
     var hueIndex: Int
     var fullscreen = false
+    var tourDemo = false
     var menuContainerWidth: CGFloat? = nil
     var done = false
     var canMark = false
@@ -205,12 +206,13 @@ struct LecturePlayerChrome: View {
     @FocusState private var focusedControl: String?
     private enum MenuKind: String, Equatable { case speed, audio, zoom, keys }
 
-    init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false,
+    init(presentation: LecturePlayerPresentation, hueIndex: Int, fullscreen: Bool = false, tourDemo: Bool = false,
          menuContainerWidth: CGFloat? = nil, done: Bool = false, canMark: Bool = false, mark: @escaping () -> Void = {}, initialAudioOpen: Bool = false,
          menuVisibility: @escaping (Bool) -> Void = { _ in }, controlFocusChanged: @escaping (Bool) -> Void = { _ in }) {
         self.presentation = presentation
         self.hueIndex = hueIndex
         self.fullscreen = fullscreen
+        self.tourDemo = tourDemo
         self.menuContainerWidth = menuContainerWidth
         self.done = done
         self.canMark = canMark
@@ -353,6 +355,7 @@ struct LecturePlayerChrome: View {
                 .disabled(!LectureControlPolicy.enabled(.speed(value.speed), state: value.state))
                 .focused($focusedControl, equals: "speed")
                 .reportChip("speed")
+                .tourTarget(tourDemo ? .lectureSpeed : nil)
             ZStack {
                 if compactInline && !fullscreen {
                     IconButton(systemImage: "waveform", label: RecordingPlayerPolicy.audioFeatureName()) { toggle(.audio) }

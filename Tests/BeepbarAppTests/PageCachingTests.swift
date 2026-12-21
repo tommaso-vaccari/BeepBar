@@ -36,17 +36,19 @@ import BeepbarCore
         let router = ShellRouter()
         var changes = 0
         let token = router.objectWillChange.sink { changes += 1 }
+        var menuChanges = 0
+        let menuToken = router.menuChanges.sink { menuChanges += 1 }
         router.go(.home)  // already on Home
         #expect(changes == 0)
         router.setLessonsShowAll(false)
-        #expect(changes == 0)
+        #expect(changes == 0 && menuChanges == 0)
         router.go(.watchlist)
         #expect(changes > 0)
         changes = 0
         router.go(.watchlist)
         #expect(changes == 0)
         router.setLessonsShowAll(true)
-        #expect(changes == 1)
-        _ = token
+        #expect(changes == 0 && menuChanges == 1)
+        withExtendedLifetime((token, menuToken)) {}
     }
 }

@@ -313,6 +313,7 @@ struct BeepbarShellView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .topLeading) {
                     pageContent
+                        .tourTarget(.page)
                         // Resets the page's creation time, which the staggered entrances (`pageEntrance`) are keyed to.
                         .modifier(ShellPageBirth())
                         .id(pageKind)
@@ -553,6 +554,7 @@ struct BeepbarShellView: View {
                                   accessibilityLabel: authentication.enabledCourseIDs.isEmpty ? tr("Attiva almeno un corso", "Enable at least one course") : tr("Sincronizza ora (⌘R)", "Sync now (⌘R)"),
                                   entrance: .settle) { perform(.syncNow) }
                         .disabled(!authentication.canSynchronize)
+                        .tourTarget(.syncButton)
                 }
             }
             ShellCap(horizontalPadding: ShellTitleBarMetrics.searchPadding, gap: ShellTitleBarMetrics.searchGap) {

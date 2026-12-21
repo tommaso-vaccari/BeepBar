@@ -263,6 +263,7 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
             throw RecmanBrowserError.playbackUnavailable
         }
         let response = try await send(WebexPlayerLink.loaderRequest(player), step: "player-link", driver: driver)
+        PlaybackTimeline.shared.detail("loader")
         diagnose("stream: step=player-link form=loader status=\(response.status) location=\(WebexPlayerLink.diagnosticLocation(response.location, relativeTo: player))")
         guard WebexPlayerLink.isRedirect(response.status), let location = response.location,
               let page = WebexPlayerLink.playbackPage(fromRedirectLocation: location, relativeTo: player) else {
@@ -281,6 +282,7 @@ final class WebexURLSessionTransport: WebexHTTPTransport, @unchecked Sendable {
         // expected first Play, with one it means Webex refused the ticket it gave.
         let ticket = WebexSignIn.isSignedIn(cookies: cookies) ? "present" : "absent"
         let response = try await send(WebexStreamAPI.request(for: page, cookies: cookies), step: "api", driver: driver)
+        PlaybackTimeline.shared.detail(attempt == "first" ? "api" : "api-\(attempt)")
         let answer = WebexStreamAPI.decode(status: response.status, data: response.body)
         diagnose(Self.apiDiagnosis(attempt: attempt, ticket: ticket, status: response.status, answer: answer, body: response.body))
         switch answer {

@@ -3192,7 +3192,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func courseMaterialsSource(courseID: Int64) -> CourseMaterialsSource? {
         guard let repository = materialsRepository() else { return nil }
         let identity = courseMaterialsIdentity
-        return CourseMaterialsSource(files: courseMaterialsFiles[courseID] ?? [], identity: identity,
+        // The course's own colour (the sidebar's resolved hue, the one every screen reads), so the
+        // file and folder glyphs are tinted like the course instead of always the first hue.
+        let hue = ShellLiveState.groups(self).synced.first { $0.id == courseID }?.hueIndex ?? 0
+        return CourseMaterialsSource(files: courseMaterialsFiles[courseID] ?? [], hueIndex: hue, identity: identity,
             resolve: { [weak self] file in
                 guard self?.courseMaterialsIdentity == identity else { return .missing }
                 let result = await repository.resolve(file)

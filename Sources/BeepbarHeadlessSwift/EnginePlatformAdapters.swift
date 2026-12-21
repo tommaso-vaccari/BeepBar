@@ -23,7 +23,9 @@ struct StaticNetworkStatus: NetworkStatus {
 
     /// Never yields: the value above never changes in this slice, so there is nothing to announce.
     func changes() -> AsyncStream<Void> {
-        AsyncStream { $0.finish() }
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+        continuation.finish()
+        return stream
     }
 }
 

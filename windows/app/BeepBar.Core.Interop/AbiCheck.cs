@@ -5,8 +5,8 @@ public enum AbiCheckResult { Compatible, Mismatch, CoreMissing }
 /// <summary>Startup check of docs/windows-c-api.md "Versioning": same major; major 0 needs the exact value.</summary>
 public static class AbiCheck
 {
-    /// <summary>The ABI this shell was built for: major &lt;&lt; 16 | minor. 0.1 until the first 0.2 symbol is exported.</summary>
-    public const uint Expected = (0u << 16) | 1u;
+    /// <summary>The ABI this shell was built for: major &lt;&lt; 16 | minor.</summary>
+    public const uint Expected = (0u << 16) | 2u;
 
     public static AbiCheckResult Run(IBeepbarNative native, out uint actual)
     {

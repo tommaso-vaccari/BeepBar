@@ -18,7 +18,6 @@
     <PublishReadyToRun>false</PublishReadyToRun>
     <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
     <PublishTrimmed>false</PublishTrimmed>
-    <!-- BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll must sit next to the exe. Nothing copies them yet: until #463 do it by hand (or the CI step that prepares BEEPBAR_CORE_DIR for the tests). -->
   </PropertyGroup>
   <ItemGroup>
     <!-- Component packages, not the Microsoft.WindowsAppSDK meta package: that adds AI, ML, Search and Widgets (about 60 MB, B7). -->
@@ -29,6 +28,15 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
   </ItemGroup>
+  <!-- The caller stages a matching Core, Swift runtime and SQLite in one directory. -->
+  <ItemGroup Condition="'$(BeepBarCoreDirectory)' != ''">
+    <Content Include="$(BeepBarCoreDirectory)\*.dll" Link="%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateCoreDirectory" BeforeTargets="PrepareForBuild" Condition="'$(BeepBarCoreDirectory)' != ''">
+    <Error Condition="!Exists('$(BeepBarCoreDirectory)\BeepbarCore.dll') or !Exists('$(BeepBarCoreDirectory)\swiftCore.dll') or !Exists('$(BeepBarCoreDirectory)\sqlite3.dll')"
+           Text="BeepBarCoreDirectory must contain BeepbarCore.dll, the Swift runtime and sqlite3.dll." />
+  </Target>
   <ItemGroup>
     <!-- Icons the app loads at run time. The SVG masters, the PNG tiles and the contact sheet stay in the repo only. -->
     <Content Include="Assets\AppIcon\BeepBar.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\AppIcon\BeepBar.ico" />

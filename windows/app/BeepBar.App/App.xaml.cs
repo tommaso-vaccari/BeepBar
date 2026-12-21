@@ -10,8 +10,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // Only the 0.1 version check touches the real Core. The 0.2 exports are not there yet.
-        var check = AbiCheck.Run(new BeepbarNative(), out uint actual);
+        var native = new BeepbarNative();
+        var check = AbiCheck.Run(native, out uint actual);
         if (check != AbiCheckResult.Compatible)
         {
             // The language setting lives in the engine, which is not reachable before the check passes:
@@ -23,7 +23,7 @@ public partial class App : Application
             Exit();
             return;
         }
-        _window = new MainWindow();
+        _window = new MainWindow(native);
         _window.Activate();
     }
 

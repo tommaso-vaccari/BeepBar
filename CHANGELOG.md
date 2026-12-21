@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Windows: open a read-only Settings window backed by BeepBar Core 0.2.
+
 ## 2026-12-19
 
 ### Release highlights

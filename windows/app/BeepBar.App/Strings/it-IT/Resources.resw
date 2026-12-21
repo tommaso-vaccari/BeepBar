@@ -1308,4 +1308,27 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="zoom_out_c1a3ed" xml:space="preserve"><value>Riduci</value><comment>Mac: Sources/BeepbarApp/LecturePlayer.swift</comment></data>
   <data name="zoom_out_of_slide_ba5c9a" xml:space="preserve"><value>Riduci la slide</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="zoom_the_video_in_out_bf5064" xml:space="preserve"><value>Ingrandisci / riduci il video</value><comment>Mac: Sources/BeepbarApp/RecordingPlayerControls.swift</comment></data>
+  <data name="LiveSettingsHeading.Text" xml:space="preserve"><value>Impostazioni</value></data>
+  <data name="LiveSettingsLoading.Text" xml:space="preserve"><value>Lettura delle impostazioni dal Core di BeepBar…</value></data>
+  <data name="LiveSettingsReadOnly" xml:space="preserve"><value>Queste preferenze arrivano dal Core di BeepBar. La modifica e la sincronizzazione non sono disponibili in questa build.</value></data>
+  <data name="LiveSettingsClosing" xml:space="preserve"><value>Chiusura di BeepBar…</value></data>
+  <data name="LiveSettingsError" xml:space="preserve"><value>BeepBar non è riuscito a leggere le impostazioni dal Core. Codice di errore {0}.</value></data>
+  <data name="LiveSettingsGeneral" xml:space="preserve"><value>Generali</value></data>
+  <data name="LiveSettingsSync" xml:space="preserve"><value>Sincronizzazione</value></data>
+  <data name="LiveSettingsMaterials" xml:space="preserve"><value>Materiali dei corsi</value></data>
+  <data name="LiveSettingsItalian" xml:space="preserve"><value>Italiano</value></data>
+  <data name="LiveSettingsEnglish" xml:space="preserve"><value>English</value></data>
+  <data name="LiveSettingsAutomaticSync" xml:space="preserve"><value>Sincronizzazione automatica</value></data>
+  <data name="LiveSettingsInterval" xml:space="preserve"><value>Intervallo di sincronizzazione</value></data>
+  <data name="LiveSettingsMoodleSite" xml:space="preserve"><value>Sito Moodle</value></data>
+  <data name="LiveSettingsUnset" xml:space="preserve"><value>Non configurato</value></data>
+  <data name="LiveSettingsEnabledCourses" xml:space="preserve"><value>Corsi abilitati</value></data>
+  <data name="LiveSettingsSetup" xml:space="preserve"><value>Configurazione iniziale</value></data>
+  <data name="LiveSettingsComplete" xml:space="preserve"><value>Completata</value></data>
+  <data name="LiveSettingsIncomplete" xml:space="preserve"><value>Incompleta</value></data>
+  <data name="LiveSettingsExpiredCredentials" xml:space="preserve"><value>Credenziali scadute</value></data>
+  <data name="LiveSettingsOn" xml:space="preserve"><value>Attiva</value></data>
+  <data name="LiveSettingsOff" xml:space="preserve"><value>Disattiva</value></data>
+  <data name="LiveSettingsYes" xml:space="preserve"><value>Sì</value></data>
+  <data name="LiveSettingsNo" xml:space="preserve"><value>No</value></data>
 </root>

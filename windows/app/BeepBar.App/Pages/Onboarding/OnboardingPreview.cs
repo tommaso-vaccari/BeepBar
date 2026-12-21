@@ -16,8 +16,8 @@ internal sealed partial class HomePreview
 {
     private const int OnboardingWidth = 680;
     private const int OnboardingHeight = 600;
-    private static readonly Uri PreviewIcon = new("ms-appx:///Assets/AppIcon/BeepBar.ico");
-    private static readonly Uri OnboardingLogo = new(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "Tiles", "OnboardingHero.png"));
+    private static readonly Uri PreviewIcon = new("ms-appx:///Assets/AppIcon/Tiles/Square44x44Logo.targetsize-16.png");
+    private static readonly Uri OnboardingLogo = new("ms-appx:///Assets/AppIcon/Tiles/OnboardingHero.png");
 
     // Fixture IDs and labels follow MoodleSite.unipd in the shared model.
     private static readonly (string Id, string Name)[] PadovaAreas =
@@ -68,7 +68,12 @@ internal sealed partial class HomePreview
         };
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "BeepBar.ico"));
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
-        var (surface, titleBar) = BuildOnboarding(state, documents, Complete);
+        var artworkReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var artwork = new BitmapImage();
+        artwork.ImageOpened += (_, _) => artworkReady.TrySetResult();
+        artwork.ImageFailed += (_, args) => artworkReady.TrySetException(new InvalidOperationException(args.ErrorMessage));
+        artwork.UriSource = OnboardingLogo;
+        var (surface, titleBar) = BuildOnboarding(state, documents, artwork, Complete);
         window.Content = surface;
         window.SetTitleBar(titleBar);
         if (window.AppWindow.Presenter is OverlappedPresenter presenter)
@@ -87,7 +92,14 @@ internal sealed partial class HomePreview
         }
         else ResizeOnboardingWindow(window, size?.Width ?? OnboardingWidth, size?.Height ?? OnboardingHeight, scale);
         if (snapshot is not null)
-            CaptureOnLoad(window, surface, snapshot, includeBounds: true, check ? VerifyOnboarding : null);
+        {
+            AddCapturedCaption(surface, canMaximize: false);
+            CaptureOnLoad(window, surface, snapshot, includeBounds: true, async () =>
+            {
+                if (step != 2) await artworkReady.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (check) await VerifyOnboarding();
+            });
+        }
         window.Activate();
         return window;
 
@@ -113,13 +125,14 @@ internal sealed partial class HomePreview
         window.AppWindow.MoveAndResize(new RectInt32(work.X + (work.Width - w) / 2, work.Y + (work.Height - h) / 2, w, h));
     }
 
-    private (Grid Root, TitleBar TitleBar) BuildOnboarding(OnboardingState state, string documents, Action complete)
+    private (Grid Root, TitleBar TitleBar) BuildOnboarding(OnboardingState state, string documents, BitmapImage artwork, Action complete)
     {
         var root = new Grid { Background = Brush("BbMicaBrush"), RequestedTheme = navigation.RequestedTheme };
         AutomationProperties.SetAutomationId(root, "onboarding");
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.Children.Add(BuildWindowTint(onboarding: true));
         var titleBar = new TitleBar
         {
             Title = S("beepbar_34eb1f"),
@@ -186,7 +199,7 @@ internal sealed partial class HomePreview
                 2 => ("where_should_materials_go_3e2c89", "a_folder_for_each_course_updated_automatically_u_c361a7"),
                 _ => ("connect_your_account_234e51", state.IsPolimi ? "OnboardingPolimiAccountWindows" : "OnboardingMoodleAccountWindows"),
             };
-            body.Children.Add(OnboardingHero(state.Step == 2));
+            body.Children.Add(OnboardingHero(state.Step == 2, artwork));
             var heading = Text(S(titleKey), "BbHeroTitleTextStyle");
             heading.TextAlignment = TextAlignment.Center;
             heading.TextWrapping = TextWrapping.Wrap;
@@ -231,7 +244,12 @@ internal sealed partial class HomePreview
             double footerY = shortWindow ? 10 : 16;
             footer.Padding = new Thickness(footerInset, footerY, footerInset, footerY);
             buttons.Spacing = width < 460 ? 4 : 8;
-            if (body.Children[0] is Image logo) logo.Width = logo.Height = shortWindow ? 52 : 88;
+            if (body.Children[0] is Image logo)
+            {
+                // The artwork includes transparent room for the shadow around the 88 DIP mark.
+                logo.Width = logo.Height = shortWindow ? 84 : 140;
+                logo.Margin = shortWindow ? new Thickness(0, -12, 0, -22) : new Thickness(0, -22, 0, -37);
+            }
             if (body.Children[1] is TextBlock heading)
                 heading.Style = (Style)Application.Current.Resources[shortWindow ? "BbDialogTitleTextStyle" : "BbHeroTitleTextStyle"];
         }
@@ -344,7 +362,7 @@ internal sealed partial class HomePreview
         }
     }
 
-    private FrameworkElement OnboardingHero(bool folder)
+    private FrameworkElement OnboardingHero(bool folder, BitmapImage artwork)
     {
         if (folder)
         {
@@ -354,8 +372,8 @@ internal sealed partial class HomePreview
         }
         return new Image
         {
-            Source = new BitmapImage(OnboardingLogo), Width = 140, Height = 140,
-            Margin = new Thickness(0, -8, 0, -32),
+            Source = artwork, Width = 140, Height = 140,
+            Margin = new Thickness(0, -22, 0, -37),
             HorizontalAlignment = HorizontalAlignment.Center,
         };
     }

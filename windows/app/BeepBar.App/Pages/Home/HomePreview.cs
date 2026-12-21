@@ -351,6 +351,7 @@ internal sealed partial class HomePreview
             CaptureOnLoad(window, root, snapshotPath, includeBounds: isParity || previewSize is not null, async () =>
             {
                 if (preview.liveSettingsLoad is { } settingsLoad) await settingsLoad;
+                if (preview.paletteArtworkReady is { } paletteArtwork) await paletteArtwork.WaitAsync(TimeSpan.FromSeconds(8));
                 if (args.Contains("--check-preview", StringComparer.Ordinal))
                 {
                     preview.Select(View.Home);
@@ -593,7 +594,7 @@ internal sealed partial class HomePreview
             Height = 40,
             Title = useLiveSettings ? $"{S("beepbar_34eb1f")} — {S("preview_5419f1")}" : S("beepbar_34eb1f"),
             RightHeader = BuildSearchTrigger(),
-            IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) },
+            IconSource = new ImageIconSource { ImageSource = new BitmapImage(PreviewIcon) },
         };
         AutomationProperties.SetAutomationId(title, "titlebar");
         var root = new Grid { Background = Brush("BbMicaBrush"), RequestedTheme = navigation.RequestedTheme };

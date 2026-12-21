@@ -15,6 +15,7 @@ internal sealed partial class HomePreview
     private int settingsPalette;
     private bool settingsColorsOpen;
     private FrameworkElement? settingsPage;
+    private Task? paletteArtworkReady;
     private static readonly string[] SettingsTabs = ["Generali", "Aspetto", "Sincronizzazione", "Lezioni", "Account", "Avanzate"];
 
     private FrameworkElement BuildSettingsPreview()
@@ -265,6 +266,7 @@ internal sealed partial class HomePreview
             ("Personalizzata", null, "Scegli accento, neutri e sfondo"),
         ];
         var cards = new Grid { ColumnSpacing = 12, RowSpacing = 12 };
+        var artworkLoads = new List<Task>();
         AutomationProperties.SetAutomationId(cards, "settings.palette");
         for (int i = 0; i < palettes.Length; i++)
         {
@@ -285,9 +287,15 @@ internal sealed partial class HomePreview
             }
             else
             {
+                var artReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var source = new SvgImageSource();
+                source.Opened += (_, _) => artReady.TrySetResult();
+                source.OpenFailed += (_, _) => artReady.TrySetException(new InvalidOperationException($"Could not load palette artwork {artwork}."));
+                artworkLoads.Add(artReady.Task);
+                source.UriSource = new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "SettingsPalettes", $"{artwork}.svg"));
                 thumbnail.Child = new Image
                 {
-                    Source = new SvgImageSource(new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "SettingsPalettes", $"{artwork}.svg"))),
+                    Source = source,
                     Stretch = Stretch.UniformToFill,
                 };
             }
@@ -309,6 +317,7 @@ internal sealed partial class HomePreview
             card.Click += (_, _) => { settingsPalette = index; redraw(); };
             cards.Children.Add(card);
         }
+        paletteArtworkReady = Task.WhenAll(artworkLoads);
 
         int visibleColumns = 0;
         void Arrange(double width)

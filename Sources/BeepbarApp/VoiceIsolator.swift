@@ -1,6 +1,7 @@
 import AVFoundation
 import AudioToolbox
 import BeepbarCore
+import os
 
 /// Runs audio through voice isolation: reads the mono 48 kHz WAV at `input` and writes to
 /// `output` its isolated samples from `first`, `count` of them (to the end when nil), on the
@@ -10,6 +11,13 @@ import BeepbarCore
 /// `CancellationError` when the calling task is cancelled.
 protocol LiveAudioVoiceIsolating: Sendable {
     func isolate(_ input: URL, from first: Int, count: Int?, to output: URL) async throws
+    /// Loads whatever the first `isolate` would otherwise load, so the first segment of a Play
+    /// does not pay for it. Best effort: never throws, and a fake may leave it empty.
+    func warmUp() async
+}
+
+extension LiveAudioVoiceIsolating {
+    func warmUp() async {}
 }
 
 /// Apple's voice isolation (`AUSoundIsolation`, the audio unit behind FaceTime's Voice
@@ -58,6 +66,34 @@ struct AppleVoiceIsolator: LiveAudioVoiceIsolating {
     }
 
     enum IsolationError: Error { case unsupportedInput, renderFailed }
+
+    /// The first render in a process instantiates the unit and loads its voice model, about a
+    /// second on an Apple M-series Mac (measured: the first segment of a process took about 0.8 s
+    /// longer than the same work later). Once per process, a fraction of a second of silence goes
+    /// through the unit as `isolate` would send it, so that cost falls before the first segment
+    /// is asked for. Later calls return at once.
+    func warmUp() async {
+        guard Self.warmedUp.withLock({ warmed in defer { warmed = true }; return !warmed }) else { return }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-IsolatorWarmUp-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            let input = folder.appendingPathComponent("silence.wav")
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(AudioEnhancement.isolationSampleRate), channels: 1, interleaved: false)!
+            let frames = AVAudioFrameCount(AudioEnhancement.isolationSampleRate / 4)
+            guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames) else { return }
+            buffer.frameLength = frames
+            do {
+                let file = try AVAudioFile(forWriting: input, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+                try file.write(from: buffer)
+            }
+            try await isolate(input, from: 0, count: nil, to: folder.appendingPathComponent("out.raw"))
+        } catch {
+            // Best effort: the real render reports its own failure.
+        }
+    }
+
+    private static let warmedUp = OSAllocatedUnfairLock(initialState: false)
 
     /// A nonisolated async function: the second of rendering runs on the shared pool, neither
     /// on the main actor nor on `LiveAudioPipeline` (no default actor isolation is set in

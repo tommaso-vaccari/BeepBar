@@ -430,6 +430,30 @@ extension ProbeHostedUI {
             }
         }
 
+        @Test func tourTargetsMeasureControlsInsteadOfTheirHostingViews() async throws {
+            let shell = try await MeasuredShell()
+            defer { shell.close() }
+            let registry = TourTargetRegistry.shared
+            let course = try #require(shell.authentication.courses.first)
+            shell.router.go(.course(course.id))
+            for size in [ConfigurationWindowController.contentMinSize, ConfigurationWindowController.defaultContentSize] {
+                shell.window.setContentSize(size)
+                try await shell.settle {
+                    let frames = registry.frames(in: shell.window)
+                    return frames[.lessonsPane] != nil && frames[.materialsPane] != nil && frames[.sidebarHome] != nil && frames[.syncButton] != nil
+                }
+                let frames = registry.frames(in: shell.window)
+                let home = try #require(frames[.sidebarHome])
+                let sync = try #require(frames[.syncButton])
+                let lessons = try #require(frames[.lessonsPane])
+                let materials = try #require(frames[.materialsPane])
+                #expect(abs(home.height - ShellMetrics.rowHeight) <= 1)
+                #expect(sync.width < 40 && sync.height < 40)
+                #expect(lessons.minX < materials.minX && !lessons.intersects(materials))
+                #expect(lessons.width > 200 && abs(lessons.width - materials.width) <= 1)
+            }
+        }
+
         /// The full navigation sequence exercises the window's chrome at its supported minimum.
         @Test func navigationKeepsContentBelowTitlebarAndSearchInsideWindow() async throws {
             let shell = try await MeasuredShell()

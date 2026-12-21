@@ -1,10 +1,31 @@
 import BeepbarCore
+import Combine
 import Foundation
 import Testing
 @testable import BeepbarApp
 
 /// The Watchlist page and its «Aggiungi» sheet (issue #342, slice 3e), as plain values. Italian default language.
 struct WatchlistModelTests {
+    @Test @MainActor func completionPresentationPublishesCoherentChangesOnce() {
+        let presentation = LessonCompletionPresentation<WatchlistLesson>()
+        let lesson = Self.lesson("a")
+        var snapshots: [(ids: [String], groups: [String], active: [String])] = []
+        let subscription = presentation.$entries.dropFirst().sink { entries in
+            snapshots.append((entries.map(\.id), presentation.groups.keys.sorted(), presentation.activeIDs))
+        }
+        presentation.update([lesson], completed: [], reduceMotion: true, group: { _ in "one" })
+        presentation.update([lesson], completed: [], reduceMotion: true, group: { _ in "one" })
+        presentation.update([lesson], completed: [], reduceMotion: true, group: { _ in "two" })
+        presentation.update([lesson], completed: ["a"], reduceMotion: true, group: { _ in "two" })
+        presentation.update([lesson], completed: [], reduceMotion: true, group: { _ in "two" })
+        presentation.cancel()
+        presentation.cancel()
+        #expect(snapshots.count == 5)
+        #expect(snapshots.map(\.groups) == [["one"], ["two"], ["two"], ["two"], []])
+        #expect(snapshots.map(\.active) == [["a"], ["a"], [], ["a"], []])
+        #expect(snapshots.map(\.ids) == [["a"], ["a"], ["a"], ["a"], []])
+        withExtendedLifetime(subscription) {}
+    }
     @Test @MainActor func automaticRemovalRequiresCrossingThreshold() {
         #expect(RecordingsController.crossedWatchlistThreshold(from: 0.97, to: 0.98))
         #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.97, to: 0.979))

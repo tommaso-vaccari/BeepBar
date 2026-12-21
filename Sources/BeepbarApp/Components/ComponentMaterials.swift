@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import BeepbarCore
 
@@ -68,6 +69,27 @@ nonisolated enum ComponentMaterialsTapPolicy {
     }
 }
 
+/// Tells rows whether a scroll view moved a moment ago, so they can skip hover work while it moves.
+/// It is derived from `didLiveScroll`, which fires on every scrolled frame (trackpad and momentum), instead
+/// of a will-start/did-end pair: a missed end notification can then never leave hover switched off.
+/// Nothing observes it (no view state), so reading it in a hover callback costs one subtraction.
+@MainActor final class MaterialsScrollMonitor {
+    static let shared = MaterialsScrollMonitor()
+    private var lastScroll: TimeInterval = -.infinity
+    private var observer: NSObjectProtocol?
+    /// How long after the last scrolled frame the pane counts as still moving (a parameter, not a wait).
+    private let quietInterval: TimeInterval
+
+    private init(quietInterval: TimeInterval = 0.12) {
+        self.quietInterval = quietInterval
+        observer = NotificationCenter.default.addObserver(forName: NSScrollView.didLiveScrollNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { MaterialsScrollMonitor.shared.lastScroll = ProcessInfo.processInfo.systemUptime }
+        }
+    }
+
+    var isScrolling: Bool { ProcessInfo.processInfo.systemUptime - lastScroll < quietInterval }
+}
+
 /// Live handlers for the row's hover actions (rename and trash enablement come from the model).
 struct ComponentMaterialsLive {
     var rename: () -> Void
@@ -122,10 +144,8 @@ struct ComponentMaterialsRow<Name: View>: View {
             // than painting over it; a translucent hover gradient cannot hide date glyphs.
             Text(modified).frame(width: ComponentMaterialsMetrics.dateWidth, alignment: .trailing)
                 .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
-                .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
             Text(size).frame(width: ComponentMaterialsMetrics.sizeWidth, alignment: .trailing)
                 .opacity(showsActions ? 0 : 1).accessibilityHidden(showsActions)
-                .motionAnimation(BeepbarStyle.Motion.rowHover, value: showsActions)
         }
         .font(BeepbarStyle.font(BeepbarStyle.TypeSize.small)).monospacedDigit()
         .foregroundStyle(BeepbarStyle.Tokens.secondary.color)
@@ -133,9 +153,9 @@ struct ComponentMaterialsRow<Name: View>: View {
         .frame(height: ComponentMetrics.row.height)
         .background((selected ? BeepbarStyle.Tokens.rowSelected : hovering ? BeepbarStyle.Tokens.rowHover : ComponentTokens.clear).color,
                     in: RoundedRectangle(cornerRadius: ComponentMetrics.row.radius))
-        // `.row { transition: background-color .12s }`
-        .motionAnimation(BeepbarStyle.Motion.rowHover, value: hovering)
-        .motionAnimation(BeepbarStyle.Motion.rowHover, value: selected)
+        // `.row { transition: background-color .12s }`. One animation modifier covers the background and the
+        // metadata fade: this row is built for every visible file, so each modifier here is paid per row.
+        .motionAnimation(BeepbarStyle.Motion.rowHover, value: RowVisualState(hovering: hovering, selected: selected, showsActions: showsActions))
         .contentShape(Rectangle())
         // Selection is delivered independently of the double-click recognizer's timeout.
         .simultaneousGesture(TapGesture(count: 1).onEnded { handleTap(count: 1) })
@@ -164,8 +184,23 @@ struct ComponentMaterialsRow<Name: View>: View {
         // The hover is tracked AFTER the overlay: `.onHover` only covers the view it modifies, so
         // placed before the overlay the trailing buttons were outside it and moving the pointer
         // onto them ended the hover, removing the actions before they could be clicked.
-        .onHover { hovering = $0 }
+        .onHover(perform: hoverChanged)
         .motionAnimation(BeepbarStyle.Motion.ease(0.22), value: showsActions)
+    }
+
+    private struct RowVisualState: Equatable { let hovering: Bool, selected: Bool, showsActions: Bool }
+
+    /// While the pane scrolls under a still pointer every row passing it flips hover on and off, and each
+    /// flip rebuilt the row with an animated background and the action overlay. Hover-in is ignored while
+    /// scrolling (the pointer's next move restores it) and hover-out is applied without animation.
+    private func hoverChanged(_ inside: Bool) {
+        if MaterialsScrollMonitor.shared.isScrolling {
+            guard !inside, hovering else { return }
+            var transaction = Transaction(); transaction.disablesAnimations = true
+            withTransaction(transaction) { hovering = false }
+            return
+        }
+        hovering = inside
     }
 
     /// Selection and the open popup keep the same action presentation as pointer hover.

@@ -223,6 +223,12 @@ struct MenuPanelCard: Equatable, Sendable, Identifiable {
         case undo(label: String, action: MenuPanelAction)
     }
 
+    /// A course with every lesson done has nothing to do in place: its row opens the course page
+    /// instead of expanding. While the last mark can still be undone, the row keeps expanding.
+    var opensCourseDirectly: Bool {
+        if case .done = action, mark == nil { true } else { false }
+    }
+
     var id: Int64
     var abbreviation: String
     var name: String
@@ -557,6 +563,7 @@ enum MenuPanelModel {
             return .summary(.init(icon: .files, title: tr(italianCount(files, "file nuovo", "file nuovi"), englishCount(files, "new file", "new files")),
                                   subtitle: place + (last.map { tr(" · ultimo: \($0)", " · latest: \($0)") } ?? ""), button: tr("Mostra", "Show")))
         }
+        if inputs.courses.contains(where: { $0.archiveUnknown || (($0.summary?.done ?? 0) < ($0.summary?.total ?? 0)) }) { return nil }
         return .summary(.init(icon: .calm, title: tr("Tutto in pari", "All caught up"),
                               subtitle: inputs.state == .caughtup ? tr("Hai visto tutte le lezioni · nessuna novità", "You've watched every lesson · nothing new")
                                                                   : tr("Hai visto tutte le lezioni. Ti avviso quando ne arriva una nuova.", "You've watched every lesson. I'll tell you when a new one arrives."),

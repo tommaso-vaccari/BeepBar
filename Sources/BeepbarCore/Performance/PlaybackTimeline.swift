@@ -38,6 +38,12 @@ public final class PlaybackTimeline: @unchecked Sendable {
     private let clock: @Sendable () -> UInt64
     private var marks: [PlaybackPhase: UInt64] = [:]
     private var running = false
+    /// Finer marks inside the stream lookup, in the order they happened (`detail`).
+    private var details: [(name: String, at: UInt64)] = []
+    /// How the Play found the lecture prepared ahead (`PreparedPlayStatus.rawValue`).
+    private var prepared: String?
+    /// The extra fields of the Play that just finished, for the one log line (`lastFinishedExtras`).
+    private var lastExtras: [String] = []
 
     /// `clock` returns monotonic nanoseconds; tests pass a counter.
     public init(clock: @escaping @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }) {
@@ -47,6 +53,8 @@ public final class PlaybackTimeline: @unchecked Sendable {
     public func begin() {
         lock.lock(); defer { lock.unlock() }
         marks = [.request: clock()]
+        details = []
+        prepared = nil
         running = true
         PerformanceTrace.shared.event("playback.request", category: .ui)
     }
@@ -70,7 +78,51 @@ public final class PlaybackTimeline: @unchecked Sendable {
         }
         guard phase == .firstFrame else { return nil }
         running = false
+        lastExtras = Self.extraFields(marks: marks, details: details, prepared: prepared)
         return Self.durations(marks)
+    }
+
+    /// The extra fields of the Play whose `firstFrame` was marked last.
+    public func lastFinishedExtras() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return lastExtras
+    }
+
+    /// A finer mark inside the Play (`link`, `loader`, `api`), kept in order and reported after the
+    /// phases by `summary`: milliseconds from the previous mark (the browser-open mark for the
+    /// first). Only the first of each name counts; ignored with no Play in flight.
+    public func detail(_ name: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard running, !details.contains(where: { $0.name == name }) else { return }
+        details.append((name, clock()))
+    }
+
+    /// Records whether the Play used a lecture prepared ahead (`hit`, `miss`, `stale`).
+    public func notePrepared(_ status: String) {
+        lock.lock(); defer { lock.unlock() }
+        guard running else { return }
+        prepared = status
+    }
+
+    /// The finer marks and the prepared status of the Play in flight, as log fields.
+    public func extras() -> [String] {
+        lock.lock(); defer { lock.unlock() }
+        return Self.extraFields(marks: marks, details: details, prepared: prepared)
+    }
+
+    public static func extraFields(marks: [PlaybackPhase: UInt64], details: [(name: String, at: UInt64)], prepared: String?) -> [String] {
+        var fields: [String] = []
+        // Each mark is the time since the one before it; the first after the worker reached the
+        // Play counts from that moment, the earlier ones (worker, browser) from the click.
+        var previous = marks[.request]
+        let reached = marks[.browserOpen]
+        for detail in details {
+            if let reached, detail.at >= reached, let before = previous, before < reached { previous = reached }
+            if let start = previous { fields.append("\(detail.name)=\(Int((Double(detail.at &- start) / 1_000_000).rounded()))ms") }
+            previous = detail.at
+        }
+        if let prepared { fields.append("prepared=\(prepared)") }
+        return fields
     }
 
     /// Drops the Play in flight (it failed, or the student left): nothing is reported.
@@ -78,6 +130,8 @@ public final class PlaybackTimeline: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         running = false
         marks = [:]
+        details = []
+        prepared = nil
     }
 
     /// Milliseconds from the previous recorded phase to each recorded one, in phase order.
@@ -93,9 +147,9 @@ public final class PlaybackTimeline: @unchecked Sendable {
     }
 
     /// One log line: `play: timing browserOpen=12ms streamLookup=340ms … total=900ms`. Durations only.
-    public static func summary(_ durations: [(phase: PlaybackPhase, milliseconds: Double)]) -> String {
+    public static func summary(_ durations: [(phase: PlaybackPhase, milliseconds: Double)], extras: [String] = []) -> String {
         let parts = durations.map { "\($0.phase.name)=\(Int($0.milliseconds.rounded()))ms" }
         let total = Int(durations.reduce(0) { $0 + $1.milliseconds }.rounded())
-        return "play: timing " + (parts + ["total=\(total)ms"]).joined(separator: " ")
+        return "play: timing " + (parts + ["total=\(total)ms"] + extras).joined(separator: " ")
     }
 }

@@ -10,7 +10,8 @@ struct SystemEngineClock: EngineClock {
     func now() -> Date { Date() }
 
     func sleep(until deadline: Date) async throws {
-        let seconds = deadline.timeIntervalSinceNow
+        // Capped: a far-future deadline would overflow the nanosecond conversion and trap.
+        let seconds = min(deadline.timeIntervalSinceNow, 1_000_000_000)
         guard seconds > 0 else { return }
         try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
@@ -32,12 +33,6 @@ struct StaticNetworkStatus: NetworkStatus {
 /// Placeholder: not in low-power mode until beepbar_host_set_power exists.
 struct StaticPowerStatus: PowerStatus {
     var isLowPower: Bool { false }
-}
-
-/// Drops every notification. Safe only because no slice emits one yet; the NOTIFICATIONS model (#461)
-/// replaces this with a store that keeps pending items until they are acknowledged.
-struct DiscardingNotificationSink: NotificationSink {
-    func deliver(_ notification: EngineNotification) {}
 }
 
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped

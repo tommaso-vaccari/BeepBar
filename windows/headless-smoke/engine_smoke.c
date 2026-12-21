@@ -124,6 +124,7 @@ int main(int argc, char **argv) {
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
     beepbar_string_free(json);

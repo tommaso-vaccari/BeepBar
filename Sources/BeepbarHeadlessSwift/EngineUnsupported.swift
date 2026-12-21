@@ -3,14 +3,14 @@
 // landed returns E_UNSUPPORTED"). Argument validation for these arrives with their slices.
 //
 // Precedence for every command: NULL engine gives E_INVALID_ARGUMENT, a call from inside the observer gives
-// E_STATE, anything else gives E_UNSUPPORTED.
+// E_STATE, so does any command after request_shutdown returned OK, anything else gives E_UNSUPPORTED.
 
 import BeepbarEngine
 import Foundation
 
 private func unsupportedCommand(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
-    if handle.gate.isInsideCallback() { return EngineStatus.state.rawValue }
+    if handle.gate.isInsideCallback() || handle.isShuttingDown { return EngineStatus.state.rawValue }
     return EngineStatus.unsupported.rawValue
 }
 

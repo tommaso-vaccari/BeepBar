@@ -15,7 +15,7 @@ import BeepbarEngine
 import Foundation
 
 /// C signature of `beepbar_engine_observer_t`: (context, event id, generation).
-typealias EngineObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UInt64) -> Void
+public typealias EngineObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UInt64) -> Void
 
 /// Event ids. Append-only; they match the header.
 enum EngineEventID {
@@ -23,13 +23,10 @@ enum EngineEventID {
     static let courses: Int32 = 2
     static let account: Int32 = 4
     static let settings: Int32 = 5
+    static let notification: Int32 = 6
+    static let pendingChoices: Int32 = 7
     static let runEnded: Int32 = 8
     static let shutdownReady: Int32 = 9
-}
-
-/// Read model ids. Append-only; they match the header.
-enum EngineReadModel: Int32 {
-    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications
 }
 
 /// Owns the C observer and enforces "no callback inside a call, none after set/destroy returns".
@@ -89,6 +86,8 @@ final class EngineObserverGate: @unchecked Sendable {
         case .courses: return EngineEventID.courses
         case .account: return EngineEventID.account
         case .settings: return EngineEventID.settings
+        case .notification: return EngineEventID.notification
+        case .choices: return EngineEventID.pendingChoices
         case .runEnded: return EngineEventID.runEnded
         case .shutdownReady: return EngineEventID.shutdownReady
         case .status: return nil
@@ -111,6 +110,23 @@ func currentThreadToken() -> UInt64 {
 final class EngineHandle: @unchecked Sendable {
     let engine: BeepbarEngine
     let gate: EngineObserverGate
+    /// Encodes once per snapshot generation (#461).
+    let readModels = ReadModelCache()
+    private let lock = NSLock()
+    private var shutdownAccepted = false
+
+    /// Set as soon as `request_shutdown` returns OK; the snapshot's `isShutDown` comes later.
+    var isShuttingDown: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return shutdownAccepted
+    }
+
+    func markShuttingDown() {
+        lock.lock()
+        shutdownAccepted = true
+        lock.unlock()
+    }
 
     init(engine: BeepbarEngine, gate: EngineObserverGate) {
         self.engine = engine
@@ -158,21 +174,27 @@ private struct EngineConfigV1: Decodable {
     let channel: String
 }
 
+/// Why `create` returned NULL. `EngineStatus` is not an `Error`, so `Result` needs this wrapper.
+struct EngineCreateError: Error {
+    let status: EngineStatus
+    init(_ status: EngineStatus) { self.status = status }
+}
+
 enum EngineFactory {
     /// Parses `config_json`. Malformed JSON, a missing key or a bad value is E_INVALID_ARGUMENT;
     /// a schemaVersion other than 1 is E_UNSUPPORTED. Nothing is opened here.
-    static func parseConfig(_ json: String) -> Result<EngineConfigDocument, EngineStatus> {
-        guard let data = json.data(using: .utf8) else { return .failure(.invalidArgument) }
+    static func parseConfig(_ json: String) -> Result<EngineConfigDocument, EngineCreateError> {
+        guard let data = json.data(using: .utf8) else { return .failure(EngineCreateError(.invalidArgument)) }
         let decoder = JSONDecoder()
         guard let probe = try? decoder.decode(EngineConfigProbe.self, from: data) else {
-            return .failure(.invalidArgument)
+            return .failure(EngineCreateError(.invalidArgument))
         }
-        guard probe.schemaVersion == 1 else { return .failure(.unsupported) }
+        guard probe.schemaVersion == 1 else { return .failure(EngineCreateError(.unsupported)) }
         guard let config = try? decoder.decode(EngineConfigV1.self, from: data),
               absolute(config.appDataDir), absolute(config.logDir),
               let language = AppLanguage(rawValue: config.language),
               config.channel == "stable" || config.channel == "beta"
-        else { return .failure(.invalidArgument) }
+        else { return .failure(EngineCreateError(.invalidArgument)) }
         // TODO(#463, later slice): `channel` is validated but not stored. EngineConfig has no channel field and
         // the coordinator decided not to invent one here; the consuming slice decides where it lives.
         return .success(EngineConfigDocument(appDataDir: config.appDataDir, logDir: config.logDir, language: language))
@@ -184,20 +206,20 @@ enum EngineFactory {
         return String(validatingCString: pointer)
     }
 
-    static func create(_ config: UnsafePointer<CChar>?) -> Result<EngineHandle, EngineStatus> {
-        guard let text = string(fromC: config) else { return .failure(.invalidArgument) }
+    static func create(_ config: UnsafePointer<CChar>?) -> Result<EngineHandle, EngineCreateError> {
+        guard let text = string(fromC: config) else { return .failure(EngineCreateError(.invalidArgument)) }
         let document: EngineConfigDocument
         switch parseConfig(text) {
-        case .failure(let code): return .failure(code)
+        case .failure(let error): return .failure(error)
         case .success(let parsed): document = parsed
         }
-        guard EngineSlot.shared.claim() else { return .failure(.busy) }
+        guard EngineSlot.shared.claim() else { return .failure(EngineCreateError(.busy)) }
         let result = makeHandle(document)
         if case .failure = result { EngineSlot.shared.release() }
         return result
     }
 
-    private static func makeHandle(_ document: EngineConfigDocument) -> Result<EngineHandle, EngineStatus> {
+    private static func makeHandle(_ document: EngineConfigDocument) -> Result<EngineHandle, EngineCreateError> {
 #if os(Windows)
         let appURL = URL(fileURLWithPath: document.appDataDir, isDirectory: true)
         let logURL = URL(fileURLWithPath: document.logDir, isDirectory: true)
@@ -205,7 +227,7 @@ enum EngineFactory {
             try FileManager.default.createDirectory(at: appURL, withIntermediateDirectories: true)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
         } catch {
-            return .failure(.io)
+            return .failure(EngineCreateError(.io))
         }
         let clock = SystemEngineClock()
         let log = EngineFileLog(directory: logURL)
@@ -213,7 +235,7 @@ enum EngineFactory {
         let platform = EnginePlatform(
             clock: clock, settings: settings, credentials: DPAPICredentialStore(directory: appURL),
             network: StaticNetworkStatus(), power: StaticPowerStatus(),
-            notifications: DiscardingNotificationSink(), log: log)
+            log: log)
         let engine = BeepbarEngine(config: EngineConfig(language: document.language), platform: platform)
         let gate = EngineObserverGate()
         engine.setObserver { event, generation in gate.deliver(event, generation) }
@@ -221,7 +243,7 @@ enum EngineFactory {
 #else
         // Not available in this build (contract E_UNSUPPORTED). Explicit, never a silent null.
         _ = document
-        return .failure(.unsupported)
+        return .failure(EngineCreateError(.unsupported))
 #endif
     }
 }
@@ -232,14 +254,16 @@ func engineHandle(_ pointer: UnsafeMutableRawPointer?) -> EngineHandle? {
     return Unmanaged<EngineHandle>.fromOpaque(pointer).takeUnretainedValue()
 }
 
-/// Copies `data` into a buffer from the DLL's malloc, NUL-terminated. Released only by beepbar_string_free.
-func copyOutBuffer(_ data: Data) -> UnsafeMutablePointer<CChar>? {
-    let count = data.count
-    guard let raw = malloc(count + 1) else { return nil }
-    let bytes = raw.assumingMemoryBound(to: UInt8.self)
-    data.copyBytes(to: bytes, count: count)
-    bytes[count] = 0
-    return UnsafeMutableRawPointer(bytes).assumingMemoryBound(to: CChar.self)
+/// Copies `text` into a buffer from the DLL's malloc, NUL-terminated. Released only by beepbar_string_free.
+func copyOutBuffer(_ text: String) -> UnsafeMutablePointer<CChar>? {
+    var text = text
+    return text.withUTF8 { source -> UnsafeMutablePointer<CChar>? in
+        guard let raw = malloc(source.count + 1) else { return nil }
+        let bytes = raw.assumingMemoryBound(to: UInt8.self)
+        if let base = source.baseAddress { bytes.initialize(from: base, count: source.count) }
+        bytes[source.count] = 0
+        return raw.assumingMemoryBound(to: CChar.self)
+    }
 }
 
 /// Documents are capped at 1 MiB (contract, Memory). Larger output is E_INTERNAL.
@@ -251,8 +275,8 @@ public func beepbarEngineCreate(_ config: UnsafePointer<CChar>?, _ status: Unsaf
     case .success(let handle):
         status?.pointee = EngineStatus.ok.rawValue
         return Unmanaged.passRetained(handle).toOpaque()
-    case .failure(let code):
-        status?.pointee = code.rawValue
+    case .failure(let error):
+        status?.pointee = error.status.rawValue
         return nil
     }
 }
@@ -264,7 +288,7 @@ public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     guard let engine, let handle = engineHandle(engine) else { return }
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
-    _ = handle.engine.submit(.shutdown)
+    handle.engine.requestShutdown()
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
     EngineSlot.shared.release()
 }
@@ -282,7 +306,9 @@ public func beepbarEngineSetObserver(_ engine: UnsafeMutableRawPointer?, _ callb
 public func beepbarEngineRequestShutdown(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
     if handle.gate.isInsideCallback() { return EngineStatus.state.rawValue }
-    return handle.engine.submit(.shutdown).rawValue
+    let result = handle.engine.submit(.shutdown)
+    if result == .ok { handle.markShuttingDown() }
+    return result.rawValue
 }
 
 /// Never blocks. On OK, `*out` holds a new buffer that the caller releases with beepbar_string_free.
@@ -293,14 +319,14 @@ public func beepbarEngineRead(_ engine: UnsafeMutableRawPointer?, _ model: Int32
     out.pointee = nil
     guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
     if handle.gate.isInsideCallback() { return EngineStatus.state.rawValue }
-    guard let readModel = EngineReadModel(rawValue: model) else { return EngineStatus.notFound.rawValue }
+    guard let readModel = ReadModelID(rawValue: model) else { return EngineStatus.notFound.rawValue }
     let argumentValid = readModel == .course ? arg > 0 : arg == 0
     guard argumentValid else { return EngineStatus.invalidArgument.rawValue }
     // Slice 1: SETTINGS only. Other models are E_UNSUPPORTED until their slice lands.
     guard readModel == .settings else { return EngineStatus.unsupported.rawValue }
-    guard let data = try? JSONEncoder().encode(SettingsReadModel(snapshot: handle.engine.snapshot())),
-          data.count < engineDocumentCap,
-          let buffer = copyOutBuffer(data)
+    guard let json = handle.readModels.read(readModel, snapshot: handle.engine.snapshot()),
+          json.utf8.count < engineDocumentCap,
+          let buffer = copyOutBuffer(json)
     else { return EngineStatus.internalError.rawValue }
     out.pointee = buffer
     return EngineStatus.ok.rawValue

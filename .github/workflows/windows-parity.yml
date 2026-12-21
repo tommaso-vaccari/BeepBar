@@ -57,6 +57,9 @@ jobs:
             docs/windows/parity/reference/WinTrayGrid.*
             docs/windows/parity/reference/WinTrayGridDark.*
             docs/windows/parity/reference/WinTrayGridOpen.*
+            docs/windows/parity/reference/WinTraySyncing.*
+            docs/windows/parity/reference/WinTrayOffline.*
+            docs/windows/parity/reference/WinTraySaver.*
             docs/windows/parity/reference/WinCourse.*
             docs/windows/parity/reference/WinCourseDark.*
             docs/windows/parity/reference/WinCourseExcluded.*
@@ -103,7 +106,7 @@ jobs:
           ./scripts/windows/capture-home-parity.ps1 `
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
             -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
-            -Boards WinHome,WinHomeDark,WinHomeStriscia,WinHomeStrisciaDark,WinHomeRighe,WinHomeGriglia,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinTrayExpanded,WinTrayExpandedDark,WinTrayGrid,WinTrayGridDark,WinTrayGridOpen,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash,WinCourseMenu,WinCourseCtx,WinCourseDrag,WinCourseOrganized,WinCourseOrganizedDark,WinSheetOrganize,WinOrganize2,WinOrganize3,WinOrganize4,WinQuickLook,WinQuickLookDark
+            -Boards WinHome,WinHomeDark,WinHomeStriscia,WinHomeStrisciaDark,WinHomeRighe,WinHomeGriglia,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinTrayExpanded,WinTrayExpandedDark,WinTrayGrid,WinTrayGridDark,WinTrayGridOpen,WinTraySyncing,WinTrayOffline,WinTraySaver,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash,WinCourseMenu,WinCourseCtx,WinCourseDrag,WinCourseOrganized,WinCourseOrganizedDark,WinSheetOrganize,WinOrganize2,WinOrganize3,WinOrganize4,WinQuickLook,WinQuickLookDark
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
       - uses: actions/upload-artifact@v7
         with:

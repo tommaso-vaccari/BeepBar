@@ -23,15 +23,7 @@ internal sealed partial class HomePreview
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var status = TrayIcon(Symbol.Accept, "BbOkBrush", "BbOnAccentBrush", 24);
-        var statusText = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        statusText.Children.Add(Text(S("up_to_date_3ccfe4"), "BbBodyStrongLargeTextStyle"));
-        if (fixture.LastSync is not null)
-            statusText.Children.Add(Text($"{fixture.LastSync} · {Format("new_files_4344f0", fixture.NewFilesTotal)}", "BbCaptionTextStyle", secondary: true));
-        var header = TrayRow(status, statusText, TrayButton(Symbol.Sync, S("sync_now_875b23"), null, 36), 40);
-        header.Margin = new Thickness(16, 16, 16, 12);
-        AutomationProperties.SetAutomationId(header, "tray.header");
-        root.Children.Add(header);
+        root.Children.Add(BuildTrayHeader(root));
 
         var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 0) };
         var hero = new Border();

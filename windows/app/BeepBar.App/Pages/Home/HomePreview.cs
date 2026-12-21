@@ -115,14 +115,20 @@ internal sealed partial class HomePreview
         int organizeIndex = Array.IndexOf(args, "--preview-organize");
         int homeLayoutIndex = Array.IndexOf(args, "--preview-home-layout");
         int trayPanelIndex = Array.IndexOf(args, "--preview-tray-panel");
+        int trayStatusIndex = Array.IndexOf(args, "--preview-tray-status");
         bool checkTrayControls = args.Contains("--check-tray-controls", StringComparer.Ordinal);
         bool launchQuickLook = args.Contains("--preview-quick-look", StringComparer.Ordinal);
-        if (!isParity && onboarding < 0 && organizeIndex < 0 && homeLayoutIndex < 0 && trayPanelIndex < 0 && !launchQuickLook && !checkTrayControls
+        if (!isParity && onboarding < 0 && organizeIndex < 0 && homeLayoutIndex < 0 && trayPanelIndex < 0 && trayStatusIndex < 0 && !launchQuickLook && !checkTrayControls
             && !launchByDefault && !args.Contains("--preview-home", StringComparer.Ordinal)) return false;
 
         string? board = isParity && parity + 1 < args.Length ? args[parity + 1] : null;
-        bool trayBoard = board is "WinTray" or "WinTrayDark" or "WinTrayExpanded" or "WinTrayExpandedDark"
+        TrayStatus initialTrayStatus = TrayStatusForBoard(board);
+        bool trayBoard = initialTrayStatus != TrayStatus.Ready || board is "WinTray" or "WinTrayDark" or "WinTrayExpanded" or "WinTrayExpandedDark"
             or "WinTrayGrid" or "WinTrayGridDark" or "WinTrayGridOpen";
+        if (trayStatusIndex >= 0 &&
+            (isParity || trayStatusIndex + 1 >= args.Length
+                || !Enum.TryParse(args[trayStatusIndex + 1], ignoreCase: true, out initialTrayStatus) || !Enum.IsDefined(initialTrayStatus)))
+            return InvalidLaunch("--preview-tray-status requires Ready, Syncing, Cancelling, Offline or Saver.");
         TrayPanelBoard panelMode = board switch
         {
             "WinTrayExpanded" or "WinTrayExpandedDark" => TrayPanelBoard.Expanded,
@@ -240,7 +246,7 @@ internal sealed partial class HomePreview
                 return InvalidLaunch("--preview-quick-look requires the main interactive preview.");
             target = View.Course;
         }
-        bool dark = isParity ? board is "WinCourseExcluded" or "WinOrganize3" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
+        bool dark = isParity ? board is "WinCourseExcluded" or "WinOrganize3" or "WinTraySaver" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
             : args.Contains("--dark", StringComparer.Ordinal);
         HomeLayoutMode layout = board switch
         {
@@ -267,6 +273,7 @@ internal sealed partial class HomePreview
             persistHomeLayout = !isParity && snapshotPath is null && homeLayoutIndex < 0,
             useExportedArtworkFallback = isParity,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
+            trayStatus = initialTrayStatus,
             capturePlayer = snapshotPath is not null,
         };
         if (onboardingStep > 0)
@@ -354,7 +361,7 @@ internal sealed partial class HomePreview
         }
         else
         {
-            var tray = new PreviewTrayHost(window, preview.S, preview.BuildTrayPanel);
+            var tray = new PreviewTrayHost(window, preview.S, preview.BuildTrayPanel, preview.TrayShellIcon);
             bool attached = tray.Attach();
             if (checkTray)
             {

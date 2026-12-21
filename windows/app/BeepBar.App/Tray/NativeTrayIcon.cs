@@ -6,7 +6,7 @@ using Windows.Graphics;
 namespace BeepBar.App;
 
 // Shell callbacks and menu commands run on the window's UI thread.
-internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Action onToggle, Action onMenu) : IDisposable
+internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Action onToggle, Action onMenu, string iconName) : IDisposable
 {
     private const uint IconId = 1;
     private const uint CallbackMessage = 0x8000 + 37;
@@ -40,7 +40,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         bool lightTaskbar = !Equals(Microsoft.Win32.Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
             "SystemUsesLightTheme", 1), 0);
-        string file = lightTaskbar ? "idle.light.ico" : "idle.dark.ico";
+        string file = $"{iconName}.{(lightTaskbar ? "light" : "dark")}.ico";
         string path = Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", "Icons", file);
         var data = CreateData();
         data.Flags = NotifyMessage | NotifyIcon | NotifyTip | ShowTip;

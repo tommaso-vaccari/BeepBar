@@ -22,14 +22,15 @@ internal sealed partial class PreviewTrayHost
     private bool relayoutQueued;
     private bool keepOpenForControlCheck;
 
-    internal PreviewTrayHost(Window main, Func<string, string> localize, Func<Action<Action?>, Action, Action, FrameworkElement> buildPanel)
+    internal PreviewTrayHost(Window main, Func<string, string> localize, Func<Action<Action?>, Action, Action, FrameworkElement> buildPanel,
+        string iconName = "idle")
     {
         this.main = main;
         this.localize = localize;
         this.buildPanel = buildPanel;
         icon = new NativeTrayIcon(WindowNative.GetWindowHandle(main), localize("beepbar_34eb1f"),
             () => main.DispatcherQueue.TryEnqueue(TogglePanel),
-            () => main.DispatcherQueue.TryEnqueue(ShowMenu));
+            () => main.DispatcherQueue.TryEnqueue(ShowMenu), iconName);
     }
 
     internal bool Attach()

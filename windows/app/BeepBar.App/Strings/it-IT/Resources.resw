@@ -46,6 +46,7 @@
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>
   <data name="OnboardingPreviewAccountNote" xml:space="preserve"><value>L’anteprima usa un account di prova. Non servono credenziali.</value><comment>Makes the fixture boundary visible before sign-in</comment></data>
   <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Scegli una cartella di esempio per l’anteprima.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
+  <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} di {1} file · {2}</value><comment>Tray preview: 0=processed files, 1=total files, 2=course</comment></data>
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Collega le registrazioni di prova</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?</value><comment>Windows device wording for first run</comment></data>
   <data name="a_bit_behind_159a25" xml:space="preserve"><value>Un po' indietro</value><comment>Mac: Sources/BeepbarApp/ProgressStatus.swift</comment></data>

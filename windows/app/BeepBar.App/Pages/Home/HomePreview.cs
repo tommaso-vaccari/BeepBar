@@ -105,7 +105,7 @@ internal sealed partial class HomePreview
         };
     }
 
-    internal static bool TryLaunch(out Window? window, bool launchByDefault)
+    internal static bool TryLaunch(out Window? window, bool launchByDefault, bool liveSettings)
     {
         string[] args = Environment.GetCommandLineArgs();
         window = null;
@@ -273,6 +273,7 @@ internal sealed partial class HomePreview
             persistHomeLayout = !isParity && snapshotPath is null && homeLayoutIndex < 0,
             useExportedArtworkFallback = isParity,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
+            useLiveSettings = liveSettings,
             trayStatus = initialTrayStatus,
             capturePlayer = snapshotPath is not null,
         };
@@ -348,6 +349,7 @@ internal sealed partial class HomePreview
         {
             CaptureOnLoad(window, root, snapshotPath, includeBounds: isParity || previewSize is not null, async () =>
             {
+                if (preview.liveSettingsLoad is { } settingsLoad) await settingsLoad;
                 if (args.Contains("--check-preview", StringComparer.Ordinal))
                 {
                     preview.Select(View.Home);
@@ -464,6 +466,7 @@ internal sealed partial class HomePreview
         {
             var account = new PersonPicture { Initials = fixture.AccountInitials ?? string.Empty, Width = 36, Height = 36 };
             var settings = TrayButton(Symbol.Setting, S("settings_456822"), ShowSettings, 36);
+            AutomationProperties.SetAutomationId(settings, "home.settings");
             var row = Row(account, fixture.AccountName, Format("updated_at_bb14b1", fixture.LastSync), settings);
             var footer = new Border
             {
@@ -581,7 +584,9 @@ internal sealed partial class HomePreview
 
         var title = new TitleBar
         {
-            Height = 40, Title = S("beepbar_34eb1f"), RightHeader = search,
+            Height = 40,
+            Title = useLiveSettings ? $"{S("beepbar_34eb1f")} — {S("preview_5419f1")}" : S("beepbar_34eb1f"),
+            RightHeader = search,
             IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) },
         };
         AutomationProperties.SetAutomationId(title, "titlebar");

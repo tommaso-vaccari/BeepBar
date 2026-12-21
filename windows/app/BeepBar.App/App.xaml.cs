@@ -16,7 +16,12 @@ public partial class App : Application
 #else
         const bool previewByDefault = false;
 #endif
-        if (HomePreview.TryLaunch(out var preview, previewByDefault))
+#if BEEPBAR_HYBRID_PREVIEW
+        const bool liveSettings = true;
+#else
+        const bool liveSettings = false;
+#endif
+        if (HomePreview.TryLaunch(out var preview, previewByDefault, liveSettings))
         {
             _window = preview;
             return;

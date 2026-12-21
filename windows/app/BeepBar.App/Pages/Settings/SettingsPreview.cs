@@ -78,7 +78,7 @@ internal sealed partial class HomePreview
                     description.TextWrapping = TextWrapping.Wrap;
                     words.Children.Add(description);
                 }
-                var grid = new Grid { ColumnSpacing = 16, MinHeight = 68 };
+                var grid = new Grid { ColumnSpacing = 16, MinHeight = useLiveSettings ? 40 : 68 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -152,6 +152,20 @@ internal sealed partial class HomePreview
                     buttons.Children.Add(new Button { Content = action, IsEnabled = false });
                 }
                 return Line(name, detail, buttons);
+            }
+            if (useLiveSettings)
+            {
+                body.Children.Add(LiveSettingsNotice());
+                if (settingsTab is 0 or 2 or 4)
+                {
+                    if (liveSettingsSnapshot is { } snapshot)
+                        DrawLiveSettings(snapshot, Group, Line);
+                    if (settingsTab == 0)
+                        Group(S("HybridSettingsDemoTray"),
+                            Segments("Corsi", null, "Elenco", "Elenco", "Griglia"),
+                            Segments("Avanzamento", null, "Istogramma", "Istogramma", "Torta", "Nascosto"));
+                    return;
+                }
             }
             switch (settingsTab)
             {
@@ -231,6 +245,7 @@ internal sealed partial class HomePreview
         }
         root.SizeChanged += (_, e) => ArrangeTabs(e.NewSize.Width);
         Draw();
+        if (useLiveSettings) liveSettingsLoad ??= LoadLiveSettings(Draw);
         return root;
     }
 }

@@ -1316,4 +1316,25 @@ Se il caricamento non va a buon fine, chiudi e riprova, oppure premi Ricarica.</
   <data name="zoom_out_c1a3ed" xml:space="preserve"><value>Riduci</value><comment>Mac: Sources/BeepbarApp/LecturePlayer.swift</comment></data>
   <data name="zoom_out_of_slide_ba5c9a" xml:space="preserve"><value>Riduci la slide</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="zoom_the_video_in_out_bf5064" xml:space="preserve"><value>Ingrandisci / riduci il video</value><comment>Mac: Sources/BeepbarApp/RecordingPlayerControls.swift</comment></data>
+  <data name="HybridSettingsReadOnly" xml:space="preserve"><value>Dal Core di BeepBar · Sola lettura</value></data>
+  <data name="HybridSettingsExamples" xml:space="preserve"><value>Questi controlli modificano solo l’anteprima.</value></data>
+  <data name="HybridSettingsDemoTray" xml:space="preserve"><value>Anteprima del pannello di notifica</value></data>
+  <data name="HybridSettingsLoading" xml:space="preserve"><value>Lettura delle impostazioni dal Core di BeepBar…</value></data>
+  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.</value></data>
+  <data name="HybridSettingsPreferences" xml:space="preserve"><value>Preferenze</value></data>
+  <data name="HybridSettingsMaterials" xml:space="preserve"><value>Materiali dei corsi</value></data>
+  <data name="HybridSettingsSchedule" xml:space="preserve"><value>Quando sincronizzare</value></data>
+  <data name="HybridSettingsAutomatic" xml:space="preserve"><value>Sincronizzazione automatica</value></data>
+  <data name="HybridSettingsInterval" xml:space="preserve"><value>Intervallo di sincronizzazione</value></data>
+  <data name="HybridSettingsCourses" xml:space="preserve"><value>Corsi abilitati</value></data>
+  <data name="HybridSettingsMoodle" xml:space="preserve"><value>Sito Moodle</value></data>
+  <data name="HybridSettingsUnset" xml:space="preserve"><value>Non configurato</value></data>
+  <data name="HybridSettingsSetup" xml:space="preserve"><value>Configurazione iniziale</value></data>
+  <data name="HybridSettingsComplete" xml:space="preserve"><value>Completata</value></data>
+  <data name="HybridSettingsIncomplete" xml:space="preserve"><value>Incompleta</value></data>
+  <data name="HybridSettingsCredentials" xml:space="preserve"><value>Credenziali scadute</value></data>
+  <data name="HybridSettingsOn" xml:space="preserve"><value>Attiva</value></data>
+  <data name="HybridSettingsOff" xml:space="preserve"><value>Disattiva</value></data>
+  <data name="HybridSettingsYes" xml:space="preserve"><value>Sì</value></data>
+  <data name="HybridSettingsNo" xml:space="preserve"><value>No</value></data>
 </root>

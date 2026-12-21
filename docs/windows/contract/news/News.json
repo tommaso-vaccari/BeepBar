@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "counts": {
+    "all": 4,
+    "lessons": 1,
+    "files": 3,
+    "toResolve": 2
+  },
+  "items": [
+    {
+      "id": "n2",
+      "courseId": 101,
+      "kind": "added",
+      "title": "lezione-1.pdf",
+      "folder": "Slide",
+      "detail": "Slide",
+      "date": "2026-12-18T08:20:00Z"
+    },
+    {
+      "id": "n1",
+      "courseId": 101,
+      "kind": "lesson",
+      "title": "Graph neural networks",
+      "folder": "",
+      "detail": "Lezione 3",
+      "date": "2026-12-18T08:20:00Z"
+    },
+    {
+      "id": "n3",
+      "courseId": 102,
+      "kind": "updated",
+      "title": "notes.pdf",
+      "folder": "Dispense",
+      "detail": "Dispense",
+      "date": "2026-12-17T10:20:00Z"
+    },
+    {
+      "id": "n4",
+      "courseId": 103,
+      "kind": "failed",
+      "title": "main.cpp",
+      "folder": "Lab",
+      "detail": "Download non riuscito",
+      "date": "2026-12-17T07:20:00Z"
+    }
+  ]
+}

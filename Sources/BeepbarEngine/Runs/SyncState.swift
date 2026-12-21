@@ -125,13 +125,14 @@ public enum EngineSyncState: Equatable, Sendable {
     }
 }
 
-/// What starts a run. Only the manual trigger exists until the scheduler (#458).
+/// What starts a run: the user (`.startSync`) or the host's timer (`.hostTick`, #458).
 public enum RunTrigger: String, Sendable, Equatable {
     case manual
+    case automatic
 }
 
-/// How a run ended: the engine's `MaterialsRunEnd` (the app's, minus the automatic-only cases the
-/// scheduler adds in #458). The recordings follow-up maps it to its outcome.
+/// How a run ended: the engine's `MaterialsRunEnd` (the app's). The recordings follow-up maps it to
+/// its outcome. `.pausedMidRun` and `.deferredWhileBusy` happen to automatic runs only.
 public enum RunOutcome: Sendable, Equatable {
     case completed(conflicts: Int, failures: Int)
     case pendingChoicesUnreadable
@@ -140,6 +141,10 @@ public enum RunOutcome: Sendable, Equatable {
     case localFailure
     case unconfigured
     case credentialUnavailable
+    /// Data Saver stopped an automatic run midway (4.0.x `pausedMidRun`).
+    case pausedMidRun(SchedulePause)
+    /// An automatic run found the folder busy (4.0.x `deferredWhileBusy`).
+    case deferredWhileBusy
 }
 
 /// One run that recorded its end: the payload of `RUN_ENDED`. A run superseded by a sign-out, a site
@@ -172,8 +177,13 @@ public struct SyncStatusSnapshot: Sendable, Equatable {
     public internal(set) var phase: EngineSyncState = .starting
     /// The running run's progress as the throttle let it through; nil when nothing runs.
     public internal(set) var progress: SyncProgress?
-    /// The scheduler (#458) fills it; nil until then.
+    /// When the next automatic run is expected, as an estimate with 4.0.x `panelNextAttempt` semantics:
+    /// a whole interval after the schedule was built or an automatic run ended, nil while one runs,
+    /// after a deferral (the retry is the host's to time, #347) and when no schedule is wanted. The
+    /// host owns the timer and calls `.hostTick` when it fires.
     public internal(set) var nextAutomaticRun: Date?
+    /// The automatic schedule's state (#458).
+    public internal(set) var schedule = ScheduleSnapshot()
     /// The running run, if any.
     public internal(set) var activeOperationID: UUID?
     /// Excluded files Moodle updated, reported by the last accepted run and not yet acknowledged

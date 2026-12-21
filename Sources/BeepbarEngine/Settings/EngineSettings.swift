@@ -41,6 +41,11 @@ public struct EngineSettings: Sendable, Equatable {
         public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
         /// Additive: the folders (root ids) that have a saved result, so retiring an account clears them all.
         public static let savedResultRoots = prefix + "saved-result-roots.v1"
+        /// Additive (#458): the pending notifications and the highest id ever assigned (one `.data` JSON document).
+        public static let notificationQueue = prefix + "notification-queue.v1"
+        /// 4.0.x `SyncNotificationCoordinator.prefix`: the deduplication records are `<prefix>.active.<condition>`
+        /// and `<prefix>.date.<condition>`, byte for byte as `NotificationDeduplicationStore` writes them.
+        public static let notificationDeduplicationPrefix = "io.github.tvaccari.beepbar.notification.v2"
     }
 
     /// Same table as 4.0.x `validatedAutomaticInterval`: 30 min, 1 h, 2 h, 4 h, 8 h.

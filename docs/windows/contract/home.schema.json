@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HOME (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "cards",
+    "toWatchTotal",
+    "hoursTotal",
+    "lessonRows",
+    "moreLessons",
+    "fileRows",
+    "newFilesTotal",
+    "toResolve",
+    "completedLessonIds",
+    "otherFileRows"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cards": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "courseId",
+          "shortName",
+          "name",
+          "hueIndex",
+          "total",
+          "toWatch",
+          "hoursLeft",
+          "newLessons",
+          "newFiles",
+          "status",
+          "nextLessonId",
+          "markTargetLessonId",
+          "hasLessons",
+          "lastFileName",
+          "histogram",
+          "lessonsState",
+          "isPending",
+          "needsPlaySignIn",
+          "playAction"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "integer"
+          },
+          "shortName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hueIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9
+          },
+          "total": {
+            "type": "integer"
+          },
+          "toWatch": {
+            "type": "integer"
+          },
+          "hoursLeft": {
+            "type": "integer"
+          },
+          "newLessons": {
+            "type": "integer"
+          },
+          "newFiles": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "caughtUp",
+              "almostCaughtUp",
+              "aBitBehind",
+              "behind"
+            ]
+          },
+          "nextLessonId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "markTargetLessonId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasLessons": {
+            "type": "boolean"
+          },
+          "lastFileName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "histogram": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "watched",
+                "isNew"
+              ],
+              "properties": {
+                "watched": {
+                  "type": "number"
+                },
+                "isNew": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "lessonsState": {
+            "type": "string",
+            "enum": [
+              "loaded",
+              "loading",
+              "failed"
+            ]
+          },
+          "isPending": {
+            "type": "boolean"
+          },
+          "needsPlaySignIn": {
+            "type": "boolean"
+          },
+          "playAction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "signIn",
+              "play",
+              null
+            ]
+          }
+        }
+      }
+    },
+    "toWatchTotal": {
+      "type": "integer"
+    },
+    "hoursTotal": {
+      "type": "integer"
+    },
+    "lessonRows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/lesson"
+      }
+    },
+    "moreLessons": {
+      "type": "integer"
+    },
+    "fileRows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "courseId",
+          "file"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/$defs/material"
+          }
+        }
+      }
+    },
+    "newFilesTotal": {
+      "type": "integer"
+    },
+    "toResolve": {
+      "type": "integer"
+    },
+    "completedLessonIds": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "otherFileRows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "courseId",
+          "file"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "integer"
+          },
+          "file": {
+            "$ref": "#/$defs/material"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "courseId",
+        "number",
+        "title",
+        "kind",
+        "date",
+        "minutes",
+        "fraction",
+        "isDone",
+        "isNew",
+        "checkboxVisible",
+        "checkboxEnabled",
+        "inWatchlist",
+        "progress"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "courseId": {
+          "type": "integer"
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "minutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "isDone": {
+          "type": "boolean"
+        },
+        "isNew": {
+          "type": "boolean"
+        },
+        "checkboxVisible": {
+          "type": "boolean"
+        },
+        "checkboxEnabled": {
+          "type": "boolean"
+        },
+        "inWatchlist": {
+          "type": "boolean"
+        },
+        "progress": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "path",
+        "name",
+        "folder",
+        "extension",
+        "iconKey",
+        "modified",
+        "bytes",
+        "state",
+        "updatedOnMoodle"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "extension": {
+          "type": "string"
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": [
+            "pdf",
+            "notebook",
+            "zip",
+            "md",
+            "doc"
+          ]
+        },
+        "modified": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "synced",
+            "new",
+            "modified",
+            "personal",
+            "excluded",
+            "trashed"
+          ]
+        },
+        "updatedOnMoodle": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

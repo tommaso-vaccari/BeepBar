@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 using Microsoft.Windows.ApplicationModel.Resources;
 using Microsoft.Windows.AppLifecycle;
-using Windows.ApplicationModel.Activation;
 using WinRT.Interop;
 
 namespace BeepBar.App;
@@ -36,7 +35,7 @@ internal sealed partial class AppHost
     public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 
-    private static string DataDirectory
+    public static string DataDirectory
     {
         get
         {
@@ -61,17 +60,13 @@ internal sealed partial class AppHost
         const uint noPatch = 4, noReboot = 8;
         _ = RegisterApplicationRestart(LaunchAtLogin.BackgroundArgument, noPatch | noReboot);
 
-        AppInstance.GetCurrent().Activated += (_, e) =>
-        {
-            bool quiet = IsBackground((e.Data as ILaunchActivatedEventArgs)?.Arguments);
-            _queue.TryEnqueue(() => { if (!quiet) OpenWindow(); });
-        };
         _hostWindow.CloseRequested += Quit;
         _hostWindow.SessionEnding += EndSession;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _engine = StartEngineAsync();
         if (!background || !HasTray) OpenWindow();
+        Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
     }
 
@@ -80,6 +75,7 @@ internal sealed partial class AppHost
     public void OpenWindow()
     {
         if (_finished) return;
+        Program.Launches.Handled();
         // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
         if (_quitting) { _relaunch = true; return; }
         if (_main is null)
@@ -99,15 +95,16 @@ internal sealed partial class AppHost
         if (_quitting) return;
         _quitting = true;
         _main?.Close();
-        try { if (await _engine is { } engine) await engine.ShutdownAsync(); }
+        try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
+        catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
         finally { Finish(); }
     }
 
     private void EndSession()
     {
         _quitting = true;
+        _marker.End(); // first: Windows may end the process while the engine winds down
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
-        _marker.End();
         _queue.TryEnqueue(Finish); // the Restart Manager (an update) waits for the process to go
     }
 
@@ -119,7 +116,7 @@ internal sealed partial class AppHost
         _signals?.Dispose();
         _hostWindow.Dispose();
         _marker.End();
-        if (_relaunch) Process.Start(Environment.ProcessPath!)?.Dispose();
+        if (Program.Launches.Close() || _relaunch) Process.Start(Environment.ProcessPath!)?.Dispose();
         Application.Current.Exit();
     }
 
@@ -151,7 +148,8 @@ internal sealed partial class AppHost
         var content = (FrameworkElement)sender;
         content.Loaded -= OfferCrashReport;
         if (_crash is not { } crash) return;
-        _crash = null; // asked once
+        _crash = null;
+        _marker.Offered(); // asked once
         var dialog = new ContentDialog
         {
             XamlRoot = content.XamlRoot,

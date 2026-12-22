@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.ApplicationModel.Resources;
 
@@ -13,13 +12,10 @@ public sealed partial class MainWindow : Window
         Activated += OnFirstActivated;
     }
 
-    // B1 (#440): process start to the first window activation. Logged only when BEEPBAR_STARTUP_LOG names a file.
+    // B1 (#440): process start to the first window activation.
     private void OnFirstActivated(object sender, WindowActivatedEventArgs e)
     {
         Activated -= OnFirstActivated;
-        var path = Environment.GetEnvironmentVariable("BEEPBAR_STARTUP_LOG");
-        if (string.IsNullOrEmpty(path)) return;
-        var ms = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
-        File.AppendAllText(path, $"startup-to-first-activation {ms:F0} ms{Environment.NewLine}");
+        StartupLog.Reached("startup-to-first-activation");
     }
 }

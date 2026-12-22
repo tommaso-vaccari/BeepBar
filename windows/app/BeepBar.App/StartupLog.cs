@@ -1,0 +1,22 @@
+using System.Diagnostics;
+
+namespace BeepBar.App;
+
+/// <summary>Timings for the performance budgets (#440), written only when BEEPBAR_STARTUP_LOG names a file.</summary>
+internal static class StartupLog
+{
+    private static readonly string? s_path = Environment.GetEnvironmentVariable("BEEPBAR_STARTUP_LOG");
+
+    public static bool IsOn => !string.IsNullOrEmpty(s_path);
+
+    /// <summary>The time from process start.</summary>
+    public static void Reached(string what)
+    {
+        if (IsOn) Write(what, DateTime.Now - Process.GetCurrentProcess().StartTime);
+    }
+
+    public static void Write(string what, TimeSpan time)
+    {
+        if (IsOn) File.AppendAllText(s_path!, $"{what} {time.TotalMilliseconds:F0} ms{Environment.NewLine}");
+    }
+}

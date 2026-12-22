@@ -22,6 +22,7 @@ internal sealed partial class AppHost
     private readonly ResourceLoader _strings = new();
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
+    private readonly TrayHost _tray;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
@@ -29,9 +30,6 @@ internal sealed partial class AppHost
     private bool _quitting;
     private bool _relaunch;
     private bool _finished;
-
-    /// <summary>True once the notification area icon is there (#470). Until then the window is the only way to reach BeepBar.</summary>
-    public bool HasTray { get; set; }
 
     public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
@@ -70,8 +68,10 @@ internal sealed partial class AppHost
         _hostWindow.SessionEnding += EndSession;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, tray => TrayPanel.Build(tray, _strings.GetString), OpenWindow, SyncNow, Quit);
+        if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
         _engine = StartEngineAsync();
-        if (!background || !HasTray) OpenWindow();
+        if (!background) OpenWindow();
         Task.Run(LaunchAtLogin.ApplyDefault);
     }
 
@@ -85,12 +85,19 @@ internal sealed partial class AppHost
         if (_main is null)
         {
             _main = new MainWindow();
-            _main.Closed += (_, _) => { _main = null; if (!HasTray) Quit(); };
+            // Without an icon in the notification area nothing would be left to click.
+            _main.Closed += (_, _) => { _main = null; if (!_tray.IsVisible) Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         _main.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(_main));
+    }
+
+    private void SyncNow()
+    {
+        // A refusal shows up as state, like every outcome of the engine.
+        if (!_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Engine.SyncAll();
     }
 
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
@@ -117,6 +124,7 @@ internal sealed partial class AppHost
         _finished = true;
         AppInstance.GetCurrent().UnregisterKey(); // from here on a launch starts its own process
         _signals?.Dispose();
+        _tray.Dispose(); // before its window
         _hostWindow.Dispose();
         _marker.End();
         if (_relaunch) Process.Start(Environment.ProcessPath!)?.Dispose();
@@ -142,7 +150,10 @@ internal sealed partial class AppHost
             return null;
         }
         var host = new EngineHost(engine, ui, TimeProvider.System);
-        if (!_quitting) _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        if (_quitting) return host;
+        _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        host.TrayChanged += _tray.Update;
+        host.ReadTray();
         return host;
     }
 

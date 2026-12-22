@@ -58,11 +58,31 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         // Only the registered folders are examined. One that cannot be is not this one.
         guard let identity = FileStore.directoryIdentity(atPath: result.path) else { return result }
         for path in try await database.registeredRootPaths() where FileStore.directoryIdentity(atPath: path) == identity {
-            result.path = path
-            result.legacyPath = nil
+            // A record made through a link moves to the real folder that was picked (`adoptRoot`);
+            // any other spelling gives way to the recorded one.
+            if Self.links(in: path) > Self.links(in: result.path) {
+                result.legacyPath = path
+            } else {
+                result.path = path
+                result.legacyPath = nil
+            }
             break
         }
         return result
+    }
+
+    /// How many components of `path` are symbolic links. Windows opens no folder through one.
+    private static func links(in path: String) -> Int {
+#if os(Windows)
+        return 0
+#else
+        var prefix = "", count = 0
+        for component in path.split(separator: "/") where component != "." {
+            prefix += "/" + component
+            if (try? FileManager.default.destinationOfSymbolicLink(atPath: prefix)) != nil { count += 1 }
+        }
+        return count
+#endif
     }
 
     public func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {

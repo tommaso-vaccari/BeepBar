@@ -313,6 +313,59 @@ struct EngineRootOwnershipTests {
         #expect(try await install.database.rootOwner(id: install.rootID) == (owned ? Self.owner : nil))
     }
 
+    /// 4.0.x could record a folder through a link. Picking the folder itself finds that record, under
+    /// the same owner rules, and moves it to the real path.
+    @Test(arguments: ["folder", "parent"], [1, 2]) func aRecordMadeThroughALinkIsFoundByTheRealFolder(link: String, user: Int) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let base = try folder("linked")
+        defer { try? FileManager.default.removeItem(at: base) }
+        let real = base.appendingPathComponent("real/sync", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try Data("local".utf8).write(to: real.appendingPathComponent("a.pdf"))
+        let alias = base.appendingPathComponent("alias")
+        let destination = link == "folder" ? real : real.deletingLastPathComponent()
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: destination)
+        let recorded = link == "folder" ? alias.path : alias.appendingPathComponent("sync").path
+        let id = UUID()
+        try await install.database.registerRoot(id: id, canonicalPath: recorded)
+        _ = try await install.database.bindRoot(id: id, owner: try #require(Self.owner))
+
+        let app = await start(install)
+        await app.refresh()
+        if user == 2 {
+            await app.signOut()
+            await app.signIn("B", user: 2)
+        }
+        await app.run(.setRoot(real.path))
+        await app.engine.courseRuntime.rootTask?.value
+        if user == 1 {
+            await app.until { $0.settings.rootPath == real.path }
+            #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID == id)
+            #expect(try await install.database.rootID(canonicalPath: real.path) == id)
+        } else {
+            #expect(app.snapshot.settings.rootPath == install.root.path && app.snapshot.courses.rootError != nil)
+            #expect(try await install.database.rootID(canonicalPath: recorded) == id)
+            #expect(try await install.database.rootID(canonicalPath: real.path) == nil)
+        }
+    }
+
+    @Test func aLinkToARecordedFolderIsRefusedAndTheRecordStays() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let links = try folder("links")
+        defer { try? FileManager.default.removeItem(at: links) }
+        let link = links.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: install.root)
+        let app = await start(install)
+        await app.refresh()
+        await app.run(.setRoot(link.path))
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.courses.rootError != nil && app.snapshot.settings.rootPath == install.root.path)
+        #expect(try await install.database.rootID(canonicalPath: install.root.path) == install.rootID)
+        #expect(try await install.database.rootID(canonicalPath: link.path) == nil)
+    }
+
     // MARK: Another account
 
     @Test func anotherUserChangesNothingAndTheOwnerGetsEverythingBack() async throws {

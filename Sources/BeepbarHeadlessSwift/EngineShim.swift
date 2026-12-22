@@ -167,7 +167,7 @@ func currentThreadToken() -> UInt64 {
     }
 
     /// Test seam: reads without claiming.
-    var isHeld: Bool {
+    public var isHeld: Bool {
         lock.lock()
         defer { lock.unlock() }
         return live

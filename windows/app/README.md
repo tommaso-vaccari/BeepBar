@@ -16,6 +16,18 @@ The app needs `BeepbarCore.dll`, the Swift runtime DLLs and `sqlite3.dll` next t
 
 Text that exists only on Windows goes in `BeepBar.App/Strings/windows-only.json` (`{"Key": {"it": "...", "en": "...", "comment": "..."}}`).
 
+## Process lifecycle (`BeepBar.App/Hosting`)
+
+- **One instance.** `Program.cs` replaces the generated entry point. A second launch hands over to the first one, which opens its window, and exits before it loads WinUI or the Core. The design previews are not counted.
+- **Quit.** `AppHost.Quit` closes the window, asks the engine to stop, waits at most 5 s for `SHUTDOWN_READY` and ends the process. An update (#475) uses the same path. At the end of the Windows session `EngineHost.ShutdownNow` does the same inside `WM_ENDSESSION`.
+- **Closing the window** keeps BeepBar running once the notification area icon is there (`AppHost.HasTray`, #470). Until then it quits.
+- **Automatic sync.** The engine says when a run is due; `AutomaticSyncTimer` holds one one-shot timer for it and calls `beepbar_host_tick`. A deferred run is offered again after 15 minutes, or when energy saver ends. No timer is armed when nothing is due.
+- **Network and energy saver** come from Windows events and reach the engine only when they change. A metered, roaming or data-restricted connection counts as metered.
+- **Open at login** (`LaunchAtLogin`) is a value in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` with `--background`. It is on by default for the copy in `%LOCALAPPDATA%\Programs\BeepBar`, applied once (`HKCU\Software\BeepBar`). Any other copy, such as a build folder, registers nothing. An item turned off in Windows can only be turned on there.
+- **Crashes.** `%LOCALAPPDATA%\BeepBar\running.json` exists while BeepBar runs. If the next launch finds it, the first window offers a prefilled GitHub issue; nothing is sent. Windows restarts BeepBar after a crash or a hang. The MSI (#474) sets the WER LocalDumps key.
+
+In a Debug build, `BEEPBAR_TEST_APP_DATA_DIR=<absolute folder>` replaces `%LOCALAPPDATA%\BeepBar`.
+
 ## Home preview and comparison
 
 In a Debug build, `BeepBar.exe --preview-home` opens the native Home with the design fixture. Add `--dark` to preview the dark board or `--contract-fixture` to use the shared HOME JSON. The preview accepts Ctrl+F for search.

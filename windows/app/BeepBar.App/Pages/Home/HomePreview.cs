@@ -399,7 +399,7 @@ internal sealed partial class HomePreview
         };
     }
 
-    private static void CaptureOnLoad(Window window, FrameworkElement root, string path, bool includeBounds, Func<Task>? beforeCapture = null)
+    internal static void CaptureOnLoad(Window window, FrameworkElement root, string path, bool includeBounds, Func<Task>? beforeCapture = null)
     {
         root.Loaded += Save;
         async void Save(object sender, RoutedEventArgs args)

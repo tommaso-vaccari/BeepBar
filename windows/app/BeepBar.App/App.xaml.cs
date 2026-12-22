@@ -21,7 +21,8 @@ public partial class App : Application
 #else
         const bool liveSettings = false;
 #endif
-        if (HomePreview.TryLaunch(out var preview, previewByDefault, liveSettings))
+        if (TokenGallery.TryLaunch(out var preview)
+            || HomePreview.TryLaunch(out preview, previewByDefault, liveSettings))
         {
             _window = preview;
             return;

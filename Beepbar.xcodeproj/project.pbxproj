@@ -30,6 +30,8 @@
 		A10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* Assets.xcassets */; };
 		A10000000000000000000003 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* WebKit.framework */; };
 		A10000000000000000000005 /* BeepbarCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000040 /* BeepbarCore */; };
+		B46400000000000000000001 /* BeepbarEngine in Frameworks */ = {isa = PBXBuildFile; productRef = B46400000000000000000002 /* BeepbarEngine */; };
+		B46400000000000000000003 /* UserDefaultsSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000004 /* UserDefaultsSettingsStore.swift */; };
 		A10000000000000000000008 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* Sparkle */; };
 		A100000000000000000000B0 /* RecmanScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* RecmanScripts.swift */; };
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
@@ -145,6 +147,7 @@
 		A100000000000000000000AF /* SyncNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncNotifications.swift; sourceTree = "<group>"; };
 		A10000000000000000000091 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		A10000000000000000000093 /* CredentialStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStorage.swift; sourceTree = "<group>"; };
+		B46400000000000000000004 /* UserDefaultsSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDefaultsSettingsStore.swift; sourceTree = "<group>"; };
 		A100000000000000000000A1 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		A1000000000000000000F302 /* PagesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesModel.swift; sourceTree = "<group>"; };
 		A100000000000000000000A5 /* SettingsSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSupport.swift; sourceTree = "<group>"; };
@@ -258,6 +261,7 @@
 			files = (
 				A10000000000000000000003 /* WebKit.framework in Frameworks */,
 				A10000000000000000000005 /* BeepbarCore in Frameworks */,
+				B46400000000000000000001 /* BeepbarEngine in Frameworks */,
 				A10000000000000000000008 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -305,6 +309,7 @@
 				A100000000000000000000AF /* SyncNotifications.swift */,
 				A10000000000000000000091 /* OnboardingView.swift */,
 				A10000000000000000000093 /* CredentialStorage.swift */,
+				B46400000000000000000004 /* UserDefaultsSettingsStore.swift */,
 				A100000000000000000000A1 /* DesignSystem.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
 				C1A0000000000000000006A2 /* StyleGallery.swift */,
@@ -454,6 +459,7 @@
 			name = Beepbar;
 			packageProductDependencies = (
 				A10000000000000000000040 /* BeepbarCore */,
+				B46400000000000000000002 /* BeepbarEngine */,
 				A10000000000000000000041 /* Sparkle */,
 			);
 			productName = Beepbar;
@@ -509,6 +515,7 @@
 				A100000000000000000000AE /* SyncNotifications.swift in Sources */,
 				A10000000000000000000090 /* OnboardingView.swift in Sources */,
 				A10000000000000000000092 /* CredentialStorage.swift in Sources */,
+				B46400000000000000000003 /* UserDefaultsSettingsStore.swift in Sources */,
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,
 				C1A0000000000000000006A1 /* StyleGallery.swift in Sources */,
@@ -717,6 +724,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		B46400000000000000000002 /* BeepbarEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BeepbarEngine;
+		};
 		A10000000000000000000040 /* BeepbarCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BeepbarCore;

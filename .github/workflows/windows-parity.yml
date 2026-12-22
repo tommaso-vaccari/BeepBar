@@ -1,0 +1,116 @@
+name: Windows screen parity
+
+on:
+  pull_request:
+    paths:
+      - 'windows/app/BeepBar.App/**'
+      - 'windows/app/Directory.*.props'
+      - 'docs/windows/contract/home/**'
+      - 'scripts/windows/*parity*'
+      - '.github/workflows/windows-parity.yml'
+  push:
+    branches: [windows]
+    paths:
+      - 'windows/app/BeepBar.App/**'
+      - 'windows/app/Directory.*.props'
+      - 'docs/windows/contract/home/**'
+      - 'scripts/windows/*parity*'
+      - '.github/workflows/windows-parity.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  home:
+    name: Compare Windows screens with the mockups
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: design
+          path: .design
+          sparse-checkout: |
+            docs/windows/parity/reference/WinHome.*
+            docs/windows/parity/reference/WinHomeDark.*
+            docs/windows/parity/reference/WinHomeStriscia.*
+            docs/windows/parity/reference/WinHomeStrisciaDark.*
+            docs/windows/parity/reference/WinHomeRighe.*
+            docs/windows/parity/reference/WinHomeGriglia.*
+            docs/windows/parity/reference/WinWatchlist.*
+            docs/windows/parity/reference/WinWatchlistDark.*
+            docs/windows/parity/reference/WinNews.*
+            docs/windows/parity/reference/WinNewsDark.*
+            docs/windows/parity/reference/WinTray.*
+            docs/windows/parity/reference/WinTrayDark.*
+            docs/windows/parity/reference/WinTrayExpanded.*
+            docs/windows/parity/reference/WinTrayExpandedDark.*
+            docs/windows/parity/reference/WinTrayGrid.*
+            docs/windows/parity/reference/WinTrayGridDark.*
+            docs/windows/parity/reference/WinTrayGridOpen.*
+            docs/windows/parity/reference/WinTraySyncing.*
+            docs/windows/parity/reference/WinTrayOffline.*
+            docs/windows/parity/reference/WinTraySaver.*
+            docs/windows/parity/reference/WinCourse.*
+            docs/windows/parity/reference/WinCourseDark.*
+            docs/windows/parity/reference/WinCourseExcluded.*
+            docs/windows/parity/reference/WinCourseRename.*
+            docs/windows/parity/reference/WinCourseTrash.*
+            docs/windows/parity/reference/WinCourseMenu.*
+            docs/windows/parity/reference/WinCourseCtx.*
+            docs/windows/parity/reference/WinQuickLook.*
+            docs/windows/parity/reference/WinQuickLookDark.*
+            docs/windows/parity/reference/WinCourseDrag.*
+            docs/windows/parity/reference/WinCourseOrganized.*
+            docs/windows/parity/reference/WinCourseOrganizedDark.*
+            docs/windows/parity/reference/WinSheetOrganize.*
+            docs/windows/parity/reference/WinOrganize2.*
+            docs/windows/parity/reference/WinOrganize3.*
+            docs/windows/parity/reference/WinOrganize4.*
+            docs/windows/parity/reference/WinSettings.*
+            docs/windows/parity/reference/WinSettingsDark.*
+            docs/windows/parity/reference/WinSettingsAspetto.*
+            docs/windows/parity/reference/WinLecture.*
+            docs/windows/parity/reference/WinLectureDark.*
+            docs/windows/parity/reference/WinPlayer.*
+            docs/windows/parity/reference/WinOnboarding1.*
+            docs/windows/parity/reference/WinOnboarding2.*
+            docs/windows/parity/reference/WinOnboarding3.*
+            docs/windows/parity/reference/WinOnboardingDark.*
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/windows/requirements-parity.txt
+      - name: Install comparison dependencies
+        run: python -m pip install -r scripts/windows/requirements-parity.txt
+      - name: Build the standalone Home preview
+        run: dotnet publish windows/app/BeepBar.App -c Debug -p:Platform=x64 -p:BeepBarStandalonePreview=true -o "${{ runner.temp }}/beepbar-preview"
+      - name: Capture and compare the screens
+        shell: pwsh
+        run: |
+          $run = Join-Path $env:RUNNER_TEMP 'beepbar-parity'
+          ./scripts/windows/capture-home-parity.ps1 `
+            -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
+            -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
+            -Boards WinHome,WinHomeDark,WinHomeStriscia,WinHomeStrisciaDark,WinHomeRighe,WinHomeGriglia,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinTrayExpanded,WinTrayExpandedDark,WinTrayGrid,WinTrayGridDark,WinTrayGridOpen,WinTraySyncing,WinTrayOffline,WinTraySaver,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash,WinCourseMenu,WinCourseCtx,WinCourseDrag,WinCourseOrganized,WinCourseOrganizedDark,WinSheetOrganize,WinOrganize2,WinOrganize3,WinOrganize4,WinQuickLook,WinQuickLookDark
+          git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-screen-parity
+          path: ${{ runner.temp }}/beepbar-parity/
+          if-no-files-found: error
+          retention-days: 7

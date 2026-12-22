@@ -41,6 +41,14 @@
   <data name="3_to_resolve_3af9fc" xml:space="preserve"><value>3 to resolve</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="AbiCoreMissing" xml:space="preserve"><value>BeepBar cannot start: the Core library (BeepbarCore.dll) was not found next to BeepBar.exe.</value><comment>Startup ABI check, Core DLL missing or not loadable</comment></data>
   <data name="AbiMismatch" xml:space="preserve"><value>BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.</value><comment>{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch</comment></data>
+  <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Sign in once with your university credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board for a Moodle area</comment></data>
+  <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Sign in once with your Polimi credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board</comment></data>
+  <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Connect demo account</value><comment>Confirmation for the first-run account fixture</comment></data>
+  <data name="OnboardingPreviewAccountNote" xml:space="preserve"><value>The preview uses a demo account. No credentials are needed.</value><comment>Makes the fixture boundary visible before sign-in</comment></data>
+  <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Choose an example folder for the preview.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
+  <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} of {1} files · {2}</value><comment>Tray preview: 0=processed files, 1=total files, 2=course</comment></data>
+  <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Connect demo recordings</value><comment>Confirmation for the optional recordings fixture</comment></data>
+  <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Keeps course materials and recorded lectures on your PC, always up to date. Where do your courses come from?</value><comment>Windows device wording for first run</comment></data>
   <data name="a_bit_behind_159a25" xml:space="preserve"><value>A bit behind</value><comment>Mac: Sources/BeepbarApp/ProgressStatus.swift</comment></data>
   <data name="a_course_folder_rename_was_left_unfinished_choos_f0de92" xml:space="preserve"><value>A course folder rename was left unfinished. Choose “Retry recovery” from the menu to complete it: until then, syncing and renaming are paused. Your files are preserved.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift</comment></data>
   <data name="a_folder_for_each_course_updated_automatically_u_c361a7" xml:space="preserve"><value>A folder for each course, updated automatically. Use it like any folder, or from the BeepBar window, which keeps it organised for you.</value><comment>Mac: Sources/BeepbarApp/OnboardingView.swift</comment></data>
@@ -1308,4 +1316,26 @@ If loading fails, close and try again, or press Reload.</value><comment>{0=site.
   <data name="zoom_out_c1a3ed" xml:space="preserve"><value>Zoom out</value><comment>Mac: Sources/BeepbarApp/LecturePlayer.swift</comment></data>
   <data name="zoom_out_of_slide_ba5c9a" xml:space="preserve"><value>Zoom Out of Slide</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="zoom_the_video_in_out_bf5064" xml:space="preserve"><value>Zoom the video in / out</value><comment>Mac: Sources/BeepbarApp/RecordingPlayerControls.swift</comment></data>
+  <data name="HybridSettingsReadOnly" xml:space="preserve"><value>From BeepBar Core · Read-only</value></data>
+  <data name="HybridSettingsExamples" xml:space="preserve"><value>These controls change the preview only.</value></data>
+  <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value></data>
+  <data name="HybridSettingsDemoTray" xml:space="preserve"><value>Notification panel preview</value></data>
+  <data name="HybridSettingsLoading" xml:space="preserve"><value>Reading settings from BeepBar Core…</value></data>
+  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Settings are unavailable. Check that the Core 0.2 DLL and its dependencies are in the app folder.</value></data>
+  <data name="HybridSettingsPreferences" xml:space="preserve"><value>Preferences</value></data>
+  <data name="HybridSettingsMaterials" xml:space="preserve"><value>Course materials</value></data>
+  <data name="HybridSettingsSchedule" xml:space="preserve"><value>Schedule</value></data>
+  <data name="HybridSettingsAutomatic" xml:space="preserve"><value>Automatic sync</value></data>
+  <data name="HybridSettingsInterval" xml:space="preserve"><value>Sync interval</value></data>
+  <data name="HybridSettingsCourses" xml:space="preserve"><value>Enabled courses</value></data>
+  <data name="HybridSettingsMoodle" xml:space="preserve"><value>Moodle site</value></data>
+  <data name="HybridSettingsUnset" xml:space="preserve"><value>Not configured</value></data>
+  <data name="HybridSettingsSetup" xml:space="preserve"><value>Initial setup</value></data>
+  <data name="HybridSettingsComplete" xml:space="preserve"><value>Complete</value></data>
+  <data name="HybridSettingsIncomplete" xml:space="preserve"><value>Incomplete</value></data>
+  <data name="HybridSettingsCredentials" xml:space="preserve"><value>Credentials expired</value></data>
+  <data name="HybridSettingsOn" xml:space="preserve"><value>On</value></data>
+  <data name="HybridSettingsOff" xml:space="preserve"><value>Off</value></data>
+  <data name="HybridSettingsYes" xml:space="preserve"><value>Yes</value></data>
+  <data name="HybridSettingsNo" xml:space="preserve"><value>No</value></data>
 </root>

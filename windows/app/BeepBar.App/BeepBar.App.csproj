@@ -18,6 +18,8 @@
     <PublishReadyToRun>false</PublishReadyToRun>
     <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
     <PublishTrimmed>false</PublishTrimmed>
+    <DefineConstants Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_STANDALONE_PREVIEW</DefineConstants>
+    <DefineConstants Condition="'$(BeepBarHybridPreview)' == 'true' and '$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_HYBRID_PREVIEW</DefineConstants>
     <!-- BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll must sit next to the exe. Nothing copies them yet: until #463 do it by hand (or the CI step that prepares BEEPBAR_CORE_DIR for the tests). -->
   </PropertyGroup>
   <ItemGroup>
@@ -29,10 +31,24 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
   </ItemGroup>
+  <Target Name="ValidateStandalonePreview" BeforeTargets="PrepareForBuild" Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' != 'Debug'">
+    <Error Text="The standalone Home preview requires a Debug build." />
+  </Target>
   <ItemGroup>
-    <!-- Icons the app loads at run time. The SVG masters, the PNG tiles and the contact sheet stay in the repo only. -->
+    <!-- Runtime icons and the high-resolution hero tile used by the standalone onboarding preview. -->
     <Content Include="Assets\AppIcon\BeepBar.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\AppIcon\BeepBar.ico" />
     <Content Include="Assets\Tray\Icons\*.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\Tray\Icons\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Content Include="Assets\AppIcon\Tiles\OnboardingHero.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\AppIcon\Tiles\Square44x44Logo.targetsize-16.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\HomeCourses\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\SettingsPalettes\*.svg" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\..\..\docs\windows\contract\home\Home.json" LogicalName="BeepBar.Preview.Home.json" />
+    <EmbeddedResource Include="Pages\Home\WinHome.Board.json" LogicalName="BeepBar.Preview.WinHome.json" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Page Remove="Theme\QuickLookPaper.xaml" />
   </ItemGroup>
   <!-- dotnet publish of an unpackaged WinUI app (WindowsPackageType=None) leaves out BeepBar.pri and the .xbf files
        (compiled XAML). Without them the published app dies at start with 0xC000027B (STOWED_EXCEPTION, E_FAIL) in

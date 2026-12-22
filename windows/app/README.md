@@ -16,6 +16,29 @@ The app needs `BeepbarCore.dll`, the Swift runtime DLLs and `sqlite3.dll` next t
 
 Text that exists only on Windows goes in `BeepBar.App/Strings/windows-only.json` (`{"Key": {"it": "...", "en": "...", "comment": "..."}}`).
 
+## Home preview and comparison
+
+In a Debug build, `BeepBar.exe --preview-home` opens the native Home with the design fixture. Add `--dark` to preview the dark board or `--contract-fixture` to use the shared HOME JSON. The preview accepts Ctrl+F for search.
+
+For a separate demo folder whose `BeepBar.exe` opens the Home on double-click, build the opt-in Debug preview from the repository root:
+
+```powershell
+dotnet publish windows/app/BeepBar.App -c Debug -p:Platform=x64 -p:BeepBarStandalonePreview=true -o C:\temp\BeepBar-Preview
+```
+
+Keep the published files together. The demo reads the bundled fixture and opens without `BeepbarCore.dll`.
+
+```powershell
+.\BeepBar.exe --parity WinHome --snapshot C:\temp\beepbar-parity\app\WinHome.png
+.\BeepBar.exe --parity WinHomeDark --snapshot C:\temp\beepbar-parity\app\WinHomeDark.png
+```
+
+The capture writes a PNG and a `.boxes.json` file with bounds in window-relative DIPs for the tagged elements. An unsupported board returns exit code 2. Add `--check-preview` to exercise course navigation and search before capture. See the [Windows UI workflow](../../docs/windows/ui-workflow.md) for running the comparison script against the design references.
+
+The Watchlist and News previews have their own pages. In the demo you can mark a Watchlist entry done and undo it, add a Webex link to the sample list, filter News and simulate resolving a conflict. The demo keeps these changes in memory. Preview capture also accepts `WinWatchlist`, `WinNews` and both dark variants.
+
+Use `scripts/windows/capture-home-parity.ps1 -Executable <BeepBar.exe> -RunDirectory <output> -ReferenceDirectory <design-references> -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark` to run the same check as GitHub Actions. Install the packages in `scripts/windows/requirements-parity.txt` first. The CI job uploads the report as `windows-screen-parity`.
+
 ## Commands (Python 3, standard library only)
 
 ```sh

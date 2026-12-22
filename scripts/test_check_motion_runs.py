@@ -22,7 +22,7 @@ def motion_run(sha="a" * 40, rate=60):
                   "displayMaximumFramesPerSecond": rate, "displayModeRefreshRate": float(rate),
                   "displayPixelWidth": 2560, "displayPixelHeight": 1664}
     return {"sourceSHA": sha, "runID": str(uuid.uuid4()), "startedAt": 1_800_000_000 + uuid.uuid4().int % 10**8 / 1000,
-            "watchlistBookmarks": 24, "start": dict(conditions), "end": dict(conditions)}
+            "watchlistBookmarks": 24, "newsRows": 12, "resizeGrowth": {"width": 260, "height": 140}, "start": dict(conditions), "end": dict(conditions)}
 
 
 def resize():
@@ -35,7 +35,7 @@ def resize():
 
 def repetition(intervals):
     return {"intervalsMilliseconds": intervals, "actionToCallbackProxyMilliseconds": 12.0,
-            "longestRunLoopTurnMilliseconds": 5.0, "meteredMilliseconds": sum(intervals)}
+            "longestRunLoopTurnMilliseconds": 5.0, "meteredMilliseconds": sum(intervals), "duplicateTimestamps": 0}
 
 
 def summarise(phase, budget=None):
@@ -216,7 +216,7 @@ class MotionRunChecks(unittest.TestCase):
         self.assert_fails(same("runID"), "run-2: duplicate run: same runID as run-1")
         self.assert_fails(same("startedAt"), "run-2: duplicate run: same startedAt as run-1")
         for key, value in (("runID", None), ("runID", "x"), ("startedAt", 0), ("startedAt", 10**400),
-                           ("watchlistBookmarks", 0), ("watchlistBookmarks", None)):
+                           ("watchlistBookmarks", 0), ("watchlistBookmarks", None), ("newsRows", 0), ("newsRows", None)):
             self.assert_fails(lambda r: r["motionRun"].update({key: value}), f"missing or invalid {key}")
         copied = self.baseline(lambda reports: reports.__setitem__(2, copy.deepcopy(self.reports[0])))
         errors = checker.check(self.root, 3, copied)
@@ -293,6 +293,58 @@ class MotionRunChecks(unittest.TestCase):
             self.assert_fails(lambda r: r["motionRun"]["end"].update({key: value}), f"{key} changed during the run")
         self.assert_fails(lambda r: r["motionRun"].update(sourceSHA="b" * 40), "run-2: sourceSHA")
         self.assert_fails(lambda r: r["motionRun"].update(watchlistBookmarks=23), "watchlistBookmarks 23 differs")
+
+    def test_growth_is_recorded_bounded_and_equal(self):
+        def small(data, width=160, height=70):
+            data["motionRun"]["resizeGrowth"] = {"width": width, "height": height}
+            for index, item in enumerate(data["motionResize"]):
+                base = item["baseSize"]
+                rest = {"width": base["width"] + width / 90, "height": base["height"] + height / 90}
+                item["peakSize"] = {"width": base["width"] + width, "height": base["height"] + height}
+                item["endSize"] = rest
+                item["startSize"] = rest if index else dict(base)
+        for data in self.reports:
+            small(data)
+        self.write(0)
+        self.assertEqual(checker.check(self.root, 3), [])
+        errors = checker.check(self.root, 3, self.baseline())
+        self.assertTrue(any("resizeGrowth" in error and "differs from baseline/run-1" in error for error in errors), errors)
+        self.assert_fails(lambda r: small(r, 260, 140), "run-2: resizeGrowth")
+        for growth in (None, {"width": 129, "height": 70}, {"width": 260, "height": 69}, {"width": 261, "height": 140},
+                       {"width": 10**400, "height": 140}):
+            self.assert_fails(lambda r: r["motionRun"].update(resizeGrowth=growth), "invalid resizeGrowth")
+        self.assert_fails(lambda r: r["motionResize"][0]["baseSize"].update(height=599), "under the app's minimum")
+
+    def test_metering_outlasts_a_long_stall(self):
+        # The action stalled 900 ms and metering stopped 100 ms after it: truncated.
+        def truncated(data):
+            phase = phase_of(data, "navigate.home")
+            phase["repetitions"][0] = repetition([900.0] + [FRAME] * 6)
+            phase["repetitions"][0]["actionToCallbackProxyMilliseconds"] = 900.0
+            summarise(phase)
+        self.assert_fails(truncated, "navigate.home repetition 1: too few frames")
+
+        # Metered in full, the report is valid, only over budget, and the frames after the stall
+        # count as active ones.
+        phase = phase_of(self.reports[1], "navigate.home")
+        phase["repetitions"][0] = repetition([900.0] + [FRAME] * 68)
+        phase["repetitions"][0]["actionToCallbackProxyMilliseconds"] = 900.0
+        summarise(phase)
+        self.write(1)
+        errors = checker.check(self.root, 3)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("frames >2x=1", errors[0])
+
+    def test_duplicate_timestamps_are_reported_not_rejected(self):
+        phase_of(self.reports[1], "resize")["repetitions"][0]["duplicateTimestamps"] = 2
+        self.write(1)
+        self.assertEqual(checker.check(self.root, 3), [])
+        result = subprocess.run([sys.executable, str(Path(checker.__file__)), str(self.root)],
+                                capture_output=True, text=True, check=False)
+        self.assertIn("duplicate timestamps 2", result.stdout)
+        for value in (None, -1, 1.5, 10**400):
+            self.assert_fails(lambda r: phase_of(r, "resize")["repetitions"][0].update(duplicateTimestamps=value),
+                              "missing or invalid duplicateTimestamps")
 
     def test_resize_record(self):
         self.assert_fails(lambda r: r.pop("motionResize"), "run-2: expected 4 recorded resize")
@@ -444,6 +496,15 @@ class MotionBenchmarkExit(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("run-2/resize: p99=", text)
         self.assertRegex(text, r"\| resize \|.*\| NO \|")
+        self.assertRegex(text, r"\| sidebar\.hide \|.*\| yes \|")
+
+    def test_a_rejected_report_has_no_passing_phase(self):
+        reports = [report() for _ in range(3)]
+        set_conditions("reduceMotion", True)(reports[2])
+        status, text = self.run_benchmark(reports)
+        self.assertEqual(status, 1)
+        self.assertNotIn("| yes |", text)
+        self.assertRegex(text, r"\| resize \|.*\| invalid \|")
 
 
 if __name__ == "__main__":

@@ -113,13 +113,18 @@ def median_runs(runs):
     return combined
 
 
-def render(summary, meta, failed, errors):
+def verdict(name, failed, rejected):
+    """No phase of a rejected run can be called a pass."""
+    return "invalid" if rejected else "NO" if name in failed else "yes"
+
+
+def render(summary, meta, failed, errors, rejected):
     lines = ["# Motion benchmark", "",
              "Source `%s`, %d run(s), %s cycles. Machine: %s, macOS %s. Power: %s." % (
                  meta.get("sourceSHA", "?"), meta.get("runs", 0), meta.get("cycles", "?"), meta.get("model", "?"), meta.get("macOS", "?"), meta.get("power", "?")),
              "", "Medians over runs. Interval = display-link callback to callback; budget = one frame of this display "
              "(%.1f ms). A late frame is > 1.5x budget; turn = longest main run-loop wake-to-sleep. "
-             "\"pass\" is no only when some run misses the budget in that phase." % summary[0]["budgetMilliseconds"], "",
+             "\"pass\": NO when some run misses the budget in that phase, invalid when the report is rejected." % summary[0]["budgetMilliseconds"], "",
              "| phase | frames | p50 ms | p95 ms | p99 ms | max ms | >1.5x | >2x | skipped | longest turn ms | hitch ms/s | pass |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:--:|"]
     for phase in summary:
@@ -127,7 +132,7 @@ def render(summary, meta, failed, errors):
         lines.append("| %s | %d | %.1f | %.1f | %.1f | %.1f | %d | %d | %d | %.1f | %s |" % (
             phase["name"], phase["frames"], phase["intervalP50Milliseconds"], phase["intervalP95Milliseconds"], phase["intervalP99Milliseconds"],
             phase["intervalMaxMilliseconds"], phase["framesOver1_5"], phase["framesOver2"], phase["skippedFrames"],
-            phase["longestRunLoopTurnMilliseconds"], "%.1f" % hitch if hitch is not None else "-") + " %s |" % ("NO" if phase["name"] in failed else "yes"))
+            phase["longestRunLoopTurnMilliseconds"], "%.1f" % hitch if hitch is not None else "-") + " %s |" % verdict(phase["name"], failed, rejected))
     lines += ["", "Pass criterion (every phase of every run): p99 interval <= 1.5x budget and no frame > 2x budget plus 1 ms. " +
               ("All runs pass." if not errors else "FAILED:"), ""]
     lines += ["- " + error for error in errors]
@@ -192,9 +197,11 @@ def run(args):
     checker = load("check_motion_runs", "check-motion-runs.py")
     errors, inspected = checker.evaluate(args.out, args.runs, strict=args.strict_single_skip, cycles=args.cycles, minimum_runs=1)
     failed = set().union(*(run.failed_phases for run in inspected))
+    # Anything beyond a budget miss (an unusable or incomparable run) rejects the whole report.
+    rejected = len(errors) > sum(len(run.over_budget) for run in inspected)
     meta["errors"] = errors
     (args.out / "motion.json").write_text(json.dumps({"meta": meta, "phases": summary}, indent=2) + "\n")
-    (args.out / "motion.md").write_text(render(summary, meta, failed, errors))
+    (args.out / "motion.md").write_text(render(summary, meta, failed, errors, rejected))
     print("wrote %s" % (args.out / "motion.md"))
     print("all runs pass" if not errors else "FAILED:\n" + "\n".join(errors))
     return 1 if errors else 0

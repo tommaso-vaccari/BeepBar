@@ -1,7 +1,7 @@
 # Checking motion benchmark runs
 
 `motion-benchmark.py` judges every run with `check-motion-runs.py` and exits 1 when any single run
-fails; its table shows medians. The same check can be repeated on an existing report:
+fails; its table shows medians, and no phase of a rejected report is marked as passing. The same check can be repeated on an existing report:
 
 ```sh
 python3 scripts/check-motion-runs.py /absolute/path/to/motion-report --runs 3
@@ -18,24 +18,36 @@ interval from there, so a stall caused by the action is inside the first interva
 the action-to-first-callback latency (a proxy, not the time a frame reached the screen) and the
 longest main run-loop turn from the action on. The report keeps every interval per repetition.
 
-A repetition lasts the animation's declared length plus a 100 ms tail, then two more callbacks:
+A repetition waits for the first callback after the action, then lasts the animation's declared
+length plus a 100 ms tail, then two more callbacks, so a long stall does not cut the animation off.
+A callback whose timestamp did not advance is not an interval; it is counted and printed as
+`duplicate timestamps`.
 
 | phase | declared ms | source |
 |---|---:|---|
 | navigate.home, home2, home3 | 1010 | card histogram wipe, 0.405 s delay + 0.6 s |
 | navigate.course | 700 | lesson rows, 0.18 s + 5 x 0.035 s + 0.34 s |
-| navigate.watchlist, navigate.news | 450 | page entrance, 0.11 s + 0.34 s |
+| navigate.watchlist, navigate.news | 630 | sixth staggered row, 0.11 s + 5 x 0.035 s + 0.34 s |
 | sidebar.hide, sidebar.show | 500 | NavigationSplitView declares none; a fixed window |
 | overlay.open / overlay.close | 340 / 220 | `OverlayKind.keys` |
 | resize | all steps | every step animates |
 
 The lengths come from the code, not from observing the screen: whether an animation really ended is
-not measured. The check therefore computes p99 twice, over all frames and over the frames that start
-within the declared length, and both must pass. A change to an animation length must change the
+not measured. The check therefore computes p99 twice, over all frames and over the first interval
+plus those that start within the declared length after it, and both must pass. A change to an animation length must change the
 table in `UIPerformanceHarness.runMotionSession` and in the checker together.
 
-The Watchlist has 24 synthetic bookmarks and the router selects the Recordings destination as the
-app does. The window is centred on the visible screen first, so the resize stays on screen.
+The Watchlist has 24 synthetic bookmarks, News 12 synthetic files, and the router selects the
+Recordings destination as the app does.
+
+## Window size
+
+Every phase runs at the app's default window size, and resize grows it by 260 x 140 pt, placed so
+that it stays on the visible screen. A smaller screen keeps as much growth as fits and at least
+130 x 70 pt, shrinking the window if needed, never below the app's 960 x 600 minimum. A visible area
+under **1090 x 670 pt** is refused. So on a small screen (an M1 at 1440 x 900) the window can be
+smaller than the default: the base size and growth are recorded (`motionResize`, `resizeGrowth`)
+and must be equal in every run compared, so reports from different screen sizes are not comparable.
 
 **Figures from this fixture are not comparable with the older ones quoted on #529** (different
 metering windows, Watchlist content and first-interval rule; resize there ran a fixed 3.2 s).
@@ -63,10 +75,10 @@ Per phase of every run:
 - The same run twice (`runID` or `startedAt`), in one report or between baseline and candidate.
 - Conditions that differ between runs: commit SHA, power source, thermal state, Low Power Mode,
   Reduce Motion, display maximum frames per second, mode refresh rate, mode pixel size, bookmark
-  count. The SHA comes from the `BeepbarSourceSHA` key `motion-benchmark.py` writes into the bundle
+  count, News row count, resize growth. The SHA comes from the `BeepbarSourceSHA` key `motion-benchmark.py` writes into the bundle
   it builds; a bundle without it fails.
-- Resize (`motionResize`): not all 180 steps, a window that left the visible screen, a peak that is
-  not 260 x 140 pt above the base, an end that is not one step (1/90 of that) above it, or sizes that
+- Resize (`motionResize`): not all 180 steps, a window that left the visible screen, a growth outside
+  130 x 70 to 260 x 140 pt, a base under 960 x 600, a peak that is not the growth above the base, an end that is not one step (1/90 of that) above it, or sizes that
   differ between runs. A 15 s safety deadline ends a stalled repetition as incomplete. Durations are
   printed and never compared: the distance is fixed and the duration is a measurement.
 

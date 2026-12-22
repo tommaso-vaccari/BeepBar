@@ -19,14 +19,18 @@ import sys
 # Phase: declared animation length in ms, 0 for resize (every step animates). The harness
 # (UIPerformanceHarness.runMotionSession) holds the same lengths; a report that differs is refused.
 PHASES = {
-    "navigate.course": 700, "navigate.home": 1010, "navigate.watchlist": 450, "navigate.home2": 1010,
-    "navigate.news": 450, "navigate.home3": 1010, "sidebar.hide": 500, "sidebar.show": 500,
+    "navigate.course": 700, "navigate.home": 1010, "navigate.watchlist": 630, "navigate.home2": 1010,
+    "navigate.news": 630, "navigate.home3": 1010, "sidebar.hide": 500, "sidebar.show": 500,
     "overlay.open": 340, "overlay.close": 220, "resize": 0,
 }
 CYCLES = 8
-# The harness script: 90 display-link steps out and 90 back, growing the window by this much.
+# The harness script: 90 display-link steps out and 90 back, growing the window by up to 260 x 140 pt
+# (UIFixtureResizePlan: less on a small screen, never under half, the window never under the app's
+# minimum size). The growth is recorded and must be the same in every run compared.
 RESIZE_STEPS = 180
 RESIZE_GROW = {"width": 260, "height": 140}
+MINIMUM_GROW = {"width": 130, "height": 70}
+MINIMUM_WINDOW = {"width": 960, "height": 600}
 CONDITIONS = {"powerSource": str, "thermalState": int, "lowPowerMode": bool, "reduceMotion": bool,
               "displayMaximumFramesPerSecond": int,
               "displayModeRefreshRate": (int, float), "displayPixelWidth": int, "displayPixelHeight": int}
@@ -73,6 +77,7 @@ class Run:
         self.over_budget = []
         self.failed_phases = set()
         self.conditions = None
+        self.growth = None
         self.geometry = None
         self.run_id = None
         self.started_at = None
@@ -101,9 +106,16 @@ def run_conditions(result, data):
         result.started_at = run["startedAt"]
     else:
         result.reject("missing or invalid startedAt")
-    bookmarks = run.get("watchlistBookmarks")
-    if type(bookmarks) is not int or not 0 < bookmarks <= LARGEST:
-        result.reject("missing or invalid watchlistBookmarks")
+    counts = {key: run.get(key) for key in ("watchlistBookmarks", "newsRows")}
+    for key, value in counts.items():
+        if type(value) is not int or not 0 < value <= LARGEST:
+            result.reject(f"missing or invalid {key}")
+    growth = run.get("resizeGrowth")
+    if isinstance(growth, dict) and all(finite_number(growth.get(axis)) and MINIMUM_GROW[axis] <= growth[axis] <= RESIZE_GROW[axis]
+                                        for axis in RESIZE_GROW):
+        result.growth = {axis: growth[axis] for axis in RESIZE_GROW}
+    else:
+        result.reject("missing or invalid resizeGrowth (at least 130 x 70 pt, at most 260 x 140)")
     for side in ("start", "end"):
         values = run.get(side)
         if not isinstance(values, dict):
@@ -136,7 +148,7 @@ def run_conditions(result, data):
         if run["start"][key] != run["end"][key]:
             result.reject(f"{key} changed during the run: {run['start'][key]} -> {run['end'][key]}")
     result.conditions = dict({key: run["start"][key] for key in CONDITIONS},
-                             sourceSHA=sha, watchlistBookmarks=bookmarks)
+                             sourceSHA=sha, resizeGrowth=result.growth, **counts)
 
 
 def resize_geometry(result, data, repetitions_expected):
@@ -163,7 +175,10 @@ def resize_geometry(result, data, repetitions_expected):
             result.reject(f"{label}: missing or invalid durationMilliseconds")
         if repetition.get("onScreen") is not True:
             result.reject(f"{label}: the window was not fully on screen")
-        for axis, grow in RESIZE_GROW.items():
+        for axis, minimum in MINIMUM_WINDOW.items():
+            if sizes["baseSize"][axis] < minimum:
+                result.reject(f"{label}: base {axis} {sizes['baseSize'][axis]} pt is under the app's minimum {minimum}")
+        for axis, grow in (result.growth or {}).items():
             base = sizes["baseSize"][axis]
             # The last step leaves 1/90 of the growth, and later repetitions start there.
             rest = grow / (RESIZE_STEPS / 2)
@@ -191,15 +206,23 @@ def phase_repetitions(result, label, phase, count, budget, active):
             if not positive(repetition.get(key)):
                 result.invalid.append(f"{where}: missing or invalid {key}")
                 return None
+        skipped = repetition.get("duplicateTimestamps")
+        if type(skipped) is not int or not 0 <= skipped <= LARGEST:
+            result.invalid.append(f"{where}: missing or invalid duplicateTimestamps")
+            return None
         intervals = repetition.get("intervalsMilliseconds")
         if not isinstance(intervals, list) or not intervals or not all(positive(value) for value in intervals):
             result.invalid.append(f"{where}: missing or invalid intervalsMilliseconds")
             return None
         total, metered = sum(intervals), repetition["meteredMilliseconds"]
         needed = max(active, metered - 3 * budget)
-        if total < needed - budget or metered < active - budget or (active == 0 and len(intervals) < RESIZE_STEPS):
+        # The declared length must have passed since the first callback after the action, however
+        # long the action stalled.
+        after_first = metered - repetition["actionToCallbackProxyMilliseconds"]
+        if (total < needed - budget or after_first < active - budget
+                or (active == 0 and len(intervals) + skipped < RESIZE_STEPS)):
             result.invalid.append(f"{where}: too few frames: {len(intervals)} intervals cover {total:.0f} ms "
-                                  f"of {max(active, metered):.0f} ms")
+                                  f"of {max(active, metered):.0f} ms, {after_first:.0f} ms after the first callback")
             return None
     return repetitions
 
@@ -249,12 +272,13 @@ def inspect_phase(result, name, phase, count, strict):
     limit = 2 * expected + SKIP_TOLERANCE_MS
     within = []
     for repetition in repetitions:
+        # The first interval holds the action's stall; the declared length counts from its end.
         elapsed = 0.0
-        for value in repetition["intervalsMilliseconds"]:
+        for index, value in enumerate(repetition["intervalsMilliseconds"]):
             if active and elapsed >= active:
                 break
             within.append(value)
-            elapsed += value
+            elapsed += value if index else 0
     within.sort()
     p99, active_p99 = percentile(ordered, 0.99), percentile(within, 0.99)
     over = sum(value > limit for value in ordered)
@@ -262,7 +286,7 @@ def inspect_phase(result, name, phase, count, strict):
     latency = sorted(r["actionToCallbackProxyMilliseconds"] for r in repetitions)
     result.lines.append(
         f"{label}: p99 {p99:.1f} ms (active {active_p99:.1f}), max {ordered[-1]:.1f} ms, frames >2x {over}, "
-        f"single skips {single}, longest turn {longest:.1f} ms, action-to-callback proxy median "
+        f"single skips {single}, duplicate timestamps {sum(r['duplicateTimestamps'] for r in repetitions)}, longest turn {longest:.1f} ms, action-to-callback proxy median "
         f"{percentile(latency, 0.5):.1f} max {latency[-1]:.1f} ms")
     if max(p99, active_p99) > 1.5 * expected or over or (strict and single):
         result.failed_phases.add(name)

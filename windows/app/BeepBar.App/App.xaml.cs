@@ -40,11 +40,13 @@ public partial class App : Application
             Exit();
             return;
         }
-        _window = new MainWindow();
-        _window.Activate();
+        _host = new AppHost(this, background: AppHost.IsBackground(Environment.CommandLine));
     }
 
     private static string Version(uint v) => $"{v >> 16}.{v & 0xFFFF}";
 
+#if DEBUG
     private Window? _window;
+#endif
+    private AppHost? _host;
 }

@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using BeepBar.Core.Interop;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.Win32;
+using Microsoft.Windows.ApplicationModel.Resources;
+using Microsoft.Windows.AppLifecycle;
+using Windows.ApplicationModel.Activation;
+using WinRT.Interop;
+
+namespace BeepBar.App;
+
+/// <summary>The process: one engine, at most one main window, and one way out. UI thread only.</summary>
+internal sealed partial class AppHost
+{
+    private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
+    private readonly ResourceLoader _strings = new();
+    private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
+    private readonly HostWindow _hostWindow = new();
+    private readonly Task<EngineHost?> _engine;
+    private SystemSignals? _signals;
+    private MainWindow? _main;
+    private CrashReport? _crash;
+    private bool _quitting;
+    private bool _relaunch;
+    private bool _finished;
+
+    /// <summary>True once the notification area icon is there (#470). Until then the window is the only way to reach BeepBar.</summary>
+    public bool HasTray { get; set; }
+
+    public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+    private static string DataDirectory
+    {
+        get
+        {
+#if DEBUG
+            // Checks of a built app use a disposable profile.
+            if (Environment.GetEnvironmentVariable("BEEPBAR_TEST_APP_DATA_DIR") is { Length: > 0 } test && Path.IsPathFullyQualified(test)) return test;
+#endif
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeepBar");
+        }
+    }
+
+    private static string Version => typeof(AppHost).Assembly.GetName().Version!.ToString(3);
+
+    public AppHost(Application app, bool background)
+    {
+        app.DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown; // closing the window is not quitting
+        var now = DateTimeOffset.UtcNow;
+        _crash = _marker.Begin(Version, now, now - TimeSpan.FromMilliseconds(Environment.TickCount64));
+        app.UnhandledException += (_, e) => _marker.Record(e.Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { if (e.ExceptionObject is Exception error) _marker.Record(error); };
+        // After a crash or a hang only: sign-in and updates start BeepBar themselves. Windows ignores a process younger than 60 s.
+        const uint noPatch = 4, noReboot = 8;
+        _ = RegisterApplicationRestart(LaunchAtLogin.BackgroundArgument, noPatch | noReboot);
+
+        AppInstance.GetCurrent().Activated += (_, e) =>
+        {
+            bool quiet = IsBackground((e.Data as ILaunchActivatedEventArgs)?.Arguments);
+            _queue.TryEnqueue(() => { if (!quiet) OpenWindow(); });
+        };
+        _hostWindow.CloseRequested += Quit;
+        _hostWindow.SessionEnding += EndSession;
+        _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
+
+        _engine = StartEngineAsync();
+        if (!background || !HasTray) OpenWindow();
+        Task.Run(LaunchAtLogin.ApplyDefault);
+    }
+
+    public static bool IsBackground(string? arguments) => arguments?.Contains(LaunchAtLogin.BackgroundArgument, StringComparison.Ordinal) == true;
+
+    public void OpenWindow()
+    {
+        if (_finished) return;
+        // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
+        if (_quitting) { _relaunch = true; return; }
+        if (_main is null)
+        {
+            _main = new MainWindow();
+            _main.Closed += (_, _) => { _main = null; if (!HasTray) Quit(); };
+            if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
+        }
+        if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        _main.Activate();
+        SetForegroundWindow(WindowNative.GetWindowHandle(_main));
+    }
+
+    /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
+    public async void Quit()
+    {
+        if (_quitting) return;
+        _quitting = true;
+        _main?.Close();
+        try { if (await _engine is { } engine) await engine.ShutdownAsync(); }
+        finally { Finish(); }
+    }
+
+    private void EndSession()
+    {
+        _quitting = true;
+        if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
+        _marker.End();
+        _queue.TryEnqueue(Finish); // the Restart Manager (an update) waits for the process to go
+    }
+
+    private void Finish()
+    {
+        if (_finished) return;
+        _finished = true;
+        AppInstance.GetCurrent().UnregisterKey(); // from here on a launch starts its own process
+        _signals?.Dispose();
+        _hostWindow.Dispose();
+        _marker.End();
+        if (_relaunch) Process.Start(Environment.ProcessPath!)?.Dispose();
+        Application.Current.Exit();
+    }
+
+    private async Task<EngineHost?> StartEngineAsync()
+    {
+        string data = DataDirectory;
+        // Used only until the user has chosen a language: the engine's own setting wins.
+        string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en";
+        string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = data, logDir = Path.Combine(data, "Logs"), language, channel = "stable" });
+        var ui = new DispatcherQueueDispatcher(_queue);
+        var (engine, status) = await Task.Run(() => (Engine.Create(new BeepbarNative(), ui, TimeProvider.System, config, out int result), result));
+        if (engine is null)
+        {
+            // Unsupported is a Core without the 0.2 engine yet (#463): the shell runs without one.
+            if (status != Status.Unsupported && !_quitting)
+            {
+                NativeDialog.Error(string.Format(CultureInfo.CurrentCulture, _strings.GetString("EngineStartFailed"), status));
+                Quit();
+            }
+            return null;
+        }
+        var host = new EngineHost(engine, ui, TimeProvider.System);
+        if (!_quitting) _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        return host;
+    }
+
+    private async void OfferCrashReport(object sender, RoutedEventArgs e)
+    {
+        var content = (FrameworkElement)sender;
+        content.Loaded -= OfferCrashReport;
+        if (_crash is not { } crash) return;
+        _crash = null; // asked once
+        var dialog = new ContentDialog
+        {
+            XamlRoot = content.XamlRoot,
+            Title = _strings.GetString("CrashReportTitle"),
+            Content = _strings.GetString("CrashReportBody"),
+            PrimaryButtonText = _strings.GetString("CrashReportOpen"),
+            CloseButtonText = _strings.GetString("CrashReportSkip"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+            await Windows.System.Launcher.LaunchUriAsync(CrashMarker.IssueUri(crash, Environment.OSVersion.Version.ToString(), RuntimeInformation.OSArchitecture.ToString()));
+    }
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int RegisterApplicationRestart(string commandLine, uint flags);
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetForegroundWindow(nint window);
+}

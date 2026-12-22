@@ -9,6 +9,31 @@
     "en": "BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.",
     "comment": "{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch"
   },
+  "EngineStartFailed": {
+    "it": "BeepBar non può aprire i suoi dati (codice {0}). Controlla lo spazio su disco e riprova.",
+    "en": "BeepBar cannot open its data (code {0}). Check your disk space and try again.",
+    "comment": "{0=Core status code} The engine refused to start"
+  },
+  "CrashReportTitle": {
+    "it": "BeepBar si è chiusa all’improvviso",
+    "en": "BeepBar closed unexpectedly",
+    "comment": "Offered once, at the first window after a crash"
+  },
+  "CrashReportBody": {
+    "it": "Vuoi segnalare il problema? Si apre una pagina di GitHub già compilata: la leggi e decidi se inviarla. BeepBar non invia nulla da sola.",
+    "en": "Do you want to report the problem? A prefilled GitHub page opens: you read it and decide whether to send it. BeepBar sends nothing by itself.",
+    "comment": "Offered once, at the first window after a crash"
+  },
+  "CrashReportOpen": {
+    "it": "Apri la segnalazione",
+    "en": "Open the report",
+    "comment": "Opens the prefilled GitHub issue"
+  },
+  "CrashReportSkip": {
+    "it": "Non ora",
+    "en": "Not now",
+    "comment": "Closes the crash report offer"
+  },
   "OnboardingWelcomeWindows": {
     "it": "Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?",
     "en": "Keeps course materials and recorded lectures on your PC, always up to date. Where do your courses come from?",

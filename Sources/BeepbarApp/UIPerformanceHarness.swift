@@ -772,27 +772,29 @@ struct UIFixtureReport: Encodable {
         let meter = UIMotionMeter(); motionMeter = meter
         func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
         /// One measured phase repetition: signpost interval + frame meter.
-        func phase(_ name: String, step: ((Int) -> Void)? = nil, _ body: () async throws -> Void) async throws {
-            let state = trace.begin("ui.motion." + name, category: .ui)
-            defer { trace.end("ui.motion." + name, category: .ui, state: state) }
+        /// Signpost names must be literals; the report's phase name is the part after `ui.motion.`.
+        func phase(_ signpost: StaticString, step: ((Int) -> Void)? = nil, _ body: () async throws -> Void) async throws {
+            let name = String("\(signpost)".dropFirst("ui.motion.".count))
+            let state = trace.begin(signpost, category: .ui)
+            defer { trace.end(signpost, category: .ui, state: state) }
             try await meter.measure(name, in: view, step: step, body)
         }
         try await pause(2_000)  // Home settles, first sync/listing work drains
         let startConditions = try UIFixtureRunConditions.read(for: window)
         // Longest entrance is 0.34 s + 0.14 s delay; 900 ms covers it and the tail.
-        let transitions: [(String, ShellPage)] = [("navigate.course", .course(1)), ("navigate.home", .home), ("navigate.watchlist", .watchlist), ("navigate.home2", .home), ("navigate.news", .news), ("navigate.home3", .home)]
+        let transitions: [(StaticString, ShellPage)] = [("ui.motion.navigate.course", .course(1)), ("ui.motion.navigate.home", .home), ("ui.motion.navigate.watchlist", .watchlist), ("ui.motion.navigate.home2", .home), ("ui.motion.navigate.news", .news), ("ui.motion.navigate.home3", .home)]
         for _ in 0..<cycles {
             for (name, page) in transitions { try await phase(name) { router.go(page); try await pause(900) } }
         }
         // The sidebar button and ⌃⌘S path: `ShellRouter.toggleSidebar`.
         for _ in 0..<cycles {
-            try await phase("sidebar.hide") { router.toggleSidebar(); try await pause(900) }
-            try await phase("sidebar.show") { router.toggleSidebar(); try await pause(900) }
+            try await phase("ui.motion.sidebar.hide") { router.toggleSidebar(); try await pause(900) }
+            try await phase("ui.motion.sidebar.show") { router.toggleSidebar(); try await pause(900) }
         }
         // ⌘/ sheet over the scrim.
         for _ in 0..<cycles {
-            try await phase("overlay.open") { router.showsShortcuts = true; try await pause(700) }
-            try await phase("overlay.close") { router.showsShortcuts = false; try await pause(700) }
+            try await phase("ui.motion.overlay.open") { router.showsShortcuts = true; try await pause(700) }
+            try await phase("ui.motion.overlay.close") { router.showsShortcuts = false; try await pause(700) }
         }
         // Live resize: 90 frame-locked steps out and 90 back, driven from the display link itself.
         let base = window.frame
@@ -803,7 +805,7 @@ struct UIFixtureReport: Encodable {
             let start = window.frame.size
             var peak = start
             var completed = 0
-            try await phase("resize", step: { index in
+            try await phase("ui.motion.resize", step: { index in
                 guard index < 180 else { return }
                 let t = index < 90 ? Double(index + 1) / 90 : Double(180 - index) / 90
                 window.setFrame(NSRect(x: base.minX, y: base.maxY - base.height - grow.height * t, width: base.width + grow.width * t, height: base.height + grow.height * t), display: true)

@@ -67,6 +67,9 @@ extension WeBeepAPIClient {
 
     /// Enrols the user. Returning means Moodle confirmed it.
     ///
+    /// Call it only after the user has confirmed this very enrolment (course and method). This
+    /// client cannot check that: whoever calls it must.
+    ///
     /// This writes to Moodle and cannot be undone from BeepBar, so it is sent once: a timeout or
     /// an unreadable answer is `CourseDiscoveryError.outcomeUnknown`, never a retry. The instance
     /// is always named, so a key is never tried against another one. The key travels only in the

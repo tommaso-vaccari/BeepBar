@@ -1,5 +1,5 @@
 // C ABI 0.2, engine lifecycle (#463 slice 1). Boundary rules: docs/windows-c-api.md, "0.2 engine contract".
-// Implemented here: create, destroy, set_observer, request_shutdown, read (SETTINGS, ACCOUNT), string_free.
+// Implemented here: create, destroy, set_observer, request_shutdown, read (SETTINGS, ACCOUNT, COURSES), string_free.
 // Commands are in EngineCommands.swift; the rest is in EngineUnsupported.swift and returns E_UNSUPPORTED.
 
 #if os(Windows)
@@ -159,6 +159,13 @@ final class EngineSlot: @unchecked Sendable {
         waiters = []
         lock.unlock()
         for body in ready { body() }
+    }
+
+    /// Test seam: reads without claiming.
+    var isHeld: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return live
     }
 
     /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.
@@ -338,7 +345,7 @@ public func beepbarEngineRead(_ engine: UnsafeMutableRawPointer?, _ model: Int32
     let argumentValid = readModel == .course ? arg > 0 : arg == 0
     guard argumentValid else { return EngineStatus.invalidArgument.rawValue }
     // Other models are E_UNSUPPORTED until their slice lands.
-    guard [ReadModelID.settings, .account].contains(readModel) else { return EngineStatus.unsupported.rawValue }
+    guard [ReadModelID.settings, .account, .courses].contains(readModel) else { return EngineStatus.unsupported.rawValue }
     guard let json = handle.readModels.read(readModel, snapshot: handle.engine.snapshot()),
           json.utf8.count < engineDocumentCap,
           let buffer = copyOutBuffer(json)

@@ -87,7 +87,7 @@ struct EngineLeaseTests {
         let slot = EngineSlot()
         #expect(slot.claim())
         let seen = Flag()
-        var leased: Leased<DeinitProbe>? = Leased(DeinitProbe { seen.value = !slot.claim() }, EngineSlotLease(slot))
+        var leased: Leased<DeinitProbe>? = Leased(DeinitProbe { seen.value = slot.isHeld }, EngineSlotLease(slot))
         withExtendedLifetime(leased) {}
         leased = nil
         #expect(seen.value)
@@ -117,7 +117,7 @@ struct EngineLeaseTests {
         // The platform is a temporary of this call: afterwards only the write holds an adapter.
         let task = try write(environment.platform(leasedBy: EngineSlotLease(slot)))
         await entered()
-        #expect(!slot.claim())
+        #expect(slot.isHeld)
         open()
         await task.value
         await withCheckedContinuation { continuation in slot.whenFree { continuation.resume() } }

@@ -118,7 +118,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account commands and model `ACCOUNT` (8). Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course and root commands and models `ACCOUNT` (8) and `COURSES` (2). Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -200,6 +200,7 @@ Any command can also return:
 | `beepbar_account_complete_login(e, callback_url)` | yes | — | `ACCOUNT` |
 | `beepbar_account_sign_out(e)` | yes | `BUSY` (a sync is running) | `ACCOUNT` |
 | `beepbar_root_set(e, absolute_path)` | yes | `BUSY` | `SETTINGS` |
+| `beepbar_course_refresh(e)` | yes | `NOT_SIGNED_IN` | `COURSES` |
 | `beepbar_course_set_enabled(e, course_id, enabled)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` | `COURSES` |
 | `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY`, `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
@@ -216,6 +217,7 @@ Argument rules:
 - `complete_login` `callback_url` is the URL the sign-in page redirected to. A string that is not a URL is `E_INVALID_ARGUMENT`; a URL without a usable token is accepted and reported in `ACCOUNT.feedback`. The session cookies for recordings are not passed yet.
 - Boolean parameters are `int32_t`, 0 or 1. Any other value is `E_INVALID_ARGUMENT`.
 - `scope` is `BEEPBAR_SCOPE_ALL` (0, with `course_id` 0) or `BEEPBAR_SCOPE_COURSE` (1, with `course_id > 0`).
+- `set_enabled` and `rename_folder` need a list confirmed in this session (`COURSES.freshness` is `current`); otherwise the engine ignores them after accepting them.
 - `rename_folder` `name` is one relative component. No separators, not `.` or `..`, not a reserved Windows name. Otherwise `E_INVALID_ARGUMENT`.
 - `choice_resolve` `option` is the index into that choice's `options` array in `PENDING_CHOICES` (#461).
   - Out of range: `E_INVALID_ARGUMENT`.

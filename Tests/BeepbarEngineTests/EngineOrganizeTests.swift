@@ -349,7 +349,7 @@ struct EngineOrganizeTests {
                 // The command stream stands still behind `.wait`.
                 let waiting = clock.requestedDeadlines.count
                 #expect(h.engine.submit(.wait(until: clock.now().addingTimeInterval(5))) == .ok)
-                while clock.requestedDeadlines.count == waiting { await Task.yield() }
+                while clock.requestedDeadlines.count == waiting, !Task.isCancelled { await Task.yield() }
                 #expect(h.engine.submit(.signOut) == .ok)
             }
             $0.afterAdmission = {
@@ -445,7 +445,7 @@ struct EngineOrganizeTests {
         let h = s.h
         s.folders.set { $0.afterAdmission = { #expect(h.engine.submit(.shutdown) == .ok) } }
         await h.run(.applyOrganize(planID: try #require(s.sheet?.planID)))
-        while h.recorder.recorded.last?.event != .shutdownReady { await h.recorder.waitForGeneration(h.snapshot.generation) }
+        await h.until { $0.isShutDown }
         for file in plan.files { #expect(s.files[String(file.newPath.value.dropFirst("Analisi I/".count))] != nil) }
         #expect(try await s.journals() == 0)
         #expect(try await s.layout() == .week)
@@ -533,6 +533,7 @@ struct EngineOrganizeTests {
         let s = try await Synced.make()
         defer { s.remove() }
         await s.h.run(.showMaterials(courseID: 1))
+        await s.h.until { $0.materials.files[1]?.count == 2 }  // Reading them holds the folder.
         await s.h.run(.openModuleFolders(courseID: 1))
         await s.modulesSettled()
         await s.h.run(.previewModuleFolder(moduleID: 110, folder: "Appunti"))
@@ -597,12 +598,12 @@ struct EngineOrganizeTests {
             $0.applyModule = {
                 let serial = await h.engine.moduleFoldersRuntime.serial
                 #expect(h.engine.submit(.shutdown) == .ok)
-                while await h.engine.moduleFoldersRuntime.serial == serial { await Task.yield() }
+                for _ in 0..<100_000 where await h.engine.moduleFoldersRuntime.serial == serial { await Task.yield() }
             }
             $0.beforeModuleRules = { Issue.record("Moodle was asked for the modules during shutdown") }
         }
         await h.run(.applyModuleFolder(planID: try #require(s.modules?.plan?.id)))
-        while h.recorder.recorded.last?.event != .shutdownReady { await h.recorder.waitForGeneration(h.snapshot.generation) }
+        await h.until { $0.isShutDown }
         #expect(Set(s.files.keys) == ["Appunti/file0.txt", "Appunti/file1.txt"])
     }
 

@@ -254,10 +254,17 @@ struct EngineMaterialsTests {
             let epoch = h.snapshot.courses.rootEpoch
             #expect(h.engine.submit(changesFolder ? .setRoot(other.path) : .signOut) == .ok)
             await h.until { changesFolder ? $0.courses.rootEpoch > epoch : $0.account.state == .notConnected }
-            #expect(h.snapshot.materials == MaterialsSnapshot())
+            // The page on screen is read again from the new folder; after a sign-out there is no page.
+            var expected = MaterialsSnapshot()
+            if changesFolder {
+                await h.until { $0.materials.files[1] != nil && $0.materials.loadingCourseID == nil }
+                expected.files = h.snapshot.materials.files
+            }
+            #expect(h.snapshot.materials == expected)
+            let listings = store.listings
             gate.open()
             await h.engine.materialsRuntime.worker?.value
-            #expect(h.snapshot.materials == MaterialsSnapshot(), "a late result reached another folder or account")
+            #expect(h.snapshot.materials == expected && store.listings == listings, "a late result reached another folder or account")
         }
     }
 

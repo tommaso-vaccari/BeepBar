@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import json
 from pathlib import Path
@@ -11,6 +12,19 @@ checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 
 
+def motion_run(sha="a" * 40):
+    conditions = {"powerSource": "AC Power", "thermalState": 0, "lowPowerMode": False, "displayMaximumFramesPerSecond": 60,
+                  "displayModeRefreshRate": 60.0, "displayPixelWidth": 2560, "displayPixelHeight": 1664}
+    return {"sourceSHA": sha, "start": dict(conditions), "end": dict(conditions)}
+
+
+def resize():
+    def size(dw, dh):
+        return {"width": 1000 + dw, "height": 700 + dh}
+    return [{"completedSteps": 180, "baseSize": size(0, 0), "startSize": size(0, 0) if index == 0 else size(3, 2),
+             "peakSize": size(260, 140), "endSize": size(3, 2)} for index in range(4)]
+
+
 class MotionRunChecks(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -20,7 +34,7 @@ class MotionRunChecks(unittest.TestCase):
         for number in range(1, 4):
             folder = self.root / f"run-{number}"
             folder.mkdir()
-            report = {"valid": True, "scenario": "motion-session", "motion": [
+            report = {"valid": True, "scenario": "motion-session", "motionRun": motion_run(), "motionResize": resize(), "motion": [
                 {"name": name, "budgetMilliseconds": 16.6667, "intervalP99Milliseconds": 25.0,
                  "frames": 100, "framesOver2": 0, "runs": 4 if name == "resize" else 8}
                 for name in sorted(checker.PHASES)
@@ -30,6 +44,75 @@ class MotionRunChecks(unittest.TestCase):
 
     def write(self, index):
         (self.root / f"run-{index + 1}" / "harness-report.json").write_text(json.dumps(self.reports[index]))
+
+    def assert_error(self, expected):
+        errors = checker.check(self.root, 3)
+        self.assertTrue(any(expected in error for error in errors), errors)
+
+    def assert_fails(self, mutate, expected, index=1):
+        original = copy.deepcopy(self.reports[index])
+        mutate(self.reports[index])
+        self.write(index)
+        self.assert_error(expected)
+        self.reports[index] = original
+        self.write(index)
+
+    def test_resize_record_missing(self):
+        self.assert_fails(lambda r: r.pop("motionResize"), "run-2: expected 4 recorded resize")
+        self.assert_fails(lambda r: r["motionResize"].pop(), "run-2: expected 4 recorded resize")
+        for key in checker.SIZES:
+            self.assert_fails(lambda r: r["motionResize"][0].pop(key), f"missing or invalid {key}")
+
+    def test_resize_incomplete_steps_or_distance(self):
+        for steps in (None, 0, 179, 181, 180.0):
+            self.assert_fails(lambda r: r["motionResize"][2].update(completedSteps=steps),
+                              f"run-2: resize repetition 3: completed {steps} of 180 steps")
+        self.assert_fails(lambda r: r["motionResize"][0]["peakSize"].update(width=1200), "peakSize width")
+        self.assert_fails(lambda r: r["motionResize"][0]["endSize"].update(height=770), "endSize height")
+        self.assert_fails(lambda r: r["motionResize"][1]["startSize"].update(width=1100), "startSize width")
+
+    def test_resize_sizes_must_match_between_runs(self):
+        def shifted(report):
+            for repetition in report["motionResize"]:
+                for key in checker.SIZES:
+                    repetition[key]["width"] += 40
+        self.assert_fails(shifted, "run-2: resize repetition 1 baseSize differs from run-1")
+
+    def test_run_conditions_missing_or_invalid(self):
+        self.assert_fails(lambda r: r.pop("motionRun"), "run-2: missing run conditions")
+        self.assert_fails(lambda r: r["motionRun"].pop("end"), "missing end conditions")
+        for sha in (None, "78b9289a"):
+            self.assert_fails(lambda r: r["motionRun"].update(sourceSHA=sha), "invalid sourceSHA")
+        for key in checker.CONDITIONS:
+            self.assert_fails(lambda r: r["motionRun"]["start"].pop(key), f"missing or invalid start {key}")
+        self.assert_fails(lambda r: r["motionRun"]["start"].update(displayMaximumFramesPerSecond=0), "invalid start")
+
+    def test_run_conditions_must_match(self):
+        changed = {"powerSource": "Battery Power", "thermalState": 1, "lowPowerMode": True, "displayMaximumFramesPerSecond": 120,
+                   "displayModeRefreshRate": 120.0, "displayPixelWidth": 3024, "displayPixelHeight": 1964}
+        for key, value in changed.items():
+            def both(report):
+                report["motionRun"]["start"][key] = report["motionRun"]["end"][key] = value
+            self.assert_fails(both, f"run-2: {key} {value} differs from run-1")
+            self.assert_fails(lambda r: r["motionRun"]["end"].update({key: value}), f"{key} changed during the run")
+        self.assert_fails(lambda r: r["motionRun"].update(sourceSHA="b" * 40), "run-2: sourceSHA")
+
+    def test_against_a_baseline_ignores_only_the_sha_and_its_budget(self):
+        with tempfile.TemporaryDirectory() as other:
+            baseline = Path(other)
+            (baseline / "run-1").mkdir()
+            report = copy.deepcopy(self.reports[0])
+            report["motionRun"]["sourceSHA"] = "b" * 40
+            report["motion"][0]["framesOver2"] = 5
+            path = baseline / "run-1" / "harness-report.json"
+            path.write_text(json.dumps(report))
+            self.assertEqual(checker.check(self.root, 3, baseline), [])
+            report["motionRun"]["start"]["powerSource"] = report["motionRun"]["end"]["powerSource"] = "Battery Power"
+            path.write_text(json.dumps(report))
+            self.assertEqual(checker.check(self.root, 3, baseline),
+                             ["run-1: powerSource AC Power differs from baseline Battery Power"])
+            path.unlink()
+            self.assertIn("baseline: cannot read", checker.check(self.root, 3, baseline)[0])
 
     def test_all_runs_pass(self):
         self.assertEqual(checker.check(self.root, 3), [])

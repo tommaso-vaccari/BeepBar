@@ -37,19 +37,36 @@ struct StaticPowerStatus: PowerStatus {
 }
 
 /// What an engine is built from, unleased. Tests pass fakes; `production` is the real one.
-struct EngineEnvironment: Sendable {
-    var clock: any EngineClock
-    var log: any EngineLog
-    var network: any NetworkStatus
-    var power: any PowerStatus
-    var credentials: any CredentialStore
-    var settingsFile: any SettingsFile
-    var accountValidator: @Sendable (MoodleSite) -> any AccountValidator
-    var courseAPI: @Sendable (MoodleSite) -> any CourseListAPI
-    var courseListDirectory: @Sendable () throws -> URL
-    var courseScopes: any CourseScopeStore
-    var rootAccess: any RootAccess
-    var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
+@_spi(Testing) public struct EngineEnvironment: Sendable {
+    public var clock: any EngineClock
+    public var log: any EngineLog
+    public var network: any NetworkStatus
+    public var power: any PowerStatus
+    public var credentials: any CredentialStore
+    public var settingsFile: any SettingsFile
+    public var accountValidator: @Sendable (MoodleSite) -> any AccountValidator
+    public var courseAPI: @Sendable (MoodleSite) -> any CourseListAPI
+    public var courseListDirectory: @Sendable () throws -> URL
+    public var courseScopes: any CourseScopeStore
+    public var rootAccess: any RootAccess
+    public var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
+
+    public init(
+        clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner
+    ) {
+        self.clock = clock
+        self.log = log
+        self.network = network
+        self.power = power
+        self.credentials = credentials
+        self.settingsFile = settingsFile
+        self.accountValidator = accountValidator
+        self.courseAPI = courseAPI
+        self.courseListDirectory = courseListDirectory
+        self.courseScopes = courseScopes
+        self.rootAccess = rootAccess
+        self.syncRunner = syncRunner
+    }
 
     /// Portable, so every platform compiles it; only the credential store differs (DPAPI on Windows).
     /// Opens the sync database (`sync.sqlite` in `appData`) and nothing on the network.
@@ -70,7 +87,7 @@ struct EngineEnvironment: Sendable {
     }
 
     /// The engine's platform, with `lease` held by everything that writes the data directory.
-    func platform(leasedBy lease: EngineSlotLease) -> EnginePlatform {
+    public func platform(leasedBy lease: EngineSlotLease) -> EnginePlatform {
         let runner = Leased(syncRunner, lease)
         let directory = courseListDirectory
         return EnginePlatform(

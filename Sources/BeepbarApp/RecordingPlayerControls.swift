@@ -134,16 +134,20 @@ enum RecordingPlayerPolicy {
 
     /// Whether a requested resume position is worth waiting for before playback starts. The end
     /// of the lecture is checked later, once the duration is known (`resumePosition`).
-    nonisolated static func acceptsStartAt(_ startAt: TimeInterval?) -> Bool {
+    ///
+    /// `minimum`: how far in a position must be to count. A switch of audio source mid-lecture
+    /// passes a small one (`RecordingPlayerController.exactResumeForNextPlay`), so a lecture left
+    /// 2 s in does not jump back to 0 when its audio changes.
+    nonisolated static func acceptsStartAt(_ startAt: TimeInterval?, minimum: TimeInterval = resumeMargin) -> Bool {
         guard let startAt, startAt.isFinite else { return false }
-        return startAt >= resumeMargin
+        return startAt >= minimum
     }
 
     /// The position to resume from, or nil to start from the beginning: nil, non-finite, within
     /// `resumeMargin` of the start, or within `resumeMargin` of (or past) the end. An unknown
     /// duration accepts any position past the start margin.
-    nonisolated static func resumePosition(startAt: TimeInterval?, duration: TimeInterval?) -> TimeInterval? {
-        guard acceptsStartAt(startAt), let startAt else { return nil }
+    nonisolated static func resumePosition(startAt: TimeInterval?, duration: TimeInterval?, minimum: TimeInterval = resumeMargin) -> TimeInterval? {
+        guard acceptsStartAt(startAt, minimum: minimum), let startAt else { return nil }
         if let duration, duration.isFinite, duration > 0, startAt > duration - resumeMargin { return nil }
         return startAt
     }

@@ -67,6 +67,9 @@ struct ChoiceRuntime {
     var serial: UInt64 = 0
     /// Retained until the worker returns, even if its account or root has been retired.
     var task: Task<Void, Never>?
+    /// The read of the persisted choices, or of the saved result, that follows a run without a result. It refuses nothing: a
+    /// newer run or choice makes it stale.
+    var reload: Task<Void, Never>?
 }
 
 extension SyncCopy {
@@ -99,6 +102,50 @@ extension BeepbarEngine {
         case .readyUnchecked: return .conflicts(count, nil)
         default: return nil
         }
+    }
+
+    // MARK: Reloads
+
+    /// A login purged the choices, but the folder's are still in the database. They are read once the
+    /// old account's resolution and superseded run have returned: until then either can still change them.
+    func restoreChoicesAfterLogin() async {
+        await choiceRuntime.task?.value
+        await runtime.retiredTask?.value
+        // The purge also cleared the flag that offers `.abandonPendingMoves`; a blocked folder restores nothing.
+        refreshModuleMoves()
+        await restoreSyncResult()
+    }
+
+    /// A run that ended without a result may have recorded choices, and its start discarded any read in
+    /// flight. A task of its own: a cancelled run's task would cancel the read too.
+    func reloadChoicesAfterRun() {
+        guard state.account.state != .notConnected, !state.courses.recoveryBlocked,
+              let runner = platform.syncRunner?(courseSite), let rootID = state.settings.rootID else { return }
+        let serial = choiceRuntime.serial
+        let stamp = courseStamp
+        choiceRuntime.reload = Task { [weak self] in
+            let loaded: Result<PendingChoiceCounts, any Error>
+            do { loaded = .success(try await runner.pendingChoices(rootID: rootID)) } catch { loaded = .failure(error) }
+            await self?.finishReload(loaded, serial: serial, stamp: stamp)
+        }
+    }
+
+    /// The run's failure stays on screen; only a resting state counts the conflicts, as in 4.0.x.
+    private func finishReload(_ loaded: Result<PendingChoiceCounts, any Error>, serial: UInt64, stamp: CourseStamp) async {
+        guard choiceIsLive(serial, stamp), !state.courses.recoveryBlocked else { return }
+        guard case .success(let counts) = loaded else {
+            platform.log.log(.error, "pending choices not read after a run without a result")
+            return
+        }
+        let before = state
+        state.choices.items = counts.choices
+        if let next = Self.phase(state.sync.phase, conflicts: counts.conflicts) { state.sync.phase = next }
+        if state.sync != before.sync {
+            publish([.syncStatus], rejection: nil)
+        } else if state.choices != before.choices {
+            publish([.status], rejection: nil)
+        }
+        if counts.conflicts == 0, case .conflicts = state.sync.phase { await restoreSyncResult() }
     }
 
     // MARK: `.resolveChoice`

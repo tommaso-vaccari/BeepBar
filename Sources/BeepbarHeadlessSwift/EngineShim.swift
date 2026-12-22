@@ -17,6 +17,9 @@ import Foundation
 /// C signature of `beepbar_engine_observer_t`: (context, event id, generation).
 public typealias EngineObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UInt64) -> Void
 
+// The `@_spi(Testing) public` declarations below are the seams of the engine shim tests: on Windows the tests link this
+// module statically but import it as a DLL, so only dllexported (public) symbols avoid lld warning LNK4217.
+
 /// Event ids. Append-only; they match the header.
 enum EngineEventID {
     static let syncStatus: Int32 = 1
@@ -37,7 +40,7 @@ enum EngineEventID {
 /// - `tagLock` guards `callbackThread`, the thread that is currently inside the callback. A `beepbar_*`
 ///   call from that thread is a reentrant call: it returns E_STATE before it touches `observerLock`,
 ///   so it cannot deadlock on the lock the callback already holds.
-final class EngineObserverGate: @unchecked Sendable {
+@_spi(Testing) public final class EngineObserverGate: @unchecked Sendable {
     private let observerLock = NSLock()
     private let tagLock = NSLock()
     private var callback: EngineObserverCallback?
@@ -45,7 +48,7 @@ final class EngineObserverGate: @unchecked Sendable {
     private var callbackThread: UInt64?
 
     /// Called on the engine's serial delivery context, one event at a time, in generation order.
-    func deliver(_ event: EngineEvent, _ generation: UInt64) {
+    public func deliver(_ event: EngineEvent, _ generation: UInt64) {
         guard let code = Self.eventID(event) else { return }
         observerLock.lock()
         defer { observerLock.unlock() }
@@ -108,9 +111,9 @@ func currentThreadToken() -> UInt64 {
 }
 
 /// One engine behind one C handle. Retained with `Unmanaged` from create until destroy.
-final class EngineHandle: @unchecked Sendable {
-    let engine: BeepbarEngine
-    let gate: EngineObserverGate
+@_spi(Testing) public final class EngineHandle: @unchecked Sendable {
+    public let engine: BeepbarEngine
+    public let gate: EngineObserverGate
     /// Encodes once per snapshot generation (#461).
     let readModels = ReadModelCache()
     private let lock = NSLock()
@@ -138,13 +141,15 @@ final class EngineHandle: @unchecked Sendable {
 /// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
 /// After destroy the slot stays claimed until nothing of the old engine can write (`EngineSlotLease`), so two
 /// engines never write the same data directory.
-final class EngineSlot: @unchecked Sendable {
-    static let shared = EngineSlot()
+@_spi(Testing) public final class EngineSlot: @unchecked Sendable {
+    public static let shared = EngineSlot()
+
+    public init() {}
     private let lock = NSLock()
     private var live = false
     private var waiters: [@Sendable () -> Void] = []
 
-    func claim() -> Bool {
+    public func claim() -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if live { return false }
@@ -162,14 +167,14 @@ final class EngineSlot: @unchecked Sendable {
     }
 
     /// Test seam: reads without claiming.
-    var isHeld: Bool {
+    public var isHeld: Bool {
         lock.lock()
         defer { lock.unlock() }
         return live
     }
 
     /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.
-    func whenFree(_ body: @escaping @Sendable () -> Void) {
+    public func whenFree(_ body: @escaping @Sendable () -> Void) {
         lock.lock()
         if live {
             waiters.append(body)
@@ -201,12 +206,12 @@ private struct EngineConfigV1: Decodable {
 }
 
 /// Why `create` returned NULL. `EngineStatus` is not an `Error`, so `Result` needs this wrapper.
-struct EngineCreateError: Error {
-    let status: EngineStatus
+@_spi(Testing) public struct EngineCreateError: Error {
+    public let status: EngineStatus
     init(_ status: EngineStatus) { self.status = status }
 }
 
-enum EngineFactory {
+@_spi(Testing) public enum EngineFactory {
     /// Parses `config_json`. Malformed JSON, a missing key or a bad value is E_INVALID_ARGUMENT;
     /// a schemaVersion other than 1 is E_UNSUPPORTED. Nothing is opened here.
     static func parseConfig(_ json: String) -> Result<EngineConfigDocument, EngineCreateError> {
@@ -257,7 +262,7 @@ enum EngineFactory {
 
     /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
     /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
-    static func make(
+    public static func make(
         language: AppLanguage, slot: EngineSlot, environment: () throws -> EngineEnvironment
     ) -> Result<EngineHandle, EngineCreateError> {
         guard slot.claim() else { return .failure(EngineCreateError(.busy)) }
@@ -271,7 +276,7 @@ enum EngineFactory {
 }
 
 /// Returns the handle behind an opaque engine pointer, or nil for NULL.
-func engineHandle(_ pointer: UnsafeMutableRawPointer?) -> EngineHandle? {
+@_spi(Testing) public func engineHandle(_ pointer: UnsafeMutableRawPointer?) -> EngineHandle? {
     guard let pointer else { return nil }
     return Unmanaged<EngineHandle>.fromOpaque(pointer).takeUnretainedValue()
 }

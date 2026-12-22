@@ -265,6 +265,7 @@ private struct TimedIsolator: LiveAudioVoiceIsolating {
         defer { steps.add("isolate", Date().timeIntervalSince(start)) }
         try await inner.isolate(input, from: first, count: count, to: output)
     }
+    func warmUp() async { await inner.warmUp() }
 }
 
 /// The synthetic lecture from disk, as Webex serves it: the playlist whole, the file by range.

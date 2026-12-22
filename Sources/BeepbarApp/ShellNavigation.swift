@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import BeepbarCore
 
@@ -177,9 +178,15 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 ///   «Avanti» no menu item or shortcut (`menuDefs`/`keyGroups` list only ⌘[), so neither does BeepBar.
 /// - Every navigation clears the search: the query belongs to the page it was typed on.
 @MainActor final class ShellRouter: ObservableObject {
-    @Published private(set) var page: ShellPage = .home
-    @Published private(set) var history: [ShellPage] = []
-    @Published private(set) var forwardHistory: [ShellPage] = []
+    private struct Navigation: Equatable {
+        var page: ShellPage = .home
+        var history: [ShellPage] = []
+        var forwardHistory: [ShellPage] = []
+    }
+    @Published private var navigation = Navigation()
+    var page: ShellPage { navigation.page }
+    var history: [ShellPage] { navigation.history }
+    var forwardHistory: [ShellPage] { navigation.forwardHistory }
     @Published private(set) var activityScrollRequest: ActivityScrollRequest?
     @Published private(set) var openedToResolve = false
     @Published var columnVisibility: NavigationSplitViewVisibility = .all
@@ -219,15 +226,16 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// selection changes and cleared when it goes; the menus read it only while Novità is shown
     /// (`ShellCommandCenter.context`).
     @Published var selectedActivityFile: ShellSelectedFile?
+    let menuChanges = PassthroughSubject<Void, Never>()
     /// Lessons selected on the open course page (issue #339), written by the page: the menus'
     /// «Deseleziona», «Segna come fatta» and «Aggiungi alla watchlist» read it.
-    @Published var lessonSelectionCount = 0
+    var lessonSelectionCount = 0 { didSet { if lessonSelectionCount != oldValue { menuChanges.send() } } }
     /// The course page's filter, so the Vista menu checks the right one.
-    @Published var lessonsShowAll = false
+    var lessonsShowAll = false { didSet { if lessonsShowAll != oldValue { menuChanges.send() } } }
     /// A lesson command from the menus, waiting for the open course page to run and clear it.
     @Published var lessonCommand: CourseLessonCommand?
     /// The materials filter the open course page shows («all», «new», «mine»), so the Vista menu checks the right one.
-    @Published var materialsFilter = "all"
+    var materialsFilter = "all" { didSet { if materialsFilter != oldValue { menuChanges.send() } } }
     /// A filter chosen in the Vista menu, waiting for the open course page to apply and clear it.
     @Published var materialsFilterCommand: String?
 #if DEBUG
@@ -243,6 +251,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
 
     /// The Vista menu's «Tutte» / «Da fare»: written by the course page on every filter change, so an equal value is not published.
     func setLessonsShowAll(_ value: Bool) { if lessonsShowAll != value { lessonsShowAll = value } }
+    func setLessonSelectionCount(_ value: Int) { if lessonSelectionCount != value { lessonSelectionCount = value } }
 
     var canGoBack: Bool { !history.isEmpty }
     var canGoForward: Bool { !forwardHistory.isEmpty }
@@ -278,27 +287,36 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
     /// with an empty history.
     func back(isValid: (ShellPage) -> Bool = { _ in true }) {
         let next = Self.popBack(history, current: page, isValid: isValid)
-        history = next.history
-        guard let target = next.page else { return }
-        forwardHistory = Self.pushed(forwardHistory, leaving: page, for: target)
-        land(on: target)
+        var state = navigation
+        state.history = next.history
+        guard let target = next.page else { setNavigation(state); return }
+        state.forwardHistory = Self.pushed(forwardHistory, leaving: page, for: target)
+        state.page = target
+        land(state)
     }
 
     /// Forward to the page «Indietro» left, skipping pages that cannot be drawn any more, exactly
     /// as `back` does. The page left goes back on the back stack. Nothing happens with nothing ahead.
     func forward(isValid: (ShellPage) -> Bool = { _ in true }) {
         let next = Self.popBack(forwardHistory, current: page, isValid: isValid)
-        forwardHistory = next.history
-        guard let target = next.page else { return }
-        history = Self.pushed(history, leaving: page, for: target)
-        land(on: target)
+        var state = navigation
+        state.forwardHistory = next.history
+        guard let target = next.page else { setNavigation(state); return }
+        state.history = Self.pushed(history, leaving: page, for: target)
+        state.page = target
+        land(state)
     }
 
-    private func land(on target: ShellPage) {
-        searchQuery = ""
-        openedToResolve = false
-        activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil
-        page = target
+    private func setNavigation(_ state: Navigation) {
+        if navigation != state { navigation = state }
+    }
+
+    private func land(_ state: Navigation) {
+        let target = state.page
+        if !searchQuery.isEmpty { searchQuery = "" }
+        if openedToResolve { openedToResolve = false }
+        if target == .news || activityScrollRequest != nil { activityScrollRequest = target == .news ? ActivityScrollRequest(target: nil) : nil }
+        setNavigation(state)
         didNavigate?(target)
     }
 
@@ -308,11 +326,12 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
             syncingCourseID = id
             return
         }
-        let pushed = Self.pushed(history, leaving: page, for: target)
-        if pushed != history { history = pushed }
-        if target != page, !forwardHistory.isEmpty { forwardHistory = [] }
+        var state = navigation
+        state.history = Self.pushed(history, leaving: page, for: target)
+        if target != page { state.forwardHistory = [] }
+        state.page = target
         if !searchQuery.isEmpty { searchQuery = "" }
-        if page != target { page = target }
+        setNavigation(state)
         didNavigate?(target)
     }
 
@@ -416,9 +435,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         columnVisibility = .all
         activityScrollRequest = nil
         openedToResolve = false
-        page = .home
-        history = []
-        forwardHistory = []
+        setNavigation(Navigation())
         searchQuery = ""
         searchScope = .courses
         showsShortcuts = false

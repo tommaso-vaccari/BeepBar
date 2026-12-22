@@ -250,12 +250,12 @@ struct EngineChoicesTests {
         #expect(h.tap.count(.choices) == before + 1, "the purge was not announced")
         #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .notSignedIn)
 
-        // A new account of the same folder starts with nothing; its own run reads its own.
+        // The next sign-in reads the folder's open choices again. Which user may see them is the root's
+        // owner to decide (#581); nothing records it yet.
         h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 9)))
         h.install.api.answer("NEW", userID: 9, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
-        await h.until { $0.account.state == .connected && !$0.courses.isLoading }
-        #expect(h.snapshot.choices.items.isEmpty)
+        await h.until { $0.account.state == .connected && $0.choices.items == [Self.conflict(Self.conflictA)] }
     }
 
     @Test func aFolderChangeRetiresTheChoicesBeforeTheNewFoldersAreRead() async throws {
@@ -278,8 +278,8 @@ struct EngineChoicesTests {
     }
 
     /// A login that completes while a choice is being resolved: the resolution belongs to the account
-    /// it started under, so its reload, its reason and its flag are dropped, and the new account's
-    /// state is whatever the new account has.
+    /// it started under, so its reload, its reason and its flag are dropped. The new sign-in reads the
+    /// folder's list once the resolution has released it.
     @Test func aLoginDuringAResolutionDiscardsItsResult() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -297,10 +297,280 @@ struct EngineChoicesTests {
         #expect(h.snapshot.choices == ChoicesSnapshot())
         gate.open()
         await h.engine.choiceRuntime.task?.value
-        // The held resolution has finished and applied nothing: no reason, no flag, no old choice.
-        await h.until { !$0.courses.isLoading }
-        #expect(h.snapshot.choices == ChoicesSnapshot())
+        // The held resolution has finished and applied nothing: no reason and no flag. Core left the
+        // conflict open, so the sign-in's own read lists it.
+        await h.until { !$0.choices.items.isEmpty }
+        #expect(h.snapshot.choices == ChoicesSnapshot(items: [Self.conflict(Self.conflictA)]))
         #expect(h.runner.resolutions == [.conflict(Self.conflictA, .useRemote)])
+    }
+
+    // MARK: Reloads without a completed run (#459 review)
+
+    private func signIn(_ h: RunHarness) {
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 9)))
+        h.install.api.answer("NEW", userID: 9, .success([remoteCourse(1, "Analisi")]))
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
+    }
+
+    @Test func aNewLoginListsThePersistedChoices() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.setChoices([Self.conflict(Self.conflictA), Self.change(Self.moved)])
+        signIn(h)
+        await h.until { $0.choices.items.count == 2 }
+        #expect(h.phase == .conflicts(1, nil))
+    }
+
+    /// Read before the old account's resolution has returned, the list would still hold the conflict it settles.
+    @Test func aNewLoginReadsTheChoicesAfterTheOldResolutionEnds() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await seed(h, [Self.conflict(Self.conflictA), Self.conflict(Self.conflictB, "AMSC/b.pdf")])
+        let gate = PlainGate()
+        h.runner.holdResolve(gate)
+        #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
+        for await _ in h.runner.resolveHeld { break }
+        let epoch = h.snapshot.account.accountEpoch
+        signIn(h)
+        await h.until { $0.account.accountEpoch > epoch }
+        gate.open()
+        await h.until { !$0.choices.items.isEmpty }
+        #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictB, "AMSC/b.pdf")])
+    }
+
+    /// A run the sign-in superseded may still record a conflict before it unwinds.
+    @Test func aNewLoginReadsTheChoicesAfterTheSupersededRunEnds() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let gate = PlainGate()
+        h.runner.script { _, _ in await gate.wait(); return FakeSyncRunner.progress(conflicts: 1) }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.waitForRunnerToStart()
+        let epoch = h.snapshot.account.accountEpoch
+        signIn(h)
+        await h.until { $0.account.accountEpoch > epoch }
+        h.runner.setChoices([Self.conflict(Self.conflictA)])
+        gate.open()
+        await h.until { !$0.choices.items.isEmpty }
+        #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictA)])
+    }
+
+    @Test func aFailedRunListsTheChoicesItRecordedAndKeepsItsFailure() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { [runner = h.runner] _, _ in
+            runner.setChoices([Self.conflict(Self.conflictA)])
+            throw WeBeepAPIError.network(.offline)
+        }
+        await h.runToEnd(ends: 1)
+        let failure = h.phase
+        await h.until { !$0.choices.items.isEmpty }
+        #expect(h.phase == failure && failure == .failed(.connectivity))
+    }
+
+    @Test func aCancelledRunListsTheChoicesItRecordedAndKeepsTheLastResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.runToEnd(ends: 1)
+        let summary = try #require(h.snapshot.sync.summary)
+        let gate = RunGate()
+        h.runner.script { [runner = h.runner] _, _ in
+            runner.setChoices([Self.conflict(Self.conflictA)])
+            try await gate.wait()
+            return FakeSyncRunner.progress()
+        }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        #expect(h.engine.submit(.cancelSync) == .ok)
+        await h.until { !$0.choices.items.isEmpty }
+        #expect(h.snapshot.sync.recentRuns.last?.outcome == .cancelled)
+        #expect(h.phase == .conflicts(1, summary))
+    }
+
+    @Test func aRunCancelledDuringTheLaunchReadStillListsTheChoices() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let launch = PlainGate(), transfer = RunGate()
+        h.runner.setChoices([Self.conflict(Self.conflictA)])
+        h.runner.holdPendingChoices(launch)
+        let restore = Task { await h.engine.restoreSyncResult() }
+        for await _ in h.runner.pendingHeld { break }
+        h.runner.holdPendingChoices(nil)
+        h.runner.script { _, _ in try await transfer.wait(); return FakeSyncRunner.progress() }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        #expect(h.engine.submit(.cancelSync) == .ok)
+        launch.open()
+        await restore.value  // discarded: the run started after it
+        await h.until { !$0.choices.items.isEmpty }
+        #expect(h.phase == .conflicts(1, nil))
+    }
+
+    @Test func aReloadThatCannotReadKeepsTheFailureAndTheLastList() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        h.runner.setPending(.failure(FakeSyncRunner.Injected()))
+        await h.runToEnd(ends: 2)
+        await h.engine.choiceRuntime.reload?.value
+        #expect(h.phase == .failed(.connectivity))
+        #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictA)])
+    }
+
+    @Test func aReloadStartedBeforeANewerRunCannotReplaceItsChoices() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let gate = PlainGate()
+        h.runner.setChoices([Self.conflict(Self.conflictA)])
+        h.runner.holdPendingChoices(gate)
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.runToEnd(ends: 1)
+        for await _ in h.runner.pendingHeld { break }
+        let reload = try #require(await h.engine.choiceRuntime.reload)
+        h.runner.holdPendingChoices(nil)
+        h.runner.setChoices([])
+        h.runner.script { _, _ in FakeSyncRunner.progress() }
+        await h.runToEnd(ends: 2)
+        let completed = h.snapshot
+        gate.open()
+        await reload.value
+        #expect(h.snapshot.choices.items.isEmpty && h.phase == completed.sync.phase)
+    }
+
+    /// The start of a run drops a restore in flight: a cancel has to bring its result back too (4.0.x #270).
+    @Test func aRunCancelledDuringTheLaunchReadRestoresTheSavedResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let saved = SyncCompletionSummary(
+            completedAt: Self.at, added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: h.install.fakes.settings, root: h.install.rootID)
+        let launch = PlainGate(), transfer = RunGate()
+        h.runner.setChoices([Self.conflict(Self.conflictA)])
+        h.runner.holdPendingChoices(launch)
+        let restore = Task { await h.engine.restoreSyncResult() }
+        for await _ in h.runner.pendingHeld { break }
+        h.runner.holdPendingChoices(nil)
+        h.runner.script { _, _ in try await transfer.wait(); return FakeSyncRunner.progress() }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        #expect(h.engine.submit(.cancelSync) == .ok)
+        await h.until { !$0.sync.isActive }
+        await h.engine.choiceRuntime.reload?.value
+        launch.open()
+        await restore.value
+        #expect(h.phase == .conflicts(1, saved))
+        #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictA)])
+    }
+
+    /// At launch the saved course list is read first: a run can start before the restore does.
+    /// A one-course run has no result of its own to show either (#365).
+    @Test(arguments: [SyncRunScope.all, .course(1)])
+    func aRestoreRefusedByARunHappensWhenItEndsWithoutAResult(scope: SyncRunScope) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let saved = SyncCompletionSummary(
+            completedAt: Self.at, added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: h.install.fakes.settings, root: h.install.rootID)
+        h.runner.setChoices([Self.conflict(Self.conflictA)])
+        let transfer = RunGate()
+        h.runner.script { _, _ in try await transfer.wait(); return FakeSyncRunner.progress() }
+        #expect(h.engine.submit(.startSync(scope)) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        await h.engine.restoreSyncResult()
+        if scope == .all { #expect(h.engine.submit(.cancelSync) == .ok) } else { transfer.open() }
+        await h.until { !$0.sync.isActive }
+        await h.engine.choiceRuntime.reload?.value
+        #expect(h.phase == .conflicts(1, saved))
+    }
+
+    /// An older all-clear never covers the failures of the course that just ran (#412).
+    @Test func aRefusedRestoreDoesNotHideTheFailuresOfAOneCourseRun() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let saved = SyncCompletionSummary(
+            completedAt: Self.at, added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: h.install.fakes.settings, root: h.install.rootID)
+        let transfer = RunGate()
+        h.runner.script { _, _ in try await transfer.wait(); return FakeSyncRunner.progress(failures: 1) }
+        #expect(h.engine.submit(.startSync(.course(1))) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        await h.engine.restoreSyncResult()
+        transfer.open()
+        await h.until { !$0.sync.isActive }
+        await h.engine.choiceRuntime.reload?.value
+        #expect(h.phase == .readyUnchecked)
+    }
+
+    @Test func aCancelledRunThatSettledTheLastConflictShowsTheSavedResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        let gate = RunGate()
+        h.runner.script { [runner = h.runner] _, _ in
+            runner.setChoices([])
+            try await gate.wait()
+            return FakeSyncRunner.progress()
+        }
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        #expect(h.engine.submit(.cancelSync) == .ok)
+        await h.until { !$0.sync.isActive }
+        await h.engine.choiceRuntime.reload?.value
+        #expect(h.snapshot.choices.items.isEmpty)
+        guard case .synced = h.phase else {
+            Issue.record("the settled conflict is still in the status: \(h.phase)")
+            return
+        }
+    }
+
+    /// Nothing of the old account's result is on screen while the new sign-in waits for its folder work.
+    @Test func aNewLoginDropsTheOldAccountsResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.runToEnd(ends: 1)
+        #expect(h.snapshot.sync.summary != nil)
+        let epoch = h.snapshot.account.accountEpoch
+        signIn(h)
+        await h.until { $0.account.accountEpoch > epoch }
+        #expect(h.phase == .readyUnchecked)
+    }
+
+    @Test func aNewLoginWhileBlockedStillOffersToAbandonTheModuleMoves() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await block(h, moves: true)
+        let epoch = h.snapshot.account.accountEpoch
+        signIn(h)
+        await h.until { $0.account.accountEpoch > epoch && $0.choices.hasPendingModuleMoves }
+        #expect(await h.run(.abandonPendingMoves) == .ok)
+        await h.until { !$0.choices.isRecovering && !$0.courses.recoveryBlocked }
+    }
+
+    /// The account goes in the same actor turn that created the run's task: the task must not wait for
+    /// itself, or shutdown would never end.
+    @Test func aRunRetiredBeforeItsTaskStartsDoesNotBlockShutdown() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.engine.startARunAndRetireIt()
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
+        #expect(h.snapshot.isShutDown && h.runner.requests.isEmpty)
+    }
+
+    @Test func anExpiredAccountAtLaunchListsItsChoicesAndCanResolveThem() async throws {
+        let runner = FakeSyncRunner()
+        runner.setChoices([Self.conflict(Self.conflictA)])
+        let h = try await RunHarness.make(
+            confirm: false, prepare: { $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.credentialExpired) }, realRunner: { _ in runner })
+        defer { h.remove() }
+        #expect(h.snapshot.account.state == .expired)
+        #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictA)])
+        #expect(h.phase == .failed(.authenticationExpired))
+        #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
+        await h.engine.choiceRuntime.task?.value
+        #expect(runner.resolutions == [.conflict(Self.conflictA, .keepLocal)])
+        #expect(h.snapshot.choices.items.isEmpty && h.phase == .failed(.authenticationExpired))
     }
 
     @Test func shutdownWaitsForAResolutionInFlight() async throws {
@@ -413,5 +683,14 @@ struct EngineChoicesTests {
         #expect("\(EngineCommand.resolveChoice(choiceID: "conflict-secret-path", option: 1))" == "resolveChoice")
         #expect("\(EngineCommand.retryRecovery)" == "retryRecovery")
         #expect("\(EngineCommand.abandonPendingMoves)" == "abandonPendingMoves")
+    }
+}
+
+private extension BeepbarEngine {
+    /// No suspension between the two: the run's task cannot have started yet.
+    func startARunAndRetireIt() {
+        _ = beginRun(.all, trigger: .manual)
+        resetAccount()
+        publish([.account], rejection: nil)
     }
 }

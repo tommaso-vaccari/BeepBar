@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import Testing
+import BeepbarCore
 @testable import BeepbarApp
 
 /// The native recordings player (issue #148, package C). The player must exist only while it is
@@ -73,7 +74,8 @@ struct RecordingPlayerControllerTests {
         #expect(window.pageTitle == "Lezione 1")
         #expect(window.contentView is NSHostingView<LecturePlayerWindowContent>)
         #expect(Self.player(of: controller.playerView) === player)
-        #expect(firstItem.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration)
+        // A Play starts on the short start-up buffer (`PlaybackPreparePolicy.startUpForwardBuffer`).
+        #expect(firstItem.preferredForwardBufferDuration == PlaybackPreparePolicy.startUpForwardBuffer)
 
         controller.play(media, title: "Lezione 2", cookies: [])
         #expect(controller.window === window)
@@ -82,6 +84,74 @@ struct RecordingPlayerControllerTests {
         #expect(player.currentItem != nil)
         #expect(window.pageTitle == "Lezione 2")
         controller.close()
+    }
+
+    /// A prepared item (`prepare`) loads with no window, no player of the lecture and no sound, and the
+    /// Play of the same stream and recording takes that very item over; a Play of anything else drops
+    /// it and builds its own. Mutations: build a new item in `play` always (the identity check
+    /// fails); open a window in `prepare` (`window` is not nil).
+    @Test func aPreparedItemIsTakenOverByThePlayOfTheSameStream() async throws {
+        let media = try await TestMedia.shared.url()
+        let controller = makeController()
+        controller.prepare(media, startAt: nil, recordingID: "Lezione 1")
+        let item = try #require(controller.preparedItem)
+        #expect(controller.window == nil && controller.player == nil && !controller.isOpen, "preparing opened the player")
+
+        controller.play(media, title: "Lezione 1", cookies: [])
+        #expect(controller.player?.currentItem === item, "the Play built a new item")
+        #expect(controller.preparedItem == nil)
+        controller.close()
+
+        controller.prepare(media, startAt: nil, recordingID: "Lezione 1")
+        let other = try #require(controller.preparedItem)
+        controller.play(media, title: "Lezione 2", cookies: [])
+        #expect(controller.player?.currentItem !== other, "another lecture took a prepared item")
+        #expect(controller.preparedItem == nil, "the item stayed prepared after a Play of another lecture")
+        controller.close()
+    }
+
+    /// A preparation never survives what it was prepared for: `discardPrepared` empties it, a prepare of
+    /// another stream replaces it, and a resume position that changed means a new item.
+    @Test func aPreparationIsDroppedWhenReplacedDiscardedOrMoved() async throws {
+        let media = try await TestMedia.shared.url()
+        let controller = makeController()
+        controller.prepare(media, startAt: 120, recordingID: "a")
+        let first = try #require(controller.preparedItem)
+        controller.prepare(media, startAt: 120, recordingID: "a")
+        #expect(controller.preparedItem === first, "the same preparation was rebuilt")
+        controller.prepare(media, startAt: 120, recordingID: "b")
+        #expect(controller.preparedItem !== first)
+        controller.discardPrepared()
+        #expect(controller.preparedItem == nil)
+
+        controller.prepare(media, startAt: 120, recordingID: "a")
+        let moved = try #require(controller.preparedItem)
+        controller.play(media, title: "a", cookies: [], startAt: 300)
+        #expect(controller.player?.currentItem !== moved, "an item loaded at another position was reused")
+        controller.close()
+    }
+
+    /// The start-up forward buffer returns to its ordinary size once playback moved and the lift delay
+    /// passed: asked of the injected sleeper, no real wait. The audio swap never gets the short buffer.
+    @Test func theStartUpBufferIsRestoredAfterTheFirstFrame() async throws {
+        let media = try await TestMedia.shared.url()
+        let lifter = LiftSleeper()
+        let controller = RecordingPlayerController(present: { _ in }, makePlayerView: AVKitLoader.makePlayerView, activationPolicy: FakePolicy(.accessory).control,
+                                                   frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(), sleep: { try await lifter.sleep($0) },
+                                                   toggleFullScreen: { _ in }, nowPlaying: SilentNowPlaying(), qualityLiftDelay: 3)
+        defer { controller.close() }
+        controller.play(media, title: "Lezione", cookies: [])
+        let item = try #require(controller.player?.currentItem)
+        #expect(item.preferredForwardBufferDuration == PlaybackPreparePolicy.startUpForwardBuffer)
+        for _ in 0..<300_000 where lifter.requests.isEmpty { await Task.yield() }
+        try #require(lifter.requests.contains(3), "the lift was never scheduled (playback never started)")
+        lifter.release()
+        for _ in 0..<300_000 where item.preferredForwardBufferDuration != RecordingPlayerController.forwardBufferDuration { await Task.yield() }
+        #expect(item.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration)
+
+        controller.exactResumeForNextPlay = true
+        controller.play(media, title: "Lezione", cookies: [], startAt: 20)
+        #expect(controller.player?.currentItem?.preferredForwardBufferDuration == RecordingPlayerController.forwardBufferDuration, "a swap of audio started on the short buffer")
     }
 
     /// `bringToFront` restores a minimized player window and orders it front through `present`,
@@ -702,5 +772,22 @@ actor TestMedia {
         input.markAsFinished()
         await writer.finishWriting()
         guard writer.status == .completed else { throw writer.error ?? CocoaError(.fileWriteUnknown) }
+    }
+}
+
+/// The lift's wait, recorded and released by the test.
+final class LiftSleeper: @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked: [TimeInterval] = []
+    private var waiters: [CheckedContinuation<Void, Error>] = []
+    var requests: [TimeInterval] { lock.withLock { asked } }
+    func sleep(_ seconds: TimeInterval) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            lock.withLock { asked.append(seconds); waiters.append(continuation) }
+        }
+    }
+    func release() {
+        let all = lock.withLock { () -> [CheckedContinuation<Void, Error>] in defer { waiters = [] }; return waiters }
+        all.forEach { $0.resume() }
     }
 }

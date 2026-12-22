@@ -5,9 +5,9 @@ Builds a committed ref (or takes --app, a fixture bundle built by profile-app.py
 runs the fixture's `motion-session` scenario and writes motion.json / motion.md. The scenario plays
 page navigation, sidebar hide/show, the shortcuts sheet and a live window resize, and records per
 phase: display-link frame intervals (p50/p95/p99/max, normalised to the display's frame budget),
-frames over 1.5x and 2x budget, skipped frames and the longest main run-loop turn. Pass criterion
-(owner's requirement, smooth at the display's refresh rate): per phase, p99 interval <= 1.5x budget and
-no frame > 2x budget.
+frames over 1.5x and 2x budget, skipped frames and the longest main run-loop turn. Every run is
+judged by scripts/check-motion-runs.py (validity and frame budget of the display); the exit status
+is 1 when any single run fails, whatever the medians say.
 
   scripts/motion-benchmark.py --ref HEAD --runs 3
   scripts/motion-benchmark.py --app PerformanceReports/profile-builds/<sha>/BeepbarUIFixture.app
@@ -36,7 +36,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 HITCH_TEMPLATE = "Animation Hitches"
 METRICS = ["intervalP50Milliseconds", "intervalP95Milliseconds", "intervalP99Milliseconds", "intervalMaxMilliseconds",
-           "framesOver1_5", "framesOver2", "skippedFrames", "longestRunLoopTurnMilliseconds", "turnsOverBudget"]
+           "framesOver1_5", "framesOver2", "singleSkips", "skippedFrames", "longestRunLoopTurnMilliseconds", "turnsOverBudget"]
 
 
 def load(name, filename):
@@ -113,28 +113,24 @@ def median_runs(runs):
     return combined
 
 
-def passes(phase):
-    """Product requirement (owner): zero hitches at display rate. p99 <= 1.5x budget and no frame > 2x budget."""
-    return phase["intervalP99Milliseconds"] <= 1.5 * phase["budgetMilliseconds"] and phase["framesOver2"] == 0
-
-
-def render(summary, meta):
+def render(summary, meta, failed, errors):
     lines = ["# Motion benchmark", "",
              "Source `%s`, %d run(s), %s cycles. Machine: %s, macOS %s. Power: %s." % (
                  meta.get("sourceSHA", "?"), meta.get("runs", 0), meta.get("cycles", "?"), meta.get("model", "?"), meta.get("macOS", "?"), meta.get("power", "?")),
              "", "Medians over runs. Interval = display-link callback to callback; budget = one frame of this display "
-             "(%.1f ms). A late frame is > 1.5x budget; turn = longest main run-loop wake-to-sleep." % summary[0]["budgetMilliseconds"], "",
+             "(%.1f ms). A late frame is > 1.5x budget; turn = longest main run-loop wake-to-sleep. "
+             "\"pass\" is no only when some run misses the budget in that phase." % summary[0]["budgetMilliseconds"], "",
              "| phase | frames | p50 ms | p95 ms | p99 ms | max ms | >1.5x | >2x | skipped | longest turn ms | hitch ms/s | pass |",
              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:--:|"]
     for phase in summary:
         hitch = phase.get("hitchMsPerSecond")
-        lines.append("| %s | %d | %.1f | %.1f | %.1f | %.1f | %d | %d | %d | %.1f | %s" % (
+        lines.append("| %s | %d | %.1f | %.1f | %.1f | %.1f | %d | %d | %d | %.1f | %s |" % (
             phase["name"], phase["frames"], phase["intervalP50Milliseconds"], phase["intervalP95Milliseconds"], phase["intervalP99Milliseconds"],
             phase["intervalMaxMilliseconds"], phase["framesOver1_5"], phase["framesOver2"], phase["skippedFrames"],
-            phase["longestRunLoopTurnMilliseconds"], "%.1f" % hitch if hitch is not None else "-") + " %s |" % ("yes" if passes(phase) else "NO"))
-    failed = [phase["name"] for phase in summary if not passes(phase)]
-    lines += ["", "Pass criterion (every phase): p99 interval <= 1.5x budget and 0 frames > 2x budget. " +
-              ("All phases pass." if not failed else "Failing: %s." % ", ".join(failed))]
+            phase["longestRunLoopTurnMilliseconds"], "%.1f" % hitch if hitch is not None else "-") + " %s |" % ("NO" if phase["name"] in failed else "yes"))
+    lines += ["", "Pass criterion (every phase of every run): p99 interval <= 1.5x budget and no frame > 2x budget plus 1 ms. " +
+              ("All runs pass." if not errors else "FAILED:"), ""]
+    lines += ["- " + error for error in errors]
     return "\n".join(lines) + "\n"
 
 
@@ -193,12 +189,15 @@ def run(args):
         if rows:
             phase["hitchMsPerSecond"] = statistics.median(r["hitchMsPerSecond"] for r in rows)
             phase["hitches"] = int(statistics.median(r["hitches"] for r in rows))
+    checker = load("check_motion_runs", "check-motion-runs.py")
+    errors, inspected = checker.evaluate(args.out, args.runs, strict=args.strict_single_skip, cycles=args.cycles, minimum_runs=1)
+    failed = set().union(*(run.failed_phases for run in inspected))
+    meta["errors"] = errors
     (args.out / "motion.json").write_text(json.dumps({"meta": meta, "phases": summary}, indent=2) + "\n")
-    (args.out / "motion.md").write_text(render(summary, meta))
+    (args.out / "motion.md").write_text(render(summary, meta, failed, errors))
     print("wrote %s" % (args.out / "motion.md"))
-    failed = [phase["name"] for phase in summary if not passes(phase)]
-    print("pass criterion: %s" % ("all phases pass" if not failed else "FAILING " + ", ".join(failed)))
-    return 1 if failed and args.strict else 0
+    print("all runs pass" if not errors else "FAILED:\n" + "\n".join(errors))
+    return 1 if errors else 0
 
 
 def main(argv=None):
@@ -210,7 +209,7 @@ def main(argv=None):
     parser.add_argument("--cycles", type=int, default=8, help="repetitions of each scripted animation (default 8)")
     parser.add_argument("--hitches", action="store_true", help="record under xctrace (Animation Hitches) and add hitch ms/s per phase")
     parser.add_argument("--keep-traces", action="store_true")
-    parser.add_argument("--strict", action="store_true", help="exit 1 when any phase misses the pass criterion")
+    parser.add_argument("--strict-single-skip", action="store_true", help="also fail any single skipped frame")
     parser.add_argument("--time-limit", type=int, default=400, help="seconds before a run is stopped (default 400)")
     parser.add_argument("--dependency-cache", type=Path)
     parser.add_argument("--compare", nargs=2, type=Path, metavar=("BEFORE", "AFTER"), help="print a comparison of two output directories")
@@ -232,7 +231,6 @@ def main(argv=None):
         return 1
     except KeyboardInterrupt:
         return 130
-    return 0
 
 
 if __name__ == "__main__":

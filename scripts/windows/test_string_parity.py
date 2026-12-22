@@ -190,6 +190,16 @@ class Mockup(Fixture):
         self.assertNotIn(sp.norm("10:43"), mock)          # no letters
         self.assertEqual(mock[sp.norm("Riduci a icona")][1], ["WinTest"])
 
+    def test_updating_the_baseline_without_the_boards_keeps_their_texts(self):
+        root = self.make('let a = tr("Uno", "One")\n', boards={"WinTest": self.BOARD})
+        self.run_main(root, "--update-baseline")
+        for board in root.rglob("WinTest*"): board.unlink()   # the boards live on the design branch
+        (root / "Sources/BeepbarApp/A.swift").write_text('let b = tr(x, y)\n', encoding="utf-8")
+        self.run_main(root, "--update-baseline")
+        lines = (root / sp.Config(root).baseline).read_text(encoding="utf-8").splitlines()
+        self.assertIn("mockup Riduci a icona", lines)
+        self.assertEqual(len([l for l in lines if l.startswith("skipped ")]), 1)
+
     def test_report_sections(self):
         root = self.make('let a = tr("Impostazioni", "Settings")\nlet b = tr(x, y)\n', boards={"WinTest": self.BOARD})
         text = sp.report(*sp.analyse(sp.Config(root)))

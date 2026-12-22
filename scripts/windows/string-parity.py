@@ -539,6 +539,8 @@ def main(argv=None):
         p.parent.mkdir(parents=True, exist_ok=True); p.write_text(c, encoding="utf-8")
         print("wrote", p.relative_to(cfg.root))
     if args.update_baseline:
+        if not mock and base_file.exists():   # no boards in this checkout: their texts cannot be judged, keep them
+            lines = sorted(set(lines + [l for l in base_file.read_text(encoding="utf-8").splitlines() if l.startswith("mockup ")]))
         base_file.parent.mkdir(parents=True, exist_ok=True)
         base_file.write_text("\n".join(lines) + "\n", encoding="utf-8"); print("wrote", base_file.relative_to(cfg.root))
     print(text.split("\n## ")[0].strip())

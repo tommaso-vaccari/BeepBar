@@ -42,6 +42,12 @@ jobs:
       - name: Check that the generated read models are current
         if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
         run: python3 scripts/windows/gen-read-models.py --check
+      # On `windows` only: a new Mac text must not fail a PR into dev. It shows up in the merge of dev into windows.
+      - name: Check that the generated theme and strings are current
+        if: github.event_name != 'pull_request' || github.base_ref == 'windows'
+        run: |
+          python3 scripts/windows/gen-tokens.py --check
+          python3 scripts/windows/string-parity.py --check
 
   windows-app:
     name: Windows App x64

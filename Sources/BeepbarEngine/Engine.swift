@@ -247,24 +247,38 @@ final class SnapshotBox: @unchecked Sendable {
     }
 }
 
+/// One entry of the command stream.
+struct QueuedCommand: Sendable {
+    var command: EngineCommand
+    var retryOf: UInt64?
+}
+
 /// The single entry to the command stream. `yield` happens under the lock so that "closed" and the
 /// stream's contents never disagree: every command accepted before `close()` is ahead of the
 /// shutdown command, and `submit` after it reports `.state`.
 final class CommandIntake: @unchecked Sendable {
     private let lock = NSLock()
-    private let continuation: AsyncStream<EngineCommand>.Continuation
+    private let continuation: AsyncStream<QueuedCommand>.Continuation
     private var isClosed = false
-    private var inFlight: Task<Void, Error>?
+    private var inFlight: (@Sendable () -> Void)?
     /// Accepted and not yet run; what an engine released too early drops (see `BeepbarEngine`).
     private var pending = 0
 
-    init(_ continuation: AsyncStream<EngineCommand>.Continuation) { self.continuation = continuation }
+    init(_ continuation: AsyncStream<QueuedCommand>.Continuation) { self.continuation = continuation }
 
-    func enqueue(_ command: EngineCommand) -> EngineStatus {
+    /// A shutdown was requested; its command may still be queued.
+    var isShuttingDown: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isClosed
+    }
+
+    /// `retryOf`: the network watch that sent this command by itself.
+    func enqueue(_ command: EngineCommand, retryOf: UInt64? = nil) -> EngineStatus {
         lock.lock()
         defer { lock.unlock() }
         guard !isClosed else { return .state }
-        if case .terminated = continuation.yield(command) { return .state }
+        if case .terminated = continuation.yield(QueuedCommand(command: command, retryOf: retryOf)) { return .state }
         pending += 1
         return .ok
     }
@@ -284,23 +298,24 @@ final class CommandIntake: @unchecked Sendable {
             return false
         }
         isClosed = true
-        continuation.yield(.shutdown)
+        continuation.yield(QueuedCommand(command: .shutdown))
         pending += 1
         continuation.finish()
         let running = inFlight
         lock.unlock()
-        // Outside the lock: a clock's cancellation handler may call back into the engine.
-        running?.cancel()
+        // Outside the lock: a clock's or a network's cancellation handler may call back into the engine.
+        running?()
         return true
     }
 
-    func track(_ work: Task<Void, Error>?) {
+    /// How to cancel what the command being run is waiting for.
+    func track(_ cancel: (@Sendable () -> Void)?) {
         lock.lock()
-        inFlight = work
+        inFlight = cancel
         // `close()` may have run between the actor deciding to wait and the task being tracked.
-        let late = isClosed ? work : nil
+        let late = isClosed ? cancel : nil
         lock.unlock()
-        late?.cancel()
+        late?()
     }
 
     /// Ends the stream; returns how many accepted commands never ran.
@@ -336,7 +351,7 @@ final class ObserverBox: @unchecked Sendable {
 public actor BeepbarEngine {
     let platform: EnginePlatform
     private let box: SnapshotBox
-    private let intake: CommandIntake
+    let intake: CommandIntake
     /// The network-return watch (#458), cancelled by shutdown and by `deinit` without the actor.
     let watchBox = RunTaskBox()
     /// The course-list network-return watch (#168), same rules.
@@ -398,7 +413,7 @@ public actor BeepbarEngine {
         if let path = settings.rootPath {
             initial.root = RootSnapshot(state: .unverified, path: path, message: RootOwnershipMessages.message(.unverified))
         }
-        let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
+        let (commands, commandContinuation) = AsyncStream.makeStream(of: QueuedCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
         self.platform = platform
         box = SnapshotBox(initial)
@@ -426,9 +441,9 @@ public actor BeepbarEngine {
         // Weak: an engine nobody references any more ends both streams (`deinit`) instead of being
         // kept alive by its own consumer. The strong reference lasts one command.
         Task { [weak self] in
-            for await command in commands {
+            for await queued in commands {
                 guard let engine = self else { return }
-                await engine.execute(command)
+                await engine.execute(queued.command, retryOf: queued.retryOf)
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
@@ -609,7 +624,12 @@ public actor BeepbarEngine {
         _ = intake.close()
     }
 
-    private func execute(_ command: EngineCommand) async {
+    private func execute(_ command: EngineCommand, retryOf: UInt64?) async {
+        // A retry whose watch ended while it waited in the queue asks for nothing.
+        if let retryOf, !startQueuedRetry(of: retryOf, command) {
+            intake.ran()
+            return
+        }
         var event = EngineEvent.status
         var extra: [EngineEvent] = []
         var rejection: EngineStatus?
@@ -646,7 +666,7 @@ public actor BeepbarEngine {
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
-            intake.track(work)
+            intake.track { work.cancel() }
             let result = await work.result
             intake.track(nil)
             switch result {
@@ -713,6 +733,8 @@ public actor BeepbarEngine {
             }
         case .refreshCourses:
             let outcome = beginRefresh()
+            // Asked by the user: a new attempt, and if it fails for the connection a new episode.
+            if retryOf == nil, outcome.rejection == nil { stopCourseWatch() }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
@@ -770,10 +792,12 @@ public actor BeepbarEngine {
             event = .courses
         case .startSync(let scope):
             let outcome = beginStartSync(scope)
+            if outcome.rejection == nil { stopNetworkWatch() }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
         case .cancelSync:
+            stopNetworkWatch()
             let outcome = cancelRun()
             rejection = outcome.rejection
             event = .syncStatus
@@ -787,7 +811,7 @@ public actor BeepbarEngine {
             }
             event = .syncStatus
         case .hostTick:
-            let outcome = beginHostTick()
+            let outcome = await beginHostTick()
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
@@ -875,6 +899,7 @@ public actor BeepbarEngine {
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
         reconcileIdlePhase()
+        reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.

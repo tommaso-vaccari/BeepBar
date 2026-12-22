@@ -78,7 +78,7 @@ struct CourseRuntime {
     /// A root is being adopted and its records restored: course changes wait (`.busy`).
     var adoptingRoot = false
     /// The network-return watch of a course list that failed for the connection (#168).
-    var watch: Task<Void, Never>?
+    var watch: NetworkWatch?
     /// Scope writes run one after another through this task, so a just-ticked course's scope is in
     /// the database before anything that reads scopes starts. A run (#457) must
     /// `await awaitScopeWrites()` before it reads them; `restoreScopes` already does.
@@ -206,8 +206,6 @@ extension BeepbarEngine {
             platform.log.log(.info, "stale course refresh discarded")
             return
         }
-        // One watch per failure episode: any outcome ends it, a new connection failure starts it again.
-        stopCourseWatch()
         var events: [EngineEvent] = []
         var folderAuthorized = false
         switch result {
@@ -218,6 +216,8 @@ extension BeepbarEngine {
                 platform.log.log(.info, "stale course refresh discarded")
                 return
             }
+            // The list was answered: the failure episode is over.
+            stopCourseWatch()
             let selection: Bool
             do {
                 selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
@@ -258,6 +258,8 @@ extension BeepbarEngine {
                 return
             }
             let platformName = courseSite.platformName
+            // One watch per failure episode: a connection failure keeps it, anything else ends it.
+            var lostConnection = false
             switch error {
             case let error as WeBeepAPIError where error == .invalidToken:
                 if state.account.state == .connected {
@@ -267,15 +269,22 @@ extension BeepbarEngine {
                 }
             case let error as WeBeepAPIError where error == .network(.timedOut):
                 state.courses.loadError = CourseMessages.timedOut(platformName)
-                if !forRun { startCourseWatch() }
+                lostConnection = true
             case let error as WeBeepAPIError:
                 state.courses.loadError = CourseMessages.loadFailed(platformName)
-                // Only a connection failure can end when the network comes back; a server error or a
-                // malformed answer waits for the refresh command (4.0.x `loadCourses`). A refresh made by an
-                // automatic run is not watched: the schedule's watch owns that retry, and its run refreshes the list.
-                if case .network = error, !forRun { startCourseWatch() }
+                if case .network = error { lostConnection = true }
             default:
                 state.courses.loadError = CourseMessages.genericLoad
+            }
+            // Only a connection failure can end when the network comes back; a server error or a
+            // malformed answer waits for the refresh command (4.0.x `loadCourses`). A refresh made by a
+            // run starts no watch: an automatic run's retry is the schedule's watch.
+            if !lostConnection {
+                stopCourseWatch()
+            } else if courseRuntime.watch != nil {
+                replayMissedChange(.courses)
+            } else if !forRun {
+                startCourseWatch()
             }
         }
         events.append(.courses)

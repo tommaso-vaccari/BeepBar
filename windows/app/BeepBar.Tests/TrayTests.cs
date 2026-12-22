@@ -143,6 +143,18 @@ public sealed class TrayTests
     }
 
     [Fact]
+    public void A_click_without_a_press_closes_the_open_panel_too()
+    {
+        // Not every input reports a press, and the focus can go first.
+        var (clicks, _) = NewClicks();
+        Assert.True(clicks.Released());
+        clicks.Shown();
+        clicks.Dismissed();
+        Assert.False(clicks.Released());
+        Assert.True(clicks.Released());
+    }
+
+    [Fact]
     public void The_keyboard_opens_and_never_closes()
     {
         // Explorer can report one Enter twice.

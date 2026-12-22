@@ -116,7 +116,7 @@ internal sealed partial class AppHost
         _main?.AppWindow.Hide();
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { Finish(); }
+        finally { _queue.TryEnqueue(Finish); } // never inside the click or the window event that asked to quit
     }
 
     private void EndSession()

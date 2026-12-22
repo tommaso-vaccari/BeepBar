@@ -87,8 +87,9 @@ internal sealed partial class PreviewTrayHost
         window.AppWindow.IsShownInSwitchers = false;
         window.Activated += (_, e) =>
         {
-            if (!keepOpenForControlCheck && e.WindowActivationState == WindowActivationState.Deactivated && !icon.CursorIsOverIcon())
-                HidePanel();
+            // The Shell is asked outside of the XAML event: see TrayHost.Place.
+            if (!keepOpenForControlCheck && e.WindowActivationState == WindowActivationState.Deactivated)
+                main.DispatcherQueue.TryEnqueue(() => { if (!exiting && !icon.CursorIsOverIcon()) HidePanel(); });
         };
         window.AppWindow.Closing += (_, e) =>
         {
@@ -101,7 +102,7 @@ internal sealed partial class PreviewTrayHost
         {
             e.Handled = true;
             HidePanel();
-            icon.ReturnFocus();
+            main.DispatcherQueue.TryEnqueue(icon.ReturnFocus);
         };
         var content = (FrameworkElement)window.Content;
         content.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;

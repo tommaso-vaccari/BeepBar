@@ -37,7 +37,7 @@ public sealed class PanelSessionTests : IDisposable
     private PanelSession Session(Func<Engine?>? engine = null)
     {
         var builder = new PanelModelBuilder(key => key, CultureInfo.InvariantCulture, new ParityClock());
-        var session = new PanelSession(engine ?? (() => _engine), builder, Preferences, action => { _performed.Add(action); return _performs; }, () => _hidden++);
+        var session = new PanelSession(engine ?? (() => _engine), builder, () => PanelPreferences.Load(Preferences), look => look.Save(Preferences), action => { _performed.Add(action); return _performs; }, () => _hidden++);
         session.Changed += _shown.Add;
         return session;
     }

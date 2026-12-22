@@ -13,12 +13,14 @@ internal sealed record PanelContent(PanelModel Model, PanelDetail? Detail, long?
 /// undone, and passes the clicks on. UI thread only.
 /// </summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
+/// <param name="load">Reads the preferences, when the panel first opens.</param>
 /// <param name="perform">Does what a click asks for; false when it could not and opened BeepBar instead.</param>
 /// <param name="hide">Closes the panel.</param>
-internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder builder, string preferences, Func<PanelAction, bool> perform, Action hide)
+internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder builder, Func<PanelPreferences> load, Action<PanelPreferences> save,
+    Func<PanelAction, bool> perform, Action hide)
 {
     private readonly Dictionary<long, CourseModel?> _courses = [];
-    private PanelPreferences _look = PanelPreferences.Load(preferences);
+    private PanelPreferences? _look;
     private SettingsModel? _settings;
     private long? _expanded;
     private PanelAction? _undo;
@@ -31,6 +33,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
     public void Open()
     {
         _open = true;
+        _look ??= load();
         _courses.Clear();
         _settings = Read<SettingsModel>();
         Refresh();
@@ -55,9 +58,9 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
 
     public void SetGrid(bool grid)
     {
-        if (_look.Grid == grid) return;
+        if (_look is null || _look.Grid == grid) return;
         _look = _look with { Grid = grid };
-        _look.Save(preferences);
+        save(_look);
         Refresh();
     }
 
@@ -96,7 +99,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         var model = builder.Build(source, _undo);
         // A course that has nothing left to do here opens its page instead.
         if (_expanded is { } id && !model.Courses.Any(course => course.Id == id && !course.OpensPage)) _expanded = null;
-        Changed?.Invoke(new PanelContent(model, _expanded is { } open ? builder.Detail(source, open, _undo) : null, _expanded, _look));
+        Changed?.Invoke(new PanelContent(model, _expanded is { } open ? builder.Detail(source, open, _undo) : null, _expanded, _look!));
     }
 
     /// <summary>COURSE has every lesson and file of a course: read once, and only for a course the panel shows more of.</summary>

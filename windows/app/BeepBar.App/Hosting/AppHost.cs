@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -22,6 +23,7 @@ internal sealed partial class AppHost
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
+    private readonly PanelSession _panel;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
@@ -62,7 +64,12 @@ internal sealed partial class AppHost
         _hostWindow.SessionEnding += EndSession;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
-        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, tray => TrayPanel.Build(tray, _strings.GetString), OpenWindow, SyncNow, Quit);
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
+        string preferences = Path.Combine(DataDirectory, "panel.json");
+        _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
+            () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide);
+        _tray.PanelOpening += _panel.Open;
+        _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
         _engine = StartEngineAsync();
@@ -100,10 +107,43 @@ internal sealed partial class AppHost
         if (_main is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
     });
 
-    private void SyncNow()
+    private Engine? LiveEngine => !_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine } ? engine.Engine : null;
+
+    // A refusal shows up as state, like every outcome of the engine.
+    private void SyncNow() => LiveEngine?.SyncAll();
+
+    private FrameworkElement BuildPanel(TrayHost tray)
     {
-        // A refusal shows up as state, like every outcome of the engine.
-        if (!_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Engine.SyncAll();
+        var panel = new TrayPanel(_panel, _strings.GetString);
+        panel.Redrawn += tray.Resize;
+        return panel.Root;
+    }
+
+    /// <summary>What a click in the panel asks for. False when BeepBar was opened instead of doing it.</summary>
+    private bool Perform(PanelAction action)
+    {
+        switch (action.Command)
+        {
+            case PanelCommand.Sync: SyncNow(); return true;
+            case PanelCommand.Stop: LiveEngine?.CancelSync(); return true;
+            case PanelCommand.OpenFolder: OpenFolder(); return true;
+            case PanelCommand.Quit: Quit(); return true;
+            // The Core has no command for these yet, and the main window no pages (#478): it opens as it is.
+            default: OpenWindow(); return false;
+        }
+    }
+
+    private async void OpenFolder()
+    {
+        if (LiveEngine?.Read<SettingsModel>(0, out var settings) != Status.Ok || settings?.RootPath is not { Length: > 0 } root) { OpenWindow(); return; }
+        // Off the UI thread: a folder on a network drive that is away takes seconds to answer.
+        bool opened = await Task.Run(() =>
+        {
+            if (!Directory.Exists(root)) return false;
+            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { root } })?.Dispose();
+            return true;
+        });
+        if (!opened) OpenWindow();
     }
 
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
@@ -163,7 +203,10 @@ internal sealed partial class AppHost
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
         host.TrayChanged += _tray.Update;
+        host.Published += _panel.Published;
         host.ReadTray();
+        // A panel opened before the engine was ready has nothing yet.
+        _queue.TryEnqueue(() => _panel.Published(EngineEventKind.Settings));
         return host;
     }
 

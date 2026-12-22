@@ -17,7 +17,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private const uint SettingChange = 0x001a, DisplayChange = 0x007e, DpiChanged = 0x02e0;
     private const uint NotifyMessage = 1, NotifyIcon = 2, NotifyTip = 4, ShowTip = 0x80;
     private const uint NotifyVersion = 4;
-    private const uint Select = 0x400, KeySelect = 0x401, ContextMenu = 0x007b, LeftButtonDown = 0x0201, LeftButtonUp = 0x0202, RightButtonUp = 0x0205;
+    private const uint Select = 0x400, KeySelect = 0x401, ContextMenu = 0x007b, LeftButtonDown = 0x0201, LeftButtonUp = 0x0202, LeftButtonDoubleClick = 0x0203, RightButtonUp = 0x0205;
     private const uint Restore = 0x0112, Close = 0x0010, SetFocus = 3;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private readonly Action toggle = onToggle;
@@ -61,8 +61,8 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             instance = GCHandle.Alloc(this);
             if (SetWindowSubclass(window, &WindowProc, IconId, (nuint)(nint)GCHandle.ToIntPtr(instance)) == 0) { instance.Free(); return false; }
         }
-        if (IsRegistered) return Refresh();
-        Register();
+        if (IsRegistered && Refresh()) return true;
+        Register(); // also when a change was refused: the taskbar may have lost the icon
         return IsRegistered;
     }
 
@@ -82,6 +82,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         if (newIcon && !LoadIcon(ref data)) return false;
         if (shownTip != tooltip) SetTip(ref data);
         if (data.Flags == 0) return true;
+        data.Flags |= ShowTip; // version 4 hides the tooltip of a change without it
         bool taken = ShellNotify(Modify, ref data) != 0;
         if (data.Icon != 0) DestroyIcon(data.Icon);
         if (taken) (shownIcon, shownTip) = ((IconPath, size), tooltip);
@@ -115,6 +116,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
 
     private void Register()
     {
+        IsRegistered = false;
         ReadTaskbar();
         var data = CreateData();
         if (!LoadIcon(ref data)) return;
@@ -232,7 +234,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             {
                 uint action = icon.version4 ? (ushort)lParam : (uint)lParam;
                 if (action == MouseMove) icon.Hover?.Invoke();
-                if (action == LeftButtonDown) icon.Press?.Invoke();
+                if (action is LeftButtonDown or LeftButtonDoubleClick) icon.Press?.Invoke();
                 if (action == KeySelect && icon.Key is not null) icon.Key();
                 else if (action is Select or KeySelect || (!icon.version4 && action == LeftButtonUp)) icon.toggle();
                 if (action == ContextMenu || (!icon.version4 && action == RightButtonUp)) icon.menu();

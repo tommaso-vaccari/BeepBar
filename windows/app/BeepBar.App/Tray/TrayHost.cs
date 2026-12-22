@@ -164,7 +164,7 @@ internal sealed partial class TrayHost : IDisposable
         };
         var content = (FrameworkElement)window.Content;
         var escape = new KeyboardAccelerator { Key = VirtualKey.Escape };
-        escape.Invoked += (_, e) => { e.Handled = true; Hide(); _icon.ReturnFocus(); };
+        escape.Invoked += (_, e) => { e.Handled = true; Hide(); _queue.TryEnqueue(_icon.ReturnFocus); }; // the Shell later: see Place
         content.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         content.KeyboardAccelerators.Add(escape);
         // Controls get their templates, and so their real height, only once they are in a shown window.

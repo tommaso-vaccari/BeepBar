@@ -2,9 +2,8 @@ import BeepbarCore
 import Foundation
 
 // Everything a presentation read model needs that is not in `EngineSnapshot` (notifications and the schedule
-// pause are, since #458). The builders are pure
-// functions of (snapshot, inputs): the engine has no source yet for lessons, materials, news,
-// pending choices (#459/#460) or notifications (#458), so the host or a later slice fills these.
+// pause are, since #458; pending choices, since #459). The builders are pure functions of (snapshot, inputs):
+// the engine has no source yet for lessons, materials, news or recordings (#460), so the host or a later slice fills these.
 // Each field is marked with the issue that will provide it. All defaults are empty.
 
 public struct LessonInput: Sendable, Equatable {
@@ -70,26 +69,6 @@ public struct NewsInput: Sendable, Equatable {
     }
 }
 
-public enum PendingChoiceKind: String, Sendable, Equatable {
-    case conflict, remoteRemoved, remoteMoved, remoteReuploaded
-}
-
-/// Option ids are the Mac's `ConflictResolution` and `RemoteChangeAction` raw values.
-public struct PendingChoiceInput: Sendable, Equatable {
-    public var id: String
-    public var kind: PendingChoiceKind
-    public var courseID: Int64?
-    public var path: String
-    public var detectedAt: Date
-    public var isLocallyModified: Bool
-    public var options: [String]
-
-    public init(id: String, kind: PendingChoiceKind, courseID: Int64? = nil, path: String, detectedAt: Date, isLocallyModified: Bool = true, options: [String]) {
-        self.id = id; self.kind = kind; self.courseID = courseID; self.path = path; self.detectedAt = detectedAt
-        self.isLocallyModified = isLocallyModified; self.options = options
-    }
-}
-
 /// Whether a course's lesson list has arrived (`HomeLessonsState`).
 public enum LessonsState: String, Sendable, Equatable {
     case loaded, loading, failed
@@ -112,7 +91,6 @@ public struct PresentationInputs: Sendable, Equatable {
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
     public var news: [NewsInput] = []
-    public var pendingChoices: [PendingChoiceInput] = []
     /// A course's colour index chosen by the student (#460). Missing: the automatic one.
     public var chosenHues: [Int64: Int] = [:]
     public var recordingsEnabled = false

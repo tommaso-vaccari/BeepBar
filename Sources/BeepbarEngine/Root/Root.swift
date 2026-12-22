@@ -53,7 +53,7 @@ extension BeepbarEngine {
     /// one still running (`rootSerial`). Refused (`.busy`) while a run is active, as 4.0.x `chooseRoot` does.
     func beginSetRoot(_ path: String) -> CourseOutcome {
         guard let access = platform.rootAccess, let store = platform.courseScopes else { return .rejected(.unsupported) }
-        guard state.courses.renamingCourseID == nil, !state.sync.isActive else { return .rejected(.busy) }
+        guard state.courses.renamingCourseID == nil, !state.sync.isActive, choiceRuntime.task == nil else { return .rejected(.busy) }
         courseRuntime.rootSerial += 1
         let serial = courseRuntime.rootSerial
         state.courses.rootError = nil
@@ -80,10 +80,10 @@ extension BeepbarEngine {
             platform.log.log(.info, "stale root change discarded")
             return
         }
-        // A run started while the folder was being registered: switching under it would hand its
-        // result to the new folder (#167), so the folder stays as it was, quietly (4.0.x `useRoot`).
-        guard !state.sync.isActive else {
-            platform.log.log(.info, "root change discarded: a run is active")
+        // A run or choice may have started while registration was awaiting Core. Keep the
+        // current folder until the operation finishes, as 4.0.x `useRoot` does for a run (#167).
+        guard !state.sync.isActive, choiceRuntime.task == nil else {
+            platform.log.log(.info, "root change discarded: a folder operation is active")
             return
         }
         guard case .success(let (root, id)) = result else {
@@ -103,13 +103,13 @@ extension BeepbarEngine {
         state.courses.isLoading = false
         state.courses.renameErrors = [:]
         state.courses.recoveryBlocked = false
+        // The old folder's choices are not the new folder's (the new one's are read by restoreSyncResult).
+        purgeChoices()
         // The old folder's result and announcements are not the new folder's (#457, #410).
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil
         runtime.lastSaved = nil
-        if case .synced = state.sync.phase { state.sync.phase = .readyUnchecked }
-        if case .conflicts = state.sync.phase { state.sync.phase = .readyUnchecked }
-        if case .partial = state.sync.phase { state.sync.phase = .readyUnchecked }
+        dropSyncResult()
         if updateSettings([.rootPath(root.path), .rootID(id)]) { events.append(.settings) }
         let adopted = courseStamp
         var refreshAfter = false
@@ -135,6 +135,7 @@ extension BeepbarEngine {
                 // course changes (#459); otherwise the list is set aside and Moodle's is loaded again.
                 if error is PendingCourseFolderRenameError {
                     state.courses.recoveryBlocked = true
+                    refreshModuleMoves()
                 } else {
                     setAsideList()
                     refreshAfter = true

@@ -41,11 +41,14 @@ public struct PendingChoiceCounts: Sendable, Equatable {
     /// `NotificationFingerprint.conflicts` of the open conflicts: what the conflicts notification is
     /// deduplicated on (#458). Empty when there are none.
     public var conflictFingerprint: String
+    /// The same two lists as engine choices (`PENDING_CHOICES`, #459), one read for both.
+    public var choices: [PendingChoice]
 
-    public init(conflicts: Int, remoteChanges: Int, conflictFingerprint: String = "") {
+    public init(conflicts: Int, remoteChanges: Int, conflictFingerprint: String = "", choices: [PendingChoice] = []) {
         self.conflicts = conflicts
         self.remoteChanges = remoteChanges
         self.conflictFingerprint = conflictFingerprint
+        self.choices = choices
     }
 }
 
@@ -65,6 +68,18 @@ public protocol SyncRunner: Sendable {
     func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts
     /// Records `updates` as notified for `rootID` (#410): the host showed them.
     func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws
+    /// 4.0.x ConflictResolver (#459): keepLocal, or useRemote. true when the conflict was settled; false
+    /// when the local file changed meanwhile and the conflict stays open (TransactionOutcome.isInstalled).
+    func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool
+    /// RemoteChangeResolver.perform: re-checks the file first, so a stale entry never moves or trashes anything.
+    func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome
+    /// The database half of 4.0.x recoverAndReload: RecoveryCoordinator under the recovering lease; throws
+    /// SyncDatabaseError.execution while something stays unresolved, else returns the folder's scopes.
+    func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope]
+    /// 4.0.x refreshPendingModuleMoves: a failed read counts as none.
+    func hasPendingModuleMoves(rootID: UUID) async -> Bool
+    /// 4.0.x abandonPendingModuleMoves: gives up every module move recovery cannot finish. Files are never touched.
+    func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws
 }
 
 /// `SyncRunner` over the Core coordinator. The gate is the one every root operation shares (the
@@ -103,7 +118,65 @@ public struct CoreSyncRunner: SyncRunner {
     public func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts {
         let conflicts = try await database.conflicts(rootID: rootID)
         let changes = try await database.remoteChanges(rootID: rootID)
-        return PendingChoiceCounts(conflicts: conflicts.count, remoteChanges: changes.count, conflictFingerprint: NotificationFingerprint.conflicts(conflicts))
+        var choices: [PendingChoice] = []
+        for conflict in conflicts {
+            // A conflict has no course of its own: the file's baseline knows it.
+            let course = try? await database.baseline(rootID: rootID, remoteID: conflict.remoteID)?.courseID
+            choices.append(PendingChoice(
+                id: PendingChoice.conflictID(conflict.id), kind: .conflict, courseID: course, path: conflict.relativePath.value,
+                detectedAt: conflict.detectedAt, isLocallyModified: true, options: [ConflictResolution.keepLocal, .useRemote].map(\.rawValue)))
+        }
+        for change in changes {
+            let kind: PendingChoiceKind = switch change.kind {
+            case .moved: .remoteMoved
+            case .removed: .remoteRemoved
+            case .reuploaded: .remoteReuploaded
+            }
+            choices.append(PendingChoice(
+                id: PendingChoice.changeID(change.id), kind: kind, courseID: change.courseID, path: change.relativePath.value,
+                detectedAt: change.detectedAt, isLocallyModified: change.isLocallyModified,
+                options: RemoteChangeAction.available(for: change.kind).map(\.rawValue)))
+        }
+        choices.sort { ($0.detectedAt, $0.id) < ($1.detectedAt, $1.id) }
+        return PendingChoiceCounts(
+            conflicts: conflicts.count, remoteChanges: changes.count, conflictFingerprint: NotificationFingerprint.conflicts(conflicts), choices: choices)
+    }
+
+    public func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {
+        let resolver = ConflictResolver(database: database, fileStore: try FileStore(root: URL(fileURLWithPath: rootPath)), gate: gate)
+        switch resolution {
+        case .keepLocal:
+            try await resolver.keepLocal(id: id)
+            return true
+        case .useRemote:
+            return try await resolver.useRemote(id: id).isInstalled
+        }
+    }
+
+    public func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
+        let resolver = RemoteChangeResolver(database: database, fileStore: try FileStore(root: URL(fileURLWithPath: rootPath)), gate: gate)
+        return try await resolver.perform(action, on: id, rootID: rootID)
+    }
+
+    public func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] {
+        try await gate.withLease(.recovering) {
+            let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: FileStore(root: URL(fileURLWithPath: rootPath))).recover()
+            guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
+            return try await database.scopes(rootID: rootID)
+        }
+    }
+
+    public func hasPendingModuleMoves(rootID: UUID) async -> Bool {
+        (try? await database.hasPendingModuleMoves(rootID: rootID)) ?? false
+    }
+
+    public func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {
+        try await gate.withLease(.recovering) {
+            let fileStore = try FileStore(root: URL(fileURLWithPath: rootPath))
+            for move in try await database.pendingModuleMoves(rootID: rootID) {
+                try await ModuleMoveRecovery.abandon(move, database: database, fileStore: fileStore)
+            }
+        }
     }
 
     public func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {

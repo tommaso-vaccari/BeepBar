@@ -66,6 +66,16 @@ public enum EngineCommand: Sendable, Equatable {
     /// Ids start at 1; 0 is a no-op, a negative id or one above the highest id ever published is
     /// `.invalidArgument` (docs/windows-c-api.md, "Notifications").
     case acknowledgeNotifications(upToID: Int64)
+    /// Carries out option number `option` (an index into the choice's `options`) of a pending choice (#459). An unknown or
+    /// stale id is `.notFound`, an index out of range `.invalidArgument`. Refused while a run, another resolution or a
+    /// recovery is going (`.busy`, as 4.0.x ignores it) and while recovery is blocked (`.state`). Overwriting the local file
+    /// (`useRemote`) happens only when the host passes that option's index.
+    case resolveChoice(choiceID: String, option: Int)
+    /// Runs the recovery of the sync folder again while it is blocked (4.0.x `retryRecovery`). `.state` when not blocked.
+    case retryRecovery
+    /// Gives up the module moves recovery cannot finish, then recovers again (4.0.x `abandonPendingModuleMoves`).
+    /// `.state` unless the folder is blocked with such moves pending.
+    case abandonPendingMoves
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -83,6 +93,8 @@ public enum EngineEvent: Sendable, Equatable {
     case runEnded
     /// New items were queued in `NOTIFICATIONS` (event 6). Coalesced like `.syncStatus`.
     case notification
+    /// The pending choices changed (`PENDING_CHOICES`, event 7): added, resolved or retired.
+    case choices
     case shutdownReady
 }
 
@@ -147,6 +159,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var sync: SyncStatusSnapshot
     /// Notifications waiting for the host's acknowledgement (`NOTIFICATIONS`, model 11, #458).
     public internal(set) var notifications: NotificationsSnapshot
+    /// Conflicts and remote changes waiting for a choice, and the recovery state (`PENDING_CHOICES`, model 9, #459).
+    public internal(set) var choices = ChoicesSnapshot()
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -282,6 +296,7 @@ public actor BeepbarEngine {
     private(set) var storedCookies: [EngineCookie] = []
     var courseRuntime = CourseRuntime()
     var runtime = RunRuntime()
+    var choiceRuntime = ChoiceRuntime()
     var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
     private let statusCoalescer = StatusCoalescer()
@@ -374,6 +389,21 @@ public actor BeepbarEngine {
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
+        case .resolveChoice(let id, let option):
+            guard platform.syncRunner != nil else { return .unsupported }
+            guard option >= 0 else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
+            guard option < choice.options.count else { return .invalidArgument }
+            guard !current.courses.recoveryBlocked else { return .state }
+            guard !current.sync.isActive, !current.choices.isBusy else { return .busy }
+        case .retryRecovery, .abandonPendingMoves:
+            guard platform.syncRunner != nil else { return .unsupported }
+            let current = box.read()
+            guard current.courses.recoveryBlocked else { return .state }
+            if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy else { return .busy }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
         case .signOut:
@@ -399,7 +429,7 @@ public actor BeepbarEngine {
             guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
             guard Self.isAbsolutePath(path) else { return .invalidArgument }
             let current = box.read()
-            guard current.courses.renamingCourseID == nil, !current.sync.isActive else { return .busy }
+            guard current.courses.renamingCourseID == nil, !current.sync.isActive, !current.choices.isBusy else { return .busy }
         case .startSync(let scope):
             guard platform.syncRunner != nil else { return .unsupported }
             if case .course(let id) = scope { guard id > 0 else { return .invalidArgument } }
@@ -409,7 +439,7 @@ public actor BeepbarEngine {
                 return .notFound
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil else { return .state }
-            guard !current.sync.isActive, !current.courses.isLoading else { return .busy }
+            guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
         case .hostTick:
@@ -592,6 +622,16 @@ public actor BeepbarEngine {
             let outcome = await acknowledgeNotifications(upTo: id)
             rejection = outcome.rejection
             extra = outcome.extra
+        case .resolveChoice(let id, let option):
+            let outcome = beginResolveChoice(id, option: option)
+            rejection = outcome.rejection
+            extra = outcome.extra
+        case .retryRecovery, .abandonPendingMoves:
+            var abandoning = false
+            if case .abandonPendingMoves = command { abandoning = true }
+            let outcome = beginRecovery(abandoning: abandoning)
+            rejection = outcome.rejection
+            extra = outcome.extra
         case .shutdown:
             watchBox.cancelForShutdown()
             courseWatchBox.cancelForShutdown()
@@ -609,6 +649,8 @@ public actor BeepbarEngine {
             // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
+            await choiceRuntime.task?.value
+            await choiceRuntime.reload?.value
             await courseRuntime.renameTask?.value
             await courseRuntime.scopeWriteTask?.value
             await settleCourseListIO()
@@ -657,6 +699,8 @@ public actor BeepbarEngine {
         reconcileIdlePhase()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
+        // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
+        if state.choices != box.read().choices, !events.contains(.choices) { events.append(.choices) }
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -699,13 +743,14 @@ extension BeepbarEngine {
         }
     }
 
-    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) {
+    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
             return
         }
         state.account.isAuthenticating = false
         var events: [EngineEvent] = []
+        var signedIn = false
         switch result {
         case .success(let info):
             do {
@@ -718,6 +763,7 @@ extension BeepbarEngine {
                 purgeNotifications()
                 storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
+                signedIn = true
             } catch {
                 state.account.feedback = AccountFeedback.notSaved
             }
@@ -726,6 +772,7 @@ extension BeepbarEngine {
         }
         events.append(.account)
         publish(events, rejection: nil)
+        if signedIn { await restoreChoicesAfterLogin() }
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.
@@ -760,6 +807,9 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"
         case .hostTick: "hostTick"
         case .acknowledgeNotifications: "acknowledgeNotifications"
+        case .resolveChoice: "resolveChoice"
+        case .retryRecovery: "retryRecovery"
+        case .abandonPendingMoves: "abandonPendingMoves"
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"

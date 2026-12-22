@@ -91,9 +91,9 @@ enum Fx {
         return inputs
     }
 
-    static let choices: [PendingChoiceInput] = [
-        PendingChoiceInput(id: "c1", kind: .conflict, courseID: 101, path: "NAML/Slide/lezione-2.pdf", detectedAt: ago(4), options: ["keepLocal", "useRemote"]),
-        PendingChoiceInput(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
+    static let choices: [PendingChoice] = [
+        PendingChoice(id: "c1", kind: .conflict, courseID: 101, path: "NAML/Slide/lezione-2.pdf", detectedAt: ago(4), options: ["keepLocal", "useRemote"]),
+        PendingChoice(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
     ]
 
     static func notification(_ id: Int64, _ kind: EngineNotificationKind, _ it: String, _ en: String, destination: NotificationDestination = .activity) -> EngineNotificationItem {
@@ -161,12 +161,9 @@ enum Fx {
             NewsInput(id: "n3", courseID: 102, kind: .updated, title: "notes.pdf", folder: "Dispense", detail: "Dispense", date: ago(27)),
             NewsInput(id: "n4", courseID: 103, kind: .failed, title: "main.cpp", folder: "Lab", detail: "Download non riuscito", date: ago(30)),
         ]
-        news.pendingChoices = choices
-        out.append(entry(.news, "News", snapshot(), news))
+        out.append(entry(.news, "News", snapshot { $0.choices.items = choices }, news))
         // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
-        var pending = PresentationInputs()
-        pending.pendingChoices = choices
-        out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)), pending))
+        out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices }))
         out.append(entry(.pendingChoices, "Empty", snapshot()))
         // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
         out.append(entry(.settings, "Settings", snapshot()))
@@ -185,7 +182,7 @@ enum Fx {
         let states: [(String, EngineSyncState, (inout EngineSnapshot) -> Void, (inout PresentationInputs) -> Void)] = [
             ("Tray", .synced(summary()), { _ in }, { _ in }),
             ("TraySyncing", .syncing, { s in s.sync.progress = progress(); s.sync.activeOperationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001") }, { _ in }),
-            ("TrayPending", .conflicts(2, summary()), { _ in }, { $0.pendingChoices = choices }),
+            ("TrayPending", .conflicts(2, summary()), { $0.choices.items = choices }, { _ in }),
             ("TrayPolimi", .synced(summary()), { _ in }, { $0.polimiSignInNeeded = true }),
             ("TrayWebeep", .failed(.authenticationExpired), { _ in }, { _ in }),
             ("TrayOffline", .failed(.connectivity), { s in s.sync.schedule.isWanted = true; s.sync.schedule.retryPending = true }, { _ in }),

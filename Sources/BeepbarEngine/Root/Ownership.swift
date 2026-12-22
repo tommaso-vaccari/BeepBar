@@ -109,6 +109,8 @@ struct OwnershipRuntime {
     /// examined then.
     var pending: (confirmation: RootConfirmation, identity: ValidatedIdentity, folder: DirectoryIdentity?)?
     var confirmationSerial: UInt64 = 0
+    /// Folders whose launch recovery already ran in this process.
+    var recoveredRoots: Set<UUID> = []
     var legacy: LegacyRootRecord?
     /// The folder stored at launch belongs to the same sign-in as before: automatic sync may stay
     /// scheduled until the first run validates it.
@@ -293,7 +295,10 @@ extension BeepbarEngine {
             return
         }
         let stamp = courseStamp
-        func isLive() -> Bool { isCurrent(stamp) && state.settings.rootID == rootID && validatedIdentity == identity }
+        let serial = courseRuntime.rootSerial
+        func isLive() -> Bool {
+            isCurrent(stamp) && state.settings.rootID == rootID && validatedIdentity == identity && serial == courseRuntime.rootSerial
+        }
         do {
             // The record decides for its own folder only.
             let registered = try await store.rootID(rootPath: path)
@@ -303,7 +308,7 @@ extension BeepbarEngine {
             guard isLive() else { return }
             if let recorded {
                 guard recorded == identity.owner else { return refuseRoot(.differentOwner, path: path) }
-                grantRoot(id: rootID, path: path, identity: identity)
+                await recoverThenGrant(rootID: rootID, path: path, identity: identity, store: store, isLive: isLive)
             } else if contradicts(rootID: rootID, identity) {
                 return refuseRoot(.conflictingEvidence, path: path)
             } else if matchesLegacyCandidate(rootID: rootID, identity) {
@@ -312,9 +317,7 @@ extension BeepbarEngine {
                 }
                 guard isLive(), let bound else { return }
                 guard bound == .owned(rootID) else { return await askAboutConfiguredRoot(path: path, identity: identity) }
-                await recoverBoundRoot(rootID: rootID, path: path, store: store)
-                guard isLive() else { return }
-                grantRoot(id: rootID, path: path, identity: identity)
+                await recoverThenGrant(rootID: rootID, path: path, identity: identity, store: store, isLive: isLive)
             } else {
                 return await askAboutConfiguredRoot(path: path, identity: identity)
             }
@@ -342,17 +345,27 @@ extension BeepbarEngine {
         publish([.courses], rejection: nil)
     }
 
-    /// Recovery after the silent bind of an upgrade. Only for the very record just bound; a failure is
-    /// left to the next run or folder choice, as at any other launch.
-    private func recoverBoundRoot(rootID: UUID, path: String, store: any CourseScopeStore) async {
-        guard let access = platform.rootAccess, let owner = validatedIdentity?.owner else { return }
-        do {
-            let root = try await access.resolve(pickedPath: path)
-            guard try await store.classifyRoot(root, owner: owner) == .owned(rootID) else { return }
-            _ = try await store.adoptRoot(root)
-        } catch {
-            platform.log.log(.error, "recovery after binding the folder failed errorType=\(String(reflecting: type(of: error)))")
+    /// Recovers the folder, once per launch, before it is granted: nothing can run, rename or write
+    /// on it earlier. Unresolved work grants it already blocked, in the same actor turn, so retry and
+    /// abandon can reach it. A recovery that could not run grants nothing.
+    private func recoverThenGrant(
+        rootID: UUID, path: String, identity: ValidatedIdentity, store: any CourseScopeStore, isLive: () -> Bool
+    ) async {
+        if !ownership.recoveredRoots.contains(rootID) {
+            let resolved: Bool
+            do {
+                resolved = try await store.recoverRoot(rootID: rootID, rootPath: path)
+            } catch {
+                guard isLive() else { return }
+                platform.log.log(.error, "launch recovery failed errorType=\(String(reflecting: type(of: error)))")
+                return ownershipUnknown()
+            }
+            // Signed out or another folder meanwhile: recovery asks again for whoever comes next.
+            guard isLive() else { return }
+            ownership.recoveredRoots.insert(rootID)
+            if !resolved { state.courses.recoveryBlocked = true }
         }
+        grantRoot(id: rootID, path: path, identity: identity)
     }
 
     /// What waited for the folder: its pending moves and its saved result and choices.

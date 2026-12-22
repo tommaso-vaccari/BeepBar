@@ -95,6 +95,8 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private let inner: any CourseScopeStore
     private let lock = NSLock()
     private var holdScopes = false
+    private var recoveryGate: PlainGate?
+    private var recoveryFails = false
     private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
     private var failScopes: (any Error)?
@@ -176,6 +178,17 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         await lock.withLock { adopted }?()
         return id
     }
+
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        lock.withLock { events.append("recover") }
+        startedContinuation.yield("recover")
+        await lock.withLock { recoveryGate }?.wait()
+        if lock.withLock({ recoveryFails }) { throw Injected() }
+        return try await inner.recoverRoot(rootID: rootID, rootPath: rootPath)
+    }
+    /// Holds every recovery until the gate opens.
+    func holdRecovery(_ gate: PlainGate) { lock.withLock { recoveryGate = gate } }
+    func failRecovery(_ failing: Bool) { lock.withLock { recoveryFails = failing } }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
         let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }

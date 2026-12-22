@@ -294,6 +294,12 @@ extension BeepbarEngine {
         guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else { return false }
         let scopes = try await store.scopes(rootID: rootID)
         guard isCurrent(stamp) else { return false }
+        // Unfinished local work: the records are only read until recovery has settled it.
+        if state.courses.recoveryBlocked {
+            courseRuntime.folders = Dictionary(
+                scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
+            return false
+        }
         let remoteIDs = Set(courses.map(\.id))
         let scopesByCourse = Dictionary(scopes.map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
         let defaults = CourseFolders.defaultFolders(

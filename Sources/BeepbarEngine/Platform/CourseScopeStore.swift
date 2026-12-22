@@ -7,6 +7,9 @@ public protocol CourseScopeStore: Sendable {
     /// Registers `root` (reusing the id already registered for its path) and recovers anything
     /// left pending in it; throws when it cannot be used. Returns the root's id.
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID
+    /// The launch recovery of the folder already registered as `rootID` (4.0.x `BootstrapService`):
+    /// registers nothing. `false` when something stays unresolved; throws when it could not run.
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool
     func scopes(rootID: UUID) async throws -> [SyncScope]
     func upsertScope(_ scope: SyncScope) async throws
     /// Renames the course's folder on disk and in the database (`CourseFolderRenamer`). Throws

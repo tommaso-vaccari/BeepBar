@@ -22,11 +22,16 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         if existing == nil, let picked = root.legacyPath, picked != root.path { legacy = try await database.rootID(canonicalPath: picked) }
         let id = existing ?? legacy ?? UUID()
         try await database.registerRoot(id: id, canonicalPath: root.path, securityBookmark: root.bookmark)
-        let report = try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
-            try await RecoveryCoordinator(rootID: id, database: database, fileStore: try FileStore(root: url)).recover()
-        }
-        guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
+        guard try await recoverRoot(rootID: id, rootPath: root.path) else { throw SyncDatabaseError.execution }
         return id
+    }
+
+    public func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        // The listing of the page on screen may still be reading the folder when recovery starts.
+        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
+            let fileStore = try FileStore(root: URL(fileURLWithPath: rootPath))
+            return try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: fileStore).recover().unresolved.isEmpty
+        }
     }
 
     public func scopes(rootID: UUID) async throws -> [SyncScope] { try await database.scopes(rootID: rootID) }
@@ -294,6 +299,7 @@ extension BeepbarEngine {
             }
             // Ownership is established: register (path and bookmark) and recover.
             let id = try await store.adoptRoot(root)
+            ownership.recoveredRoots.insert(id)
             let recorded = try await store.rootOwner(rootID: id)
             guard unchanged() else { return await again() }
             guard recorded == identity.owner else { return refuseRoot(.unusable, path: shown) }

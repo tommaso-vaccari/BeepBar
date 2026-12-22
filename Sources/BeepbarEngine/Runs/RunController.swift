@@ -142,7 +142,8 @@ extension BeepbarEngine {
                 conclude(operationID, outcome: .unconfigured, phase: .needsFolder)
                 return
             }
-            guard authorizedRoot != nil else {
+            // The launch recovery made just above may have left the folder blocked.
+            guard authorizedRoot != nil, !state.courses.recoveryBlocked else {
                 conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }

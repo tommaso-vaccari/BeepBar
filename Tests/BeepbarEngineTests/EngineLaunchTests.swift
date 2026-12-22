@@ -1,0 +1,238 @@
+@testable import BeepbarCore
+import Foundation
+import Testing
+@testable import BeepbarEngine
+
+/// What a launch does with the folder, the saved list and the database (#464).
+@Suite struct EngineLaunchTests {
+    typealias Install = EngineCoursesTests.Install
+    private let helpers = EngineCoursesTests()
+
+    /// A launch that stopped in the middle of renaming "Analisi I" to "Analisi II". `conflicting`
+    /// replaces the old folder afterwards, so recovery cannot tell what happened and stays unresolved.
+    private func interruptRename(_ install: Install, conflicting: Bool = false) async throws {
+        let store = try FileStore(root: install.root)
+        let identity = try await store.ensureTopLevelDirectory("Analisi I").identity
+        try await install.database.upsertScope(SyncScope(
+            rootID: install.rootID, courseID: 1, displayName: "Analisi", localFolder: "Analisi I", enabled: true,
+            managedDirectory: identity))
+        try await install.database.beginScopeMove(PendingScopeMove(
+            id: UUID(), rootID: install.rootID, courseID: 1, oldFolder: "Analisi I", newFolder: "Analisi II"))
+        if conflicting {
+            try FileManager.default.removeItem(at: install.root.appendingPathComponent("Analisi I"))
+            try FileManager.default.createDirectory(at: install.root.appendingPathComponent("Analisi I"), withIntermediateDirectories: false)
+        } else {
+            try await store.renameTopLevelDirectory(from: "Analisi I", to: "Analisi II", expectedIdentity: identity)
+        }
+    }
+
+    private func pendingMoves(_ install: Install) async throws -> Int {
+        try await install.database.pendingScopeMoves(rootID: install.rootID).count
+    }
+
+    private func answer(_ install: Install) {
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+    }
+
+    private func start(_ install: Install, runner: FakeSyncRunner = FakeSyncRunner()) async -> (BeepbarEngine, EventRecorder) {
+        var platform = install.platform(withAccess: true)
+        platform.syncRunner = { _ in runner }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
+        return (engine, recorder)
+    }
+
+    private func refreshed(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        await helpers.refreshed(engine, recorder)
+        await engine.courseRuntime.rootTask?.value
+    }
+
+    // MARK: Launch recovery
+
+    @Test func anInterruptedRenameIsRepairedAtTheNextLaunch() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install)
+        answer(install)
+        let (engine, recorder) = await start(install)
+        #expect(try await pendingMoves(install) == 1, "nothing runs before the account is validated")
+        await refreshed(engine, recorder)
+        #expect(try await pendingMoves(install) == 0)
+        #expect(try await install.database.scope(rootID: install.rootID, courseID: 1)?.localFolder == "Analisi II")
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(!engine.snapshot().courses.recoveryBlocked)
+    }
+
+    @Test func aRunStartsOnlyAfterTheRepair() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install)
+        answer(install)
+        let runner = FakeSyncRunner()
+        let database = install.database, rootID = install.rootID
+        let atSync = Counter()
+        runner.script { _, _ in
+            atSync.set((try? await database.pendingScopeMoves(rootID: rootID).count) ?? -1)
+            return FakeSyncRunner.progress()
+        }
+        let (engine, recorder) = await start(install, runner: runner)
+        #expect(engine.submit(.startSync(.all)) == .ok)
+        await helpers.until(engine, recorder) { !runner.requests.isEmpty && !$0.sync.isActive }
+        #expect(atSync.value == 0)
+        #expect(runner.requests.first?.targets.first?.localFolder == "Analisi II")
+    }
+
+    @Test func unresolvedRecoveryBlocksEveryChange() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install, conflicting: true)
+        answer(install)
+        let runner = FakeSyncRunner()
+        let (engine, recorder) = await start(install, runner: runner)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().courses.recoveryBlocked)
+        #expect(engine.snapshot().sync.phase == .recoveryBlocked)
+        #expect(engine.submit(.startSync(.all)) == .ok)
+        await helpers.until(engine, recorder) { $0.lastRejection != nil }
+        #expect(runner.requests.isEmpty)
+        #expect(!install.scopes.log.contains { $0 == "rename" || $0.hasPrefix("upsert") })
+        #expect(try await pendingMoves(install) == 1)
+    }
+
+    /// A run that was accepted before the folder was checked must stop at the unresolved recovery.
+    @Test func aRunAcceptedBeforeRecoveryDoesNotSyncABlockedFolder() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install, conflicting: true)
+        answer(install)
+        let runner = FakeSyncRunner()
+        let (engine, recorder) = await start(install, runner: runner)
+        #expect(engine.submit(.startSync(.all)) == .ok)
+        await helpers.until(engine, recorder) { $0.courses.recoveryBlocked && !$0.sync.isActive }
+        #expect(runner.requests.isEmpty)
+        #expect(engine.snapshot().sync.phase == .recoveryBlocked)
+    }
+
+    @Test func theSilentBindOfAnUpgradeRepairsTheFolderToo() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        try await interruptRename(install)
+        answer(install)
+        let (engine, recorder) = await start(install)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(try await pendingMoves(install) == 0)
+    }
+
+    @Test func aRecoveryThatCannotRunGrantsNothingAndIsRetried() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install)
+        answer(install)
+        let (engine, recorder) = await start(install)
+        install.scopes.failRecovery(true)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .unverified)
+        #expect(engine.snapshot().courses.rootError != nil)
+        #expect(try await pendingMoves(install) == 1)
+        install.scopes.failRecovery(false)
+        await helpers.refreshAgain(engine, recorder)
+        await engine.courseRuntime.rootTask?.value
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(try await pendingMoves(install) == 0)
+    }
+
+    /// Offline at launch: the folder is not touched. The sign-in that follows recovers it, once for
+    /// the whole launch.
+    @Test func anOfflineLaunchRecoversOnceAfterTheSignIn() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install)
+        install.api.answer("A", .failure(WeBeepAPIError.network(.offline)))
+        let (engine, recorder) = await start(install)
+        #expect(engine.submit(.refreshCourses) == .ok)
+        await helpers.until(engine, recorder) { $0.courses.loadError != nil }
+        #expect(install.scopes.log.isEmpty)
+        #expect(try await pendingMoves(install) == 1)
+
+        answer(install)
+        await helpers.refreshAgain(engine, recorder)
+        await engine.courseRuntime.rootTask?.value
+        #expect(try await pendingMoves(install) == 0)
+
+        #expect(engine.submit(.signOut) == .ok)
+        await helpers.until(engine, recorder) { $0.account.state == .notConnected }
+        install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+        #expect(engine.submit(.completeLogin(callbackURL: callback("A"), cookies: [])) == .ok)
+        await helpers.until(engine, recorder) { $0.account.state == .connected && $0.root.state == .authorized }
+        #expect(install.scopes.log.filter { $0 == "recover" }.count == 1)
+    }
+
+    @Test func signingOutDuringRecoveryDiscardsItsResult() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install, conflicting: true)
+        answer(install)
+        let gate = PlainGate()
+        install.scopes.holdRecovery(gate)
+        let (engine, recorder) = await start(install)
+        #expect(engine.submit(.refreshCourses) == .ok)
+        for await call in install.scopes.started where call == "recover" { break }
+        #expect(engine.submit(.signOut) == .ok)
+        await helpers.until(engine, recorder) { $0.account.state == .notConnected }
+        gate.open()
+        await engine.courseRuntime.rootTask?.value
+        #expect(!engine.snapshot().courses.recoveryBlocked)
+        #expect(engine.snapshot().root.state != .authorized)
+    }
+
+    @Test func choosingAFolderDuringRecoveryDiscardsItsResult() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install, conflicting: true)
+        answer(install)
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("EngineLaunch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        let gate = PlainGate()
+        install.scopes.holdRecovery(gate)
+        let blocked = Flag()
+        var platform = install.platform(withAccess: true)
+        platform.syncRunner = { _ in FakeSyncRunner() }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform) { _, _, snapshot in
+            if snapshot.courses.recoveryBlocked { blocked.set() }
+        }
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        #expect(engine.submit(.refreshCourses) == .ok)
+        for await call in install.scopes.started where call == "recover" { break }
+        let before = engine.snapshot().generation
+        #expect(engine.submit(.setRoot(other.path)) == .ok)
+        await helpers.until(engine, recorder) { $0.generation > before }
+        gate.open()
+        await helpers.until(engine, recorder) { $0.settings.rootPath == other.path && !$0.courses.isLoading }
+        await engine.courseRuntime.rootTask?.value
+        #expect(!blocked.value)
+        #expect(engine.snapshot().root.state == .authorized)
+    }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored = false
+    var value: Bool { lock.withLock { stored } }
+    func set() { lock.withLock { stored = true } }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Int?
+    var value: Int? { lock.withLock { stored } }
+    func set(_ value: Int) { lock.withLock { stored = value } }
+}
+
+private func callback(_ token: String) -> URL {
+    URL(string: "moodlemobile://token=" + Data("site:::\(token)".utf8).base64EncodedString())!
+}

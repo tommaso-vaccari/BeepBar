@@ -19,7 +19,7 @@ enum Fx {
 
     static func course(_ id: Int64, _ short: String, _ name: String, enabled: Bool = true) -> CourseSnapshot {
         CourseSnapshot(id: id, shortName: short, displayName: name, folder: short, isEnabled: enabled, isVisible: true,
-                       startDate: Date(timeIntervalSince1970: 1_790_000_000), endDate: nil, imageURL: nil)
+                       startDate: Date(timeIntervalSince1970: 1_790_000_000), endDate: nil, imageURL: nil, hueIndex: Int(id - 101))
     }
 
     static let courseList = [
@@ -46,6 +46,7 @@ enum Fx {
             generation: generation, language: language, settings: settings,
             account: AccountSnapshot(state: account, feedback: nil, isAuthenticating: false, userID: account == .connected ? 4242 : nil, accountEpoch: 1),
             courses: list, sync: sync, notifications: NotificationsSnapshot(), waitsCompleted: 0, lastRejection: nil, isShutDown: false)
+        snapshot.materials.files = materials
         edit(&snapshot)
         return snapshot
     }
@@ -77,7 +78,6 @@ enum Fx {
     static var homeInputs: PresentationInputs {
         var inputs = PresentationInputs()
         inputs.lessons = lessons
-        inputs.materials = materials
         inputs.recordingsEnabled = true
         inputs.lastSyncAt = ago(2)
         return inputs
@@ -91,9 +91,9 @@ enum Fx {
         return inputs
     }
 
-    static let choices: [PendingChoiceInput] = [
-        PendingChoiceInput(id: "c1", kind: .conflict, courseID: 101, path: "NAML/Slide/lezione-2.pdf", detectedAt: ago(4), options: ["keepLocal", "useRemote"]),
-        PendingChoiceInput(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
+    static let choices: [PendingChoice] = [
+        PendingChoice(id: "c1", kind: .conflict, courseID: 101, path: "NAML/Slide/lezione-2.pdf", detectedAt: ago(4), options: ["keepLocal", "useRemote"]),
+        PendingChoice(id: "c2", kind: .remoteMoved, courseID: 102, path: "AMSC/Dispense/notes.pdf", detectedAt: ago(1), options: ["moveMine", "leaveHere"]),
     ]
 
     static func notification(_ id: Int64, _ kind: EngineNotificationKind, _ it: String, _ en: String, destination: NotificationDestination = .activity) -> EngineNotificationItem {
@@ -112,9 +112,8 @@ enum Fx {
 
     /// 500 files in one course: the B4 worst case.
     static func largestCourse() -> (EngineSnapshot, PresentationInputs) {
-        var inputs = homeInputs
-        inputs.materials[101] = (0..<500).map { material("big\($0)", "Cartella \($0 % 20)/documento-\($0).pdf", $0 % 7 == 0 ? .new : .synced, ageHours: Double($0), bytes: Int64($0) * 1_024) }
-        return (snapshot(), inputs)
+        let files = (0..<500).map { material("big\($0)", "Cartella \($0 % 20)/documento-\($0).pdf", $0 % 7 == 0 ? .new : .synced, ageHours: Double($0), bytes: Int64($0) * 1_024) }
+        return (snapshot { $0.materials.files[101] = files }, homeInputs)
     }
 
     static func entry(_ model: ReadModelID, _ state: String, arg: Int64 = 0, _ s: EngineSnapshot, _ inputs: PresentationInputs = PresentationInputs()) -> Entry {
@@ -126,11 +125,10 @@ enum Fx {
         // HOME: AppHome / WinHome; HomeNoNew: WinHomeNoNew; Marked: AppMarked / WinMarked (#405 tick, #438 watchlist).
         out.append(entry(.home, "Home", snapshot(), homeInputs))
         var noNew = homeInputs
-        noNew.materials = [:]
         noNew.recentFiles = [101: [material("r1", "Slide/lezione-2.pdf", ageHours: 30), material("r2", "Esercizi/es1.zip", ageHours: 52)],
                              102: [material("r3", "Dispense/notes.pdf", ageHours: 26)]]
         noNew.lessons = noNew.lessons.map { var l = $0; l.isNew = false; return l }
-        out.append(entry(.home, "HomeNoNew", snapshot(), noNew))
+        out.append(entry(.home, "HomeNoNew", snapshot { $0.materials.files = [:] }, noNew))
         var marked = homeInputs
         marked.lessons = marked.lessons.map { var l = $0; if l.id == "l101-3" { l.isDone = true; l.fraction = 1; l.isNew = false; l.inWatchlist = true }; return l }
         out.append(entry(.home, "Marked", snapshot(), marked))
@@ -145,12 +143,24 @@ enum Fx {
         out.append(entry(.courses, "Loading", snapshot(courses: []) { s in s.courses.freshness = .unknown; s.courses.isLoading = true }))
         // COURSE(id): Course (AppCourse), CourseExcluded, CourseOrganized.
         out.append(entry(.course, "Course", arg: 101, snapshot(), homeInputs))
-        var excluded = homeInputs
-        excluded.materials[101] = [material("f1", "Slide/lezione-1.pdf", .excluded), material("f2", "Slide/lezione-2.pdf", .trashed), material("f3", "Esercizi/es1.zip")]
-        out.append(entry(.course, "CourseExcluded", arg: 101, snapshot(), excluded))
-        var organized = homeInputs
-        organized.materials[101] = [material("f1", "Slide/Settimana 1/lezione-1.pdf"), material("f2", "Slide/Settimana 2/lezione-2.pdf"), material("f3", "Esercizi/Soluzioni/es1.zip")]
-        out.append(entry(.course, "CourseOrganized", arg: 101, snapshot(), organized))
+        var edited = material("f1", "Slide/lezione-1.pdf", .excluded)
+        edited.isLocallyModified = true
+        let excluded = [edited, material("f2", "Slide/lezione-2.pdf", .trashed), material("f3", "Esercizi/es1.zip")]
+        out.append(entry(.course, "CourseExcluded", arg: 101, snapshot { s in
+            s.materials.files[101] = excluded
+            s.materials.undo = BilingualText("«lezione-1.pdf» nel Cestino · non verrà più scaricato", "“lezione-1.pdf” in Trash · will no longer be downloaded")
+            s.materials.undoDepth = 2
+        }, homeInputs))
+        let organized = [material("f1", "Slide/Settimana 1/lezione-1.pdf"), material("f2", "Slide/Settimana 2/lezione-2.pdf"), material("f3", "Esercizi/Soluzioni/es1.zip")]
+        out.append(entry(.course, "CourseOrganized", arg: 101, snapshot { $0.materials.files[101] = organized }, homeInputs))
+        // CourseRenameExtension and CourseActionFailed: no board; the page's own words for a refused action, and a listing not read yet.
+        out.append(entry(.course, "CourseRenameExtension", arg: 101, snapshot { $0.materials.problem = .extensionConfirmation }, homeInputs))
+        out.append(entry(.course, "CourseActionFailed", arg: 101, snapshot(language: .english) { s in
+            s.materials.files = [:]
+            s.materials.loadingCourseID = 101
+            s.materials.isBusy = true
+            s.materials.problem = .local(.fileInUse)
+        }, homeInputs))
         // CourseUnknownState: no board; one lesson state is unread, so counts and targets are hidden.
         out.append(entry(.course, "CourseUnknownState", arg: 102, snapshot(), homeInputs))
         // NEWS: AppNews / WinNews.
@@ -161,12 +171,9 @@ enum Fx {
             NewsInput(id: "n3", courseID: 102, kind: .updated, title: "notes.pdf", folder: "Dispense", detail: "Dispense", date: ago(27)),
             NewsInput(id: "n4", courseID: 103, kind: .failed, title: "main.cpp", folder: "Lab", detail: "Download non riuscito", date: ago(30)),
         ]
-        news.pendingChoices = choices
-        out.append(entry(.news, "News", snapshot(), news))
+        out.append(entry(.news, "News", snapshot { $0.choices.items = choices }, news))
         // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
-        var pending = PresentationInputs()
-        pending.pendingChoices = choices
-        out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)), pending))
+        out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices }))
         out.append(entry(.pendingChoices, "Empty", snapshot()))
         // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
         out.append(entry(.settings, "Settings", snapshot()))
@@ -185,7 +192,7 @@ enum Fx {
         let states: [(String, EngineSyncState, (inout EngineSnapshot) -> Void, (inout PresentationInputs) -> Void)] = [
             ("Tray", .synced(summary()), { _ in }, { _ in }),
             ("TraySyncing", .syncing, { s in s.sync.progress = progress(); s.sync.activeOperationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001") }, { _ in }),
-            ("TrayPending", .conflicts(2, summary()), { _ in }, { $0.pendingChoices = choices }),
+            ("TrayPending", .conflicts(2, summary()), { $0.choices.items = choices }, { _ in }),
             ("TrayPolimi", .synced(summary()), { _ in }, { $0.polimiSignInNeeded = true }),
             ("TrayWebeep", .failed(.authenticationExpired), { _ in }, { _ in }),
             ("TrayOffline", .failed(.connectivity), { s in s.sync.schedule.isWanted = true; s.sync.schedule.retryPending = true }, { _ in }),
@@ -193,8 +200,8 @@ enum Fx {
             ("TrayIncomplete", .partial(summary(failures: 2)), { _ in }, { _ in }),
             ("TrayNoFolder", .needsFolder, { _ in }, { _ in }),
             ("TrayNoRec", .synced(summary()), { _ in }, { $0.recordingsEnabled = false }),
-            ("TrayCaughtUp", .synced(SyncCompletionSummary(completedAt: ago(2), added: 0, updated: 0, unchanged: 100, preservedLocal: 0, conflicts: 0, failures: 0)), { _ in },
-             { $0.lessons = $0.lessons.map { var l = $0; l.isDone = true; return l }; $0.materials = [:] }),
+            ("TrayCaughtUp", .synced(SyncCompletionSummary(completedAt: ago(2), added: 0, updated: 0, unchanged: 100, preservedLocal: 0, conflicts: 0, failures: 0)), { $0.materials.files = [:] },
+             { $0.lessons = $0.lessons.map { var l = $0; l.isDone = true; return l } }),
         ]
         for (name, phase, editSnapshot, editInputs) in states {
             var inputs = homeInputs

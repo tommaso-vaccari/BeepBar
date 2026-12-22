@@ -41,6 +41,8 @@ public struct EngineSettings: Sendable, Equatable {
         public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
         /// Additive: the folders (root ids) that have a saved result, so retiring an account clears them all.
         public static let savedResultRoots = prefix + "saved-result-roots.v1"
+        /// Per account and site: `<prefix><site id>.<user id>` (4.0.x `CourseColorStore`).
+        public static let courseColorsPrefix = prefix + "course-colors.v1."
         /// Additive (#458): the pending notifications and the highest id ever assigned (one `.data` JSON document).
         public static let notificationQueue = prefix + "notification-queue.v1"
         /// 4.0.x `SyncNotificationCoordinator.prefix`: the deduplication records are `<prefix>.active.<condition>`

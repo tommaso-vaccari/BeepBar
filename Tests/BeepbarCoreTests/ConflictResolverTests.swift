@@ -10,14 +10,18 @@ struct ConflictResolverTests {
         #expect(try String(contentsOf: fixture.destination, encoding: .utf8) == "local")
         #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: "file")?.sha256 == fixture.conflict.remoteSHA256)
-        #if os(Windows)
-        // Windows bug (#511): discardConflictArtifact leaves the emptied conflict folder behind.
-        withKnownIssue("emptied conflict folder not removed", isIntermittent: false) {
-            #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: ".beepbar/conflicts/\(fixture.conflict.id.uuidString)").path))
-        }
-        #else
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: ".beepbar/conflicts/\(fixture.conflict.id.uuidString)").path))
-        #endif
+        #expect(FileManager.default.fileExists(atPath: fixture.root.appending(path: ".beepbar/conflicts").path))
+    }
+
+    /// Only emptied folders go (#511): anything else in the conflict's folder stays, and so do its parents.
+    @Test func discardingAConflictKeepsAFolderThatHoldsAnotherFile() async throws {
+        let fixture = try await conflictFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let folder = fixture.root.appending(path: ".beepbar/conflicts/\(fixture.conflict.id.uuidString)")
+        try Data("mine".utf8).write(to: folder.appending(path: "other.txt"))
+        try await fixture.resolver.keepLocal(id: fixture.conflict.id)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["other.txt"])
     }
 
     @Test func usesRemoteOnlyWhenLocalIsUnchanged() async throws {

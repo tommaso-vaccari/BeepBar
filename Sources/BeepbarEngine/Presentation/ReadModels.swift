@@ -38,8 +38,6 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// no global language, no I/O: the same input is the same bytes. Texts that need a language use the
 /// snapshot's.
 public enum ReadModels {
-    public static let hueCount = 10
-
     /// `nil` only for `.course` with an unknown id (the C layer answers `NOT_FOUND`).
     public static func build(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> ReadModelJSON? {
         switch model {
@@ -51,7 +49,7 @@ public enum ReadModels {
         case .tray: tray(snapshot, inputs)
         case .syncStatus: syncStatus(snapshot)
         case .account: account(snapshot, inputs)
-        case .pendingChoices: pendingChoices(snapshot, inputs)
+        case .pendingChoices: pendingChoices(snapshot)
         case .tour: tour(snapshot)
         case .notifications: notifications(snapshot, inputs)
         }
@@ -171,15 +169,6 @@ public enum ReadModels {
 
     // MARK: COURSES, COURSE
 
-    /// The student's colour (0-9), else the automatic one: the course's place among the known ids, ascending.
-    /// A chosen value outside 0-9 is ignored (a damaged or future value).
-    // TODO(#460): the real stable assignment (CoursePalette.resolve); this rank is a stand-in.
-    static func hueIndex(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> Int {
-        if let chosen = inputs.chosenHues[id], (0..<hueCount).contains(chosen) { return chosen }
-        let rank = s.courses.courses.lazy.filter { $0.id < id }.count
-        return rank % hueCount
-    }
-
     static func freshness(_ value: CourseListFreshness) -> (String, Date?) {
         switch value {
         case .unknown: ("unknown", nil)
@@ -193,7 +182,7 @@ public enum ReadModels {
             ("id", .int(c.id)), ("shortName", .string(c.shortName)), ("displayName", .string(c.displayName)), ("folder", .string(c.folder)),
             ("isEnabled", .bool(c.isEnabled)), ("isVisible", c.isVisible.map { .bool($0) } ?? .null),
             ("startDate", .date(c.startDate)), ("endDate", .date(c.endDate)),
-            ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+            ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(c.hueIndex)),
         ])
     }
 
@@ -272,7 +261,20 @@ public enum ReadModels {
             ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(folder)),
             ("extension", .string(ext)), ("iconKey", .string(iconKey(forExtension: ext))),
             ("modified", .date(m.modified)), ("bytes", .int(m.bytes)), ("state", .string(m.state.rawValue)),
-            ("updatedOnMoodle", .bool(m.updatedOnMoodle)),
+            ("updatedOnMoodle", .bool(m.updatedOnMoodle)), ("isLocallyModified", .bool(m.isLocallyModified)),
+        ])
+    }
+
+    /// The state of the course's files and of the student's last action on them. The action and its Undo are the
+    /// engine's, whatever course asked for them.
+    static func materialsStatus(_ id: Int64, _ s: EngineSnapshot) -> ReadModelJSON {
+        let m = s.materials
+        return .object([
+            ("isLoaded", .bool(m.files[id] != nil)), ("isLoading", .bool(m.loadingCourseID == id)), ("isBusy", .bool(m.isBusy)),
+            ("problem", m.problem.map { .object([
+                ("kind", .string($0 == .extensionConfirmation ? "confirmExtension" : "failed")), ("text", .string($0.message.text(for: s.language))),
+            ]) } ?? .null),
+            ("undo", m.undo.map { .object([("text", .string($0.text(for: s.language))), ("depth", .int(m.undoDepth))]) } ?? .null),
         ])
     }
 
@@ -283,7 +285,7 @@ public enum ReadModels {
     static func course(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON? {
         guard let c = s.courses.courses.first(where: { $0.id == id }) else { return nil }
         let ordered = inputs.lessons.filter { $0.courseID == id }.sorted(by: lessonOrder)
-        let files = inputs.materials[id] ?? []
+        let files = s.materials.files[id] ?? []
         let known = ordered.allSatisfy(\.known)
         let countsKnown = known && !ordered.isEmpty
         let left = ordered.filter { !$0.isDone }
@@ -302,7 +304,7 @@ public enum ReadModels {
             ])),
             ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
             ("lessons", .array(ordered.map { lessonJSON($0, gated: true) })),
-            ("files", .array(files.map(materialJSON))),
+            ("files", .array(files.map(materialJSON))), ("materials", materialsStatus(id, s)),
         ])
     }
 
@@ -355,7 +357,7 @@ public enum ReadModels {
             let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
             f.minutes += leftMinutes
             f.rows += left
-            let files = (inputs.materials[c.id] ?? []).filter { $0.state == .new }
+            let files = (s.materials.files[c.id] ?? []).filter { $0.state == .new }
             f.newFiles += files.map { ($0, c.id) }
             f.recentFiles += (inputs.recentFiles[c.id] ?? []).map { ($0, c.id) }
             let total = saved?.total ?? ordered.count
@@ -370,7 +372,7 @@ public enum ReadModels {
             let latestFile = files.max { $0.modified < $1.modified }
             f.cards.append(.object([
                 ("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("name", .string(c.displayName)),
-                ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+                ("hueIndex", .int(c.hueIndex)),
                 ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
                 ("status", .string(status(toWatch: toWatch, total: total))),
@@ -395,7 +397,7 @@ public enum ReadModels {
         let f = homeFacts(s, inputs)
         // «Nuovi materiali»: the new files, else the recent ones (5 while choices wait, else 6); with new
         // files, `otherFileRows` tops the list up to 5 from the recent ones that are not new.
-        let shown = f.newFiles.isEmpty ? Array(f.recentFiles.prefix(inputs.pendingChoices.isEmpty ? 6 : 5)) : Array(f.newFiles.prefix(fileLimit))
+        let shown = f.newFiles.isEmpty ? Array(f.recentFiles.prefix(s.choices.items.isEmpty ? 6 : 5)) : Array(f.newFiles.prefix(fileLimit))
         let newIDs = Set(f.newFiles.map(\.file.id))
         let others = f.newFiles.isEmpty ? [] : Array(f.recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shown.count)))
         return .document(generation: s.generation, [
@@ -405,7 +407,7 @@ public enum ReadModels {
             ("moreLessons", .int(max(0, f.rows.count - lessonLimit))),
             ("fileRows", .array(shown.map(fileRow))), ("otherFileRows", .array(others.map(fileRow))),
             ("newFilesTotal", .int(f.newFiles.count)),
-            ("toResolve", .int(inputs.pendingChoices.count)),
+            ("toResolve", .int(s.choices.items.count)),
             ("completedLessonIds", .array(f.completed.sorted().map { .string($0) })),
         ])
     }
@@ -428,13 +430,13 @@ public enum ReadModels {
         let f = homeFacts(s, inputs)
         let phase = s.sync.phase
         let visible = visiblePause(s.sync.schedule, phase: phase, isActive: s.sync.isActive)
-        let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !inputs.pendingChoices.isEmpty,
+        let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !s.choices.items.isEmpty,
                                       recordingsSignInExpired: inputs.recordingsEnabled && inputs.polimiSignInNeeded)
         // A determinate fraction only while a run is syncing (`.checking` has no total yet).
         var progress: Double?
         if case .syncing = phase, icon == .syncing, let p = s.sync.progress, p.total > 0 { progress = Double(p.completed) / Double(p.total) }
         let shell = ShellSyncState.resolve(.init(
-            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: inputs.pendingChoices.count,
+            syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: s.choices.items.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
             lessonsToWatch: inputs.recordingsEnabled ? f.toWatchTotal : nil))
         let next = f.nextLessons.first.map { pair in
@@ -443,13 +445,13 @@ public enum ReadModels {
         return .document(generation: s.generation, [
             ("icon", .string(icon.rawValue)), ("progress", progress.map { .number($0) } ?? .null),
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
-            ("pendingChoices", .int(inputs.pendingChoices.count)), ("newFilesTotal", .int(f.newFiles.count)),
+            ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(f.newFiles.count)),
             ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
-                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(c.hueIndex)),
                          ("newCount", .int(f.newCounts[c.id] ?? 0)), ("toWatch", .int(f.toWatch[c.id] ?? 0))])
             })),
         ])
@@ -462,7 +464,7 @@ public enum ReadModels {
         return .document(generation: s.generation, [
             ("counts", .object([
                 ("all", .int(items.count)), ("lessons", .int(items.lazy.filter { $0.kind == .lesson }.count)),
-                ("files", .int(items.lazy.filter { $0.kind != .lesson }.count)), ("toResolve", .int(inputs.pendingChoices.count)),
+                ("files", .int(items.lazy.filter { $0.kind != .lesson }.count)), ("toResolve", .int(s.choices.items.count)),
             ])),
             ("items", .array(items.map { n in
                 .object([("id", .string(n.id)), ("courseId", .int(n.courseID)), ("kind", .string(n.kind.rawValue)), ("title", .string(n.title)),
@@ -471,10 +473,10 @@ public enum ReadModels {
         ])
     }
 
-    static func pendingChoices(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
+    static func pendingChoices(_ s: EngineSnapshot) -> ReadModelJSON {
         .document(generation: s.generation, [
-            ("count", .int(inputs.pendingChoices.count)),
-            ("items", .array(inputs.pendingChoices.map { p in
+            ("count", .int(s.choices.items.count)),
+            ("items", .array(s.choices.items.map { p in
                 let parts = p.path.split(separator: "/").map(String.init)
                 return .object([
                     ("id", .string(p.id)), ("kind", .string(p.kind.rawValue)), ("courseId", .int(p.courseID)), ("path", .string(p.path)),

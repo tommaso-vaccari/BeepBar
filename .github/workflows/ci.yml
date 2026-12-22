@@ -55,11 +55,11 @@ jobs:
               - '.github/workflows/ci.yml'
       - name: Check test waits
         if: github.event_name == 'pull_request' && github.base_ref == 'dev' && steps.filter.outputs.macos == 'true'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        # HEAD is the PR merge commit, so its first parent is the base it was built on. The event's
+        # base.sha can be older than that and missing from the depth-2 checkout.
         run: |
           bash scripts/test-check-test-waits.sh
-          bash scripts/check-test-waits.sh --base "$BASE_SHA"
+          bash scripts/check-test-waits.sh --base "$(git rev-parse HEAD^1)"
 
   # Always test dev -> main PRs. Verify the pushed commit before publishing.
   test:

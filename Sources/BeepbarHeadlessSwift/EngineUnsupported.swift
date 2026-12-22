@@ -14,16 +14,6 @@ private func unsupportedCommand(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     return EngineStatus.unsupported.rawValue
 }
 
-@_cdecl("beepbar_engine_sync_start")
-public func beepbarEngineSyncStart(_ engine: UnsafeMutableRawPointer?, _ scope: Int32, _ courseID: Int64) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_engine_sync_cancel")
-public func beepbarEngineSyncCancel(_ engine: UnsafeMutableRawPointer?) -> Int32 {
-    unsupportedCommand(engine)
-}
-
 @_cdecl("beepbar_engine_notifications_ack")
 public func beepbarEngineNotificationsAck(_ engine: UnsafeMutableRawPointer?, _ upToID: Int64) -> Int32 {
     unsupportedCommand(engine)

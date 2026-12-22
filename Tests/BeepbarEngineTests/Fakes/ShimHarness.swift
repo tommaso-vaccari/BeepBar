@@ -17,6 +17,9 @@ final class ShimHarness: @unchecked Sendable {
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
     let settingsFile = CountingSettingsFile()
+    /// One element per delivered RUN_ENDED, after `record`. Waiting on it cannot miss one, as a wait on a
+    /// generation can: several events share a generation.
+    let runsEnded = AsyncStream.makeStream(of: Void.self)
 
     init(slot: EngineSlot = EngineSlot(), token: String? = nil) {
         self.slot = slot
@@ -69,8 +72,10 @@ final class ShimHarness: @unchecked Sendable {
         let handle = try #require(engineHandle(engine))
         let recorder = EventRecorder()
         let gate = handle.gate
+        let ended = runsEnded.continuation
         handle.engine.setObserver { event, generation in
             gate.deliver(event, generation)
+            if event == .runEnded { ended.yield() }
             recorder.record(event, generation)
         }
         return recorder

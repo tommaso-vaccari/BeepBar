@@ -64,3 +64,22 @@ private func boolean(_ value: Int32) -> Bool? {
     default: nil
     }
 }
+
+// MARK: Sync runs
+
+@_cdecl("beepbar_engine_sync_start")
+public func beepbarEngineSyncStart(_ engine: UnsafeMutableRawPointer?, _ scope: Int32, _ courseID: Int64) -> Int32 {
+    submit(to: engine) {
+        // BEEPBAR_SCOPE_ALL takes no course; BEEPBAR_SCOPE_COURSE takes one.
+        switch (scope, courseID) {
+        case (0, 0): .startSync(.all)
+        case (1, 1...): .startSync(.course(courseID))
+        default: nil
+        }
+    }
+}
+
+@_cdecl("beepbar_engine_sync_cancel")
+public func beepbarEngineSyncCancel(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.cancelSync, to: engine)
+}

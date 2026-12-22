@@ -129,7 +129,7 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_engine_read(engine, 99, 0, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 0, &json) == BEEPBAR_E_INVALID_ARGUMENT && json == NULL);
-    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_HOME, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK && json != NULL);
     CHECK(strstr(json, "\"schemaVersion\":1") != NULL && strstr(json, "\"language\":\"it\"") != NULL);
     beepbar_string_free(json);
@@ -152,9 +152,16 @@ int main(int argc, char **argv) {
     CHECK(beepbar_course_set_enabled(engine, 1, 1) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_course_rename_folder(engine, 1, "..") == BEEPBAR_E_INVALID_ARGUMENT);
 
+    /* Sync runs: none can start without an account, and cancelling nothing is OK. */
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"phase\":\"loginRequired\"") != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_sync_start(engine, 2, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_engine_sync_cancel(engine) == BEEPBAR_OK);
+
     /* Unsupported commands are explicit, never silent. */
     CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_E_UNSUPPORTED);
-    CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_UNSUPPORTED);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);

@@ -76,6 +76,7 @@ internal sealed partial class HomePreview
         var (surface, titleBar) = BuildOnboarding(state, documents, artwork, Complete);
         window.Content = surface;
         window.SetTitleBar(titleBar);
+        ConfigurePreviewChrome(window, surface, capturing: snapshot is not null);
         if (window.AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.IsMaximizable = false;
@@ -106,9 +107,12 @@ internal sealed partial class HomePreview
         void Complete()
         {
             if (snapshot is not null || !state.CanContinue || state.Step != 3) return;
-            var (home, caption) = Build(View.Home);
+            var home = Build(View.Home);
             window.Content = home;
-            window.SetTitleBar(caption);
+            window.SetTitleBar(null);
+            window.ExtendsContentIntoTitleBar = true;
+            ConfigurePreviewChrome(window, home, capturing: false);
+            WatchSystemTheme(window, home);
             if (window.AppWindow.Presenter is OverlappedPresenter homePresenter) homePresenter.IsMaximizable = true;
             ResizeOnboardingWindow(window, BoardWidth, BoardHeight, GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0);
             BindPreviewPlayback(window);

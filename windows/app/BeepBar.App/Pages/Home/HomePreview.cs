@@ -24,7 +24,8 @@ internal sealed partial class HomePreview
 
     private readonly Func<string, string> getString;
     private readonly CultureInfo culture;
-    private readonly ResourceDictionary palette;
+    private readonly ResourceDictionary previewPalettes;
+    private readonly Dictionary<string, SolidColorBrush> previewBrushes = new(StringComparer.Ordinal);
     private readonly HomeFixture fixture;
     private readonly StackPanel courseCards = new() { Spacing = 8 };
     private readonly StackPanel lessonRows = new();
@@ -75,9 +76,8 @@ internal sealed partial class HomePreview
             getString = loader.GetString;
         }
         navigation.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
-        var resources = new ResourceDictionary { Source = new Uri("ms-appx:///Theme/Palette.Politecnico.xaml") };
-        navigation.Resources.MergedDictionaries.Add(resources);
-        palette = (ResourceDictionary)resources.ThemeDictionaries[dark ? "Dark" : "Light"];
+        previewPalettes = new ResourceDictionary { Source = new Uri("ms-appx:///Theme/Palette.Politecnico.xaml") };
+        navigation.Resources.MergedDictionaries.Add(previewPalettes);
         using var data = typeof(HomePreview).Assembly.GetManifestResourceStream(
             useContractFixture ? "BeepBar.Preview.Home.json" : "BeepBar.Preview.WinHome.json")
             ?? throw new InvalidOperationException("The HOME preview fixture is missing.");
@@ -246,8 +246,10 @@ internal sealed partial class HomePreview
                 return InvalidLaunch("--preview-quick-look requires the main interactive preview.");
             target = View.Course;
         }
+        ElementTheme preferredTheme = args.Contains("--dark", StringComparer.Ordinal) ? ElementTheme.Dark
+            : isParity || snapshotPath is not null ? ElementTheme.Default : SavedPreviewTheme();
         bool dark = isParity ? board is "WinCourseExcluded" or "WinOrganize3" or "WinTraySaver" || board?.EndsWith("Dark", StringComparison.Ordinal) == true
-            : args.Contains("--dark", StringComparer.Ordinal);
+            : preferredTheme == ElementTheme.Dark || (preferredTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
         HomeLayoutMode layout = board switch
         {
             "WinHomeStriscia" or "WinHomeStrisciaDark" => HomeLayoutMode.Strip,
@@ -273,6 +275,8 @@ internal sealed partial class HomePreview
             persistHomeLayout = !isParity && snapshotPath is null && homeLayoutIndex < 0,
             useExportedArtworkFallback = isParity,
             settingsTab = board == "WinSettingsAspetto" ? 1 : 0,
+            previewTheme = preferredTheme,
+            persistPreviewTheme = !isParity && snapshotPath is null && !args.Contains("--dark", StringComparer.Ordinal),
             useLiveSettings = liveSettings,
             trayStatus = initialTrayStatus,
             capturePlayer = snapshotPath is not null,
@@ -307,13 +311,14 @@ internal sealed partial class HomePreview
             window.Activate();
             return true;
         }
-        var (root, titleBar) = preview.Build(target == View.Lecture ? View.Home : target ?? View.Home);
+        var root = preview.Build(target == View.Lecture ? View.Home : target ?? View.Home);
         if (snapshotPath is not null && !launchFullPlayer) preview.AddCapturedCaption(root);
         string title = preview.S("beepbar_34eb1f");
         if (launchByDefault && !isParity) title = $"{title} — {preview.S("preview_5419f1")}";
         window = new Window { Title = title, Content = root, ExtendsContentIntoTitleBar = true };
+        if (snapshotPath is null) preview.WatchSystemTheme(window, root);
         preview.BindPreviewPlayback(window);
-        window.SetTitleBar(titleBar);
+        preview.ConfigurePreviewChrome(window, root, capturing: snapshotPath is not null);
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "BeepBar.ico"));
         var display = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary);
         var area = display.WorkArea;
@@ -421,7 +426,7 @@ internal sealed partial class HomePreview
     [LibraryImport("user32.dll")]
     private static partial uint GetDpiForWindow(nint hwnd);
 
-    private (Grid Root, TitleBar TitleBar) Build(View initialView)
+    private Grid Build(View initialView)
     {
         navigation.Background = new SolidColorBrush(Colors.Transparent);
         navigation.Resources["NavigationViewContentBackground"] = Brush("BbLayerBrush");
@@ -485,7 +490,7 @@ internal sealed partial class HomePreview
         }
 
         AutomationProperties.SetName(search, search.PlaceholderText);
-        AutomationProperties.SetAutomationId(search, "titlebar.search");
+        AutomationProperties.SetAutomationId(search, "titlebar.search.input");
         search.TextChanged += (_, _) => { filter = search.Text.Trim(); Render(); };
         var header = pageHeader;
         AutomationProperties.SetAutomationId(header, "page.header");
@@ -591,12 +596,15 @@ internal sealed partial class HomePreview
 
         var title = new TitleBar
         {
-            Height = 40,
+            Height = CaptionHeight,
             Title = useLiveSettings ? $"{S("beepbar_34eb1f")} — {S("preview_5419f1")}" : S("beepbar_34eb1f"),
-            RightHeader = BuildSearchTrigger(),
             IconSource = new ImageIconSource { ImageSource = new BitmapImage(PreviewIcon) },
+            IsHitTestVisible = false,
         };
-        AutomationProperties.SetAutomationId(title, "titlebar");
+        var titleBar = new Grid { Height = CaptionHeight };
+        titleBar.Children.Add(title);
+        titleBar.Children.Add(BuildSearchTrigger());
+        AutomationProperties.SetAutomationId(titleBar, "titlebar");
         var root = new Grid { Background = Brush("BbMicaBrush"), RequestedTheme = navigation.RequestedTheme };
         AutomationProperties.SetAutomationId(root, "window");
         bool compact = false;
@@ -659,8 +667,9 @@ internal sealed partial class HomePreview
         root.KeyboardAccelerators.Add(undoMaterialShortcut);
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        root.Children.Add(BuildWindowTint());
-        root.Children.Add(title);
+        previewTint = BuildWindowTint();
+        root.Children.Add(previewTint);
+        root.Children.Add(titleBar);
         Grid.SetRow(navigation, 1);
         root.Children.Add(navigation);
         Grid.SetRow(materialFeedback, 1);
@@ -670,7 +679,7 @@ internal sealed partial class HomePreview
         AddCourseMenuCapture(root);
         AttachOrganizeLayer(root);
         AttachQuickLookLayer(root);
-        return (root, title);
+        return root;
     }
 
     private void AddSection(string title, int index)
@@ -940,7 +949,6 @@ internal sealed partial class HomePreview
     };
     private string Day(DateOnly? date, string format) => date?.ToString(format, culture) ?? string.Empty;
     private static string Duration(int minutes) => $"{minutes / 60} h {minutes % 60:00}";
-    private Brush Brush(string key) => (Brush)palette[key];
     private static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];
 
     private static NavigationViewItem Nav(string label, Symbol icon, View view, string id, int count = 0)

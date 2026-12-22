@@ -14,7 +14,7 @@ internal sealed partial class HomePreview
 {
     private enum HomeLayoutMode { Column, Strip, Rows, Grid }
 
-    private const string PreviewLayoutRegistryKey = @"Software\BeepBar\Preview";
+    private const string PreviewRegistryKey = @"Software\BeepBar\Preview";
     private const string PreviewLayoutPreference = "HomeLayout";
     private HomeLayoutMode homeLayout;
     private bool persistHomeLayout;
@@ -26,7 +26,7 @@ internal sealed partial class HomePreview
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(PreviewLayoutRegistryKey);
+            using var key = Registry.CurrentUser.OpenSubKey(PreviewRegistryKey);
             return key?.GetValue(PreviewLayoutPreference) is string value
                 && Enum.TryParse<HomeLayoutMode>(value, ignoreCase: true, out var saved) && Enum.IsDefined(saved)
                 ? saved : HomeLayoutMode.Column;
@@ -45,7 +45,7 @@ internal sealed partial class HomePreview
         {
             try
             {
-                using var key = Registry.CurrentUser.CreateSubKey(PreviewLayoutRegistryKey);
+                using var key = Registry.CurrentUser.CreateSubKey(PreviewRegistryKey);
                 key.SetValue(PreviewLayoutPreference, mode.ToString());
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)

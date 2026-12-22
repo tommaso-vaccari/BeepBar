@@ -190,7 +190,18 @@ internal sealed partial class HomePreview
                         Segments("Avanzamento", "Le barre e la torta usano il colore del corso; lo stato è il pallino con la parola.", "Istogramma", "Istogramma", "Torta", "Nascosto"));
                     break;
                 case 1:
-                    Group("Tema", Pick("Tema", "Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.", "Sistema", "Chiaro", "Scuro", "Sistema"));
+                    var theme = new ComboBox { MinWidth = 110 };
+                    AutomationProperties.SetName(theme, "Tema");
+                    AutomationProperties.SetAutomationId(theme, "settings.theme");
+                    theme.Items.Add(new ComboBoxItem { Content = "Chiaro", Tag = ElementTheme.Light });
+                    theme.Items.Add(new ComboBoxItem { Content = "Scuro", Tag = ElementTheme.Dark });
+                    theme.Items.Add(new ComboBoxItem { Content = "Sistema", Tag = ElementTheme.Default });
+                    theme.SelectedItem = theme.Items.OfType<ComboBoxItem>().First(item => Equals(item.Tag, previewTheme));
+                    theme.SelectionChanged += (_, _) =>
+                    {
+                        if (theme.SelectedItem is ComboBoxItem { Tag: ElementTheme selected }) SelectPreviewTheme(selected);
+                    };
+                    Group("Tema", Line("Tema", "Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.", theme));
                     Group("Palette", BuildPaletteCards(Draw));
                     var expand = new Button { Content = settingsColorsOpen ? "Nascondi i corsi" : "Mostra i corsi" };
                     expand.Click += (_, _) => { settingsColorsOpen = !settingsColorsOpen; Draw(); };

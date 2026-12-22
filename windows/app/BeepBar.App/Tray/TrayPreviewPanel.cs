@@ -14,17 +14,12 @@ internal sealed partial class HomePreview
     private bool trayGrid;
     private long? expandedTrayCourse;
     private Action? refreshTrayLayout;
+    private Action? refreshTrayTheme;
 
     private FrameworkElement BuildTrayPanel(Action<Action?> open, Action quit, Action? resize = null)
     {
-        bool dark = navigation.RequestedTheme == ElementTheme.Dark;
-        var acrylic = ((SolidColorBrush)Brush("BbAcrylicBrush")).Color;
-        var tint = ((SolidColorBrush)Brush("BbTint1Brush")).Color;
-        var panelBackground = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
-        panelBackground.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(acrylic, tint, dark ? .45 : .34) });
-        panelBackground.GradientStops.Add(new GradientStop { Offset = dark ? .50 : .46, Color = acrylic });
-        panelBackground.GradientStops.Add(new GradientStop { Offset = 1, Color = acrylic });
-        var root = new Grid { Background = panelBackground, RequestedTheme = navigation.RequestedTheme };
+        var root = new Grid();
+        UpdateBackground();
         AutomationProperties.SetAutomationId(root, "tray.panel");
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -116,6 +111,12 @@ internal sealed partial class HomePreview
         list.Click += (_, _) => { trayGrid = false; SetLayout(); };
         grid.Click += (_, _) => { trayGrid = true; SetLayout(); };
         refreshTrayLayout = SetLayout;
+        refreshTrayTheme = () =>
+        {
+            UpdateBackground();
+            SetLayout();
+            RefreshHero();
+        };
         rows.SizeChanged += (_, e) =>
         {
             bool newCompact = e.NewSize.Width is > 0 and < 300;
@@ -126,6 +127,19 @@ internal sealed partial class HomePreview
         SetLayout();
         RefreshHero();
         return root;
+
+        void UpdateBackground()
+        {
+            root.RequestedTheme = navigation.RequestedTheme;
+            bool dark = root.RequestedTheme == ElementTheme.Dark;
+            var acrylic = Brush("BbAcrylicBrush").Color;
+            var tint = Brush("BbTint1Brush").Color;
+            var background = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
+            background.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(acrylic, tint, dark ? .45 : .34) });
+            background.GradientStops.Add(new GradientStop { Offset = dark ? .50 : .46, Color = acrylic });
+            background.GradientStops.Add(new GradientStop { Offset = 1, Color = acrylic });
+            root.Background = background;
+        }
 
         void RefreshHero() => hero.Child = TrayHero(open, RefreshHero);
         void RefreshCourses()

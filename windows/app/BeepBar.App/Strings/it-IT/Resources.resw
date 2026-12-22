@@ -46,6 +46,27 @@
   <data name="CrashReportSkip" xml:space="preserve"><value>Non ora</value><comment>Closes the crash report offer</comment></data>
   <data name="CrashReportTitle" xml:space="preserve"><value>BeepBar si è chiusa all’improvviso</value><comment>Offered once, at the first window after a crash</comment></data>
   <data name="EngineStartFailed" xml:space="preserve"><value>BeepBar non può aprire i suoi dati (codice {0}). Controlla lo spazio su disco e riprova.</value><comment>{0=Core status code} The engine refused to start</comment></data>
+  <data name="HybridSettingsAutomatic" xml:space="preserve"><value>Sincronizzazione automatica</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsComplete" xml:space="preserve"><value>Completata</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsCourses" xml:space="preserve"><value>Corsi abilitati</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsCredentials" xml:space="preserve"><value>Credenziali scadute</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsDemoTray" xml:space="preserve"><value>Anteprima del pannello di notifica</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsExamples" xml:space="preserve"><value>Questi controlli modificano solo l’anteprima.</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsIncomplete" xml:space="preserve"><value>Incompleta</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsInterval" xml:space="preserve"><value>Intervallo di sincronizzazione</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsLoading" xml:space="preserve"><value>Lettura delle impostazioni dal Core di BeepBar…</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsMaterials" xml:space="preserve"><value>Materiali dei corsi</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsMoodle" xml:space="preserve"><value>Sito Moodle</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsNo" xml:space="preserve"><value>No</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsOff" xml:space="preserve"><value>Disattiva</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsOn" xml:space="preserve"><value>Attiva</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsPreferences" xml:space="preserve"><value>Preferenze</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsReadOnly" xml:space="preserve"><value>Dal Core di BeepBar · Sola lettura</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsSchedule" xml:space="preserve"><value>Quando sincronizzare</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsSetup" xml:space="preserve"><value>Configurazione iniziale</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsUnset" xml:space="preserve"><value>Non configurato</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsYes" xml:space="preserve"><value>Sì</value><comment>Settings preview with live Core values</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>
@@ -53,6 +74,8 @@
   <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Scegli una cartella di esempio per l’anteprima.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Collega le registrazioni di prova</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?</value><comment>Windows device wording for first run</comment></data>
+  <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value><comment>Settings preview with live Core values</comment></data>
+  <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} di {1} file · {2}</value><comment>{0=files done, 1=files in total, 2=current file} Tray panel preview</comment></data>
   <data name="a_bit_behind_159a25" xml:space="preserve"><value>Un po' indietro</value><comment>Mac: Sources/BeepbarApp/ProgressStatus.swift</comment></data>
   <data name="a_course_folder_rename_was_left_unfinished_choos_f0de92" xml:space="preserve"><value>La rinomina di una cartella del corso è rimasta a metà. Premi «Riprova recupero» dal menu per completarla: fino ad allora sincronizzazione e rinomine sono sospese. I tuoi file restano conservati.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="a_folder_for_each_course_updated_automatically_u_c361a7" xml:space="preserve"><value>Una cartella per corso, aggiornata da sola. Usala come qualsiasi cartella, oppure dalla finestra di BeepBar, che la tiene in ordine per te.</value><comment>Mac: Sources/BeepbarApp/OnboardingView.swift</comment></data>

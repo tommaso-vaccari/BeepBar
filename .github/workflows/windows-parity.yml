@@ -72,9 +72,13 @@ jobs:
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
             -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference'
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
+      # Also after a failure: the captures show what went wrong.
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: windows-screen-parity
-          path: ${{ runner.temp }}/beepbar-parity/
+          path: |
+            ${{ runner.temp }}/beepbar-parity/
+            ${{ runner.temp }}/beepbar-self-test/
           if-no-files-found: error
           retention-days: 7

@@ -47,6 +47,7 @@ SSIM_C2 = (0.03 * 255) ** 2
 OFFSET_FLAG_DIP = 2.0
 EXIT_OK, EXIT_ERROR, EXIT_UNKNOWN = 0, 1, 2
 THUMB_WIDTH = 1400
+REFERENCE_BOXES = Path(__file__).resolve().parents[2] / "docs/windows/parity/reference"
 # The self-test page in DIP: name -> (x, y, w, h, colour). Every number is a multiple of 20, so that no edge falls
 # inside a pixel at 100, 125, 150, 175 or 200 %. The last two widths come through the harness: the progress of the
 # TRAY model (0.5 of 360) read from the fixture engine, and the hour of its fixed clock (10) in 20 DIP steps.
@@ -236,7 +237,10 @@ def compare_board(board, entry, ref_dir: Path, app_dir: Path, out_dir: Path, man
         "score": round(s * 100, 2),
         "geometry": None,
     })
+    # The design branch has the images and this one the bounds, so they are often in two places.
     ref_boxes_path = ref_dir / f"{board}.boxes.json"
+    if not ref_boxes_path.exists():
+        ref_boxes_path = REFERENCE_BOXES / f"{board}.boxes.json"
     if app_boxes is not None and ref_boxes_path.exists():
         result["geometry"] = compare_boxes(load_json(ref_boxes_path), app_boxes, window)
     return result

@@ -76,8 +76,10 @@ $capture = {
 $interactive = 'WinHome', 'WinOnboarding1'
 $failures = @($Boards | Where-Object { $_ -cin $interactive } | ForEach-Object -ThrottleLimit 1 -Parallel $capture)
 $failures += @($Boards | Where-Object { $_ -cnotin $interactive } | ForEach-Object -ThrottleLimit $Parallel -Parallel $capture)
-if ($failures) { throw "Capture failed for $($failures.Count) of $($Boards.Count) boards:`n$($failures -join "`n")" }
 
-if ($SelfTest) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --self-test }
-else { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($Boards -join ',') --ref $reference }
-if ($LASTEXITCODE -ne 0) { throw "The comparison failed (exit $LASTEXITCODE)." }
+# The boards that worked get their report also when another one failed.
+if ($SelfTest) { if (-not $failures) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --self-test } }
+elseif ($failures.Count -lt $Boards.Count) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($Boards -join ',') --ref $reference }
+$comparison = Get-Variable LASTEXITCODE -ValueOnly -ErrorAction Ignore
+if ($failures) { throw "Capture failed for $($failures.Count) of $($Boards.Count) boards:`n$($failures -join "`n")" }
+if ($comparison -ne 0) { throw "The comparison failed (exit $comparison)." }

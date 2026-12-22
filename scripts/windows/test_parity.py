@@ -6,6 +6,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import numpy as np
@@ -116,6 +117,22 @@ class ParityTests(unittest.TestCase):
         first = (self.run / "report" / "metrics.json").read_bytes()
         self.run_tool()
         self.assertEqual(first, (self.run / "report" / "metrics.json").read_bytes())
+
+    def test_bounds_of_the_repository_serve_images_from_elsewhere(self):
+        """The design branch has no boxes: without this the report says "geometry n/a" and nobody notices."""
+        self.crop.save(self.run / "app" / "B1.png")
+        box = {"scale": 2, "elements": [{"name": "nav", "x": 5, "y": 5, "w": 10, "h": 10}]}
+        (self.run / "app" / "B1.boxes.json").write_text(json.dumps(box))
+        elsewhere = self.run / "boxes"
+        elsewhere.mkdir()
+        (elsewhere / "B1.boxes.json").write_text(json.dumps(box))
+        with unittest.mock.patch.object(parity, "REFERENCE_BOXES", elsewhere):
+            self.assertEqual(self.run_tool(), 0)
+        self.assertEqual(self.metrics()["geometry"]["max_abs_offset"], 0)
+
+    def test_every_board_of_the_app_has_reference_bounds(self):
+        names = [n for n in (Path(parity.__file__).parent / "parity-app-boards.txt").read_text().split("\n") if n and n[0] != "#"]
+        self.assertEqual([n for n in names if not (parity.REFERENCE_BOXES / f"{n}.boxes.json").exists()], [])
 
     def test_several_boards_are_compared_like_one(self):
         self.crop.save(self.run / "app" / "B1.png")

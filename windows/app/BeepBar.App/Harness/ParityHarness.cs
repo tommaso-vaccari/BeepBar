@@ -37,6 +37,24 @@ internal static partial class ParityHarness
             return true;
         }
 
+        try { window = Show(board, page, snapshot); }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            Environment.ExitCode = 1;
+            Application.Current.Exit();
+        }
+        return true;
+
+        string? Value(string option)
+        {
+            int index = Array.IndexOf(args, option);
+            return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+        }
+    }
+
+    private static Window Show(string board, Page page, string snapshot)
+    {
         using var json = typeof(ParityHarness).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
         var native = new FixtureNative(new ParityFixtures(json).Documents(board));
         var clock = new ParityClock();
@@ -47,18 +65,12 @@ internal static partial class ParityHarness
         content.HorizontalAlignment = HorizontalAlignment.Left;
         content.VerticalAlignment = VerticalAlignment.Top;
 
-        window = new Window { Content = content };
+        var window = new Window { Content = content };
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
         window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(page.Width * scale), (int)Math.Ceiling(page.Height * scale)));
         HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true);
         window.Activate();
-        return true;
-
-        string? Value(string option)
-        {
-            int index = Array.IndexOf(args, option);
-            return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
-        }
+        return window;
     }
 
     [LibraryImport("user32.dll")]

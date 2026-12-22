@@ -8,7 +8,7 @@ for every screen.
 
 | Need | Where | Who keeps it current |
 |---|---|---|
-| What the screen must look like | `docs/windows/parity/reference/<Board>.webp` (94 boards, 2×) | Mac side, after each design export |
+| What the screen must look like | `docs/windows/parity/reference/<Board>.webp` on the `design` branch (94 boards, 2×) | Mac side, after each design export |
 | Where every named element sits | `docs/windows/parity/reference/<Board>.boxes.json` | Mac side (`render-reference.sh --boxes`) |
 | Which board is which page and state | `scripts/windows/parity-boards.json` (`kind`, `page`, `dark`, `props`, `window`) | Mac side (`gen-parity-boards.py`) |
 | The clickable prototype | `docs/new-ui/design/WinPrototipo.dc.html` (run `python -m http.server` in that folder) | design export |
@@ -29,6 +29,8 @@ the Mac strings, the design): say so on the work item and the Mac side regenerat
 git config --local core.hooksPath .githooks    # repository git hooks (pre-push = diff check)
 py -3.12 -m venv .venv-parity
 .venv-parity\Scripts\pip install -r scripts/windows/requirements-parity.txt
+git fetch origin design
+git worktree add --detach .design origin/design   # the mockup images; .design/ is ignored
 ```
 
 Claude Code hooks: copy `scripts/windows/claude-settings.example.json` into `.claude/settings.local.json` (merge
@@ -46,7 +48,7 @@ it if you already have one). From then on:
 `BeepBar.exe --parity <Board> --snapshot <run>\app\<Board>.png` (Debug builds) shows one board, writes what
 `parity.py` needs and exits. An unknown board exits with 2. Release builds contain none of this code.
 
-- `<Board>.png` is the page drawn with `RenderTargetBitmap`: no focus, no visible window, any DPI. Mica and the
+- `<Board>.png` is the page drawn with `RenderTargetBitmap`: the window need not be in front, any DPI. Mica and the
   system title bar are not in it.
 - `<Board>.boxes.json` holds the bounds of every element whose `AutomationId` is a name in
   `scripts/windows/parity-elements.json` (e.g. `titlebar`, `nav.item[2]`, `home.course[0]`, `tray.panel`), in DIP,
@@ -62,7 +64,8 @@ it if you already have one). From then on:
 **A page of the real app joins the harness in three steps** (`windows/app/BeepBar.App/Harness/`):
 
 1. `Fixtures.json`: under `boards`, the members of the read models that differ from `base` for this board (take them
-   from `props` in `parity-boards.json`). `ParityFixtureTests` checks that the result follows the contract.
+   from `props` in `parity-boards.json`). A read model that `base` lacks goes there first, and in `ParityFixtureTests`,
+   which checks that every result follows the contract.
 2. `ParityHarness.Pages`: the board, the function that builds the page from a `ParityContext` (an `Engine` on those
    documents, a clock stopped at 2 Dec 2026 10:43, Italian texts) and its size.
 3. `scripts/windows/parity-app-boards.txt`: the board's name, if it is new. CI and the capture script read this list.

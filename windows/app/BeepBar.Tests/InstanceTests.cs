@@ -21,6 +21,16 @@ public sealed class InstanceTests
     }
 
     [Fact]
+    public void The_lock_counts_in_every_session_of_the_user()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        using var owner = DataFolderLock.Take(folder, TimeSpan.Zero);
+        Assert.StartsWith(@"Global\", DataFolderLock.Name(folder));
+        Assert.True(Mutex.TryOpenExisting(DataFolderLock.Name(folder), out var same));
+        same!.Dispose();
+    }
+
+    [Fact]
     public void An_owner_that_died_leaves_the_folder_free()
     {
         string folder = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -61,7 +71,7 @@ public sealed class InstanceTests
     {
         var requests = new LaunchRequests();
         requests.Listen(() => Assert.Fail("opened"));
-        Assert.False(requests.Close());
+        Assert.False(requests.Close(() => { }));
     }
 
     [Fact]
@@ -70,10 +80,27 @@ public sealed class InstanceTests
         var requests = new LaunchRequests();
         requests.Listen(() => { }); // queued on the UI thread, which has already moved on
         requests.Arrived();
-        Assert.True(requests.Close());
+        Assert.True(requests.Close(() => { }));
+    }
+
+    [Fact]
+    public void A_handled_launch_is_not_reported_again()
+    {
+        var requests = new LaunchRequests();
         requests.Listen(() => { });
         requests.Arrived();
         requests.Handled();
-        Assert.False(requests.Close());
+        Assert.False(requests.Close(() => { }));
+    }
+
+    [Fact]
+    public void A_launch_after_the_end_starts_a_new_process()
+    {
+        var requests = new LaunchRequests();
+        int started = 0;
+        requests.Listen(() => Assert.Fail("opened"));
+        requests.Close(() => started++);
+        requests.Arrived();
+        Assert.Equal(1, started);
     }
 }

@@ -21,6 +21,7 @@ internal sealed partial class AppHost
     private readonly ResourceLoader _strings = new();
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
+    private readonly TrayHost _tray;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
@@ -28,9 +29,6 @@ internal sealed partial class AppHost
     private bool _quitting;
     private bool _relaunch;
     private bool _finished;
-
-    /// <summary>True once the notification area icon is there (#470). Until then the window is the only way to reach BeepBar.</summary>
-    public bool HasTray { get; set; }
 
     public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
@@ -64,8 +62,11 @@ internal sealed partial class AppHost
         _hostWindow.SessionEnding += EndSession;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, tray => TrayPanel.Build(tray, _strings.GetString), OpenWindow, SyncNow, Quit);
+        _tray.PanelIdle += ReleaseMemory;
+        if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
         _engine = StartEngineAsync();
-        if (!background || !HasTray) OpenWindow();
+        if (!background) OpenWindow();
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
     }
@@ -81,7 +82,8 @@ internal sealed partial class AppHost
         if (_main is null)
         {
             _main = new MainWindow();
-            _main.Closed += (_, _) => { _main = null; if (!HasTray) Quit(); };
+            // Without an icon in the notification area nothing would be left to click.
+            _main.Closed += (_, _) => { _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
@@ -89,15 +91,32 @@ internal sealed partial class AppHost
         SetForegroundWindow(WindowNative.GetWindowHandle(_main));
     }
 
+    /// <summary>
+    /// WinUI stays loaded once a window has been shown: about 80 MB for an app that shows nothing (B2 allows 60). Windows
+    /// gets the pages back and returns the ones that are needed at the next click, which costs a few milliseconds.
+    /// </summary>
+    private void ReleaseMemory() => _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+    {
+        if (_main is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
+    });
+
+    private void SyncNow()
+    {
+        // A refusal shows up as state, like every outcome of the engine.
+        if (!_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Engine.SyncAll();
+    }
+
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
     public async void Quit()
     {
         if (_quitting) return;
         _quitting = true;
-        _main?.Close();
+        _tray.Hide();
+        // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
+        _main?.AppWindow.Hide();
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { Finish(); }
+        finally { _queue.TryEnqueue(Finish); } // never inside the click or the window event that asked to quit
     }
 
     private void EndSession()
@@ -114,9 +133,11 @@ internal sealed partial class AppHost
         _finished = true;
         AppInstance.GetCurrent().UnregisterKey(); // from here on a launch starts its own process
         _signals?.Dispose();
+        _tray.Dispose(); // before its window
         _hostWindow.Dispose();
         _marker.End();
-        if (Program.Launches.Close() || _relaunch) Process.Start(Environment.ProcessPath!)?.Dispose();
+        static void Relaunch() => Process.Start(Environment.ProcessPath!)?.Dispose();
+        if (Program.Launches.Close(Relaunch) || _relaunch) Relaunch();
         Application.Current.Exit();
     }
 
@@ -139,7 +160,10 @@ internal sealed partial class AppHost
             return null;
         }
         var host = new EngineHost(engine, ui, TimeProvider.System);
-        if (!_quitting) _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        if (_quitting) return host;
+        _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        host.TrayChanged += _tray.Update;
+        host.ReadTray();
         return host;
     }
 
@@ -165,6 +189,9 @@ internal sealed partial class AppHost
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegisterApplicationRestart(string commandLine, uint flags);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int SetProcessWorkingSetSize(nint process, nint minimum, nint maximum);
 
     [LibraryImport("user32.dll")]
     private static partial int SetForegroundWindow(nint window);

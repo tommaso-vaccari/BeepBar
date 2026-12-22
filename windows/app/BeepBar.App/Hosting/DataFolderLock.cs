@@ -14,13 +14,15 @@ internal sealed class DataFolderLock : IDisposable
 
     private DataFolderLock(Mutex mutex) => _mutex = mutex;
 
+    /// <summary>Global: the folder is the same in every session of the user.</summary>
+    internal static string Name(string folder) => @"Global\BeepBar-" + Convert.ToHexString(SHA256.HashData(
+        Encoding.UTF8.GetBytes(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant())));
+
     /// <summary>Null when another process still has the folder after <paramref name="wait"/>. Belongs to the calling thread.</summary>
     public static DataFolderLock? Take(string folder, TimeSpan wait)
     {
-        string name = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant();
         Mutex mutex;
-        // Global: the folder is the same in every session of the user.
-        try { mutex = new Mutex(false, @"Global\BeepBar-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(name)))); }
+        try { mutex = new Mutex(false, Name(folder)); }
         catch (UnauthorizedAccessException) { return null; } // held by a copy that runs as administrator
         try
         {

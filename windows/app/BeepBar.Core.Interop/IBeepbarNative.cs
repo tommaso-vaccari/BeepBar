@@ -16,6 +16,7 @@ public unsafe interface IBeepbarNative
     int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context);
     int EngineRead(nint engine, int model, long arg, out nint json);
     int EngineRequestShutdown(nint engine);
+    int EngineSyncStart(nint engine, int scope, long courseId);
     int EngineHostTick(nint engine);
     int EngineSetNetwork(nint engine, bool reachable, bool metered);
     int EngineSetPower(nint engine, bool lowPower);

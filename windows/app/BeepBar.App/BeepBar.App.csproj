@@ -15,7 +15,8 @@
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
-    <PublishReadyToRun>false</PublishReadyToRun>
+    <!-- Compiled ahead for a published app: a third less time to the icon and to the panel's first frame (B1, B6). -->
+    <PublishReadyToRun>true</PublishReadyToRun>
     <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
     <PublishTrimmed>false</PublishTrimmed>
     <!-- Hosting/Program.cs is the entry point: single instance before XAML loads. -->

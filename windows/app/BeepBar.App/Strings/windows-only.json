@@ -9,6 +9,11 @@
     "en": "BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.",
     "comment": "{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch"
   },
+  "TraySyncing": {
+    "it": "BeepBar · sincronizzazione in corso, {0}%",
+    "en": "BeepBar · syncing, {0}%",
+    "comment": "{0=percent} Notification area icon tooltip; the Mac pair is interpolated and cannot be converted"
+  },
   "EngineStartFailed": {
     "it": "BeepBar non può aprire i suoi dati (codice {0}). Controlla lo spazio su disco e riprova.",
     "en": "BeepBar cannot open its data (code {0}). Check your disk space and try again.",

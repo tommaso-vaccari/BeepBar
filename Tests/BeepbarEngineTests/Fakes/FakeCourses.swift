@@ -111,6 +111,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         (started, startedContinuation) = AsyncStream.makeStream(of: String.self)
     }
 
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await inner.canonicalRoot(for: root) }
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         try await inner.classifyRoot(root, owner: owner)
     }

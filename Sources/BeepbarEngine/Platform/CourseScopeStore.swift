@@ -19,6 +19,10 @@ public protocol CourseScopeStore: Sendable {
 
     // MARK: Ownership (#581). The defaults throw: a store that does not implement them opens no folder.
 
+    /// `root` under the path it is registered with, when it is the same folder spelled another way
+    /// (case, trailing separator, an alias above it). Read only, and called before any other
+    /// question about a picked folder. Throws when it cannot be a sync root, e.g. a symlink.
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot
     /// What the database records about `root` as seen by `owner`. Read only.
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess
     /// The recorded owner, `nil` when none or when `rootID` is not registered.

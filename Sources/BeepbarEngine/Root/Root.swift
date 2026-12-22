@@ -44,6 +44,27 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
 
     public func disableAllScopes(rootID: UUID) async throws { try await database.disableAllScopes(rootID: rootID) }
 
+    public func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot {
+        var result = root
+#if !os(Windows)
+        // `IdentityRootAccess` gives Windows paths without these already.
+        let components = root.path.split(separator: "/").filter { $0 != "." }
+        if root.path.hasPrefix("/") { result.path = "/" + components.joined(separator: "/") }
+#endif
+        // Rejects a missing folder and a symlink before anything is recorded about it.
+        _ = try FileStore(root: URL(fileURLWithPath: result.path))
+        if try await database.rootID(canonicalPath: result.path) != nil { return result }
+        if let legacy = result.legacyPath, try await database.rootID(canonicalPath: legacy) != nil { return result }
+        // Only the registered folders are examined. One that cannot be is not this one.
+        guard let identity = FileStore.directoryIdentity(atPath: result.path) else { return result }
+        for path in try await database.registeredRootPaths() where FileStore.directoryIdentity(atPath: path) == identity {
+            result.path = path
+            result.legacyPath = nil
+            break
+        }
+        return result
+    }
+
     public func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         // A folder that is not there is unusable, not merely "not empty".
         var isDirectory: ObjCBool = false
@@ -171,22 +192,27 @@ extension BeepbarEngine {
     /// Classifies `root` and only then registers, recovers and adopts it (#581). Without a validated
     /// identity nothing is read or written: the path is kept and adopted once an identity is validated.
     /// An identity that changes meanwhile starts over, except for a confirmation, which was the old one's.
-    func adopt(_ root: AccessibleRoot, serial: UInt64, confirmation: RootConfirmation?) async {
+    func adopt(_ picked: AccessibleRoot, serial: UInt64, confirmation: RootConfirmation?) async {
         guard isNewestRoot(serial), let store = platform.courseScopes else { return }
         // A run or choice may have started while the folder was being resolved.
-        if path(root.path, wouldInterrupt: state.settings.rootPath) { return }
+        if path(picked.path, wouldInterrupt: state.settings.rootPath) { return }
         guard let identity = validatedIdentity else {
             guard confirmation == nil else { return }
-            await useUnverifiedRoot(root)
+            await useUnverifiedRoot(picked)
             return
         }
         if let confirmation, confirmation.userID != identity.owner.userID || confirmation.siteID != identity.owner.siteID { return }
         func unchanged() -> Bool { validatedIdentity == identity && serial == courseRuntime.rootSerial && !state.isShutDown }
         func again() async {
-            if confirmation == nil { await adopt(root, serial: serial, confirmation: nil) }
+            if confirmation == nil { await adopt(picked, serial: serial, confirmation: nil) }
         }
         let stillValid: @Sendable () async -> Bool = { [weak self] in await self?.validatedIdentity == identity }
+        var root = picked
+        // A refusal shows on the configured folder also when it was picked under another spelling.
+        var shown: String { picked.path == state.settings.rootPath ? picked.path : root.path }
         do {
+            root = try await store.canonicalRoot(for: picked)
+            guard unchanged() else { return await again() }
             let access = try await store.classifyRoot(root, owner: identity.owner)
             guard unchanged() else { return await again() }
             switch access {
@@ -198,31 +224,31 @@ extension BeepbarEngine {
                 guard unchanged() else { return await again() }
                 if created == nil {
                     guard confirmation == nil else { return rootFailed(serial: serial, error: nil) }
-                    return askConfirmation(.folderNotEmpty, path: root.path, identity: identity)
+                    return askConfirmation(.folderNotEmpty, path: shown, identity: identity)
                 }
             case .unowned(let id):
-                if contradicts(rootID: id, identity) { return refuseRoot(.conflictingEvidence, path: root.path) }
+                if contradicts(rootID: id, identity) { return refuseRoot(.conflictingEvidence, path: shown) }
                 guard confirmation != nil || (id == state.settings.rootID && matchesLegacyCandidate(rootID: id, identity)) else {
-                    return askConfirmation(.unownedRecords, path: root.path, identity: identity)
+                    return askConfirmation(.unownedRecords, path: shown, identity: identity)
                 }
                 let bound = try await store.bindRoot(id: id, owner: identity.owner, stillValid: stillValid)
                 guard unchanged() else { return await again() }
-                guard bound == .owned(id) else { return refuseRoot(.differentOwner, path: root.path) }
+                guard bound == .owned(id) else { return refuseRoot(.differentOwner, path: shown) }
             case .differentOwner:
-                return refuseRoot(.differentOwner, path: root.path)
+                return refuseRoot(.differentOwner, path: shown)
             case .ambiguous:
-                return refuseRoot(.unusable, path: root.path)
+                return refuseRoot(.unusable, path: shown)
             }
             // Ownership is established: register (path and bookmark) and recover.
             let id = try await store.adoptRoot(root)
             let recorded = try await store.rootOwner(rootID: id)
             guard unchanged() else { return await again() }
-            guard recorded == identity.owner else { return refuseRoot(.unusable, path: root.path) }
+            guard recorded == identity.owner else { return refuseRoot(.unusable, path: shown) }
             await useOwnedRoot(path: root.path, id: id, identity: identity)
         } catch {
             guard unchanged() else { return await again() }
             // A folder already open stays open: a failed recovery is left to the next run.
-            if root.path == state.settings.rootPath, authorizedRoot == nil { setVerdict(.unusable) }
+            if shown == state.settings.rootPath, authorizedRoot == nil { setVerdict(.unusable) }
             rootFailed(serial: serial, error: error)
         }
     }

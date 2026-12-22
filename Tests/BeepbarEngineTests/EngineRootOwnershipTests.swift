@@ -202,6 +202,84 @@ struct EngineRootOwnershipTests {
         }
     }
 
+    // MARK: Spellings of one folder
+
+    /// The folder as the file system sees it decides, not the text of the path.
+    @Test(arguments: ["case", "slash", "dot", "parentAlias"]) func anotherSpellingOfAFolderIsThatFolder(kind: String) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let links = try folder("links")
+        defer { try? FileManager.default.removeItem(at: links) }
+        let path = install.root.path
+        let alias: String
+        switch kind {
+        case "case":
+            alias = install.root.deletingLastPathComponent().appendingPathComponent(install.root.lastPathComponent.uppercased()).path
+            // A case-sensitive volume has two folders here.
+            guard FileManager.default.fileExists(atPath: alias) else { return }
+        case "slash": alias = path + "/"
+        case "dot": alias = path + "/."
+        default:
+            let link = links.appendingPathComponent("parent")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: install.root.deletingLastPathComponent())
+            alias = link.path + "/" + install.root.lastPathComponent
+        }
+        let app = await start(install)
+        await app.refresh()
+        await app.signOut()
+
+        await app.signIn("B", user: 2)
+        await app.refresh()
+        await app.run(.setRoot(alias))
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.root.state == .differentOwner && app.snapshot.root.confirmation == nil)
+        #expect(app.snapshot.settings.rootPath == path)
+        #expect(try await install.database.rootID(canonicalPath: alias) == nil)
+        #expect(app.engine.submit(.startSync(.all)) == .state)
+        #expect(app.runner.requests.isEmpty)
+
+        await app.signOut()
+        await app.signIn("A2", user: 1)
+        await app.refresh()
+        await app.run(.setRoot(alias))
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootPath == path)
+        #expect(try await install.database.rootID(canonicalPath: alias) == nil)
+    }
+
+    /// Picked before the identity is validated, the alias is kept as picked and refused as such.
+    @Test func anAliasPickedWhileSignedOutIsRefusedForAnotherUser() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signOut()
+        let alias = install.root.path + "/"
+        await app.run(.setRoot(alias))
+        await app.engine.courseRuntime.rootTask?.value
+        await app.signIn("B", user: 2)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .differentOwner)
+        #expect(try await install.database.rootID(canonicalPath: alias) == nil)
+        #expect(app.engine.submit(.startSync(.all)) == .state)
+    }
+
+    @Test(arguments: ["", "/", "/."]) func aSymbolicLinkIsRefusedBeforeAnyRecord(suffix: String) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let target = try folder("target"), links = try folder("links")
+        defer { for url in [target, links] { try? FileManager.default.removeItem(at: url) } }
+        let link = links.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let app = await start(install)
+        await app.refresh()
+        await app.run(.setRoot(link.path + suffix))
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.settings.rootPath == install.root.path && app.snapshot.courses.rootError != nil)
+        for path in [link.path, link.path + suffix, target.path] {
+            #expect(try await install.database.rootID(canonicalPath: path) == nil)
+        }
+    }
+
     // MARK: Another account
 
     @Test func anotherUserChangesNothingAndTheOwnerGetsEverythingBack() async throws {
@@ -444,6 +522,15 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
     }
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
     func disableAllScopes(rootID: UUID) async throws { try await inner.disableAllScopes(rootID: rootID) }
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await inner.canonicalRoot(for: root) }
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        try await inner.classifyRoot(root, owner: owner)
+    }
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID? {
+        try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
+    }
     func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await inner.rootOwner(rootID: rootID) }
     func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? { nil }
 }

@@ -393,6 +393,8 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 | You choose an empty folder (files the system adds by itself do not count) | It becomes yours | — |
 | You choose a folder with files, or one that cannot be listed | Nothing is registered or changed until you confirm; your files stay your own files, under the usual rules | Confirm, or choose another folder |
 | The folder belongs to another account, including the same user number on another university | BeepBar does not read or change it, and shows none of its folder names, choices or exclusions | Sign in with the original account, or choose another folder |
+| You choose a folder BeepBar already knows under another spelling (letter case, trailing slash, a link higher up in the path) | It is the same folder, with the same owner | — |
+| You choose a link to a folder | It is refused and nothing is recorded | Choose the folder itself |
 | You choose a folder while signed out or offline | The folder is only remembered | It is checked at the next sign-in or refresh |
 | BeepBar restarts offline | With the same stored sign-in as the last confirmed one, the saved course list shows your folder names; otherwise default names. Sync, pending choices, recovery and changes wait for Moodle. The last sync result also shows only after that | Refresh the courses when online |
 

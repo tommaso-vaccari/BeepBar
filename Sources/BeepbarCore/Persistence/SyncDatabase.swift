@@ -275,6 +275,18 @@ public actor SyncDatabase {
         }
     }
 
+    /// Every registered path, those with an owner first: what a picked folder is compared against
+    /// to find its record under another spelling (`FileStore.directoryIdentity`).
+    public func registeredRootPaths() throws -> [String] {
+        try withStatement("SELECT canonical_path FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id ORDER BY root_owners.root_id IS NULL") { statement in
+            var paths: [String] = []
+            while try stepRow(statement) {
+                if let path = text(statement, 0) { paths.append(path) }
+            }
+            return paths
+        }
+    }
+
     /// Looks a folder up by its canonical and formerly picked paths. Never writes. One statement,
     /// so both paths and the owner come from the same snapshot. Paths are matched byte for byte, so
     /// `canonicalPath` must be the canonical on-disk path, or a registered folder reads as unregistered.

@@ -21,7 +21,8 @@ struct EngineCoursesTests {
         let scopes: GatedCourseScopes
         let access = FakeRootAccess()
 
-        static func make(token: String? = "A", seed: Bool = true) async throws -> Install {
+        /// `owned: false` is a 4.0.x installation: the records carry no owner.
+        static func make(token: String? = "A", seed: Bool = true, owned: Bool = true) async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"))
@@ -30,7 +31,7 @@ struct EngineCoursesTests {
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
             // The folder is the account's (#581): the user `FakeCourseAPI` answers with by default.
             let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 1))
-            _ = try await database.bindRoot(id: rootID, owner: owner)
+            if owned { _ = try await database.bindRoot(id: rootID, owner: owner) }
             if seed {
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Analisi", localFolder: "Analisi I", enabled: true))
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: 2, displayName: "Fisica", localFolder: "Fisica", enabled: false))
@@ -42,7 +43,7 @@ struct EngineCoursesTests {
             let verified = VerifiedIdentityRecord(
                 siteID: owner.siteID, userID: owner.userID,
                 fingerprint: CourseListSnapshot.credentialFingerprint(token: "A", siteID: owner.siteID))
-            fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity)
+            if owned { fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity) }
             if seed { fakes.settings.set(.strings(["1"]), for: EngineSettings.Key.enabledCourses) }
             return Install(
                 root: root, database: database, rootID: rootID, storeFolder: root.appendingPathComponent("support", isDirectory: true),

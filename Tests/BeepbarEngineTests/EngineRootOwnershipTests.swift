@@ -1,0 +1,449 @@
+import BeepbarCore
+import Foundation
+import Testing
+
+@testable import BeepbarEngine
+
+/// Root ownership (#581): the folder opens only for the account recorded as its owner.
+@Suite(.timeLimit(.minutes(1)))
+struct EngineRootOwnershipTests {
+    // MARK: Fixtures
+
+    private typealias Install = EngineCoursesTests.Install
+
+    private struct App {
+        let install: Install
+        let engine: BeepbarEngine
+        let runner: FakeSyncRunner
+        let recorder: EventRecorder
+
+        var snapshot: EngineSnapshot { engine.snapshot() }
+
+        func until(_ condition: (EngineSnapshot) -> Bool) async {
+            while true {
+                let current = engine.snapshot()
+                if condition(current) || Task.isCancelled { return }
+                await recorder.waitForGeneration(current.generation + 1)
+            }
+        }
+
+        /// Submits a command and returns once the actor has published for it.
+        @discardableResult func run(_ command: EngineCommand) async -> EngineStatus {
+            let before = snapshot.generation
+            let status = engine.submit(command)
+            if status == .ok { await until { $0.generation > before } }
+            return status
+        }
+
+        func refresh() async {
+            #expect(engine.submit(.refreshCourses) == .ok)
+            await until { $0.courses.freshness == .current && !$0.courses.isLoading }
+            await engine.settleCourseListIO()
+        }
+
+        func signIn(_ token: String, user: Int) async {
+            install.answer(token, user: user)
+            let epoch = snapshot.account.accountEpoch
+            #expect(engine.submit(.completeLogin(callbackURL: callback(token), cookies: [])) == .ok)
+            await until { $0.account.accountEpoch > epoch && $0.account.state == .connected && !$0.courses.isLoading }
+            await engine.courseRuntime.rootTask?.value
+            await engine.settleCourseListIO()
+        }
+
+        func signOut() async {
+            #expect(engine.submit(.signOut) == .ok)
+            await until { $0.account.state == .notConnected }
+        }
+
+        /// `.setRoot`, returning once the adoption is over.
+        func choose(_ folder: URL) async {
+            #expect(await run(.setRoot(folder.path)) == .ok)
+            await engine.courseRuntime.rootTask?.value
+        }
+    }
+
+    private func start(
+        _ install: Install, runner: FakeSyncRunner = FakeSyncRunner(),
+        configure: (inout EnginePlatform) -> Void = { _ in }
+    ) async -> App {
+        install.answer("A", user: 1)
+        var platform = install.platform(withAccess: true)
+        platform.syncRunner = { _ in runner }
+        configure(&platform)
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
+        return App(install: install, engine: engine, runner: runner, recorder: recorder)
+    }
+
+    private func folder(_ name: String, files: [String] = []) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("EngineOwnership-\(name)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        for file in files { try Data("local".utf8).write(to: url.appendingPathComponent(file)) }
+        return url
+    }
+
+    private static let owner = SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 1)
+
+    /// The database and the folder's files, byte for byte (the engine's own list cache aside).
+    private func contents(_ root: URL) throws -> [String: Data] {
+        var result: [String: Data] = [:]
+        for path in try FileManager.default.subpathsOfDirectory(atPath: root.path) where !path.hasPrefix("support") && !path.hasSuffix("-shm") {
+            let url = root.appendingPathComponent(path)
+            var isDirectory: ObjCBool = false
+            _ = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+            result[path] = isDirectory.boolValue ? Data() : try Data(contentsOf: url)
+        }
+        return result
+    }
+
+    // MARK: Upgrade
+
+    @Test func aSingleAccountUpgradeBindsWithoutAsking() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        #expect(app.snapshot.root.state == .unverified)
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .authorized && app.snapshot.root.confirmation == nil && app.snapshot.root.message == nil)
+        #expect(try await install.database.rootOwner(id: install.rootID) == Self.owner)
+        #expect(app.snapshot.courses.courses.first { $0.id == 1 }?.folder == "Analisi I")
+    }
+
+    /// No credential at the first launch: whoever signs in later must say the folder is theirs.
+    @Test func anUpgradeWhileSignedOutAsksBeforeBinding() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+        #expect(app.engine.submit(.startSync(.all)) == .state)
+    }
+
+    @Test func aLaterSignInNeverBindsByItself() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        install.fakes.settings.set(.bool(true), for: EngineSettings.Key.credentialExpired)
+        let app = await start(install)
+        await app.signIn("B", user: 1)
+        #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+    }
+
+    /// A sign-out drops the upgrade credential: even the same token no longer binds silently.
+    @Test func signingOutBeforeValidationDropsTheSilentBinding() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signOut()
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+    }
+
+    /// The process ends between validation and binding: the record is still there at the next launch.
+    @Test func aBindingThatDidNotHappenIsRetriedAtTheNextLaunch() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        let first = await start(install) { $0.courseScopes = UnboundScopes(install.scopes) }
+        #expect(first.engine.submit(.refreshCourses) == .ok)
+        await first.until { $0.courses.freshness == .current }
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+        first.engine.requestShutdown()
+        await first.until { $0.isShutDown }
+
+        let second = await start(install)
+        await second.refresh()
+        #expect(second.snapshot.root.state == .authorized)
+        #expect(try await install.database.rootOwner(id: install.rootID) == Self.owner)
+    }
+
+    // MARK: Contradicting evidence
+
+    @Test func anotherAcceptedAccountRefusesTheUpgrade() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        let prior = PriorAccount(siteID: MoodleSite.site(id: nil).id, accountID: 2)
+        let app = await start(install) { $0.priorAccount = { prior } }
+        await app.refresh()
+        #expect(app.snapshot.root.state == .conflictingEvidence && app.snapshot.root.confirmation == nil)
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+        #expect(app.engine.submit(.startSync(.all)) == .state)
+        // Choosing the folder again does not get around it.
+        await app.choose(install.root)
+        #expect(app.snapshot.root.state == .conflictingEvidence)
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+    }
+
+    /// A match is not enough for an account that signed in after the upgrade.
+    @Test func matchingEvidenceDoesNotBindALaterSignIn() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let prior = PriorAccount(siteID: MoodleSite.site(id: nil).id, accountID: 1)
+        let app = await start(install) { $0.priorAccount = { prior } }
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+    }
+
+    @Test func thePriorAccountFileIsReadOnlyAndStrict() throws {
+        let directory = try folder("prior")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("materials-accepted-account-v1.json")
+        #expect(PriorAccount.read(databaseDirectory: directory) == nil)
+        let valid = Data(#"{"version":1,"siteID":"polimi","accountID":7}"#.utf8)
+        try valid.write(to: file)
+        #expect(PriorAccount.read(databaseDirectory: directory) == PriorAccount(siteID: "polimi", accountID: 7))
+        #expect(try Data(contentsOf: file) == valid)
+        for bad in [#"{"version":2,"siteID":"polimi","accountID":7}"#, "not json", #"{"version":1,"siteID":"polimi","accountID":0}"#] {
+            try Data(bad.utf8).write(to: file)
+            #expect(PriorAccount.read(databaseDirectory: directory) == nil)
+        }
+    }
+
+    // MARK: Another account
+
+    @Test func anotherUserChangesNothingAndTheOwnerGetsEverythingBack() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try Data("mine".utf8).write(to: install.root.appendingPathComponent("notes.txt"))
+        let app = await start(install)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .authorized)
+        await app.signOut()
+        let before = try contents(install.root)
+
+        await app.signIn("B", user: 2)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .differentOwner && app.snapshot.root.message != nil)
+        #expect(app.snapshot.courses.courses.count == 2)
+        #expect(app.snapshot.choices == ChoicesSnapshot())
+        #expect(app.snapshot.courses.courses.first { $0.id == 1 }?.folder != "Analisi I", "the owner's folder names were shown")
+        #expect(app.engine.submit(.startSync(.all)) == .state)
+        await app.run(.showMaterials(courseID: 1))
+        #expect(app.snapshot.materials.files.isEmpty)
+        #expect(app.engine.submit(.setCourseEnabled(id: 2, enabled: true)) == .ok)
+        await app.choose(install.root)
+        #expect(app.snapshot.root.state == .differentOwner)
+        #expect(!app.snapshot.settings.enabledCourses.contains(2), "a course of a closed folder was changed")
+        #expect(app.runner.requests.isEmpty && app.runner.recoverCount == 0 && app.runner.resolutions.isEmpty)
+        await app.engine.awaitScopeWrites()
+        #expect(try contents(install.root) == before)
+
+        await app.signOut()
+        await app.signIn("A2", user: 1)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .authorized)
+        #expect(app.snapshot.courses.courses.first { $0.id == 1 }?.folder == "Analisi I")
+    }
+
+    /// The same user id on another site is another account.
+    @Test func theSameUserIDOnAnotherSiteIsRefused() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signOut()
+        await app.run(.updateSettings([.moodleSite("unipd-stem")]))
+        await app.signIn("B", user: 1)
+        #expect(app.snapshot.root.state == .differentOwner)
+        #expect(try await install.database.scopes(rootID: install.rootID).contains(where: \.enabled))
+    }
+
+    @Test func aSignInOfAnotherUserDuringARunDiscardsItAndClosesTheFolder() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let runner = FakeSyncRunner()
+        let gate = PlainGate()
+        runner.script { _, _ in await gate.wait(); return FakeSyncRunner.progress(added: 9) }
+        let app = await start(install, runner: runner)
+        await app.refresh()
+        #expect(app.engine.submit(.startSync(.all)) == .ok)
+        for await _ in runner.started { break }
+        install.answer("B", user: 2)
+        #expect(app.engine.submit(.completeLogin(callbackURL: callback("B"), cookies: [])) == .ok)
+        await app.until { $0.root.state == .differentOwner }
+        gate.open()
+        await app.until { !$0.sync.isActive }
+        #expect(app.snapshot.sync.summary == nil && app.snapshot.sync.recentRuns.isEmpty)
+    }
+
+    @Test func aSignInDuringAnAdoptionNeverOpensTheFolderForTheWrongAccount() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let other = try folder("other")
+        defer { try? FileManager.default.removeItem(at: other) }
+        let app = await start(install)
+        await app.refresh()
+        let gate = PlainGate()
+        let (registered, continuation) = AsyncStream.makeStream(of: Void.self)
+        install.scopes.afterAdopting { continuation.yield(); await gate.wait() }
+        #expect(app.engine.submit(.setRoot(other.path)) == .ok)
+        for await _ in registered { break }
+        install.scopes.afterAdopting {}
+        install.answer("B", user: 2)
+        let epoch = app.snapshot.account.accountEpoch
+        #expect(app.engine.submit(.completeLogin(callbackURL: callback("B"), cookies: [])) == .ok)
+        await app.until { $0.account.accountEpoch > epoch }
+        gate.open()
+        await app.until { !$0.courses.isLoading && $0.root.state == .differentOwner }
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.root.state != .authorized)
+        #expect(app.snapshot.settings.rootPath == install.root.path, "the folder of the previous account was adopted")
+    }
+
+    // MARK: Folders
+
+    @Test func aNewEmptyFolderIsAdoptedSilently() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let empty = try folder("empty", files: [".DS_Store", "desktop.ini"])
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let app = await start(install)
+        await app.refresh()
+        await app.choose(empty)
+        #expect(app.snapshot.settings.rootPath == empty.path && app.snapshot.root.state == .authorized)
+        let id = try #require(app.snapshot.settings.rootID)
+        #expect(try await install.database.rootOwner(id: id) == Self.owner)
+        #expect(try await install.database.rootOwner(id: install.rootID) == Self.owner)
+    }
+
+    @Test func aNonEmptyFolderNeedsTheConfirmationOnScreen() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let full = try folder("full", files: ["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: full) }
+        let app = await start(install)
+        await app.refresh()
+        await app.choose(full)
+        let first = try #require(app.snapshot.root.confirmation)
+        #expect(first.reason == .folderNotEmpty && first.path == full.path && first.userID == 1)
+        #expect(app.snapshot.settings.rootPath == install.root.path && app.snapshot.root.state == .authorized)
+        #expect(try await install.database.rootID(canonicalPath: full.path) == nil)
+
+        // Asked again, the earlier question is stale.
+        await app.choose(full)
+        let second = try #require(app.snapshot.root.confirmation)
+        #expect(second != first)
+        #expect(app.engine.submit(.confirmRootOwnership(first)) == .state)
+        #expect(try await install.database.rootID(canonicalPath: full.path) == nil)
+
+        await app.run(.confirmRootOwnership(second))
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.settings.rootPath == full.path && app.snapshot.root.state == .authorized)
+        #expect(try Data(contentsOf: full.appendingPathComponent("a.pdf")) == Data("local".utf8))
+    }
+
+    @Test func aConfirmationFromBeforeASignInIsRefused() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        let question = try #require(app.snapshot.root.confirmation)
+        await app.signOut()
+        #expect(app.engine.submit(.confirmRootOwnership(question)) == .state)
+        await app.signIn("B", user: 2)
+        #expect(app.engine.submit(.confirmRootOwnership(question)) == .state)
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+    }
+
+    @Test func confirmingUnownedRecordsBindsThem() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        await app.run(.confirmRootOwnership(try #require(app.snapshot.root.confirmation)))
+        await app.until { $0.root.state == .authorized }
+        #expect(try await install.database.rootOwner(id: install.rootID) == Self.owner)
+        #expect(app.snapshot.settings.rootID == install.rootID)
+    }
+
+    @Test func anUnreadableFolderIsNotTakenForEmpty() async throws {
+        let locked = try folder("locked")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
+            try? FileManager.default.removeItem(at: locked)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        #expect(!SyncDatabaseCourseScopes.isEmptyFolder(locked.path))
+        #expect(!SyncDatabaseCourseScopes.isEmptyFolder(locked.appendingPathComponent("missing").path))
+    }
+
+    // MARK: Signed out
+
+    @Test func aFolderChosenWhileSignedOutIsAdoptedAtSignIn() async throws {
+        let install = try await Install.make(token: nil)
+        defer { install.remove() }
+        let empty = try folder("later")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let app = await start(install)
+        let before = try contents(install.root)
+        await app.choose(empty)
+        #expect(app.snapshot.settings.rootPath == empty.path && app.snapshot.settings.rootID == nil)
+        #expect(app.snapshot.root.state == .unverified)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: empty.path).isEmpty)
+        #expect(try contents(install.root) == before)
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID != nil)
+    }
+
+    // MARK: Offline restart
+
+    @Test func anOfflineRestartShowsFolderNamesOnlyForTheSameSignIn() async throws {
+        for (token, names) in [("A", true), ("B", false)] {
+            let install = try await Install.make(token: token)
+            defer { install.remove() }
+            try await install.save([remoteCourse(1, "Analisi")], token: token)
+            let app = await start(install)
+            await app.until { !$0.courses.courses.isEmpty }
+            #expect((app.snapshot.courses.courses.first?.folder == "Analisi I") == names)
+            #expect(app.snapshot.root.state == .unverified)
+            #expect(app.engine.submit(.setCourseEnabled(id: 1, enabled: false)) == .ok)
+            await app.until { $0.lastRejection == .state }
+            #expect(app.snapshot.settings.enabledCourses == [1])
+            #expect(app.runner.requests.isEmpty)
+        }
+    }
+
+    // MARK: Schedule
+
+    @Test func aRefusedFolderArmsNothing() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
+        let app = await start(install)
+        #expect(app.snapshot.sync.schedule.isWanted, "the same sign-in as before keeps its schedule")
+        await app.signOut()
+        await app.signIn("B", user: 2)
+        #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
+        await app.run(.hostTick)
+        #expect(!app.snapshot.sync.isActive && app.runner.requests.isEmpty)
+    }
+}
+
+private func callback(_ token: String) -> URL {
+    URL(string: "moodlemobile://token=" + Data("site:::\(token)".utf8).base64EncodedString())!
+}
+
+private extension EngineCoursesTests.Install {
+    func answer(_ token: String, user: Int) {
+        fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
+        api.answer(token, userID: user, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+    }
+}
+
+/// The process stops before the owner is written.
+private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
+    private let inner: any CourseScopeStore
+    init(_ inner: any CourseScopeStore) { self.inner = inner }
+    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
+    func scopes(rootID: UUID) async throws -> [SyncScope] { try await inner.scopes(rootID: rootID) }
+    func upsertScope(_ scope: SyncScope) async throws { try await inner.upsertScope(scope) }
+    func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
+        try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
+    }
+    func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
+    func disableAllScopes(rootID: UUID) async throws { try await inner.disableAllScopes(rootID: rootID) }
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await inner.rootOwner(rootID: rootID) }
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? { nil }
+}

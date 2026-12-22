@@ -218,6 +218,12 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: course.id == 1 ? "Synthetic course" : "Synthetic course \(course.id)", enabled: true))
             }
             guard let defaults = UserDefaults(suiteName: root.appending(path: "defaults").path) else { throw UIFixtureError.unexpectedResponse }
+            if scenario.name == "motion-session" {
+                // The Watchlist is measured with content: synthetic bookmarks, saved before the
+                // controller first reads them. Their ids are the fixture browser's.
+                defaults.set(try PropertyListEncoder().encode(Self.motionBookmarks(courses: Array(courses.prefix(scenario.enabledScopeCount)))),
+                             forKey: RecordingsController.studyKey(owner: 7))
+            }
             let session = UIFixtureProtocol.session()
             let browser = UIFixtureBrowser(count: scenario.recordingsCount, showcase: showcase)
             let actions = UIFixtureActions()
@@ -247,6 +253,20 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             try? FileManager.default.removeItem(at: root)
             throw error
         }
+    }
+
+    static let motionBookmarksPerCourse = 3
+
+    private static func motionBookmarks(courses: [RemoteCourseSummary]) -> RecordingsStudyState {
+        var state = RecordingsStudyState()
+        for course in courses {
+            for index in 0..<motionBookmarksPerCourse {
+                let id = "fixture-\(index)"
+                let recording = RecmanRecording(id: id, courseCode: course.shortName, academicYear: 2026, title: "Synthetic lecture \(index)", recordedAt: Date(timeIntervalSince1970: 1_791_504_000 - Double(index) * 3_600), kind: "Lecture", duration: "60 min", size: nil, previewURL: URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link&transfer_id=\(id)")!)
+                state.bookmarks.append(.init(recording: recording, courseName: course.displayName))
+            }
+        }
+        return state
     }
 
     private init(root: URL, rootID: UUID, token: String, session: URLSession, controller: WeBeepAuthenticationController, database: SyncDatabase, defaults: UserDefaults, browser: UIFixtureBrowser, actions: UIFixtureActions, scenario: UIFixtureScenario) {
@@ -456,6 +476,12 @@ struct UIFixtureRunConditions: Codable, Equatable {
 /// Conditions at both ends of one `motion-session` run, and the commit the bundle was built from
 /// (`BeepbarSourceSHA`, written into its Info.plist by scripts/profile-app.py; absent otherwise).
 struct UIFixtureMotionRun: Codable {
+    /// New for every launch: the checker refuses the same run counted twice.
+    let runID: UUID
+    /// Seconds since 1970 at the start of the measurement.
+    let startedAt: Double
+    /// Bookmarks the Watchlist had to show.
+    let watchlistBookmarks: Int
     let sourceSHA: String?
     let start: UIFixtureRunConditions
     let end: UIFixtureRunConditions
@@ -473,6 +499,8 @@ struct UIFixtureResizeRepetition: Codable {
     let startSize: Size
     let peakSize: Size
     let endSize: Size
+    /// The window stayed inside the screen's visible frame at every step.
+    let onScreen: Bool
 }
 
 struct UIFixtureReport: Encodable {
@@ -558,7 +586,21 @@ struct UIFixtureReport: Encodable {
         generation += 1
         let generation = generation
         timing = UIFixtureWindowTiming(); contentMilliseconds = [:]; timedOut = false
-        let router = ShellRouter(); router.go(scenario.page); self.router = router
+        let router = ShellRouter(); self.router = router
+        if scenario.name == "motion-session" {
+            // As BeepbarApp.configureShell does, so a page change also selects the Recordings
+            // destination. Kept equal by hand: the app's closure is not reachable from here.
+            _ = fixture.controller.recordings
+            router.didNavigate = { [weak authentication = fixture.controller] page in
+                guard let recordings = authentication?.recordingsIfCreated else { return }
+                switch page {
+                case .watchlist: recordings.selectDestination(.watchlist)
+                case .course(let id): recordings.selectDestination(.course(id))
+                default: break
+                }
+            }
+        }
+        router.go(scenario.page)
         openedAt = DispatchTime.now().uptimeNanoseconds
         PerformanceTrace.shared.event("ui.fixtureOpen", category: .ui)
         // The immutable fixture is automated: disabling controls prevents a user click/shortcut
@@ -771,43 +813,56 @@ struct UIFixtureReport: Encodable {
     /// `UIMotionMeter` and wrapped in a `ui.motion.*` signpost so Instruments' Hitches line up with it.
     /// Cycles: BEEPBAR_UI_MOTION_CYCLES (default 8). Real sleeps are fine: this is the DEBUG harness.
     private func runMotionSession() async throws {
-        guard let router, let window, let view = window.contentView else { throw UIFixtureError.missingContent }
+        guard let router, let window, let view = window.contentView, let screen = window.screen,
+              let recordings = fixture?.controller.recordings else { throw UIFixtureError.missingContent }
         let cycles = ProcessInfo.processInfo.environment["BEEPBAR_UI_MOTION_CYCLES"].flatMap(Int.init) ?? 8
         let trace = PerformanceTrace.shared
         let meter = UIMotionMeter(); motionMeter = meter
+        // Idle frames dilute the percentiles, so each repetition is metered for the animation's
+        // declared length plus this tail.
+        let tailMilliseconds = 100
+        let grow = CGSize(width: 260, height: 140)
+        // Centre the largest size the resize reaches (it grows right and down), before anything
+        // is measured, so every step stays on screen.
+        let visible = screen.visibleFrame
+        window.setFrameOrigin(NSPoint(x: visible.midX - (window.frame.width + grow.width) / 2,
+                                      y: visible.midY - (window.frame.height - grow.height) / 2))
         func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
-        /// One measured phase repetition: signpost interval + frame meter.
+        /// One measured repetition: signpost interval + frame meter.
         /// Signpost names must be literals; the report's phase name is the part after `ui.motion.`.
-        func phase(_ signpost: StaticString, step: ((Int) -> Void)? = nil, _ body: () async throws -> Void) async throws {
+        func phase(_ signpost: StaticString, active: Int, action: () -> Void, step: (() -> Void)? = nil,
+                   settle: (() async throws -> Void)? = nil) async throws {
             let name = String("\(signpost)".dropFirst("ui.motion.".count))
             let state = trace.begin(signpost, category: .ui)
             defer { trace.end(signpost, category: .ui, state: state) }
-            try await meter.measure(name, in: view, step: step, body)
+            try await meter.measure(name, activeMilliseconds: Double(active), in: view, action: action, step: step,
+                                    settle: settle ?? { try await pause(active + tailMilliseconds) })
         }
         try await pause(2_000)  // Home settles, first sync/listing work drains
+        let startedAt = Date().timeIntervalSince1970
         let startConditions = try UIFixtureRunConditions.read(for: window)
-        // Longest entrance is 0.34 s + 0.14 s delay; 900 ms covers it and the tail.
-        let transitions: [(StaticString, ShellPage)] = [("ui.motion.navigate.course", .course(1)), ("ui.motion.navigate.home", .home), ("ui.motion.navigate.watchlist", .watchlist), ("ui.motion.navigate.home2", .home), ("ui.motion.navigate.news", .news), ("ui.motion.navigate.home3", .home)]
+        // Declared lengths, delay included (scripts/check-motion-runs.py holds the same table):
+        // Home: card histogram wipe, 0.405 + 0.6 s; course page: lesson rows, 0.18 + 5 x 0.035 +
+        // 0.34 s; Watchlist and News: page entrance, 0.11 + 0.34 s.
+        let transitions: [(StaticString, ShellPage, Int)] = [("ui.motion.navigate.course", .course(1), 700), ("ui.motion.navigate.home", .home, 1_010), ("ui.motion.navigate.watchlist", .watchlist, 450), ("ui.motion.navigate.home2", .home, 1_010), ("ui.motion.navigate.news", .news, 450), ("ui.motion.navigate.home3", .home, 1_010)]
         for _ in 0..<cycles {
-            for (name, page) in transitions { try await phase(name) { router.go(page); try await pause(900) } }
+            for (name, page, active) in transitions { try await phase(name, active: active) { router.go(page) } }
         }
-        // The sidebar button and ⌃⌘S path: `ShellRouter.toggleSidebar`.
+        // The sidebar button and ⌃⌘S path: `ShellRouter.toggleSidebar`. NavigationSplitView
+        // declares no length; 500 ms is the window it is given.
         for _ in 0..<cycles {
-            try await phase("ui.motion.sidebar.hide") { router.toggleSidebar(); try await pause(900) }
-            try await phase("ui.motion.sidebar.show") { router.toggleSidebar(); try await pause(900) }
+            try await phase("ui.motion.sidebar.hide", active: 500) { router.toggleSidebar() }
+            try await phase("ui.motion.sidebar.show", active: 500) { router.toggleSidebar() }
         }
-        // ⌘/ sheet over the scrim.
+        // ⌘/ sheet over the scrim: `OverlayKind.keys`, 0.34 s in and 0.22 s out.
         for _ in 0..<cycles {
-            try await phase("ui.motion.overlay.open") { router.showsShortcuts = true; try await pause(700) }
-            try await phase("ui.motion.overlay.close") { router.showsShortcuts = false; try await pause(700) }
+            try await phase("ui.motion.overlay.open", active: 340) { router.showsShortcuts = true }
+            try await phase("ui.motion.overlay.close", active: 220) { router.showsShortcuts = false }
         }
         // Live resize: 90 frame-locked steps out and 90 back, driven from the display link itself.
-        // A repetition is metered until step 180 plus `resizeTailMilliseconds`, which catches the
-        // frames the last steps cause without diluting the percentiles with idle ones.
-        let resizeTailMilliseconds = 100
+        // A repetition is metered until step 180 plus the tail.
         let resizeDeadlineSeconds = 15  // only a stalled display link gets here
         let base = window.frame
-        let grow = CGSize(width: 260, height: 140)
         func size(_ value: CGSize) -> UIFixtureResizeRepetition.Size { .init(width: value.width, height: value.height) }
         var repetitions: [UIFixtureResizeRepetition] = []
         for _ in 0..<max(1, cycles / 2) {
@@ -815,29 +870,33 @@ struct UIFixtureReport: Encodable {
             var peak = start
             var completed = 0
             var began = 0.0, ended = 0.0
+            var onScreen = visible.insetBy(dx: -0.5, dy: -0.5).contains(window.frame)
             let (stepsDone, signal) = AsyncStream<Void>.makeStream()
-            try await phase("ui.motion.resize", step: { index in
-                guard index < 180 else { return }
+            let step = {
+                guard completed < 180 else { return }
                 if completed == 0 { began = CACurrentMediaTime() }
-                let t = index < 90 ? Double(index + 1) / 90 : Double(180 - index) / 90
+                let t = completed < 90 ? Double(completed + 1) / 90 : Double(180 - completed) / 90
                 window.setFrame(NSRect(x: base.minX, y: base.maxY - base.height - grow.height * t, width: base.width + grow.width * t, height: base.height + grow.height * t), display: true)
                 completed += 1
                 ended = CACurrentMediaTime()
                 peak = CGSize(width: max(peak.width, window.frame.width), height: max(peak.height, window.frame.height))
+                onScreen = onScreen && visible.insetBy(dx: -0.5, dy: -0.5).contains(window.frame)
                 if completed == 180 { signal.finish() }
-            }) {
+            }
+            try await phase("ui.motion.resize", active: 0, action: step, step: step) {
                 let deadline = Task {
                     try? await Task.sleep(for: .seconds(resizeDeadlineSeconds))
                     signal.finish()
                 }
                 defer { deadline.cancel() }
                 for await _ in stepsDone {}
-                try await pause(resizeTailMilliseconds)
+                try await pause(tailMilliseconds)
             }
-            repetitions.append(.init(completedSteps: completed, durationMilliseconds: (ended - began) * 1000, baseSize: size(base.size), startSize: size(start), peakSize: size(peak), endSize: size(window.frame.size)))
+            repetitions.append(.init(completedSteps: completed, durationMilliseconds: (ended - began) * 1000, baseSize: size(base.size), startSize: size(start), peakSize: size(peak), endSize: size(window.frame.size), onScreen: onScreen))
         }
         motionResize = repetitions
-        motionRun = UIFixtureMotionRun(sourceSHA: Bundle.main.object(forInfoDictionaryKey: "BeepbarSourceSHA") as? String,
+        motionRun = UIFixtureMotionRun(runID: UUID(), startedAt: startedAt, watchlistBookmarks: recordings.study.bookmarks.count,
+                                       sourceSHA: Bundle.main.object(forInfoDictionaryKey: "BeepbarSourceSHA") as? String,
                                        start: startConditions, end: try UIFixtureRunConditions.read(for: window))
         window.setFrame(base, display: true)
         try await pause(500)

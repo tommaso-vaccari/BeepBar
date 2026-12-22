@@ -60,6 +60,14 @@ import BeepbarCore
         #expect(FileManager.default.fileExists(atPath: large.root.path))
     }
 
+    /// The motion scenario's Watchlist has content, saved where the real controller reads it.
+    @Test func motionFixtureSeedsItsWatchlist() async throws {
+        let fixture = try await UIFixture.make(scenario("motion-session"))
+        defer { fixture.dispose() }
+        fixture.controller.recordings.selectDestination(.watchlist)
+        #expect(fixture.controller.recordings.study.bookmarks.count == 8 * UIFixture.motionBookmarksPerCourse)
+    }
+
     /// An unknown address still enters the fixture protocol and fails; it cannot fall through
     /// to real DNS/network or expose a synthetic credential to a different host.
     @Test func unknownNetworkRequestFailsClosed() async throws {

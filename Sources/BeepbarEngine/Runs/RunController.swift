@@ -227,6 +227,8 @@ extension BeepbarEngine {
         runtime.trigger = .manual
         state.sync.activeOperationID = nil
         state.sync.progress = nil
+        // The run may have changed the files on screen.
+        refreshOpenMaterials()
     }
 
     private func loadRunToken() throws -> String {

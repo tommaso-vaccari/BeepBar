@@ -10,6 +10,7 @@
     "counts",
     "lessons",
     "files",
+    "materials",
     "targetLessonId",
     "markTargetLessonId"
   ],
@@ -98,6 +99,9 @@
         "$ref": "#/$defs/material"
       }
     },
+    "materials": {
+      "$ref": "#/$defs/materialsStatus"
+    },
     "targetLessonId": {
       "type": [
         "string",
@@ -112,6 +116,71 @@
     }
   },
   "$defs": {
+    "materialsStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isLoaded",
+        "isLoading",
+        "isBusy",
+        "problem",
+        "undo"
+      ],
+      "properties": {
+        "isLoaded": {
+          "type": "boolean"
+        },
+        "isLoading": {
+          "type": "boolean"
+        },
+        "isBusy": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "text"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "confirmExtension",
+                "failed"
+              ]
+            },
+            "text": {
+              "type": "string"
+            }
+          }
+        },
+        "undo": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "text",
+            "depth"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "depth": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
     "courseCard": {
       "type": "object",
       "additionalProperties": false,
@@ -267,7 +336,8 @@
         "modified",
         "bytes",
         "state",
-        "updatedOnMoodle"
+        "updatedOnMoodle",
+        "isLocallyModified"
       ],
       "properties": {
         "id": {
@@ -315,6 +385,9 @@
           ]
         },
         "updatedOnMoodle": {
+          "type": "boolean"
+        },
+        "isLocallyModified": {
           "type": "boolean"
         }
       }

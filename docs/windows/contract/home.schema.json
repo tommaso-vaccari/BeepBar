@@ -319,7 +319,8 @@
         "modified",
         "bytes",
         "state",
-        "updatedOnMoodle"
+        "updatedOnMoodle",
+        "isLocallyModified"
       ],
       "properties": {
         "id": {
@@ -367,6 +368,9 @@
           ]
         },
         "updatedOnMoodle": {
+          "type": "boolean"
+        },
+        "isLocallyModified": {
           "type": "boolean"
         }
       }

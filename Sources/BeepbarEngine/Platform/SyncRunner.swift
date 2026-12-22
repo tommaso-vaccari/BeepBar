@@ -199,6 +199,11 @@ public struct EngineRootServices: Sendable {
         scopes = SyncDatabaseCourseScopes(database: database, gate: gate)
     }
 
+    /// The files of the courses (#460). `fileStore` replaces the default one, e.g. with a fake Trash.
+    public func materials(fileStore: FileStore? = nil) -> CoreMaterialsStore {
+        CoreMaterialsStore(database: database, gate: gate, fileStore: fileStore)
+    }
+
     /// The runner for one site's API client and downloader.
     public func runner(
         apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,

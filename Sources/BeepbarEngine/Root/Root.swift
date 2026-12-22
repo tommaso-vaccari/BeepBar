@@ -22,7 +22,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         if existing == nil, let picked = root.legacyPath, picked != root.path { legacy = try await database.rootID(canonicalPath: picked) }
         let id = existing ?? legacy ?? UUID()
         try await database.registerRoot(id: id, canonicalPath: root.path, securityBookmark: root.bookmark)
-        let report = try await gate.withLease(.recovering) {
+        let report = try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             try await RecoveryCoordinator(rootID: id, database: database, fileStore: try FileStore(root: url)).recover()
         }
         guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
@@ -105,6 +105,7 @@ extension BeepbarEngine {
         state.courses.recoveryBlocked = false
         // The old folder's choices are not the new folder's (the new one's are read by restoreSyncResult).
         purgeChoices()
+        purgeMaterials()
         // The old folder's result and announcements are not the new folder's (#457, #410).
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil

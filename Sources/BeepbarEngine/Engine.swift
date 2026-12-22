@@ -52,6 +52,14 @@ public enum EngineCommand: Sendable, Equatable {
     case setCourseColor(id: Int64, hue: Int)
     /// The selected courses go back to their automatic colour (4.0.x «Ripristina i colori della palette»).
     case resetCourseColors
+    /// The page of a course is on screen: its files are read, and read again after every sync until another page
+    /// or `nil` (left). `.state` without a folder or while recovery is blocked (#460).
+    case showMaterials(courseID: Int64?)
+    /// Acts on one listed file (`MaterialsSnapshot.files`). Waits for a sync to end; `.busy` while another
+    /// file action is going. The outcome is in `MaterialsSnapshot`.
+    case changeMaterial(courseID: Int64, id: String, MaterialChange)
+    /// Takes back the last file action of this session. `.state` when there is none.
+    case undoMaterialChange
     /// Makes the picked absolute path the sync folder, through `RootAccess`.
     case setRoot(String)
     /// Starts a manual run over every enabled course, or over one. Refused while a run, a course list
@@ -129,6 +137,8 @@ public struct EnginePlatform: Sendable {
     public var rootAccess: (any RootAccess)?
     /// The runs' seam for one site (`CoreSyncRunner`); `nil`: `.startSync` is `.unsupported`.
     public var syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)?
+    /// The files of the courses (`EngineRootServices.materials`); `nil`: their commands are `.unsupported`.
+    public var materials: (any MaterialsStore)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -136,7 +146,7 @@ public struct EnginePlatform: Sendable {
         log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil,
         courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
-        syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil
+        syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -150,6 +160,7 @@ public struct EnginePlatform: Sendable {
         self.courseScopes = courseScopes
         self.rootAccess = rootAccess
         self.syncRunner = syncRunner
+        self.materials = materials
     }
 }
 
@@ -166,6 +177,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var notifications: NotificationsSnapshot
     /// Conflicts and remote changes waiting for a choice, and the recovery state (`PENDING_CHOICES`, model 9, #459).
     public internal(set) var choices = ChoicesSnapshot()
+    /// The files of the courses read in this session, and the student's last action on them (#460).
+    public internal(set) var materials = MaterialsSnapshot()
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -302,6 +315,7 @@ public actor BeepbarEngine {
     var courseRuntime = CourseRuntime()
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
+    var materialsRuntime = MaterialsRuntime()
     var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
     private let statusCoalescer = StatusCoalescer()
@@ -437,6 +451,27 @@ public actor BeepbarEngine {
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
         case .resetCourseColors:
             guard box.read().account.state != .notConnected else { return .notSignedIn }
+        case .showMaterials(let id):
+            guard platform.materials != nil else { return .unsupported }
+            guard let id else { break }
+            guard id > 0 else { return .invalidArgument }
+            let current = box.read()
+            if let refusal = current.materialsRefusal { return refusal }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+        case .changeMaterial(let courseID, let id, let change):
+            guard platform.materials != nil else { return .unsupported }
+            let current = box.read()
+            if let refusal = current.materialsRefusal { return refusal }
+            guard let file = current.materials.files[courseID]?.first(where: { $0.id == id }) else { return .notFound }
+            if case .move(let folder) = change, Self.destination(folder, of: file) == nil { return .invalidArgument }
+            if change == .downloadAgain, file.state != .excluded { return .state }
+            guard !current.materials.isBusy else { return .busy }
+        case .undoMaterialChange:
+            guard platform.materials != nil else { return .unsupported }
+            let current = box.read()
+            if let refusal = current.materialsRefusal { return refusal }
+            guard current.materials.undoDepth > 0 else { return .state }
+            guard !current.materials.isBusy else { return .busy }
         case .setRoot(let path):
             guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
             guard Self.isAbsolutePath(path) else { return .invalidArgument }
@@ -608,6 +643,12 @@ public actor BeepbarEngine {
         case .resetCourseColors:
             rejection = resetCourseColors().rejection
             event = .courses
+        case .showMaterials(let id):
+            rejection = showMaterials(id).rejection
+        case .changeMaterial(let courseID, let id, let change):
+            rejection = beginMaterialChange(courseID: courseID, id: id, change).rejection
+        case .undoMaterialChange:
+            rejection = beginMaterialsUndo().rejection
         case .setRoot(let path):
             let outcome = beginSetRoot(path)
             rejection = outcome.rejection
@@ -667,6 +708,7 @@ public actor BeepbarEngine {
             // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
+            await stopMaterials()
             await choiceRuntime.task?.value
             await choiceRuntime.reload?.value
             await courseRuntime.renameTask?.value
@@ -718,7 +760,10 @@ public actor BeepbarEngine {
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
-        if state.choices != box.read().choices, !events.contains(.choices) { events.append(.choices) }
+        let published = box.read()
+        if state.choices != published.choices, !events.contains(.choices) { events.append(.choices) }
+        // The files are part of the course pages, and so of `.courses`.
+        if state.materials != published.materials, !events.contains(.courses) { events.append(.courses) }
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -773,6 +818,8 @@ extension BeepbarEngine {
         case .success(let info):
             do {
                 try platform.credentials.save(token)
+                // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
+                if (state.account.userID ?? courseRuntime.userID) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
@@ -801,6 +848,7 @@ extension BeepbarEngine {
         clearFailureRecords()
         purgeNotifications()
         storedCookies = []
+        purgeMaterials()
         forgetCourses()
     }
 }
@@ -821,6 +869,9 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"
         case .resetCourseColors: "resetCourseColors"
+        case .showMaterials: "showMaterials"
+        case .changeMaterial: "changeMaterial"
+        case .undoMaterialChange: "undoMaterialChange"
         case .setRoot: "setRoot"
         case .startSync: "startSync"
         case .cancelSync: "cancelSync"

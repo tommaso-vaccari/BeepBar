@@ -261,7 +261,20 @@ public enum ReadModels {
             ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(folder)),
             ("extension", .string(ext)), ("iconKey", .string(iconKey(forExtension: ext))),
             ("modified", .date(m.modified)), ("bytes", .int(m.bytes)), ("state", .string(m.state.rawValue)),
-            ("updatedOnMoodle", .bool(m.updatedOnMoodle)),
+            ("updatedOnMoodle", .bool(m.updatedOnMoodle)), ("isLocallyModified", .bool(m.isLocallyModified)),
+        ])
+    }
+
+    /// The state of the course's files and of the student's last action on them. The action and its Undo are the
+    /// engine's, whatever course asked for them.
+    static func materialsStatus(_ id: Int64, _ s: EngineSnapshot) -> ReadModelJSON {
+        let m = s.materials
+        return .object([
+            ("isLoaded", .bool(m.files[id] != nil)), ("isLoading", .bool(m.loadingCourseID == id)), ("isBusy", .bool(m.isBusy)),
+            ("problem", m.problem.map { .object([
+                ("kind", .string($0 == .extensionConfirmation ? "confirmExtension" : "failed")), ("text", .string($0.message.text(for: s.language))),
+            ]) } ?? .null),
+            ("undo", m.undo.map { .object([("text", .string($0.text(for: s.language))), ("depth", .int(m.undoDepth))]) } ?? .null),
         ])
     }
 
@@ -272,7 +285,7 @@ public enum ReadModels {
     static func course(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON? {
         guard let c = s.courses.courses.first(where: { $0.id == id }) else { return nil }
         let ordered = inputs.lessons.filter { $0.courseID == id }.sorted(by: lessonOrder)
-        let files = inputs.materials[id] ?? []
+        let files = s.materials.files[id] ?? []
         let known = ordered.allSatisfy(\.known)
         let countsKnown = known && !ordered.isEmpty
         let left = ordered.filter { !$0.isDone }
@@ -291,7 +304,7 @@ public enum ReadModels {
             ])),
             ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
             ("lessons", .array(ordered.map { lessonJSON($0, gated: true) })),
-            ("files", .array(files.map(materialJSON))),
+            ("files", .array(files.map(materialJSON))), ("materials", materialsStatus(id, s)),
         ])
     }
 
@@ -344,7 +357,7 @@ public enum ReadModels {
             let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
             f.minutes += leftMinutes
             f.rows += left
-            let files = (inputs.materials[c.id] ?? []).filter { $0.state == .new }
+            let files = (s.materials.files[c.id] ?? []).filter { $0.state == .new }
             f.newFiles += files.map { ($0, c.id) }
             f.recentFiles += (inputs.recentFiles[c.id] ?? []).map { ($0, c.id) }
             let total = saved?.total ?? ordered.count

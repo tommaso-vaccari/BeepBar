@@ -19,6 +19,8 @@ public struct CourseSnapshot: Sendable, Equatable {
     public let startDate: Date?
     public let endDate: Date?
     public let imageURL: URL?
+    /// 0-9: the colour the student chose, else the automatic one (Colors.swift). Each UI maps it to its palette.
+    public internal(set) var hueIndex = 0
 }
 
 /// The `COURSES` read model.
@@ -135,12 +137,13 @@ extension BeepbarEngine {
         let runtime = courseRuntime
         let defaults = CourseFolders.defaultFolders(for: runtime.list, saved: runtime.folders)
         let enabled = state.settings.enabledCourses
+        let hues = courseHues(for: runtime.list.map(\.id))
         state.courses.courses = runtime.list.map {
             CourseSnapshot(
                 id: $0.id, shortName: $0.shortName, displayName: $0.displayName,
                 folder: runtime.folders[$0.id] ?? defaults[$0.id] ?? LocalPathPolicy.defaultCourseFolder($0.displayName),
                 isEnabled: enabled.contains($0.id), isVisible: $0.isVisible, startDate: $0.startDate, endDate: $0.endDate,
-                imageURL: $0.imageURL)
+                imageURL: $0.imageURL, hueIndex: hues[$0.id] ?? 0)
         }
     }
 
@@ -163,7 +166,7 @@ extension BeepbarEngine {
             // As `.credentialStorageFailed`: anything but a failed write forgets the account.
             var outcome = CourseOutcome.rejected(.notSignedIn)
             if (error as? CredentialStoreError) != .write {
-                resetAccount()
+                loseAccount()
                 outcome.extra = [.account]
             }
             return outcome
@@ -210,7 +213,10 @@ extension BeepbarEngine {
                 selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
             } catch {
                 guard isLive() else { return }
-                if error is PendingCourseFolderRenameError { state.courses.recoveryBlocked = true }
+                if error is PendingCourseFolderRenameError {
+                    state.courses.recoveryBlocked = true
+                    refreshModuleMoves()
+                }
                 courseRuntime.lastRefreshError = error
                 state.courses.loadError = CourseMessages.genericLoad
                 state.courses.isLoading = false
@@ -390,6 +396,11 @@ extension BeepbarEngine {
         // What the old account's runs showed or left to announce is not the new account's (#457, #410).
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil
+        // The old account's conflicts and changes are not the new account's.
+        purgeChoices()
+        retireOrganize()
+        closeModuleFolders()
+        dropSyncResult()
         clearSavedSyncResults()
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log

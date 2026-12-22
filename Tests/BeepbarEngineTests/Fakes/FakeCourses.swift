@@ -99,6 +99,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var holdUpserts = 0
     private var failScopes: (any Error)?
     private var failOwnership = false
+    private var ownerWrite: (@Sendable () async -> Void)?
     private var events: [String] = []
     private var scopesWaiter: CheckedContinuation<Void, Never>?
     private var upsertWaiters: [CheckedContinuation<Void, Never>] = []
@@ -127,10 +128,12 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     func createOwnedRoot(
         _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
     ) async throws -> UUID? {
-        try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
+        await takeOwnerWriteHook()?()
+        return try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
     }
     func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
-        try await inner.bindRoot(id: id, owner: owner, stillValid: stillValid)
+        await takeOwnerWriteHook()?()
+        return try await inner.bindRoot(id: id, owner: owner, stillValid: stillValid)
     }
 
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
@@ -155,6 +158,15 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
             return upsertWaiters.removeFirst()
         }
         waiter?.resume()
+    }
+
+    /// Runs once, after the engine decided to record an owner and before the store does.
+    func beforeOwnerWrite(_ hook: @escaping @Sendable () async -> Void) { lock.withLock { ownerWrite = hook } }
+    private func takeOwnerWriteHook() -> (@Sendable () async -> Void)? {
+        lock.withLock {
+            defer { ownerWrite = nil }
+            return ownerWrite
+        }
     }
 
     /// Runs once the folder is registered, before the engine hears of it.

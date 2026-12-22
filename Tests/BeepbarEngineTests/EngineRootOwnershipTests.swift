@@ -636,7 +636,136 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.settings.rootID != nil)
     }
 
+    // MARK: An identity that changes under the work
+
+    @Test func aTokenSwappedOutsideTheEngineReachesNoRun() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .authorized)
+        install.answer("C", user: 2)
+        try install.fakes.credentials.save("C")
+        #expect(app.engine.submit(.startSync(.all)) == .ok)
+        await app.until { $0.root.state != .authorized && !$0.sync.isActive }
+        #expect(app.runner.requests.isEmpty)
+        #expect(app.runner.prepareCount == 0, "the run outlived the identity it started under")
+        #expect(app.snapshot.sync.recentRuns.isEmpty, "a superseded run records nothing")
+    }
+
+    @Test(arguments: [true, false]) func noOwnerIsWrittenForAnIdentityThatJustChanged(emptyFolder: Bool) async throws {
+        // `true`: a new empty folder is being adopted. `false`: an upgrade is binding its own folder.
+        let install = try await Install.make(owned: emptyFolder)
+        defer { install.remove() }
+        let empty = try folder("new")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let app = await start(install)
+        install.answer("B", user: 2)
+        let engine = app.engine, recorder = app.recorder
+        install.scopes.beforeOwnerWrite {
+            let epoch = engine.snapshot().account.accountEpoch
+            _ = engine.submit(.completeLogin(callbackURL: callback("B"), cookies: []))
+            while engine.snapshot().account.accountEpoch == epoch, !Task.isCancelled {
+                await recorder.waitForGeneration(engine.snapshot().generation + 1)
+            }
+        }
+        if emptyFolder {
+            await app.refresh()
+            await app.choose(empty)
+            let id = try #require(try await install.database.rootID(canonicalPath: empty.path))
+            #expect(try await install.database.rootOwner(id: id)?.userID == 2)
+        } else {
+            #expect(app.engine.submit(.refreshCourses) == .ok)
+            await app.until { $0.account.accountEpoch > 0 && !$0.courses.isLoading }
+            await app.engine.courseRuntime.rootTask?.value
+            #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+        }
+    }
+
+    /// A question asked of one account is not shown to, or answered by, another.
+    @Test func aQuestionIsGoneOnceAnotherAccountSignsIn() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let full = try folder("full", files: ["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: full) }
+        let app = await start(install)
+        await app.refresh()
+        await app.choose(full)
+        let question = try #require(app.snapshot.root.confirmation)
+        await app.signIn("B", user: 2)
+        #expect(app.snapshot.root.confirmation == nil)
+        #expect(app.engine.submit(.confirmRootOwnership(question)) == .state)
+    }
+
+    // MARK: Closed folder
+
+    @Test func aClosedFolderTakesNoFileCommand() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        let app = await start(install) { $0.materials = FakeMaterialsStore(files: [], undo: EngineMaterialsTests.renamed) }
+        await app.until { !$0.courses.courses.isEmpty }
+        #expect(app.snapshot.root.state == .unverified)
+        #expect(app.engine.submit(.showMaterials(courseID: 1)) == .state)
+    }
+
+    @Test func anExcludedUpdateIsNotRecordedInAClosedFolder() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
+        await h.runToEnd(ends: 1)
+        h.engine.requestShutdown()
+        // The next launch has not checked the folder yet.
+        var platform = h.install.platform()
+        let runner = h.runner
+        platform.syncRunner = { _ in runner }
+        let again = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        again.setObserver { recorder.record($0, $1) }
+        await again.settleLaunch()
+        #expect(again.submit(.acknowledgeNotifications(upToID: 1)) == .ok)
+        while true {
+            let current = again.snapshot()
+            if current.lastRejection != nil || current.notifications.items.isEmpty || Task.isCancelled { break }
+            await recorder.waitForGeneration(current.generation + 1)
+        }
+        #expect(again.snapshot().lastRejection == .io && again.snapshot().notifications.items.count == 1)
+        #expect(h.runner.acknowledged.isEmpty)
+        again.requestShutdown()
+    }
+
+    /// The saved list shows the folder's names only to the account the records belong to.
+    @Test func aSavedListNeverShowsAnotherOwnersFolderNames() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        let owner = try #require(Self.owner)
+        let other = try #require(SyncRootOwner(siteID: owner.siteID, userID: 2))
+        _ = try await install.database.bindRoot(id: install.rootID, owner: other)
+        let verified = VerifiedIdentityRecord(
+            siteID: owner.siteID, userID: 1,
+            fingerprint: CourseListSnapshot.credentialFingerprint(token: "A", siteID: owner.siteID))
+        install.fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity)
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        let app = await start(install)
+        await app.until { !$0.courses.courses.isEmpty }
+        #expect(app.snapshot.courses.courses.first?.folder != "Analisi I")
+    }
+
     // MARK: Schedule
+
+    /// The launch's permission is for the launch's sign-in only.
+    @Test func aSignInAfterLaunchArmsNothingUntilTheFolderIsChecked() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
+        let app = await start(install)
+        #expect(app.snapshot.sync.schedule.isWanted)
+        install.scopes.failOwnershipReads(true)
+        await app.signIn("B", user: 2)
+        #expect(app.snapshot.root.state == .unverified)
+        #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
+    }
 
     @Test func aRefusedFolderArmsNothing() async throws {
         let install = try await Install.make()

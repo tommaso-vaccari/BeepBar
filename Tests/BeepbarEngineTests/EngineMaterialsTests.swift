@@ -207,7 +207,7 @@ struct EngineMaterialsTests {
     private static let row = MaterialInput(
         id: "remote", path: "Notes.pdf", modified: Date(timeIntervalSince1970: 0), bytes: 1,
         rootPath: try! RelativePath("Analisi I/Notes.pdf"), identity: DirectoryIdentity(device: 1, inode: 2))
-    private static let renamed = MaterialsUndo.move(LocalMoveRecord(
+    static let renamed = MaterialsUndo.move(LocalMoveRecord(
         remoteID: "remote", from: try! RelativePath("Analisi I/Notes.pdf"), to: try! RelativePath("Analisi I/New.pdf"),
         identity: DirectoryIdentity(device: 1, inode: 2), previousPlacement: nil))
 

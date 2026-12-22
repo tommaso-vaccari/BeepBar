@@ -22,6 +22,7 @@ public partial class App : Application
         const bool liveSettings = false;
 #endif
         if (TokenGallery.TryLaunch(out var preview)
+            || ParityHarness.TryLaunch(out preview)
             || HomePreview.TryLaunch(out preview, previewByDefault, liveSettings))
         {
             _window = preview;

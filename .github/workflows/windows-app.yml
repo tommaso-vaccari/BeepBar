@@ -52,11 +52,12 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
-      - name: Check that the generated theme and strings are current
+      - name: Check that the generated theme and strings are current, and used
         run: |
           status=0
           python3 scripts/windows/gen-tokens.py --check || status=1
           python3 scripts/windows/string-parity.py --check || status=1
+          python3 scripts/windows/lint-visual-values.py || status=1
           exit $status
 
   windows-app:

@@ -117,6 +117,85 @@ class ParityTests(unittest.TestCase):
         self.run_tool()
         self.assertEqual(first, (self.run / "report" / "metrics.json").read_bytes())
 
+    def test_several_boards_are_compared_like_one(self):
+        self.crop.save(self.run / "app" / "B1.png")
+        self.run_tool()
+        alone = self.metrics()
+        boards = json.loads(self.map.read_text())["boards"]
+        self.map.write_text(json.dumps({"boards": boards | {"B2": boards["B1"]}}))
+        make_image(1, (400, 240)).save(self.ref / "B2.png")
+        make_image(4, self.crop.size).save(self.run / "app" / "B2.png")
+        self.assertEqual(self.run_tool("B2,B1"), 0)
+        self.assertEqual(self.metrics(), alone)
+        data = json.loads((self.run / "report" / "metrics.json").read_text())
+        self.assertEqual([b["board"] for b in data["boards"]], ["B1", "B2"])
+
+
+class SelfTestTests(unittest.TestCase):
+    """The page the app draws for --parity SelfTest, here drawn by the test."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.run = Path(self._tmp.name)
+        (self.run / "app").mkdir()
+
+    def capture(self, scale=1.5, **moved):
+        """moved: names (with "window" as is, others without "selftest.") -> (dx, dy, dw, dh)."""
+        page = {n: tuple(a + b for a, b in zip(v[:4], moved.get(n.removeprefix("selftest."), (0,) * 4))) + (v[4],)
+                for n, v in parity.SELF_TEST.items()}
+        img = None
+        for x, y, w, h, colour in page.values():
+            img = img or Image.new("RGB", (round(w * scale), round(h * scale)), colour)
+            img.paste(colour, tuple(round(v * scale) for v in (x, y, x + w, y + h)))
+        img.save(self.run / "app" / "SelfTest.png")
+        self.elements = [dict(zip(("name", "x", "y", "w", "h"), (n, *v[:4]))) for n, v in page.items()]
+        self.write_boxes(scale)
+
+    def write_boxes(self, scale):
+        (self.run / "app" / "SelfTest.boxes.json").write_text(json.dumps({"scale": scale, "elements": self.elements}))
+
+    def result(self):
+        return parity.main(["--run", str(self.run), "--self-test"])
+
+    def test_exact_capture_passes_at_every_scale(self):
+        for scale in (1, 1.25, 1.5, 1.75, 2):
+            self.capture(scale)
+            self.assertEqual(self.result(), parity.EXIT_OK, scale)
+
+    def test_a_wrong_fixture_value_fails(self):
+        self.capture(progress=(0, 0, 4, 0))
+        self.assertEqual(self.result(), parity.EXIT_ERROR)
+
+    def test_bounds_must_match_the_picture(self):
+        self.capture()
+        self.elements[1]["x"] += 1
+        self.write_boxes(1.5)
+        self.assertEqual(self.result(), parity.EXIT_ERROR)
+
+    def test_a_missing_element_fails(self):
+        self.capture()
+        del self.elements[-1]
+        self.write_boxes(1.5)
+        self.assertEqual(self.result(), parity.EXIT_ERROR)
+
+    def test_a_wrong_size_fails(self):
+        self.capture(window=(0, 0, 20, 0))
+        self.assertEqual(self.result(), parity.EXIT_ERROR)
+
+    def test_no_capture_fails(self):
+        self.assertEqual(self.result(), parity.EXIT_ERROR)
+
+
+class BoardListTests(unittest.TestCase):
+    def test_every_board_the_app_shows_has_a_mockup(self):
+        here = Path(__file__).resolve().parent
+        listed = [b for b in (here / "parity-app-boards.txt").read_text(encoding="utf-8").splitlines() if not b.startswith("#")]
+        boards = json.loads((here / "parity-boards.json").read_text(encoding="utf-8"))["boards"]
+        self.assertTrue(listed)
+        self.assertEqual(listed, sorted(set(listed)))
+        self.assertEqual([b for b in listed if b not in boards], [])
+
 
 if __name__ == "__main__":
     unittest.main()

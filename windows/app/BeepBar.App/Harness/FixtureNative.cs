@@ -1,0 +1,34 @@
+using System.Runtime.InteropServices;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.App;
+
+/// <summary>An engine that never changes: it answers reads from a board's documents, accepts every command and raises no event.</summary>
+internal sealed unsafe class FixtureNative(IReadOnlyDictionary<int, string> documents) : IBeepbarNative
+{
+    public uint AbiVersion() => AbiCheck.Expected;
+
+    public nint EngineCreate(string configJson, out int status)
+    {
+        status = Status.Ok;
+        return 1;
+    }
+
+    public int EngineRead(nint engine, int model, long arg, out nint json)
+    {
+        json = 0;
+        if (!documents.TryGetValue(model, out string? document)) return Status.NotFound;
+        json = Marshal.StringToCoTaskMemUTF8(document);
+        return Status.Ok;
+    }
+
+    public void StringFree(nint buffer) => Marshal.FreeCoTaskMem(buffer);
+
+    public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context) => Status.Ok;
+    public int EngineRequestShutdown(nint engine) => Status.Ok;
+    public int EngineSyncStart(nint engine, int scope, long courseId) => Status.Ok;
+    public int EngineHostTick(nint engine) => Status.Ok;
+    public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
+    public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;
+    public void EngineDestroy(nint engine) { }
+}

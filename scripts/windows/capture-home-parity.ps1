@@ -1,67 +1,83 @@
 #Requires -Version 7.4
-[CmdletBinding()]
+<#
+.SYNOPSIS
+Captures the app's screens next to their mockups and writes the comparison report (#477).
+.DESCRIPTION
+One command for one board (-Boards WinTray) or for every board the app can show (no -Boards; the list is
+parity-app-boards.txt). The app must be a Debug build. An unknown board fails; a low score does not: people judge
+the side-by-side in <RunDirectory>/report/report.html.
+-SelfTest checks the harness instead: the app draws a page of known colours and positions, and any difference fails.
+#>
+[CmdletBinding(DefaultParameterSetName = 'Compare')]
 param(
     [Parameter(Mandatory)] [string]$Executable,
     [Parameter(Mandatory)] [string]$RunDirectory,
-    [Parameter(Mandatory)] [string]$ReferenceDirectory,
+    [Parameter(Mandatory, ParameterSetName = 'Compare')] [string]$ReferenceDirectory,
+    [Parameter(ParameterSetName = 'Compare')] [string[]]$Boards,
+    [Parameter(Mandatory, ParameterSetName = 'SelfTest')] [switch]$SelfTest,
     [string]$Python = 'python',
-    [ValidateSet('WinHome', 'WinHomeDark', 'WinHomeStriscia', 'WinHomeStrisciaDark', 'WinHomeRighe', 'WinHomeGriglia', 'WinWatchlist', 'WinWatchlistDark', 'WinNews', 'WinNewsDark', 'WinTray', 'WinTrayDark', 'WinTrayExpanded', 'WinTrayExpandedDark', 'WinTrayGrid', 'WinTrayGridDark', 'WinTrayGridOpen', 'WinTraySyncing', 'WinTrayOffline', 'WinTraySaver', 'WinCourse', 'WinCourseDark', 'WinSettings', 'WinSettingsDark', 'WinSettingsAspetto', 'WinLecture', 'WinLectureDark', 'WinPlayer', 'WinOnboarding1', 'WinOnboarding2', 'WinOnboarding3', 'WinOnboardingDark', 'WinCourseExcluded', 'WinCourseRename', 'WinCourseTrash', 'WinCourseMenu', 'WinCourseCtx', 'WinCourseDrag', 'WinCourseOrganized', 'WinCourseOrganizedDark', 'WinSheetOrganize', 'WinOrganize2', 'WinOrganize3', 'WinOrganize4', 'WinQuickLook', 'WinQuickLookDark')]
-    [string[]]$Boards = @('WinHome', 'WinHomeDark')
+    [ValidateRange(1, 8)] [int]$Parallel = 3
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 $app = (Resolve-Path -LiteralPath $Executable).Path
-$reference = (Resolve-Path -LiteralPath $ReferenceDirectory).Path
 $run = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunDirectory)
 $captures = Join-Path $run 'app'
 [IO.Directory]::CreateDirectory($captures) | Out-Null
 
-foreach ($board in $Boards) {
-    $snapshot = Join-Path $captures "$board.png"
-    $bounds = [IO.Path]::ChangeExtension($snapshot, '.boxes.json')
-    $startedAt = [DateTime]::UtcNow
-    $start = [Diagnostics.ProcessStartInfo]::new($app)
-    $start.WorkingDirectory = Split-Path -Parent $app
-    $start.UseShellExecute = $false
-    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
-    $start.RedirectStandardError = $true
-    foreach ($argument in '--parity', $board, '--snapshot', $snapshot) {
-        $start.ArgumentList.Add($argument)
-    }
-    if ($board -in @('WinHome', 'WinOnboarding1')) { $start.ArgumentList.Add('--check-preview') }
+if ($SelfTest) { $Boards = @('SelfTest') }
+else {
+    $reference = (Resolve-Path -LiteralPath $ReferenceDirectory).Path
+    $supported = @(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'parity-app-boards.txt') | Where-Object { $_ -and $_ -notlike '#*' })
+    if (-not $Boards) { $Boards = $supported }
+    $unknown = @($Boards | Where-Object { $_ -cnotin $supported })
+    if ($unknown) { throw "The app has no screen for: $($unknown -join ', '). See scripts/windows/parity-app-boards.txt." }
+}
 
-    $process = [Diagnostics.Process]::Start($start)
+$capture = {
+    $board = $_
+    $process = $null
     try {
+        $snapshot = Join-Path $using:captures "$board.png"
+        $bounds = [IO.Path]::ChangeExtension($snapshot, '.boxes.json')
+        # A capture left by an earlier run must never pass for this one.
+        Remove-Item -LiteralPath $snapshot, $bounds -ErrorAction Ignore
+        $start = [Diagnostics.ProcessStartInfo]::new($using:app)
+        $start.WorkingDirectory = Split-Path -Parent $using:app
+        $start.UseShellExecute = $false
+        $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+        $start.RedirectStandardError = $true
+        foreach ($argument in '--parity', $board, '--snapshot', $snapshot) { $start.ArgumentList.Add($argument) }
+        if ($board -cin $using:interactive) { $start.ArgumentList.Add('--check-preview') }
+
+        $process = [Diagnostics.Process]::Start($start)
         $stderr = $process.StandardError.ReadToEndAsync()
         if (-not $process.WaitForExit(30000)) {
             $process.Kill()
-            throw "Capture timed out for $board."
+            throw 'timed out'
         }
-        $message = $stderr.GetAwaiter().GetResult()
-        if ($process.ExitCode -ne 0) {
-            throw "Capture failed for $board (exit $($process.ExitCode)). $message"
+        if ($process.ExitCode -ne 0) { throw "exit $($process.ExitCode). $($stderr.GetAwaiter().GetResult())" }
+        foreach ($artifact in $snapshot, $bounds) {
+            if (-not (Test-Path -LiteralPath $artifact) -or (Get-Item -LiteralPath $artifact).Length -eq 0) { throw "no $artifact" }
         }
-    } finally {
-        $process.Dispose()
-    }
-
-    foreach ($artifact in $snapshot, $bounds) {
-        $file = Get-Item -LiteralPath $artifact
-        if ($file.Length -eq 0 -or $file.LastWriteTimeUtc -lt $startedAt) {
-            throw "Capture did not write a fresh artifact: $artifact"
+        $geometry = Get-Content -LiteralPath $bounds -Raw | ConvertFrom-Json
+        $surface = if ($board.StartsWith('WinTray')) { 'tray.panel' }
+            elseif ($board.StartsWith('WinOnboarding')) { 'onboarding' }
+            else { 'window' }
+        if ($geometry.scale -le 0 -or $geometry.elements.Count -le 1 -or @($geometry.elements | Where-Object name -eq $surface).Count -ne 1) {
+            throw "no bounds for '$surface' and its elements"
         }
-    }
-    $geometry = Get-Content -LiteralPath $bounds -Raw | ConvertFrom-Json
-    $surface = if ($board.StartsWith('WinTray')) { 'tray.panel' }
-        elseif ($board.StartsWith('WinOnboarding')) { 'onboarding' }
-        else { 'window' }
-    $window = @($geometry.elements | Where-Object name -eq $surface)
-    if ($geometry.scale -le 0 -or $window.Count -ne 1 -or $geometry.elements.Count -le 1) {
-        throw "Capture did not produce window and element bounds for $board."
-    }
+    } catch { "${board}: $($_.Exception.Message)" }
+    finally { if ($process) { $process.Dispose() } }
 }
+# These two also click through the page. Another window that opens meanwhile takes the focus and closes their flyouts.
+$interactive = 'WinHome', 'WinOnboarding1'
+$failures = @($Boards | Where-Object { $_ -cin $interactive } | ForEach-Object -ThrottleLimit 1 -Parallel $capture)
+$failures += @($Boards | Where-Object { $_ -cnotin $interactive } | ForEach-Object -ThrottleLimit $Parallel -Parallel $capture)
+if ($failures) { throw "Capture failed for $($failures.Count) of $($Boards.Count) boards:`n$($failures -join "`n")" }
 
-& $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($Boards -join ',') --ref $reference
-if ($LASTEXITCODE -ne 0) { throw "The comparison script failed (exit $LASTEXITCODE)." }
+if ($SelfTest) { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --self-test }
+else { & $Python (Join-Path $PSScriptRoot 'parity.py') --run $run --boards ($Boards -join ',') --ref $reference }
+if ($LASTEXITCODE -ne 0) { throw "The comparison failed (exit $LASTEXITCODE)." }

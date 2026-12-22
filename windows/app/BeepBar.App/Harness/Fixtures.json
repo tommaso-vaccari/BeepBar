@@ -1,0 +1,27 @@
+{
+  "base": {
+    "tray": {
+      "schemaVersion": 1,
+      "generation": 1,
+      "icon": "idle",
+      "progress": null,
+      "shellState": "ok",
+      "canStop": false,
+      "pendingChoices": 0,
+      "newFilesTotal": 5,
+      "toWatchTotal": 27,
+      "hoursTotal": 43,
+      "lastSyncAt": "2026-12-02T09:42:00Z",
+      "nextAutomaticRun": "2026-12-02T11:42:00Z",
+      "nextLesson": { "courseId": 101, "lessonId": "l101-15", "number": 15, "title": "Gradient descent and variants" },
+      "courses": [
+        { "courseId": 101, "shortName": "NAML", "hueIndex": 1, "newCount": 4, "toWatch": 10 },
+        { "courseId": 102, "shortName": "AMSC", "hueIndex": 0, "newCount": 2, "toWatch": 5 }
+      ],
+      "pause": null
+    }
+  },
+  "boards": {
+    "SelfTest": { "tray": { "icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5 } }
+  }
+}

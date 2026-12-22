@@ -60,21 +60,7 @@ internal sealed partial class HomePreview
     private HomePreview(bool dark, bool useContractFixture, bool isParity)
     {
         culture = isParity ? CultureInfo.GetCultureInfo("it-IT") : CultureInfo.CurrentCulture;
-        if (isParity)
-        {
-            // Both design boards are Italian. Use a private resource context so a capture on an
-            // English CI runner matches the labels without changing the app's preferred language.
-            var manager = new ResourceManager();
-            var context = manager.CreateResourceContext();
-            context.QualifierValues["Language"] = "it-IT";
-            var localized = manager.MainResourceMap.GetSubtree("Resources");
-            getString = key => localized.GetValue(key, context).ValueAsString;
-        }
-        else
-        {
-            var loader = new ResourceLoader();
-            getString = loader.GetString;
-        }
+        getString = isParity ? ItalianTexts() : new ResourceLoader().GetString;
         navigation.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
         previewPalettes = new ResourceDictionary { Source = new Uri("ms-appx:///Theme/Palette.Politecnico.xaml") };
         navigation.Resources.MergedDictionaries.Add(previewPalettes);
@@ -103,6 +89,19 @@ internal sealed partial class HomePreview
             VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right,
         };
+    }
+
+    /// <summary>
+    /// The boards are Italian. A private resource context makes a capture on an English CI runner match the labels
+    /// without changing the app's preferred language.
+    /// </summary>
+    internal static Func<string, string> ItalianTexts()
+    {
+        var manager = new ResourceManager();
+        var context = manager.CreateResourceContext();
+        context.QualifierValues["Language"] = "it-IT";
+        var localized = manager.MainResourceMap.GetSubtree("Resources");
+        return key => localized.GetValue(key, context).ValueAsString;
     }
 
     internal static bool TryLaunch(out Window? window, bool launchByDefault, bool liveSettings)

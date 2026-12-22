@@ -112,6 +112,11 @@ private struct Synced {
         await h.until { $0.organize?.isLoading == false }
         return try #require(sheet?.plan)
     }
+    /// For a hook: it runs in the task a sign-out cancels, and a cancelled `run` returns before the engine has published.
+    func runApart(_ command: EngineCommand) async -> EngineStatus {
+        let h = h
+        return await Task { await h.run(command) }.value
+    }
     /// Confirms the plan on screen and returns once the move has ended, one way or the other.
     func apply() async throws {
         let id = try #require(sheet?.planID)
@@ -276,7 +281,7 @@ struct EngineOrganizeTests {
         let before = s.files
         let h = s.h
         s.folders.set { $0.beforeAdmission = {
-            #expect(await h.run(.signOut) == .ok)
+            #expect(await s.runApart(.signOut) == .ok)
             #expect(h.snapshot.account.state == .notConnected)
         } }
         try await s.apply()
@@ -319,7 +324,7 @@ struct EngineOrganizeTests {
         let plan = try await s.plan()
         let h = s.h
         s.folders.set { $0.afterAdmission = {
-            #expect(await h.run(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
+            #expect(await s.runApart(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
             #expect(h.snapshot.account.state == .connected && h.snapshot.isMovingFolders)
         } }
         try await s.apply()
@@ -488,7 +493,7 @@ struct EngineOrganizeTests {
         await s.h.run(.previewModuleFolder(moduleID: 110, folder: "Appunti"))
         await s.modulesSettled()
         let h = s.h
-        s.folders.set { $0.applyModule = { #expect(await h.run(.signOut) == .ok) } }
+        s.folders.set { $0.applyModule = { #expect(await s.runApart(.signOut) == .ok) } }
         await h.run(.applyModuleFolder(planID: try #require(s.modules?.plan?.id)))
         await h.engine.moduleFoldersRuntime.task?.value
         #expect(s.modules == nil && Set(s.files.keys) == ["Appunti/file0.txt", "Appunti/file1.txt"])

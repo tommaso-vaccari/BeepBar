@@ -4,7 +4,7 @@ using BeepBar.Core.Interop;
 namespace BeepBar.App;
 
 /// <summary>An engine that never changes: it answers reads from a board's documents, accepts every command and raises no event.</summary>
-internal sealed unsafe class FixtureNative(IReadOnlyDictionary<int, string> documents) : IBeepbarNative
+internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long Argument), string> documents) : IBeepbarNative
 {
     public uint AbiVersion() => AbiCheck.Expected;
 
@@ -17,7 +17,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<int, string> docu
     public int EngineRead(nint engine, int model, long arg, out nint json)
     {
         json = 0;
-        if (!documents.TryGetValue(model, out string? document)) return Status.NotFound;
+        if (!documents.TryGetValue((model, arg), out string? document)) return Status.NotFound;
         json = Marshal.StringToCoTaskMemUTF8(document);
         return Status.Ok;
     }

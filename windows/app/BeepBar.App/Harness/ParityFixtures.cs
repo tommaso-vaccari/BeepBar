@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BeepBar.Core.Interop;
@@ -21,13 +22,13 @@ internal sealed class ParityFixtures
 
     public IEnumerable<string> Boards => _boards.Select(board => board.Key);
 
-    /// <summary>The read model documents of a board, by <see cref="Model"/> id.</summary>
-    public Dictionary<int, string> Documents(string board)
+    /// <summary>The read model documents of a board, by <see cref="Model"/> id and argument (the course of <see cref="Model.Course"/>, else 0).</summary>
+    public Dictionary<(int Model, long Argument), string> Documents(string board)
     {
         var changes = (_boards[board] ?? throw new ArgumentException($"No fixture for the board {board}.")).AsObject();
         if (changes.FirstOrDefault(change => !_base.ContainsKey(change.Key)).Key is { } unknown)
             throw new JsonException($"{board} changes the model {unknown}, which the base state does not have.");
-        return _base.ToDictionary(model => ModelId(model.Key), model =>
+        return _base.ToDictionary(model => Key(model.Key), model =>
         {
             var document = model.Value!.DeepClone().AsObject();
             if (changes[model.Key] is JsonObject changed)
@@ -35,6 +36,9 @@ internal sealed class ParityFixtures
             return document.ToJsonString();
         });
     }
+
+    private static (int, long) Key(string name) =>
+        name.StartsWith("course:", StringComparison.Ordinal) ? (Model.Course, long.Parse(name.AsSpan(7), CultureInfo.InvariantCulture)) : (ModelId(name), 0);
 
     private static int ModelId(string name) => name switch
     {

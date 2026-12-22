@@ -76,6 +76,8 @@
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Collega le registrazioni di prova</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?</value><comment>Windows device wording for first run</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value><comment>Settings preview with live Core values</comment></data>
+  <data name="TrayFileProgress" xml:space="preserve"><value>{0} di {1} file</value><comment>{0=files done, 1=files in total} Tray panel while syncing; the Mac pair is interpolated and cannot be converted</comment></data>
+  <data name="TrayFolderMoved" xml:space="preserve"><value>spostata in Esplora file?</value><comment>Tray panel, the courses folder is missing (the Mac says Finder)</comment></data>
   <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} di {1} file · {2}</value><comment>{0=files done, 1=files in total, 2=current file} Tray panel preview</comment></data>
   <data name="TraySyncing" xml:space="preserve"><value>BeepBar · sincronizzazione in corso, {0}%</value><comment>{0=percent} Notification area icon tooltip; the Mac pair is interpolated and cannot be converted</comment></data>
   <data name="a_bit_behind_159a25" xml:space="preserve"><value>Un po' indietro</value><comment>Mac: Sources/BeepbarApp/ProgressStatus.swift</comment></data>

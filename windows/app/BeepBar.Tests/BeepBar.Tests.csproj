@@ -12,7 +12,7 @@
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
     <!-- The app targets WinUI, so the tests compile its UI-free host logic directly. -->
-    <Compile Include="..\BeepBar.App\Hosting\AutomaticSyncTimer.cs;..\BeepBar.App\Hosting\CrashMarker.cs;..\BeepBar.App\Hosting\DataFolderLock.cs;..\BeepBar.App\Hosting\EngineHost.cs;..\BeepBar.App\Hosting\LaunchRequests.cs;..\BeepBar.App\Hosting\LaunchAtLogin.cs;..\BeepBar.App\Tray\FlyoutPlacement.cs;..\BeepBar.App\Tray\IconClicks.cs;..\BeepBar.App\Tray\TrayState.cs;..\BeepBar.App\Harness\FixtureNative.cs;..\BeepBar.App\Harness\ParityClock.cs;..\BeepBar.App\Harness\ParityFixtures.cs"
+    <Compile Include="..\BeepBar.App\Hosting\AutomaticSyncTimer.cs;..\BeepBar.App\Hosting\CrashMarker.cs;..\BeepBar.App\Hosting\DataFolderLock.cs;..\BeepBar.App\Hosting\EngineHost.cs;..\BeepBar.App\Hosting\LaunchRequests.cs;..\BeepBar.App\Hosting\LaunchAtLogin.cs;..\BeepBar.App\Tray\FlyoutPlacement.cs;..\BeepBar.App\Tray\IconClicks.cs;..\BeepBar.App\Tray\TrayState.cs;..\BeepBar.App\Tray\Panel\PanelModel.cs;..\BeepBar.App\Harness\FixtureNative.cs;..\BeepBar.App\Harness\ParityClock.cs;..\BeepBar.App\Harness\ParityFixtures.cs"
              Link="Host\%(Filename)%(Extension)" />
     <Content Include="..\BeepBar.App\Assets\Tray\Icons\*.ico" Link="TrayIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\BeepBar.App\Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />

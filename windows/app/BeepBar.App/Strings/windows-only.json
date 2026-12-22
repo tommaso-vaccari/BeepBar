@@ -84,6 +84,16 @@
     "en": "{0} of {1} files · {2}",
     "comment": "{0=files done, 1=files in total, 2=current file} Tray panel preview"
   },
+  "TrayFileProgress": {
+    "it": "{0} di {1} file",
+    "en": "{0} of {1} files",
+    "comment": "{0=files done, 1=files in total} Tray panel while syncing; the Mac pair is interpolated and cannot be converted"
+  },
+  "TrayFolderMoved": {
+    "it": "spostata in Esplora file?",
+    "en": "moved in File Explorer?",
+    "comment": "Tray panel, the courses folder is missing (the Mac says Finder)"
+  },
   "HybridSettingsReadOnly": {
     "it": "Dal Core di BeepBar · Sola lettura",
     "en": "From BeepBar Core · Read-only",

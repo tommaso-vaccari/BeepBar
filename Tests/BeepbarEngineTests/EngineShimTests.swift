@@ -67,13 +67,14 @@ struct EngineShimTests {
         defer { try? FileManager.default.removeItem(at: base) }
         let engine = try #require(create(try config(app: base.appendingPathComponent("app"), logs: base.appendingPathComponent("logs"))).engine)
         let probe = ObserverProbe(engine: engine)
-        let handle = try #require(engineHandle(engine))
+        // The gate alone: holding the handle would keep the engine, and so the slot, alive past `destroy`.
+        let gate = try #require(engineHandle(engine)).gate
         #expect(beepbarEngineSetObserver(engine, countingObserver, Unmanaged.passUnretained(probe).toOpaque()) == EngineStatus.ok.rawValue)
-        handle.gate.deliver(.settings, 1)
+        gate.deliver(.settings, 1)
         #expect(probe.calls == 1)
 
         #expect(beepbarEngineSetObserver(engine, nil, nil) == EngineStatus.ok.rawValue)
-        handle.gate.deliver(.settings, 2)
+        gate.deliver(.settings, 2)
 
         #expect(probe.calls == 1)
         withExtendedLifetime(probe) {}

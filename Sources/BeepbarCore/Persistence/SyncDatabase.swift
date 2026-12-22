@@ -21,12 +21,18 @@ public struct SyncRootOwner: Sendable, Equatable {
     }
 }
 
+/// What the database records about a folder, as seen by one caller. A record only: nothing here
+/// restricts any other operation on the root.
 public enum SyncRootAccess: Sendable, Equatable {
-    case created(UUID)
+    /// No record under either path. Not evidence that the folder is new or empty.
+    case unregistered
+    /// The caller is the recorded owner.
     case owned(UUID)
-    case legacy(UUID)
+    /// Registered without an owner: existing data whose account is unknown.
+    case unowned(UUID)
+    /// An owner is recorded and the caller is not it, including a caller with no identity.
     case differentOwner(UUID)
-    /// Two paths resolve to distinct existing records; neither can be silently selected.
+    /// The two paths resolve to distinct records; neither can be silently selected.
     case ambiguous
 }
 
@@ -266,40 +272,66 @@ public actor SyncDatabase {
         }
     }
 
-    /// Atomically checks both the canonical and formerly-picked path before creating a root.
-    /// Existing unowned roots are legacy data, never automatically assigned to the caller.
-    /// Authorization of subsequent operations remains the host's responsibility.
-    public func accessOrCreateRoot(canonicalPath: String, legacyPath: String? = nil, owner: SyncRootOwner) throws -> SyncRootAccess {
+    /// Looks a folder up by its canonical and formerly picked paths. Never writes. One statement,
+    /// so both paths and the owner come from the same snapshot.
+    public func classifyRoot(canonicalPath: String, legacyPath: String? = nil, owner: SyncRootOwner?) throws -> SyncRootAccess {
         guard Self.absoluteRootPath(canonicalPath), legacyPath.map(Self.absoluteRootPath) ?? true else { throw SyncDatabaseError.invalidPath }
+        return try withStatement("SELECT roots.id, site_id, user_id FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id WHERE canonical_path IN (?, ?)") { statement in
+            try bind(canonicalPath, to: statement, index: 1)
+            try bind(legacyPath ?? canonicalPath, to: statement, index: 2)
+            guard try stepRow(statement) else { return .unregistered }
+            guard let id = uuid(statement, 0) else { throw SyncDatabaseError.execution }
+            let site = text(statement, 1)
+            let userID = sqlite3_column_int64(statement, 2)
+            guard try !stepRow(statement) else { return .ambiguous }
+            guard let site else { return .unowned(id) }
+            return owner?.siteID == site && owner?.userID == userID ? .owned(id) : .differentOwner(id)
+        }
+    }
+
+    /// Creates a root and its owner in one transaction. Returns nil, writing nothing, if either
+    /// path is already registered.
+    ///
+    /// The caller must have established that the folder belongs to `owner`: verified empty under
+    /// the root-operation gate, or explicitly confirmed by the user. A missing record is not proof.
+    public func createOwnedRoot(canonicalPath: String, legacyPath: String? = nil, securityBookmark: Data? = nil, owner: SyncRootOwner) throws -> UUID? {
         try execute("BEGIN IMMEDIATE")
-        do {
-            let canonical = try rootID(canonicalPath: canonicalPath)
-            let legacy = try legacyPath.flatMap { $0 == canonicalPath ? nil : try rootID(canonicalPath: $0) }
-            let result: SyncRootAccess
-            if let canonical, let legacy, canonical != legacy {
-                result = .ambiguous
-            } else if let id = canonical ?? legacy {
-                if let recorded = try rootOwner(id: id) {
-                    result = recorded == owner ? .owned(id) : .differentOwner(id)
-                } else {
-                    result = .legacy(id)
-                }
-            } else {
-                let id = UUID()
-                try registerRoot(id: id, canonicalPath: canonicalPath)
-                try withStatement("INSERT INTO root_owners(root_id, site_id, user_id) VALUES (?, ?, ?)") { statement in
-                    try bind(id.uuidString, to: statement, index: 1)
-                    try bind(owner.siteID, to: statement, index: 2)
-                    guard sqlite3_bind_int64(statement, 3, owner.userID) == SQLITE_OK else { throw SyncDatabaseError.execution }
-                    try stepDone(statement)
-                }
-                result = .created(id)
-            }
-            try execute("COMMIT")
-            return result
-        } catch {
-            try? execute("ROLLBACK")
-            throw error
+        var committed = false
+        defer { if !committed { try? execute("ROLLBACK") } }
+        guard try classifyRoot(canonicalPath: canonicalPath, legacyPath: legacyPath, owner: owner) == .unregistered else { return nil }
+        let id = UUID()
+        try registerRoot(id: id, canonicalPath: canonicalPath, securityBookmark: securityBookmark)
+        try insertRootOwner(id: id, owner: owner)
+        try execute("COMMIT")
+        committed = true
+        return id
+    }
+
+    /// Records the owner of a registered root that has none. An owner is never replaced or removed.
+    /// Returns `.owned` when `owner` is now or was already recorded; `.differentOwner` or
+    /// `.unregistered` write nothing. The same evidence duty as `createOwnedRoot` applies.
+    public func bindRoot(id: UUID, owner: SyncRootOwner) throws -> SyncRootAccess {
+        try execute("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? execute("ROLLBACK") } }
+        let registered = try withStatement("SELECT 1 FROM roots WHERE id = ?") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            return try stepRow(statement)
+        }
+        guard registered else { return .unregistered }
+        if let recorded = try rootOwner(id: id) { return recorded == owner ? .owned(id) : .differentOwner(id) }
+        try insertRootOwner(id: id, owner: owner)
+        try execute("COMMIT")
+        committed = true
+        return .owned(id)
+    }
+
+    private func insertRootOwner(id: UUID, owner: SyncRootOwner) throws {
+        try withStatement("INSERT INTO root_owners(root_id, site_id, user_id) VALUES (?, ?, ?)") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            try bind(owner.siteID, to: statement, index: 2)
+            try bind(owner.userID, to: statement, index: 3)
+            try stepDone(statement)
         }
     }
 

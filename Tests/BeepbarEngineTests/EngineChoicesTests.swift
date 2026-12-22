@@ -484,6 +484,24 @@ struct EngineChoicesTests {
         #expect(h.phase == .conflicts(1, saved))
     }
 
+    /// An older all-clear never covers the failures of the course that just ran (#412).
+    @Test func aRefusedRestoreDoesNotHideTheFailuresOfAOneCourseRun() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let saved = SyncCompletionSummary(
+            completedAt: Self.at, added: 3, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+        EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: h.install.fakes.settings, root: h.install.rootID)
+        let transfer = RunGate()
+        h.runner.script { _, _ in try await transfer.wait(); return FakeSyncRunner.progress(failures: 1) }
+        #expect(h.engine.submit(.startSync(.course(1))) == .ok)
+        await h.until { $0.sync.phase == .syncing }
+        await h.engine.restoreSyncResult()
+        transfer.open()
+        await h.until { !$0.sync.isActive }
+        await h.engine.choiceRuntime.reload?.value
+        #expect(h.phase == .readyUnchecked)
+    }
+
     @Test func aCancelledRunThatSettledTheLastConflictShowsTheSavedResult() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }

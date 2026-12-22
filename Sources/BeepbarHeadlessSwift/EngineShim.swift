@@ -226,7 +226,8 @@ enum EngineFactory {
         let appURL = URL(fileURLWithPath: document.appDataDir, isDirectory: true)
         let logURL = URL(fileURLWithPath: document.logDir, isDirectory: true)
         do {
-            try FileManager.default.createDirectory(at: appURL, withIntermediateDirectories: true)
+            // User-only from creation: later private-directory calls leave an existing folder as it is.
+            try PrivateFile.ensureDirectory(appURL)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
         } catch {
             return .failure(EngineCreateError(.io))

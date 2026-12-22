@@ -483,6 +483,90 @@ struct EngineRootOwnershipTests {
         }
     }
 
+    // MARK: Confirming a folder that moved
+
+    /// A 4.0.x folder apart from the database, with records and no owner, waiting for a confirmation.
+    private func unconfirmed() async throws -> (app: App, install: Install, folder: URL, id: UUID) {
+        let install = try await Install.make(token: nil, owned: false)
+        let content = try folder("content", files: ["a.pdf"])
+        let id = UUID()
+        try await install.database.registerRoot(id: id, canonicalPath: content.path)
+        try await install.database.upsertScope(SyncScope(rootID: id, courseID: 1, displayName: "Analisi", localFolder: "Mine", enabled: true))
+        install.fakes.settings.set(.string(content.path), for: EngineSettings.Key.rootPath)
+        install.fakes.settings.set(.string(id.uuidString), for: EngineSettings.Key.rootID)
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+        return (app, install, content, id)
+    }
+
+    private func confirm(_ app: App) async throws {
+        #expect(await app.run(.confirmRootOwnership(try #require(app.snapshot.root.confirmation))) == .ok)
+        await app.engine.courseRuntime.rootTask?.value
+    }
+
+    @Test func aFolderThatMovedCanStillBeConfirmedAndKeepsItsRecords() async throws {
+        let (app, install, content, id) = try await unconfirmed()
+        let moved = content.deletingLastPathComponent().appendingPathComponent(content.lastPathComponent + "-moved")
+        defer { install.remove(); for url in [content, moved] { try? FileManager.default.removeItem(at: url) } }
+        try FileManager.default.moveItem(at: content, to: moved)
+        install.access.map(content.path, to: AccessibleRoot(path: moved.path))
+
+        try await confirm(app)
+        await app.until { $0.root.state == .authorized }
+        #expect(app.snapshot.settings.rootPath == moved.path && app.snapshot.settings.rootID == id)
+        #expect(try await install.database.rootID(canonicalPath: moved.path) == id)
+        #expect(try await install.database.scopes(rootID: id).first?.localFolder == "Mine")
+    }
+
+    @Test func aFailedConfirmationCanBeRepeated() async throws {
+        let (app, install, content, id) = try await unconfirmed()
+        let elsewhere = try folder("elsewhere")
+        defer { install.remove(); for url in [content, elsewhere] { try? FileManager.default.removeItem(at: url) } }
+        install.access.map(content.path, to: AccessibleRoot(path: elsewhere.path))
+
+        try await confirm(app)
+        #expect(app.snapshot.courses.rootError != nil && app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+        #expect(try await install.database.rootOwner(id: id) == nil)
+        #expect(try await install.database.rootID(canonicalPath: elsewhere.path) == nil, "a folder never shown was recorded")
+
+        install.access.map(content.path, to: AccessibleRoot(path: content.path))
+        try await confirm(app)
+        await app.until { $0.root.state == .authorized }
+        #expect(try await install.database.rootOwner(id: id) == Self.owner)
+    }
+
+    @Test func aFolderReplacedUnderTheQuestionIsAskedAboutAgain() async throws {
+        let (app, install, content, id) = try await unconfirmed()
+        let aside = content.deletingLastPathComponent().appendingPathComponent(content.lastPathComponent + "-aside")
+        defer { install.remove(); for url in [content, aside] { try? FileManager.default.removeItem(at: url) } }
+        let shown = try #require(app.snapshot.root.confirmation)
+        try FileManager.default.moveItem(at: content, to: aside)
+        try FileManager.default.createDirectory(at: content, withIntermediateDirectories: true)
+
+        try await confirm(app)
+        #expect(try await install.database.rootOwner(id: id) == nil, "a folder never shown was bound")
+        let again = try #require(app.snapshot.root.confirmation)
+        #expect(again != shown && again.path == content.path)
+        try await confirm(app)
+        await app.until { $0.root.state == .authorized }
+        #expect(try await install.database.rootOwner(id: id) == Self.owner)
+    }
+
+    @Test func aConfirmationOvertakenByAnotherSignInBindsNothing() async throws {
+        let (app, install, content, id) = try await unconfirmed()
+        defer { install.remove(); try? FileManager.default.removeItem(at: content) }
+        install.access.hold(content.path)
+        #expect(await app.run(.confirmRootOwnership(try #require(app.snapshot.root.confirmation))) == .ok)
+        install.answer("B", user: 2)
+        #expect(app.engine.submit(.completeLogin(callbackURL: callback("B"), cookies: [])) == .ok)
+        await app.until { $0.account.accountEpoch > 1 && $0.account.state == .connected }
+        install.access.release(content.path)
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(try await install.database.rootOwner(id: id) == nil)
+        #expect(app.snapshot.root.state != .authorized)
+    }
+
     // MARK: A database that cannot answer
 
     @Test func aFailedOwnerReadIsRetriedAtTheNextRefresh() async throws {

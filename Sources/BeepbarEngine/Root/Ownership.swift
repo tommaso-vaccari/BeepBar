@@ -105,7 +105,9 @@ struct OwnershipRuntime {
     var generation: UInt64 = 0
     var grant: (rootID: UUID, path: String, owner: SyncRootOwner, accountEpoch: UInt64)?
     var verdict: (state: RootAuthorization, path: String, identity: ValidatedIdentity)?
-    var pending: (confirmation: RootConfirmation, identity: ValidatedIdentity)?
+    /// The question on screen. `folder` is the directory it was asked about, `nil` when it could not be
+    /// examined then.
+    var pending: (confirmation: RootConfirmation, identity: ValidatedIdentity, folder: DirectoryIdentity?)?
     var confirmationSerial: UInt64 = 0
     var legacy: LegacyRootRecord?
     /// The folder stored at launch belongs to the same sign-in as before: automatic sync may stay
@@ -248,12 +250,14 @@ extension BeepbarEngine {
         publish([.courses], rejection: nil)
     }
 
-    func askConfirmation(_ reason: RootConfirmationReason, path: String, identity: ValidatedIdentity) {
+    func askConfirmation(
+        _ reason: RootConfirmationReason, path: String, identity: ValidatedIdentity, folder: DirectoryIdentity?
+    ) {
         ownership.confirmationSerial += 1
         let confirmation = RootConfirmation(
             path: path, reason: reason, userID: identity.owner.userID, siteID: identity.owner.siteID,
             generation: ownership.confirmationSerial)
-        ownership.pending = (confirmation, identity)
+        ownership.pending = (confirmation, identity, folder)
         if path == state.settings.rootPath { setVerdict(.needsConfirmation(reason)) }
         publish([.courses], rejection: nil)
     }
@@ -303,18 +307,28 @@ extension BeepbarEngine {
                     await self?.validatedIdentity == identity
                 }
                 guard isLive(), let bound else { return }
-                guard bound == .owned(rootID) else { return askConfirmation(.unownedRecords, path: path, identity: identity) }
+                guard bound == .owned(rootID) else { return await askAboutConfiguredRoot(path: path, identity: identity) }
                 await recoverBoundRoot(rootID: rootID, path: path, store: store)
                 guard isLive() else { return }
                 grantRoot(id: rootID, path: path, identity: identity)
             } else {
-                return askConfirmation(.unownedRecords, path: path, identity: identity)
+                return await askAboutConfiguredRoot(path: path, identity: identity)
             }
         } catch {
             guard isLive() else { return }
             platform.log.log(.error, "root owner not read errorType=\(String(reflecting: type(of: error)))")
             return ownershipUnknown()
         }
+    }
+
+    /// Asks about the folder the configured path resolves to now (a bookmark may know where it went).
+    private func askAboutConfiguredRoot(path: String, identity: ValidatedIdentity) async {
+        let stamp = courseStamp
+        let root = try? await platform.rootAccess?.resolve(pickedPath: path)
+        guard isCurrent(stamp), validatedIdentity == identity, state.settings.rootPath == path else { return }
+        askConfirmation(
+            .unownedRecords, path: path, identity: identity,
+            folder: FileStore.directoryIdentity(atPath: root?.path ?? path))
     }
 
     /// The folder could not be asked about (a busy database, a drive not there yet). Not a verdict:

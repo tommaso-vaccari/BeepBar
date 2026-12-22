@@ -126,7 +126,7 @@ extension BeepbarEngine {
         guard platform.rootAccess != nil, platform.courseScopes != nil else { return .rejected(.unsupported) }
         guard currentConfirmation == confirmation else { return .rejected(.state) }
         guard !isFolderBusy else { return .rejected(.busy) }
-        ownership.pending = nil
+        // The question stays until the folder is adopted, so a failed confirmation can be repeated.
         state.courses.rootError = nil
         enqueueAdoption(path: confirmation.path, confirmation: confirmation)
         return CourseOutcome(extra: [.courses])
@@ -153,12 +153,42 @@ extension BeepbarEngine {
     private func finishResolveRoot(serial: UInt64, result: Result<AccessibleRoot, any Error>, confirmation: RootConfirmation?) async {
         switch result {
         case .success(let root):
-            // A confirmation is about one folder.
-            if let confirmation, root.path != confirmation.path { return rootFailed(serial: serial, error: nil) }
+            var root = root
+            if let confirmation {
+                guard let confirmed = confirmedRoot(root, for: confirmation, serial: serial) else { return }
+                root = confirmed
+            }
             await adopt(root, serial: serial, confirmation: confirmation)
         case .failure(let error):
             rootFailed(serial: serial, error: error)
         }
+    }
+
+    /// A confirmation is about the folder that was shown, wherever it is now. `nil` when `root` is not
+    /// it, after saying so.
+    private func confirmedRoot(_ root: AccessibleRoot, for confirmation: RootConfirmation, serial: UInt64) -> AccessibleRoot? {
+        // The question must still be open, and asked of the account signed in now.
+        guard isNewestRoot(serial), let pending = ownership.pending, pending.confirmation == confirmation,
+              pending.identity == validatedIdentity else { return nil }
+        let same = pending.folder.map { FileStore.directoryIdentity(atPath: root.path) == $0 } ?? (root.path == confirmation.path)
+        guard same else {
+            // Another folder under the path on screen is a new question about that one.
+            if root.path == confirmation.path {
+                state.courses.rootError = CourseMessages.rootUnusable
+                askConfirmation(
+                    confirmation.reason, path: confirmation.path, identity: pending.identity,
+                    folder: FileStore.directoryIdentity(atPath: root.path))
+            } else {
+                rootFailed(serial: serial, error: nil)
+            }
+            return nil
+        }
+        var result = root
+        // The configured folder moved: its records are found by the stored path and move with it.
+        if root.path != confirmation.path, root.legacyPath == nil, confirmation.path == state.settings.rootPath {
+            result.legacyPath = confirmation.path
+        }
+        return result
     }
 
     /// The root belongs to the installation, not to an account: only a newer `.setRoot` or a
@@ -201,7 +231,6 @@ extension BeepbarEngine {
             await useUnverifiedRoot(picked)
             return
         }
-        if let confirmation, confirmation.userID != identity.owner.userID || confirmation.siteID != identity.owner.siteID { return }
         func unchanged() -> Bool { validatedIdentity == identity && serial == courseRuntime.rootSerial && !state.isShutDown }
         func again() async {
             if confirmation == nil { await adopt(picked, serial: serial, confirmation: nil) }
@@ -224,12 +253,14 @@ extension BeepbarEngine {
                 guard unchanged() else { return await again() }
                 if created == nil {
                     guard confirmation == nil else { return rootFailed(serial: serial, error: nil) }
-                    return askConfirmation(.folderNotEmpty, path: shown, identity: identity)
+                    return askConfirmation(
+                        .folderNotEmpty, path: shown, identity: identity, folder: FileStore.directoryIdentity(atPath: root.path))
                 }
             case .unowned(let id):
                 if contradicts(rootID: id, identity) { return refuseRoot(.conflictingEvidence, path: shown) }
                 guard confirmation != nil || (id == state.settings.rootID && matchesLegacyCandidate(rootID: id, identity)) else {
-                    return askConfirmation(.unownedRecords, path: shown, identity: identity)
+                    return askConfirmation(
+                        .unownedRecords, path: shown, identity: identity, folder: FileStore.directoryIdentity(atPath: root.path))
                 }
                 let bound = try await store.bindRoot(id: id, owner: identity.owner, stillValid: stillValid)
                 guard unchanged() else { return await again() }

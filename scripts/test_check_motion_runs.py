@@ -1,6 +1,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -20,7 +22,8 @@ class MotionRunChecks(unittest.TestCase):
             folder.mkdir()
             report = {"valid": True, "scenario": "motion-session", "motion": [
                 {"name": name, "budgetMilliseconds": 16.6667, "intervalP99Milliseconds": 25.0,
-                 "frames": 100, "framesOver2": 0} for name in sorted(checker.PHASES)
+                 "frames": 100, "framesOver2": 0, "runs": 4 if name == "resize" else 8}
+                for name in sorted(checker.PHASES)
             ]}
             self.reports.append(report)
             (folder / "harness-report.json").write_text(json.dumps(report))
@@ -30,6 +33,24 @@ class MotionRunChecks(unittest.TestCase):
 
     def test_all_runs_pass(self):
         self.assertEqual(checker.check(self.root, 3), [])
+
+    def test_at_least_three_runs_are_required(self):
+        self.assertIn("at least three runs", checker.check(self.root, 1)[0])
+        self.assertIn("at least three runs", checker.check(self.root, 2)[0])
+        result = subprocess.run([sys.executable, str(Path(checker.__file__)), str(self.root), "--runs", "1"],
+                                capture_output=True, text=True, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("at least 3", result.stderr)
+
+    def test_incomplete_or_invalid_repetitions_fail(self):
+        for value in (None, 0, 7, True, 8.0):
+            self.reports[0]["motion"][0]["runs"] = value
+            self.write(0)
+            self.assertTrue(any("run-1/" in error and "invalid metrics" in error for error in checker.check(self.root, 3)))
+        resize = next(phase for phase in self.reports[1]["motion"] if phase["name"] == "resize")
+        resize["runs"] = 3
+        self.write(1)
+        self.assertTrue(any("run-2/resize: invalid metrics" in error for error in checker.check(self.root, 3)))
 
     def test_one_run_fails_even_when_other_two_pass(self):
         self.reports[0]["motion"][0]["framesOver2"] = 1

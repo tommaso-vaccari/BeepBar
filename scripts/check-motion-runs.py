@@ -18,6 +18,8 @@ def finite_number(value):
 
 def check(root, runs):
     errors = []
+    if type(runs) is not int or runs < 3:
+        return ["at least three runs are required for #529"]
     if not root.is_dir():
         return [f"not a report directory: {root}"]
     expected_dirs = {f"run-{number}" for number in range(1, runs + 1)}
@@ -52,8 +54,11 @@ def check(root, runs):
             seen.add(phase_name)
             budget, p99 = phase.get("budgetMilliseconds"), phase.get("intervalP99Milliseconds")
             frames, over = phase.get("frames"), phase.get("framesOver2")
+            repetitions = phase.get("runs")
+            expected_repetitions = 4 if phase_name == "resize" else 8
             if (not finite_number(budget) or budget <= 0 or not finite_number(p99) or p99 < 0
-                    or type(frames) is not int or frames <= 0 or type(over) is not int or not 0 <= over <= frames):
+                    or type(frames) is not int or frames <= 0 or type(over) is not int or not 0 <= over <= frames
+                    or type(repetitions) is not int or repetitions != expected_repetitions):
                 errors.append(f"{name}/{phase_name}: invalid metrics")
             elif p99 > 1.5 * budget or over != 0:
                 errors.append(f"{name}/{phase_name}: p99={p99} ms, budget={budget} ms, frames >2x={over}")
@@ -69,8 +74,8 @@ def main():
     parser.add_argument("report_dir", type=Path)
     parser.add_argument("--runs", type=int, default=3)
     args = parser.parse_args()
-    if args.runs < 1:
-        parser.error("--runs must be positive")
+    if args.runs < 3:
+        parser.error("--runs must be at least 3 for #529")
     errors = check(args.report_dir, args.runs)
     if errors:
         print("\n".join(errors), file=sys.stderr)

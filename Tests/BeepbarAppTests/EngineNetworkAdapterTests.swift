@@ -58,6 +58,8 @@ private final class FakePathSource: Sendable {
     }
 }
 
+/// A missing or dropped event leaves a test waiting on the stream: the limit turns that hang into a failure.
+@Suite(.timeLimit(.minutes(1)))
 struct EngineNetworkAdapterTests {
     @Test func hotspotComesBeforeLowDataModeAndTheFlagsFollowThePath() async {
         let fake = FakePathSource()
@@ -87,7 +89,7 @@ struct EngineNetworkAdapterTests {
         #expect(fake.reads == 0)
     }
 
-    @Test func theCacheIsUpdatedBeforeTheEventAndTheFirstPathIsYielded() async {
+    @Test func everyMonitorReportIsYieldedAndReadableAfterTheEvent() async {
         let fake = FakePathSource()
         let network = MacNetworkStatus(source: fake.source)
         var events = network.changes().makeAsyncIterator()

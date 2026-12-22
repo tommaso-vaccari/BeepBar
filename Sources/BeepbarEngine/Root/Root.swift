@@ -84,10 +84,14 @@ extension BeepbarEngine {
         // current folder until the operation finishes, as 4.0.x `useRoot` does for a run (#167).
         guard !state.sync.isActive, choiceRuntime.task == nil, !state.isMovingFolders else {
             platform.log.log(.info, "root change discarded: a folder operation is active")
+            state.courses.rootError = SyncCopy.folderBusy
+            publish([.courses], rejection: nil)
             return
         }
         guard case .success(let (root, id)) = result else {
-            if !(result.error is CancellationError) { state.courses.rootError = CourseMessages.rootUnusable }
+            if !(result.error is CancellationError) {
+                state.courses.rootError = result.error is RootOperationGateError ? SyncCopy.folderBusy : CourseMessages.rootUnusable
+            }
             publish([.courses], rejection: nil)
             return
         }
@@ -105,7 +109,10 @@ extension BeepbarEngine {
         state.courses.recoveryBlocked = false
         // The old folder's choices are not the new folder's (the new one's are read by restoreSyncResult).
         purgeChoices()
+        // The page on screen stays open: its files are read from the new folder once that is adopted.
+        let openCourseID = materialsRuntime.openCourseID
         purgeMaterials()
+        materialsRuntime.openCourseID = openCourseID
         retireOrganize()
         closeModuleFolders()
         // The old folder's result and announcements are not the new folder's (#457, #410).
@@ -152,6 +159,7 @@ extension BeepbarEngine {
             if !refreshAfter, let token = (try? platform.credentials.load()) ?? nil { saveConfirmedCourseList(confirmed, token: token) }
         }
         rebuildCourseSnapshot()
+        refreshOpenMaterials()
         if refreshAfter { events.append(contentsOf: beginRefresh().extra) }
         publish(events, rejection: nil)
         // The new folder's own saved result, if it has one.

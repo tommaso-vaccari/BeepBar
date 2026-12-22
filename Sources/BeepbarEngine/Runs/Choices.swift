@@ -284,6 +284,7 @@ extension BeepbarEngine {
             state.choices.hasPendingModuleMoves = moves
             state.courses.recoveryBlocked = false
             state.choices.isRecovering = false
+            refreshOpenMaterials()  // Recovery may have moved files, and none were read while blocked.
             publish([.courses, .syncStatus], rejection: nil)
             await restoreSyncResult()
         } catch {

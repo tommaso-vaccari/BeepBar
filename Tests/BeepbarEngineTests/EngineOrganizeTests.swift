@@ -15,6 +15,7 @@ final class HookedFolders: CourseFolderStore, @unchecked Sendable {
         /// The engine has reserved; the journal is not written yet.
         var afterAdmission: Hook?
         var apply: (@Sendable (@Sendable (Int, Int) -> Void) async throws -> Void)?
+        var beforeModuleRules: Hook?
         var applyModule: Hook?
         var pendingModuleMoves: Bool?
     }
@@ -49,7 +50,8 @@ final class HookedFolders: CourseFolderStore, @unchecked Sendable {
         }, progress: progress)
     }
     func moduleRules(courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws -> [ModulePathRuleRow] {
-        try await core.moduleRules(courseID: courseID, token: token, rootID: rootID, rootPath: rootPath)
+        try await current.beforeModuleRules?()
+        return try await core.moduleRules(courseID: courseID, token: token, rootID: rootID, rootPath: rootPath)
     }
     func previewModule(
         _ moduleID: Int64, rule: String?, courseID: Int64, folder: String, token: String, rootID: UUID, rootPath: String
@@ -334,6 +336,56 @@ struct EngineOrganizeTests {
         #expect(try await s.layout() == .week)
     }
 
+    /// Accepted before the move was reserved, a sign-out reaches the engine after it: refused there too.
+    @Test func aSignOutQueuedBeforeTheReservationIsRefusedAfterIt() async throws {
+        let s = try await Synced.make()
+        defer { s.remove() }
+        await s.open()
+        _ = try await s.plan()
+        let h = s.h
+        let clock = h.install.fakes.clock
+        s.folders.set {
+            $0.beforeAdmission = {
+                // The command stream stands still behind `.wait`.
+                let waiting = clock.requestedDeadlines.count
+                #expect(h.engine.submit(.wait(until: clock.now().addingTimeInterval(5))) == .ok)
+                while clock.requestedDeadlines.count == waiting { await Task.yield() }
+                #expect(h.engine.submit(.signOut) == .ok)
+            }
+            $0.afterAdmission = {
+                clock.advance(by: 6)
+                await h.until { $0.lastRejection == .busy }
+            }
+        }
+        try await s.apply()
+        #expect(s.sheet?.step == .done && h.snapshot.account.state == .connected)
+        #expect(try await s.layout() == .week)
+    }
+
+    /// A folder registered before the move was reserved is not adopted under it, and the student is told why.
+    @Test func aFolderChangeThatEndsDuringTheMoveIsDropped() async throws {
+        let s = try await Synced.make(withAccess: true)
+        defer { s.remove() }
+        await s.open()
+        _ = try await s.plan()
+        let h = s.h
+        let other = h.install.root.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let gate = PlainGate()
+        let (registered, continuation) = AsyncStream.makeStream(of: Void.self)
+        h.install.scopes.afterAdopting { continuation.yield(); await gate.wait() }
+        #expect(await h.run(.setRoot(other.path)) == .ok)
+        for await _ in registered { break }
+        s.folders.set { $0.afterAdmission = {
+            gate.open()
+            await h.until { $0.courses.rootError != nil }
+        } }
+        try await s.apply()
+        #expect(h.snapshot.courses.rootError == SyncCopy.folderBusy && h.snapshot.settings.rootPath != other.path)
+        #expect(s.sheet?.step == .done)
+        #expect(try await s.layout() == .week)
+    }
+
     @Test func aMoveThatFailsGivesTheAccountBack() async throws {
         let s = try await Synced.make()
         defer { s.remove() }
@@ -354,10 +406,13 @@ struct EngineOrganizeTests {
         _ = try await s.plan()
         let id = try #require(s.sheet?.planID)
         let before = s.files
+        await s.h.run(.showMaterials(courseID: 1))
+        await s.h.until { $0.materials.files[1]?.count == 2 }
         let other = s.h.install.root.appendingPathComponent("other", isDirectory: true)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         #expect(await s.h.run(.setRoot(other.path)) == .ok)
-        await s.h.until { $0.settings.rootPath == other.path }
+        await s.h.until { $0.settings.rootPath == other.path && $0.materials.files[1] != nil }
+        #expect(s.h.snapshot.materials.files[1] == [], "the page on screen was not read from the new folder")
         #expect(s.sheet?.problem == OrganizeCopy.stale && s.sheet?.plan == nil && s.sheet?.moduleNames == [])
         #expect(s.h.engine.submit(.applyOrganize(planID: id)) == .state)
         #expect(s.files == before)
@@ -401,9 +456,17 @@ struct EngineOrganizeTests {
         defer { s.remove() }
         await s.open()
         _ = try await s.plan()
-        s.folders.set { $0.apply = { progress in for done in 1...5_000 { progress(done, 5_000) } } }
+        let gate = RunGate()
+        s.folders.set { $0.apply = { progress in
+            for done in 1...5_000 { progress(done, 5_000) }
+            try await gate.wait()
+        } }
         let before = s.h.snapshot.generation
-        try await s.apply()
+        await s.h.run(.applyOrganize(planID: try #require(s.sheet?.planID)))
+        await s.h.until { $0.organize?.movedFiles == 5_000 }
+        #expect(s.sheet?.step == .moving)
+        gate.open()
+        await s.finished()
         #expect(s.sheet?.step == .done)
         #expect(s.h.snapshot.generation - before <= 103)
     }
@@ -469,6 +532,7 @@ struct EngineOrganizeTests {
     @Test func anUnfinishedModuleMoveBlocksTheFolder() async throws {
         let s = try await Synced.make()
         defer { s.remove() }
+        await s.h.run(.showMaterials(courseID: 1))
         await s.h.run(.openModuleFolders(courseID: 1))
         await s.modulesSettled()
         await s.h.run(.previewModuleFolder(moduleID: 110, folder: "Appunti"))
@@ -482,6 +546,64 @@ struct EngineOrganizeTests {
         #expect(s.h.snapshot.courses.recoveryBlocked && s.h.phase == .recoveryBlocked)
         #expect(s.modules?.problem == ModulePathMigrationError.unresolvedMove.bilingualMessage)
         #expect(s.h.engine.submit(.openOrganize(courseID: 1, restore: false)) == .state)
+
+        // Recovery lifts the block and reads the page on screen again.
+        await s.h.until { $0.materials.loadingCourseID == nil }
+        try Data("mine".utf8).write(to: s.h.install.root.appendingPathComponent("Analisi I/extra.txt"))
+        s.folders.set { $0.pendingModuleMoves = nil }
+        await s.h.run(.retryRecovery)
+        await s.h.until { !$0.courses.recoveryBlocked && $0.materials.files[1]?.count == 3 }
+        #expect(!s.h.snapshot.courses.recoveryBlocked)
+    }
+
+    /// The course's folder is renamed while the sheet reads it: the sheet starts again instead of waiting for ever.
+    @Test func aRenameUnderTheModuleSheetReadsItAgain() async throws {
+        let s = try await Synced.make()
+        defer { s.remove() }
+        let h = s.h
+        let gate = PlainGate()
+        let (started, continuation) = AsyncStream.makeStream(of: Void.self)
+        s.folders.set { $0.beforeModuleRules = { continuation.yield(); await gate.wait() } }
+        await h.run(.openModuleFolders(courseID: 1))
+        for await _ in started { break }
+        await h.run(.renameCourseFolder(id: 1, name: "Nuova"))
+        await h.until { $0.courses.courses.first { $0.id == 1 }?.folder == "Nuova" && $0.courses.renamingCourseID == nil }
+        gate.open()
+        await s.modulesSettled()
+        #expect(s.modules?.rows.map(\.moduleID) == [110] && s.modules?.problem == nil)
+
+        // A plan made for the old folder is not carried out, and the sheet says why.
+        await h.run(.previewModuleFolder(moduleID: 110, folder: "Appunti"))
+        await s.modulesSettled()
+        let plan = try #require(s.modules?.plan)
+        await h.run(.renameCourseFolder(id: 1, name: "Altra"))
+        await h.until { $0.courses.courses.first { $0.id == 1 }?.folder == "Altra" && $0.courses.renamingCourseID == nil }
+        await h.run(.applyModuleFolder(planID: plan.id))
+        await s.modulesSettled()
+        #expect(s.modules?.plan == nil && s.modules?.problem == ModulePathMigrationError.planChanged.bilingualMessage)
+        #expect(FileManager.default.fileExists(atPath: h.install.root.appendingPathComponent("Altra/Lezioni/Dispense/file0.txt").path))
+    }
+
+    /// Shutdown waits for the change, not for Moodle's list after it.
+    @Test func shutdownDuringAModuleChangeReadsNothingAfterIt() async throws {
+        let s = try await Synced.make()
+        defer { s.remove() }
+        let h = s.h
+        await h.run(.openModuleFolders(courseID: 1))
+        await s.modulesSettled()
+        await h.run(.previewModuleFolder(moduleID: 110, folder: "Appunti"))
+        await s.modulesSettled()
+        s.folders.set {
+            $0.applyModule = {
+                let serial = await h.engine.moduleFoldersRuntime.serial
+                #expect(h.engine.submit(.shutdown) == .ok)
+                while await h.engine.moduleFoldersRuntime.serial == serial { await Task.yield() }
+            }
+            $0.beforeModuleRules = { Issue.record("Moodle was asked for the modules during shutdown") }
+        }
+        await h.run(.applyModuleFolder(planID: try #require(s.modules?.plan?.id)))
+        while h.recorder.recorded.last?.event != .shutdownReady { await h.recorder.waitForGeneration(h.snapshot.generation) }
+        #expect(Set(s.files.keys) == ["Appunti/file0.txt", "Appunti/file1.txt"])
     }
 
     /// Closing the sheet or signing out never cuts a change short.

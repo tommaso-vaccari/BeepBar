@@ -39,21 +39,25 @@ extension BeepbarEngine {
         state.moduleFolders = nil
     }
 
+    /// Shutdown: a change finishes in Core (its read of the course before the journal is bounded by the client's own
+    /// timeout); the listing that would follow it is not read.
     func stopModuleFolders() async {
+        moduleFoldersRuntime.serial += 1
         if !moduleFoldersRuntime.isChanging { moduleFoldersRuntime.task?.cancel() }
         await moduleFoldersRuntime.task?.value
     }
 
     // MARK: Commands
 
-    func openModuleFolders(_ courseID: Int64) -> CourseOutcome {
+    /// `keeping`: why the sheet is read again from the start, when the student must know.
+    func openModuleFolders(_ courseID: Int64, keeping: BilingualText? = nil) -> CourseOutcome {
         guard let store = platform.courseFolders?(courseSite) else { return .rejected(.unsupported) }
         if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
         guard let owner = folderSheetOwner(courseID) else { return .rejected(.notFound) }
         closeModuleFolders()
         moduleFoldersRuntime.owner = owner
         state.moduleFolders = ModuleFoldersSnapshot(courseID: courseID)
-        beginModuleWork { engine, serial in await engine.readModuleRules(store, owner, serial: serial) }
+        beginModuleWork { engine, serial in await engine.readModuleRules(store, owner, serial: serial, keeping: keeping) }
         return CourseOutcome()
     }
 
@@ -111,7 +115,9 @@ extension BeepbarEngine {
         guard !sheet.isLoading, !sheet.isWorking else { return .rejected(.busy) }
         guard sheet.rows.contains(where: matches) else { return .rejected(.notFound) }
         // The course's folder was renamed under the sheet: its plan and rows are for the old one.
-        guard moduleOwnerIsCurrent else { return openModuleFolders(sheet.courseID) }
+        guard moduleOwnerIsCurrent else {
+            return openModuleFolders(sheet.courseID, keeping: sheet.plan == nil ? nil : ModulePathMigrationError.planChanged.bilingualMessage)
+        }
         state.moduleFolders?.isWorking = true
         state.moduleFolders?.problem = nil
         moduleFoldersRuntime.isChanging = changesFiles
@@ -119,22 +125,28 @@ extension BeepbarEngine {
         return CourseOutcome()
     }
 
-    private func moduleAnswers(_ serial: UInt64) -> Bool {
-        guard serial == moduleFoldersRuntime.serial, state.moduleFolders != nil, moduleOwnerIsCurrent else {
+    /// Whether an answer still belongs to the sheet. When only the course's folder changed under it, nobody else will
+    /// end the sheet's wait: it is read again from the start, or closed when the course is gone.
+    private func moduleAnswers(_ serial: UInt64, keeping: BilingualText? = nil) -> Bool {
+        guard serial == moduleFoldersRuntime.serial, let sheet = state.moduleFolders, !state.isShutDown else {
             platform.log.log(.info, "stale module folders answer discarded")
             return false
         }
-        return true
+        if moduleOwnerIsCurrent { return true }
+        if openModuleFolders(sheet.courseID, keeping: keeping).rejection != nil { closeModuleFolders() }
+        publish([.status], rejection: nil)
+        return false
     }
 
     /// `keeping`: the message of the change that has just failed, shown over the rows read again.
     private func readModuleRules(_ store: any CourseFolderStore, _ owner: FolderSheetOwner, serial: UInt64, keeping: BilingualText? = nil) async {
+        guard moduleAnswers(serial, keeping: keeping) else { return }
         let result: Result<[ModulePathRuleRow], any Error>
         do {
             result = .success(try await store.moduleRules(
                 courseID: owner.courseID, token: loadRunToken(), rootID: owner.rootID, rootPath: owner.rootPath))
         } catch { result = .failure(error) }
-        guard moduleAnswers(serial) else { return }
+        guard moduleAnswers(serial, keeping: keeping) else { return }
         state.moduleFolders?.isLoading = false
         state.moduleFolders?.isWorking = false
         switch result {
@@ -179,7 +191,6 @@ extension BeepbarEngine {
         }
         if serial == moduleFoldersRuntime.serial { state.moduleFolders?.plan = nil }
         publish([.status], rejection: nil)
-        guard moduleAnswers(serial), !Task.isCancelled else { return }
         await readModuleRules(store, owner, serial: serial, keeping: problem)
     }
 

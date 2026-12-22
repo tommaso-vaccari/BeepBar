@@ -159,7 +159,8 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] {
-        try await gate.withLease(.recovering) {
+        // The listing of the page on screen may still be reading the folder when recovery starts.
+        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: FileStore(root: URL(fileURLWithPath: rootPath))).recover()
             guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
             return try await database.scopes(rootID: rootID)

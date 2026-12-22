@@ -708,27 +708,37 @@ public actor FileStore {
     /// course folder holding someone's whole photo library cannot make a sync unbounded.
     public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
         try requireMovablePath(folder)
+        func hiddenFlag(_ metadata: stat) -> Bool {
+            #if canImport(Darwin)
+            return metadata.st_flags & UInt32(UF_HIDDEN) != 0
+            #else
+            return false
+            #endif
+        }
         var found: [LocalFileEntry] = []
-        var pending: [[String]] = [folder.components]
-        while let components = pending.popLast() {
+        var pending: [([String], Bool)] = [(folder.components, folder.components.contains { $0.hasPrefix(".") })]
+        while let (components, ancestorHidden) = pending.popLast() {
             try Task.checkCancellation()
             let directory: Int32
             do { directory = try directoryFD(for: components, create: false) }
             catch { if components == folder.components { if errno == ENOENT || errno == ENOTDIR { return [] }; throw error }; continue }
             defer { close(directory) }
+            var directoryMetadata = stat()
+            let directoryHidden = ancestorHidden || (components.count == folder.components.count && fstat(directory, &directoryMetadata) == 0 && hiddenFlag(directoryMetadata))
             for name in try directoryEntryNames(at: directory) where name != "." && name != ".." {
                 guard !ReservedNamespace.isReservedComponent(name) else { continue }
                 var metadata = stat()
                 guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
                 switch metadata.st_mode & S_IFMT {
                 case S_IFDIR:
-                    if components.count < 64 { pending.append(components + [name]) }
+                    if components.count < 64 { pending.append((components + [name], directoryHidden || name.hasPrefix(".") || hiddenFlag(metadata))) }
                 case S_IFREG:
                     guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
                     found.append(LocalFileEntry(
                         path: path, identity: DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino)), size: Int64(metadata.st_size),
                         modified: Int64(metadata.st_mtimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_mtimespec.tv_nsec),
-                        changed: Int64(metadata.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_ctimespec.tv_nsec)))
+                        changed: Int64(metadata.st_ctimespec.tv_sec) * 1_000_000_000 + Int64(metadata.st_ctimespec.tv_nsec),
+                        isHidden: directoryHidden || name.hasPrefix(".") || hiddenFlag(metadata)))
                     if found.count >= limit { return found }
                 default:
                     continue

@@ -144,6 +144,14 @@ enum LiveAudioFailure: Equatable, Sendable {
     var playlistURL: URL { get }
     /// Stops serving, ends every fetch and ffmpeg run, deletes the session's files. Idempotent.
     func stop()
+    /// Makes the part of the lecture around `position` (and `margin` seconds after it) ready to
+    /// be played, and returns the media-time span it covers; throws when that cannot be done.
+    /// The default is ready at once (a stand-in with nothing to make).
+    func prepare(at position: TimeInterval, margin: TimeInterval) async throws -> ClosedRange<TimeInterval>
+}
+
+extension LiveAudioStreaming {
+    func prepare(at position: TimeInterval, margin: TimeInterval) async throws -> ClosedRange<TimeInterval> { 0...TimeInterval.infinity }
 }
 
 /// Turns enhanced audio on and off for the lecture on screen: finds ffmpeg,
@@ -245,6 +253,33 @@ enum LiveAudioFailure: Equatable, Sendable {
             Self.log.error("Enhanced audio couldn't start")
             markFailed(key)
             return nil
+        }
+    }
+
+    /// What `prepare` found out about the running session.
+    enum Preparation: Equatable, Sendable {
+        /// The part of the lecture around the position is made: the span of media time it covers.
+        case ready(ClosedRange<TimeInterval>)
+        /// The session `key` was asked of is gone or replaced meanwhile: whoever asked is stale.
+        case stale
+        /// The session could not make it; the failure is the pipeline's own classification.
+        case failed(LiveAudioFailure)
+    }
+
+    /// Makes the running session of `key` ready around `position`, for a player that began on
+    /// Webex's own audio and will switch to this session. `.stale` when the session stopped or
+    /// was replaced while it worked: a stopped session's late answer never counts.
+    func prepare(key: String, at position: TimeInterval, margin: TimeInterval) async -> Preparation {
+        guard let current = session, current.key == key else { return .stale }
+        do {
+            let span = try await current.streaming.prepare(at: position, margin: margin)
+            guard session?.id == current.id else { return .stale }
+            return .ready(span)
+        } catch {
+            guard session?.id == current.id else { return .stale }
+            // The pipeline reports before it throws: its own classification, else the error's.
+            let failure = reportedFailure ?? (LiveAudioPipeline.isCancellation(error) ? .network : LiveAudioPipeline.failure(for: error))
+            return .failed(failure)
         }
     }
 

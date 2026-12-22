@@ -101,12 +101,18 @@ import BeepbarCore
         // feature is off or there is no saved session; see `RecordingsController.warmUp`).
         if !demonstration { authentication.recordingsIfCreated?.warmUp(.menuOpened) }
         let snapshot = authentication.menuBarSnapshot.panel
-        let panel = panel ?? makePanel()
-        let wasVisible = panel.isVisible && !presentation.closing
+        let existingPanel = panel
+        let wasVisible = existingPanel?.isVisible == true && !presentation.closing
         motionToken += 1
         let token = motionToken
         if !wasVisible { presentation.open() }
-        host?.rootView = makeView(snapshot)
+        let panel: MenuPanelWindow
+        if let existingPanel {
+            panel = existingPanel
+            host?.rootView = makeView(snapshot)
+        } else {
+            panel = makePanel(snapshot)
+        }
         resize(panel, anchoredTo: button)
         if !wasVisible { animateOpening(panel) }
         panel.ignoresMouseEvents = demonstration
@@ -322,7 +328,7 @@ import BeepbarCore
 
     // MARK: Window
 
-    private func makePanel() -> MenuPanelWindow {
+    private func makePanel(_ snapshot: MenuPanelSnapshot) -> MenuPanelWindow {
         let panel = MenuPanelWindow(contentRect: NSRect(x: 0, y: 0, width: PanelMetrics.panel.width, height: 200),
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
@@ -333,7 +339,7 @@ import BeepbarCore
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
-        let host = NSHostingView(rootView: makeView(authentication.menuBarSnapshot.panel))
+        let host = NSHostingView(rootView: makeView(snapshot))
         host.sizingOptions = [.intrinsicContentSize]
         host.wantsLayer = true
         host.layer?.cornerRadius = PanelMetrics.panel.radius

@@ -50,7 +50,7 @@ struct SystemEngineClock: EngineClock {
             wallDeadline = seconds < 0 ? .now() : .distantFuture
         }
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        timer.schedule(wallDeadline: wallDeadline, leeway: .milliseconds(10))
+        timer.schedule(wallDeadline: wallDeadline, leeway: .nanoseconds(0))
         timer.setEventHandler(handler: fire)
         timer.activate()
         return { timer.cancel() }

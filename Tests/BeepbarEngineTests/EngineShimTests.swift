@@ -17,6 +17,98 @@ struct EngineShimTests {
         try expectOnlyUserCanAccess(app)
         await destroyAndWaitForRelease(engine)
     }
+
+    @Test func theSlotStaysHeldUntilTheDestroyedEngineIsReleased() async throws {
+        let base = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let json = try config(app: base.appendingPathComponent("app"), logs: base.appendingPathComponent("logs"))
+        let first = try #require(create(json).engine)
+        // Stands in for engine work that outlives `destroy`.
+        var held: BeepbarEngine? = try #require(engineHandle(first)).engine
+        beepbarEngineDestroy(first)
+
+        withExtendedLifetime(held) {
+            let refused = create(json)
+            #expect(refused.engine == nil)
+            #expect(refused.status == EngineStatus.busy.rawValue)
+        }
+        held = nil
+        await waitForFreeSlot()
+
+        let second = create(json)
+        #expect(second.status == EngineStatus.ok.rawValue)
+        await destroyAndWaitForRelease(try #require(second.engine))
+    }
+
+    /// The engine emits no command event in slice 1, so the gate delivers one here, synchronously.
+    @Test func callsFromInsideTheObserverAreRefusedAndChangeNothing() async throws {
+        let base = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let json = try config(app: base.appendingPathComponent("app"), logs: base.appendingPathComponent("logs"))
+        let engine = try #require(create(json).engine)
+        let probe = ObserverProbe(engine: engine)
+        let context = Unmanaged.passUnretained(probe).toOpaque()
+        #expect(beepbarEngineSetObserver(engine, reentrantObserver, context) == EngineStatus.ok.rawValue)
+
+        try #require(engineHandle(engine)).gate.deliver(.settings, 1)
+
+        #expect(probe.calls == 1)
+        #expect(probe.statuses == Array(repeating: EngineStatus.state.rawValue, count: 4))
+        #expect(probe.readLeftNull)
+        // The same command outside the observer: not refused for state. The engine survived `destroy`.
+        #expect(beepbarAccountSignOut(engine) == EngineStatus.unsupported.rawValue)
+        #expect(create(json).status == EngineStatus.busy.rawValue)
+        withExtendedLifetime(probe) {}
+        await destroyAndWaitForRelease(engine)
+    }
+
+    @Test func noCallbackAfterTheObserverIsCleared() async throws {
+        let base = temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let engine = try #require(create(try config(app: base.appendingPathComponent("app"), logs: base.appendingPathComponent("logs"))).engine)
+        let probe = ObserverProbe(engine: engine)
+        let handle = try #require(engineHandle(engine))
+        #expect(beepbarEngineSetObserver(engine, countingObserver, Unmanaged.passUnretained(probe).toOpaque()) == EngineStatus.ok.rawValue)
+        handle.gate.deliver(.settings, 1)
+        #expect(probe.calls == 1)
+
+        #expect(beepbarEngineSetObserver(engine, nil, nil) == EngineStatus.ok.rawValue)
+        handle.gate.deliver(.settings, 2)
+
+        #expect(probe.calls == 1)
+        withExtendedLifetime(probe) {}
+        await destroyAndWaitForRelease(engine)
+    }
+}
+
+/// Written by the observer on the test's own thread (`deliver` is synchronous).
+private final class ObserverProbe {
+    let engine: UnsafeMutableRawPointer
+    var calls = 0
+    var statuses: [Int32] = []
+    var readLeftNull = false
+
+    init(engine: UnsafeMutableRawPointer) { self.engine = engine }
+}
+
+private let countingObserver: EngineObserverCallback = { context, _, _ in
+    guard let context else { return }
+    Unmanaged<ObserverProbe>.fromOpaque(context).takeUnretainedValue().calls += 1
+}
+
+private let reentrantObserver: EngineObserverCallback = { context, _, _ in
+    guard let context else { return }
+    let probe = Unmanaged<ObserverProbe>.fromOpaque(context).takeUnretainedValue()
+    probe.calls += 1
+    var json: UnsafeMutablePointer<CChar>?
+    probe.statuses = [
+        beepbarEngineRead(probe.engine, ReadModelID.settings.rawValue, 0, &json),
+        beepbarAccountSignOut(probe.engine),
+        beepbarEngineSetObserver(probe.engine, nil, nil),
+        beepbarEngineRequestShutdown(probe.engine),
+    ]
+    probe.readLeftNull = json == nil
+    beepbarEngineDestroy(probe.engine)
 }
 
 extension EngineShimTests {

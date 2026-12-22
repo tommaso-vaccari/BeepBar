@@ -141,6 +141,7 @@ final class EngineSlot: @unchecked Sendable {
     static let shared = EngineSlot()
     private let lock = NSLock()
     private var live = false
+    private var waiters: [@Sendable () -> Void] = []
 
     func claim() -> Bool {
         lock.lock()
@@ -153,7 +154,22 @@ final class EngineSlot: @unchecked Sendable {
     func release() {
         lock.lock()
         live = false
+        let ready = waiters
+        waiters = []
         lock.unlock()
+        for body in ready { body() }
+    }
+
+    /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.
+    func whenFree(_ body: @escaping @Sendable () -> Void) {
+        lock.lock()
+        if live {
+            waiters.append(body)
+            lock.unlock()
+            return
+        }
+        lock.unlock()
+        body()
     }
 }
 

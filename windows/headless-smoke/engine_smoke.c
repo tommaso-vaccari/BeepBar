@@ -20,18 +20,33 @@ static void pause_short(void) { struct timespec delay = {0, 10000000}; nanosleep
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "check failed at line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 
 /* Written on the engine's delivery context; atomics give this thread a consistent view. */
-typedef struct { int calls; int32_t last_event; } seen_t;
+typedef struct {
+    beepbar_engine_t engine;
+    int calls;
+    int32_t last_event;
+    /* What the calls made from inside the callback returned. */
+    int32_t read_status, set_status;
+    int read_left_null;
+} seen_t;
 static void on_event(void *context, int32_t event, uint64_t generation) {
     seen_t *seen = (seen_t *)context;
     (void)generation;
-    __atomic_store_n(&seen->last_event, event, __ATOMIC_RELAXED);
-    __atomic_add_fetch(&seen->calls, 1, __ATOMIC_RELEASE);
+    seen->calls += 1;
+    /* Reentrant calls: refused, and destroy is ignored. main() checks that the engine survived. */
+    char unset = 0;
+    char *json = &unset;
+    seen->read_status = beepbar_engine_read(seen->engine, BEEPBAR_MODEL_SETTINGS, 0, &json);
+    seen->read_left_null = json == NULL;
+    seen->set_status = beepbar_engine_set_observer(seen->engine, NULL, NULL);
+    beepbar_engine_destroy(seen->engine);
+    /* Published last: the release pairs with the acquire in wait_for_event. */
+    __atomic_store_n(&seen->last_event, event, __ATOMIC_RELEASE);
 }
 
 /* Bounded wait on the observer for one event id; a failure names its line in CHECK. */
 static int wait_for_event(seen_t *seen, int32_t event) {
     for (int i = 0; i < 1000; ++i) {
-        if (__atomic_load_n(&seen->last_event, __ATOMIC_RELAXED) == event) return 1;
+        if (__atomic_load_n(&seen->last_event, __ATOMIC_ACQUIRE) == event) return 1;
         pause_short();
     }
     return 0;
@@ -102,8 +117,11 @@ int main(int argc, char **argv) {
     /* One live engine per process. */
     CHECK(beepbar_engine_create(config, &status) == NULL && status == BEEPBAR_E_BUSY);
 
-    seen_t seen = {0, 0};
+    seen_t replaced = {0};
+    seen_t seen = {0};
+    replaced.engine = seen.engine = engine;
     CHECK(beepbar_engine_set_observer(NULL, on_event, &seen) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_set_observer(engine, on_event, &replaced) == BEEPBAR_OK);
     CHECK(beepbar_engine_set_observer(engine, on_event, &seen) == BEEPBAR_OK);
 
     /* Reads: the checks run in the contract's order. */
@@ -126,9 +144,15 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
+    /* Returns only once the callback has returned, so its results are complete. */
+    CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);
+    CHECK(replaced.calls == 0 && seen.calls == 1);
+    CHECK(seen.read_status == BEEPBAR_E_STATE && seen.read_left_null);
+    CHECK(seen.set_status == BEEPBAR_E_STATE);
+    /* The destroy made inside the callback did nothing: the engine still holds the slot and reads. */
+    CHECK(beepbar_engine_create(config, &status) == NULL && status == BEEPBAR_E_BUSY);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
     beepbar_string_free(json);
-    CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);
     beepbar_engine_destroy(engine);
 
     /* The slot frees once the destroyed engine is really gone; until then create says E_BUSY. */

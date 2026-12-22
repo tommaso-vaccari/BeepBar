@@ -380,7 +380,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
   - `destroy` is a no-op;
   - `beepbar_string_free` works normally.
 
-  The smoke test for this comes in #463.
+  The C smoke and `EngineShimTests` check this.
 - **No callback after return.** `set_observer` and `destroy`, called from outside the observer, guarantee that, once they return, no callback is running or will start, and the previous `context` may then be freed. To do so they **may wait for an in-flight callback to return**.
   - The wait is bounded, because the observer must not block or call `beepbar_*`.
   - A blocking hand-off from the observer (`SendMessageW`, `Dispatcher.Invoke`) deadlocks against these calls.

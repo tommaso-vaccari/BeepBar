@@ -24,6 +24,7 @@ internal sealed class EngineHost
     private Task? _shutdown;
 
     public Engine Engine { get; }
+    public event Action<TrayModel?>? TrayChanged;
 
     public EngineHost(Engine engine, IUiDispatcher ui, TimeProvider time, TimeSpan? drainLimit = null)
     {
@@ -90,14 +91,22 @@ internal sealed class EngineHost
 
     private void OnEvent(EngineEvent e)
     {
-        if (e.Kind == EngineEventKind.SyncStatus) ReadSchedule();
+        if (e.Kind is EngineEventKind.SyncStatus or EngineEventKind.RunEnded) ReadSchedule();
+        if (e.Kind != EngineEventKind.Notification) ReadTray();
     }
 
     private void ReadSchedule()
     {
-        SyncStatusModel? status = null;
-        try { Engine.Read(0, out status); }
-        catch (JsonException error) { Debug.WriteLine(error); }
+        var status = Read<SyncStatusModel>();
         _timer.Update(status?.NextAutomaticRun, status?.Schedule);
+    }
+
+    /// <summary>Raises <see cref="TrayChanged"/> with what the notification area shows, null when the engine cannot tell.</summary>
+    public void ReadTray() => TrayChanged?.Invoke(Read<TrayModel>());
+
+    private T? Read<T>() where T : class, IReadModel
+    {
+        try { return Engine.Read<T>(0, out var model) == Status.Ok ? model : null; }
+        catch (JsonException error) { Debug.WriteLine(error); return null; }
     }
 }

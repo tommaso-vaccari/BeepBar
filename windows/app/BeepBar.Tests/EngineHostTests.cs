@@ -139,12 +139,40 @@ public sealed class EngineHostTests
     }
 
     [Fact]
-    public void A_data_saver_pause_waits_for_the_network_not_for_a_timer()
+    public void A_data_saver_pause_is_retried_too()
     {
+        // The engine can stop watching the network and still publish the pause: a tick it put off for energy saver
+        // or a running sync does that. Without the retry no automatic sync would ever run again.
         Schedule(wanted: true, retry: true, paused: true);
-        _ = NewHost();
+        var host = NewHost();
+        Advance(15);
+        Assert.Equal(1, _native.Ticks);
+        host.SetPower(true);
         Advance(24 * 60);
-        Assert.Equal(0, _native.Ticks);
+        Assert.Equal(1, _native.Ticks);
+        host.SetPower(false);
+        Advance(0);
+        Assert.Equal(2, _native.Ticks);
+    }
+
+    [Theory]
+    [InlineData(Status.Ok)]
+    [InlineData(Status.Unsupported)]
+    public void A_status_that_still_has_the_old_date_does_not_tick_again(int status)
+    {
+        Schedule(wanted: true, next: 30);
+        _native.TickStatus = status;
+        var host = NewHost();
+        Advance(30);
+        for (int i = 0; i < 5; i++) Publish(wanted: true, next: 30);
+        Advance(0);
+        host.SetPower(true);
+        host.SetPower(false);
+        Advance(0);
+        Assert.Equal(status == Status.Ok ? 2 : 1, _native.Ticks); // leaving energy saver offers an accepted, unanswered tick again
+        Publish(wanted: true, next: 60);
+        Advance(30);
+        Assert.Equal(status == Status.Ok ? 3 : 2, _native.Ticks);
     }
 
     [Fact]

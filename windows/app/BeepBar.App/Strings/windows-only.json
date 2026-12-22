@@ -19,6 +19,11 @@
     "en": "BeepBar cannot open its data (code {0}). Check your disk space and try again.",
     "comment": "{0=Core status code} The engine refused to start"
   },
+  "AlreadyRunningElsewhere": {
+    "it": "BeepBar è già in esecuzione da un'altra cartella. Chiudi quella copia, poi riprova.",
+    "en": "BeepBar is already running from another folder. Quit that copy, then try again.",
+    "comment": "A second copy of BeepBar was started while the first uses the same data"
+  },
   "CrashReportTitle": {
     "it": "BeepBar si è chiusa all’improvviso",
     "en": "BeepBar closed unexpectedly",

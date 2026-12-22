@@ -30,8 +30,23 @@ public sealed class CrashMarkerTests : IDisposable
         var marker = NewMarker();
         var report = marker.Begin("4.1.1", Boot.AddHours(2), Boot);
         Assert.Equal(new CrashReport("4.1.0", Boot.AddHours(1), null), report);
+        marker.Offered();
         marker.End();
         Assert.Null(NewMarker().Begin("4.1.1", Boot.AddHours(3), Boot));
+    }
+
+    [Fact]
+    public void A_report_waits_for_a_run_that_can_show_it()
+    {
+        NewMarker().Begin("4.1.0", Boot.AddHours(1), Boot);
+        for (int hour = 2; hour < 4; hour++) // restarted in the background, no window opened
+        {
+            var quiet = NewMarker();
+            Assert.Equal(Boot.AddHours(1), quiet.Begin("4.1.0", Boot.AddHours(hour), Boot)?.StartedAt);
+            quiet.End();
+        }
+        // Also after a restart of Windows: that it was a crash is already known.
+        Assert.Equal(Boot.AddHours(1), NewMarker().Begin("4.1.0", Boot.AddHours(9), bootedAt: Boot.AddHours(8))?.StartedAt);
     }
 
     [Fact]

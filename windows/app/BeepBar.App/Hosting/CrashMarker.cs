@@ -12,24 +12,25 @@ internal sealed record CrashReport(string Version, DateTimeOffset StartedAt, str
 /// </summary>
 internal sealed class CrashMarker(string path)
 {
+    /// <summary>A report nobody has seen yet: a run restarted in the background may end without ever opening a window.</summary>
+    private readonly string _pending = Path.Combine(Path.GetDirectoryName(path)!, "crash.json");
     private const int MaxErrorLength = 1500;
     private CrashReport? _current;
 
-    /// <summary>Marks this run and returns the report of a crashed previous one. Never throws: a launch does not depend on it.</summary>
+    /// <summary>Marks this run and returns the report of a crashed earlier one until <see cref="Offered"/>. Never throws: a launch does not depend on it.</summary>
     public CrashReport? Begin(string version, DateTimeOffset now, DateTimeOffset bootedAt)
     {
-        CrashReport? previous = null;
-        try
-        {
-            if (File.Exists(path)) previous = JsonSerializer.Deserialize<CrashReport>(File.ReadAllText(path));
-        }
-        catch (Exception error) when (error is JsonException || IsFileFailure(error)) { Debug.WriteLine(error); }
-
-        Write(new CrashReport(version, now, null));
-        if (previous?.Version is null) return null; // damaged
+        var previous = Read(path);
         // Windows went down after that run started: a power cut, unless the run recorded an error.
-        return previous.Error is null && previous.StartedAt < bootedAt ? null : previous;
+        if (previous is { Error: null } && previous.StartedAt < bootedAt) previous = null;
+        if (previous is not null) Save(_pending, previous);
+        _current = new CrashReport(version, now, null);
+        Save(path, _current);
+        return previous ?? Read(_pending);
     }
+
+    /// <summary>The user has seen the report.</summary>
+    public void Offered() => Delete(_pending);
 
     /// <summary>Adds an unhandled exception to the marker. The first one is the cause.</summary>
     public void Record(Exception error)
@@ -37,15 +38,15 @@ internal sealed class CrashMarker(string path)
         if (_current is not { Error: null } current) return;
         // Type and methods only. A message can hold file names, course names or a URL.
         string text = $"{error.GetType().FullName} (0x{error.HResult:X8})\n{new StackTrace(error, fNeedFileInfo: false)}";
-        Write(current with { Error = text.Length > MaxErrorLength ? text[..MaxErrorLength] : text });
+        _current = current with { Error = text.Length > MaxErrorLength ? text[..MaxErrorLength] : text };
+        Save(path, _current);
     }
 
     /// <summary>This run ended by itself: a quit, an update or the end of the Windows session.</summary>
     public void End()
     {
         _current = null;
-        try { File.Delete(path); }
-        catch (Exception error) when (IsFileFailure(error)) { Debug.WriteLine(error); }
+        Delete(path);
     }
 
     public static Uri IssueUri(CrashReport report, string windowsVersion, string architecture)
@@ -66,13 +67,28 @@ internal sealed class CrashMarker(string path)
             + Uri.EscapeDataString($"Windows: BeepBar {report.Version} closed unexpectedly") + "&body=" + Uri.EscapeDataString(body));
     }
 
-    private void Write(CrashReport report)
+    private static CrashReport? Read(string file)
     {
-        _current = report;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, JsonSerializer.Serialize(report));
+            if (File.Exists(file) && JsonSerializer.Deserialize<CrashReport>(File.ReadAllText(file)) is { Version: not null } report) return report;
+        }
+        catch (Exception error) when (error is JsonException || IsFileFailure(error)) { Debug.WriteLine(error); }
+        return null;
+    }
+
+    private static void Delete(string file)
+    {
+        try { File.Delete(file); }
+        catch (Exception error) when (IsFileFailure(error)) { Debug.WriteLine(error); }
+    }
+
+    private static void Save(string file, CrashReport report)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, JsonSerializer.Serialize(report));
         }
         catch (Exception error) when (IsFileFailure(error)) { Debug.WriteLine(error); }
     }

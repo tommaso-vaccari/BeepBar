@@ -16,6 +16,7 @@ internal sealed class AutomaticSyncTimer : IDisposable
     private readonly Func<int> _tick;
     private readonly ITimer _timer;
     private DateTimeOffset? _due;
+    private DateTimeOffset? _ticked;
     private bool _retry;
     private bool _lowPower;
 
@@ -28,8 +29,11 @@ internal sealed class AutomaticSyncTimer : IDisposable
 
     public void Update(DateTimeOffset? nextRun, SyncStatusSchedule? schedule)
     {
-        // During a Data Saver or metered pause the engine itself waits for the network to change.
-        _retry = schedule is { IsWanted: true, RetryPending: true, Pause: null };
+        // Still the date that has already been offered: what Fire decided stands until the engine publishes a new one.
+        if (nextRun is not null && nextRun == _ticked && schedule is { IsWanted: true, RetryPending: false }) return;
+        // Also during a Data Saver pause. The engine watches the network then, but not after a tick it put off for
+        // energy saver or a running sync, and the status looks the same.
+        _retry = schedule is { IsWanted: true, RetryPending: true };
         // A retry keeps the time it already has: other status changes must not postpone it.
         _due = _retry ? _due ?? _time.GetUtcNow() + RetryDelay
             : schedule is { IsWanted: true, RetryPending: false } ? nextRun : null;
@@ -59,10 +63,11 @@ internal sealed class AutomaticSyncTimer : IDisposable
         // The date may have moved between the timer's thread and this one.
         if (_due is not { } due || (_retry && _lowPower)) return;
         if (_time.GetUtcNow() < due) { Arm(); return; }
+        if (!_retry) _ticked = due;
         // A tick that is deferred again changes nothing the engine would announce, so the retry is set here.
         _retry = true;
         _due = _time.GetUtcNow() + RetryDelay;
-        if (_tick() is not (Status.Ok or Status.Busy)) _due = null; // no schedule wanted: the next status says when
+        if (_tick() is not (Status.Ok or Status.Busy)) { _due = null; _retry = false; } // no schedule wanted: the next status says when
         Arm();
     }
 

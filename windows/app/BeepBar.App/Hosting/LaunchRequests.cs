@@ -27,6 +27,6 @@ internal sealed class LaunchRequests
 
     public void Handled() { lock (_lock) _pending = false; }
 
-    /// <summary>Stops listening. True when a request is still waiting.</summary>
-    public bool Close() { lock (_lock) { _open = null; return _pending; } }
+    /// <summary>The app is ending: true when a request is still waiting, and <paramref name="late"/> for each one from now on.</summary>
+    public bool Close(Action late) { lock (_lock) { _open = late; return _pending; } }
 }

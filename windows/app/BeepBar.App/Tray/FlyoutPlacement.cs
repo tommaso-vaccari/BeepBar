@@ -18,12 +18,14 @@ internal static class FlyoutPlacement
 
     /// <param name="width">DIPs, like <paramref name="height"/>.</param>
     /// <param name="scale">Scale of the monitor that shows the icon.</param>
-    public static (PixelRect Bounds, TaskbarEdge Edge) Place(PixelRect icon, PixelRect work, PixelRect monitor, double width, double height, double scale)
+    /// <param name="hidden">Where the taskbar is when it hides itself: it then takes no space from the work area.</param>
+    public static (PixelRect Bounds, TaskbarEdge Edge) Place(PixelRect icon, PixelRect work, PixelRect monitor, double width, double height, double scale,
+        TaskbarEdge hidden = TaskbarEdge.Bottom)
     {
         int gap = (int)Math.Round(Gap * scale);
         int w = Math.Min((int)Math.Round(width * scale), work.Width - 2 * gap);
         int h = Math.Min((int)Math.Ceiling(height * scale), work.Height - 2 * gap);
-        var edge = Edge(icon, work, monitor);
+        var edge = Edge(work, monitor) ?? hidden;
         int x = edge switch { TaskbarEdge.Left => work.X, TaskbarEdge.Right => work.Right, _ => icon.CenterX - w / 2 };
         int y = edge switch
         {
@@ -35,18 +37,12 @@ internal static class FlyoutPlacement
         return (new PixelRect(Math.Clamp(x, work.X + gap, work.Right - gap - w), Math.Clamp(y, work.Y + gap, work.Bottom - gap - h), w, h), edge);
     }
 
-    private static TaskbarEdge Edge(PixelRect icon, PixelRect work, PixelRect monitor)
+    private static TaskbarEdge? Edge(PixelRect work, PixelRect monitor)
     {
         if (work.Bottom < monitor.Bottom) return TaskbarEdge.Bottom;
         if (work.Y > monitor.Y) return TaskbarEdge.Top;
         if (work.X > monitor.X) return TaskbarEdge.Left;
         if (work.Right < monitor.Right) return TaskbarEdge.Right;
-        // A taskbar that hides itself takes no space from the work area.
-        (int Distance, TaskbarEdge Edge)[] sides =
-        [
-            (monitor.Bottom - icon.CenterY, TaskbarEdge.Bottom), (icon.CenterY - monitor.Y, TaskbarEdge.Top),
-            (icon.CenterX - monitor.X, TaskbarEdge.Left), (monitor.Right - icon.CenterX, TaskbarEdge.Right),
-        ];
-        return sides.MinBy(side => side.Distance).Edge;
+        return null;
     }
 }

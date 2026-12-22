@@ -133,7 +133,7 @@ internal sealed partial class PreviewTrayHost
         root.Measure(new Windows.Foundation.Size(contentWidth, work.Height / scale));
         if (!icon.TryGetBounds(out RectInt32 iconBounds)) iconBounds = new RectInt32(anchor.X, anchor.Y, 0, 0);
         var (x, y, width, height) = FlyoutPlacement.Place(Pixels(iconBounds), Pixels(work), Pixels(display.OuterBounds),
-            contentWidth, root.DesiredSize.Height, scale).Bounds;
+            contentWidth, root.DesiredSize.Height, scale, NativeTrayIcon.Edge()).Bounds;
         if (window.AppWindow.IsVisible)
         {
             // The borderless panel has the same client and window bounds. A single native

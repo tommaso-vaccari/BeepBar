@@ -111,6 +111,7 @@ internal sealed partial class AppHost
     {
         if (_quitting) return;
         _quitting = true;
+        _tray.Hide();
         _main?.Close();
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
@@ -134,7 +135,8 @@ internal sealed partial class AppHost
         _tray.Dispose(); // before its window
         _hostWindow.Dispose();
         _marker.End();
-        if (Program.Launches.Close() || _relaunch) Process.Start(Environment.ProcessPath!)?.Dispose();
+        static void Relaunch() => Process.Start(Environment.ProcessPath!)?.Dispose();
+        if (Program.Launches.Close(Relaunch) || _relaunch) Relaunch();
         Application.Current.Exit();
     }
 

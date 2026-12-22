@@ -109,9 +109,7 @@ extension BeepbarEngine {
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil
         runtime.lastSaved = nil
-        if case .synced = state.sync.phase { state.sync.phase = .readyUnchecked }
-        if case .conflicts = state.sync.phase { state.sync.phase = .readyUnchecked }
-        if case .partial = state.sync.phase { state.sync.phase = .readyUnchecked }
+        dropSyncResult()
         if updateSettings([.rootPath(root.path), .rootID(id)]) { events.append(.settings) }
         let adopted = courseStamp
         var refreshAfter = false

@@ -807,6 +807,25 @@ struct EngineRootOwnershipTests {
 
     // MARK: Schedule
 
+    /// A Data Saver pause waits for the network; closing the folder ends that wait too.
+    @Test func closingTheFolderEndsADataSaverWait() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, constraint: .hotspot)
+        await h.tick()
+        await network.waitForWatchers(1)
+        h.install.answer("B", user: 2)
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback("B"), cookies: [])) == .ok)
+        await h.until { $0.root.state == .differentOwner }
+        await network.waitForWatchers(0)
+        #expect(!h.snapshot.sync.schedule.isWanted && h.snapshot.sync.schedule.pause == nil)
+        network.update(reachable: true, constraint: .none)
+        await h.run(.hostTick)
+        #expect(h.runner.requests.isEmpty)
+    }
+
     /// The launch's permission is for the launch's sign-in only.
     @Test func aSignInAfterLaunchArmsNothingUntilTheFolderIsChecked() async throws {
         let install = try await Install.make()

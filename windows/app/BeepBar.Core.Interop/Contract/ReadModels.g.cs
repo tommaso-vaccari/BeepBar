@@ -37,11 +37,29 @@ public sealed record CourseModel(
     CourseCounts Counts,
     CourseLesson[] Lessons,
     CourseMaterial[] Files,
+    CourseMaterialsStatus Materials,
     string? TargetLessonId,
     string? MarkTargetLessonId) : IReadModel
 {
     public static int ModelId => Model.Course;
 }
+
+public enum CourseMaterialsStatusProblemKind { ConfirmExtension, Failed }
+
+public sealed record CourseMaterialsStatusProblem(
+    CourseMaterialsStatusProblemKind Kind,
+    string Text);
+
+public sealed record CourseMaterialsStatusUndo(
+    string Text,
+    long Depth);
+
+public sealed record CourseMaterialsStatus(
+    bool IsLoaded,
+    bool IsLoading,
+    bool IsBusy,
+    CourseMaterialsStatusProblem? Problem,
+    CourseMaterialsStatusUndo? Undo);
 
 public sealed record CourseCourseCard(
     long Id,
@@ -85,7 +103,8 @@ public sealed record CourseMaterial(
     DateTimeOffset Modified,
     long Bytes,
     CourseMaterialState State,
-    bool UpdatedOnMoodle);
+    bool UpdatedOnMoodle,
+    bool IsLocallyModified);
 
 public enum CoursesFreshness { Unknown, Saved, Current }
 
@@ -207,7 +226,8 @@ public sealed record HomeMaterial(
     DateTimeOffset Modified,
     long Bytes,
     HomeMaterialState State,
-    bool UpdatedOnMoodle);
+    bool UpdatedOnMoodle,
+    bool IsLocallyModified);
 
 public sealed record NewsCounts(
     long All,

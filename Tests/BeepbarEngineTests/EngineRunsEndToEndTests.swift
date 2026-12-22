@@ -18,6 +18,7 @@ final class RunUpstream: @unchecked Sendable {
     private var contents: [Int: String] = [:]
     private var stalled: Set<Int> = []
     private var downloads = 0
+    private var hidesModule = false
     private let stallStarted = AsyncStream<Int>.makeStream()
 
     let host: String
@@ -31,6 +32,9 @@ final class RunUpstream: @unchecked Sendable {
         "f\(index)v\(version)" + String(repeating: "x", count: size)
     }
 
+    /// Files Moodle no longer lists; `hidesModule` leaves the whole module out.
+    func remove(_ index: Int) { lock.withLock { contents[1_000_000 + index] = nil } }
+    func hideModule(_ hidden: Bool) { lock.withLock { hidesModule = hidden } }
     func set(_ index: Int, _ text: String) { lock.withLock { contents[1_000_000 + index] = text } }
     func stall(_ indexes: Set<Int>) { lock.withLock { stalled = indexes } }
     var downloadCount: Int { lock.withLock { downloads } }
@@ -84,6 +88,9 @@ final class RunUpstream: @unchecked Sendable {
 
     private func listing(course: Int) -> Data {
         let files = lock.withLock { contents.filter { $0.key / 1_000_000 == course }.sorted { $0.key < $1.key } }
+        if lock.withLock({ hidesModule }) {
+            return try! JSONSerialization.data(withJSONObject: [["id": course * 1_000 + 1, "name": "Lezioni", "modules": [[String: Any]]()]])
+        }
         let entries: [[String: Any]] = files.map { key, text in
             let index = key % 1_000_000
             return [
@@ -127,8 +134,12 @@ struct RealRun {
     let fileStore: FileStore
     let runner: any SyncRunner
     let trash: URL
+    let services: EngineRootServices
 
-    static func make(files: Int, courses: Int = 1, size: Int = 8) async throws -> RealRun {
+    static func make(
+        files: Int, courses: Int = 1, size: Int = 8, withAccess: Bool = false,
+        folders: @escaping (CoreCourseFolderStore) -> any CourseFolderStore = { $0 }
+    ) async throws -> RealRun {
         let host = "runs-\(UUID().uuidString.lowercased().prefix(8)).beepbar.test"
         let upstream = RunUpstream(files: files, courses: courses, size: size, host: host)
         RunProtocol.lock.withLock { RunProtocol.upstreams[host] = upstream }
@@ -139,7 +150,7 @@ struct RealRun {
         let trash = FileManager.default.temporaryDirectory.appendingPathComponent("runs-trash-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         let box = StoreBox()
-        let harness = try await RunHarness.make(prepare: { install in
+        let harness = try await RunHarness.make(withAccess: withAccess, prepare: { install in
             guard courses > 1 else { return }
             for id in 2...courses {
                 try await install.database.upsertScope(SyncScope(rootID: install.rootID, courseID: Int64(id), displayName: "Course \(id)", localFolder: "Course \(id)", enabled: true))
@@ -149,15 +160,19 @@ struct RealRun {
         }, realRunner: { install in
             let store = try! FileStore(root: install.root, trash: { url in try FileManager.default.moveItem(at: url, to: trash.appendingPathComponent(UUID().uuidString)) })
             box.store = store
-            let runner = EngineRootServices(database: install.database).runner(apiClient: client, downloader: downloader, fileStore: store)
+            box.services = EngineRootServices(database: install.database)
+            let runner = box.services.runner(apiClient: client, downloader: downloader, fileStore: store)
             box.runner = runner
             return runner
+        }, materials: { _ in box.services.materials(fileStore: box.store) }, folders: { _ in
+            folders(box.services.folders(apiClient: client, fileStore: box.store))
         })
-        return RealRun(harness: harness, upstream: upstream, fileStore: box.store, runner: box.runner, trash: trash)
+        return RealRun(harness: harness, upstream: upstream, fileStore: box.store, runner: box.runner, trash: trash, services: box.services)
     }
 
     final class StoreBox: @unchecked Sendable { nonisolated(unsafe) var store: FileStore!
-        nonisolated(unsafe) var runner: (any SyncRunner)! }
+        nonisolated(unsafe) var runner: (any SyncRunner)!
+        nonisolated(unsafe) var services: EngineRootServices! }
 
     func contents(_ index: Int) -> String? {
         try? String(contentsOf: harness.install.root.appendingPathComponent("Analisi I/Lezioni/Dispense/file\(index).txt"), encoding: .utf8)

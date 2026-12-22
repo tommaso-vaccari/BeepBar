@@ -162,7 +162,8 @@ extension BeepbarEngine {
         state.sync.nextAutomaticRun = nil
         state.sync.schedule.retryPending = false
         let settings = state.settings
-        let busy = state.sync.activeOperationID != nil || state.courses.isLoading || courseRuntime.adoptingRoot || state.courses.renamingCourseID != nil
+        let busy = state.sync.activeOperationID != nil || state.courses.isLoading || courseRuntime.adoptingRoot
+            || state.courses.renamingCourseID != nil || choiceRuntime.task != nil
         let configured = settings.rootID != nil && settings.rootPath != nil && platform.syncRunner != nil
             && state.account.state == .connected && !state.courses.recoveryBlocked
         let decision = AutomaticSyncPolicy.decision(

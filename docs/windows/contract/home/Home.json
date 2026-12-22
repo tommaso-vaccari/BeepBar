@@ -154,7 +154,8 @@
         "modified": "2026-12-18T10:20:00Z",
         "bytes": 120000,
         "state": "new",
-        "updatedOnMoodle": true
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
       }
     },
     {
@@ -169,7 +170,8 @@
         "modified": "2026-12-18T08:20:00Z",
         "bytes": 120000,
         "state": "new",
-        "updatedOnMoodle": true
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
       }
     }
   ],

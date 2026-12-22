@@ -47,6 +47,41 @@ public enum EngineCommand: Sendable, Equatable {
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
     case renameCourseFolder(id: Int64, name: String)
+    /// Gives a course one of the ten hues (0-9), stored for this account and site (#460). `.state` until Moodle
+    /// has said whose account this is.
+    case setCourseColor(id: Int64, hue: Int)
+    /// The selected courses go back to their automatic colour (4.0.x «Ripristina i colori della palette»).
+    case resetCourseColors
+    /// The page of a course is on screen: its files are read, and read again after every sync until another page
+    /// or `nil` (left). `.state` without a folder or while recovery is blocked (#460).
+    case showMaterials(courseID: Int64?)
+    /// Acts on one listed file (`MaterialsSnapshot.files`). Waits for a sync to end; `.busy` while another
+    /// file action is going. The outcome is in `MaterialsSnapshot`.
+    case changeMaterial(courseID: Int64, id: String, MaterialChange)
+    /// Takes back the last file action of this session. `.state` when there is none.
+    case undoMaterialChange
+    /// Opens «Organizza le cartelle» for a course (`EngineSnapshot.organize`); `restore` goes straight to the plan
+    /// back to Moodle's layout. `.busy` while files are moving (#460).
+    case openOrganize(courseID: Int64, restore: Bool)
+    /// Plans a layout other than the current one; a newer request replaces the older. Also the «Annulla» of a
+    /// finished move, with `OrganizeSnapshot.previous`.
+    case previewOrganize(CourseLayout, moveEditedFiles: Bool)
+    /// From the plan back to the choice.
+    case backOrganize
+    /// Moves the files as the plan with this id says, after the student confirmed it. `.state` when it is not the
+    /// plan on screen. Once started it is not cancelled.
+    case applyOrganize(planID: UInt64)
+    /// `.busy` while files are moving: the host hides the sheet instead.
+    case closeOrganize
+    /// Opens «Cartelle dei moduli» for a course (`EngineSnapshot.moduleFolders`, #460).
+    case openModuleFolders(courseID: Int64)
+    /// Plans a folder for a module, relative to the course; `nil` is Moodle's layout.
+    case previewModuleFolder(moduleID: Int64, folder: String?)
+    /// Carries out the plan with this id, after the student confirmed it.
+    case applyModuleFolder(planID: UUID)
+    /// Removes the rule of a module that is no longer on Moodle.
+    case deleteModuleRule(moduleID: Int64)
+    case closeModuleFolders
     /// Makes the picked absolute path the sync folder, through `RootAccess`.
     case setRoot(String)
     /// Starts a manual run over every enabled course, or over one. Refused while a run, a course list
@@ -66,6 +101,16 @@ public enum EngineCommand: Sendable, Equatable {
     /// Ids start at 1; 0 is a no-op, a negative id or one above the highest id ever published is
     /// `.invalidArgument` (docs/windows-c-api.md, "Notifications").
     case acknowledgeNotifications(upToID: Int64)
+    /// Carries out option number `option` (an index into the choice's `options`) of a pending choice (#459). An unknown or
+    /// stale id is `.notFound`, an index out of range `.invalidArgument`. Refused while a run, another resolution or a
+    /// recovery is going (`.busy`, as 4.0.x ignores it) and while recovery is blocked (`.state`). Overwriting the local file
+    /// (`useRemote`) happens only when the host passes that option's index.
+    case resolveChoice(choiceID: String, option: Int)
+    /// Runs the recovery of the sync folder again while it is blocked (4.0.x `retryRecovery`). `.state` when not blocked.
+    case retryRecovery
+    /// Gives up the module moves recovery cannot finish, then recovers again (4.0.x `abandonPendingModuleMoves`).
+    /// `.state` unless the folder is blocked with such moves pending.
+    case abandonPendingMoves
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -83,6 +128,8 @@ public enum EngineEvent: Sendable, Equatable {
     case runEnded
     /// New items were queued in `NOTIFICATIONS` (event 6). Coalesced like `.syncStatus`.
     case notification
+    /// The pending choices changed (`PENDING_CHOICES`, event 7): added, resolved or retired.
+    case choices
     case shutdownReady
 }
 
@@ -112,6 +159,10 @@ public struct EnginePlatform: Sendable {
     public var rootAccess: (any RootAccess)?
     /// The runs' seam for one site (`CoreSyncRunner`); `nil`: `.startSync` is `.unsupported`.
     public var syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)?
+    /// The files of the courses (`EngineRootServices.materials`); `nil`: their commands are `.unsupported`.
+    public var materials: (any MaterialsStore)?
+    /// The layouts and module folders for one site (`EngineRootServices.folders`); `nil`: their commands are `.unsupported`.
+    public var courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -119,7 +170,8 @@ public struct EnginePlatform: Sendable {
         log: any EngineLog, accountValidator: (@Sendable (MoodleSite) -> any AccountValidator)? = nil,
         courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
-        syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil
+        syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
+        courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -133,6 +185,8 @@ public struct EnginePlatform: Sendable {
         self.courseScopes = courseScopes
         self.rootAccess = rootAccess
         self.syncRunner = syncRunner
+        self.materials = materials
+        self.courseFolders = courseFolders
     }
 }
 
@@ -147,6 +201,14 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var sync: SyncStatusSnapshot
     /// Notifications waiting for the host's acknowledgement (`NOTIFICATIONS`, model 11, #458).
     public internal(set) var notifications: NotificationsSnapshot
+    /// Conflicts and remote changes waiting for a choice, and the recovery state (`PENDING_CHOICES`, model 9, #459).
+    public internal(set) var choices = ChoicesSnapshot()
+    /// The files of the courses read in this session, and the student's last action on them (#460).
+    public internal(set) var materials = MaterialsSnapshot()
+    /// The open «Organizza le cartelle» sheet, and the move it started (#460).
+    public internal(set) var organize: OrganizeSnapshot?
+    /// The open «Cartelle dei moduli» sheet (#460).
+    public internal(set) var moduleFolders: ModuleFoldersSnapshot?
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -282,6 +344,10 @@ public actor BeepbarEngine {
     private(set) var storedCookies: [EngineCookie] = []
     var courseRuntime = CourseRuntime()
     var runtime = RunRuntime()
+    var choiceRuntime = ChoiceRuntime()
+    var materialsRuntime = MaterialsRuntime()
+    var organizeRuntime = OrganizeRuntime()
+    var moduleFoldersRuntime = ModuleFoldersRuntime()
     var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
     private let statusCoalescer = StatusCoalescer()
@@ -374,11 +440,28 @@ public actor BeepbarEngine {
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
+        case .resolveChoice(let id, let option):
+            guard platform.syncRunner != nil else { return .unsupported }
+            guard option >= 0 else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
+            guard option < choice.options.count else { return .invalidArgument }
+            guard !current.courses.recoveryBlocked else { return .state }
+            guard !current.sync.isActive, !current.choices.isBusy else { return .busy }
+        case .retryRecovery, .abandonPendingMoves:
+            guard platform.syncRunner != nil else { return .unsupported }
+            let current = box.read()
+            guard current.courses.recoveryBlocked else { return .state }
+            if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy else { return .busy }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
+            guard !box.read().isMovingFolders else { return .busy }
         case .signOut:
             // 4.0.x refuses a sign-out while a sync is active; a credential failure reported by the host still supersedes.
-            guard !box.read().sync.isActive else { return .busy }
+            let current = box.read()
+            guard !current.sync.isActive, !current.isMovingFolders else { return .busy }
         case .expireCredential, .credentialStorageFailed:
             break
         case .refreshCourses:
@@ -395,11 +478,65 @@ public actor BeepbarEngine {
             guard current.account.state != .notConnected else { return .notSignedIn }
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
             guard current.courses.renamingCourseID == nil, !current.courses.isLoading, !current.sync.isActive else { return .busy }
+        case .setCourseColor(let id, let hue):
+            guard id > 0, CourseHues.ids.indices.contains(hue) else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+        case .resetCourseColors:
+            guard box.read().account.state != .notConnected else { return .notSignedIn }
+        case .showMaterials(let id):
+            guard platform.materials != nil else { return .unsupported }
+            guard let id else { break }
+            guard id > 0 else { return .invalidArgument }
+            let current = box.read()
+            if let refusal = current.courseFilesRefusal { return refusal }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+        case .changeMaterial(let courseID, let id, let change):
+            guard platform.materials != nil else { return .unsupported }
+            let current = box.read()
+            if let refusal = current.courseFilesRefusal { return refusal }
+            guard let file = current.materials.files[courseID]?.first(where: { $0.id == id }) else { return .notFound }
+            if case .move(let folder) = change, Self.destination(folder, of: file) == nil { return .invalidArgument }
+            if change == .downloadAgain, file.state != .excluded { return .state }
+            guard !current.materials.isBusy else { return .busy }
+        case .undoMaterialChange:
+            guard platform.materials != nil else { return .unsupported }
+            let current = box.read()
+            if let refusal = current.courseFilesRefusal { return refusal }
+            guard current.materials.undoDepth > 0 else { return .state }
+            guard !current.materials.isBusy else { return .busy }
+        case .openOrganize(let id, _), .openModuleFolders(let id):
+            guard platform.courseFolders != nil else { return .unsupported }
+            guard id > 0 else { return .invalidArgument }
+            let current = box.read()
+            if let refusal = current.courseFilesRefusal { return refusal }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+            if case .openOrganize = command, current.organize?.step == .moving { return .busy }
+        case .previewOrganize, .backOrganize, .closeOrganize:
+            guard platform.courseFolders != nil else { return .unsupported }
+            guard let sheet = box.read().organize else { return .state }
+            guard sheet.step != .moving else { return .busy }
+        case .applyOrganize(let planID):
+            guard platform.courseFolders != nil else { return .unsupported }
+            guard let sheet = box.read().organize else { return .state }
+            guard sheet.step != .moving else { return .busy }
+            guard sheet.plan != nil, sheet.planID == planID else { return .state }
+        case .previewModuleFolder(_, let folder):
+            guard platform.courseFolders != nil else { return .unsupported }
+            if let folder, folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .invalidArgument }
+            guard box.read().moduleFolders != nil else { return .state }
+        case .applyModuleFolder(let planID):
+            guard platform.courseFolders != nil else { return .unsupported }
+            guard box.read().moduleFolders?.plan?.id == planID else { return .state }
+        case .deleteModuleRule, .closeModuleFolders:
+            guard platform.courseFolders != nil else { return .unsupported }
+            guard box.read().moduleFolders != nil else { return .state }
         case .setRoot(let path):
             guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
             guard Self.isAbsolutePath(path) else { return .invalidArgument }
             let current = box.read()
-            guard current.courses.renamingCourseID == nil, !current.sync.isActive else { return .busy }
+            guard current.courses.renamingCourseID == nil, !current.sync.isActive, !current.choices.isBusy, !current.isMovingFolders else { return .busy }
         case .startSync(let scope):
             guard platform.syncRunner != nil else { return .unsupported }
             if case .course(let id) = scope { guard id > 0 else { return .invalidArgument } }
@@ -409,7 +546,7 @@ public actor BeepbarEngine {
                 return .notFound
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil else { return .state }
-            guard !current.sync.isActive, !current.courses.isLoading else { return .busy }
+            guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
         case .hostTick:
@@ -495,7 +632,9 @@ public actor BeepbarEngine {
                 rejection = error is CancellationError ? .state : .internalError
             }
         case .completeLogin(let url, let cookies):
-            if let factory = platform.accountValidator {
+            if state.isMovingFolders {
+                rejection = .busy
+            } else if let factory = platform.accountValidator {
                 if let token = LoginCallback.parse(url) {
                     beginLogin(token: token, cookies: cookies, validator: factory(MoodleSite.site(id: state.settings.moodleSite)))
                 } else {
@@ -515,7 +654,7 @@ public actor BeepbarEngine {
                 intake.ran()
                 return
             }
-            if state.sync.isActive {
+            if state.sync.isActive || state.isMovingFolders {
                 rejection = .busy
             } else if state.account.isAuthenticating {
                 rejection = .state
@@ -542,7 +681,7 @@ public actor BeepbarEngine {
         case .credentialStorageFailed(let error, let epoch):
             guard epoch == state.account.accountEpoch else { return dropStale(command) }
             if error != .write {
-                resetAccount()
+                loseAccount()
                 event = .account
             }
         case .refreshCourses:
@@ -560,6 +699,38 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
+        case .setCourseColor(let id, let hue):
+            rejection = setCourseColor(id, hue: hue).rejection
+            event = .courses
+        case .resetCourseColors:
+            rejection = resetCourseColors().rejection
+            event = .courses
+        case .showMaterials(let id):
+            rejection = showMaterials(id).rejection
+        case .changeMaterial(let courseID, let id, let change):
+            rejection = beginMaterialChange(courseID: courseID, id: id, change).rejection
+        case .undoMaterialChange:
+            rejection = beginMaterialsUndo().rejection
+        case .openOrganize(let id, let restore):
+            rejection = openOrganize(id, restore: restore).rejection
+        case .previewOrganize(let layout, let moveEditedFiles):
+            rejection = previewOrganize(layout, moveEditedFiles: moveEditedFiles).rejection
+        case .backOrganize:
+            rejection = backOrganize().rejection
+        case .applyOrganize(let planID):
+            rejection = applyOrganize(planID: planID).rejection
+        case .closeOrganize:
+            rejection = closeOrganize().rejection
+        case .openModuleFolders(let id):
+            rejection = openModuleFolders(id).rejection
+        case .previewModuleFolder(let id, let folder):
+            rejection = previewModuleFolder(id, folder: folder).rejection
+        case .applyModuleFolder(let planID):
+            rejection = applyModuleFolder(planID).rejection
+        case .deleteModuleRule(let id):
+            rejection = deleteModuleRule(id).rejection
+        case .closeModuleFolders:
+            closeModuleFolders()
         case .setRoot(let path):
             let outcome = beginSetRoot(path)
             rejection = outcome.rejection
@@ -592,6 +763,16 @@ public actor BeepbarEngine {
             let outcome = await acknowledgeNotifications(upTo: id)
             rejection = outcome.rejection
             extra = outcome.extra
+        case .resolveChoice(let id, let option):
+            let outcome = beginResolveChoice(id, option: option)
+            rejection = outcome.rejection
+            extra = outcome.extra
+        case .retryRecovery, .abandonPendingMoves:
+            var abandoning = false
+            if case .abandonPendingMoves = command { abandoning = true }
+            let outcome = beginRecovery(abandoning: abandoning)
+            rejection = outcome.rejection
+            extra = outcome.extra
         case .shutdown:
             watchBox.cancelForShutdown()
             courseWatchBox.cancelForShutdown()
@@ -609,6 +790,11 @@ public actor BeepbarEngine {
             // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
+            await stopOrganize()
+            await stopModuleFolders()
+            await stopMaterials()
+            await choiceRuntime.task?.value
+            await choiceRuntime.reload?.value
             await courseRuntime.renameTask?.value
             await courseRuntime.scopeWriteTask?.value
             await settleCourseListIO()
@@ -657,6 +843,12 @@ public actor BeepbarEngine {
         reconcileIdlePhase()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
+        // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
+        let published = box.read()
+        if state.choices != published.choices, !events.contains(.choices) { events.append(.choices) }
+        // The files and the folder sheets are part of the course pages, and so of `.courses`.
+        if !events.contains(.courses), state.materials != published.materials || state.organize != published.organize
+            || state.moduleFolders != published.moduleFolders { events.append(.courses) }
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -699,17 +891,20 @@ extension BeepbarEngine {
         }
     }
 
-    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) {
+    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
             return
         }
         state.account.isAuthenticating = false
         var events: [EngineEvent] = []
+        var signedIn = false
         switch result {
         case .success(let info):
             do {
                 try platform.credentials.save(token)
+                // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
+                if (state.account.userID ?? courseRuntime.userID) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
@@ -718,6 +913,7 @@ extension BeepbarEngine {
                 purgeNotifications()
                 storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
+                signedIn = true
             } catch {
                 state.account.feedback = AccountFeedback.notSaved
             }
@@ -726,6 +922,7 @@ extension BeepbarEngine {
         }
         events.append(.account)
         publish(events, rejection: nil)
+        if signedIn { await restoreChoicesAfterLogin() }
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.
@@ -736,6 +933,7 @@ extension BeepbarEngine {
         clearFailureRecords()
         purgeNotifications()
         storedCookies = []
+        purgeMaterials()
         forgetCourses()
     }
 }
@@ -754,12 +952,30 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .refreshCourses: "refreshCourses"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
+        case .setCourseColor: "setCourseColor"
+        case .resetCourseColors: "resetCourseColors"
+        case .showMaterials: "showMaterials"
+        case .changeMaterial: "changeMaterial"
+        case .undoMaterialChange: "undoMaterialChange"
+        case .openOrganize: "openOrganize"
+        case .previewOrganize: "previewOrganize"
+        case .backOrganize: "backOrganize"
+        case .applyOrganize: "applyOrganize"
+        case .closeOrganize: "closeOrganize"
+        case .openModuleFolders: "openModuleFolders"
+        case .previewModuleFolder: "previewModuleFolder"
+        case .applyModuleFolder: "applyModuleFolder"
+        case .deleteModuleRule: "deleteModuleRule"
+        case .closeModuleFolders: "closeModuleFolders"
         case .setRoot: "setRoot"
         case .startSync: "startSync"
         case .cancelSync: "cancelSync"
         case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"
         case .hostTick: "hostTick"
         case .acknowledgeNotifications: "acknowledgeNotifications"
+        case .resolveChoice: "resolveChoice"
+        case .retryRecovery: "retryRecovery"
+        case .abandonPendingMoves: "abandonPendingMoves"
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"

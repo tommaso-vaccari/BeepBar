@@ -95,6 +95,20 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     private var prepares = 0
     private var pendingGate: PlainGate?
     private var acknowledgeGate: PlainGate?
+    private var choiceList: [PendingChoice] = []
+    private var resolutionLog: [Resolution] = []
+    private var conflictResult: Result<Bool, any Error> = .success(true)
+    private var changeResult: Result<RemoteChangeOutcome, any Error> = .success(.done(nil))
+    private var resolveGate: PlainGate?
+    private var recoverFailures: [any Error] = []
+    private var recoverScopes: [SyncScope] = []
+    private var recoveries = 0
+    private var abandons = 0
+    private var abandonFailure: (any Error)?
+    private var moveFlag = false
+    private var recoverGate: PlainGate?
+    private let resolveHeldStream = AsyncStream<Void>.makeStream()
+    private let recoverHeldStream = AsyncStream<Void>.makeStream()
     private let acknowledgeHeldStream = AsyncStream.makeStream(of: Void.self)
     private let pendingHeldStream = AsyncStream<Void>.makeStream()
     let started: AsyncStream<Void>
@@ -105,6 +119,41 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     var requests: [SyncRunRequest] { lock.withLock { requestLog } }
     var acknowledged: [[ExcludedUpdate]] { lock.withLock { acknowledgements } }
     var prepareCount: Int { lock.withLock { prepares } }
+
+    /// What the engine asked Core to resolve, in order.
+    enum Resolution: Equatable {
+        case conflict(UUID, ConflictResolution)
+        case change(UUID, RemoteChangeAction)
+    }
+    var resolutions: [Resolution] { lock.withLock { resolutionLog } }
+    var recoverCount: Int { lock.withLock { recoveries } }
+    var abandonCount: Int { lock.withLock { abandons } }
+
+    /// The open choices, as a read returns them. A resolution that settles one removes it, as the database does.
+    func setChoices(_ choices: [PendingChoice]) {
+        lock.withLock {
+            choiceList = choices
+            pending = .success(Self.counts(choices))
+        }
+    }
+    var currentChoices: [PendingChoice] { lock.withLock { choiceList } }
+    func setConflictResult(_ result: Result<Bool, any Error>) { lock.withLock { conflictResult = result } }
+    func setChangeResult(_ result: Result<RemoteChangeOutcome, any Error>) { lock.withLock { changeResult = result } }
+    /// While set, a resolution waits on it before it does anything.
+    func holdResolve(_ gate: PlainGate?) { lock.withLock { resolveGate = gate } }
+    var resolveHeld: AsyncStream<Void> { resolveHeldStream.stream }
+    /// The next recoveries fail with these errors, one each; afterwards they succeed with `scopes`.
+    func failRecover(_ errors: [any Error]) { lock.withLock { recoverFailures = errors } }
+    func setRecoveredScopes(_ scopes: [SyncScope]) { lock.withLock { recoverScopes = scopes } }
+    func setPendingModuleMoves(_ value: Bool) { lock.withLock { moveFlag = value } }
+    func failAbandon(with error: (any Error)?) { lock.withLock { abandonFailure = error } }
+    func holdRecover(_ gate: PlainGate?) { lock.withLock { recoverGate = gate } }
+    var recoverHeld: AsyncStream<Void> { recoverHeldStream.stream }
+
+    static func counts(_ choices: [PendingChoice]) -> PendingChoiceCounts {
+        let conflicts = choices.filter { $0.kind == .conflict }.count
+        return PendingChoiceCounts(conflicts: conflicts, remoteChanges: choices.count - conflicts, choices: choices)
+    }
 
     func script(_ script: @escaping Script) { lock.withLock { self.script = script } }
     func failPrepare(with error: (any Error)?) { lock.withLock { prepareFailure = error } }
@@ -132,17 +181,73 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         return try await script(request, progress)
     }
 
-    /// While set, `pendingChoices` waits on it first (a cancel or a supersede lands in that window).
+    /// While set, `pendingChoices` captures the result before waiting to deliver it.
     func holdPendingChoices(_ gate: PlainGate?) { lock.withLock { pendingGate = gate } }
     /// Yields once per `pendingChoices` call that is held.
     var pendingHeld: AsyncStream<Void> { pendingHeldStream.stream }
 
     func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts {
-        if let gate = lock.withLock({ pendingGate }) {
+        let (gate, result) = lock.withLock { (pendingGate, pending) }
+        if let gate {
             pendingHeldStream.continuation.yield()
             await gate.wait()
         }
-        return try lock.withLock { pending }.get()
+        return try result.get()
+    }
+
+    func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {
+        if let gate = lock.withLock({ resolveGate }) {
+            resolveHeldStream.continuation.yield()
+            await gate.wait()
+        }
+        return try lock.withLock {
+            resolutionLog.append(.conflict(id, resolution))
+            let settled = try conflictResult.get()
+            if settled { removeChoice(PendingChoice.conflictID(id)) }
+            return settled
+        }
+    }
+
+    func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
+        if let gate = lock.withLock({ resolveGate }) {
+            resolveHeldStream.continuation.yield()
+            await gate.wait()
+        }
+        return try lock.withLock {
+            resolutionLog.append(.change(id, action))
+            let outcome = try changeResult.get()
+            if case .done = outcome { removeChoice(PendingChoice.changeID(id)) }
+            if case .gone = outcome { removeChoice(PendingChoice.changeID(id)) }
+            return outcome
+        }
+    }
+
+    /// Under the lock.
+    private func removeChoice(_ id: String) {
+        choiceList.removeAll { $0.id == id }
+        pending = .success(Self.counts(choiceList))
+    }
+
+    func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] {
+        if let gate = lock.withLock({ recoverGate }) {
+            recoverHeldStream.continuation.yield()
+            await gate.wait()
+        }
+        return try lock.withLock {
+            recoveries += 1
+            if !recoverFailures.isEmpty { throw recoverFailures.removeFirst() }
+            return recoverScopes
+        }
+    }
+
+    func hasPendingModuleMoves(rootID: UUID) async -> Bool { lock.withLock { moveFlag } }
+
+    func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {
+        try lock.withLock {
+            abandons += 1
+            if let abandonFailure { throw abandonFailure }
+            moveFlag = false
+        }
     }
 
     /// While set, `acknowledgeExcludedUpdates` waits on it before it records anything.

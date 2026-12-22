@@ -54,6 +54,15 @@ import os
         }
         self.pipeline = pipeline
         playlistURL = URL(string: "http://127.0.0.1:\(server.port)\(prefix)\(AudioEnhancement.playlistName)")!
+        // The Play waits for the first segment, and the player takes a moment to ask for the
+        // playlist: Webex's playlist and init section are fetched meanwhile, and the voice model
+        // is loaded, so neither is on the wait that follows. A failure here is not reported:
+        // the first request tries again and reports its own.
+        Task.detached(priority: .userInitiated) { await pipeline.prefetch() }
+    }
+
+    func prepare(at position: TimeInterval, margin: TimeInterval) async throws -> ClosedRange<TimeInterval> {
+        try await pipeline.prepare(at: position, margin: margin)
     }
 
     func stop() {
@@ -103,45 +112,121 @@ struct URLSessionLiveAudioFetcher: LiveAudioFetching {
     /// A playlist is ~40 KB for 2.5 hours; anything above this is not one.
     static let playlistLimit: Int64 = 4 * 1024 * 1024
     private let session: URLSession
+    private let transfers = FetchTransfers()
 
     init() {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 30
         configuration.timeoutIntervalForResource = 120
         configuration.httpMaximumConnectionsPerHost = 4
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: transfers, delegateQueue: nil)
     }
 
-    func close() { session.invalidateAndCancel() }
+    func close() {
+        transfers.markClosed()
+        session.invalidateAndCancel()
+    }
 
     func fetch(_ url: URL, range: AudioEnhancement.ByteRangeLecture.Span?) async throws -> (data: Data, url: URL) {
         guard url.scheme == "https" else { throw LiveAudioFetchError.unexpected }
+        // A task cannot be made on an invalidated session: a fetch that outlives `close` ends as a cancellation.
+        guard !transfers.isClosed else { throw CancellationError() }
         var request = URLRequest(url: url)
         if let range { request.setValue(range.rangeHeader, forHTTPHeaderField: "Range") }
-        let (bytes, response) = try await session.bytes(for: request)
-        guard let http = response as? HTTPURLResponse else { throw LiveAudioFetchError.unexpected }
-        if [401, 403, 404, 410].contains(http.statusCode) { throw LiveAudioFetchError.refused(http.statusCode) }
-        if http.statusCode == 429 || (500...599).contains(http.statusCode) { throw LiveAudioFetchError.unavailableNow(http.statusCode) }
+        // The body arrives in the delegate's chunks, not byte by byte through `AsyncBytes`: that
+        // loop cost seconds of CPU per 30-second fragment on the Play's critical path (both
+        // fragments of the first segment). The checks that ran before the first byte was read
+        // (status, range, size) run when the headers arrive, and the request is cancelled then
+        // (or as soon as the body exceeds the limit) instead of downloading what would be refused.
+        let task = session.dataTask(with: request)
+        let limit = range.map { Int64($0.length) } ?? Self.playlistLimit
+        // A cancellation that lands before the transfer is registered must still reach the task.
+        let phase = OSAllocatedUnfairLock(initialState: (started: false, cancelled: false))
+        let (data, finalURL) = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                transfers.start(task, limit: limit, range: range, continuation: continuation)
+                let cancelled = phase.withLock { state -> Bool in state.started = true; return state.cancelled }
+                task.resume()
+                if cancelled { task.cancel() }
+            }
+        } onCancel: {
+            if phase.withLock({ state -> Bool in state.cancelled = true; return state.started }) { task.cancel() }
+        }
+        if let range, data.count != range.length { throw LiveAudioFetchError.unexpected }
+        return (data, finalURL ?? url)
+    }
+}
+
+/// The delegate of `URLSessionLiveAudioFetcher`'s session: one transfer per task, kept until the
+/// task completes, which resumes its continuation exactly once.
+private final class FetchTransfers: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private struct Transfer {
         let limit: Int64
+        let range: AudioEnhancement.ByteRangeLecture.Span?
+        let continuation: CheckedContinuation<(Data, URL?), Error>
+        var data = Data()
+        var finalURL: URL?
+        var refusal: LiveAudioFetchError?
+    }
+    private let transfers = OSAllocatedUnfairLock(initialState: [Int: Transfer]())
+    private let closed = OSAllocatedUnfairLock(initialState: false)
+    var isClosed: Bool { closed.withLock { $0 } }
+    func markClosed() { closed.withLock { $0 = true } }
+
+    func start(_ task: URLSessionDataTask, limit: Int64, range: AudioEnhancement.ByteRangeLecture.Span?,
+               continuation: CheckedContinuation<(Data, URL?), Error>) {
+        transfers.withLock { $0[task.taskIdentifier] = Transfer(limit: limit, range: range, continuation: continuation) }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        let refusal = transfers.withLock { transfers -> LiveAudioFetchError? in
+            guard let transfer = transfers[dataTask.taskIdentifier] else { return .unexpected }
+            let refusal = Self.check(response, limit: transfer.limit, range: transfer.range)
+            transfers[dataTask.taskIdentifier]?.refusal = refusal
+            transfers[dataTask.taskIdentifier]?.finalURL = response.url
+            if refusal == nil, response.expectedContentLength > 0 { transfers[dataTask.taskIdentifier]?.data.reserveCapacity(Int(min(response.expectedContentLength, transfer.limit))) }
+            return refusal
+        }
+        completionHandler(refusal == nil ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let tooMuch = transfers.withLock { transfers -> Bool in
+            guard var transfer = transfers[dataTask.taskIdentifier] else { return true }
+            transfer.data.append(data)
+            if Int64(transfer.data.count) > transfer.limit { transfer.refusal = .unexpected }
+            transfers[dataTask.taskIdentifier] = transfer
+            return transfer.refusal != nil
+        }
+        if tooMuch { dataTask.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let transfer = transfers.withLock({ $0.removeValue(forKey: task.taskIdentifier) }) else { return }
+        if let refusal = transfer.refusal {
+            transfer.continuation.resume(throwing: refusal)
+        } else if let error {
+            transfer.continuation.resume(throwing: error)
+        } else {
+            transfer.continuation.resume(returning: (transfer.data, transfer.finalURL))
+        }
+    }
+
+    private static func check(_ response: URLResponse, limit: Int64, range: AudioEnhancement.ByteRangeLecture.Span?) -> LiveAudioFetchError? {
+        guard let http = response as? HTTPURLResponse else { return .unexpected }
+        if [401, 403, 404, 410].contains(http.statusCode) { return .refused(http.statusCode) }
+        if http.statusCode == 429 || (500...599).contains(http.statusCode) { return .unavailableNow(http.statusCode) }
         if let range {
             // A 200 would be the whole 1 GB file: refused before reading any of it.
             guard http.statusCode == 206,
                   let contentRange = http.value(forHTTPHeaderField: "Content-Range"),
-                  contentRange.hasPrefix("bytes \(range.offset)-\(range.offset + range.length - 1)/") else { throw LiveAudioFetchError.unexpected }
-            limit = range.length
+                  contentRange.hasPrefix("bytes \(range.offset)-\(range.offset + range.length - 1)/") else { return .unexpected }
         } else {
-            guard http.statusCode == 200 else { throw LiveAudioFetchError.unexpected }
-            limit = Self.playlistLimit
+            guard http.statusCode == 200 else { return .unexpected }
         }
-        if response.expectedContentLength > limit { throw LiveAudioFetchError.unexpected }
-        var data = Data()
-        data.reserveCapacity(Int(min(limit, 8 * 1024 * 1024)))
-        for try await byte in bytes {
-            data.append(byte)
-            if data.count > limit { throw LiveAudioFetchError.unexpected }
-        }
-        if let range, data.count != range.length { throw LiveAudioFetchError.unexpected }
-        return (data, response.url ?? url)
+        if response.expectedContentLength > limit { return .unexpected }
+        return nil
     }
 }
 
@@ -442,6 +527,15 @@ actor LiveAudioPipeline {
         self.report = report
     }
 
+    /// Starts what the first request needs anyway: the lecture's layout and init section (`lecture`,
+    /// shared with the requests, so one fetch) and the isolator's warm-up. Never throws or reports.
+    func prefetch() async {
+        let isolator = isolator
+        async let warm: Void = { await isolator?.warmUp() }()
+        _ = try? await lecture()
+        await warm
+    }
+
     func playlist() async throws -> Data {
         try await reporting {
             let (lecture, _) = try await self.lecture()
@@ -487,6 +581,30 @@ actor LiveAudioPipeline {
             }
             throw CancellationError()
         }
+    }
+
+    /// Makes the segments that cover `position` and `position + margin` (as the player would ask
+    /// for them), so a player started on them finds them cached, and returns the span of media
+    /// time they cover. The last segment's span reaches `.infinity`: nothing follows it, so a
+    /// position near the end of the lecture is covered by it. Used to switch a lecture that began
+    /// on Webex's own audio over to this one (`RecordingsController.runEnhancedSwitch`).
+    func prepare(at position: Double, margin: Double) async throws -> ClosedRange<Double> {
+        let (lecture, _) = try await self.lecture()
+        let segments = lecture.segments
+        guard !segments.isEmpty else { throw PipelineError.notFound }
+        var starts: [Double] = []
+        var total = 0.0
+        for segment in segments { starts.append(total); total += segment.duration }
+        func index(at time: Double) -> Int {
+            let clamped = max(0, time)
+            return starts.lastIndex { $0 <= clamped } ?? 0
+        }
+        let first = index(at: position)
+        let last = max(first, index(at: position + margin))
+        // The player's own order: the segment it needs now, then the one after it.
+        for k in first...last { _ = try await segment(k) }
+        let end = last == segments.count - 1 ? Double.infinity : starts[last] + segments[last].duration
+        return starts[first]...end
     }
 
     /// Ends everything and deletes the session's files.

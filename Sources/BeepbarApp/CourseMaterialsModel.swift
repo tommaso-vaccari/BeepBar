@@ -16,6 +16,7 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     var remoteUpdatedAt: Date? = nil
     var updatedOnMoodle = false
     var isLocallyModified = false
+    var isHiddenLocal = false
     var excludedEdits: String? {
         isExcluded && isLocallyModified ? tr("Modifiche tue nel Cestino", "Your edits are in the Trash") : nil
     }
@@ -24,6 +25,19 @@ nonisolated struct CourseMaterialsFile: Identifiable, Equatable, Sendable {
     /// Folder part of `path` ("" for a file at the course root).
     var folder: String { (path as NSString).deletingLastPathComponent }
     var isExcluded: Bool { state == .excluded || state == .trashed }
+    /// Files the operating system leaves in folders (Finder and Windows Explorer metadata, AppleDouble
+    /// resource forks, volume bookkeeping folders). Matched by name, never by the hidden flag.
+    var isSystemClutter: Bool { Self.isSystemClutter(path: path) }
+    nonisolated static let systemClutterNames: Set<String> = [".DS_Store", ".localized", "Icon\r", "Thumbs.db", "ehthumbs.db",
+                                                              "ehthumbs_vista.db", "desktop.ini", "Desktop.ini", ".directory"]
+    nonisolated static let systemClutterFolders: Set<String> = [".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems",
+                                                                ".DocumentRevisions-V100", "$RECYCLE.BIN", "__MACOSX"]
+    nonisolated static func isSystemClutter(path: String) -> Bool {
+        let components = path.split(separator: "/").map(String.init)
+        guard let name = components.last else { return false }
+        if systemClutterNames.contains(name) || name.hasPrefix("._") { return true }
+        return components.dropLast().contains { systemClutterFolders.contains($0) }
+    }
     var badge: String? {
         switch state {
         case .new: tr("Nuovo", "New")
@@ -136,6 +150,10 @@ nonisolated struct CourseMaterialsModel {
             var folders = [""]
             var seen: Set<String> = [""]
             for file in files {
+                // Operating-system clutter (.DS_Store, AppleDouble files, Thumbs.db…) is never course material:
+                // not listed in any view or count. Other hidden items (.git, .venv, a user's dotfiles) stay
+                // visible on purpose (owner decision, 20 Dec 2026).
+                if file.isSystemClutter { continue }
                 if file.isExcluded { excluded.append(file); continue }
                 active.append(file)
                 let folder = (file.path as NSString).deletingLastPathComponent
@@ -178,12 +196,10 @@ nonisolated struct CourseMaterialsModel {
         }
     }
     var matching: [CourseMaterialsFile] {
-        active.filter { file in
-            switch filter {
-            case .all: true
-            case .new: file.state == .new
-            case .mine: file.state == .modified || file.state == .personal
-            }
+        switch filter {
+        case .all: active
+        case .new: active.filter { $0.state == .new }
+        case .mine: active.filter { $0.state == .modified || $0.state == .personal }
         }
     }
 
@@ -207,19 +223,72 @@ nonisolated struct CourseMaterialsModel {
         }
     }
 
+    /// The files in the current sort. Shared by the list's rows and the other view modes' folders.
+    func sortedFiles(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {
+        let names = entries.map(\.name)
+        return entries.indices.sorted { lhs, rhs in
+            let comparison: ComparisonResult
+            switch sort {
+            case .name: comparison = names[lhs].localizedStandardCompare(names[rhs])
+            case .date: comparison = entries[lhs].modified.compare(entries[rhs].modified)
+            case .size:
+                let a = entries[lhs].bytes, b = entries[rhs].bytes
+                comparison = a == b ? .orderedSame : a < b ? .orderedAscending : .orderedDescending
+            }
+            if comparison == .orderedSame { return entries[lhs].id < entries[rhs].id }
+            return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
+        }.map { entries[$0] }
+    }
+
+    /// A folder as the Icons, Columns and Gallery modes show it; `path` is relative to the course.
+    struct FolderEntry: Identifiable, Equatable {
+        let path: String
+        let name: String
+        /// Files in the folder and everything below it.
+        let count: Int
+        var id: String { "folder:" + path }
+    }
+    struct Children: Equatable {
+        let folders: [FolderEntry]
+        let files: [CourseMaterialsFile]
+        var isEmpty: Bool { folders.isEmpty && files.isEmpty }
+    }
+    /// Filled lazily per folder; the model itself is replaced when its inputs change, so the boxes never go stale.
+    private final class ChildrenBox { var byPath: [String: Children] = [:] }
+    private let childrenBox = ChildrenBox()
+
+    /// The immediate contents of `prefix` ("" is the course root): subfolders in listing order, files in the
+    /// current sort. Ignores `collapsed`, which only belongs to the list's disclosure triangles.
+    func children(of prefix: String) -> Children {
+        if let cached = childrenBox.byPath[prefix] { return cached }
+        var folders: [FolderEntry] = []
+        var counts: [String: Int] = [:]
+        var leaves: [CourseMaterialsFile] = []
+        let lead = prefix.isEmpty ? "" : prefix + "/"
+        for file in matching where lead.isEmpty || file.path.hasPrefix(lead) {
+            let rest = lead.isEmpty ? file.path : String(file.path.dropFirst(lead.count))
+            if let slash = rest.firstIndex(of: "/"), slash != rest.startIndex {
+                let name = String(rest[..<slash])
+                if counts[name] == nil { folders.append(FolderEntry(path: lead + name, name: name, count: 0)) }
+                counts[name, default: 0] += 1
+            } else { leaves.append(file) }
+        }
+        let result = Children(folders: folders.map { FolderEntry(path: $0.path, name: $0.name, count: counts[$0.name] ?? 0) },
+                              files: sortedFiles(leaves))
+        childrenBox.byPath[prefix] = result
+        return result
+    }
+
+    /// A visible file by id regardless of folder disclosure (the non-list modes ignore `collapsed`).
+    func matchingFile(id: String?) -> CourseMaterialsFile? {
+        guard let id else { return nil }
+        return matching.first { $0.id == id }
+    }
+
     private func makeRows() -> [CourseMaterialsRow] {
         let visible = matching
-        func ordered(_ entries: [CourseMaterialsFile]) -> [CourseMaterialsFile] {
-            entries.sorted { lhs, rhs in
-                let comparison: ComparisonResult
-                switch sort {
-                case .name: comparison = lhs.name.localizedStandardCompare(rhs.name)
-                case .date: comparison = lhs.modified.compare(rhs.modified)
-                case .size: comparison = lhs.bytes == rhs.bytes ? .orderedSame : lhs.bytes < rhs.bytes ? .orderedAscending : .orderedDescending
-                }
-                if comparison == .orderedSame { return lhs.id < rhs.id }
-                return ascending ? comparison == .orderedAscending : comparison == .orderedDescending
-            }
+        func orderedRows(_ entries: [CourseMaterialsFile], depth: Int) -> [CourseMaterialsRow] {
+            sortedFiles(entries).map { CourseMaterialsRow(id: "file:" + $0.id, name: $0.name, depth: depth, count: 0, file: $0) }
         }
         func walk(_ prefix: String, depth: Int, entries: [CourseMaterialsFile]) -> [CourseMaterialsRow] {
             var folders: [String] = []
@@ -243,7 +312,7 @@ nonisolated struct CourseMaterialsModel {
                 result.append(CourseMaterialsRow(id: "folder:" + path, name: folder, depth: depth, count: count, file: nil))
                 if filter != .all || !collapsed.contains(path) { result += walk(path, depth: depth + 1, entries: nested) }
             }
-            result += ordered(leaves).map { CourseMaterialsRow(id: "file:" + $0.id, name: $0.name, depth: depth, count: 0, file: $0) }
+            result += orderedRows(leaves, depth: depth)
             return result
         }
         return walk("", depth: 0, entries: visible)

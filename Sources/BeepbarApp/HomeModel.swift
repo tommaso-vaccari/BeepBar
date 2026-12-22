@@ -233,17 +233,15 @@ nonisolated struct HomeModel: Equatable {
     /// some of them in its grid and the right column must not repeat them).
     static func make(courses: [HomeCourseInput], toResolve: Int, query: String = "", excluding: Set<String> = []) -> HomeModel {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        func matches(_ text: String) -> Bool { needle.isEmpty || text.localizedStandardContains(needle) }
+        func matches(_ text: String) -> Bool { text.localizedStandardContains(needle) }
         var cards: [HomeCard] = []
         var allLeft: [HomeLessonRow] = []
         var minutes = 0
-        var recentFiles: [(file: HomeFile, link: ShellCourseLink)] = []
         var completed: Set<String> = []
         var newFiles: [(file: HomeFile, link: ShellCourseLink)] = []
         for course in courses {
             let ordered = course.lessons.sorted { ($0.date, $0.number) < ($1.date, $1.number) }
             completed.formUnion(ordered.filter(\.isDone).map(\.id))
-            recentFiles += course.recentFiles.map { ($0, course.link) }
             let left = ordered.filter { !$0.isDone }
             let started = left.first { $0.fraction > 0 }
             // Until the list arrives the saved counts stand in for it; the list wins once loaded.
@@ -263,21 +261,48 @@ nonisolated struct HomeModel: Equatable {
                 hasLessons: total > 0, needsPlaySignIn: course.needsPlaySignIn, lastFileName: latestFile?.name,
                 lessonsState: course.lessonsState))
         }
-        allLeft = allLeft.filter { !excluding.contains($0.lesson.id) && matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name) }
+        allLeft = allLeft.filter { !excluding.contains($0.lesson.id) && (needle.isEmpty || matches($0.lesson.rowTitle + " " + $0.link.abbreviation + " " + $0.link.name)) }
         let newFilesTotal = newFiles.count
-        newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
-        recentFiles = recentFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
+        if !needle.isEmpty {
+            newFiles = newFiles.filter { matches($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name) }
+        }
         allLeft.sort { ($0.lesson.date, $0.lesson.number) > ($1.lesson.date, $1.lesson.number) }
         newFiles.sort { $0.file.when > $1.file.when }
-        recentFiles.sort { ($0.file.when, $0.file.id) > ($1.file.when, $1.file.id) }
-        let shownFiles = newFilesTotal == 0 ? Array(recentFiles.prefix(toResolve > 0 ? 5 : 6)) : Array(newFiles.prefix(fileLimit))
-        let newIDs = Set(newFiles.map { $0.file.id })
-        let otherFiles = newFilesTotal > 0 && needle.isEmpty
-            ? Array(recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shownFiles.count))) : []
+        let recentLimit = newFilesTotal == 0 ? (toResolve > 0 ? 5 : 6) : (needle.isEmpty ? max(0, 5 - min(fileLimit, newFiles.count)) : 0)
+        var recentFiles: [(file: HomeFile, link: ShellCourseLink)] = []
+        if recentLimit > 0 {
+            let newIDs = Set(newFiles.map { $0.file.id })
+            for course in courses {
+                for file in course.recentFiles {
+                    if recentFiles.count == recentLimit, let last = recentFiles.last, (file.when, file.id) <= (last.file.when, last.file.id) { continue }
+                    if newFilesTotal > 0 && newIDs.contains(file.id) { continue }
+                    if !needle.isEmpty && !matches(file.name + " " + course.link.abbreviation + " " + course.link.name) { continue }
+                    let index = recentFiles.firstIndex { (file.when, file.id) > ($0.file.when, $0.file.id) } ?? recentFiles.count
+                    if index < recentLimit {
+                        recentFiles.insert((file, course.link), at: index)
+                        if recentFiles.count > recentLimit { recentFiles.removeLast() }
+                    }
+                }
+            }
+        }
+        let shownFiles = newFilesTotal == 0 ? recentFiles : Array(newFiles.prefix(fileLimit))
+        let otherFiles = newFilesTotal > 0 ? recentFiles : []
         return HomeModel(
             cards: cards, toWatchTotal: cards.reduce(0) { $0 + $1.toWatch }, hoursTotal: hours(fromMinutes: minutes),
             lessonRows: Array(allLeft.prefix(lessonLimit)), moreLessons: max(0, allLeft.count - lessonLimit),
             fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
+    }
+
+    func lessonsEmptyNote(isWeek: Bool) -> String {
+        if cards.contains(where: { $0.lessonsState == .failed }) {
+            return tr("Le lezioni non sono aggiornate.", "Lessons are not up to date.")
+        }
+        if cards.contains(where: { $0.lessonsState == .loading }) {
+            return tr("Caricamento lezioni…", "Loading lessons…")
+        }
+        if isSearching { return tr("Nessun risultato.", "No results.") }
+        if isWeek { return tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.") }
+        return tr("Nessuna lezione da guardare.", "Nothing left to watch.")
     }
 
     var summary: String { tr("\(toWatchTotal) da guardare · ~\(hoursTotal) h", "\(toWatchTotal) to watch · ~\(hoursTotal) h") }

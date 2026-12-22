@@ -87,9 +87,9 @@ struct PanelHeroView: View {
                         .lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: .leading)
                     switch resume.mark {
                     case .mark(let label, let action)?:
-                        ComponentMarkButton(compact: true) { dispatch(action) }.help(label).accessibilityLabel(label)
+                        ComponentMarkButton(compact: true) { dispatch(action) }.help(label).accessibilityLabel(label).tourTarget(.panelDone)
                     case .undo(let label, let action)?:
-                        ComponentMarkButton(undo: true, compact: true) { dispatch(action) }.help(label).accessibilityLabel(label)
+                        ComponentMarkButton(undo: true, compact: true) { dispatch(action) }.help(label).accessibilityLabel(label).tourTarget(.panelDone)
                     case nil: EmptyView()
                     }
                 }.frame(minHeight: 28)
@@ -293,7 +293,7 @@ struct PanelCourseRow: View {
         }
         .buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(14)
         .accessibilityLabel(open ? tr("Chiudi \(card.abbreviation) · \(card.meta)", "Close \(card.abbreviation) · \(card.meta)")
-                                 : tr("Mostra le azioni di \(card.abbreviation) · \(card.meta)", "Show \(card.abbreviation) actions · \(card.meta)"))
+                                 : card.opensCourseDirectly ? card.openLabel : tr("Mostra le azioni di \(card.abbreviation) · \(card.meta)", "Show \(card.abbreviation) actions · \(card.meta)"))
         .accessibilityAddTraits(open ? .isSelected : [])
         .overlay(alignment: .trailing) {
             if let quick = card.quickPlay {
@@ -412,7 +412,7 @@ struct PanelCourseTile: View {
         .buttonStyle(ComponentPressStyle(scale: 0.97)).componentFocus(14)
         .onHover { hovering = $0 }.motionAnimation(BeepbarStyle.Motion.hover(hovering), value: hovering)
         .accessibilityLabel(selected ? tr("Chiudi \(card.abbreviation) · \(card.meta)", "Close \(card.abbreviation) · \(card.meta)")
-                                     : tr("Mostra le azioni di \(card.abbreviation) · \(card.meta)", "Show \(card.abbreviation) actions · \(card.meta)"))
+                                     : card.opensCourseDirectly ? card.openLabel : tr("Mostra le azioni di \(card.abbreviation) · \(card.meta)", "Show \(card.abbreviation) actions · \(card.meta)"))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -465,10 +465,15 @@ struct PanelCoursesView: View {
 
     private func toggle(_ id: Int64) { openID = openID == id ? nil : id }
 
+    /// A finished course opens its page; an already open one (just finished, say) still closes.
+    private func activate(_ card: MenuPanelCard) {
+        if card.opensCourseDirectly && openID != card.id { dispatch(.openCourse(card.id)) } else { toggle(card.id) }
+    }
+
     private func listBody(anyUndo: Bool) -> some View {
         VStack(spacing: 2) {
             ForEach(Array(snapshot.cards.enumerated()), id: \.element.id) { index, card in
-                PanelCourseRow(card: card, open: openID == card.id, undoShown: anyUndo, toggle: { toggle(card.id) }, dispatch: dispatch)
+                PanelCourseRow(card: card, open: openID == card.id, undoShown: anyUndo, toggle: { activate(card) }, dispatch: dispatch)
                     .panelEntrance(delay: 0.33 + 0.035 * Double(min(index, 5)), duration: 0.34)
             }
         }
@@ -480,7 +485,7 @@ struct PanelCoursesView: View {
             ForEach(Array(pairs.enumerated()), id: \.offset) { pairIndex, pair in
                 HStack(spacing: 8) {
                     ForEach(Array(pair.enumerated()), id: \.element.id) { offset, card in
-                        PanelCourseTile(card: card, selected: openID == card.id, toggle: { toggle(card.id) })
+                        PanelCourseTile(card: card, selected: openID == card.id, toggle: { activate(card) })
                             .panelEntrance(delay: 0.33 + 0.035 * Double(min(pairIndex * 2 + offset, 5)), duration: 0.34)
                     }
                     if pair.count == 1 { Color.clear.frame(maxWidth: .infinity) }

@@ -163,7 +163,7 @@ private func found(_ names: [String], _ terms: [String]) -> Set<String> {
 
     @Test func reportsEveryFieldThatMatched() throws {
         let catalog = rows([candidate("esame.pdf", moduleName: "Esami passati", section: "Esami", path: "/esami 2023/")])
-        let match = try #require(MaterialSearch.search(catalog, query: MaterialQuery(terms: ["esam"])).items.first)
+        let match = try #require(MaterialSearch.search(catalog, query: MaterialQuery(terms: ["esame", "esami"])).items.first)
         #expect(match.matchedIn == [.fileName, .module, .section, .folderPath])
     }
 

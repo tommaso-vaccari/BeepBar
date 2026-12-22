@@ -46,6 +46,7 @@ private func found(_ names: [String], _ terms: [String]) -> Set<String> {
         #expect(catalog.map(\.kind) == [.file, .link])
         let file = try #require(catalog.first)
         #expect(file.courseID == 7)
+        #expect(file.remoteID == "7:10:/:TdE_2023-07-12.PDF")
         #expect(file.type == "pdf")
         #expect(file.size == 42)
         #expect(file.downloadable)
@@ -142,6 +143,13 @@ private func found(_ names: [String], _ terms: [String]) -> Set<String> {
         #expect(found(names, ["attivit\u{00E0}"]).count == 3)
         #expect(found(names, ["Attivita\u{0300}"]).count == 3)
         #expect(found(["per\u{00F2}.pdf", "perone.pdf"], ["pero"]) == ["per\u{00F2}.pdf"])
+    }
+
+    @Test func unlabelledExamNamesAreFoundOnlyByWhatTheySay() {
+        let names = ["2023_07_12.pdf", "Prova.pdf", "Temi d'esame.pdf"]
+        #expect(found(names, ["prova"]) == ["Prova.pdf"])
+        #expect(found(names, ["TdE", "esame"]) == ["Temi d'esame.pdf"])
+        #expect(found(names, ["2023"]) == ["2023_07_12.pdf"])
     }
 
     @Test func emptyTermsNeverWidenTheResult() {

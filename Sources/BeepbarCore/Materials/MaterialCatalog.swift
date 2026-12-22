@@ -18,6 +18,8 @@ public enum MaterialKind: String, Sendable, CaseIterable {
 public struct MaterialRow: Sendable, Equatable, Identifiable {
     /// `m:<course>:<module>:<hash of the remote identity>`; see `MaterialCatalog`.
     public internal(set) var id: String
+    /// A file's identity as sync and conflicts know it (`RemoteFileCandidate.id`); nil for a link.
+    public let remoteID: String?
     public let courseID: Int64
     public let moduleID: Int64
     public let sectionName: String
@@ -80,7 +82,7 @@ public enum MaterialCatalog {
             guard seenLinks.insert(identity).inserted else { continue }
             let row = MaterialRow(
                 id: shortID(courseID: courseID, moduleID: link.moduleID, identity: identity),
-                courseID: courseID, moduleID: link.moduleID, sectionName: link.sectionName,
+                remoteID: nil, courseID: courseID, moduleID: link.moduleID, sectionName: link.sectionName,
                 moduleName: link.moduleName, kind: .link, fileName: nil, folderPath: "/",
                 type: fileType(url.lastPathComponent), size: nil, modifiedAt: nil,
                 downloadable: false, linkURL: url, isAmbiguous: false
@@ -113,7 +115,7 @@ public enum MaterialCatalog {
         let modified = file.modifiedAt.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
         let row = MaterialRow(
             id: shortID(courseID: courseID, moduleID: file.moduleID, identity: file.id),
-            courseID: courseID, moduleID: file.moduleID, sectionName: file.sectionName,
+            remoteID: file.id, courseID: courseID, moduleID: file.moduleID, sectionName: file.sectionName,
             moduleName: file.moduleName, kind: .file, fileName: file.filename,
             folderPath: file.remoteFilePath, type: fileType(file.filename), size: file.size,
             modifiedAt: modified, downloadable: file.isSupported && file.downloadURL != nil,

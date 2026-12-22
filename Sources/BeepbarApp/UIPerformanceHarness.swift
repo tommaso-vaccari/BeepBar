@@ -11,15 +11,15 @@ import os
 /// Strict, finite workloads: a typo must not silently turn a large-corpus measurement into a
 /// smaller one. This constructor is available to tests; the alternate entry point is opt-in.
 struct UIFixtureScenario: Equatable {
-    static let names = ["launch-cold", "launch-warm", "launch-offline", "courses-100", "courses-500", "reopen-sync", "activity-1000", "activity-15000", "recordings-1000", "recordings-5000", "progress-burst", "memory-cycles", "idle", "profile-session"]
+    static let names = ["launch-cold", "launch-warm", "launch-offline", "courses-100", "courses-500", "reopen-sync", "activity-1000", "activity-15000", "recordings-1000", "recordings-5000", "progress-burst", "memory-cycles", "idle", "profile-session", "motion-session"]
     let name: String
     let report: URL
     var courseCount: Int { name == "courses-500" ? 500 : 100 }
     var activityCount: Int { name == "activity-15000" ? 15_000 : name == "activity-1000" ? 1_000 : 0 }
-    var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : name == "profile-session" ? 300 : 0 }
+    var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : ["profile-session", "motion-session"].contains(name) ? 300 : 0 }
     /// `profile-session` (scripts/profile-app.py) enables several courses so Home, the sidebar
     /// and course pages have real synced content to build; every other scenario enables one.
-    var enabledScopeCount: Int { name == "profile-session" ? 8 : 1 }
+    var enabledScopeCount: Int { ["profile-session", "motion-session"].contains(name) ? 8 : 1 }
     var cycles: Int { name == "memory-cycles" ? 10 : ["launch-warm", "reopen-sync"].contains(name) ? 2 : 1 }
     var idleSeconds: Int { name == "idle" ? 1_800 : 0 }
     var page: ShellPage { activityCount > 0 ? .news : recordingsCount > 0 ? .watchlist : .home }
@@ -439,6 +439,7 @@ struct UIFixtureReport: Encodable {
     let cycles: [UIFixtureCycle]
     let scrollWorkMilliseconds: [Double]?
     let scrollDeliveryMilliseconds: [Double]?
+    let motion: [UIMotionMeter.PhaseReport]?
     let idleSeconds: Int
     let idleBefore: UIFixtureResources?
     let idleAfter: UIFixtureResources?
@@ -467,6 +468,7 @@ struct UIFixtureReport: Encodable {
     var generation = 0
     var cycles: [UIFixtureCycle] = []
     var scrollMeasurement: UIFixtureScroll?
+    var motionMeter: UIMotionMeter?
     var setupMilliseconds = 0.0
     var iconMilliseconds = 0.0
     var idleBefore: UIFixtureResources?
@@ -495,7 +497,7 @@ struct UIFixtureReport: Encodable {
     private func signalReady() {
         // profile-session waits for the key window only: the v4 shell no longer reports the
         // `.courses` content marker, and a missing marker must not abort a profile.
-        guard keyMilliseconds != nil, scenario.name == "profile-session" || contentMilliseconds[scenario.requiredContent.rawValue] != nil else { return }
+        guard keyMilliseconds != nil, ["profile-session", "motion-session"].contains(scenario.name) || contentMilliseconds[scenario.requiredContent.rawValue] != nil else { return }
         ready?.resume(); ready = nil
     }
 
@@ -712,6 +714,51 @@ struct UIFixtureReport: Encodable {
         }
     }
 
+    /// The scripted `motion-session` phases: each animation the app plays, measured per frame by
+    /// `UIMotionMeter` and wrapped in a `ui.motion.*` signpost so Instruments' Hitches line up with it.
+    /// Cycles: BEEPBAR_UI_MOTION_CYCLES (default 8). Real sleeps are fine: this is the DEBUG harness.
+    private func runMotionSession() async throws {
+        guard let router, let window, let view = window.contentView else { throw UIFixtureError.missingContent }
+        let cycles = ProcessInfo.processInfo.environment["BEEPBAR_UI_MOTION_CYCLES"].flatMap(Int.init) ?? 8
+        let trace = PerformanceTrace.shared
+        let meter = UIMotionMeter(); motionMeter = meter
+        func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+        /// One measured phase repetition: signpost interval + frame meter.
+        func phase(_ name: String, step: ((Int) -> Void)? = nil, _ body: () async throws -> Void) async throws {
+            let state = trace.begin("ui.motion." + name, category: .ui)
+            defer { trace.end("ui.motion." + name, category: .ui, state: state) }
+            try await meter.measure(name, in: view, step: step, body)
+        }
+        try await pause(2_000)  // Home settles, first sync/listing work drains
+        // Longest entrance is 0.34 s + 0.14 s delay; 900 ms covers it and the tail.
+        let transitions: [(String, ShellPage)] = [("navigate.course", .course(1)), ("navigate.home", .home), ("navigate.watchlist", .watchlist), ("navigate.home2", .home), ("navigate.news", .news), ("navigate.home3", .home)]
+        for _ in 0..<cycles {
+            for (name, page) in transitions { try await phase(name) { router.go(page); try await pause(900) } }
+        }
+        // The sidebar button and ⌃⌘S path: `ShellRouter.toggleSidebar`.
+        for _ in 0..<cycles {
+            try await phase("sidebar.hide") { router.toggleSidebar(); try await pause(900) }
+            try await phase("sidebar.show") { router.toggleSidebar(); try await pause(900) }
+        }
+        // ⌘/ sheet over the scrim.
+        for _ in 0..<cycles {
+            try await phase("overlay.open") { router.showsShortcuts = true; try await pause(700) }
+            try await phase("overlay.close") { router.showsShortcuts = false; try await pause(700) }
+        }
+        // Live resize: 90 frame-locked steps out and 90 back, driven from the display link itself.
+        let base = window.frame
+        let grow = CGSize(width: 260, height: 140)
+        for _ in 0..<max(1, cycles / 2) {
+            try await phase("resize", step: { index in
+                guard index < 180 else { return }
+                let t = index < 90 ? Double(index + 1) / 90 : Double(180 - index) / 90
+                window.setFrame(NSRect(x: base.minX, y: base.maxY - base.height - grow.height * t, width: base.width + grow.width * t, height: base.height + grow.height * t), display: true)
+            }) { try await pause(3_200) }
+        }
+        window.setFrame(base, display: true)
+        try await pause(500)
+    }
+
     /// Scrolls the tallest scroll view of the window down and back, 240 steps one frame apart
     /// (the `UIFixtureScroll` pattern without its Activity-only probes). A page with nothing
     /// to scroll is a valid no-op: the phase interval then shows its idle cost.
@@ -766,6 +813,7 @@ struct UIFixtureReport: Encodable {
                 try await open(fixture)
                 PerformanceTrace.shared.end("ui.profile.launchHome", category: .ui, state: launchTrace)
                 if scenario.name == "profile-session" { try await runProfileSession() }
+                if scenario.name == "motion-session" { try await runMotionSession() }
                 if scenario.activityCount > 0, ProcessInfo.processInfo.environment["BEEPBAR_UI_SCROLL_ALL"] == "1", let view = window?.contentView {
                     let measurement = UIFixtureScroll()
                     scrollMeasurement = measurement
@@ -794,7 +842,7 @@ struct UIFixtureReport: Encodable {
                 idleRequests = UIFixtureProtocol.accounts.withLock { ($0[fixture.token]?.requests ?? 0) - requestsBefore }
             }
         } catch { failure = error }
-        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
+        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, motion: motionMeter?.reports(), idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
             "Synthetic controller DI startup; production credential/bootstrap/migration and process-loader latency are not measured.",
             "Content is SwiftUI onAppear of populated data; not compositor presentation. Key window latency is separate.",
             "Fixtures seed known courses online before offline refresh; this does not prove persisted course restoration at offline app launch (D10).",

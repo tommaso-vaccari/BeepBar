@@ -152,7 +152,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         return false;
     }
 
-    /// <summary>The side of the screen the taskbar is on, also while it hides itself.</summary>
+    /// <summary>The side of the screen the taskbar is on, also while it hides itself. Not from a XAML event: see TrayHost.Place.</summary>
     internal static TaskbarEdge Edge()
     {
         var data = new AppBarData { Size = (uint)sizeof(AppBarData) };

@@ -31,6 +31,7 @@ internal sealed partial class TrayHost : IDisposable
     private Window? _panel;
     private TaskbarEdge _edge;
     private RectInt32 _iconBounds;
+    private TaskbarEdge _taskbar;
     private bool _closing;
     private bool _preparing;
     private bool _disposed;
@@ -109,6 +110,7 @@ internal sealed partial class TrayHost : IDisposable
         // Read once: the overflow area closes, and its icon goes, when the panel takes the focus.
         PointInt32 anchor = _icon.Anchor();
         if (!_icon.TryGetBounds(out _iconBounds)) _iconBounds = new RectInt32(anchor.X, anchor.Y, 0, 0);
+        _taskbar = NativeTrayIcon.Edge();
         Place(panel);
         Animate((FrameworkElement)panel.Content, opening: true);
         panel.Activate();
@@ -146,6 +148,8 @@ internal sealed partial class TrayHost : IDisposable
         presenter.IsResizable = presenter.IsMaximizable = presenter.IsMinimizable = false;
         presenter.IsAlwaysOnTop = true;
         window.AppWindow.SetPresenter(presenter);
+        try { window.AppWindow.IsShownInSwitchers = false; }
+        catch (NotImplementedException) { } // Explorer is not running, so there is no taskbar to be on
         int round = 2; // DWMWCP_ROUND: a window without a border gets no rounded corners by itself
         _ = DwmSetWindowAttribute(WindowNative.GetWindowHandle(window), 33, ref round, sizeof(int));
         window.Activated += (_, e) =>
@@ -164,10 +168,11 @@ internal sealed partial class TrayHost : IDisposable
         content.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         content.KeyboardAccelerators.Add(escape);
         // Controls get their templates, and so their real height, only once they are in a shown window.
-        content.Loaded += (_, _) => { if (!_disposed) Place(window); };
+        content.Loaded += (_, _) => { if (!_disposed && IsPanelOpen) Place(window); };
         return window;
     }
 
+    /// <summary>Runs inside XAML's layout too, so it must not ask the Shell: that handles other messages meanwhile, and WinUI ends the process.</summary>
     private void Place(Window window)
     {
         PixelRect icon = Pixels(_iconBounds);
@@ -180,7 +185,7 @@ internal sealed partial class TrayHost : IDisposable
         var content = (FrameworkElement)window.Content;
         content.Measure(new Windows.Foundation.Size(PanelWidth, display.WorkArea.Height / scale));
         (PixelRect bounds, _edge) = FlyoutPlacement.Place(icon, Pixels(display.WorkArea), Pixels(display.OuterBounds),
-            PanelWidth, content.DesiredSize.Height, scale, NativeTrayIcon.Edge());
+            PanelWidth, content.DesiredSize.Height, scale, _taskbar);
         window.AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
 

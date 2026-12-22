@@ -221,6 +221,7 @@ internal sealed partial class HomePreview
             e.Handled = true;
             CloseOrganizeWizard();
         };
+        organizeLayer.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         organizeLayer.KeyboardAccelerators.Add(escape);
         if (initialOrganizeStep > 0 && courseFilter is long id) ShowOrganizeWizard(courses[id], initialOrganizeStep);
     }

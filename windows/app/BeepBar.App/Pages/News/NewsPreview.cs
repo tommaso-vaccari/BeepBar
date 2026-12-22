@@ -108,7 +108,7 @@ internal sealed partial class HomePreview
         AutomationProperties.SetAutomationId(tabs, "news.filter");
         foreach (var filter in Enum.GetValues<NewsFilter>())
         {
-            var tab = new ToggleButton { MinHeight = 28, Padding = new Thickness(12, 3, 12, 3) };
+            var tab = new ToggleButton { MinHeight = 28, Padding = new Thickness(12, 3, 12, 3), BorderBrush = clear };
             tab.Click += (_, _) => { if (!updatingNewsTabs) ChangeNewsFilter(filter); };
             newsFilters[filter] = tab;
             Grid.SetColumn(tab, tabIndex++);
@@ -209,6 +209,7 @@ internal sealed partial class HomePreview
     {
         var button = newsFilters[filter];
         button.IsChecked = newsFilter == filter;
+        button.Background = newsFilter == filter ? SelectedSegment : clear;
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         content.Children.Add(Text(S(key), "BbBodyStrongTextStyle"));
         if (count is int value)

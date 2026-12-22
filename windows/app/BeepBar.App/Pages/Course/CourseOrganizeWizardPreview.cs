@@ -312,10 +312,8 @@ internal sealed partial class HomePreview
                 done.Children.Add(summary);
                 if (step == 3)
                 {
-                    var bar = new Grid { Height = 4, MaxWidth = 320, Background = Brush("BbFill2Brush"), CornerRadius = Radius };
-                    bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(62, GridUnitType.Star) });
-                    bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38, GridUnitType.Star) });
-                    bar.Children.Add(new Border { Background = Brush("BbNewBrush"), CornerRadius = Radius });
+                    var bar = ProgressTrack(62, "BbNewBrush");
+                    bar.MaxWidth = 320;
                     AutomationProperties.SetName(bar, S("progress_bd7c8a"));
                     done.Children.Add(bar);
                     var backgroundHint = Wrap(S("you_can_close_this_window_and_keep_using_beepbar_95761f"), "BbBodyTextStyle", true);

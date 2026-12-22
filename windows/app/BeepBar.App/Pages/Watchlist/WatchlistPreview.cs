@@ -39,7 +39,7 @@ internal sealed partial class HomePreview
         var content = new StackPanel { Spacing = 14 };
         var headings = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         headings.Children.Add(Text(S("watchlist_c24fbf"), "BbSubtitleTextStyle"));
-        var description = Text(S("the_lessons_you_want_to_watch_from_all_your_cour_95523b"), "BbCaptionTextStyle", secondary: true);
+        var description = SubtitleCaption(S("the_lessons_you_want_to_watch_from_all_your_cour_95523b"));
         description.TextWrapping = TextWrapping.Wrap;
         headings.Children.Add(description);
         var add = AddWebexButton();
@@ -97,17 +97,8 @@ internal sealed partial class HomePreview
         var trailing = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
         if (entry.Progress is int progress && entry.CourseId is long colorId && courses.TryGetValue(colorId, out var course))
         {
-            // The board uses a static position indicator, so a first-frame capture shows the
-            // recorded position without waiting for the standard ProgressBar entrance animation.
-            const double trackWidth = 44;
-            var track = new Border
-            {
-                Width = trackWidth, Height = 4, Background = Brush("BbFill2Brush"), CornerRadius = Radius,
-                VerticalAlignment = VerticalAlignment.Center,
-                Child = new Border { Width = trackWidth * progress / 100.0, HorizontalAlignment = HorizontalAlignment.Left,
-                    Background = Brush(CourseColor(course)), CornerRadius = Radius },
-            };
-            AutomationProperties.SetName(track, $"{progress}%");
+            var track = ProgressTrack(progress, CourseColor(course));
+            track.Width = 44;
             trailing.Children.Add(track);
         }
         if (entry.Remaining is int left)

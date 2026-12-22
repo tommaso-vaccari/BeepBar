@@ -104,7 +104,9 @@ internal sealed partial class PreviewTrayHost
             HidePanel();
             icon.ReturnFocus();
         };
-        ((FrameworkElement)window.Content).KeyboardAccelerators.Add(escape);
+        var content = (FrameworkElement)window.Content;
+        content.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        content.KeyboardAccelerators.Add(escape);
         return window;
     }
 

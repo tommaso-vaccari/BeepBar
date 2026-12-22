@@ -11,6 +11,7 @@ namespace BeepBar.App;
 internal sealed partial class HomePreview
 {
     private readonly Dictionary<string, object> settingsValues = new(StringComparer.Ordinal);
+    private const double TabMark = 3;
     private int settingsTab;
     private int settingsPalette;
     private bool settingsColorsOpen;
@@ -53,7 +54,7 @@ internal sealed partial class HomePreview
                 var name = Text(SettingsTabs[i], i == settingsTab ? "BbBodyStrongTextStyle" : "BbBodyTextStyle", secondary: i != settingsTab);
                 var label = new StackPanel { Spacing = 4 };
                 label.Children.Add(name);
-                if (i == settingsTab) label.Children.Add(new Border { Background = Brush("BbAccentBrush"), Height = 3, CornerRadius = Radius });
+                if (i == settingsTab) label.Children.Add(new Border { Background = Brush("BbAccentBrush"), Height = TabMark, CornerRadius = new CornerRadius((TabMark - .5) / 2) });
                 button.Content = label;
                 AutomationProperties.SetName(button, SettingsTabs[i]);
                 AutomationProperties.SetAutomationId(button, $"settings.tab[{i}]");
@@ -84,11 +85,12 @@ internal sealed partial class HomePreview
                 var grid = new Grid { ColumnSpacing = 16, MinHeight = useLiveSettings ? 40 : 68 };
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                // Star: a single line takes the whole MinHeight and centers in it.
+                grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 if (folder)
                 {
-                    var icon = OnboardingFolderIcon(24, 22);
+                    var icon = OnboardingFolderIcon(24);
                     icon.VerticalAlignment = VerticalAlignment.Center;
                     grid.Children.Add(TrayRow(icon, words, null, 36));
                 }
@@ -126,7 +128,7 @@ internal sealed partial class HomePreview
             }
             FrameworkElement Segments(string name, string? detail, string initial, params string[] options)
             {
-                var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+                var controls = SegmentTrack();
                 string selected = name == "Corsi" ? (trayGrid ? "Griglia" : "Elenco")
                     : settingsValues.TryGetValue(name, out var value) ? (string)value : initial;
                 foreach (string option in options)
@@ -310,7 +312,19 @@ internal sealed partial class HomePreview
                     Stretch = Stretch.UniformToFill,
                 };
             }
-            labels.Children.Add(thumbnail);
+            var preview = new Grid { Children = { thumbnail } };
+            if (settingsPalette == index)
+            {
+                const double mark = 18;
+                preview.Children.Add(new Border
+                {
+                    Width = mark, Height = mark, CornerRadius = new CornerRadius(mark / 2), Margin = new Thickness(6),
+                    HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top,
+                    Background = Brush("BbAccentBrush"),
+                    Child = new FontIcon { Glyph = "\uE73E", FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"], Foreground = Brush("BbOnAccentBrush") },
+                });
+            }
+            labels.Children.Add(preview);
             labels.Children.Add(Text(name, "BbBodyStrongTextStyle"));
             var caption = Text(detail, "BbCaptionTextStyle", secondary: true);
             caption.TextWrapping = TextWrapping.Wrap;
@@ -322,8 +336,13 @@ internal sealed partial class HomePreview
                 BorderBrush = Brush(settingsPalette == index ? "BbAccentBrush" : "BbHairlineBrush"),
                 HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Top,
-                Padding = new Thickness(6),
+                Padding = new Thickness(6), CornerRadius = Radius, Background = Brush("BbSurfaceBrush"),
             };
+            foreach (string state in new[] { "", "PointerOver", "Pressed" })
+            {
+                card.Resources[$"ToggleButtonBackgroundChecked{state}"] = Brush("BbSurfaceBrush");
+                card.Resources[$"ToggleButtonBorderBrushChecked{state}"] = Brush("BbAccentBrush");
+            }
             AutomationProperties.SetName(card, name);
             card.Click += (_, _) => { settingsPalette = index; redraw(); };
             cards.Children.Add(card);

@@ -620,6 +620,9 @@ internal sealed partial class HomePreview
             navigation.IsPaneToggleButtonVisible = compact;
             navigation.IsPaneOpen = !compact;
         };
+        StyleCheckedToggles(root);
+        // The default shows the window's shortcut (Ctrl+F) as a tooltip over everything inside it.
+        root.KeyboardAcceleratorPlacementMode = Microsoft.UI.Xaml.Input.KeyboardAcceleratorPlacementMode.Hidden;
         var find = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = VirtualKey.F, Modifiers = VirtualKeyModifiers.Control };
         find.Invoked += (_, args) =>
         {
@@ -919,23 +922,85 @@ internal sealed partial class HomePreview
         Brush color = Brush(CourseColor(course));
         foreach (Segment segment in course.Histogram)
         {
-            var bar = new Border
+            var bar = new Grid
             {
-                Background = Brush("BbFill2Brush"), CornerRadius = radius,
-                Child = new Border
+                Children =
                 {
-                    VerticalAlignment = VerticalAlignment.Bottom,
-                    Height = segment.IsNew ? height : height * segment.Watched,
-                    BorderBrush = segment.IsNew ? Brush("BbNewBrush") : null,
-                    BorderThickness = new Thickness(segment.IsNew ? 1 : 0),
-                    Background = segment.IsNew ? null : color, CornerRadius = radius,
+                    new Border { Background = Brush("BbFill2Brush"), CornerRadius = radius, Height = height },
+                    new Border
+                    {
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Height = segment.IsNew ? height : height * segment.Watched,
+                        BorderBrush = segment.IsNew ? Brush("BbNewBrush") : null,
+                        BorderThickness = new Thickness(segment.IsNew ? 1 : 0),
+                        Background = segment.IsNew ? null : color, CornerRadius = radius,
+                    },
                 },
             };
             Grid.SetColumn(bar, bars.ColumnDefinitions.Count);
             bars.ColumnDefinitions.Add(new ColumnDefinition());
             bars.Children.Add(bar);
         }
+        bars.SizeChanged += (_, _) =>
+        {
+            // Layout rounding can take a pixel from a bar, and a radius over half its size draws a point.
+            double pixel = 1 / (bars.XamlRoot?.RasterizationScale ?? 1);
+            foreach (Grid bar in bars.Children)
+                foreach (Border part in bar.Children)
+                    part.CornerRadius = new CornerRadius(Math.Clamp((Math.Min(bar.ActualWidth, part.Height) - pixel) / 2, 0, radius.TopLeft));
+        };
         return bars;
+    }
+
+    /// <summary>
+    /// A thin bar with round ends. WinUI draws a radius over half the height as a point, not as a semicircle, and a
+    /// parent's rounded clip has jagged edges: the fill lies over the background instead of inside it.
+    /// </summary>
+    private Grid ProgressTrack(double percent, string color, double height = 4)
+    {
+        var round = new CornerRadius(height / 2);
+        percent = Math.Clamp(percent, 0, 100);
+        var track = new Grid { Height = height, VerticalAlignment = VerticalAlignment.Center };
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(percent, GridUnitType.Star), MinWidth = percent > 0 ? height : 0 });
+        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - percent, GridUnitType.Star) });
+        var background = new Border { Background = Brush("BbFill2Brush"), CornerRadius = round };
+        Grid.SetColumnSpan(background, 2);
+        track.Children.Add(background);
+        track.Children.Add(new Border { Background = Brush(color), CornerRadius = round });
+        AutomationProperties.SetName(track, $"{percent:0}%");
+        return track;
+    }
+
+    /// <summary>A caption beside a subtitle, on the same baseline.</summary>
+    private TextBlock SubtitleCaption(string text)
+    {
+        var caption = Text(text, "BbCaptionTextStyle", secondary: true);
+        caption.VerticalAlignment = VerticalAlignment.Bottom;
+        caption.Margin = new Thickness(0, 0, 0, 3);
+        return caption;
+    }
+
+    private readonly SolidColorBrush clear = new(Microsoft.UI.Colors.Transparent);
+
+    /// <summary>The selected segment: lighter than its track in both themes (the dark boards use a slightly stronger white).</summary>
+    private Brush SelectedSegment => Brush("BbControlHoverBrush");
+
+    /// <summary>The shared track behind mutually exclusive segments.</summary>
+    private StackPanel SegmentTrack() => new()
+    {
+        Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(3),
+        Background = Brush("BbFill2Brush"), CornerRadius = Radius, HorizontalAlignment = HorizontalAlignment.Left,
+    };
+
+    /// <summary>The boards mark a selection with a light surface; the WinUI default fills it with the accent, dark under dark text.</summary>
+    private void StyleCheckedToggles(FrameworkElement scope)
+    {
+        foreach (string state in new[] { "", "PointerOver", "Pressed" })
+        {
+            scope.Resources[$"ToggleButtonBackgroundChecked{state}"] = SelectedSegment;
+            scope.Resources[$"ToggleButtonForegroundChecked{state}"] = Brush("BbLabelBrush");
+            scope.Resources[$"ToggleButtonBorderBrushChecked{state}"] = Brush("BbHairlineBrush");
+        }
     }
 
     private string CourseColor(Course course) => $"BbCourse{courseHues.GetValueOrDefault(course.CourseId, course.HueIndex) % 10 + 1:00}Brush";

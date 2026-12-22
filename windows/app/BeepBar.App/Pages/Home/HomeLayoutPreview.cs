@@ -255,11 +255,7 @@ internal sealed partial class HomePreview
         int left = (int)Math.Round(lesson.Minutes * (1 - lesson.Progress / 100d));
         var remaining = Text(lesson.Progress > 0 ? $"{lesson.Progress}% · {Format("left_8e5ef6", Duration(left))}"
             : Duration(lesson.Minutes), "BbCaptionTextStyle", secondary: true);
-        var track = new Grid { Height = 4, Background = Brush("BbFill2Brush"), CornerRadius = Radius };
-        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(lesson.Progress, GridUnitType.Star) });
-        track.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - lesson.Progress, GridUnitType.Star) });
-        track.Children.Add(new Border { Background = Brush(CourseColor(course)), CornerRadius = Radius });
-        labels.Children.Add(TrayRow(null, track, remaining, 18));
+        labels.Children.Add(TrayRow(null, ProgressTrack(lesson.Progress, CourseColor(course)), remaining, 18));
         var content = new StackPanel();
         content.Children.Add(cover);
         content.Children.Add(labels);

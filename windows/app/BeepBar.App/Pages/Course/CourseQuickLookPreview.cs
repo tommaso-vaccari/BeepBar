@@ -170,7 +170,7 @@ internal sealed partial class HomePreview
                 var style = (CornerRadius)Application.Current.Resources["BbRadiusControl"];
                 var lines = new StackPanel { Spacing = 5, Margin = new Thickness(10, 8, 8, 0) };
                 foreach (double length in new[] { 38.0, 57, 48 })
-                    lines.Children.Add(new Border { Width = length, Height = 3, CornerRadius = style,
+                    lines.Children.Add(new Border { Width = length, Height = 3, CornerRadius = new CornerRadius(style.TopLeft / 4),
                         Background = (Brush)paper["BbQuickLookContourBrush"], HorizontalAlignment = HorizontalAlignment.Left });
                 var button = new Button
                 {
@@ -294,6 +294,7 @@ internal sealed partial class HomePreview
                 e.Handled = true;
                 invoke();
             };
+            panel.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
             panel.KeyboardAccelerators.Add(accelerator);
         }
         Key(VirtualKey.Left, () => Step(-1));

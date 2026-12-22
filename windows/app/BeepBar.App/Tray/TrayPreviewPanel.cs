@@ -19,6 +19,7 @@ internal sealed partial class HomePreview
     private FrameworkElement BuildTrayPanel(Action<Action?> open, Action quit, Action? resize = null)
     {
         var root = new Grid();
+        StyleCheckedToggles(root);
         UpdateBackground();
         AutomationProperties.SetAutomationId(root, "tray.panel");
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -30,13 +31,13 @@ internal sealed partial class HomePreview
         var body = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 0) };
         var hero = new Border();
         body.Children.Add(hero);
-        var list = new ToggleButton { Width = 32, Height = 24, Padding = new Thickness(0) };
-        var grid = new ToggleButton { Width = 32, Height = 24, Padding = new Thickness(0) };
+        var list = new ToggleButton { Width = 32, Height = 24, Padding = new Thickness(0), Background = clear, BorderBrush = clear };
+        var grid = new ToggleButton { Width = 32, Height = 24, Padding = new Thickness(0), Background = clear, BorderBrush = clear };
         AutomationProperties.SetName(list, S("list_ead496"));
         AutomationProperties.SetName(grid, S("grid_a1b9db"));
         AutomationProperties.SetAutomationId(list, "tray.layout.list");
         AutomationProperties.SetAutomationId(grid, "tray.layout.grid");
-        var layouts = new StackPanel { Orientation = Orientation.Horizontal };
+        var layouts = SegmentTrack();
         AutomationProperties.SetAutomationId(layouts, "tray.viewToggle");
         layouts.Children.Add(list);
         layouts.Children.Add(grid);
@@ -101,9 +102,8 @@ internal sealed partial class HomePreview
         {
             list.IsChecked = !trayGrid;
             grid.IsChecked = trayGrid;
-            list.Background = Brush(trayGrid ? "BbFill2Brush" : "BbSurface2Brush");
-            grid.Background = Brush(trayGrid ? "BbSurface2Brush" : "BbFill2Brush");
-            list.BorderThickness = grid.BorderThickness = new Thickness(0);
+            list.Background = trayGrid ? clear : SelectedSegment;
+            grid.Background = trayGrid ? SelectedSegment : clear;
             list.Content = TrayGlyph("list", 14, Brush(trayGrid ? "BbSecondaryBrush" : "BbLabelBrush"));
             grid.Content = TrayGlyph("grid", 14, Brush(trayGrid ? "BbLabelBrush" : "BbSecondaryBrush"));
             RefreshCourses();
@@ -200,13 +200,7 @@ internal sealed partial class HomePreview
         resume.Foreground = WhitePlaybackGlyph;
         var heroBody = new StackPanel { Spacing = 12 };
         heroBody.Children.Add(TrayRow(TrayCourseArt(course, 56), headings, resume, 65));
-        var progressFill = new Border
-        {
-            Background = Brush(CourseColor(course)), CornerRadius = Radius, HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        var progress = new Border { Background = Brush("BbFill2Brush"), Height = 5, CornerRadius = Radius, Child = progressFill };
-        progress.SizeChanged += (_, e) => progressFill.Width = e.NewSize.Width * (entry.Progress ?? 0) / 100;
-        AutomationProperties.SetName(progress, $"{entry.Progress ?? 0}%");
+        var progress = ProgressTrack(entry.Progress ?? 0, CourseColor(course));
         AutomationProperties.SetAutomationId(progress, "tray.next.progress");
         heroBody.Children.Add(progress);
         var done = new Button

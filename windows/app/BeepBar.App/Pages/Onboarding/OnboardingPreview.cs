@@ -183,6 +183,7 @@ internal sealed partial class HomePreview
             e.Handled = true;
             Advance();
         };
+        root.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         root.KeyboardAccelerators.Add(enter);
         Draw(move: false);
         return (root, titleBar);
@@ -317,7 +318,7 @@ internal sealed partial class HomePreview
                     Draw(move: false);
                 }
             };
-            var row = OnboardingActionRow(OnboardingFolderIcon(24, 20),
+            var row = OnboardingActionRow(OnboardingFolderIcon(24),
                 state.Folder, S("you_can_change_it_later_in_settings_2d5054"), change);
             choices.Children.Add(OnboardingCard(row, 0, selected: true));
         }
@@ -370,7 +371,7 @@ internal sealed partial class HomePreview
     {
         if (folder)
         {
-            var icon = OnboardingFolderIcon(72, 56);
+            var icon = OnboardingFolderIcon(72);
             icon.Margin = new Thickness(0, 12, 0, 0);
             return icon;
         }
@@ -382,22 +383,15 @@ internal sealed partial class HomePreview
         };
     }
 
-    private Grid OnboardingFolderIcon(double width, double height)
+    private FontIcon OnboardingFolderIcon(double size)
     {
         var gold = ((SolidColorBrush)Brush("BbWarnBrush")).Color;
         var gloss = ((SolidColorBrush)SlidePalette["BbOnAccentBrush"]).Color;
         var face = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(0, 1) };
         face.GradientStops.Add(new GradientStop { Offset = 0, Color = Blend(gold, gloss, 0.3) });
         face.GradientStops.Add(new GradientStop { Offset = 1, Color = gold });
-        var icon = new Grid { Width = width, Height = height, HorizontalAlignment = HorizontalAlignment.Center };
-        icon.Children.Add(new Border
-        {
-            Width = width / 5, Height = height / 5,
-            CornerRadius = Radius, Background = face,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
-        });
-        icon.Children.Add(new Border { Margin = new Thickness(0, height / 15, 0, 0), Background = face, CornerRadius = Radius });
-        return icon;
+        // FolderFill in Segoe Fluent Icons.
+        return new FontIcon { Glyph = "\uE8D5", FontSize = size, Foreground = face, HorizontalAlignment = HorizontalAlignment.Center };
     }
 
     private Grid OnboardingActionRow(FrameworkElement icon, string title, string subtitle, Button? action)

@@ -51,6 +51,7 @@ internal sealed partial class HomePreview
             e.Handled = true;
             Stop();
         };
+        panel.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         panel.KeyboardAccelerators.Add(stop);
         Render();
         return host;

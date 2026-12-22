@@ -175,19 +175,20 @@ internal sealed partial class HomePreview
 
     private Border BuildCourseLessonsPane(Course course, CourseLesson[] lessons, int watched)
     {
-        var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
-        choices.Children.Add(CourseToggle(S("to_do_a08145"), !showAllCourseLessons, () =>
+        var segments = SegmentTrack();
+        segments.Children.Add(CourseToggle(S("to_do_a08145"), !showAllCourseLessons, () =>
         {
             showAllCourseLessons = false;
             selectedCourseLessons.Clear();
             RenderCourse(course);
         }));
-        choices.Children.Add(CourseToggle(S("all_cdafc0"), showAllCourseLessons, () =>
+        segments.Children.Add(CourseToggle(S("all_cdafc0"), showAllCourseLessons, () =>
         {
             showAllCourseLessons = true;
             RenderCourse(course);
         }));
-        var add = new Button { Content = new SymbolIcon(Symbol.Add) };
+        var choices = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { segments } };
+        var add = new Button { Content = new SymbolIcon(Symbol.Add), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(add, S("from_webex_link_2c8b48"));
         add.Click += async (_, _) => await AddWebexLesson();
         choices.Children.Add(add);
@@ -273,11 +274,11 @@ internal sealed partial class HomePreview
         else
         {
             if (lesson.Progress is > 0 and < 100)
-                trailing.Children.Add(new ProgressBar
-                {
-                    Width = 44, Value = lesson.Progress, Maximum = 100, Foreground = Brush(CourseColor(course)),
-                    VerticalAlignment = VerticalAlignment.Center,
-                });
+            {
+                var track = ProgressTrack(lesson.Progress, CourseColor(course));
+                track.Width = 44;
+                trailing.Children.Add(track);
+            }
             int remaining = (int)Math.Round(lesson.Minutes * (100 - lesson.Progress) / 100.0);
             string duration = lesson.Progress is > 0 and < 100 ? Format("left_8e5ef6", $"{remaining} min") : Duration(lesson.Minutes);
             var time = Text(duration, "BbCaptionTextStyle", secondary: true);
@@ -302,7 +303,7 @@ internal sealed partial class HomePreview
         var excluded = materials.Where(file => materialEdits.IsExcluded(MaterialId(course.CourseId, file))).ToArray();
         int downloaded = materials.Length - excluded.Length;
         bool showExcluded = showExcludedMaterials.Contains(course.CourseId);
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var tabs = SegmentTrack();
         foreach (var (option, label) in new[]
         {
             (MaterialsFilter.All, S("all_4a237e")), (MaterialsFilter.New, S("new_8a5281")), (MaterialsFilter.Yours, S("yours_11edd9")),
@@ -430,7 +431,7 @@ internal sealed partial class HomePreview
     {
         var labels = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(Text(title, "BbSubtitleTextStyle"));
-        labels.Children.Add(Text(summary, "BbCaptionTextStyle", secondary: true));
+        labels.Children.Add(SubtitleCaption(summary));
         var header = ResponsiveHeader(labels, actions, 420, 10);
         header.MinHeight = 54;
         header.Padding = new Thickness(19, 8, 15, 5);
@@ -473,8 +474,8 @@ internal sealed partial class HomePreview
         var title = Text(label, active ? "BbBodyStrongTextStyle" : "BbBodyTextStyle");
         var button = new Button
         {
-            Content = title, Padding = new Thickness(10, 4, 10, 4), MinHeight = 30, BorderThickness = new Thickness(0),
-            Background = active ? Brush("BbSurface2Brush") : Brush("BbFillBrush"),
+            Content = title, Padding = new Thickness(10, 4, 10, 4), MinHeight = 28, BorderThickness = new Thickness(0),
+            Background = active ? SelectedSegment : new SolidColorBrush(Colors.Transparent),
         };
         AutomationProperties.SetName(button, label);
         button.Click += (_, _) => change();

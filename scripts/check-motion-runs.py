@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Check every raw motion run (not medians): python3 scripts/check-motion-runs.py REPORT_DIR [--runs 3]."""
+import argparse
+import json
+import math
+from pathlib import Path
+import sys
+
+PHASES = frozenset({
+    "navigate.course", "navigate.home", "navigate.watchlist", "navigate.home2", "navigate.news", "navigate.home3",
+    "sidebar.hide", "sidebar.show", "overlay.open", "overlay.close", "resize",
+})
+
+
+def finite_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def check(root, runs):
+    errors = []
+    if not root.is_dir():
+        return [f"not a report directory: {root}"]
+    expected_dirs = {f"run-{number}" for number in range(1, runs + 1)}
+    actual_dirs = {path.name for path in root.glob("run-*") if path.is_dir()}
+    for name in sorted(expected_dirs - actual_dirs):
+        errors.append(f"missing run directory: {name}")
+    for name in sorted(actual_dirs - expected_dirs):
+        errors.append(f"unexpected run directory: {name}")
+    for name in sorted(expected_dirs & actual_dirs):
+        path = root / name / "harness-report.json"
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError) as error:
+            errors.append(f"{name}: cannot read valid JSON: {error}")
+            continue
+        if not isinstance(data, dict) or data.get("valid") is not True or data.get("scenario") != "motion-session":
+            errors.append(f"{name}: invalid motion-session report")
+            continue
+        phases = data.get("motion")
+        if not isinstance(phases, list):
+            errors.append(f"{name}: missing motion phases")
+            continue
+        seen = set()
+        for phase in phases:
+            if not isinstance(phase, dict) or not isinstance(phase.get("name"), str):
+                errors.append(f"{name}: invalid phase")
+                continue
+            phase_name = phase["name"]
+            if phase_name in seen:
+                errors.append(f"{name}: duplicate phase {phase_name}")
+                continue
+            seen.add(phase_name)
+            budget, p99 = phase.get("budgetMilliseconds"), phase.get("intervalP99Milliseconds")
+            frames, over = phase.get("frames"), phase.get("framesOver2")
+            if (not finite_number(budget) or budget <= 0 or not finite_number(p99) or p99 < 0
+                    or type(frames) is not int or frames <= 0 or type(over) is not int or not 0 <= over <= frames):
+                errors.append(f"{name}/{phase_name}: invalid metrics")
+            elif p99 > 1.5 * budget or over != 0:
+                errors.append(f"{name}/{phase_name}: p99={p99} ms, budget={budget} ms, frames >2x={over}")
+        for phase_name in sorted(PHASES - seen):
+            errors.append(f"{name}: missing phase {phase_name}")
+        for phase_name in sorted(seen - PHASES):
+            errors.append(f"{name}: unexpected phase {phase_name}")
+    return errors
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("report_dir", type=Path)
+    parser.add_argument("--runs", type=int, default=3)
+    args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    errors = check(args.report_dir, args.runs)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+        return 1
+    print(f"PASS: {args.runs} runs, {len(PHASES)} phases per run")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

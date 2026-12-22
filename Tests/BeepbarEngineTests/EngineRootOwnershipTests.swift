@@ -280,6 +280,21 @@ struct EngineRootOwnershipTests {
         }
     }
 
+    /// The settings name a record and a folder that do not belong together: neither is opened or bound.
+    @Test(arguments: [true, false]) func aFolderAndARecordThatDoNotMatchAreRefused(owned: Bool) async throws {
+        let install = try await Install.make(owned: owned)
+        defer { install.remove() }
+        let other = try folder("other", files: ["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: other) }
+        install.fakes.settings.set(.string(other.path), for: EngineSettings.Key.rootPath)
+        let app = await start(install)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .unusable)
+        #expect(app.engine.submit(.startSync(.all)) == .state)
+        #expect(app.runner.requests.isEmpty)
+        #expect(try await install.database.rootOwner(id: install.rootID) == (owned ? Self.owner : nil))
+    }
+
     // MARK: Another account
 
     @Test func anotherUserChangesNothingAndTheOwnerGetsEverythingBack() async throws {
@@ -651,6 +666,7 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
     ) async throws -> UUID? {
         try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
     }
+    func rootID(rootPath: String) async throws -> UUID? { try await inner.rootID(rootPath: rootPath) }
     func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await inner.rootOwner(rootID: rootID) }
     func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? { nil }
 }

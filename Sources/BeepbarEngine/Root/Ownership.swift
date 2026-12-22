@@ -295,6 +295,10 @@ extension BeepbarEngine {
         let stamp = courseStamp
         func isLive() -> Bool { isCurrent(stamp) && state.settings.rootID == rootID && validatedIdentity == identity }
         do {
+            // The record decides for its own folder only.
+            let registered = try await store.rootID(rootPath: path)
+            guard isLive() else { return }
+            guard registered == rootID else { return refuseRoot(.unusable, path: path) }
             let recorded = try await store.rootOwner(rootID: rootID)
             guard isLive() else { return }
             if let recorded {

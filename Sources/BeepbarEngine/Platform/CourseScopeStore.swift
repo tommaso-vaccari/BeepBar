@@ -25,6 +25,8 @@ public protocol CourseScopeStore: Sendable {
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot
     /// What the database records about `root` as seen by `owner`. Read only.
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess
+    /// The id registered for exactly `rootPath`, `nil` when none. Database only.
+    func rootID(rootPath: String) async throws -> UUID?
     /// The recorded owner, `nil` when none or when `rootID` is not registered.
     func rootOwner(rootID: UUID) async throws -> SyncRootOwner?
     /// Registers `root` with `owner`. `nil`, writing nothing, when it is already registered, when

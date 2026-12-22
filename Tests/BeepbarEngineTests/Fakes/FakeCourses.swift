@@ -119,6 +119,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
     /// The database cannot answer who a folder belongs to, for as long as `failing`.
     func failOwnershipReads(_ failing: Bool) { lock.withLock { failOwnership = failing } }
+    func rootID(rootPath: String) async throws -> UUID? { try await inner.rootID(rootPath: rootPath) }
     func rootOwner(rootID: UUID) async throws -> SyncRootOwner? {
         if lock.withLock({ failOwnership }) { throw Injected() }
         return try await inner.rootOwner(rootID: rootID)

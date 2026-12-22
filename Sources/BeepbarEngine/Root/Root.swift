@@ -74,6 +74,8 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         return try await database.classifyRoot(canonicalPath: root.path, legacyPath: root.legacyPath, owner: owner)
     }
 
+    public func rootID(rootPath: String) async throws -> UUID? { try await database.rootID(canonicalPath: rootPath) }
+
     public func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await database.rootOwner(id: rootID) }
 
     public func createOwnedRoot(

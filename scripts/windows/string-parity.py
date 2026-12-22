@@ -445,6 +445,7 @@ class Config:
     root: pathlib.Path
     sources: str = "Sources"
     boards: str = "docs/new-ui/design"
+    app: str = "windows/app/BeepBar.App"
     strings: str = "windows/app/BeepBar.App/Strings"
     baseline: str = "scripts/windows/string-parity-baseline.txt"
 
@@ -484,6 +485,15 @@ def outputs(cfg, entries, windows_only):
     allv = sorted(entries + windows_only, key=lambda e: e.key)
     base = cfg.root / cfg.strings
     return {base / "it-IT" / "Resources.resw": build_resw(allv, "it"), base / "en-US" / "Resources.resw": build_resw(allv, "en")}
+
+KEY = re.compile(r'"([a-z0-9_]+_[0-9a-f]{6}(?:_one|_other)?)"')
+
+def unknown_keys(cfg, entries):
+    """Generated keys the app asks for that do not exist: a changed Mac text also changes its key."""
+    keys = {e.key + s for e in entries for s in e.it}
+    return ["%s (%s)" % (key, f.relative_to(cfg.root).as_posix())
+            for f in sorted((cfg.root / cfg.app).rglob("*.cs")) if not {"obj", "bin"} & set(f.relative_to(cfg.root).parts)
+            for key in sorted(set(KEY.findall(f.read_text(encoding="utf-8-sig"))) - keys)]
 
 def analyse(cfg):
     entries, windows_only, skipped, per_dir = collect(cfg)
@@ -533,12 +543,19 @@ def main(argv=None):
             print("stale (run scripts/windows/string-parity.py): " + ", ".join(bad), file=sys.stderr)
         for l in new:
             print("new mismatch: " + l, file=sys.stderr)
+        unknown = unknown_keys(cfg, entries)
+        for k in unknown:
+            print("unknown key: " + k, file=sys.stderr)
+        if not mock:
+            print("no Win*.dc.html boards in this checkout: mockup texts not checked")
         print("string parity: %d keys, %d skipped, %d mockup-only, %d windows-only" % (len(entries), len(skipped), len(only), len(windows_only)))
-        return 1 if bad or new else 0
+        return 1 if bad or new or unknown else 0
     for p, c in files.items():
         p.parent.mkdir(parents=True, exist_ok=True); p.write_text(c, encoding="utf-8")
         print("wrote", p.relative_to(cfg.root))
     if args.update_baseline:
+        if not mock and base_file.exists():   # no boards in this checkout: their texts cannot be judged, keep them
+            lines = sorted(set(lines + [l for l in base_file.read_text(encoding="utf-8").splitlines() if l.startswith("mockup ")]))
         base_file.parent.mkdir(parents=True, exist_ok=True)
         base_file.write_text("\n".join(lines) + "\n", encoding="utf-8"); print("wrote", base_file.relative_to(cfg.root))
     print(text.split("\n## ")[0].strip())

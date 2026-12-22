@@ -142,6 +142,12 @@ class Generated(unittest.TestCase):
         bad = course_proto().replace("'C1', '#", "'C1', '#0", 1)
         with self.assertRaises(SystemExit): gen.generate(fake_css(), bad)
 
+    def test_the_prototype_is_only_a_cross_check(self):
+        self.assertEqual(gen.generate(fake_css(), None), gen.generate(fake_css(), course_proto()))
+
+    def test_a_palette_nobody_named_is_an_error(self):
+        with self.assertRaises(SystemExit): gen.generate(fake_css().replace("polimi", "nuova"), None)
+
 class Check(unittest.TestCase):
     def test_check_detects_stale_and_up_to_date(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,6 +161,15 @@ class Check(unittest.TestCase):
             (tmp / "Theme" / "Tokens.xaml").write_text("edited", encoding="utf-8")
             self.assertEqual(gen.main(args + ["--check"]), 1)
 
+    def test_check_finds_a_palette_file_that_nothing_generates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = pathlib.Path(tmp)
+            (tmp / "win.css").write_text(fake_css(), encoding="utf-8")
+            args = ["--css", str(tmp / "win.css"), "--root", str(tmp), "--out", str(tmp / "Theme")]
+            self.assertEqual(gen.main(args), 0)
+            (tmp / "Theme" / "Palette.Vecchia.xaml").write_text("", encoding="utf-8")
+            self.assertEqual(gen.main(args + ["--check"]), 1)
+
 class CommittedOutput(unittest.TestCase):
     """The real design export: output is current, parses, and every palette has the same keys."""
     theme = ROOT / "windows/app/BeepBar.App/Theme"
@@ -162,7 +177,7 @@ class CommittedOutput(unittest.TestCase):
     def test_committed_files_are_current(self):
         css = ROOT / "docs/new-ui/design/win.css"
         if not css.exists() or not self.theme.exists(): self.skipTest("design export or Theme/ not present")
-        files = gen.generate(css.read_text(encoding="utf-8"), (ROOT / "docs/new-ui/design/WinPrototipo.dc.html").read_text(encoding="utf-8"))
+        files = gen.generate(css.read_text(encoding="utf-8"), None)
         for name, text in files.items():
             self.assertEqual((self.theme / name).read_text(encoding="utf-8"), text, name)
             ET.fromstring(text)

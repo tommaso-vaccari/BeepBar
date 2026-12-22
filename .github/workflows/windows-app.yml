@@ -43,6 +43,22 @@ jobs:
         if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
         run: python3 scripts/windows/gen-read-models.py --check
 
+  # Its own job, so a stale string does not hide the result of the app build. On `windows` only: a new Mac text must not
+  # fail a PR into dev, it shows up in the merge of dev into windows. No path filter: any Swift source can hold a text.
+  windows-theme-strings:
+    name: Windows theme and strings
+    if: github.event_name != 'pull_request' || github.base_ref == 'windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that the generated theme and strings are current
+        run: |
+          status=0
+          python3 scripts/windows/gen-tokens.py --check || status=1
+          python3 scripts/windows/string-parity.py --check || status=1
+          exit $status
+
   windows-app:
     name: Windows App x64
     needs: [changes]

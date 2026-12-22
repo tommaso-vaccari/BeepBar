@@ -3,8 +3,8 @@
 
 Source of truth: docs/new-ui/design/win.css (the Windows 11 layer, `.w11` scope: the generated `PAL` block
 holds the colours of every palette, light and dark; the layer before it holds radii, type, motion) and
-docs/new-ui/design/WinPrototipo.dc.html (palette names and the ten course colours per palette, used as a
-cross-check). Re-run whenever the design is revised; never edit the generated files by hand:
+PALETTES below (their names and order). WinPrototipo.dc.html, which lives on the design branch, is compared
+with both when it is there or given with --proto. Re-run whenever the design is revised; never edit the generated files by hand:
 
     python3 scripts/windows/gen-tokens.py            # write windows/app/BeepBar.App/Theme/*.xaml
     python3 scripts/windows/gen-tokens.py --check    # exit 1 if the committed output is stale (CI)
@@ -79,6 +79,8 @@ COLORS = [("label", "Label"), ("sec", "Secondary"), ("ter", "Tertiary"), ("hair"
 COLORS += [("k%d" % i, "Course%02d" % i) for i in range(1, 11)]
 # Present in the CSS but deliberately not generated (see the docstring).
 SKIPPED = {"win", "tbk", "wall"}
+# Palette id in win.css -> name, in the order of the picker.
+PALETTES = {"polimi": "Politecnico", "classica": "Classica", "carta": "Carta", "nebbia": "Nebbia", "nitido": "Nitido", "aurora": "Aurora"}
 ACCENT_RAMP = [("acc-s", "SystemAccentColor"), ("acc-d1", "SystemAccentColorDark1"), ("acc-d2", "SystemAccentColorDark2"), ("acc-d3", "SystemAccentColorDark3"),
                ("acc-l1", "SystemAccentColorLight1"), ("acc-l2", "SystemAccentColorLight2"), ("acc-l3", "SystemAccentColorLight3")]
 OVERRIDES = [("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSecondaryBrush", "AccentHover"), ("AccentFillColorTertiaryBrush", "AccentPressed"),
@@ -234,12 +236,24 @@ def parse_proto(proto):
         course[m.group(1)] = items
     return names, order, course
 
+def check_proto(proto, pals):
+    """Stops when the clickable prototype disagrees with win.css or PALETTES."""
+    names, order, course = parse_proto(proto)
+    if [(p, names[p]) for p in order if p in pals] != [(p, n) for p, n in PALETTES.items() if p in pals]:
+        raise SystemExit("PALETTES differs from NAMES/ORDER in WinPrototipo.dc.html")
+    for pid in pals:
+        if pid not in course or len(course[pid]) != 10: raise SystemExit("palette %s: PALS lacks ten course colours" % pid)
+        for i, pair in enumerate(course[pid], 1):
+            for mode, want in zip(("light", "dark"), pair):   # PALS lists (light, dark)
+                if hex_color(pals[pid][mode]["k%d" % i])[3:] != want[1:].upper():
+                    raise SystemExit("palette %s/%s: --k%d differs from PALS in WinPrototipo.dc.html" % (pid, mode, i))
+
 # ------------------------------------------------------------------ XAML output
 
 def esc(s):
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
 
-def palette_dictionary(pid, mode, vars_, course_check):
+def palette_dictionary(pid, mode, vars_):
     known = {k for k, _ in COLORS} | {k for k, _ in ACCENT_RAMP} | SKIPPED
     unknown = sorted(set(vars_) - known)
     if unknown: raise SystemExit("win.css: palette %s/%s has unmapped tokens %s (add them to gen-tokens.py)" % (pid, mode, ", ".join("--" + u for u in unknown)))
@@ -247,15 +261,11 @@ def palette_dictionary(pid, mode, vars_, course_check):
     for css_name, token in COLORS:
         if css_name not in vars_: raise SystemExit("win.css: palette %s/%s lacks --%s" % (pid, mode, css_name))
         values[token] = hex_color(vars_[css_name])
-    for i, (lo, hi) in enumerate(course_check, 1):
-        want = (lo if mode == "light" else hi)[1:].upper()   # PALS lists (light, dark)
-        if values["Course%02d" % i][3:] != want:
-            raise SystemExit("palette %s/%s: --k%d differs from PALS in WinPrototipo.dc.html" % (pid, mode, i))
     lines = []
     for _, token in COLORS:
         lines.append('<Color x:Key="Bb%sColor">%s</Color>' % (token, values[token]))
         lines.append('<SolidColorBrush x:Key="Bb%sBrush" Color="%s"/>' % (token, values[token]))
-    lines.append("<!-- WinUI overrides: the system accent is the palette's graphite accent; blue is only Bb New* -->")
+    lines.append("<!-- WinUI overrides: the system accent is the palette's own accent (navy in Politecnico, graphite in Classica); BbNew* means new -->")
     for css_name, key in ACCENT_RAMP:
         if css_name not in vars_: raise SystemExit("win.css: palette %s/%s lacks --%s" % (pid, mode, css_name))
         lines.append('<Color x:Key="%s">%s</Color>' % (key, hex_color(vars_[css_name])))
@@ -269,11 +279,11 @@ def wrap(header_note, body_lines):
     out.append("</ResourceDictionary>")
     return "\n".join(out) + "\n"
 
-def palette_file(pid, display, modes, course_check):
+def palette_file(pid, display, modes):
     body = ["<ResourceDictionary.ThemeDictionaries>"]
     for mode, key in (("light", "Light"), ("dark", "Dark")):
         body.append('  <ResourceDictionary x:Key="%s">' % key)
-        body += ["    " + l for l in palette_dictionary(pid, mode, modes[mode], course_check)]
+        body += ["    " + l for l in palette_dictionary(pid, mode, modes[mode])]
         body.append("  </ResourceDictionary>")
     body.append("</ResourceDictionary.ThemeDictionaries>")
     return wrap("palette %s (%s): merge exactly one Palette.*.xaml; same keys in every palette" % (display, pid), body)
@@ -326,14 +336,13 @@ def tokens_file(t):
 def generate(css, proto):
     """Returns {relative file name: text}."""
     pals = parse_palettes(css)
-    names, order, course = parse_proto(proto)
+    unknown = sorted(set(pals) - set(PALETTES))
+    if unknown: raise SystemExit("win.css: palettes %s have no name (add them to PALETTES)" % ", ".join(unknown))
+    if proto: check_proto(proto, pals)
     shared = parse_shared(css)
-    order = [p for p in order if p in pals]
-    if set(order) != set(pals): raise SystemExit("palettes differ between win.css (%s) and WinPrototipo (%s)" % (sorted(pals), sorted(order)))
     out = {"Tokens.xaml": tokens_file(shared)}
-    for pid in order:
-        if pid not in course or len(course[pid]) != 10: raise SystemExit("palette %s: PALS lacks ten course colours" % pid)
-        out["Palette.%s.xaml" % names[pid]] = palette_file(pid, names[pid], pals[pid], course[pid])
+    for pid in (p for p in PALETTES if p in pals):
+        out["Palette.%s.xaml" % PALETTES[pid]] = palette_file(pid, PALETTES[pid], pals[pid])
     return out
 
 def main(argv=None):
@@ -342,17 +351,19 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="exit 1 if the committed output is stale")
     ap.add_argument("--root", default=str(root))
     ap.add_argument("--css", help="win.css (default: docs/new-ui/design/win.css)")
-    ap.add_argument("--proto", help="WinPrototipo.dc.html")
+    ap.add_argument("--proto", help="WinPrototipo.dc.html, to compare (default: the one in docs/new-ui/design, if any)")
     ap.add_argument("--out", help="output folder (default: windows/app/BeepBar.App/Theme)")
     args = ap.parse_args(argv)
     r = pathlib.Path(args.root)
     css = pathlib.Path(args.css or r / "docs/new-ui/design/win.css").read_text(encoding="utf-8")
-    proto = pathlib.Path(args.proto or r / "docs/new-ui/design/WinPrototipo.dc.html").read_text(encoding="utf-8")
+    proto_file = pathlib.Path(args.proto or r / "docs/new-ui/design/WinPrototipo.dc.html")
+    proto = proto_file.read_text(encoding="utf-8") if args.proto or proto_file.exists() else None
     out_dir = pathlib.Path(args.out or r / "windows/app/BeepBar.App/Theme")
     files = generate(css, proto)
     if args.check:
         stale = [n for n, text in files.items() if not (out_dir / n).exists() or (out_dir / n).read_text(encoding="utf-8") != text]
-        for n in stale: print("stale: %s (run scripts/windows/gen-tokens.py)" % (out_dir / n), file=sys.stderr)
+        stale += [p.name for p in sorted(out_dir.glob("Palette.*.xaml")) if p.name not in files]   # its palette left win.css
+        for n in stale: print("stale: %s (run scripts/windows/gen-tokens.py; delete a palette that win.css no longer has)" % (out_dir / n), file=sys.stderr)
         if stale: return 1
         print("tokens up to date (%d files)" % len(files))
         return 0

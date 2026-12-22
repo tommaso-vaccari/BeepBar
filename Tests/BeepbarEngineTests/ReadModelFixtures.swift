@@ -19,7 +19,7 @@ enum Fx {
 
     static func course(_ id: Int64, _ short: String, _ name: String, enabled: Bool = true) -> CourseSnapshot {
         CourseSnapshot(id: id, shortName: short, displayName: name, folder: short, isEnabled: enabled, isVisible: true,
-                       startDate: Date(timeIntervalSince1970: 1_790_000_000), endDate: nil, imageURL: nil)
+                       startDate: Date(timeIntervalSince1970: 1_790_000_000), endDate: nil, imageURL: nil, hueIndex: Int(id - 101))
     }
 
     static let courseList = [

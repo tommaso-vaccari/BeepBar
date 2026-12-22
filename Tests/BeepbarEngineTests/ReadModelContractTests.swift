@@ -144,14 +144,6 @@ struct ReadModelContractTests {
         #expect(!ReadModels.build(.syncStatus, snapshot: raw)!.compact().contains("\"pause\":null"))
     }
 
-    @Test func aHueOutsideTheTenIsIgnored() {
-        var inputs = PresentationInputs()
-        inputs.chosenHues[102] = 10
-        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
-        inputs.chosenHues[102] = -1
-        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
-    }
-
     @Test func datesOutsideYears1To9999AreClamped() {
         #expect(ReadModelJSON.iso8601(.distantPast) == "0001-01-01T00:00:00Z")
         #expect(ReadModelJSON.iso8601(.distantFuture) == "4001-01-01T00:00:00Z")
@@ -270,13 +262,11 @@ struct ReadModelContractTests {
         #expect(Set(targets).count == targets.count && targets.allSatisfy { !$0.isEmpty })
     }
 
-    @Test func aChosenHueWinsOverTheAutomaticOne() {
-        let s = Fx.snapshot()
-        var inputs = PresentationInputs()
-        #expect(ReadModels.hueIndex(102, s, inputs) == 1)
-        inputs.chosenHues[102] = 7
-        #expect(ReadModels.hueIndex(102, s, inputs) == 7)
-        #expect(ReadModels.build(.courses, snapshot: s, inputs: inputs)!.compact().contains("\"hueIndex\":7"))
+    @Test func everyModelCarriesTheCourseHueOfTheSnapshot() {
+        let s = Fx.snapshot { $0.courses.courses[1].hueIndex = 7 }
+        for model in [ReadModelID.courses, .home, .tray] {
+            #expect(ReadModels.build(model, snapshot: s, inputs: Fx.homeInputs)!.compact().contains("\"hueIndex\":7"), "\(model)")
+        }
     }
 
     @Test func shellStateResolvesLikeTheMac() {

@@ -91,8 +91,6 @@ public struct PresentationInputs: Sendable, Equatable {
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
     public var news: [NewsInput] = []
-    /// A course's colour index chosen by the student (#460). Missing: the automatic one.
-    public var chosenHues: [Int64: Int] = [:]
     public var recordingsEnabled = false
     public var polimiSignInNeeded = false
     public var lastSyncAt: Date?

@@ -38,8 +38,6 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// no global language, no I/O: the same input is the same bytes. Texts that need a language use the
 /// snapshot's.
 public enum ReadModels {
-    public static let hueCount = 10
-
     /// `nil` only for `.course` with an unknown id (the C layer answers `NOT_FOUND`).
     public static func build(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> ReadModelJSON? {
         switch model {
@@ -171,15 +169,6 @@ public enum ReadModels {
 
     // MARK: COURSES, COURSE
 
-    /// The student's colour (0-9), else the automatic one: the course's place among the known ids, ascending.
-    /// A chosen value outside 0-9 is ignored (a damaged or future value).
-    // TODO(#460): the real stable assignment (CoursePalette.resolve); this rank is a stand-in.
-    static func hueIndex(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> Int {
-        if let chosen = inputs.chosenHues[id], (0..<hueCount).contains(chosen) { return chosen }
-        let rank = s.courses.courses.lazy.filter { $0.id < id }.count
-        return rank % hueCount
-    }
-
     static func freshness(_ value: CourseListFreshness) -> (String, Date?) {
         switch value {
         case .unknown: ("unknown", nil)
@@ -193,7 +182,7 @@ public enum ReadModels {
             ("id", .int(c.id)), ("shortName", .string(c.shortName)), ("displayName", .string(c.displayName)), ("folder", .string(c.folder)),
             ("isEnabled", .bool(c.isEnabled)), ("isVisible", c.isVisible.map { .bool($0) } ?? .null),
             ("startDate", .date(c.startDate)), ("endDate", .date(c.endDate)),
-            ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+            ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(c.hueIndex)),
         ])
     }
 
@@ -370,7 +359,7 @@ public enum ReadModels {
             let latestFile = files.max { $0.modified < $1.modified }
             f.cards.append(.object([
                 ("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("name", .string(c.displayName)),
-                ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+                ("hueIndex", .int(c.hueIndex)),
                 ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
                 ("status", .string(status(toWatch: toWatch, total: total))),
@@ -449,7 +438,7 @@ public enum ReadModels {
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
-                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(c.hueIndex)),
                          ("newCount", .int(f.newCounts[c.id] ?? 0)), ("toWatch", .int(f.toWatch[c.id] ?? 0))])
             })),
         ])

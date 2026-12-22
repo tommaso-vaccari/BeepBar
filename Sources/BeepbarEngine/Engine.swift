@@ -47,6 +47,11 @@ public enum EngineCommand: Sendable, Equatable {
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
     case renameCourseFolder(id: Int64, name: String)
+    /// Gives a course one of the ten hues (0-9), stored for this account and site (#460). `.state` until Moodle
+    /// has said whose account this is.
+    case setCourseColor(id: Int64, hue: Int)
+    /// The selected courses go back to their automatic colour (4.0.x «Ripristina i colori della palette»).
+    case resetCourseColors
     /// Makes the picked absolute path the sync folder, through `RootAccess`.
     case setRoot(String)
     /// Starts a manual run over every enabled course, or over one. Refused while a run, a course list
@@ -425,6 +430,13 @@ public actor BeepbarEngine {
             guard current.account.state != .notConnected else { return .notSignedIn }
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
             guard current.courses.renamingCourseID == nil, !current.courses.isLoading, !current.sync.isActive else { return .busy }
+        case .setCourseColor(let id, let hue):
+            guard id > 0, CourseHues.ids.indices.contains(hue) else { return .invalidArgument }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
+        case .resetCourseColors:
+            guard box.read().account.state != .notConnected else { return .notSignedIn }
         case .setRoot(let path):
             guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
             guard Self.isAbsolutePath(path) else { return .invalidArgument }
@@ -589,6 +601,12 @@ public actor BeepbarEngine {
             let outcome = beginRename(id, name: name)
             rejection = outcome.rejection
             extra = outcome.extra
+            event = .courses
+        case .setCourseColor(let id, let hue):
+            rejection = setCourseColor(id, hue: hue).rejection
+            event = .courses
+        case .resetCourseColors:
+            rejection = resetCourseColors().rejection
             event = .courses
         case .setRoot(let path):
             let outcome = beginSetRoot(path)
@@ -801,6 +819,8 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .refreshCourses: "refreshCourses"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
+        case .setCourseColor: "setCourseColor"
+        case .resetCourseColors: "resetCourseColors"
         case .setRoot: "setRoot"
         case .startSync: "startSync"
         case .cancelSync: "cancelSync"

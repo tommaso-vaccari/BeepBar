@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 import Testing
 
-@testable import BeepbarHeadlessSwift
+@_spi(Testing) import BeepbarHeadlessSwift
 
 /// The sync run commands, SYNC_STATUS and RUN_ENDED through the C functions (#463).
 @Suite(.timeLimit(.minutes(1)))

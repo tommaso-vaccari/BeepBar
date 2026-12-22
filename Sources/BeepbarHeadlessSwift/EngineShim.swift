@@ -17,7 +17,7 @@ import Foundation
 /// C signature of `beepbar_engine_observer_t`: (context, event id, generation).
 public typealias EngineObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UInt64) -> Void
 
-// The `@_spi(Testing) public` declarations below are the seams of `EngineShimTests`: on Windows the tests link this
+// The `@_spi(Testing) public` declarations below are the seams of the engine shim tests: on Windows the tests link this
 // module statically but import it as a DLL, so only dllexported (public) symbols avoid lld warning LNK4217.
 
 /// Event ids. Append-only; they match the header.
@@ -143,11 +143,13 @@ func currentThreadToken() -> UInt64 {
 /// engines never write the same data directory.
 @_spi(Testing) public final class EngineSlot: @unchecked Sendable {
     public static let shared = EngineSlot()
+
+    public init() {}
     private let lock = NSLock()
     private var live = false
     private var waiters: [@Sendable () -> Void] = []
 
-    func claim() -> Bool {
+    public func claim() -> Bool {
         lock.lock()
         defer { lock.unlock() }
         if live { return false }
@@ -197,12 +199,12 @@ private struct EngineConfigV1: Decodable {
 }
 
 /// Why `create` returned NULL. `EngineStatus` is not an `Error`, so `Result` needs this wrapper.
-struct EngineCreateError: Error {
-    let status: EngineStatus
+@_spi(Testing) public struct EngineCreateError: Error {
+    public let status: EngineStatus
     init(_ status: EngineStatus) { self.status = status }
 }
 
-enum EngineFactory {
+@_spi(Testing) public enum EngineFactory {
     /// Parses `config_json`. Malformed JSON, a missing key or a bad value is E_INVALID_ARGUMENT;
     /// a schemaVersion other than 1 is E_UNSUPPORTED. Nothing is opened here.
     static func parseConfig(_ json: String) -> Result<EngineConfigDocument, EngineCreateError> {
@@ -253,7 +255,7 @@ enum EngineFactory {
 
     /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
     /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
-    static func make(
+    public static func make(
         language: AppLanguage, slot: EngineSlot, environment: () throws -> EngineEnvironment
     ) -> Result<EngineHandle, EngineCreateError> {
         guard slot.claim() else { return .failure(EngineCreateError(.busy)) }

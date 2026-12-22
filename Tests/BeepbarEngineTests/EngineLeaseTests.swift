@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 import Testing
 
-@testable import BeepbarHeadlessSwift
+@_spi(Testing) import BeepbarHeadlessSwift
 
 /// The engine slot stays claimed while anything can still write the data directory (#463). One test per
 /// writer: hold its write on a gate, drop every other reference, the slot is busy; open the gate, it frees.

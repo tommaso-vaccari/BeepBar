@@ -7,22 +7,22 @@ import BeepbarEngine
 import Foundation
 
 /// Releases the slot when its last holder lets go. Holds nothing but the slot, so it cannot form a cycle.
-final class EngineSlotLease: Sendable {
+@_spi(Testing) public final class EngineSlotLease: Sendable {
     private let slot: EngineSlot
 
-    init(_ slot: EngineSlot) { self.slot = slot }
+    public init(_ slot: EngineSlot) { self.slot = slot }
 
     deinit { slot.release() }
 }
 
 /// A resource and the lease. The resource is let go first, so its files are closed before the slot frees
 /// (Swift destroys stored properties only after `deinit` returns, in no promised order).
-final class Leased<Value: Sendable>: @unchecked Sendable {
+@_spi(Testing) public final class Leased<Value: Sendable>: @unchecked Sendable {
     /// One element until `deinit`; an array only so it can be emptied there.
     private var held: [Value]
     private let lease: EngineSlotLease
 
-    init(_ value: Value, _ lease: EngineSlotLease) {
+    public init(_ value: Value, _ lease: EngineSlotLease) {
         held = [value]
         self.lease = lease
     }

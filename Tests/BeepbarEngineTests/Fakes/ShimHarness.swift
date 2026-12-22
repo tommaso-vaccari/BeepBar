@@ -3,7 +3,7 @@ import BeepbarCore
 import Foundation
 import Testing
 
-@testable import BeepbarHeadlessSwift
+@_spi(Testing) import BeepbarHeadlessSwift
 
 /// A C ABI engine over fakes, on any platform: what `beepbar_engine_create` does on Windows, with its own slot.
 final class ShimHarness: @unchecked Sendable {

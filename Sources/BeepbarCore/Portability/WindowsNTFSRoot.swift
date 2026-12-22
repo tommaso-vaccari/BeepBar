@@ -484,14 +484,14 @@ final class WindowsNTFSRoot {
         }
     }
 
-    /// Removes the directories above `path` while they are empty, deepest first, never the
-    /// top-level course folder. Each one is opened by handle from the pinned root, so a reparse
-    /// point on the way stops the walk instead of being followed, and the NTFS delete refuses a
-    /// directory with any entry: nothing a user put there can be removed.
-    func removeEmptyParentDirectories(of path: RelativePath) {
+    /// Removes the directories above `path` while they are empty, deepest first, never the first
+    /// `kept` components (by default the top-level course folder). Each one is opened by handle
+    /// from the pinned root, so a reparse point on the way stops the walk instead of being
+    /// followed, and the NTFS delete refuses a directory with any entry: nothing a user put
+    /// there can be removed.
+    func removeEmptyParentDirectories(of path: RelativePath, keeping kept: Int = 1) {
         let components = path.components
-        guard components.count > 2 else { return }
-        for length in stride(from: components.count - 1, through: 2, by: -1) {
+        for length in stride(from: components.count - 1, through: kept + 1, by: -1) {
             guard let parent = try? RelativePath(internal: components.prefix(length).joined(separator: "/")),
                   let removed = try? withEntry(at: parent, leafMode: Int32(BEEPBAR_NTFS_DELETE_DIRECTORY), { handle, entry in
                       entry.isDirectory && beepbar_ntfs_delete_now(handle) == 0

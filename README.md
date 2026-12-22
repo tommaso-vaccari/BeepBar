@@ -15,7 +15,7 @@ A featherlight native Mac app for WeBeep and Moodle.</p>
 
 <p align="center">
   <a href="https://github.com/tommaso-vaccari/BeepBar/releases/latest"><img src="https://img.shields.io/github/v/release/tommaso-vaccari/BeepBar?label=release" alt="Latest release"></a>
-  <a href="https://github.com/tommaso-vaccari/BeepBar/releases"><img src="https://img.shields.io/github/downloads/tommaso-vaccari/BeepBar/00-Beepbar.dmg?label=downloads&displayAssetName=false" alt="DMG downloads"></a>
+  <a href="https://github.com/tommaso-vaccari/BeepBar/releases"><img src="https://img.shields.io/github/downloads/tommaso-vaccari/BeepBar/total" alt="Downloads"></a>
   <a href="https://github.com/tommaso-vaccari/BeepBar/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://img.shields.io/github/actions/workflow/status/tommaso-vaccari/BeepBar/ci.yml?branch=main&event=push&label=CI" alt="CI status on main"></a>
   <img src="https://img.shields.io/badge/macOS-14%2B%20Apple%20Silicon-black?logo=apple" alt="macOS 14 or later, Apple Silicon">
   <a href="LICENSE"><img src="https://img.shields.io/github/license/tommaso-vaccari/BeepBar" alt="MIT license"></a>

@@ -27,6 +27,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context) => Status.Ok;
     public int EngineRequestShutdown(nint engine) => Status.Ok;
     public int EngineSyncStart(nint engine, int scope, long courseId) => Status.Ok;
+    public int EngineSyncCancel(nint engine) => Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

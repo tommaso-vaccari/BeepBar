@@ -56,7 +56,7 @@ struct EngineShimTests {
         #expect(probe.statuses == Array(repeating: EngineStatus.state.rawValue, count: 4))
         #expect(probe.readLeftNull)
         // The same command outside the observer: not refused for state. The engine survived `destroy`.
-        #expect(beepbarAccountSignOut(engine) == EngineStatus.unsupported.rawValue)
+        #expect(beepbarAccountSignOut(engine) == EngineStatus.ok.rawValue)
         #expect(create(json).status == EngineStatus.busy.rawValue)
         withExtendedLifetime(probe) {}
         await destroyAndWaitForRelease(engine)

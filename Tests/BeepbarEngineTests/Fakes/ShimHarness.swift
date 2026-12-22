@@ -42,6 +42,38 @@ final class ShimHarness: @unchecked Sendable {
         await (try #require(engineHandle(engine))).engine.settleLaunch()
     }
 
+    /// The model's document, decoded, or nil when the read failed.
+    func read(_ engine: UnsafeMutableRawPointer, _ model: ReadModelID) -> [String: Any]? {
+        var out: UnsafeMutablePointer<CChar>?
+        guard beepbarEngineRead(engine, model.rawValue, 0, &out) == EngineStatus.ok.rawValue, let out else { return nil }
+        defer { beepbarStringFree(out) }
+        return (try? JSONSerialization.jsonObject(with: Data(String(cString: out).utf8))) as? [String: Any]
+    }
+
+    /// Waits on delivered events (not on the clock) until the model satisfies `condition`.
+    func until(
+        _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, _ model: ReadModelID, _ condition: ([String: Any]) -> Bool
+    ) async throws {
+        while true {
+            let document = try #require(read(engine, model))
+            if condition(document) { return }
+            await events.waitForGeneration(UInt64(try #require(document["generation"] as? Int)) + 1)
+            try Task.checkCancellation()
+        }
+    }
+
+    /// Records what the engine delivers, beside the C observer.
+    func record(_ engine: UnsafeMutableRawPointer) throws -> EventRecorder {
+        let handle = try #require(engineHandle(engine))
+        let recorder = EventRecorder()
+        let gate = handle.gate
+        handle.engine.setObserver { event, generation in
+            gate.deliver(event, generation)
+            recorder.record(event, generation)
+        }
+        return recorder
+    }
+
     func destroyAndWaitForRelease(_ engine: UnsafeMutableRawPointer) async {
         beepbarEngineDestroy(engine)
         await withCheckedContinuation { continuation in slot.whenFree { continuation.resume() } }

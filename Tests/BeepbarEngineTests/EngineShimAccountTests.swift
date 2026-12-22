@@ -1,0 +1,62 @@
+import BeepbarCore
+import BeepbarEngine
+import Foundation
+import Testing
+
+@testable import BeepbarHeadlessSwift
+
+/// The account commands and model through the C functions (#463).
+@Suite(.timeLimit(.minutes(1)))
+struct EngineShimAccountTests {
+    /// `moodlemobile://token=` + base64("fake:::fake-token").
+    private let callback = "moodlemobile://token=" + Data("fake:::fake-token".utf8).base64EncodedString()
+    private let ok = EngineStatus.ok.rawValue
+
+    @Test func completeLoginStoresTheTokenAndSignOutForgetsIt() async throws {
+        let harness = ShimHarness()
+        harness.fakes.validator.answer("fake-token", .success(FakeAccountValidator.info(userID: 7)))
+        let engine = try harness.create()
+        try await harness.settle(engine)
+        let events = try harness.record(engine)
+        #expect(harness.read(engine, .account)?["state"] as? String == "notConnected")
+
+        #expect(beepbarAccountCompleteLogin(engine, callback) == ok)
+        try await harness.until(engine, events, .account) { $0["state"] as? String == "connected" }
+        #expect(harness.fakes.credentials.stored == "fake-token")
+        #expect(harness.read(engine, .account)?["userId"] as? Int == 7)
+
+        #expect(beepbarAccountSignOut(engine) == ok)
+        try await harness.until(engine, events, .account) { $0["state"] as? String == "notConnected" }
+        #expect(harness.fakes.credentials.stored == nil)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func invalidInputAndWrongState() async throws {
+        let harness = ShimHarness()
+        let engine = try harness.create()
+        try await harness.settle(engine)
+        let invalid = EngineStatus.invalidArgument.rawValue
+
+        #expect(beepbarAccountCompleteLogin(nil, callback) == invalid)
+        #expect(beepbarAccountSignOut(nil) == invalid)
+        #expect(beepbarAccountCompleteLogin(engine, nil) == invalid)
+        #expect(beepbarAccountCompleteLogin(engine, "") == invalid)
+        let malformed: [CChar] = [CChar(bitPattern: 0xFF), 0]
+        #expect(malformed.withUnsafeBufferPointer { beepbarAccountCompleteLogin(engine, $0.baseAddress) } == invalid)
+        // Signing out with no account is OK and changes nothing (#521).
+        #expect(beepbarAccountSignOut(engine) == ok)
+        #expect(harness.read(engine, .account)?["state"] as? String == "notConnected")
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func afterShutdownEveryCommandIsRefused() async throws {
+        let harness = ShimHarness()
+        let engine = try harness.create()
+        #expect(beepbarEngineRequestShutdown(engine) == ok)
+
+        #expect(beepbarAccountCompleteLogin(engine, callback) == EngineStatus.state.rawValue)
+        #expect(beepbarAccountSignOut(engine) == EngineStatus.state.rawValue)
+        #expect(harness.fakes.validator.calls == 0)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+}

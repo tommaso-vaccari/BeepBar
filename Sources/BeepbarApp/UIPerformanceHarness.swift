@@ -432,6 +432,7 @@ struct UIFixtureRunConditions: Codable, Equatable {
     let powerSource: String
     let thermalState: Int
     let lowPowerMode: Bool
+    let reduceMotion: Bool
     let displayMaximumFramesPerSecond: Int
     /// The display mode's refresh rate; macOS reports 0 for some built-in panels.
     let displayModeRefreshRate: Double
@@ -446,6 +447,7 @@ struct UIFixtureRunConditions: Codable, Equatable {
               let power = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() else { throw UIFixtureError.missingContent }
         let process = ProcessInfo.processInfo
         return Self(powerSource: power as String, thermalState: process.thermalState.rawValue, lowPowerMode: process.isLowPowerModeEnabled,
+                    reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                     displayMaximumFramesPerSecond: screen.maximumFramesPerSecond, displayModeRefreshRate: mode.refreshRate,
                     displayPixelWidth: mode.pixelWidth, displayPixelHeight: mode.pixelHeight)
     }
@@ -459,11 +461,14 @@ struct UIFixtureMotionRun: Codable {
     let end: UIFixtureRunConditions
 }
 
-/// One measured resize repetition. The steps are driven by the display link inside a fixed
-/// time, so a slow run can cover less than the scripted distance: record what happened.
+/// One measured resize repetition. It ends when the last scripted step has run (plus a fixed
+/// tail), so the distance is fixed and the duration is what is measured. Only a display link that
+/// stalls until the safety deadline leaves it incomplete, which the checker rejects.
 struct UIFixtureResizeRepetition: Codable {
     struct Size: Codable { let width: Double; let height: Double }
     let completedSteps: Int
+    /// First step to the last completed one; the tail is not included.
+    let durationMilliseconds: Double
     let baseSize: Size
     let startSize: Size
     let peakSize: Size
@@ -797,6 +802,10 @@ struct UIFixtureReport: Encodable {
             try await phase("ui.motion.overlay.close") { router.showsShortcuts = false; try await pause(700) }
         }
         // Live resize: 90 frame-locked steps out and 90 back, driven from the display link itself.
+        // A repetition is metered until step 180 plus `resizeTailMilliseconds`, which catches the
+        // frames the last steps cause without diluting the percentiles with idle ones.
+        let resizeTailMilliseconds = 100
+        let resizeDeadlineSeconds = 15  // only a stalled display link gets here
         let base = window.frame
         let grow = CGSize(width: 260, height: 140)
         func size(_ value: CGSize) -> UIFixtureResizeRepetition.Size { .init(width: value.width, height: value.height) }
@@ -805,14 +814,27 @@ struct UIFixtureReport: Encodable {
             let start = window.frame.size
             var peak = start
             var completed = 0
+            var began = 0.0, ended = 0.0
+            let (stepsDone, signal) = AsyncStream<Void>.makeStream()
             try await phase("ui.motion.resize", step: { index in
                 guard index < 180 else { return }
+                if completed == 0 { began = CACurrentMediaTime() }
                 let t = index < 90 ? Double(index + 1) / 90 : Double(180 - index) / 90
                 window.setFrame(NSRect(x: base.minX, y: base.maxY - base.height - grow.height * t, width: base.width + grow.width * t, height: base.height + grow.height * t), display: true)
                 completed += 1
+                ended = CACurrentMediaTime()
                 peak = CGSize(width: max(peak.width, window.frame.width), height: max(peak.height, window.frame.height))
-            }) { try await pause(3_200) }
-            repetitions.append(.init(completedSteps: completed, baseSize: size(base.size), startSize: size(start), peakSize: size(peak), endSize: size(window.frame.size)))
+                if completed == 180 { signal.finish() }
+            }) {
+                let deadline = Task {
+                    try? await Task.sleep(for: .seconds(resizeDeadlineSeconds))
+                    signal.finish()
+                }
+                defer { deadline.cancel() }
+                for await _ in stepsDone {}
+                try await pause(resizeTailMilliseconds)
+            }
+            repetitions.append(.init(completedSteps: completed, durationMilliseconds: (ended - began) * 1000, baseSize: size(base.size), startSize: size(start), peakSize: size(peak), endSize: size(window.frame.size)))
         }
         motionResize = repetitions
         motionRun = UIFixtureMotionRun(sourceSHA: Bundle.main.object(forInfoDictionaryKey: "BeepbarSourceSHA") as? String,

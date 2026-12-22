@@ -15,11 +15,18 @@ the reports or measurements are missing or invalid. The checker does not run or 
 
 It also fails when the runs cannot be compared:
 
-- Resize (`motionResize`): each repetition records the completed steps and the base, start, peak and
-  end window sizes. All 180 steps must have run, the peak must be 260 x 140 pt above the base, the
-  end must be one step (1/90 of that) above it, and every size must match between runs. The steps are
-  driven by the display link inside a fixed 3.2 s, so a slow run can complete fewer.
-- Conditions (`motionRun`): commit SHA, power source, thermal state, Low Power Mode, display maximum
+- Resize (`motionResize`): each repetition records the completed steps, its duration and the base,
+  start, peak and end window sizes. All 180 steps must have run, the peak must be 260 x 140 pt above
+  the base, the end must be one step (1/90 of that) above it, and every size must match between runs.
+  A repetition ends at step 180 plus a fixed 100 ms tail, so the distance is fixed and the duration
+  (first to last step, tail excluded) is measured. Durations are printed and never fail the check.
+  The frame metrics cover the same steps and tail. A 15 s safety deadline ends a stalled repetition
+  as incomplete.
+
+  **Resize figures from this fixture are not directly comparable with the older ones quoted on
+  #529**, which metered a fixed 3.2 s per repetition: slow runs covered less distance there, fast
+  runs included idle frames, and the percentiles and late-frame counts have a different population.
+- Conditions (`motionRun`): commit SHA, power source, thermal state, Low Power Mode, Reduce Motion, display maximum
   frames per second, mode refresh rate (0 on some built-in panels) and mode pixel size, read before
   the first and after the last phase. Each must be equal within a run and between runs. The SHA comes
   from the `BeepbarSourceSHA` key `motion-benchmark.py` writes into the bundle it builds; a bundle

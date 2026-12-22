@@ -2,7 +2,8 @@
 """Check every raw motion run (not medians): python3 scripts/check-motion-runs.py REPORT_DIR [--runs 3].
 
 --against BASELINE_DIR also requires the same run conditions and resize geometry as that report
-(the commit SHA may differ: it is what is being compared)."""
+(the commit SHA may differ: it is what is being compared). Resize durations are printed, never
+compared: the distance is fixed and the duration is a measurement."""
 import argparse
 import json
 import math
@@ -19,7 +20,8 @@ PHASES = frozenset({
 # The harness script: 90 display-link steps out and 90 back, growing the window by this much.
 RESIZE_STEPS, RESIZE_REPETITIONS = 180, 4
 RESIZE_GROW = {"width": 260, "height": 140}
-CONDITIONS = {"powerSource": str, "thermalState": int, "lowPowerMode": bool, "displayMaximumFramesPerSecond": int,
+CONDITIONS = {"powerSource": str, "thermalState": int, "lowPowerMode": bool, "reduceMotion": bool,
+              "displayMaximumFramesPerSecond": int,
               "displayModeRefreshRate": (int, float), "displayPixelWidth": int, "displayPixelHeight": int}
 SIZES = ("baseSize", "startSize", "peakSize", "endSize")
 
@@ -76,6 +78,9 @@ def resize_geometry(name, data, errors):
         steps = repetition.get("completedSteps")
         if type(steps) is not int or steps != RESIZE_STEPS:
             errors.append(f"{label}: completed {steps} of {RESIZE_STEPS} steps")
+        duration = repetition.get("durationMilliseconds")
+        if not finite_number(duration) or duration <= 0:
+            errors.append(f"{label}: missing or invalid durationMilliseconds")
         for axis, grow in RESIZE_GROW.items():
             base = sizes["baseSize"][axis]
             # The last step leaves 1/90 of the growth, and later repetitions start there.
@@ -172,6 +177,19 @@ def check(root, runs, against=None):
     return errors
 
 
+def resize_durations(root, runs):
+    """One line per readable run; a missing or invalid record is reported by check()."""
+    lines = []
+    for number in range(1, runs + 1):
+        try:
+            data = json.loads((root / f"run-{number}" / "harness-report.json").read_text())
+            values = [repetition["durationMilliseconds"] for repetition in data["motionResize"]]
+            lines.append(f"run-{number}: resize durations ms: " + ", ".join(f"{value:.0f}" for value in values))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return lines
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("report_dir", type=Path)
@@ -181,6 +199,8 @@ def main():
     if args.runs < 3:
         parser.error("--runs must be at least 3 for #529")
     errors = check(args.report_dir, args.runs, args.against)
+    for line in resize_durations(args.report_dir, args.runs):
+        print(line)
     if errors:
         print("\n".join(errors), file=sys.stderr)
         return 1

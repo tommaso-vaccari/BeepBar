@@ -13,7 +13,8 @@ spec.loader.exec_module(checker)
 
 
 def motion_run(sha="a" * 40):
-    conditions = {"powerSource": "AC Power", "thermalState": 0, "lowPowerMode": False, "displayMaximumFramesPerSecond": 60,
+    conditions = {"powerSource": "AC Power", "thermalState": 0, "lowPowerMode": False, "reduceMotion": False,
+                  "displayMaximumFramesPerSecond": 60,
                   "displayModeRefreshRate": 60.0, "displayPixelWidth": 2560, "displayPixelHeight": 1664}
     return {"sourceSHA": sha, "start": dict(conditions), "end": dict(conditions)}
 
@@ -21,7 +22,7 @@ def motion_run(sha="a" * 40):
 def resize():
     def size(dw, dh):
         return {"width": 1000 + dw, "height": 700 + dh}
-    return [{"completedSteps": 180, "baseSize": size(0, 0), "startSize": size(0, 0) if index == 0 else size(3, 2),
+    return [{"completedSteps": 180, "durationMilliseconds": 3000.0 + index, "baseSize": size(0, 0), "startSize": size(0, 0) if index == 0 else size(3, 2),
              "peakSize": size(260, 140), "endSize": size(3, 2)} for index in range(4)]
 
 
@@ -71,6 +72,19 @@ class MotionRunChecks(unittest.TestCase):
         self.assert_fails(lambda r: r["motionResize"][0]["endSize"].update(height=770), "endSize height")
         self.assert_fails(lambda r: r["motionResize"][1]["startSize"].update(width=1100), "startSize width")
 
+    def test_resize_duration_is_recorded_but_never_compared(self):
+        for repetition in self.reports[1]["motionResize"]:
+            repetition["durationMilliseconds"] = 9000.0
+        self.write(1)
+        self.assertEqual(checker.check(self.root, 3), [])
+        result = subprocess.run([sys.executable, str(Path(checker.__file__)), str(self.root)],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("run-2: resize durations ms: 9000, 9000, 9000, 9000", result.stdout)
+        for value in (None, 0, -1, float("nan")):
+            self.assert_fails(lambda r: r["motionResize"][3].update(durationMilliseconds=value),
+                              "run-2: resize repetition 4: missing or invalid durationMilliseconds")
+
     def test_resize_sizes_must_match_between_runs(self):
         def shifted(report):
             for repetition in report["motionResize"]:
@@ -88,7 +102,8 @@ class MotionRunChecks(unittest.TestCase):
         self.assert_fails(lambda r: r["motionRun"]["start"].update(displayMaximumFramesPerSecond=0), "invalid start")
 
     def test_run_conditions_must_match(self):
-        changed = {"powerSource": "Battery Power", "thermalState": 1, "lowPowerMode": True, "displayMaximumFramesPerSecond": 120,
+        changed = {"powerSource": "Battery Power", "thermalState": 1, "lowPowerMode": True, "reduceMotion": True,
+                   "displayMaximumFramesPerSecond": 120,
                    "displayModeRefreshRate": 120.0, "displayPixelWidth": 3024, "displayPixelHeight": 1964}
         for key, value in changed.items():
             def both(report):

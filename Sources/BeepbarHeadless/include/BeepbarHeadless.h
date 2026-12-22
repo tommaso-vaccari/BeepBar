@@ -157,9 +157,9 @@ int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
 /* option: index into that choice's options array in PENDING_CHOICES. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);
-/* Only while SYNC_STATUS.phase is "recoveryBlocked", else E_STATE. abandon_moves also needs
-   PENDING_CHOICES.hasPendingModuleMoves. Async: the outcome is isRecovering going back to false
-   and the phase that follows. */
+/* The way out of SYNC_STATUS.phase "recoveryBlocked"; E_STATE when nothing is blocked, E_BUSY while
+   one is already running. abandon_moves also needs PENDING_CHOICES.hasPendingModuleMoves. Async:
+   PENDING_CHOICES.isRecovering is true while it runs, then SYNC_STATUS.phase shows the outcome. */
 int32_t beepbar_recovery_retry(beepbar_engine_t engine);
 int32_t beepbar_recovery_abandon_moves(beepbar_engine_t engine);
 /* Async: OK = accepted. Acknowledges every pending notification with id <= up_to_id; idempotent.

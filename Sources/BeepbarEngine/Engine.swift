@@ -397,7 +397,7 @@ public actor BeepbarEngine {
             guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
             guard option < choice.options.count else { return .invalidArgument }
             guard !current.courses.recoveryBlocked else { return .state }
-            guard !current.sync.isActive, !current.choices.isBusy else { return .busy }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy else { return .busy }
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()

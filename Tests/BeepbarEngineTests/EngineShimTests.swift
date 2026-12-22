@@ -76,13 +76,16 @@ struct EngineShimTests {
         h.runner.script { _, _ in throw PendingCourseFolderRenameError() }
         await h.runToEnd(ends: 1)
         #expect(beepbarRecoveryAbandonMoves(engine) == EngineStatus.state.rawValue, "no module move is pending")
+        // The retry fails with a module move pending, so without a shutdown both commands would be accepted again.
+        h.runner.setPendingModuleMoves(true)
+        h.runner.failRecover([FakeSyncRunner.Injected()])
         let gate = PlainGate()
         h.runner.holdRecover(gate)
         try #require(beepbarRecoveryRetry(engine) == EngineStatus.ok.rawValue)
         for await _ in h.runner.recoverHeld { break }
         #expect(beepbarRecoveryRetry(engine) == EngineStatus.busy.rawValue)
         gate.open()
-        await h.until { !$0.choices.isRecovering && !$0.courses.recoveryBlocked }
+        await h.until { !$0.choices.isRecovering && $0.courses.recoveryBlocked && $0.choices.hasPendingModuleMoves }
 
         #expect(beepbarEngineRequestShutdown(engine) == EngineStatus.ok.rawValue)
         #expect(beepbarRecoveryRetry(engine) == EngineStatus.state.rawValue)

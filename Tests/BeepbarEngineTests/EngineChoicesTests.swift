@@ -101,6 +101,20 @@ struct EngineChoicesTests {
         #expect(h.runner.resolutions.isEmpty)
     }
 
+    /// The actor refuses it too: accepted here, it would vanish without an event (#582).
+    @Test func aChoiceIsRefusedWhileTheCourseListLoads() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]), hold: true)
+        #expect(h.engine.submit(.refreshCourses) == .ok)
+        await h.until { $0.courses.isLoading }
+        #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .busy)
+        h.install.api.release(RunHarness.token)
+        await h.until { !$0.courses.isLoading }
+        #expect(h.runner.resolutions.isEmpty)
+    }
+
     // MARK: Runs
 
     @Test func aChoiceIsRefusedWhileARunGoesAndChoicesReloadWhenItEnds() async throws {

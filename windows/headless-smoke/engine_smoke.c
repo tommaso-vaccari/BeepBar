@@ -151,6 +151,7 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_recovery_retry(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_recovery_abandon_moves(engine) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     /* Returns only once the callback has returned, so its results are complete. */
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);

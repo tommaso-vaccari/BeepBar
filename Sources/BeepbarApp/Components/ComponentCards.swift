@@ -341,11 +341,26 @@ struct ComponentViewToggle<Value: Hashable>: View {
     @Binding var selection: Value
     var dimensions = ComponentMetrics.viewToggle
     var showsHelp = false
+    /// Shows only the chosen item until the pointer (or keyboard focus) reaches the control, then
+    /// opens to every choice. Home uses it so the switch reads as one setting, not four buttons.
+    var collapsesUntilHover = false
+
+    @State private var hovering = false
+    @FocusState private var focused: Value?
+
+    /// The other choices keep their place in the row and their accessibility element while
+    /// collapsed: they only lose their width, so VoiceOver still lists and presses every choice.
+    private var expanded: Bool { !collapsesUntilHover || hovering || focused != nil }
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(items) { item in
+        HStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                let shown = expanded || item.id == selection
                 button(item)
+                    .padding(.leading, index == 0 || !expanded ? 0 : 2)
+                    .frame(width: shown ? nil : 0, alignment: .center)
+                    .opacity(shown ? 1 : 0)
+                    .clipped()
             }
         }
         .background(alignment: .leading) {
@@ -354,11 +369,14 @@ struct ComponentViewToggle<Value: Hashable>: View {
                     .fill(ComponentTokens.viewSelected.color)
                     .frame(width: dimensions.width, height: dimensions.height)
                     .shadow(color: .black.opacity(0.15), radius: 0.75, y: 0.5)
-                    .offset(x: CGFloat(index) * (dimensions.width + 2))
+                    .offset(x: expanded ? CGFloat(index) * (dimensions.width + 2) : 0)
                     .motionAnimation(BeepbarStyle.Motion.selection, value: selection)
             }
         }
         .padding(2).background(BeepbarStyle.Tokens.fill2.color, in: RoundedRectangle(cornerRadius: 9))
+        .contentShape(RoundedRectangle(cornerRadius: 9))
+        .onHover { inside in if collapsesUntilHover { hovering = inside } }
+        .motionAnimation(BeepbarStyle.Motion.selection, value: expanded)
     }
 
     @ViewBuilder private func button(_ item: Item) -> some View {
@@ -371,6 +389,7 @@ struct ComponentViewToggle<Value: Hashable>: View {
                 .contentShape(RoundedRectangle(cornerRadius: dimensions.radius))
         }.buttonStyle(ComponentPressStyle(scale: ComponentInteraction.tileScale))
             .componentFocus(dimensions.radius).accessibilityLabel(item.title).accessibilityAddTraits(selected ? .isSelected : [])
+            .focused($focused, equals: item.id)
         if showsHelp { button.help(item.title) } else { button }
     }
 }

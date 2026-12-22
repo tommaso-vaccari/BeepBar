@@ -92,7 +92,8 @@ nonisolated struct HomeLayoutCourse: Equatable, Identifiable {
     var isLive: Bool { !card.isPending && card.hasLessons && card.toWatch > 0 }
     /// New files, as the mosaic counts them when recordings are off.
     var files: Int { card.newFiles }
-    var hours: Int { isLive ? card.hoursLeft : 0 }
+    var hasBacklog: Bool { card.hasLessons && card.toWatch > 0 }
+    var hours: Int { hasBacklog ? card.hoursLeft : 0 }
     /// How urgent the course is for «Parti da qui»: the status first (behind > a bit behind > almost),
     /// then the hours left; -1 for a course with nothing to catch up on.
     var rank: Int { isLive ? Self.severity(card.status) * 1000 + hours : -1 }
@@ -238,6 +239,7 @@ nonisolated enum HomeGo: Equatable {
     case files(count: Int)
     /// Nothing to catch up on: «Tutto in pari» (or «Niente di nuovo» without recordings).
     case calm(title: String, why: String)
+    case pending(title: String)
 
     struct Play: Equatable {
         let courseID: Int64
@@ -264,11 +266,20 @@ nonisolated enum HomeGo: Equatable {
             return n > 0 ? .files(count: n) : .calm(title: tr("Niente di nuovo", "Nothing new"), why: today.today)
         }
         guard let first = live.first, let lesson = first.card.next else {
+            if let pending = courses.first(where: { $0.card.isPending }) {
+                return .pending(title: pending.card.pendingNote ?? "")
+            }
             return .calm(title: tr("Tutto in pari", "All caught up"),
                          why: today.next.isEmpty ? tr("Hai visto tutte le lezioni", "You have watched every lesson") : tr("Prossima lezione · \(today.next)", "Next lesson · \(today.next)"))
         }
-        let lead = live.count > 1 ? (first.card.status == .behind ? tr("Il più indietro", "Furthest behind") : tr("Il più da recuperare", "Most to catch up"))
-                                  : tr("Ti resta solo questo", "This is all that is left")
+        let lead: String
+        if courses.contains(where: { $0.card.isPending }) {
+            lead = tr("Lezione disponibile", "Available lesson")
+        } else if live.count > 1 {
+            lead = first.card.status == .behind ? tr("Il più indietro", "Furthest behind") : tr("Il più da recuperare", "Most to catch up")
+        } else {
+            lead = tr("Ti resta solo questo", "This is all that is left")
+        }
         return .play(Play(courseID: first.id, abbreviation: first.link.abbreviation, hueIndex: first.link.hueIndex, lesson: lesson,
                           polimi: first.card.needsPlaySignIn, why: lead + " · ~\(first.card.hoursLeft) h"))
     }
@@ -441,7 +452,7 @@ nonisolated struct HomeMosaicPlan: Equatable {
         let off = context.recordingsOff
         let allDone = !courses.isEmpty && courses.allSatisfy { $0.card.toWatch == 0 && !$0.card.isPending }
         let pariAll = !off && allDone
-        let pool = courses.filter { off ? $0.files > 0 : pariAll ? true : $0.isLive }
+        let pool = courses.filter { off ? $0.files > 0 : pariAll ? true : $0.hasBacklog }
         let raw = pool.map { off ? Double(max($0.files, 1)) : pariAll ? 1 : Double(max($0.hours, 4)) }
         let ordered = HomeLayoutMath.mosaicWeights(raw: raw)
         let rects = HomeLayoutMath.squarify(weights: ordered.map(\.weight), width: referenceWidth, height: referenceHeight)
@@ -462,7 +473,7 @@ nonisolated struct HomeMosaicPlan: Equatable {
         let today = HomeToday.make(courses: courses, context: context)
         let files = courses.reduce(0) { $0 + $1.files }
         let hours = courses.reduce(0) { $0 + $1.hours }
-        let lessons = courses.reduce(0) { $0 + ($1.isLive ? $1.card.toWatch : 0) }
+        let lessons = courses.reduce(0) { $0 + ($1.hasBacklog ? $1.card.toWatch : 0) }
         let weekMinutes = Double(courses.reduce(0) { $0 + $1.weekdays.count * typicalMinutes($1) }) / 60
         let weeks = weekMinutes > 0 ? Double(hours) / weekMinutes : 0
         let weeksText: String = weeks < 0.75 ? tr("meno di una settimana di lezioni", "less than a week of lectures")
@@ -479,6 +490,10 @@ nonisolated struct HomeMosaicPlan: Equatable {
             cap = tr("Hai visto tutte le lezioni", "You have watched every lesson")
             cap2 = today.next.isEmpty ? "" : tr("Prossima lezione · \(today.next)", "Next lesson · \(today.next)")
             sub = tr("in pari", "caught up")
+        } else if lessons == 0, let unknown = courses.first(where: { $0.card.isPending && !$0.card.hasLessons }) {
+            big = "—"; unit = ""
+            cap = unknown.card.pendingNote ?? ""; cap2 = ""
+            sub = tr("ore da guardare, per corso", "hours to watch, per course")
         } else {
             big = "\(hours)"; unit = "h"
             cap = lessons == 1 ? tr("1 lezione da guardare", "1 lesson to watch") : tr("\(lessons) lezioni da guardare", "\(lessons) lessons to watch")

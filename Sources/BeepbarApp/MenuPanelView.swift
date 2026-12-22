@@ -48,22 +48,23 @@ struct MenuPanelView: View {
 
     private var panel: some View {
         VStack(alignment: .leading, spacing: PanelMetrics.panel.gap) {
-            header.panelEntrance(delay: 0)
+            header.panelEntrance(delay: 0).tourTarget(.panelStatus)
             if let banner = snapshot.banner {
                 ComponentPanelBanner(title: banner.title, detail: banner.subtitle, actionTitle: banner.button) { dispatch(banner.action) }
                     .accessibilityIdentifier("menu-panel-banner")
                     .panelEntrance(delay: 0.07)
             }
             // `.pnl > …{--b:n}` with `--bd: 70ms`: calm 1, pnext 2, lb 3, prows 4 (+ `--r0` 50 ms), pft 5.
-            if let hero = snapshot.hero { PanelHeroView(hero: hero, dispatch: dispatch).panelEntrance(delay: 0.14, duration: 0.34) }
+            if let hero = snapshot.hero { PanelHeroView(hero: hero, dispatch: dispatch).panelEntrance(delay: 0.14, duration: 0.34).tourTarget(.panelResume) }
             labelRow.panelEntrance(delay: 0.21)
-            cards
+            cards.tourTarget(.panelCourses)
             footer.panelEntrance(delay: 0.35)
         }
         .environment(\.courseArtworkCache, artwork)
         .padding(PanelMetrics.panel.padding)
         .frame(width: PanelMetrics.panel.width)
         .modifier(PanelGlass())
+        .tourTarget(.menuPanel)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("BeepBar")
     }

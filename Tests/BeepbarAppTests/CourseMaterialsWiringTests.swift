@@ -62,6 +62,42 @@ private struct MaterialsWiringFixture: Sendable {
         return controller
     }
 
+    @Test func listingMarksHiddenPersonalFilesButKeepsTrackedFiles() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        try await Task.detached {
+            let manager = FileManager.default
+            for folder in ["Course/.git/objects", "Course/Flagged"] {
+                try manager.createDirectory(at: fixture.root.appendingPathComponent(folder), withIntermediateDirectories: true)
+            }
+            for path in ["Course/.git/objects/item", "Course/.notes", "Course/Flagged/item", "Course/visible", "Course/.tracked"] {
+                try Data("fixture".utf8).write(to: fixture.root.appendingPathComponent(path))
+            }
+            var flagged = fixture.root.appendingPathComponent("Course/Flagged")
+            var values = URLResourceValues()
+            values.isHidden = true
+            try flagged.setResourceValues(values)
+            let path = try RelativePath("Course/.tracked")
+            guard case .present(let snapshot) = try await fixture.store.snapshotRegularFile(path) else {
+                throw LocalFileActionError.changed
+            }
+            try await fixture.database.upsertBaseline(rootID: fixture.rootID, baseline: Baseline(remoteID: "hidden-remote", relativePath: path,
+                sha256: snapshot.sha256, remoteRevision: "v1", courseID: 1, moduleID: 10))
+        }.value
+        let controller = controller(fixture)
+        controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: "C", displayName: "Course", isVisible: true, startDate: nil, endDate: nil)])
+        controller.setEnabledCourseIDsForTesting([1])
+        await controller.refreshCourseMaterials()
+        let files = try #require(controller.courseMaterialsFiles[1])
+        for path in [".git/objects/item", ".notes", "Flagged/item"] {
+            #expect(files.first { $0.path == path }?.isHiddenLocal == true)
+        }
+        #expect(files.first { $0.path == "visible" }?.isHiddenLocal == false)
+        #expect(files.first { $0.path == ".tracked" }?.isHiddenLocal == false)
+        let recent = try #require(HomeLive.courses(controller).first?.recentFiles)
+        #expect(Set(recent.map(\.name)) == ["Notes.pdf", "visible", ".tracked"])
+        await fixture.remove()
+    }
+
     /// Empty/path names are rejected before extension prompts; a changed extension requires
     /// explicit confirmation, while case-only changes and an unchanged suffix do not.
     @Test func renameDecision() {

@@ -32,6 +32,14 @@ import os
     /// `metadata` is what macOS's Now Playing shows (lecture, course, course picture); nil shows
     /// `title` alone. Playback never waits for it: the picture arrives later, if at all.
     func play(_ url: URL, title: String, cookies: [HTTPCookie], startAt: TimeInterval?, recordingID: String, metadata: RecordingPlaybackMetadata?)
+    /// Loads `url` ahead of a Play of the same recording (`RecordingsController.lectureIntent`):
+    /// the item is created and loads paused and muted on an engine of its own, with no window, no
+    /// sound, no Now Playing and no report. The next `play` of the same `url` and `recordingID`
+    /// takes it over (`RecordingPlayerController.play`); anything else drops it. One at a time.
+    /// Default: nothing to prepare.
+    func prepare(_ url: URL, startAt: TimeInterval?, recordingID: String)
+    /// Drops what `prepare` loaded. Safe at any time.
+    func discardPrepared()
     /// Pauses playback, keeping the window and the position.
     func pause()
     /// Stops playback and releases the player and its window. Safe to call at any time.
@@ -74,6 +82,11 @@ import os
     /// Whether the lecture on screen is playing (or about to, once its resume lands) rather
     /// than paused: a switch keeps it that way.
     var isPlaying: Bool { get }
+}
+
+extension RecordingPlaying {
+    func prepare(_ url: URL, startAt: TimeInterval?, recordingID: String) {}
+    func discardPrepared() {}
 }
 
 /// One choice in the player's enhanced-audio selector (`RecordingPlaying.onAudioAction`).
@@ -487,6 +500,30 @@ enum RecordingPlayerError: Error {
     /// Space or a media key on the paused window; `timeControlStatusChanged`), so a later stall of
     /// that same item is reported again instead of leaving a frozen window (issue #197).
     private var failureReported = false
+    /// The item loaded ahead of a Play (`prepare`), on `preparePlayer`, which belongs to no window.
+    private struct Prepared {
+        let url: URL
+        let recordingID: String
+        let startAt: TimeInterval?
+        let item: AVPlayerItem
+        var statusObservation: NSKeyValueObservation?
+    }
+    private var prepared: Prepared?
+    /// The item prepared ahead, if any (for tests).
+    var preparedItem: AVPlayerItem? { prepared?.item }
+    /// The engine the prepared item loads on: one `AVPlayer` kept for the life of the controller and
+    /// reused by every preparation (and its framework loaded once), so the per-process set-up of
+    /// the player is not in the click. The window, its view and the player that plays stay
+    /// per lecture (`makePlayerAndWindow`), which the recovery, full-screen and inline hosts own.
+    private var preparePlayer: AVPlayer?
+    /// The item whose forward buffer is still the start-up's (`play`, `scheduleBufferRestore`).
+    private var startUpItem: AVPlayerItem?
+    private var bufferRestoreTask: Task<Void, Never>?
+    /// How long after the first frame the forward buffer returns to its ordinary size.
+    let qualityLiftDelay: TimeInterval
+    /// Waits out `qualityLiftDelay`. Separate from `sleep` so the buffer restore is never mistaken
+    /// for (or counted with) the stall and resume waits; nil uses `sleep`.
+    private let liftSleep: (@Sendable (TimeInterval) async throws -> Void)?
     /// The resume position waiting for the item to become ready.
     private var pendingStartAt: TimeInterval?
     /// The resume seek issued before the item was ready (`play`), so the item loads at the resume
@@ -496,6 +533,13 @@ enum RecordingPlayerError: Error {
     /// reported the seek done. Playback still starts only once the item is ready AND this has
     /// landed, so the progress observer never reads a time from before the jump.
     private var earlySeek: (target: TimeInterval, landed: Bool)?
+    /// Set by the caller just before a `play` that swaps the audio source of the lecture on
+    /// screen (the switch from Webex's own audio to the enhanced one): the resume position is
+    /// then honoured even within `RecordingPlayerPolicy.resumeMargin` of the start, which would
+    /// otherwise play the first seconds again. Consumed by that `play`.
+    var exactResumeForNextPlay = false
+    /// The smallest resume position the current item honours (`exactResumeForNextPlay`).
+    private var resumeMinimum = RecordingPlayerPolicy.resumeMargin
     /// Where an in-flight seek is going. `currentTime()` still reports the old position until the
     /// seek lands, so repeated skips (a held L) accumulate from here, and a checkpoint taken
     /// meanwhile reports where the student is going.
@@ -668,7 +712,11 @@ enum RecordingPlayerError: Error {
          toggleFullScreen: @escaping @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
          progressInterval: TimeInterval = RecordingPlayerController.progressInterval,
          nowPlaying: NowPlayingPublishing = SystemNowPlaying(),
-         artworkLoader: RecordingArtwork.Loader? = nil) {
+         artworkLoader: RecordingArtwork.Loader? = nil,
+         qualityLiftDelay: TimeInterval = PlaybackPreparePolicy.defaultQualityLiftDelay,
+         liftSleep: (@Sendable (TimeInterval) async throws -> Void)? = nil) {
+        self.qualityLiftDelay = qualityLiftDelay
+        self.liftSleep = liftSleep
         self.progressInterval = CMTime(seconds: progressInterval, preferredTimescale: 600)
         self.nowPlaying = nowPlaying
         self.artworkLoader = artworkLoader
@@ -721,7 +769,12 @@ enum RecordingPlayerError: Error {
         rateSupport = .unknown
         pendingSeekTarget = nil
         checkpointedSincePlaying = false
-        pendingStartAt = RecordingPlayerPolicy.acceptsStartAt(startAt) ? startAt : nil
+        // A swap of the audio source of the lecture on screen is already playing: it takes no
+        // start-up buffer and no prepared item (its address is the filter's, never prepared).
+        let isAudioSwap = exactResumeForNextPlay
+        resumeMinimum = exactResumeForNextPlay ? 0.25 : RecordingPlayerPolicy.resumeMargin
+        exactResumeForNextPlay = false
+        pendingStartAt = RecordingPlayerPolicy.acceptsStartAt(startAt, minimum: resumeMinimum) ? startAt : nil
         earlySeek = nil
         isResuming = pendingStartAt != nil
         playWhenSettled = true
@@ -749,19 +802,26 @@ enum RecordingPlayerError: Error {
         updateArtwork(shown.artworkURL)
         preferredSpeed = RecordingPlayerPolicy.storedSpeed(defaults.object(forKey: RecordingPlayerPolicy.speedDefaultsKey))
 
-        let asset = AVURLAsset(url: url, options: Self.assetOptions(cookies: cookies))
-        let item = AVPlayerItem(asset: asset)
-        item.preferredForwardBufferDuration = Self.forwardBufferDuration
-        // Pitch-corrected speech at every speed. `timeDomain` is AVFoundation's default for apps
-        // built against macOS 12 or later, but a default can change and the choice matters here:
-        // it is the algorithm meant for voice and the cheapest pitch-preserving one, while
-        // `spectral` (the default before macOS 12, and for offline processing) costs more CPU
-        // for a quality only music needs, and `varispeed` would turn 2x lectures into chipmunks.
-        item.audioTimePitchAlgorithm = .timeDomain
+        bufferRestoreTask?.cancel()
+        bufferRestoreTask = nil
+        startUpItem = nil
+        // The item loaded ahead of this Play, when it is this lecture's and this resume can use it
+        // (it was loaded at its resume position; a Play that no longer resumes there starts fresh).
+        let reused = isAudioSwap ? nil : takePrepared(url: url, recordingID: recordingID, startAt: pendingStartAt, on: player)
+        let item = reused ?? Self.makeItem(url: url, cookies: cookies)
+        if !isAudioSwap {
+            // A short forward buffer for the start, restored after the first frame
+            // (`scheduleBufferRestore`): the stream is one variant, so there is no lighter one to
+            // pick. A prepared item already has it.
+            item.preferredForwardBufferDuration = PlaybackPreparePolicy.startUpForwardBuffer
+            startUpItem = item
+        }
         // Every observer fires on whatever thread AVFoundation uses: read the values there (or
         // nothing at all), then hop to the main actor, where the generation check rejects stale
         // results.
-        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+        // `.initial`: an item prepared ahead is already ready, and a status that does not change
+        // again would never be reported.
+        statusObservation = item.observe(\.status, options: [.new, .initial]) { [weak self] item, _ in
             let status = item.status
             // The HTTP status, read here with the error: AVFoundation's error hides it.
             let error = RecordingStreamPolicy.cause(error: item.error, httpStatus: item.errorLog()?.events.last?.errorStatusCode)
@@ -827,6 +887,95 @@ enum RecordingPlayerError: Error {
             present(window)
         }
         window?.subtitle = shown.courseName
+    }
+
+    /// The item of a stream: pitch-corrected speech at every speed (`timeDomain` is AVFoundation's
+    /// default for apps built against macOS 12 or later, but a default can change and the choice
+    /// matters here: it is the algorithm meant for voice and the cheapest pitch-preserving one,
+    /// while `spectral` costs more CPU for a quality only music needs, and `varispeed` would turn
+    /// 2x lectures into chipmunks) and the ordinary forward buffer.
+    private static func makeItem(url: URL, cookies: [HTTPCookie]) -> AVPlayerItem {
+        let item = AVPlayerItem(asset: AVURLAsset(url: url, options: assetOptions(cookies: cookies)))
+        item.preferredForwardBufferDuration = forwardBufferDuration
+        item.audioTimePitchAlgorithm = .timeDomain
+        return item
+    }
+
+    // MARK: Prepared item
+
+    func prepare(_ url: URL, startAt: TimeInterval?, recordingID: String) {
+        // The lecture on screen is the Play's; a preparation never touches its engine.
+        if let current = prepared, current.url == url, current.recordingID == recordingID { return }
+        discardPrepared()
+        AVKitLoader.preload()
+        let host = preparePlayer ?? makePlayer()
+        preparePlayer = host
+        // Nothing audible, ever: the item is only loading. Muted and held at rate 0.
+        host.isMuted = true
+        host.pause()
+        let item = Self.makeItem(url: url, cookies: [])
+        item.preferredForwardBufferDuration = PlaybackPreparePolicy.startUpForwardBuffer
+        let seconds = RecordingPlayerPolicy.acceptsStartAt(startAt, minimum: RecordingPlayerPolicy.resumeMargin) ? startAt : nil
+        // Loads where playback will start, as `play` does with its early seek.
+        host.replaceCurrentItem(with: item)
+        if let seconds {
+            host.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: Self.seekTolerance, toleranceAfter: Self.seekTolerance) { _ in }
+        }
+        // Once ready, fill the first buffer at the rate it will play, still paused and muted.
+        let observation = item.observe(\.status, options: [.new, .initial]) { [weak host] item, _ in
+            guard item.status == .readyToPlay else { return }
+            Task { @MainActor [weak host] in
+                guard let host, host.currentItem === item, host.rate == 0 else { return }
+                host.preroll(atRate: 1) { _ in }
+            }
+        }
+        prepared = Prepared(url: url, recordingID: recordingID, startAt: seconds, item: item, statusObservation: observation)
+        Self.log.notice("player: prepared an item ahead")
+    }
+
+    func discardPrepared() {
+        guard let held = prepared else { return }
+        held.statusObservation?.invalidate()
+        prepared = nil
+        if preparePlayer?.currentItem === held.item { preparePlayer?.replaceCurrentItem(with: nil) }
+    }
+
+    /// The preparing engine becomes the Play's player (only when it has no player yet): it already
+    /// holds the prepared item, loaded and unmuted from here on. nil when nothing is prepared.
+    private func adoptPreparingEngine() -> AVPlayer? {
+        guard let host = preparePlayer, prepared != nil, host.currentItem === prepared?.item else { return nil }
+        preparePlayer = nil
+        host.isMuted = false
+        return host
+    }
+
+    /// Hands the prepared item to `play`. An item cannot move between players, so it is used only
+    /// when it already sits on this very player (the adopted engine); in every other case (a window
+    /// that was open already, another stream or recording, a failed item, another resume position)
+    /// it is dropped and the Play builds its own. The stream lookup is still saved.
+    private func takePrepared(url: URL, recordingID: String, startAt: TimeInterval?, on player: AVPlayer) -> AVPlayerItem? {
+        guard let held = prepared else { return nil }
+        guard held.url == url, held.recordingID == recordingID, held.item.status != .failed, held.startAt == startAt, player.currentItem === held.item else {
+            discardPrepared()
+            return nil
+        }
+        held.statusObservation?.invalidate()
+        prepared = nil
+        return held.item
+    }
+
+    /// After the first frame, the item's forward buffer returns to its ordinary size.
+    private func scheduleBufferRestore(generation observed: Int) {
+        guard let item = startUpItem, bufferRestoreTask == nil else { return }
+        let delay = qualityLiftDelay
+        let sleep = liftSleep ?? self.sleep
+        bufferRestoreTask = Task { @MainActor [weak self, weak item] in
+            do { try await sleep(delay) } catch { return }
+            guard let self, self.generation == observed, let item, self.startUpItem === item else { return }
+            item.preferredForwardBufferDuration = Self.forwardBufferDuration
+            self.startUpItem = nil
+            self.bufferRestoreTask = nil
+        }
     }
 
     func returnToInlineVideo() {
@@ -1056,7 +1205,7 @@ enum RecordingPlayerError: Error {
             return
         }
         pendingStartAt = nil
-        let target = RecordingPlayerPolicy.resumePosition(startAt: startAt, duration: Self.seconds(item.duration))
+        let target = RecordingPlayerPolicy.resumePosition(startAt: startAt, duration: Self.seconds(item.duration), minimum: resumeMinimum)
         if let early = earlySeek, early.target == startAt {
             guard target != nil else {
                 // The duration says the position was too close to the end to resume: undo the early
@@ -1335,10 +1484,12 @@ enum RecordingPlayerError: Error {
             pausedSince = nil
             checkpointedSincePlaying = false
             // The Play's first moving moment (after the resume seek, when there is one).
-            if player.timeControlStatus == .playing, isCurrentItemReady, !isResuming,
-               let timeline = PlaybackTimeline.shared.mark(.firstFrame) {
-                let line = PlaybackTimeline.summary(timeline)
-                Self.log.notice("\(line, privacy: .public)")
+            if player.timeControlStatus == .playing, isCurrentItemReady, !isResuming {
+                scheduleBufferRestore(generation: observed)
+                if let timeline = PlaybackTimeline.shared.mark(.firstFrame) {
+                    let line = PlaybackTimeline.summary(timeline, extras: PlaybackTimeline.shared.lastFinishedExtras())
+                    Self.log.notice("\(line, privacy: .public)")
+                }
             }
             // Moving again after a reported mid-lecture failure: `fail` paused the player and
             // cancelled any pending start, so only the student can have restarted it. A new
@@ -1520,7 +1671,9 @@ enum RecordingPlayerError: Error {
         // `automaticallyWaitsToMinimizeStalling` keeps its default (true): AVPlayer waits for
         // enough data before starting or resuming, which suits network streams and works with the
         // bounded forward buffer.
-        let player = makePlayer()
+        // The engine that loaded a prepared item is the one that plays it: an item belongs to one
+        // AVPlayer for good (moving it raises), so the Play takes the preparing engine over.
+        let player = adoptPreparingEngine() ?? makePlayer()
         // macOS defaults this to false. Let AVFoundation prevent display and device idle sleep
         // during video playback and release its protection when playback stops (#157).
         player.preventsDisplaySleepDuringVideoPlayback = true
@@ -1799,6 +1952,9 @@ enum RecordingPlayerError: Error {
         earlySeek = nil
         pendingSeekTarget = nil
         removeItemObservers()
+        bufferRestoreTask?.cancel()
+        bufferRestoreTask = nil
+        startUpItem = nil
         if let wakeObserver { workspaceNotificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
         pausedSince = nil
@@ -1888,6 +2044,9 @@ enum RecordingPlayerError: Error {
 
     private static var attempted = false
     private static var playerViewClass: NSView.Type?
+
+    /// Loads AVKit now (once per process), so the first window does not pay for it in the click.
+    static func preload() { loadIfNeeded() }
 
     /// A new `AVPlayerView`, or nil if AVKit cannot be loaded. The load is attempted once per
     /// process. Its controls are configured by the controller (`configureControls`), for every

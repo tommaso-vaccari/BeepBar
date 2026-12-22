@@ -19,6 +19,9 @@ import QuickLook
     var canAddLesson: () -> Bool
     var scope: () -> HomeMarkCoordinator.Scope?
     var play: (HomeLesson) -> Void
+    /// The pointer rests on (true) or leaves (false) the lesson's Play surface: an intent to play,
+    /// so the lecture can be prepared ahead (`RecordingsController.lectureHovered`).
+    var hint: (HomeLesson, Bool) -> Void = { _, _ in }
     var toggleWatchlist: (HomeLesson) -> Void
 }
 
@@ -97,9 +100,14 @@ struct HomeScreen: View {
                 return HomeMarkCoordinator.Scope(account: owner, site: authentication.selectedSite.id, progressIdentity: recordings.progressIdentity)
             },
             play: { lesson in
+                if case .needsSignIn = recordings.access { recordings.signIn(); return }
                 guard recordings.access == .ready, let recording = lesson.recording else { return }
                 if let openLecture { openLecture(recording, lesson.courseID) }
                 else { recordings.play(recording, courseID: lesson.courseID) }
+            },
+            hint: { lesson, hovering in
+                guard recordings.access == .ready else { return }
+                recordings.lectureHovered(hovering ? lesson.recording : nil, hovering: hovering)
             },
             toggleWatchlist: { lesson in
                 guard let recording = lesson.recording else { return }
@@ -148,7 +156,7 @@ struct HomeScreen: View {
         return links.map { link in
             var input = HomeCourseInput(link: link)
             input.needsPlaySignIn = recordings.isEnabled && needsSignIn
-            input.recentFiles = (authentication.courseMaterialsFiles[link.id] ?? []).filter { !$0.isExcluded && !pendingIDs.contains($0.id) }.map {
+            input.recentFiles = (authentication.courseMaterialsFiles[link.id] ?? []).filter { !$0.isExcluded && !$0.isHiddenLocal && !pendingIDs.contains($0.id) }.map {
                 HomeFile(id: "\(link.id)/\($0.id)", name: $0.name, courseID: link.id, when: $0.modified,
                          isNew: false, folder: ($0.path as NSString).deletingLastPathComponent, material: $0, materialScope: authentication.courseMaterialsIdentity)
             }
@@ -182,6 +190,20 @@ struct HomeScreen: View {
             return input
         }
     }
+}
+
+enum HomePlayPolicy: Equatable {
+    case play, signIn, disabled
+
+    static func make(_ access: RecordingsAccess) -> Self {
+        switch access {
+        case .ready: .play
+        case .needsSignIn: .signIn
+        case .off, .signingIn: .disabled
+        }
+    }
+
+    var label: String { self == .signIn ? tr("Accedi con Polimi per riprodurre", "Sign in with Polimi to play") : tr("Riproduci", "Play") }
 }
 
 /// Everything Home reads from the controllers while it draws, as values. `HomeObserver` publishes a
@@ -323,6 +345,10 @@ private struct HomeContent: View {
     let recordings: RecordingsController
     @StateObject private var observer: HomeObserver
     private var observed: HomeObservedState { observer.state }
+    private var playPolicy: HomePlayPolicy {
+        if !usesLiveSource { return layoutContext.recordingsOff ? .disabled : .play }
+        return HomePlayPolicy.make(observed.access)
+    }
     /// Folders a file can move to, kept per (identity, course, listing revision) so opening a menu
     /// does not walk the course's files again (`HomeMoveDestinationCache`).
     @State private var destinations = HomeMoveDestinationCache()
@@ -339,7 +365,7 @@ private struct HomeContent: View {
     @AppStorage(HomeLayout.storageKey) private var storedLayout = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ShellSearchQuery private var query
-    @StateObject private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
+    @State private var lessonPresentation = LessonCompletionPresentation<HomeLessonRow>()
     @StateObject private var fileActions = CourseMaterialsActions()
     @State private var selectedFileID: String?
     @State private var showsFileUndo = false
@@ -441,12 +467,15 @@ private struct HomeContent: View {
     var body: some View {
         let presentation = pagePresentation
         let model = presentation.model
-        GeometryReader { proxy in
+        let courses = coursesPane(presentation)
+        let files = filesPane(model)
+        let lessons = HomeScreen.showsLessonsPane(recordingsEnabled: observed.recordingsEnabled) ? lessonsPane(model) : nil
+        return GeometryReader { proxy in
             let gap = ComponentMetrics.homeGap
             let columns = layout.columns
             let left = (proxy.size.width - gap) * columns.left / (columns.left + columns.right)
             HStack(alignment: .top, spacing: gap) {
-                coursesPane(presentation).frame(width: left)
+                courses.frame(width: left)
                     .motionAnimation(BeepbarStyle.Motion.ease(0.28), value: layout == .colonna)
                     .modifier(EntranceModifier(delay: 0))
                 // `.hright`: two rows, 1.2fr over 1fr.
@@ -455,8 +484,8 @@ private struct HomeContent: View {
                 VStack(spacing: gap) {
                     // Recordings off (switch off, or a university without them): no «Da guardare»
                     // pane and no message about it; the files pane takes the whole column (#403).
-                    if HomeScreen.showsLessonsPane(recordingsEnabled: observed.recordingsEnabled) { lessonsPane(model).frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
-                    filesPane(model).frame(maxHeight: .infinity).modifier(EntranceModifier(delay: 0.14))
+                    if let lessons { lessons.frame(height: top).modifier(EntranceModifier(delay: 0.07)) }
+                    files.frame(maxHeight: .infinity).modifier(EntranceModifier(delay: 0.14))
                 }
             }
         }
@@ -575,7 +604,7 @@ private struct HomeContent: View {
                         courseCards(model)
                     } else {
                         HomeLayoutBody(layout: layout, courses: courses, context: context,
-                                       actions: HomeLayoutActions(marks: marks, play: source.play, signIn: source.signInPolimi, open: { open($0.route) }))
+                                       actions: HomeLayoutActions(marks: marks, play: source.play, hint: source.hint, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) }))
                     }
                 }
                 .id(layout)
@@ -594,7 +623,8 @@ private struct HomeContent: View {
     }
 
     private func courseCards(_ model: HomeModel) -> some View {
-        GeometryReader { proxy in
+        let attention = attention
+        return GeometryReader { proxy in
             let reserved = CGFloat(attention.count) * (ComponentMetrics.calm.height + ComponentMetrics.homeCardGap)
             let cardHeight = HomeCardLayout.height(available: proxy.size.height, reserved: reserved, count: model.cards.count)
             ScrollView {
@@ -613,7 +643,7 @@ private struct HomeContent: View {
                     ForEach(Array(model.cards.enumerated()), id: \.element.id) { index, card in
                         let delay = 0.11 + Double(min(index, 5)) * 0.035
                         HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
-                                     play: source.play, signIn: source.signInPolimi, open: { open($0.route) })
+                                     play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) })
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
                 }.padding(.horizontal, 12).padding(.bottom, 12)  // `.scroll` 8 + `.hcards` 4
@@ -655,35 +685,45 @@ private struct HomeContent: View {
                     ComponentButton(title: tr("Da link Webex", "From Webex link"), systemImage: "plus", action: addLesson)
                 }
             }
+            if usesLiveSource && (observed.access == .signingIn || playPolicy == .signIn) {
+                RecordingsBanner(text: tr("Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Sign in with Polimi to play and refresh lessons."),
+                                 systemImage: "person.badge.key", tint: .secondary) {
+                    if observed.access == .signingIn { ComponentSpinner() }
+                    else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { source.signInPolimi() } }
+                }
+            }
             ScrollView {
-                VStack(spacing: 0) {
-                    if model.lessonRows.isEmpty {
-                        emptyNote(layout == .settimana && !model.isSearching ? tr("Il resto è già nella settimana a sinistra.", "The rest is already in the week on the left.")
-                                  : model.isSearching ? tr("Nessun risultato.", "No results.") : tr("Nessuna lezione da guardare.", "Nothing left to watch."))
-                    }
-                    // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
-                    ForEach(Array(lessonPresentation.entries.enumerated()), id: \.element.id) { index, entry in
-                        let row = entry.row
-                        let visual = row.rowModel.completionVisual(entry.completing)
-                        LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
-                                  isCompleting: entry.completing, completionOrder: entry.order,
-                                  play: { source.play(row.lesson) },
-                                  toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
-                                  toggleWatchlist: { source.toggleWatchlist(row.lesson) })
-                            .onTapGesture(count: 2) { source.play(row.lesson) }
-                            .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
-                            .pageEntrance(index: index, base: 0.18)
-                            .transition(.opacity)
-                    }
-                    if model.moreLessons > 0 {
-                        ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
-                            .overlay(alignment: .trailing) {
-                                ComponentLink(title: tr("Watchlist ›", "Watchlist ›")) { open(HomeTarget.watchlist.route) }.padding(.trailing, 8)
-                            }
-                    }
-                }.padding(.horizontal, 8).padding(.bottom, 8)
-                // A restored lesson re-enters with the handoff’s .45 s row-back.
-                .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.45), value: lessonPresentation.entries.map(\.id))
+                HomeLessonEntries(presentation: lessonPresentation) { entries in
+                    VStack(spacing: 0) {
+                        if model.lessonRows.isEmpty {
+                            emptyNote(model.lessonsEmptyNote(isWeek: layout == .settimana))
+                        }
+                        // `.home .scroll > :nth-child(n) { animation: bb-in .3s; delay 25 ms per child }`
+                        ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                            let row = entry.row
+                            let visual = row.rowModel.completionVisual(entry.completing)
+                            LessonRow(model: visual, isInWatchlist: row.lesson.inWatchlist,
+                                      isCompleting: entry.completing, completionOrder: entry.order,
+                                      playEnabled: playPolicy != .disabled, playLabel: playPolicy == .signIn ? "\(playPolicy.label) · \(row.lesson.title)" : playPolicy.label,
+                                      play: { source.play(row.lesson) },
+                                      toggleDone: { showsFileUndo = false; marks.mark(row.lesson) },
+                                      toggleWatchlist: { source.toggleWatchlist(row.lesson) })
+                                .onTapGesture(count: 2) { if playPolicy != .disabled { source.play(row.lesson) } }
+                                .onHover { if playPolicy == .play { source.hint(row.lesson, $0) } }
+                                .modifier(LessonCompletionFrame(completing: entry.completing, closed: entry.closed))
+                                .pageEntrance(index: index, base: 0.18)
+                                .transition(.opacity)
+                        }
+                        if model.moreLessons > 0 {
+                            ComponentGroupHeader(title: model.moreLessonsNote, note: "", compact: true)
+                                .overlay(alignment: .trailing) {
+                                    ComponentLink(title: tr("Watchlist ›", "Watchlist ›")) { open(HomeTarget.watchlist.route) }.padding(.trailing, 8)
+                                }
+                        }
+                    }.padding(.horizontal, 8).padding(.bottom, 8)
+                    // A restored lesson re-enters with the handoff’s .45 s row-back.
+                    .motionAnimation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.45), value: entries.map(\.id))
+                }
             }
         }
     }
@@ -884,6 +924,13 @@ nonisolated enum HomeFormat {
     }
 }
 
+private struct HomeLessonEntries<Content: View>: View {
+    @ObservedObject var presentation: LessonCompletionPresentation<HomeLessonRow>
+    let content: ([LessonCompletionPresentation<HomeLessonRow>.Entry]) -> Content
+
+    var body: some View { content(presentation.entries) }
+}
+
 /// One course card (`.pcard`): tile and name, the new-lessons chip, the histogram with its status
 /// word and the file chip, then the next lesson with «In aula».
 private struct HomeCardView: View {
@@ -895,6 +942,7 @@ private struct HomeCardView: View {
     var entranceDelay: Double = 0.15
     let play: (HomeLesson) -> Void
     let signIn: () -> Void
+    let policy: HomePlayPolicy
     let open: (HomeTarget) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -923,7 +971,8 @@ private struct HomeCardView: View {
                 }
             } else if card.hasLessons {
                 HStack(spacing: 10) {
-                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex, entranceDelay: entranceDelay)
+                    ProgressHistogram(lessons: card.histogram, hueIndex: card.link.hueIndex, entranceDelay: entranceDelay,
+                                      maxBarWidth: ComponentMetrics.homeHistogramMaxBar)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(tr("\(card.doneCount) di \(card.total) lezioni fatte", "\(card.doneCount) of \(card.total) lessons done"))
                     StatusIndicator(status: card.status)
@@ -999,7 +1048,8 @@ private struct HomeCardView: View {
                     case nil: break
                     }
                 }
-                    .accessibilityLabel(next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)"))
+                    .disabled(policy == .disabled)
+                    .accessibilityLabel(policy == .signIn ? "\(policy.label) · \(next.title)" : (next.fraction > 0 ? tr("Riprendi \(next.title)", "Resume \(next.title)") : tr("Inizia \(next.title)", "Start \(next.title)")))
             }
             // The card keeps «In aula» after a mark (the prototype's `showUndo` is true only for a
             // mark made from the course panel): «Annulla» lives in the banner and on ⌘Z.

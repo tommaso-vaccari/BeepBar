@@ -395,6 +395,7 @@ extension BeepbarEngine {
         runtime.excludedStamp = nil
         // The old account's conflicts and changes are not the new account's.
         purgeChoices()
+        dropSyncResult()
         clearSavedSyncResults()
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log

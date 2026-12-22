@@ -8,7 +8,7 @@ import BeepbarCore
 struct CourseScreen: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     @ObservedObject var recordings: RecordingsController
-    @ObservedObject var router: ShellRouter
+    let router: ShellRouter
     let courseID: Int64
     var compactLayout = false
 
@@ -73,6 +73,7 @@ struct CourseScreen: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             .clipShape(RoundedRectangle(cornerRadius: ComponentMetrics.pane.radius))
+            .tourTarget(.materialsPane)
             .courseEntrance(token: courseID, delay: 0.07)
         }
         .padding(ComponentMetrics.contentPadding)

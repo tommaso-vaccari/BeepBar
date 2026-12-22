@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import Testing
 import BeepbarCore
@@ -9,6 +10,76 @@ import BeepbarCore
 /// the account row says. Tests run with the Italian default (`AppLanguage.current` is never
 /// switched here).
 struct ShellNavigationTests {
+    @MainActor @Test func menuOnlyStateDoesNotInvalidateShell() {
+        let window = ConfigurationWindowController(savesFrame: false)
+        let baseline = ConfigurationWindowController(savesFrame: false)
+        var shell = 0, menu = 0, baselineShell = 0, baselineMenu = 0
+        let shellSubscription = window.router.objectWillChange.sink { shell += 1 }
+        let menuSubscription = window.routerChanges.sink { menu += 1 }
+        let baselineShellSubscription = baseline.router.objectWillChange.sink { baselineShell += 1 }
+        let baselineMenuSubscription = baseline.routerChanges.sink { baselineMenu += 1 }
+        window.router.lessonSelectionCount = 2
+        window.router.lessonsShowAll = true
+        window.router.materialsFilter = "new"
+        window.router.lessonSelectionCount = 2
+        window.router.lessonsShowAll = true
+        window.router.materialsFilter = "new"
+        #expect(shell == 0 && menu == 3)
+        window.router.reset()
+        baseline.router.reset()
+        #expect(shell == baselineShell)
+        #expect(menu == baselineMenu + 6)
+        #expect(window.router.lessonSelectionCount == 0 && !window.router.lessonsShowAll && window.router.materialsFilter == "all")
+        withExtendedLifetime((shellSubscription, menuSubscription, baselineShellSubscription, baselineMenuSubscription)) {}
+    }
+    @MainActor @Test func navigationPublishesOnlyChangesAndKeepsRequests() {
+        let router = ShellRouter()
+        var changes = 0
+        var navigated: [ShellPage] = []
+        let subscription = router.objectWillChange.sink { changes += 1 }
+        router.didNavigate = { navigated.append($0) }
+        router.back()
+        router.forward()
+        #expect(changes == 0)
+        router.go(.course(4))
+        #expect(changes == 1)
+        router.setLessonSelectionCount(0)
+        router.go(.course(4))
+        #expect(changes == 1)
+        router.back()
+        #expect(changes == 2 && router.page == .home && router.forwardHistory == [.course(4)])
+        router.forward()
+        #expect(changes == 3 && router.page == .course(4) && router.history == [.home])
+        router.forward()
+        #expect(changes == 3)
+        #expect(navigated == [.course(4), .course(4), .home, .course(4)])
+        router.go(.news)
+        let first = router.activityScrollRequest
+        router.go(.news)
+        #expect(router.activityScrollRequest != first)
+        withExtendedLifetime(subscription) {}
+    }
+
+    @MainActor @Test func invalidHistoryIsDiscardedWithOnePublication() {
+        let router = ShellRouter()
+        router.go(.course(4))
+        var changes = 0
+        var navigated: [ShellPage] = []
+        let subscription = router.objectWillChange.sink { changes += 1 }
+        router.didNavigate = { navigated.append($0) }
+        router.back { _ in false }
+        #expect(changes == 1 && router.history.isEmpty && router.page == .course(4))
+        router.back { _ in false }
+        #expect(changes == 1 && navigated.isEmpty)
+        router.go(.home)
+        router.back()
+        let before = changes
+        router.forward { _ in false }
+        #expect(changes == before + 1 && router.forwardHistory.isEmpty && router.page == .course(4))
+        router.forward { _ in false }
+        #expect(changes == before + 1 && navigated == [.home, .course(4)])
+        withExtendedLifetime(subscription) {}
+    }
     /// ⌘1 Home, ⌘2 Watchlist, ⌘3 Novità, ⌘4… the synced courses in sidebar order (issue #337;
     /// BeepBar 2.x had ⌘2 Attività and ⌘3 Watchlist). A digit past the courses opens nothing.
     @Test func numberedShortcutsOpenTheirPages() {

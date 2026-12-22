@@ -77,7 +77,10 @@ struct RecordingStreamRecoveryPlayerTests {
             activationPolicy: ActivationPolicyControl(current: { .regular }, set: { _ in }),
             frameAutosaveName: nil, defaults: PlayerTestDefaults.throwaway(),
             workspaceNotificationCenter: wake, now: { MainActor.assumeIsolated { clock.date } },
-            sleep: { try await sleeps.sleep($0) }, toggleFullScreen: { _ in }, nowPlaying: SilentNowPlaying())
+            sleep: { try await sleeps.sleep($0) }, toggleFullScreen: { _ in }, nowPlaying: SilentNowPlaying(),
+            // The start-up buffer restore is not under test here: it never runs, so the recorded
+            // sleeps are only the stall and resume waits.
+            liftSleep: { _ in throw CancellationError() })
         // The reported failure pauses the real player; the forced status must follow, or the
         // fake would keep "waiting" and re-arm the stall as a real paused player never does.
         controller.onFailure = { _, failure in

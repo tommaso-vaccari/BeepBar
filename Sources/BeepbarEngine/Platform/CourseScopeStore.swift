@@ -17,7 +17,7 @@ public protocol CourseScopeStore: Sendable {
     /// Disables every scope of the root and forgets its exclusions (a site change).
     func disableAllScopes(rootID: UUID) async throws
 
-    // MARK: Ownership (#581). The defaults throw: a store that does not implement them opens no folder.
+    // MARK: Ownership (#581). No defaults: a wrapper that does not forward these must not compile.
 
     /// `root` under the path it is registered with, when it is the same folder spelled another way
     /// (case, trailing separator, an alias above it). Read only, and called before any other
@@ -36,24 +36,4 @@ public protocol CourseScopeStore: Sendable {
     /// Records the owner of a registered root that has none. `nil`, writing nothing, when
     /// `stillValid` says no right before the write.
     func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess?
-}
-
-/// An ownership operation the store does not implement.
-public struct RootOwnershipUnsupportedError: Error, Equatable {
-    public init() {}
-}
-
-extension CourseScopeStore {
-    public func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
-        throw RootOwnershipUnsupportedError()
-    }
-    public func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { throw RootOwnershipUnsupportedError() }
-    public func createOwnedRoot(
-        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
-    ) async throws -> UUID? {
-        throw RootOwnershipUnsupportedError()
-    }
-    public func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
-        throw RootOwnershipUnsupportedError()
-    }
 }

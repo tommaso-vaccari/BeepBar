@@ -34,6 +34,21 @@ struct UIMotionRecorderTests {
         #expect(recorder.repetition.intervalsMilliseconds.max()! > 250)
     }
 
+    /// Two callbacks with one timestamp are one frame: skipped and counted, never a zero interval.
+    @Test func aRepeatedTimestampIsSkippedAndCounted() {
+        var recorder = UIMotionRecorder()
+        tick(&recorder, at: 10)
+        recorder.action(at: 10)
+        tick(&recorder, at: 10, delivered: 10.002)
+        tick(&recorder, at: 10 + frame)
+        tick(&recorder, at: 10 + frame, delivered: 10 + frame + 0.001)
+        let result = recorder.repetition
+        #expect(result.duplicateTimestamps == 2)
+        #expect(result.intervalsMilliseconds.count == 1 && recorder.budgets.count == 1)
+        #expect(abs(result.intervalsMilliseconds[0] - frame * 1000) < 0.001)
+        #expect(abs(result.actionToCallbackProxyMilliseconds - 2) < 0.001)
+    }
+
     @Test func callbacksBeforeTheActionAreOnlyTheBaseline() {
         var recorder = UIMotionRecorder()
         tick(&recorder, at: 1)

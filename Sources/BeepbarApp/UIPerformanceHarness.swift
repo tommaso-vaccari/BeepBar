@@ -36,7 +36,29 @@ struct UIFixtureScenario: Equatable {
     }
 }
 
-enum UIFixtureError: Error { case invalidArguments, existingReport, missingContent, noKeyWindow, unexpectedResponse, missingAccount }
+enum UIFixtureError: Error { case invalidArguments, existingReport, missingContent, noKeyWindow, unexpectedResponse, missingAccount, screenTooSmall }
+
+/// The window `motion-session` measures on a given screen: the app's default size growing by up to
+/// 260 x 140 pt. A screen too small for that keeps at least half the growth, shrinking the window
+/// if needed, never below the app's minimum. scripts/check-motion-runs.py holds the same limits.
+struct UIFixtureResizePlan: Equatable {
+    static let fullGrowth = CGSize(width: 260, height: 140)
+    static let minimumGrowth = CGSize(width: 130, height: 70)
+    let base: CGSize
+    let growth: CGSize
+
+    init(visible: CGSize, window: CGSize, minimum: CGSize) throws {
+        func side(_ visible: CGFloat, _ window: CGFloat, _ minimum: CGFloat, _ full: CGFloat, _ least: CGFloat) throws -> (CGFloat, CGFloat) {
+            let base = min(window, (visible - least).rounded(.down))
+            guard base >= minimum else { throw UIFixtureError.screenTooSmall }
+            return (base, min(full, (visible - base).rounded(.down)))
+        }
+        let width = try side(visible.width, window.width, minimum.width, Self.fullGrowth.width, Self.minimumGrowth.width)
+        let height = try side(visible.height, window.height, minimum.height, Self.fullGrowth.height, Self.minimumGrowth.height)
+        base = CGSize(width: width.0, height: height.0)
+        growth = CGSize(width: width.1, height: height.1)
+    }
+}
 
 /// A later activation is not the first key event. Keep the first timestamp for this open;
 /// a new value is created for each window generation rather than reusing a focus transition.
@@ -238,6 +260,14 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             if scenario.activityCount > 0 {
                 let items = (0..<scenario.activityCount).map { SyncedItem(id: "fixture-\($0)", name: "Synthetic slides \($0).pdf", kind: .added) }
                 controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 1_791_504_000), added: items.count, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: [CourseSyncCount(courseID: 1, courseFolder: "Synthetic course", added: items.count, updated: 0, items: items)])))
+            }
+            if scenario.name == "motion-session" {
+                // News is measured with rows: a synthetic last sync (no file exists).
+                let perCourse = courses.prefix(3).map { course in
+                    CourseSyncCount(courseID: course.id, courseFolder: "Synthetic course \(course.id)", added: 4, updated: 0,
+                                    items: (0..<4).map { SyncedItem(id: "motion-\(course.id)-\($0)", name: "Synthetic slides \(course.id)-\($0).pdf", kind: .added) })
+                }
+                controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 1_791_504_000), added: 12, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: Array(perCourse))))
             }
             if scenario.name == "launch-offline" {
                 UIFixtureProtocol.accounts.withLock { $0[token]?.offline = true }
@@ -482,6 +512,10 @@ struct UIFixtureMotionRun: Codable {
     let startedAt: Double
     /// Bookmarks the Watchlist had to show.
     let watchlistBookmarks: Int
+    /// Rows News had to show.
+    let newsRows: Int
+    /// How much the resize grew the window: up to 260 x 140 pt, less on a small screen.
+    let resizeGrowth: UIFixtureResizeRepetition.Size
     let sourceSHA: String?
     let start: UIFixtureRunConditions
     let end: UIFixtureRunConditions
@@ -821,12 +855,14 @@ struct UIFixtureReport: Encodable {
         // Idle frames dilute the percentiles, so each repetition is metered for the animation's
         // declared length plus this tail.
         let tailMilliseconds = 100
-        let grow = CGSize(width: 260, height: 140)
-        // Centre the largest size the resize reaches (it grows right and down), before anything
-        // is measured, so every step stays on screen.
+        // Before anything is measured: the size every phase runs at, placed so that the largest
+        // size the resize reaches (it grows right and down) stays on screen.
         let visible = screen.visibleFrame
-        window.setFrameOrigin(NSPoint(x: visible.midX - (window.frame.width + grow.width) / 2,
-                                      y: visible.midY - (window.frame.height - grow.height) / 2))
+        let plan = try UIFixtureResizePlan(visible: visible.size, window: window.frame.size, minimum: ConfigurationWindowController.contentMinSize)
+        let grow = plan.growth
+        window.setFrame(NSRect(x: visible.midX - (plan.base.width + grow.width) / 2,
+                               y: visible.midY - (plan.base.height - grow.height) / 2,
+                               width: plan.base.width, height: plan.base.height), display: true)
         func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
         /// One measured repetition: signpost interval + frame meter.
         /// Signpost names must be literals; the report's phase name is the part after `ui.motion.`.
@@ -843,8 +879,8 @@ struct UIFixtureReport: Encodable {
         let startConditions = try UIFixtureRunConditions.read(for: window)
         // Declared lengths, delay included (scripts/check-motion-runs.py holds the same table):
         // Home: card histogram wipe, 0.405 + 0.6 s; course page: lesson rows, 0.18 + 5 x 0.035 +
-        // 0.34 s; Watchlist and News: page entrance, 0.11 + 0.34 s.
-        let transitions: [(StaticString, ShellPage, Int)] = [("ui.motion.navigate.course", .course(1), 700), ("ui.motion.navigate.home", .home, 1_010), ("ui.motion.navigate.watchlist", .watchlist, 450), ("ui.motion.navigate.home2", .home, 1_010), ("ui.motion.navigate.news", .news, 450), ("ui.motion.navigate.home3", .home, 1_010)]
+        // 0.34 s; Watchlist and News: the sixth staggered row, 0.11 + 5 x 0.035 + 0.34 s.
+        let transitions: [(StaticString, ShellPage, Int)] = [("ui.motion.navigate.course", .course(1), 700), ("ui.motion.navigate.home", .home, 1_010), ("ui.motion.navigate.watchlist", .watchlist, 630), ("ui.motion.navigate.home2", .home, 1_010), ("ui.motion.navigate.news", .news, 630), ("ui.motion.navigate.home3", .home, 1_010)]
         for _ in 0..<cycles {
             for (name, page, active) in transitions { try await phase(name, active: active) { router.go(page) } }
         }
@@ -896,6 +932,8 @@ struct UIFixtureReport: Encodable {
         }
         motionResize = repetitions
         motionRun = UIFixtureMotionRun(runID: UUID(), startedAt: startedAt, watchlistBookmarks: recordings.study.bookmarks.count,
+                                       newsRows: NewsModel.materials(summary: fixture?.controller.lastSyncSummary, courseNames: [:], platform: "WeBeep").count,
+                                       resizeGrowth: size(grow),
                                        sourceSHA: Bundle.main.object(forInfoDictionaryKey: "BeepbarSourceSHA") as? String,
                                        start: startConditions, end: try UIFixtureRunConditions.read(for: window))
         window.setFrame(base, display: true)

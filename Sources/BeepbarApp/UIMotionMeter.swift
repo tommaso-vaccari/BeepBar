@@ -17,6 +17,8 @@ struct UIMotionRecorder {
         var longestRunLoopTurnMilliseconds = 0.0
         /// Baseline callback to last callback, on the callbacks' clock: what the intervals must cover.
         var meteredMilliseconds = 0.0
+        /// Callbacks after the action whose timestamp did not advance: skipped, not intervals.
+        var duplicateTimestamps = 0
     }
 
     private(set) var repetition = Repetition()
@@ -27,15 +29,17 @@ struct UIMotionRecorder {
 
     /// All values in seconds. `target - timestamp` is one frame of the display.
     mutating func tick(timestamp: CFTimeInterval, target: CFTimeInterval, now: CFTimeInterval) {
-        if let actionTime, let previous {
-            if repetition.intervalsMilliseconds.isEmpty { repetition.actionToCallbackProxyMilliseconds = (now - actionTime) * 1000 }
-            repetition.intervalsMilliseconds.append((timestamp - previous) * 1000)
-            repetition.meteredMilliseconds = (now - baselineCallback) * 1000
-            budgets.append((target - timestamp) * 1000)
-        } else {
+        guard let actionTime, let previous else {
             baselineCallback = now
+            self.previous = timestamp
+            return
         }
-        previous = timestamp
+        if repetition.actionToCallbackProxyMilliseconds == 0 { repetition.actionToCallbackProxyMilliseconds = (now - actionTime) * 1000 }
+        repetition.meteredMilliseconds = (now - baselineCallback) * 1000
+        guard timestamp > previous else { repetition.duplicateTimestamps += 1; return }
+        repetition.intervalsMilliseconds.append((timestamp - previous) * 1000)
+        budgets.append((target - timestamp) * 1000)
+        self.previous = timestamp
     }
 
     mutating func action(at now: CFTimeInterval) { actionTime = now }
@@ -102,7 +106,8 @@ struct UIMotionRecorder {
     private let turnStart = OSAllocatedUnfairLock(initialState: CFTimeInterval(0))
 
     /// Measures one repetition: waits for a callback, runs `action`, calls `step` at every later
-    /// callback, awaits `settle` and two more callbacks. `view` supplies the display (and its
+    /// callback, waits for the first one and only then awaits `settle` (so a stall longer than the
+    /// window it sleeps does not cut the animation off), then two more callbacks. `view` supplies the display (and its
     /// refresh rate) the link follows.
     func measure(_ name: String, activeMilliseconds: Double, in view: NSView, action: () -> Void,
                  step: (() -> Void)? = nil, settle: () async throws -> Void) async throws {
@@ -124,6 +129,7 @@ struct UIMotionRecorder {
         recorder?.action(at: now)
         action()
         self.step = step
+        try await nextTick()
         try await settle()
         // Two: the first may be one that was already queued, with a timestamp from before a stall.
         try await nextTick()

@@ -60,12 +60,30 @@ import BeepbarCore
         #expect(FileManager.default.fileExists(atPath: large.root.path))
     }
 
-    /// The motion scenario's Watchlist has content, saved where the real controller reads it.
-    @Test func motionFixtureSeedsItsWatchlist() async throws {
+    /// The motion scenario's Watchlist and News have content, where the real screens read it.
+    @Test func motionFixtureSeedsItsWatchlistAndNews() async throws {
         let fixture = try await UIFixture.make(scenario("motion-session"))
         defer { fixture.dispose() }
         fixture.controller.recordings.selectDestination(.watchlist)
         #expect(fixture.controller.recordings.study.bookmarks.count == 8 * UIFixture.motionBookmarksPerCourse)
+        await fixture.controller.refreshOnWindowOpen().value  // as the harness does after opening
+        let names = Dictionary(uniqueKeysWithValues: fixture.controller.courses.map { ($0.id, $0.displayName) })
+        #expect(NewsModel.materials(summary: fixture.controller.lastSyncSummary, courseNames: names, platform: "WeBeep").count == 12)
+        #expect(NewsModel.materials(summary: fixture.controller.lastSyncSummary, courseNames: [:], platform: "WeBeep").count == 12)
+    }
+
+    /// Full growth where it fits, less on a small screen without going under half or the app's
+    /// minimum window, and a refusal below that.
+    @Test func motionResizePlanFitsTheScreen() throws {
+        let minimum = CGSize(width: 960, height: 600), window = CGSize(width: 1280, height: 820)
+        let large = try UIFixtureResizePlan(visible: CGSize(width: 1710, height: 1069), window: window, minimum: minimum)
+        #expect(large.base == window && large.growth == UIFixtureResizePlan.fullGrowth)
+        let small = try UIFixtureResizePlan(visible: CGSize(width: 1440, height: 806), window: window, minimum: minimum)
+        #expect(small.base == CGSize(width: 1280, height: 736) && small.growth == CGSize(width: 160, height: 70))
+        let least = try UIFixtureResizePlan(visible: CGSize(width: 1090, height: 670), window: window, minimum: minimum)
+        #expect(least.base == minimum && least.growth == UIFixtureResizePlan.minimumGrowth)
+        #expect(throws: UIFixtureError.self) { try UIFixtureResizePlan(visible: CGSize(width: 1089, height: 900), window: window, minimum: minimum) }
+        #expect(throws: UIFixtureError.self) { try UIFixtureResizePlan(visible: CGSize(width: 1500, height: 669), window: window, minimum: minimum) }
     }
 
     /// An unknown address still enters the fixture protocol and fails; it cannot fall through

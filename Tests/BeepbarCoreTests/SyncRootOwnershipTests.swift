@@ -77,6 +77,7 @@ struct SyncRootOwnershipTests {
         defer { f.remove() }
         await #expect(throws: SyncDatabaseError.invalidPath) { try await f.db.classifyRoot(canonicalPath: "root", owner: nil) }
         await #expect(throws: SyncDatabaseError.invalidPath) { try await f.db.createOwnedRoot(canonicalPath: f.path("a"), legacyPath: "root", owner: f.owner) }
+        await #expect(throws: SyncDatabaseError.invalidPath) { try await f.db.classifyRoot(canonicalPath: f.path("a") + "\0b", owner: nil) }
         #expect(try f.records().isEmpty)
     }
 

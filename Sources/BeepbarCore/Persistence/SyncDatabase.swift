@@ -252,6 +252,9 @@ public actor SyncDatabase {
     /// and, under `synchronous = FULL`, waited for an `fsync`. It still commits an empty write
     /// transaction, which costs a lock round trip but no frame and no `fsync`. `IS NOT`, not `!=`:
     /// with `!=`, a bookmark added or removed would compare as NULL and the change would be lost.
+    ///
+    /// This can move a record that has an owner to another path: a caller classifies the folder first
+    /// and passes the id `classifyRoot` returned for that same folder.
     public func registerRoot(id: UUID, canonicalPath: String, securityBookmark: Data? = nil) throws {
         try withStatement("INSERT INTO roots(id, canonical_path, security_bookmark) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET canonical_path = excluded.canonical_path, security_bookmark = excluded.security_bookmark WHERE canonical_path IS NOT excluded.canonical_path OR security_bookmark IS NOT excluded.security_bookmark") { statement in
             try bind(id.uuidString, to: statement, index: 1)
@@ -273,7 +276,8 @@ public actor SyncDatabase {
     }
 
     /// Looks a folder up by its canonical and formerly picked paths. Never writes. One statement,
-    /// so both paths and the owner come from the same snapshot.
+    /// so both paths and the owner come from the same snapshot. Paths are matched byte for byte, so
+    /// `canonicalPath` must be the canonical on-disk path, or a registered folder reads as unregistered.
     public func classifyRoot(canonicalPath: String, legacyPath: String? = nil, owner: SyncRootOwner?) throws -> SyncRootAccess {
         guard Self.absoluteRootPath(canonicalPath), legacyPath.map(Self.absoluteRootPath) ?? true else { throw SyncDatabaseError.invalidPath }
         return try withStatement("SELECT roots.id, site_id, user_id FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id WHERE canonical_path IN (?, ?)") { statement in
@@ -336,17 +340,23 @@ public actor SyncDatabase {
     }
 
     private static func absoluteRootPath(_ path: String) -> Bool {
+        // A NUL would truncate the text SQLite compares.
+        guard !path.utf8.contains(0) else { return false }
 #if os(Windows)
         let bytes = Array(path.utf8)
         if bytes.count >= 3, (65...90).contains(bytes[0]) || (97...122).contains(bytes[0]) {
             return bytes[1] == 58 && (bytes[2] == 92 || bytes[2] == 47)
         }
-        return path.hasPrefix("\\\\") && bytes.count > 2
+        // UNC needs both a server and a share.
+        return path.hasPrefix("\\\\") && path.dropFirst(2).split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\\" || $0 == "/" })
+            .prefix(2).filter({ !$0.isEmpty }).count == 2
 #else
         return path.hasPrefix("/")
 #endif
     }
 
+    /// The recorded owner, `nil` when none. A stored site this build does not know throws, so the
+    /// root fails closed instead of reading as unowned.
     public func rootOwner(id: UUID) throws -> SyncRootOwner? {
         try withStatement("SELECT site_id, user_id FROM root_owners WHERE root_id = ?") { statement in
             try bind(id.uuidString, to: statement, index: 1)

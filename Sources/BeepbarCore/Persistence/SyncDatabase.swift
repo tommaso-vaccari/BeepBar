@@ -9,6 +9,27 @@ public enum SyncDatabaseError: Error, Sendable, Equatable {
     case legacyPendingOperation
 }
 
+/// A validated, stable account identity. Site IDs are the host's canonical Moodle site IDs.
+public struct SyncRootOwner: Sendable, Equatable {
+    public let siteID: String
+    public let userID: Int64
+
+    public init?(siteID: String, userID: Int64) {
+        guard MoodleSite.all.contains(where: { $0.id == siteID }), userID > 0 else { return nil }
+        self.siteID = siteID
+        self.userID = userID
+    }
+}
+
+public enum SyncRootAccess: Sendable, Equatable {
+    case created(UUID)
+    case owned(UUID)
+    case legacy(UUID)
+    case differentOwner(UUID)
+    /// Two paths resolve to distinct existing records; neither can be silently selected.
+    case ambiguous
+}
+
 private final class SQLiteHandle: @unchecked Sendable {
     let pointer: OpaquePointer?
     var statements: [String: OpaquePointer] = [:]
@@ -242,6 +263,64 @@ public actor SyncDatabase {
             guard try stepRow(statement) else { return nil }
             guard let id = uuid(statement, 0) else { throw SyncDatabaseError.execution }
             return id
+        }
+    }
+
+    /// Atomically checks both the canonical and formerly-picked path before creating a root.
+    /// Existing unowned roots are legacy data, never automatically assigned to the caller.
+    /// Authorization of subsequent operations remains the host's responsibility.
+    public func accessOrCreateRoot(canonicalPath: String, legacyPath: String? = nil, owner: SyncRootOwner) throws -> SyncRootAccess {
+        guard Self.absoluteRootPath(canonicalPath), legacyPath.map(Self.absoluteRootPath) ?? true else { throw SyncDatabaseError.invalidPath }
+        try execute("BEGIN IMMEDIATE")
+        do {
+            let canonical = try rootID(canonicalPath: canonicalPath)
+            let legacy = try legacyPath.flatMap { $0 == canonicalPath ? nil : try rootID(canonicalPath: $0) }
+            let result: SyncRootAccess
+            if let canonical, let legacy, canonical != legacy {
+                result = .ambiguous
+            } else if let id = canonical ?? legacy {
+                if let recorded = try rootOwner(id: id) {
+                    result = recorded == owner ? .owned(id) : .differentOwner(id)
+                } else {
+                    result = .legacy(id)
+                }
+            } else {
+                let id = UUID()
+                try registerRoot(id: id, canonicalPath: canonicalPath)
+                try withStatement("INSERT INTO root_owners(root_id, site_id, user_id) VALUES (?, ?, ?)") { statement in
+                    try bind(id.uuidString, to: statement, index: 1)
+                    try bind(owner.siteID, to: statement, index: 2)
+                    guard sqlite3_bind_int64(statement, 3, owner.userID) == SQLITE_OK else { throw SyncDatabaseError.execution }
+                    try stepDone(statement)
+                }
+                result = .created(id)
+            }
+            try execute("COMMIT")
+            return result
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
+    private static func absoluteRootPath(_ path: String) -> Bool {
+#if os(Windows)
+        let bytes = Array(path.utf8)
+        if bytes.count >= 3, (65...90).contains(bytes[0]) || (97...122).contains(bytes[0]) {
+            return bytes[1] == 58 && (bytes[2] == 92 || bytes[2] == 47)
+        }
+        return path.hasPrefix("\\\\") && bytes.count > 2
+#else
+        return path.hasPrefix("/")
+#endif
+    }
+
+    public func rootOwner(id: UUID) throws -> SyncRootOwner? {
+        try withStatement("SELECT site_id, user_id FROM root_owners WHERE root_id = ?") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            guard try stepRow(statement) else { return nil }
+            guard let site = text(statement, 0), let owner = SyncRootOwner(siteID: site, userID: sqlite3_column_int64(statement, 1)) else { throw SyncDatabaseError.execution }
+            return owner
         }
     }
 
@@ -1793,6 +1872,7 @@ public actor SyncDatabase {
         defer { if !committed { try? execute(database, "ROLLBACK") } }
         try execute(database, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
         try execute(database, "CREATE TABLE IF NOT EXISTS roots (id TEXT PRIMARY KEY, canonical_path TEXT NOT NULL UNIQUE, security_bookmark BLOB, settings_json TEXT NOT NULL DEFAULT '{}')")
+        try execute(database, "CREATE TABLE IF NOT EXISTS root_owners (root_id TEXT PRIMARY KEY REFERENCES roots(id) ON DELETE CASCADE, site_id TEXT NOT NULL CHECK(length(site_id) > 0), user_id INTEGER NOT NULL CHECK(user_id > 0))")
         try execute(database, "CREATE TABLE IF NOT EXISTS sync_scopes (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, course_id INTEGER NOT NULL, display_name TEXT NOT NULL, local_folder TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)), auto_sync INTEGER NOT NULL DEFAULT 0 CHECK(auto_sync IN (0, 1)), managed_directory INTEGER NOT NULL DEFAULT 0 CHECK(managed_directory IN (0, 1)), directory_device INTEGER, directory_inode INTEGER, PRIMARY KEY(root_id, course_id), UNIQUE(root_id, local_folder))")
         // `auto_sync` is unused: automatic sync is one app-wide setting, not per course. The
         // column stays because installed databases already have it and dropping a column means

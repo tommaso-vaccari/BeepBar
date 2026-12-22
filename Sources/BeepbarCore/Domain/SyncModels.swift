@@ -159,8 +159,10 @@ public struct LocalFileEntry: Sendable, Equatable {
     /// rejected be skipped while it stays unchanged (`SyncCoordinator.rejectedContentCandidates`).
     public let modified: Int64?
     public let changed: Int64?
+    public let isHidden: Bool
 
-    public init(path: RelativePath, identity: DirectoryIdentity, size: Int64, modified: Int64? = nil, changed: Int64? = nil) {
+    public init(path: RelativePath, identity: DirectoryIdentity, size: Int64, modified: Int64? = nil, changed: Int64? = nil, isHidden: Bool = false) {
+        self.isHidden = isHidden
         self.path = path
         self.identity = identity
         self.size = size

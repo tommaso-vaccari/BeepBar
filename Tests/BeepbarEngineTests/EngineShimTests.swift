@@ -2,7 +2,7 @@
 import BeepbarEngine
 import Foundation
 import Testing
-@testable import BeepbarHeadlessSwift
+@_spi(Testing) import BeepbarHeadlessSwift
 
 /// The C ABI shim (#463). Only Windows creates an engine. The engine slot is process-wide, so the
 /// suite is serialized; no other suite creates an engine through the ABI.

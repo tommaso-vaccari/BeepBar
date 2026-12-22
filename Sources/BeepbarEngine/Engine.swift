@@ -650,6 +650,7 @@ public actor BeepbarEngine {
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
             await choiceRuntime.task?.value
+            await choiceRuntime.reload?.value
             await courseRuntime.renameTask?.value
             await courseRuntime.scopeWriteTask?.value
             await settleCourseListIO()
@@ -742,13 +743,14 @@ extension BeepbarEngine {
         }
     }
 
-    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) {
+    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
             return
         }
         state.account.isAuthenticating = false
         var events: [EngineEvent] = []
+        var signedIn = false
         switch result {
         case .success(let info):
             do {
@@ -761,6 +763,7 @@ extension BeepbarEngine {
                 purgeNotifications()
                 storedCookies = cookies
                 if updateSettings([.credentialExpired(false)]) { events.append(.settings) }
+                signedIn = true
             } catch {
                 state.account.feedback = AccountFeedback.notSaved
             }
@@ -769,6 +772,7 @@ extension BeepbarEngine {
         }
         events.append(.account)
         publish(events, rejection: nil)
+        if signedIn { await restoreChoicesAfterLogin() }
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.

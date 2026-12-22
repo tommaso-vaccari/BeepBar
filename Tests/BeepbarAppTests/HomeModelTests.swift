@@ -157,6 +157,27 @@ import BeepbarCore
 
     /// Which pending state a missing list is in. Red if a queued or running load reads as failed, or a
     /// problem, or a session that needs sign-in (nothing will arrive), reads as loading.
+    @Test func playbackPolicyFollowsAccess() {
+        #expect(HomePlayPolicy.make(.ready) == .play)
+        #expect(HomePlayPolicy.make(.needsSignIn(nil)) == .signIn)
+        #expect(HomePlayPolicy.make(.signingIn) == .disabled)
+        #expect(HomePlayPolicy.make(.off) == .disabled)
+        #expect(HomePlayPolicy.signIn.label == "Accedi con Polimi per riprodurre")
+    }
+
+    @Test func emptyLessonMessagesRespectUnavailableLists() {
+        let failed = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessonsState: .failed, summary: summary(done: 4, total: 10, minutes: 360))], toResolve: 0, query: "missing")
+        #expect(failed.toWatchTotal == 6)
+        #expect(failed.lessonsEmptyNote(isWeek: true) == "Le lezioni non sono aggiornate.")
+        let loading = HomeModel.make(courses: [HomeCourseInput(link: link(1), lessonsState: .loading)], toResolve: 0)
+        #expect(loading.lessonsEmptyNote(isWeek: false) == "Caricamento lezioni…")
+        let empty = HomeModel.make(courses: [HomeCourseInput(link: link(1))], toResolve: 0)
+        #expect(empty.lessonsEmptyNote(isWeek: false) == "Nessuna lezione da guardare.")
+        #expect(empty.lessonsEmptyNote(isWeek: true) == "Il resto è già nella settimana a sinistra.")
+        let search = HomeModel.make(courses: [HomeCourseInput(link: link(1))], toResolve: 0, query: "missing")
+        #expect(search.lessonsEmptyNote(isWeek: true) == "Nessun risultato.")
+    }
+
     @Test func pendingStateFromListing() {
         #expect(HomeLive.pendingState(listing: nil, access: .ready) == .loading)
         #expect(HomeLive.pendingState(listing: RecordingsListing(isLoading: true), access: .ready) == .loading)
@@ -207,6 +228,35 @@ import BeepbarCore
         #expect(model.cards.isEmpty && model.lessonRows.isEmpty && model.fileRows.isEmpty)
         #expect(model.summary == "0 da guardare · ~0 h")
         #expect(model.filesNote == "nessun file nuovo")
+    }
+
+    @Test func recentSelectionMatchesFullSort() {
+        func file(_ id: String, _ name: String, _ course: Int64, _ time: Int) -> HomeFile {
+            HomeFile(id: id, name: name, courseID: course, when: Date(timeIntervalSince1970: Double(time)), isNew: false)
+        }
+        let recent = (0..<30).map { i in file("id\(i % 9)", i % 2 == 0 ? "match\(i)" : "other\(i)", 1, i % 4) }
+        let new = (0..<8).map { i in file("id\(i)", "new\(i)", 2, i) }
+        for count in [0, 1, 4, 5, 6, 8] {
+            for query in ["", "match", "Course", "missing"] {
+                for resolve in [0, 1] {
+                    let courses = [HomeCourseInput(link: link(1, "Course One"), recentFiles: recent),
+                                   HomeCourseInput(link: link(2, "Course Two"), newFiles: Array(new.prefix(count)), recentFiles: recent.reversed().map { $0 })]
+                    let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let allNew = courses.flatMap { course in course.newFiles.map { (file: $0, link: course.link) } }
+                    let filteredNew = allNew.filter { needle.isEmpty || ($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name).localizedStandardContains(needle) }.sorted { $0.file.when > $1.file.when }
+                    let allRecent = courses.flatMap { course in course.recentFiles.map { (file: $0, link: course.link) } }
+                        .filter { needle.isEmpty || ($0.file.name + " " + $0.link.abbreviation + " " + $0.link.name).localizedStandardContains(needle) }
+                        .sorted { ($0.file.when, $0.file.id) > ($1.file.when, $1.file.id) }
+                    let shown = allNew.isEmpty ? Array(allRecent.prefix(resolve > 0 ? 5 : 6)) : Array(filteredNew.prefix(6))
+                    let ids = Set(filteredNew.map { $0.file.id })
+                    let other = !allNew.isEmpty && needle.isEmpty ? Array(allRecent.filter { !ids.contains($0.file.id) }.prefix(max(0, 5 - shown.count))) : []
+                    let model = HomeModel.make(courses: courses, toResolve: resolve, query: query)
+                    #expect(model.fileRows.map { $0.file.name + "-\($0.link.id)" } == shown.map { $0.file.name + "-\($0.link.id)" })
+                    #expect(model.otherFileRows.map { $0.file.name + "-\($0.link.id)" } == other.map { $0.file.name + "-\($0.link.id)" })
+                    #expect(model.newFilesTotal == allNew.count && model.matchingNewFilesTotal == filteredNew.count)
+                }
+            }
+        }
     }
 
     // MARK: Navigation

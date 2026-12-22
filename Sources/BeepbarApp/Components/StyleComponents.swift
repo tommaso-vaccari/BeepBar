@@ -89,6 +89,9 @@ struct ProgressHistogram: View {
     /// `.phist .hb.nw`) the bar's own background turned half blue, with no outline.
     enum NewStyle { case outline, tint }
     var newStyle: NewStyle = .outline
+    /// The widest a bar gets. A course with few lessons on a wide Home card had square 18 pt
+    /// blocks; with a cap the bars keep their slim shape and the row starts at the left.
+    var maxBarWidth: CGFloat? = nil
     @Environment(\.colorScheme) private var scheme
 
     /// The most bars one histogram draws. The mockup's `.hist` has `flex: 1` bars and no limit
@@ -120,7 +123,7 @@ struct ProgressHistogram: View {
                     // `.hb{flex:1}`: a bar is as wide as the row leaves it, never as wide as it
                     // would like to be. A shape's ideal width is 10 pt, and an HStack of many bars
                     // reported the sum to the panel's grid, which grew its columns past the panel.
-                    .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
+                    .frame(minWidth: 0, idealWidth: 0, maxWidth: maxBarWidth ?? .infinity)
                     .overlay(alignment: .bottom) {
                         GeometryReader { proxy in
                             RoundedRectangle(cornerRadius: barRadius, style: .continuous)
@@ -139,7 +142,7 @@ struct ProgressHistogram: View {
                     }
             }
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .frame(height: height)
         .wipeEntrance(delay: entranceDelay)
         .accessibilityElement(children: .ignore)
@@ -228,6 +231,88 @@ struct LessonProgressBar: View {
 /// type of the abbreviation chip (`.cab`: bold, tracking .02 em) at 10.5 pt, or smaller down to
 /// `minimumLabelSize` to fit; a tile too small for the whole abbreviation shows its colour alone,
 /// as the mockup's 20 pt sidebar tile (`.th`) carries no text beside the name.
+/// The cover of a course without a picture: a few soft shapes in the course colour and its
+/// neighbour in the palette, laid out from the course id. Every course keeps its own composition
+/// across launches and palettes (the seed is the id, the colours are read from the palette in use).
+struct CourseGeneratedArt: View {
+    struct Shape: Equatable {
+        enum Kind: Equatable { case circle, roundedRect }
+        var kind: Kind
+        /// Centre, as fractions of the cover's width and height.
+        var x: Double, y: Double
+        /// Size, as a fraction of the cover's longer side.
+        var width: Double, height: Double
+        /// Corner radius as a fraction of the shorter side of the shape.
+        var corner: Double
+        var rotation: Double
+        /// 0 and 1 lighten and darken the course colour, 2 and 3 its neighbour.
+        var tone: Int
+        var opacity: Double
+    }
+
+    let seed: UInt64
+    let hue: CourseHue
+    /// The appearance whose colours are drawn; `nil` follows the view. Home's mosaic draws its
+    /// covers in the light colours in both appearances.
+    var scheme: ColorScheme? = nil
+    @Environment(\.colorScheme) private var environmentScheme
+
+    /// The course id when there is one; otherwise a stable hash of the abbreviation (not
+    /// `hashValue`, which changes on every launch).
+    nonisolated static func seed(courseID: Int64?, abbreviation: String) -> UInt64 {
+        if let courseID { return UInt64(bitPattern: courseID) }
+        return abbreviation.utf8.reduce(0xcbf29ce484222325 as UInt64) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+    }
+
+    /// The composition for `seed`: deterministic, so tests and the gallery can pin it.
+    nonisolated static func shapes(seed: UInt64, count: Int = 5) -> [Shape] {
+        var state = seed &+ 0x632BE59BD9B4E019
+        func next() -> Double {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            z ^= z >> 31
+            return Double(z >> 11) / Double(UInt64(1) << 53)
+        }
+        return (0..<count).map { index in
+            let circle = next() < 0.5
+            let size = 0.3 + next() * 0.5
+            let aspect = circle ? 1 : 0.6 + next() * 0.8
+            return Shape(kind: circle ? .circle : .roundedRect,
+                         x: next(), y: next(), width: size, height: size * aspect,
+                         corner: circle ? 0.5 : 0.1 + next() * 0.3, rotation: next() * 90,
+                         tone: (index + Int(next() * 4)) % 4, opacity: 0.55 + next() * 0.35)
+        }
+    }
+
+    var body: some View {
+        let scheme = scheme ?? environmentScheme
+        let hues = CoursePalette.hues
+        let index = hues.firstIndex { $0.id == hue.id } ?? 0
+        let neighbour = hues.isEmpty ? hue : hues[(index + 1) % hues.count]
+        let base = hue.solid(for: scheme), other = neighbour.solid(for: scheme)
+        let tones = [base.mixed(0.7, with: .white(1)), base.shaded(0.24), other.mixed(0.72, with: .white(1)), other.shaded(0.2)]
+        let shapes = Self.shapes(seed: seed)
+        Canvas { context, size in
+            context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(base.color))
+            let side = max(size.width, size.height)
+            for shape in shapes {
+                let width = shape.width * side, height = shape.height * side
+                var layer = context
+                layer.translateBy(x: shape.x * size.width, y: shape.y * size.height)
+                layer.rotate(by: .degrees(shape.rotation))
+                let rect = CGRect(x: -width / 2, y: -height / 2, width: width, height: height)
+                let path = shape.kind == .circle ? Path(ellipseIn: rect)
+                    : Path(roundedRect: rect, cornerRadius: min(width, height) * shape.corner, style: .continuous)
+                layer.fill(path, with: .color(tones[shape.tone].color.opacity(shape.opacity)))
+            }
+        }
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+}
+
 struct CourseTileIcon: View {
     /// The `.cab` type size, the largest the label takes.
     nonisolated static let labelSize: CGFloat = BeepbarStyle.TypeSize.badge
@@ -281,6 +366,12 @@ struct CourseTileIcon: View {
         shape
             .fill(hue.solid(for: scheme).color)
             .frame(width: size, height: size)
+            .overlay {
+                if image == nil {
+                    CourseGeneratedArt(seed: CourseGeneratedArt.seed(courseID: courseID, abbreviation: abbreviation), hue: hue)
+                        .clipShape(shape)
+                }
+            }
             .overlay {
                 if let image {
                     image.resizable().scaledToFill()
@@ -779,6 +870,7 @@ struct LessonRow: View {
     var completionOrder = 0
     var playInRow = false
     var playEnabled = true
+    var playLabel: String = LessonRow.playActionLabel
     var play: () -> Void = {}
     var toggleDone: () -> Void = {}
     var toggleWatchlist: () -> Void = {}
@@ -868,12 +960,12 @@ struct LessonRow: View {
         // The buttons are hidden with opacity 0, which removes them from the VoiceOver tree, and
         // accessibility focus does not drive `focused`. The same actions are therefore exposed on
         // the row itself, always, so VoiceOver users never depend on hover (review of #336, P1-2).
-        .accessibilityAction(named: Text(Self.playActionLabel)) { if playEnabled { play() } }
+        .accessibilityAction(named: Text(playLabel)) { if playEnabled { play() } }
         .accessibilityAction(named: Text(Self.watchlistActionLabel(isInWatchlist: isInWatchlist))) { toggleWatchlist() }
     }
 
     private var playButton: some View {
-        IconButton(systemImage: "play.fill", label: Self.playActionLabel, action: play)
+        IconButton(systemImage: "play.fill", label: playLabel, action: play)
             .focused($focused, equals: .play)
             .disabled(!playEnabled)
     }

@@ -91,6 +91,8 @@ struct ScheduleRuntime {
     /// an older one does not touch the new schedule's dates when it ends.
     var generation: UInt64 = 0
     var watch: Task<Void, Never>?
+    /// The pause `watch` waits to see change; nil for the watch after a connection failure.
+    var watchPause: SchedulePause?
     /// The folder a pause was recorded for; a pause outlives neither a folder change nor Data Saver being turned off.
     var pauseRootID: UUID?
 }
@@ -123,6 +125,10 @@ extension BeepbarEngine {
         if state.sync.schedule.pause != nil, !settings.dataSaver || scheduleRuntime.pauseRootID != settings.rootID {
             state.sync.schedule.pause = nil
         }
+        // A pause's watch goes with it, also when a manual run already took the pause off the screen.
+        if scheduleRuntime.watchPause != nil, !settings.dataSaver || scheduleRuntime.pauseRootID != settings.rootID {
+            stopNetworkWatch()
+        }
         let configuration = Self.scheduleConfiguration(settings: settings, account: state.account.state, recoveryBlocked: state.courses.recoveryBlocked)
         if configuration != scheduleRuntime.configuration {
             scheduleRuntime.configuration = configuration
@@ -138,16 +144,20 @@ extension BeepbarEngine {
     // MARK: The tick
 
     /// The seam's constraint as 4.0.x reads the network (`NetworkPathConditions`).
-    var networkConditions: NetworkPathConditions {
-        let constraint = platform.network.constraint
-        return NetworkPathConditions(isSatisfied: platform.network.isReachable, isExpensive: constraint == .hotspot, isConstrained: constraint == .lowDataMode)
+    var networkConditions: NetworkPathConditions { Self.conditions(of: platform.network) }
+
+    private static func conditions(of network: any NetworkStatus) -> NetworkPathConditions {
+        let constraint = network.constraint
+        return NetworkPathConditions(isSatisfied: network.isReachable, isExpensive: constraint == .hotspot, isConstrained: constraint == .lowDataMode)
     }
 
     /// Why Data Saver would hold a run back on the network as it is now (4.0.x `dataSaverPause(for:)`: hotspot
     /// before Low Data Mode, an unusable network never pauses), or the Windows metered connection.
-    var currentPause: SchedulePause? {
-        if let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions) { return .dataSaver(pause) }
-        return platform.network.isReachable && platform.network.constraint == .metered ? .metered : nil
+    var currentPause: SchedulePause? { Self.pause(on: platform.network) }
+
+    static func pause(on network: any NetworkStatus) -> SchedulePause? {
+        if let pause = AutomaticSyncPolicy.dataSaverPause(for: conditions(of: network)) { return .dataSaver(pause) }
+        return network.isReachable && network.constraint == .metered ? .metered : nil
     }
 
     /// `.hostTick`: 4.0.x `runAutomaticSync`. The inputs are read synchronously on the actor (the seams
@@ -230,11 +240,14 @@ extension BeepbarEngine {
 
     /// While a run is deferred for a network reason the engine waits for the network to change, so the
     /// retry does not wait for the host's timer. An event stream, never a poll; one watch per deferral.
-    /// The watch ends itself at the first change that leaves the network reachable, after sending the
-    /// tick, so two quick changes cannot send two ticks.
+    /// The watch ends itself after sending the tick, so two quick changes cannot send two ticks. After a
+    /// connection failure that is the first event that leaves the network reachable, even with the same
+    /// flags; during a Data Saver pause it is the first one where the pause's cause changed or is gone (#464).
     func startNetworkWatch() {
         guard scheduleRuntime.watch == nil, !state.isShutDown else { return }
-        let task = watchTask { $0.submit(.hostTick) }
+        let pause = state.sync.schedule.pause
+        scheduleRuntime.watchPause = pause
+        let task = watchTask(keeping: pause) { $0.submit(.hostTick) }
         scheduleRuntime.watch = task
         watchBox.set(task)
     }
@@ -242,6 +255,7 @@ extension BeepbarEngine {
     func stopNetworkWatch() {
         scheduleRuntime.watch?.cancel()
         scheduleRuntime.watch = nil
+        scheduleRuntime.watchPause = nil
         watchBox.set(nil)
     }
 
@@ -261,15 +275,18 @@ extension BeepbarEngine {
         courseWatchBox.set(nil)
     }
 
-    /// Waits on `changes()`; at the first change that leaves the network reachable it sends `command`
+    /// Waits on `changes()`; at the first event that leaves the network reachable, and on another pause
+    /// than `pause` if one is given, it sends `command`
     /// through the command stream (so the decision is the engine's, serialised like any other) and
     /// ends. Holds the engine weakly: an engine nobody references ends the watch.
-    private func watchTask(_ command: @escaping @Sendable (BeepbarEngine) -> EngineStatus) -> Task<Void, Never> {
+    private func watchTask(keeping pause: SchedulePause? = nil, _ command: @escaping @Sendable (BeepbarEngine) -> EngineStatus) -> Task<Void, Never> {
         let changes = platform.network.changes()
         return Task { [weak self] in
             for await _ in changes {
                 guard let self, !Task.isCancelled else { return }
                 guard self.platform.network.isReachable else { continue }
+                // Also covers the path a monitor reports on subscription: unchanged, it is not a change.
+                if let pause, Self.pause(on: self.platform.network) == pause { continue }
                 _ = command(self)
                 return
             }

@@ -82,6 +82,20 @@ public struct SelfEnrolmentInfo: Sendable, Equatable {
     }
 }
 
+public struct GuestAccessInfo: Sendable, Equatable {
+    public let instanceID: Int64
+    public let courseID: Int64
+    public let isEnabled: Bool
+    public let passwordRequired: Bool
+
+    public init(instanceID: Int64, courseID: Int64, isEnabled: Bool, passwordRequired: Bool) {
+        self.instanceID = instanceID
+        self.courseID = courseID
+        self.isEnabled = isEnabled
+        self.passwordRequired = passwordRequired
+    }
+}
+
 /// What Moodle answered about a course or an enrolment. Session, network and HTTP failures stay
 /// `WeBeepAPIError`. No case carries Moodle's text: its wrong-key warning can quote the first
 /// character of the key.

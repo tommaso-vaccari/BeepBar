@@ -892,6 +892,7 @@ enum AllowedFunction: String {
     case coursesByField = "core_course_get_courses_by_field"
     case enrolmentMethods = "core_enrol_get_course_enrolment_methods"
     case selfEnrolmentInfo = "enrol_self_get_instance_info"
+    case guestAccessInfo = "enrol_guest_get_instance_info"
     /// The only call that writes to Moodle. BeepBar has no way to undo it.
     case selfEnrol = "enrol_self_enrol_user"
 }

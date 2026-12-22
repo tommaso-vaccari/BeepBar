@@ -1,7 +1,8 @@
 import Foundation
 
 /// Finding courses and enrolling in them. Shapes and behaviour follow Moodle 4.5
-/// (`course/externallib.php`, `enrol/externallib.php`, `enrol/self/externallib.php`).
+/// (`course/externallib.php`, `enrol/externallib.php`, `enrol/self/externallib.php`,
+/// `enrol/guest/classes/external.php`).
 /// Decoding is tolerant: only ids are required, and an unreadable element costs only itself.
 extension WeBeepAPIClient {
     public static let maxCourseSearchPageSize = 50
@@ -49,6 +50,19 @@ extension WeBeepAPIClient {
         guard let method = response.method, method.id == instanceID else { throw WeBeepAPIError.malformedPayload }
         // Moodle includes the field only when the instance has a key.
         return SelfEnrolmentInfo(method: method, keyRequired: response.enrolpassword != nil)
+    }
+
+    /// Whether this `guest` instance is open, and whether it asks for a password.
+    public func fetchGuestAccessInfo(instanceID: Int64, token: String) async throws -> GuestAccessInfo {
+        guard instanceID > 0 else { throw WeBeepAPIError.malformedPayload }
+        let data = try await request(.guestAccessInfo, token: token, fields: ["instanceid": String(instanceID)], limit: 1_048_576)
+        let response: GuestResponse = try Self.decode(data, missingRecord: .unknownMethod)
+        let info = response.instanceinfo
+        guard info.id == instanceID, let courseID = info.courseid, courseID > 0,
+              let enabled = info.status?.boolValue, let passwordRequired = info.passwordrequired?.boolValue else {
+            throw WeBeepAPIError.malformedPayload
+        }
+        return GuestAccessInfo(instanceID: instanceID, courseID: courseID, isEnabled: enabled, passwordRequired: passwordRequired)
     }
 
     /// Enrols the user. Returning means Moodle confirmed it.
@@ -202,6 +216,17 @@ private struct MethodResponse: Decodable {
             ? .available
             : .unavailable(EnrolmentBlock(moodleMessage: status?.text))
         return EnrolmentMethod(id: id, courseID: courseid, type: type, name: MoodleText.normalized(name), availability: availability)
+    }
+}
+
+private struct GuestResponse: Decodable {
+    let instanceinfo: Info
+
+    struct Info: Decodable {
+        let id: Int64
+        let courseid: Int64?
+        let status: LooseValue?
+        let passwordrequired: LooseValue?
     }
 }
 

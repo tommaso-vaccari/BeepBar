@@ -75,6 +75,16 @@ import Testing
         #expect(info.method == EnrolmentMethod(id: 4, courseID: 9, type: "self", name: "Self", availability: .available))
     }
 
+    @Test func guestInfoSaysWhetherAPasswordIsNeeded() async throws {
+        let sent = Requests()
+        let client = makeClient(sent, body: #"{"instanceinfo":{"id":4,"courseid":9,"type":"guest","name":"Guest","status":true,"passwordrequired":false},"warnings":[]}"#)
+        let info = try await client.fetchGuestAccessInfo(instanceID: 4, token: token)
+        #expect(info == GuestAccessInfo(instanceID: 4, courseID: 9, isEnabled: true, passwordRequired: false))
+        #expect(sent.bodies[0].contains("wsfunction=enrol_guest_get_instance_info"))
+        let incomplete = makeClient(Requests(), body: #"{"instanceinfo":{"id":4,"courseid":9}}"#)
+        await #expect(throws: WeBeepAPIError.malformedPayload) { try await incomplete.fetchGuestAccessInfo(instanceID: 4, token: token) }
+    }
+
     // MARK: Enrolment
 
     @Test func enrolsOnceWithTheKeyOnlyInTheBody() async throws {

@@ -118,7 +118,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5) only, and `beepbar_string_free`. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5) only, and `beepbar_string_free`. `beepbar_recovery_retry` and `beepbar_recovery_abandon_moves` (#582) reach the engine, which answers `E_UNSUPPORTED` until the runs slice gives it a sync runner. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -205,7 +205,9 @@ Any command can also return:
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY`, `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
-| `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
+| `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (recovery blocked), `BUSY` (a run, a resolution or a recovery is going) | `PENDING_CHOICES`, `SYNC_STATUS` |
+| `beepbar_recovery_retry(e)` | yes | `STATE` (recovery not blocked), `BUSY` | `PENDING_CHOICES`, `SYNC_STATUS`; `COURSES` when it succeeds |
+| `beepbar_recovery_abandon_moves(e)` | yes | `STATE` (recovery not blocked, or no pending module move), `BUSY` | as `beepbar_recovery_retry` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
 | `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
@@ -219,6 +221,9 @@ Argument rules:
 - `choice_resolve` `option` is the index into that choice's `options` array in `PENDING_CHOICES` (#461).
   - Out of range: `E_INVALID_ARGUMENT`.
   - Unknown or already resolved `choice_id`: `E_NOT_FOUND`.
+- The recovery commands are the way out of the `recoveryBlocked` phase (#582). `BUSY` means that a sync run, a course list load, a folder rename, a resolution or another recovery is going.
+  - `recovery_retry` runs the interrupted folder work again. On failure the phase goes back to `recoveryBlocked`.
+  - `recovery_abandon_moves` first gives up the interrupted module moves, then does the same. The host offers it only while the phase is `recoveryBlocked` and `PENDING_CHOICES.hasPendingModuleMoves` is true.
 
 *Decided (owner, 2026-12-18):* signing out with no account, or cancelling an idle sync, returns `OK` and emits no event.
 
@@ -323,6 +328,7 @@ Summary of the final shapes (all follow the encoding convention above):
 - **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `pause` (as in `SYNC_STATUS.schedule.pause`), `nextLesson`, `courses[]`.
 - **NOTIFICATIONS:** `lastId` (the highest id ever assigned; an ack above it is invalid) and `items[] {id, kind, title, body, actionIds, destination, createdAt}` (pending items only, ascending `id`; `title` and `body` in the engine language; `destination` is `conflicts|activity|home|recordings`). The engine keeps no last-acknowledged watermark, and its internal acknowledgement bookkeeping (excluded updates, site and folder ids) is not exported.
 - **HOME, COURSES, COURSE(id), NEWS, PENDING_CHOICES:** see the schemas. Course colours are `hueIndex` (0-9), file icons are `iconKey`. Fields with no engine source yet (lessons, materials, news) are fed through presentation inputs until #460. Pending choices come from the engine (#459).
+- **PENDING_CHOICES**, besides `count` and `items` (#582): `resolvingId` (nullable, the choice being carried out), `isRecovering` (a recovery command is running; the phase is `starting` meanwhile), `hasPendingModuleMoves` (see `beepbar_recovery_abandon_moves`) and `feedback` (nullable localized text: why the last choice was left open or failed). `feedback` is state, not an event: it stays until the next choice or recovery command clears it.
 - **TOUR:** steps with id, localized title and body, scene, labels, `anchor` (`leading|center|trailing`), `dim`, `phases[{target, hasCutOut}]`, `tags[{target, title, side, order}]` and a `script` of events (`at`, `phase` index, `tag` index, `ripple`, `notification`, `action`, and `target`, the element a click or action points at), with no geometry or cursor positions. *Resolved: owner decision on #441, 2026-12-19: semantic target ids.* The Windows UI maps each id to its own element. The ids are stable and append-only: `window`, `tray.icon`, `tray.panel`, `tray.syncButton`, `tray.nextLesson`, `tray.markDone`, `tray.courses`, `sidebar`, `sidebar.home`, `sidebar.watchlist`, `sidebar.news`, `sidebar.courses`, `sidebar.unsynced`, `course.lessons`, `course.progressBar`, `course.filters`, `course.doneCircle`, `course.materials`, `materials.preview`, `materials.contextMenu`, `materials.dragTarget`, `lecture.player`, `lecture.speed`, `lecture.markDone`, `lecture.watchlist`, `news.toolbar`, `news.syncButton`, `settings.appearance`, `settings.themeAuto`, `settings.palettes`, `settings.courseColors`, `help.menu`, `help.tour`. The step texts are still the Mac's wording; Windows copy needs owner approval (`TODO(#480)` in the engine's `TourSteps`).
 
 **Generation.** The `generation` of a read-model document is always the engine snapshot's generation. Models that also depend on host-supplied inputs (lessons, materials, news, notifications) are cached on (snapshot generation, inputs revision): the host's input source bumps the revision on any change, and the document keeps the snapshot's generation.

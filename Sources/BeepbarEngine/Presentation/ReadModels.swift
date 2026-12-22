@@ -483,6 +483,9 @@ public enum ReadModels {
                     ("options", .array(p.options.map { .string($0) })),
                 ])
             })),
+            ("resolvingId", .string(s.choices.resolvingID)), ("isRecovering", .bool(s.choices.isRecovering)),
+            ("hasPendingModuleMoves", .bool(s.choices.hasPendingModuleMoves)),
+            ("feedback", .string(s.choices.feedback?.text(for: s.language))),
         ])
     }
 

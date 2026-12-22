@@ -60,6 +60,7 @@ static void *const exported[] = {
     (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
+    (void *)beepbar_recovery_retry, (void *)beepbar_recovery_abandon_moves,
     (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
     (void *)beepbar_settings_set_auto_sync_interval, (void *)beepbar_settings_set_data_saver,
     (void *)beepbar_settings_set_notifications_enabled, (void *)beepbar_settings_set_moodle_site,
@@ -109,6 +110,8 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_set_observer(NULL, NULL, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_engine_request_shutdown(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_account_sign_out(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recovery_retry(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recovery_abandon_moves(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     beepbar_engine_destroy(NULL);
     beepbar_string_free(NULL);
     return 0;
@@ -138,11 +141,16 @@ int main(int argc, char **argv) {
     /* Unsupported commands are explicit, never silent. */
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_UNSUPPORTED);
     CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_UNSUPPORTED);
+    /* The engine's own answer: this engine has no sync runner until the runs slice. */
+    CHECK(beepbar_recovery_retry(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recovery_retry(engine) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_recovery_abandon_moves(engine) == BEEPBAR_E_UNSUPPORTED);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_recovery_retry(engine) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     /* Returns only once the callback has returned, so its results are complete. */
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);

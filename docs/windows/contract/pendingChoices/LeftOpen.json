@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "count": 2,
+  "items": [
+    {
+      "id": "c1",
+      "kind": "conflict",
+      "courseId": 101,
+      "path": "NAML/Slide/lezione-2.pdf",
+      "name": "lezione-2.pdf",
+      "directory": "NAML/Slide",
+      "detectedAt": "2026-12-18T09:20:00Z",
+      "isLocallyModified": true,
+      "options": [
+        "keepLocal",
+        "useRemote"
+      ]
+    },
+    {
+      "id": "c2",
+      "kind": "remoteMoved",
+      "courseId": 102,
+      "path": "AMSC/Dispense/notes.pdf",
+      "name": "notes.pdf",
+      "directory": "AMSC/Dispense",
+      "detectedAt": "2026-12-18T12:20:00Z",
+      "isLocallyModified": true,
+      "options": [
+        "moveMine",
+        "leaveHere"
+      ]
+    }
+  ],
+  "resolvingId": null,
+  "isRecovering": false,
+  "hasPendingModuleMoves": false,
+  "feedback": "Il file locale è cambiato nel frattempo: conflitto lasciato aperto."
+}

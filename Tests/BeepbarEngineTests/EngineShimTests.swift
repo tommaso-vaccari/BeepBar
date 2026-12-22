@@ -1,4 +1,5 @@
 #if os(Windows)
+import BeepbarCore
 import BeepbarEngine
 import Foundation
 import Testing
@@ -53,13 +54,39 @@ struct EngineShimTests {
         try #require(engineHandle(engine)).gate.deliver(.settings, 1)
 
         #expect(probe.calls == 1)
-        #expect(probe.statuses == Array(repeating: EngineStatus.state.rawValue, count: 4))
+        #expect(probe.statuses == Array(repeating: EngineStatus.state.rawValue, count: 6))
         #expect(probe.readLeftNull)
         // The same command outside the observer: not refused for state. The engine survived `destroy`.
         #expect(beepbarAccountSignOut(engine) == EngineStatus.unsupported.rawValue)
         #expect(create(json).status == EngineStatus.busy.rawValue)
         withExtendedLifetime(probe) {}
         await destroyAndWaitForRelease(engine)
+    }
+
+    /// The recovery commands return the engine's own answer (#582).
+    @Test func recoveryCommandsReturnTheEnginesAnswer() async throws {
+        #expect(beepbarRecoveryRetry(nil) == EngineStatus.invalidArgument.rawValue)
+        #expect(beepbarRecoveryAbandonMoves(nil) == EngineStatus.invalidArgument.rawValue)
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let engine = Unmanaged.passRetained(EngineHandle(engine: h.engine, gate: EngineObserverGate())).toOpaque()
+        defer { Unmanaged<EngineHandle>.fromOpaque(engine).release() }
+        #expect(beepbarRecoveryRetry(engine) == EngineStatus.state.rawValue, "nothing is blocked")
+
+        h.runner.script { _, _ in throw PendingCourseFolderRenameError() }
+        await h.runToEnd(ends: 1)
+        #expect(beepbarRecoveryAbandonMoves(engine) == EngineStatus.state.rawValue, "no module move is pending")
+        let gate = PlainGate()
+        h.runner.holdRecover(gate)
+        try #require(beepbarRecoveryRetry(engine) == EngineStatus.ok.rawValue)
+        for await _ in h.runner.recoverHeld { break }
+        #expect(beepbarRecoveryRetry(engine) == EngineStatus.busy.rawValue)
+        gate.open()
+        await h.until { !$0.choices.isRecovering && !$0.courses.recoveryBlocked }
+
+        #expect(beepbarEngineRequestShutdown(engine) == EngineStatus.ok.rawValue)
+        #expect(beepbarRecoveryRetry(engine) == EngineStatus.state.rawValue)
+        #expect(beepbarRecoveryAbandonMoves(engine) == EngineStatus.state.rawValue)
     }
 
     @Test func noCallbackAfterTheObserverIsCleared() async throws {
@@ -105,6 +132,8 @@ private let reentrantObserver: EngineObserverCallback = { context, _, _ in
     probe.statuses = [
         beepbarEngineRead(probe.engine, ReadModelID.settings.rawValue, 0, &json),
         beepbarAccountSignOut(probe.engine),
+        beepbarRecoveryRetry(probe.engine),
+        beepbarRecoveryAbandonMoves(probe.engine),
         beepbarEngineSetObserver(probe.engine, nil, nil),
         beepbarEngineRequestShutdown(probe.engine),
     ]

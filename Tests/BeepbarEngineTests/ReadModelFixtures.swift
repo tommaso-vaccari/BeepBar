@@ -165,6 +165,16 @@ enum Fx {
         // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
         out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices }))
         out.append(entry(.pendingChoices, "Empty", snapshot()))
+        // No board: a choice being carried out, one left open with a message, and a recovery retry (#582).
+        out.append(entry(.pendingChoices, "Resolving", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices; $0.choices.resolvingID = "c1" }))
+        out.append(entry(.pendingChoices, "LeftOpen", snapshot(phase: .conflicts(2, nil)) {
+            $0.choices.items = choices
+            $0.choices.feedback = SyncCopy.conflictChanged
+        }))
+        out.append(entry(.pendingChoices, "Recovering", snapshot(phase: .starting) {
+            $0.choices.isRecovering = true
+            $0.choices.hasPendingModuleMoves = true
+        }))
         // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
         out.append(entry(.settings, "Settings", snapshot()))
         out.append(entry(.settings, "SettingsSync", snapshot(language: .english) { s in

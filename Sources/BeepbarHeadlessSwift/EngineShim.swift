@@ -1,6 +1,7 @@
 // C ABI 0.2, engine lifecycle (#463 slice 1). Boundary rules: docs/windows-c-api.md, "0.2 engine contract".
 // Implemented here: create, destroy, set_observer, request_shutdown, read (SETTINGS), string_free.
-// Every other 0.2 export is in EngineUnsupported.swift and returns E_UNSUPPORTED.
+// Commands that reach the engine are in EngineCommands.swift; every other 0.2 export is in
+// EngineUnsupported.swift and returns E_UNSUPPORTED.
 
 #if os(Windows)
 import ucrt

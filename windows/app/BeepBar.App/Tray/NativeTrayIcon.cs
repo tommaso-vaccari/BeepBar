@@ -13,6 +13,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private const uint IconId = 1;
     private const uint CallbackMessage = 0x8000 + 37;
     private const uint Add = 0, Modify = 1, Delete = 2, SetVersion = 4;
+    private const uint MouseMove = 0x0200;
     private const uint SettingChange = 0x001a, DisplayChange = 0x007e, DpiChanged = 0x02e0;
     private const uint NotifyMessage = 1, NotifyIcon = 2, NotifyTip = 4, ShowTip = 0x80;
     private const uint NotifyVersion = 4;
@@ -31,6 +32,9 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
 
     /// <summary>A new taskbar did not take the icon at once.</summary>
     internal Action? Lost { get; init; }
+
+    /// <summary>The pointer is on the icon. Raised for every move.</summary>
+    internal Action? Hover { get; init; }
 
     internal bool Attach()
     {
@@ -192,6 +196,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             if (message == CallbackMessage)
             {
                 uint action = icon.version4 ? (ushort)lParam : (uint)lParam;
+                if (action == MouseMove) icon.Hover?.Invoke();
                 if (action is Select or KeySelect || (!icon.version4 && action == LeftButtonUp)) icon.toggle();
                 if (action == ContextMenu || (!icon.version4 && action == RightButtonUp)) icon.menu();
                 return 0;

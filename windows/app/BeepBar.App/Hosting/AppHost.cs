@@ -63,7 +63,7 @@ internal sealed partial class AppHost
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, tray => TrayPanel.Build(tray, _strings.GetString), OpenWindow, SyncNow, Quit);
-        _tray.PanelClosed += ReleaseMemory;
+        _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
         _engine = StartEngineAsync();
         if (!background) OpenWindow();

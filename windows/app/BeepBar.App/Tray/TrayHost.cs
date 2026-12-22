@@ -30,12 +30,14 @@ internal sealed partial class TrayHost : IDisposable
     private Window? _panel;
     private TaskbarEdge _edge;
     private bool _closing;
+    private bool _preparing;
     private bool _disposed;
 
     /// <summary>False while Windows has not accepted the icon, as early during sign-in.</summary>
     public bool IsVisible => _icon.IsRegistered;
     public bool IsPanelOpen => _panel?.AppWindow.IsVisible == true;
-    public event Action? PanelClosed;
+    /// <summary>The panel exists and is not shown: its memory is not needed now.</summary>
+    public event Action? PanelIdle;
 
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit)
     {
@@ -43,6 +45,7 @@ internal sealed partial class TrayHost : IDisposable
         _icon = new NativeTrayIcon(window, "BeepBar", () => _queue.TryEnqueue(Toggle), () => _queue.TryEnqueue(ShowMenu), TrayState.IconFile(TrayIcon.Idle, null))
         {
             Lost = () => { _attempts = 0; _retry!.Start(); },
+            Hover = Prepare,
         };
         // Explorer announces a new taskbar, but one that is only slow to answer at sign-in announces nothing.
         _retry = _queue.CreateTimer();
@@ -67,6 +70,21 @@ internal sealed partial class TrayHost : IDisposable
 
     public void OpenMain() { Hide(); _open(); }
     public void Quit() { Hide(); _quit(); }
+
+    /// <summary>
+    /// The first window loads WinUI, about 100 ms. The pointer reaches the icon before it clicks, so that is when the
+    /// panel is made: at start it would cost memory for a panel the user may never open.
+    /// </summary>
+    private void Prepare()
+    {
+        if (_panel is not null || _preparing) return;
+        _preparing = _queue.TryEnqueue(() =>
+        {
+            if (_disposed || _panel is not null) return;
+            _panel = CreatePanel();
+            PanelIdle?.Invoke();
+        });
+    }
 
     private void Toggle()
     {
@@ -105,7 +123,7 @@ internal sealed partial class TrayHost : IDisposable
             if (!_closing || _disposed) return; // opened again meanwhile
             _closing = false;
             panel.AppWindow.Hide();
-            PanelClosed?.Invoke();
+            PanelIdle?.Invoke();
         });
     }
 

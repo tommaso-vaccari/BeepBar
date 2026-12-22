@@ -67,7 +67,7 @@ public sealed class TrayTests
         var place = FlyoutPlacement.Place(new(-600, 1008, 48, 48), new(-3840, -1080, 3840, 2064), new(-3840, -1080, 3840, 2160), 404, 500, 2);
         Assert.Equal(TaskbarEdge.Bottom, place.Edge);
         Assert.Equal((808, 1000), (place.Bounds.Width, place.Bounds.Height));
-        Assert.Equal(-980, place.Bounds.X);
+        Assert.Equal((-980, 984 - 16 - 1000), (place.Bounds.X, place.Bounds.Y)); // the gap grows with the scale too
     }
 
     [Theory]
@@ -91,13 +91,101 @@ public sealed class TrayTests
         Assert.Equal(960 - 8 - 500, place.Bounds.Y);
     }
 
+    [Fact]
+    public void The_visible_taskbar_decides_the_edge_not_the_distance() => // the icon is nearer to the right edge
+        Assert.Equal(TaskbarEdge.Bottom, FlyoutPlacement.Place(new(1880, 960, 24, 24), new(0, 0, 1920, 1032), Primary, 404, 500, 1).Edge);
+
     [Theory]
-    [InlineData(1700, 1050, nameof(TaskbarEdge.Bottom))]
-    [InlineData(1700, 5, nameof(TaskbarEdge.Top))]
-    [InlineData(5, 700, nameof(TaskbarEdge.Left))]
-    [InlineData(1890, 700, nameof(TaskbarEdge.Right))]
-    public void A_taskbar_that_hides_itself_leaves_no_strip_so_the_nearest_edge_counts(int x, int y, string edge) =>
-        Assert.Equal(edge, FlyoutPlacement.Place(new(x, y, 24, 24), Primary, Primary, 404, 300, 1).Edge.ToString());
+    [InlineData(nameof(TaskbarEdge.Bottom), 1508, 292)]
+    [InlineData(nameof(TaskbarEdge.Right), 1508, 562)]
+    public void A_taskbar_that_hides_itself_leaves_no_strip_so_Windows_says_where_it_is(string edge, int x, int y)
+    {
+        var place = FlyoutPlacement.Place(new(1700, 800, 24, 24), Primary, Primary, 404, 500, 1, Enum.Parse<TaskbarEdge>(edge));
+        Assert.Equal((edge, x, y), (place.Edge.ToString(), place.Bounds.X, place.Bounds.Y));
+    }
+
+    // ----- Clicks on the icon -----
+
+    [Fact]
+    public void A_click_opens_and_the_next_one_closes()
+    {
+        var (clicks, _) = NewClicks();
+        clicks.Pressed();
+        Assert.True(clicks.Released());
+        clicks.Shown();
+        clicks.Pressed();
+        clicks.Dismissed(); // the press takes the focus from the panel
+        Assert.False(clicks.Released());
+        clicks.Pressed();
+        Assert.True(clicks.Released());
+    }
+
+    [Fact]
+    public void The_focus_can_be_gone_before_the_press_arrives()
+    {
+        var (clicks, time) = NewClicks();
+        clicks.Shown();
+        clicks.Dismissed();
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        clicks.Pressed();
+        Assert.False(clicks.Released());
+    }
+
+    [Fact]
+    public void A_click_after_the_panel_went_away_by_itself_opens_it()
+    {
+        var (clicks, time) = NewClicks();
+        clicks.Shown();
+        clicks.Dismissed(); // Esc, or a click elsewhere
+        time.Advance(TimeSpan.FromMilliseconds(400));
+        clicks.Pressed();
+        Assert.True(clicks.Released());
+    }
+
+    [Fact]
+    public void The_keyboard_opens_and_never_closes()
+    {
+        // Explorer can report one Enter twice.
+        var (clicks, _) = NewClicks();
+        Assert.True(clicks.Key());
+        clicks.Shown();
+        Assert.False(clicks.Key());
+        clicks.Dismissed();
+        Assert.True(clicks.Key());
+    }
+
+    private static (IconClicks, FakeTimeProvider) NewClicks() { var time = new FakeTimeProvider(); return (new IconClicks(time), time); }
+
+    // ----- Tooltip -----
+
+    [Theory]
+    [InlineData("Tray", "beepbar_up_to_date_356b5d", "BeepBar · tutto aggiornato")]
+    [InlineData("TraySyncing", "TraySyncing", "BeepBar · sincronizzazione in corso, 50%")]
+    [InlineData("TrayPending", "beepbar_needs_your_attention_ae9078", "BeepBar · serve una tua scelta")]
+    [InlineData("TrayOffline", "beepbar_paused_or_offline_d69f55", "BeepBar · in pausa o senza connessione")]
+    [InlineData("TrayIncomplete", "beepbar_sync_incomplete_retrying_on_its_own_f1c24e", "BeepBar · sincronizzazione incompleta, riprovo da solo")]
+    public void The_tooltip_says_what_the_icon_shows(string fixture, string key, string text)
+    {
+        var json = JsonNode.Parse(ContractTests.Fixture("tray", fixture))!.AsObject();
+        if (json["progress"] is not null) json["progress"] = 0.5;
+        string? asked = null;
+        Assert.Equal(text, TrayState.Tooltip(ContractJson.ParseReadModel<TrayModel>(json.ToJsonString()), k => { asked = k; return Italian(k); }));
+        Assert.Equal(key, asked);
+    }
+
+    [Theory]
+    [InlineData("syncing", "beepbar_checking_for_updates_d56fd0")]
+    [InlineData("cancelling", "beepbar_stopping_the_sync_b22b00")]
+    public void The_tooltip_without_a_percentage(string icon, string key)
+    {
+        var json = JsonNode.Parse(ContractTests.Fixture("tray", "Tray"))!.AsObject();
+        json["icon"] = icon;
+        Assert.Equal(Italian(key), TrayState.Tooltip(ContractJson.ParseReadModel<TrayModel>(json.ToJsonString()), Italian));
+    }
+
+    private static string Italian(string key) =>
+        System.Xml.Linq.XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Resources.it.resw")).Root!.Elements("data")
+            .Single(data => (string?)data.Attribute("name") == key).Element("value")!.Value;
 
     // ----- Read model -----
 

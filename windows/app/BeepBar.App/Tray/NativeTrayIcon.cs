@@ -17,7 +17,7 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private const uint SettingChange = 0x001a, DisplayChange = 0x007e, DpiChanged = 0x02e0;
     private const uint NotifyMessage = 1, NotifyIcon = 2, NotifyTip = 4, ShowTip = 0x80;
     private const uint NotifyVersion = 4;
-    private const uint Select = 0x400, KeySelect = 0x401, ContextMenu = 0x007b, LeftButtonUp = 0x0202, RightButtonUp = 0x0205;
+    private const uint Select = 0x400, KeySelect = 0x401, ContextMenu = 0x007b, LeftButtonDown = 0x0201, LeftButtonUp = 0x0202, RightButtonUp = 0x0205;
     private const uint Restore = 0x0112, Close = 0x0010, SetFocus = 3;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private readonly Action toggle = onToggle;
@@ -26,24 +26,34 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private bool version4;
     private string iconName = iconName;
     private string tooltip = name;
-    private (string Path, int Size, string Tip) shown;
+    private bool lightTaskbar;
+    private int size;
+    private (string Path, int Size) shownIcon;
+    private string? shownTip;
 
     internal bool IsRegistered { get; private set; }
 
-    /// <summary>A new taskbar did not take the icon at once.</summary>
+    /// <summary>Windows did not take the icon or a change to it: call <see cref="Listen"/> again later.</summary>
     internal Action? Lost { get; init; }
+
+    /// <summary>The left button went down on the icon.</summary>
+    internal Action? Press { get; init; }
+
+    /// <summary>Enter or Space on the icon; without a handler it is a click.</summary>
+    internal Action? Key { get; init; }
 
     /// <summary>The pointer is on the icon. Raised for every move.</summary>
     internal Action? Hover { get; init; }
 
     internal bool Attach()
     {
-        if (Listen() && IsRegistered) return true;
+        Listen();
+        if (IsRegistered) return true;
         Dispose();
         return false;
     }
 
-    /// <summary>Like <see cref="Attach"/>, but keeps waiting for a taskbar that is not there yet, as at sign-in.</summary>
+    /// <summary>Like <see cref="Attach"/>, but keeps waiting for a taskbar that is not there yet, as at sign-in. True when it shows all.</summary>
     internal bool Listen()
     {
         if (!instance.IsAllocated)
@@ -51,58 +61,71 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             instance = GCHandle.Alloc(this);
             if (SetWindowSubclass(window, &WindowProc, IconId, (nuint)(nint)GCHandle.ToIntPtr(instance)) == 0) { instance.Free(); return false; }
         }
+        if (IsRegistered) return Refresh();
         Register();
-        return true;
+        return IsRegistered;
     }
 
     internal void Show(string icon, string tip)
     {
         iconName = icon;
         tooltip = tip;
-        Refresh();
+        if (!Refresh()) Lost?.Invoke();
     }
 
-    private void Refresh()
+    /// <summary>Sends only what changed: a percentage in the tooltip does not load the icon again. False when Windows did not take it.</summary>
+    private bool Refresh()
     {
-        if (!IsRegistered || shown == Wanted()) return;
+        if (!IsRegistered) return true; // Register sends everything
         var data = CreateData();
-        if (!Load(ref data)) return;
-        try { ShellNotify(Modify, ref data); }
-        finally { DestroyIcon(data.Icon); }
+        bool newIcon = shownIcon != (IconPath, size);
+        if (newIcon && !LoadIcon(ref data)) return false;
+        if (shownTip != tooltip) SetTip(ref data);
+        if (data.Flags == 0) return true;
+        bool taken = ShellNotify(Modify, ref data) != 0;
+        if (data.Icon != 0) DestroyIcon(data.Icon);
+        if (taken) (shownIcon, shownTip) = ((IconPath, size), tooltip);
+        return taken;
     }
 
-    private (string Path, int Size, string Tip) Wanted()
+    private string IconPath => Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", "Icons", $"{iconName}.{(lightTaskbar ? "light" : "dark")}.ico");
+
+    private void ReadTaskbar()
     {
-        bool lightTaskbar = !Equals(Microsoft.Win32.Registry.GetValue(
+        lightTaskbar = !Equals(Microsoft.Win32.Registry.GetValue(
             @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
             "SystemUsesLightTheme", 1), 0);
-        string file = $"{iconName}.{(lightTaskbar ? "light" : "dark")}.ico";
         uint dpi = GetDpiForWindow(FindWindow("Shell_TrayWnd", null));
         // SM_CXSMICON at the taskbar's scale: the exact 16, 20, 24 or 32 px image, never one the Shell has to resize.
-        int size = GetSystemMetricsForDpi(49, dpi == 0 ? GetDpiForSystem() : dpi);
-        return (Path.Combine(AppContext.BaseDirectory, "Assets", "Tray", "Icons", file), size, tooltip);
+        size = GetSystemMetricsForDpi(49, dpi == 0 ? GetDpiForSystem() : dpi);
     }
 
-    private bool Load(ref NotifyIconData data)
+    private bool LoadIcon(ref NotifyIconData data)
     {
-        var wanted = Wanted();
-        data.Flags = NotifyMessage | NotifyIcon | NotifyTip | ShowTip;
-        data.Callback = CallbackMessage;
-        data.Icon = LoadImage(0, wanted.Path, 1, wanted.Size, wanted.Size, 0x10); // IMAGE_ICON, LR_LOADFROMFILE
-        if (data.Icon == 0) return false;
-        fixed (char* tip = data.Tip) wanted.Tip.AsSpan(0, Math.Min(wanted.Tip.Length, 127)).CopyTo(new Span<char>(tip, 128));
-        shown = wanted;
-        return true;
+        data.Icon = LoadImage(0, IconPath, 1, size, size, 0x10); // IMAGE_ICON, LR_LOADFROMFILE
+        if (data.Icon != 0) data.Flags |= NotifyIcon;
+        return data.Icon != 0;
+    }
+
+    private void SetTip(ref NotifyIconData data)
+    {
+        data.Flags |= NotifyTip | ShowTip;
+        fixed (char* tip = data.Tip) tooltip.AsSpan(0, Math.Min(tooltip.Length, 127)).CopyTo(new Span<char>(tip, 128));
     }
 
     private void Register()
     {
+        ReadTaskbar();
         var data = CreateData();
-        if (!Load(ref data)) return;
+        if (!LoadIcon(ref data)) return;
+        SetTip(ref data);
+        data.Flags |= NotifyMessage;
+        data.Callback = CallbackMessage;
         try
         {
             // A slow Explorer can answer "failed" to an icon it did add.
             IsRegistered = ShellNotify(Add, ref data) != 0 || ShellNotify(Modify, ref data) != 0;
+            if (IsRegistered) (shownIcon, shownTip) = ((IconPath, size), tooltip);
         }
         finally { DestroyIcon(data.Icon); }
         data.Version = NotifyVersion;
@@ -127,6 +150,14 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
         }
         bounds = default;
         return false;
+    }
+
+    /// <summary>The side of the screen the taskbar is on, also while it hides itself. Not from a XAML event: see TrayHost.Place.</summary>
+    internal static TaskbarEdge Edge()
+    {
+        var data = new AppBarData { Size = (uint)sizeof(AppBarData) };
+        return AppBarMessage(5, ref data) == 0 ? TaskbarEdge.Bottom // ABM_GETTASKBARPOS
+            : data.Edge switch { 0 => TaskbarEdge.Left, 1 => TaskbarEdge.Top, 2 => TaskbarEdge.Right, _ => TaskbarEdge.Bottom };
     }
 
     internal bool CursorIsOverIcon()
@@ -192,12 +223,18 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
                 icon.Register();
                 if (!icon.IsRegistered) icon.Lost?.Invoke();
             }
-            if (message is SettingChange or DisplayChange or DpiChanged) icon.Refresh();
+            if (message is SettingChange or DisplayChange or DpiChanged)
+            {
+                icon.ReadTaskbar();
+                if (!icon.Refresh()) icon.Lost?.Invoke();
+            }
             if (message == CallbackMessage)
             {
                 uint action = icon.version4 ? (ushort)lParam : (uint)lParam;
                 if (action == MouseMove) icon.Hover?.Invoke();
-                if (action is Select or KeySelect || (!icon.version4 && action == LeftButtonUp)) icon.toggle();
+                if (action == LeftButtonDown) icon.Press?.Invoke();
+                if (action == KeySelect && icon.Key is not null) icon.Key();
+                else if (action is Select or KeySelect || (!icon.version4 && action == LeftButtonUp)) icon.toggle();
                 if (action == ContextMenu || (!icon.version4 && action == RightButtonUp)) icon.menu();
                 return 0;
             }
@@ -233,6 +270,16 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct AppBarData
+    {
+        public uint Size;
+        public nint Window;
+        public uint Callback, Edge;
+        public Rectangle Bounds;
+        public nint Parameter;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct Rectangle { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
     private struct Point { public int X, Y; }
@@ -241,6 +288,8 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
     private static partial int ShellNotify(uint message, ref NotifyIconData data);
     [LibraryImport("shell32.dll", EntryPoint = "Shell_NotifyIconGetRect")]
     private static partial int ShellNotifyIconGetRect(ref NotifyIconIdentifier identifier, out Rectangle rectangle);
+    [LibraryImport("shell32.dll", EntryPoint = "SHAppBarMessage")]
+    private static partial nuint AppBarMessage(uint message, ref AppBarData data);
     [LibraryImport("comctl32.dll")]
     private static partial int SetWindowSubclass(nint hwnd, delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nuint, nuint, nint> callback, nuint id, nuint reference);
     [LibraryImport("comctl32.dll")]

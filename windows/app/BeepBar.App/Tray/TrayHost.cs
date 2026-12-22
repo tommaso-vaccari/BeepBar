@@ -25,10 +25,13 @@ internal sealed partial class TrayHost : IDisposable
     private readonly Func<string, string> _text;
     private readonly Func<TrayHost, FrameworkElement> _content;
     private readonly Action _open, _sync, _quit;
+    private readonly IconClicks _clicks = new(TimeProvider.System);
     private int _attempts;
     private TrayModel? _model;
     private Window? _panel;
     private TaskbarEdge _edge;
+    private RectInt32 _iconBounds;
+    private TaskbarEdge _taskbar;
     private bool _closing;
     private bool _preparing;
     private bool _disposed;
@@ -42,10 +45,12 @@ internal sealed partial class TrayHost : IDisposable
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit)
     {
         (_text, _content, _open, _sync, _quit) = (text, content, open, sync, quit);
-        _icon = new NativeTrayIcon(window, "BeepBar", () => _queue.TryEnqueue(Toggle), () => _queue.TryEnqueue(ShowMenu), TrayState.IconFile(TrayIcon.Idle, null))
+        _icon = new NativeTrayIcon(window, "BeepBar", () => Queue(Clicked), () => _queue.TryEnqueue(ShowMenu), TrayState.IconFile(TrayIcon.Idle, null))
         {
             Lost = () => { _attempts = 0; _retry!.Start(); },
             Hover = Prepare,
+            Press = () => _queue.TryEnqueue(_clicks.Pressed),
+            Key = () => Queue(started => { if (_clicks.Key()) Open(started); }),
         };
         // Explorer announces a new taskbar, but one that is only slow to answer at sign-in announces nothing.
         _retry = _queue.CreateTimer();
@@ -57,9 +62,13 @@ internal sealed partial class TrayHost : IDisposable
 
     private void Register()
     {
-        if (_disposed || _icon.IsRegistered) return;
-        _icon.Listen();
-        if (!_icon.IsRegistered && ++_attempts < 10) _retry.Start();
+        if (!_disposed && !_icon.Listen() && ++_attempts < 10) _retry.Start();
+    }
+
+    private void Queue(Action<long> action)
+    {
+        long started = Stopwatch.GetTimestamp();
+        _queue.TryEnqueue(() => { if (!_disposed) action(started); });
     }
 
     public void Update(TrayModel? model)
@@ -86,19 +95,22 @@ internal sealed partial class TrayHost : IDisposable
         });
     }
 
-    private void Toggle()
+    private void Clicked(long started)
     {
-        if (_disposed) return;
-        // A click on the icon first takes the focus from the panel, which is closing by now.
-        if (IsPanelOpen && !_closing) { Hide(); _icon.ReturnFocus(); return; }
-        Open();
+        if (_clicks.Released()) Open(started);
+        else { Hide(); _icon.ReturnFocus(); }
     }
 
-    private void Open()
+    /// <param name="started">When the click arrived.</param>
+    private void Open(long started)
     {
-        long started = Stopwatch.GetTimestamp();
         var panel = _panel ??= CreatePanel();
         _closing = false;
+        _clicks.Shown();
+        // Read once: the overflow area closes, and its icon goes, when the panel takes the focus.
+        PointInt32 anchor = _icon.Anchor();
+        if (!_icon.TryGetBounds(out _iconBounds)) _iconBounds = new RectInt32(anchor.X, anchor.Y, 0, 0);
+        _taskbar = NativeTrayIcon.Edge();
         Place(panel);
         Animate((FrameworkElement)panel.Content, opening: true);
         panel.Activate();
@@ -113,10 +125,11 @@ internal sealed partial class TrayHost : IDisposable
         }
     }
 
-    private void Hide()
+    public void Hide()
     {
         if (!IsPanelOpen || _closing) return;
         _closing = true;
+        _clicks.Dismissed();
         var panel = _panel!;
         Animate((FrameworkElement)panel.Content, opening: false, () =>
         {
@@ -135,13 +148,13 @@ internal sealed partial class TrayHost : IDisposable
         presenter.IsResizable = presenter.IsMaximizable = presenter.IsMinimizable = false;
         presenter.IsAlwaysOnTop = true;
         window.AppWindow.SetPresenter(presenter);
-        window.AppWindow.IsShownInSwitchers = false;
+        try { window.AppWindow.IsShownInSwitchers = false; }
+        catch (NotImplementedException) { } // Explorer is not running, so there is no taskbar to be on
         int round = 2; // DWMWCP_ROUND: a window without a border gets no rounded corners by itself
         _ = DwmSetWindowAttribute(WindowNative.GetWindowHandle(window), 33, ref round, sizeof(int));
         window.Activated += (_, e) =>
         {
-            // The icon decides when the click that took the focus was on the icon.
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !_icon.CursorIsOverIcon()) Hide();
+            if (e.WindowActivationState == WindowActivationState.Deactivated) Hide();
         };
         window.AppWindow.Closing += (_, e) =>
         {
@@ -155,15 +168,15 @@ internal sealed partial class TrayHost : IDisposable
         content.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
         content.KeyboardAccelerators.Add(escape);
         // Controls get their templates, and so their real height, only once they are in a shown window.
-        content.Loaded += (_, _) => { if (!_disposed) Place(window); };
+        content.Loaded += (_, _) => { if (!_disposed && IsPanelOpen) Place(window); };
         return window;
     }
 
+    /// <summary>Runs inside XAML's layout too, so it must not ask the Shell: that handles other messages meanwhile, and WinUI ends the process.</summary>
     private void Place(Window window)
     {
-        PointInt32 anchor = _icon.Anchor();
-        if (!_icon.TryGetBounds(out RectInt32 icon)) icon = new RectInt32(anchor.X, anchor.Y, 0, 0);
-        var display = DisplayArea.GetFromPoint(anchor, DisplayAreaFallback.Primary);
+        PixelRect icon = Pixels(_iconBounds);
+        var display = DisplayArea.GetFromPoint(new PointInt32(icon.CenterX, icon.CenterY), DisplayAreaFallback.Primary);
         // Moving first gives the window the scale of the monitor that shows the icon.
         if (DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).DisplayId != display.DisplayId)
             window.AppWindow.Move(new PointInt32(display.WorkArea.X, display.WorkArea.Y));
@@ -171,7 +184,8 @@ internal sealed partial class TrayHost : IDisposable
         double scale = dpi == 0 ? 1 : dpi / 96.0;
         var content = (FrameworkElement)window.Content;
         content.Measure(new Windows.Foundation.Size(PanelWidth, display.WorkArea.Height / scale));
-        (PixelRect bounds, _edge) = FlyoutPlacement.Place(Pixels(icon), Pixels(display.WorkArea), Pixels(display.OuterBounds), PanelWidth, content.DesiredSize.Height, scale);
+        (PixelRect bounds, _edge) = FlyoutPlacement.Place(icon, Pixels(display.WorkArea), Pixels(display.OuterBounds),
+            PanelWidth, content.DesiredSize.Height, scale, _taskbar);
         window.AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
 
@@ -183,7 +197,9 @@ internal sealed partial class TrayHost : IDisposable
         if (!new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
         {
             visual.StopAnimation("Opacity");
+            visual.StopAnimation("Translation"); // the last close may have left it moved
             visual.Opacity = 1;
+            visual.Properties.InsertVector3("Translation", Vector3.Zero);
             done?.Invoke();
             return;
         }

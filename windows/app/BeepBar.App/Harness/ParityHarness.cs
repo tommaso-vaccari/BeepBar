@@ -96,8 +96,7 @@ internal static partial class ParityHarness
 
     private static Window Show(string board, Page page, string snapshot)
     {
-        using var json = typeof(ParityHarness).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
-        var native = new FixtureNative(new ParityFixtures(json).Documents(page.State ?? board));
+        var native = FixtureNative.Of(page.State ?? board);
         var clock = new ParityClock();
         var engine = Engine.Create(native, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
         var content = page.Build(new ParityContext(engine, clock, HomePreview.ItalianTexts()));

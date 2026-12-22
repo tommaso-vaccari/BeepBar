@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -140,7 +141,9 @@ internal sealed partial class AppHost
         bool opened = await Task.Run(() =>
         {
             if (!Directory.Exists(root)) return false;
-            Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { root } })?.Dispose();
+            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            try { Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { root } })?.Dispose(); }
+            catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy
             return true;
         });
         if (!opened) OpenWindow();
@@ -181,6 +184,15 @@ internal sealed partial class AppHost
         Application.Current.Exit();
     }
 
+    private static IBeepbarNative Native()
+    {
+#if DEBUG
+        // The whole app on the state of a parity board: for checks of a Core that has no engine yet (#463).
+        if (Environment.GetEnvironmentVariable("BEEPBAR_TEST_FIXTURE") is { Length: > 0 } board) return FixtureNative.Of(board);
+#endif
+        return new BeepbarNative();
+    }
+
     private async Task<EngineHost?> StartEngineAsync()
     {
         string data = DataDirectory;
@@ -188,7 +200,7 @@ internal sealed partial class AppHost
         string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en";
         string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = data, logDir = Path.Combine(data, "Logs"), language, channel = "stable" });
         var ui = new DispatcherQueueDispatcher(_queue);
-        var (engine, status) = await Task.Run(() => (Engine.Create(new BeepbarNative(), ui, TimeProvider.System, config, out int result), result));
+        var (engine, status) = await Task.Run(() => (Engine.Create(Native(), ui, TimeProvider.System, config, out int result), result));
         if (engine is null)
         {
             // Unsupported is a Core without the 0.2 engine yet (#463): the shell runs without one.

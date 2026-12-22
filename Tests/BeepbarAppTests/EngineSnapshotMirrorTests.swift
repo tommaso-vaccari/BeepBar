@@ -179,6 +179,27 @@ struct EngineSnapshotMirrorTests {
         mirror.stop()
     }
 
+    @Test @MainActor func aRefreshThatIsNotNewerIsNotApplied() {
+        let source = FakeSnapshotSource(snapshot(0))
+        let queue = ControlledMainQueue()
+        var delivered: [UInt64] = []
+        let mirror = EngineSnapshotMirror(source: source, enqueue: queue.enqueue) { delivered.append($0.generation) }
+        mirror.start()
+        source.publish(snapshot(2))
+        queue.runFirst()
+
+        source.publish(snapshot(2))
+        queue.runFirst()
+        #expect(delivered == [0, 2])
+        source.publish(snapshot(1))
+        queue.runFirst()
+        #expect(delivered == [0, 2])
+        source.publish(snapshot(3))
+        queue.runFirst()
+        #expect(delivered == [0, 2, 3])
+        mirror.stop()
+    }
+
     @Test @MainActor func boundsPendingUIWorkDuringAnEventBurst() {
         let source = FakeSnapshotSource(snapshot(0))
         let queue = ControlledMainQueue()

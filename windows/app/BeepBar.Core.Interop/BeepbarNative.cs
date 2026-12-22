@@ -27,6 +27,12 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
 
     public int EngineRequestShutdown(nint engine) => Guard(() => NativeMethods.beepbar_engine_request_shutdown(engine));
 
+    public int EngineSyncStart(nint engine, int scope, long courseId) => Guard(() => NativeMethods.beepbar_engine_sync_start(engine, scope, courseId));
+    public int EngineHostTick(nint engine) => Guard(() => NativeMethods.beepbar_host_tick(engine));
+    public int EngineSetNetwork(nint engine, bool reachable, bool metered)
+        => Guard(() => NativeMethods.beepbar_host_set_network(engine, reachable ? 1 : 0, metered ? 1 : 0));
+    public int EngineSetPower(nint engine, bool lowPower) => Guard(() => NativeMethods.beepbar_host_set_power(engine, lowPower ? 1 : 0));
+
     public void EngineDestroy(nint engine)
     {
         try { NativeMethods.beepbar_engine_destroy(engine); } catch (EntryPointNotFoundException) { }

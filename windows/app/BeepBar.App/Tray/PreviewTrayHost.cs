@@ -12,7 +12,6 @@ namespace BeepBar.App;
 internal sealed partial class PreviewTrayHost
 {
     internal const int PanelWidth = 404; // Final win.css .pnl rule
-    private const int AnchorGap = 8;
     private readonly Window main;
     private readonly NativeTrayIcon icon;
     private readonly Func<string, string> localize;
@@ -132,24 +131,9 @@ internal sealed partial class PreviewTrayHost
         var root = (FrameworkElement)window.Content;
         double contentWidth = Math.Min(PanelWidth, work.Width / scale);
         root.Measure(new Windows.Foundation.Size(contentWidth, work.Height / scale));
-        int width = Math.Min((int)Math.Round(contentWidth * scale), work.Width);
-        int height = Math.Min((int)Math.Ceiling(root.DesiredSize.Height * scale), work.Height);
-        int gap = (int)Math.Round(AnchorGap * scale);
-        icon.TryGetBounds(out RectInt32 iconBounds);
-        if (iconBounds.Width == 0) iconBounds = new RectInt32(anchor.X, anchor.Y, 0, 0);
-
-        int workRight = work.X + work.Width;
-        int workBottom = work.Y + work.Height;
-        int x = anchor.X - width / 2;
-        int y = Math.Min(workBottom, iconBounds.Y - gap) - height;
-        if (anchor.Y < work.Y) y = Math.Max(work.Y, iconBounds.Y + iconBounds.Height + gap);
-        else if (anchor.X < work.X || anchor.X >= workRight)
-        {
-            x = anchor.X < work.X ? work.X : workRight - width;
-            y = anchor.Y - height / 2;
-        }
-        x = Math.Clamp(x, work.X, workRight - width);
-        y = Math.Clamp(y, work.Y, workBottom - height);
+        if (!icon.TryGetBounds(out RectInt32 iconBounds)) iconBounds = new RectInt32(anchor.X, anchor.Y, 0, 0);
+        var (x, y, width, height) = FlyoutPlacement.Place(Pixels(iconBounds), Pixels(work), Pixels(display.OuterBounds),
+            contentWidth, root.DesiredSize.Height, scale).Bounds;
         if (window.AppWindow.IsVisible)
         {
             // The borderless panel has the same client and window bounds. A single native
@@ -160,6 +144,8 @@ internal sealed partial class PreviewTrayHost
         window.AppWindow.ResizeClient(new SizeInt32(width, height));
         window.AppWindow.Move(new PointInt32(x, y));
     }
+
+    private static PixelRect Pixels(RectInt32 r) => new(r.X, r.Y, r.Width, r.Height);
 
     private void HidePanel()
     {

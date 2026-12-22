@@ -19,6 +19,8 @@ public sealed unsafe class Engine : IDisposable
     private readonly EngineHandle _handle;
     private GCHandle _context;
     private volatile bool _disposed;
+    // Continuations never run on the Core thread that completes it.
+    private readonly TaskCompletionSource _shutdownReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public event Action<EngineEvent>? EventReceived;
 
@@ -61,6 +63,18 @@ public sealed unsafe class Engine : IDisposable
         return status;
     }
 
+    /// <summary>
+    /// Completes with the engine's last event after <see cref="RequestShutdown"/>. Set on the Core thread, so it can be
+    /// waited for even when the UI thread no longer runs its queue (the end of the Windows session).
+    /// </summary>
+    public Task ShutdownReady => _shutdownReady.Task;
+
+    /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>
+    public int SyncAll() => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 0, 0);
+    public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
+    public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
+    public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);
+
     public int RequestShutdown() => _disposed ? Status.State : _native.EngineRequestShutdown(_handle.DangerousGetHandle());
 
     public void Dispose()
@@ -84,6 +98,7 @@ public sealed unsafe class Engine : IDisposable
 
     private void Post(int kind, ulong generation)
     {
+        if (kind == EngineEventKind.ShutdownReady) _shutdownReady.TrySetResult();
         long received = _time.GetTimestamp();
         _dispatcher.TryEnqueue(() =>
         {

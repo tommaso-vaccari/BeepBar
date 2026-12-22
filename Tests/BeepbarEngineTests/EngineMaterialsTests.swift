@@ -273,7 +273,7 @@ struct EngineMaterialsTests {
         defer { h.remove() }
         #expect(await h.run(Self.rename) == .ok)
         await h.until { $0.materials.undoDepth == 1 && $0.materials.loadingCourseID == nil }
-        let owner = try #require(await h.engine.courseRuntime.userID)
+        let owner = Int(try #require(await h.engine.validatedIdentity?.owner.userID))
         for (token, user, depth) in [("SAME", owner, 1), ("OTHER", owner + 1, 0)] {
             h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
             h.install.api.answer(token, userID: user, .success([remoteCourse(1, "Analisi")]))

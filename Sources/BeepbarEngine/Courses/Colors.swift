@@ -114,7 +114,7 @@ struct CourseColorStore {
 extension BeepbarEngine {
     /// `nil` until the account's id is known: at launch Moodle has not answered yet (as 4.0.x `courseColorScope`).
     private var courseColors: CourseColorStore? {
-        (state.account.userID ?? courseRuntime.userID).map {
+        (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }).map {
             CourseColorStore(settings: platform.settings, siteID: courseSite.id, userID: $0)
         }
     }

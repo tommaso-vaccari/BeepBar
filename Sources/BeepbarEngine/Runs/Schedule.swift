@@ -98,10 +98,12 @@ struct ScheduleRuntime {
 extension BeepbarEngine {
     // MARK: Configuration
 
-    static func scheduleConfiguration(settings: EngineSettings, account: AccountState, recoveryBlocked: Bool) -> ScheduleConfiguration {
+    static func scheduleConfiguration(
+        settings: EngineSettings, account: AccountState, recoveryBlocked: Bool, rootAllowed: Bool
+    ) -> ScheduleConfiguration {
         ScheduleConfiguration(
             enabled: settings.autoSync, interval: settings.autoSyncInterval, connected: account == .connected,
-            rootConfigured: settings.rootPath != nil, hasEnabledCourses: !settings.enabledCourses.isEmpty, recoveryBlocked: recoveryBlocked)
+            rootConfigured: rootAllowed && settings.rootPath != nil, hasEnabledCourses: !settings.enabledCourses.isEmpty, recoveryBlocked: recoveryBlocked)
     }
 
     static func apply(_ configuration: ScheduleConfiguration, to sync: inout SyncStatusSnapshot, now: Date) {
@@ -123,7 +125,9 @@ extension BeepbarEngine {
         if state.sync.schedule.pause != nil, !settings.dataSaver || scheduleRuntime.pauseRootID != settings.rootID {
             state.sync.schedule.pause = nil
         }
-        let configuration = Self.scheduleConfiguration(settings: settings, account: state.account.state, recoveryBlocked: state.courses.recoveryBlocked)
+        let configuration = Self.scheduleConfiguration(
+            settings: settings, account: state.account.state, recoveryBlocked: state.courses.recoveryBlocked,
+            rootAllowed: rootAllowsSchedule)
         if configuration != scheduleRuntime.configuration {
             scheduleRuntime.configuration = configuration
             scheduleRuntime.generation += 1
@@ -164,7 +168,7 @@ extension BeepbarEngine {
         let settings = state.settings
         let busy = state.sync.activeOperationID != nil || state.courses.isLoading || courseRuntime.adoptingRoot
             || state.courses.renamingCourseID != nil || choiceRuntime.task != nil
-        let configured = settings.rootID != nil && settings.rootPath != nil && platform.syncRunner != nil
+        let configured = settings.rootID != nil && rootAllowsSchedule && platform.syncRunner != nil
             && state.account.state == .connected && !state.courses.recoveryBlocked
         let decision = AutomaticSyncPolicy.decision(
             lowPowerMode: platform.power.isLowPower, busy: busy, configured: configured, dataSaverEnabled: settings.dataSaver,

@@ -111,6 +111,19 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         (started, startedContinuation) = AsyncStream.makeStream(of: String.self)
     }
 
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        try await inner.classifyRoot(root, owner: owner)
+    }
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await inner.rootOwner(rootID: rootID) }
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID? {
+        try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
+    }
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        try await inner.bindRoot(id: id, owner: owner, stillValid: stillValid)
+    }
+
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
     var log: [String] { lock.withLock { events } }
     func holdScopeReads() { lock.withLock { holdScopes = true } }

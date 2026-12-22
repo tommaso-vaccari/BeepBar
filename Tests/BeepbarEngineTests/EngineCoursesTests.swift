@@ -28,6 +28,9 @@ struct EngineCoursesTests {
             let gate = RootOperationGate()
             let rootID = UUID()
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
+            // The folder is the account's (#581): the user `FakeCourseAPI` answers with by default.
+            let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 1))
+            _ = try await database.bindRoot(id: rootID, owner: owner)
             if seed {
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Analisi", localFolder: "Analisi I", enabled: true))
                 try await database.upsertScope(SyncScope(rootID: rootID, courseID: 2, displayName: "Fisica", localFolder: "Fisica", enabled: false))
@@ -35,6 +38,11 @@ struct EngineCoursesTests {
             let fakes = FakePlatform(token: token)
             fakes.settings.set(.string(root.path), for: EngineSettings.Key.rootPath)
             fakes.settings.set(.string(rootID.uuidString), for: EngineSettings.Key.rootID)
+            // User 1 signed in here before with token "A" (#581): its saved list shows folder names.
+            let verified = VerifiedIdentityRecord(
+                siteID: owner.siteID, userID: owner.userID,
+                fingerprint: CourseListSnapshot.credentialFingerprint(token: "A", siteID: owner.siteID))
+            fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity)
             if seed { fakes.settings.set(.strings(["1"]), for: EngineSettings.Key.enabledCourses) }
             return Install(
                 root: root, database: database, rootID: rootID, storeFolder: root.appendingPathComponent("support", isDirectory: true),

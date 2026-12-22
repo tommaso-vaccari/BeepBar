@@ -136,6 +136,8 @@ extension BeepbarEngine {
         if failure == nil {
             courseRuntime.folders[courseID] = folder
             rebuildCourseSnapshot()
+            state.materials.files[courseID] = nil
+            if materialsRuntime.openCourseID == courseID { refreshOpenMaterials() }
         } else if pending {
             state.courses.recoveryBlocked = true
             state.courses.renameErrors[courseID] = CourseMessages.pendingRename

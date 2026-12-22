@@ -22,7 +22,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         if existing == nil, let picked = root.legacyPath, picked != root.path { legacy = try await database.rootID(canonicalPath: picked) }
         let id = existing ?? legacy ?? UUID()
         try await database.registerRoot(id: id, canonicalPath: root.path, securityBookmark: root.bookmark)
-        let report = try await gate.withLease(.recovering) {
+        let report = try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             try await RecoveryCoordinator(rootID: id, database: database, fileStore: try FileStore(root: url)).recover()
         }
         guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
@@ -53,7 +53,7 @@ extension BeepbarEngine {
     /// one still running (`rootSerial`). Refused (`.busy`) while a run is active, as 4.0.x `chooseRoot` does.
     func beginSetRoot(_ path: String) -> CourseOutcome {
         guard let access = platform.rootAccess, let store = platform.courseScopes else { return .rejected(.unsupported) }
-        guard state.courses.renamingCourseID == nil, !state.sync.isActive, choiceRuntime.task == nil else { return .rejected(.busy) }
+        guard state.courses.renamingCourseID == nil, !state.sync.isActive, choiceRuntime.task == nil, !state.isMovingFolders else { return .rejected(.busy) }
         courseRuntime.rootSerial += 1
         let serial = courseRuntime.rootSerial
         state.courses.rootError = nil
@@ -82,12 +82,16 @@ extension BeepbarEngine {
         }
         // A run or choice may have started while registration was awaiting Core. Keep the
         // current folder until the operation finishes, as 4.0.x `useRoot` does for a run (#167).
-        guard !state.sync.isActive, choiceRuntime.task == nil else {
+        guard !state.sync.isActive, choiceRuntime.task == nil, !state.isMovingFolders else {
             platform.log.log(.info, "root change discarded: a folder operation is active")
+            state.courses.rootError = SyncCopy.folderBusy
+            publish([.courses], rejection: nil)
             return
         }
         guard case .success(let (root, id)) = result else {
-            if !(result.error is CancellationError) { state.courses.rootError = CourseMessages.rootUnusable }
+            if !(result.error is CancellationError) {
+                state.courses.rootError = result.error is RootOperationGateError ? SyncCopy.folderBusy : CourseMessages.rootUnusable
+            }
             publish([.courses], rejection: nil)
             return
         }
@@ -105,6 +109,12 @@ extension BeepbarEngine {
         state.courses.recoveryBlocked = false
         // The old folder's choices are not the new folder's (the new one's are read by restoreSyncResult).
         purgeChoices()
+        // The page on screen stays open: its files are read from the new folder once that is adopted.
+        let openCourseID = materialsRuntime.openCourseID
+        purgeMaterials()
+        materialsRuntime.openCourseID = openCourseID
+        retireOrganize()
+        closeModuleFolders()
         // The old folder's result and announcements are not the new folder's (#457, #410).
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil
@@ -149,6 +159,7 @@ extension BeepbarEngine {
             if !refreshAfter, let token = (try? platform.credentials.load()) ?? nil { saveConfirmedCourseList(confirmed, token: token) }
         }
         rebuildCourseSnapshot()
+        refreshOpenMaterials()
         if refreshAfter { events.append(contentsOf: beginRefresh().extra) }
         publish(events, rejection: nil)
         // The new folder's own saved result, if it has one.

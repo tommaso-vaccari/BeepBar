@@ -95,6 +95,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private let inner: any CourseScopeStore
     private let lock = NSLock()
     private var holdScopes = false
+    private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
     private var failScopes: (any Error)?
     private var events: [String] = []
@@ -134,7 +135,13 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         waiter?.resume()
     }
 
-    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
+    /// Runs once the folder is registered, before the engine hears of it.
+    func afterAdopting(_ hook: @escaping @Sendable () async -> Void) { lock.withLock { adopted = hook } }
+    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
+        let id = try await inner.adoptRoot(root)
+        await lock.withLock { adopted }?()
+        return id
+    }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
         let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }

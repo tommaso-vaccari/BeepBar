@@ -227,9 +227,11 @@ extension BeepbarEngine {
         runtime.trigger = .manual
         state.sync.activeOperationID = nil
         state.sync.progress = nil
+        // The run may have changed the files on screen.
+        refreshOpenMaterials()
     }
 
-    private func loadRunToken() throws -> String {
+    func loadRunToken() throws -> String {
         do {
             guard let token = try platform.credentials.load() else { throw CredentialStoreError.absent }
             return token
@@ -426,7 +428,7 @@ extension BeepbarEngine {
         platform.log.log(.error, "sync stopped: credential unavailable")
         conclude(operationID, outcome: .credentialUnavailable, phase: error == .write ? .failed(.credentialUnavailable) : .loginRequired) {
             guard error != .write else { return [] }
-            resetAccount()
+            loseAccount()
             return [.account]
         }
     }

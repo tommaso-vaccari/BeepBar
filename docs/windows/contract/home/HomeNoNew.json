@@ -154,7 +154,8 @@
         "modified": "2026-12-17T11:20:00Z",
         "bytes": 120000,
         "state": "synced",
-        "updatedOnMoodle": false
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
       }
     },
     {
@@ -169,7 +170,8 @@
         "modified": "2026-12-17T07:20:00Z",
         "bytes": 120000,
         "state": "synced",
-        "updatedOnMoodle": false
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
       }
     },
     {
@@ -184,7 +186,8 @@
         "modified": "2026-12-16T09:20:00Z",
         "bytes": 120000,
         "state": "synced",
-        "updatedOnMoodle": false
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
       }
     }
   ],

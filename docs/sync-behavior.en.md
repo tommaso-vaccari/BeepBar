@@ -388,6 +388,7 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 | Situation | What happens | How to go on |
 |---|---|---|
 | You update from a version that did not record owners, and the sign-in stored then is confirmed with the same folder | The folder becomes yours without asking | — |
+| After the update, BeepBar starts with a different stored sign-in before the folder was yours, even if the first one comes back later | BeepBar asks you to confirm the folder is yours | Confirm, or choose another folder |
 | You update while signed out, or the sign-in had expired and you sign in again | BeepBar asks you to confirm the folder is yours | Confirm, or choose another folder |
 | The update finds that the earlier version had accepted another account | The folder stays closed | Sign in with that account, or choose another folder |
 | You choose an empty folder (files the system adds by itself do not count) | It becomes yours | — |

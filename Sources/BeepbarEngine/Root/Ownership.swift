@@ -370,7 +370,13 @@ extension BeepbarEngine {
             // A record this build cannot read binds nothing.
             guard case .data(let data) = value, let record = try? JSONDecoder().decode(LegacyRootRecord.self, from: data),
                   record.version == 1 else { return nil }
-            return record
+            // Another token stored since: the upgrade's sign-in no longer binds, even if it comes back.
+            guard let stored = record.fingerprint, let token,
+                  stored != CourseListSnapshot.credentialFingerprint(token: token, siteID: record.siteID) else { return record }
+            var retired = record
+            retired.fingerprint = nil
+            if let data = try? JSONEncoder().encode(retired) { platform.settings.set(.data(data), for: EngineSettings.Key.legacyRootRecord) }
+            return retired
         }
         let site = MoodleSite.site(id: settings.moodleSite).id
         let prior = platform.priorAccount?()

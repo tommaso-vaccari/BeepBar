@@ -162,6 +162,24 @@ struct EngineRootOwnershipTests {
 
     // MARK: Contradicting evidence
 
+    /// Another token was stored in between (a build without owners, another account): the sign-in of
+    /// the upgrade no longer proves anything.
+    @Test func aDifferentStoredSignInEndsTheSilentBinding() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        for token in ["A", "B"] {
+            try install.fakes.credentials.save(token)
+            let launch = await start(install)
+            launch.engine.requestShutdown()
+            await launch.until { $0.isShutDown }
+        }
+        try install.fakes.credentials.save("A")
+        let app = await start(install)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+    }
+
     @Test func anotherAcceptedAccountRefusesTheUpgrade() async throws {
         let install = try await Install.make(owned: false)
         defer { install.remove() }

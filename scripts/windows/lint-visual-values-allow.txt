@@ -2,3 +2,4 @@
 #   windows/app/BeepBar.App/Views/Foo.xaml:12   # why this literal is not a theme resource
 #   windows/app/BeepBar.App/Views/Foo.xaml      # whole file
 windows/app/BeepBar.App/Pages/Lecture/LecturePreview.cs:18  # win.css .pfull uses a fixed video matte in all app palettes.
+windows/app/BeepBar.App/Harness/SelfTestPage.cs  # parity.py checks the capture against these exact colours.

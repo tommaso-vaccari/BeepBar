@@ -1,0 +1,53 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.App;
+
+/// <summary>
+/// The engine state behind each board: Fixtures.json holds one state, and for each board only the members that differ.
+/// The documents have the shape of the real read models (ParityFixtureTests), so a page cannot tell them from the Core's.
+/// </summary>
+internal sealed class ParityFixtures
+{
+    private readonly JsonObject _base;
+    private readonly JsonObject _boards;
+
+    public ParityFixtures(Stream json)
+    {
+        var root = JsonNode.Parse(json)!;
+        (_base, _boards) = (root["base"]!.AsObject(), root["boards"]!.AsObject());
+    }
+
+    public IEnumerable<string> Boards => _boards.Select(board => board.Key);
+
+    /// <summary>The read model documents of a board, by <see cref="Model"/> id.</summary>
+    public Dictionary<int, string> Documents(string board)
+    {
+        var changes = (_boards[board] ?? throw new ArgumentException($"No fixture for the board {board}.")).AsObject();
+        if (changes.FirstOrDefault(change => !_base.ContainsKey(change.Key)).Key is { } unknown)
+            throw new JsonException($"{board} changes the model {unknown}, which the base state does not have.");
+        return _base.ToDictionary(model => ModelId(model.Key), model =>
+        {
+            var document = model.Value!.DeepClone().AsObject();
+            if (changes[model.Key] is JsonObject changed)
+                foreach (var (member, value) in changed) document[member] = value?.DeepClone();
+            return document.ToJsonString();
+        });
+    }
+
+    private static int ModelId(string name) => name switch
+    {
+        "home" => Model.Home,
+        "courses" => Model.Courses,
+        "news" => Model.News,
+        "settings" => Model.Settings,
+        "tray" => Model.Tray,
+        "syncStatus" => Model.SyncStatus,
+        "account" => Model.Account,
+        "pendingChoices" => Model.PendingChoices,
+        "tour" => Model.Tour,
+        "notifications" => Model.Notifications,
+        _ => throw new JsonException($"Unknown read model {name}."),
+    };
+}

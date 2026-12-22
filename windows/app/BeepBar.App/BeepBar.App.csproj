@@ -49,9 +49,12 @@
     <Content Include="Assets\SettingsPalettes\*.svg" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\..\..\docs\windows\contract\home\Home.json" LogicalName="BeepBar.Preview.Home.json" />
     <EmbeddedResource Include="Pages\Home\WinHome.Board.json" LogicalName="BeepBar.Preview.WinHome.json" />
+    <EmbeddedResource Include="Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">
     <Page Remove="Theme\QuickLookPaper.xaml" />
+    <!-- The parity harness (#477). Not #if DEBUG: the tests compile some of these files, in Release too. -->
+    <Compile Remove="Harness\**" />
   </ItemGroup>
   <!-- dotnet publish of an unpackaged WinUI app (WindowsPackageType=None) leaves out BeepBar.pri and the .xbf files
        (compiled XAML). Without them the published app dies at start with 0xC000027B (STOWED_EXCEPTION, E_FAIL) in

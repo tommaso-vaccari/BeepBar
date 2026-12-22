@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'windows/app/BeepBar.App/**'
+      - 'windows/app/BeepBar.Core.Interop/**'
       - 'windows/app/Directory.*.props'
       - 'docs/windows/contract/home/**'
       - 'scripts/windows/*parity*'
@@ -12,6 +13,7 @@ on:
     branches: [windows]
     paths:
       - 'windows/app/BeepBar.App/**'
+      - 'windows/app/BeepBar.Core.Interop/**'
       - 'windows/app/Directory.*.props'
       - 'docs/windows/contract/home/**'
       - 'scripts/windows/*parity*'
@@ -39,54 +41,7 @@ jobs:
           persist-credentials: false
           ref: design
           path: .design
-          sparse-checkout: |
-            docs/windows/parity/reference/WinHome.*
-            docs/windows/parity/reference/WinHomeDark.*
-            docs/windows/parity/reference/WinHomeStriscia.*
-            docs/windows/parity/reference/WinHomeStrisciaDark.*
-            docs/windows/parity/reference/WinHomeRighe.*
-            docs/windows/parity/reference/WinHomeGriglia.*
-            docs/windows/parity/reference/WinWatchlist.*
-            docs/windows/parity/reference/WinWatchlistDark.*
-            docs/windows/parity/reference/WinNews.*
-            docs/windows/parity/reference/WinNewsDark.*
-            docs/windows/parity/reference/WinTray.*
-            docs/windows/parity/reference/WinTrayDark.*
-            docs/windows/parity/reference/WinTrayExpanded.*
-            docs/windows/parity/reference/WinTrayExpandedDark.*
-            docs/windows/parity/reference/WinTrayGrid.*
-            docs/windows/parity/reference/WinTrayGridDark.*
-            docs/windows/parity/reference/WinTrayGridOpen.*
-            docs/windows/parity/reference/WinTraySyncing.*
-            docs/windows/parity/reference/WinTrayOffline.*
-            docs/windows/parity/reference/WinTraySaver.*
-            docs/windows/parity/reference/WinCourse.*
-            docs/windows/parity/reference/WinCourseDark.*
-            docs/windows/parity/reference/WinCourseExcluded.*
-            docs/windows/parity/reference/WinCourseRename.*
-            docs/windows/parity/reference/WinCourseTrash.*
-            docs/windows/parity/reference/WinCourseMenu.*
-            docs/windows/parity/reference/WinCourseCtx.*
-            docs/windows/parity/reference/WinQuickLook.*
-            docs/windows/parity/reference/WinQuickLookDark.*
-            docs/windows/parity/reference/WinCourseDrag.*
-            docs/windows/parity/reference/WinCourseOrganized.*
-            docs/windows/parity/reference/WinCourseOrganizedDark.*
-            docs/windows/parity/reference/WinSheetOrganize.*
-            docs/windows/parity/reference/WinOrganize2.*
-            docs/windows/parity/reference/WinOrganize3.*
-            docs/windows/parity/reference/WinOrganize4.*
-            docs/windows/parity/reference/WinSettings.*
-            docs/windows/parity/reference/WinSettingsDark.*
-            docs/windows/parity/reference/WinSettingsAspetto.*
-            docs/windows/parity/reference/WinLecture.*
-            docs/windows/parity/reference/WinLectureDark.*
-            docs/windows/parity/reference/WinPlayer.*
-            docs/windows/parity/reference/WinOnboarding1.*
-            docs/windows/parity/reference/WinOnboarding2.*
-            docs/windows/parity/reference/WinOnboarding3.*
-            docs/windows/parity/reference/WinOnboardingDark.*
-          sparse-checkout-cone-mode: false
+          sparse-checkout: docs/windows/parity/reference
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
@@ -97,20 +52,33 @@ jobs:
           cache-dependency-path: scripts/windows/requirements-parity.txt
       - name: Install comparison dependencies
         run: python -m pip install -r scripts/windows/requirements-parity.txt
-      - name: Build the standalone Home preview
+      - name: Test the comparison script
+        run: python -m unittest scripts/windows/test_parity.py
+      - name: Build the app with its previews
         run: dotnet publish windows/app/BeepBar.App -c Debug -p:Platform=x64 -p:BeepBarStandalonePreview=true -o "${{ runner.temp }}/beepbar-preview"
+      # First the harness itself, on a page of known colours and positions: an exact match, or the scores mean nothing.
+      - name: Check the capture on the self-test page
+        shell: pwsh
+        run: |
+          ./scripts/windows/capture-home-parity.ps1 -SelfTest `
+            -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
+            -RunDirectory (Join-Path $env:RUNNER_TEMP 'beepbar-self-test')
+      # Every board of parity-app-boards.txt. The scores are a signal for the review, not a gate.
       - name: Capture and compare the screens
         shell: pwsh
         run: |
           $run = Join-Path $env:RUNNER_TEMP 'beepbar-parity'
           ./scripts/windows/capture-home-parity.ps1 `
             -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
-            -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference' `
-            -Boards WinHome,WinHomeDark,WinHomeStriscia,WinHomeStrisciaDark,WinHomeRighe,WinHomeGriglia,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark,WinTray,WinTrayDark,WinTrayExpanded,WinTrayExpandedDark,WinTrayGrid,WinTrayGridDark,WinTrayGridOpen,WinTraySyncing,WinTrayOffline,WinTraySaver,WinCourse,WinCourseDark,WinSettings,WinSettingsDark,WinSettingsAspetto,WinLecture,WinLectureDark,WinPlayer,WinOnboarding1,WinOnboarding2,WinOnboarding3,WinOnboardingDark,WinCourseExcluded,WinCourseRename,WinCourseTrash,WinCourseMenu,WinCourseCtx,WinCourseDrag,WinCourseOrganized,WinCourseOrganizedDark,WinSheetOrganize,WinOrganize2,WinOrganize3,WinOrganize4,WinQuickLook,WinQuickLookDark
+            -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference'
           git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
+      # Also after a failure: the captures show what went wrong.
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with:
           name: windows-screen-parity
-          path: ${{ runner.temp }}/beepbar-parity/
+          path: |
+            ${{ runner.temp }}/beepbar-parity/
+            ${{ runner.temp }}/beepbar-self-test/
           if-no-files-found: error
           retention-days: 7

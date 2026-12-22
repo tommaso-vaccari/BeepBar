@@ -50,7 +50,7 @@ The capture writes a PNG and a `.boxes.json` file with bounds in window-relative
 
 The Watchlist and News previews have their own pages. In the demo you can mark a Watchlist entry done and undo it, add a Webex link to the sample list, filter News and simulate resolving a conflict. The demo keeps these changes in memory. Preview capture also accepts `WinWatchlist`, `WinNews` and both dark variants.
 
-Use `scripts/windows/capture-home-parity.ps1 -Executable <BeepBar.exe> -RunDirectory <output> -ReferenceDirectory <design-references> -Boards WinHome,WinHomeDark,WinWatchlist,WinWatchlistDark,WinNews,WinNewsDark` to run the same check as GitHub Actions. Install the packages in `scripts/windows/requirements-parity.txt` first. The CI job uploads the report as `windows-screen-parity`.
+Use `scripts/windows/capture-home-parity.ps1 -Executable <BeepBar.exe> -RunDirectory <output> -ReferenceDirectory <design-references>` to run the same check as GitHub Actions on every board of `scripts/windows/parity-app-boards.txt`, or add `-Boards WinTray` for one. `-SelfTest` in place of `-ReferenceDirectory` checks the capture itself. Install the packages in `scripts/windows/requirements-parity.txt` first. The CI job uploads the report as `windows-screen-parity`.
 
 ## Commands (Python 3, standard library only)
 

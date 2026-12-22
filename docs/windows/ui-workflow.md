@@ -8,7 +8,7 @@ for every screen.
 
 | Need | Where | Who keeps it current |
 |---|---|---|
-| What the screen must look like | `docs/windows/parity/reference/<Board>.webp` (94 boards, 2×) | Mac side, after each design export |
+| What the screen must look like | `docs/windows/parity/reference/<Board>.webp` on the `design` branch (94 boards, 2×) | Mac side, after each design export |
 | Where every named element sits | `docs/windows/parity/reference/<Board>.boxes.json` | Mac side (`render-reference.sh --boxes`) |
 | Which board is which page and state | `scripts/windows/parity-boards.json` (`kind`, `page`, `dark`, `props`, `window`) | Mac side (`gen-parity-boards.py`) |
 | The clickable prototype | `docs/new-ui/design/WinPrototipo.dc.html` (run `python -m http.server` in that folder) | design export |
@@ -29,6 +29,8 @@ the Mac strings, the design): say so on the work item and the Mac side regenerat
 git config --local core.hooksPath .githooks    # repository git hooks (pre-push = diff check)
 py -3.12 -m venv .venv-parity
 .venv-parity\Scripts\pip install -r scripts/windows/requirements-parity.txt
+git fetch origin design
+git worktree add --detach .design origin/design   # the mockup images; .design/ is ignored
 ```
 
 Claude Code hooks: copy `scripts/windows/claude-settings.example.json` into `.claude/settings.local.json` (merge
@@ -41,27 +43,40 @@ it if you already have one). From then on:
 
 `.venv-parity/` and `.claude/settings.local.json` stay local (do not commit them).
 
-## The app side you build once (#477)
+## The app side (#477)
 
-`parity.py` needs two files per board from the app. Implement this once in the harness, then every screen gets
-it for free:
+`BeepBar.exe --parity <Board> --snapshot <run>\app\<Board>.png` (Debug builds) shows one board, writes what
+`parity.py` needs and exits. An unknown board exits with 2. Release builds contain none of this code.
 
-1. `BeepBar.exe --parity <Board> --snapshot <run>\app\<Board>.png` starts with the fixture state of that board
-   (`props` in `parity-boards.json`; fixed clock 2 Dec 2026 10:43, language, theme, window size and DPI), waits
-   for first layout and image decode, renders the window with `RenderTargetBitmap`, writes the PNG and exits.
-   Unknown board → non-zero exit. Without `--parity` no harness code is loaded.
-2. Next to it, `<Board>.boxes.json`: the UI Automation bounds of every element whose `AutomationId` is a name in
-   the reference boxes file, in DIP, relative to the window's top-left:
+- `<Board>.png` is the page drawn with `RenderTargetBitmap`: the window need not be in front, any DPI. Mica and the
+  system title bar are not in it.
+- `<Board>.boxes.json` holds the bounds of every element whose `AutomationId` is a name in
+  `scripts/windows/parity-elements.json` (e.g. `titlebar`, `nav.item[2]`, `home.course[0]`, `tray.panel`), in DIP,
+  relative to the page:
 
-   ```json
-   {"scale": 1.5, "elements": [{"name": "nav.item[0]", "x": 12, "y": 48, "w": 288, "h": 36}]}
-   ```
+  ```json
+  {"scale": 1.5, "elements": [{"name": "nav.item[0]", "x": 12, "y": 48, "w": 288, "h": 36}]}
+  ```
 
-   The names come from `scripts/windows/parity-elements.json` (e.g. `titlebar`, `nav.item[2]`, `home.course[0]`,
-   `tray.panel`). Give the matching XAML element `AutomationProperties.AutomationId="nav.item[0]"` (set it from the list index for repeated items); list items use
-   `name[i]` in on-screen order. This is the same id Narrator and UI Automation tests use, so it is not extra work.
+  Give the matching XAML element `AutomationProperties.AutomationId="nav.item[0]"` (set it from the list index for
+  repeated items); list items use `name[i]` in on-screen order. Narrator and UI Automation tests use the same id.
+
+**A page of the real app joins the harness in three steps** (`windows/app/BeepBar.App/Harness/`):
+
+1. `Fixtures.json`: under `boards`, the members of the read models that differ from `base` for this board (take them
+   from `props` in `parity-boards.json`). A read model that `base` lacks goes there first, and in `ParityFixtureTests`,
+   which checks that every result follows the contract.
+2. `ParityHarness.Pages`: the board, the function that builds the page from a `ParityContext` (an `Engine` on those
+   documents, a clock stopped at 2 Dec 2026 10:43, Italian texts) and its size.
+3. `scripts/windows/parity-app-boards.txt`: the board's name, if it is new. CI and the capture script read this list.
+
+Boards that are not in `ParityHarness.Pages` are drawn by the design previews (`HomePreview`), with sample data of
+their own. Remove a board there when the real page takes it over.
 
 Elements of the board that are outside the captured window (the drawn desktop taskbar, for example) are ignored.
+
+`-SelfTest` captures a page of known colours and positions and fails on any difference: run it when a report looks wrong
+everywhere, to tell a broken capture from a broken page.
 
 ## The loop for one screen
 
@@ -81,8 +96,9 @@ Elements of the board that are outside the captured window (the drawn desktop ta
 3. **Capture and compare**, light and dark:
 
    ```powershell
-   $run = "$env:TEMP\parity\home"; foreach ($b in 'WinHome','WinHomeDark') { .\BeepBar.exe --parity $b --snapshot "$run\app\$b.png" }
-   .venv-parity\Scripts\python scripts/windows/parity.py --run $run --boards WinHome,WinHomeDark
+   $run = "$env:TEMP\parity\home"
+   ./scripts/windows/capture-home-parity.ps1 -Executable <app>\BeepBar.exe -RunDirectory $run -Boards WinHome,WinHomeDark `
+     -ReferenceDirectory .design\docs\windows\parity\reference -Python .venv-parity\Scripts\python.exe
    start "$run\report\report.html"
    ```
 

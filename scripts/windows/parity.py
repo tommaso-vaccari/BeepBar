@@ -2,6 +2,7 @@
 """Compare Windows app captures with the Mac-rendered reference boards (#477).
 
     python scripts/windows/parity.py --run <dir> [--boards A,B] [--ref DIR] [--map FILE]
+    python scripts/windows/parity.py --run <dir> --self-test
 
 Inputs
   <run>/app/<Board>.png         window-only capture, at the capture's DPI scale
@@ -15,6 +16,8 @@ metrics.json (all boards) and report.html.
 
 The score is a signal, not a gate: exit 0 when the comparison ran, 1 for harness errors
 (unreadable inputs, missing reference), 2 for unknown boards or a bad command line.
+--self-test checks the capture instead, and there any difference fails (exit 1): <run>/app/SelfTest.png shows a page of
+known colours and positions (SELF_TEST below, drawn by windows/app/BeepBar.App/Harness/SelfTestPage.cs).
 Only Pillow and numpy are used. Output is deterministic (sorted keys, no timestamps).
 """
 from __future__ import annotations
@@ -22,7 +25,10 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
+from itertools import repeat
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +47,17 @@ SSIM_C2 = (0.03 * 255) ** 2
 OFFSET_FLAG_DIP = 2.0
 EXIT_OK, EXIT_ERROR, EXIT_UNKNOWN = 0, 1, 2
 THUMB_WIDTH = 1400
+REFERENCE_BOXES = Path(__file__).resolve().parents[2] / "docs/windows/parity/reference"
+# The self-test page in DIP: name -> (x, y, w, h, colour). Every number is a multiple of 20, so that no edge falls
+# inside a pixel at 100, 125, 150, 175 or 200 %. The last two widths come through the harness: the progress of the
+# TRAY model (0.5 of 360) read from the fixture engine, and the hour of its fixed clock (10) in 20 DIP steps.
+SELF_TEST = {
+    "window": (0, 0, 400, 300, (32, 64, 96)),
+    "selftest.block[0]": (20, 40, 100, 60, (255, 0, 0)),
+    "selftest.block[1]": (200, 120, 60, 40, (0, 255, 0)),
+    "selftest.progress": (20, 240, 180, 20, (0, 0, 255)),
+    "selftest.clock": (20, 200, 200, 20, (255, 255, 0)),
+}
 
 
 class HarnessError(Exception):
@@ -201,10 +218,10 @@ def compare_board(board, entry, ref_dir: Path, app_dir: Path, out_dir: Path, man
 
     out_dir.mkdir(parents=True, exist_ok=True)
     sheet = side_by_side(ref, canvas, heatmap(ref, d))
-    sheet.save(out_dir / f"{board}.png", optimize=True)
+    sheet.save(out_dir / f"{board}.png")
     thumb = sheet.resize((THUMB_WIDTH, round(sheet.height * THUMB_WIDTH / sheet.width)),
                          Image.LANCZOS)
-    thumb.save(out_dir / f"{board}.thumb.png", optimize=True)
+    thumb.save(out_dir / f"{board}.thumb.png")
 
     result.update({
         "status": "compared",
@@ -220,7 +237,10 @@ def compare_board(board, entry, ref_dir: Path, app_dir: Path, out_dir: Path, man
         "score": round(s * 100, 2),
         "geometry": None,
     })
+    # The design branch has the images and this one the bounds, so they are often in two places.
     ref_boxes_path = ref_dir / f"{board}.boxes.json"
+    if not ref_boxes_path.exists():
+        ref_boxes_path = REFERENCE_BOXES / f"{board}.boxes.json"
     if app_boxes is not None and ref_boxes_path.exists():
         result["geometry"] = compare_boxes(load_json(ref_boxes_path), app_boxes, window)
     return result
@@ -273,6 +293,39 @@ a.forEach(function(e){{b.appendChild(e)}})}}</script>"""
     (out_dir / "report.html").write_text(doc, encoding="utf-8")
 
 
+def self_test(app_dir: Path) -> list[str]:
+    """What the captured self-test page has wrong; empty when the capture is exact."""
+    image = np.asarray(load_rgb(app_dir / "SelfTest.png"))
+    boxes = load_json(app_dir / "SelfTest.boxes.json")
+    scale = float(boxes["scale"])
+    problems = []
+    expected = None
+    for x, y, w, h, colour in SELF_TEST.values():  # the window comes first
+        if expected is None:
+            expected = np.zeros((round(h * scale), round(w * scale), 3), np.uint8)
+        expected[round(y * scale):round((y + h) * scale), round(x * scale):round((x + w) * scale)] = colour
+    if image.shape != expected.shape:
+        problems.append(f"the capture is {image.shape[1]}x{image.shape[0]} px, expected {expected.shape[1]}x{expected.shape[0]}")
+    elif wrong := int((image != expected).any(axis=2).sum()):
+        problems.append(f"{wrong} pixels have the wrong colour")
+    found = {e["name"]: (e["x"], e["y"], e["w"], e["h"]) for e in boxes["elements"]}
+    for name in sorted(SELF_TEST.keys() | found.keys()):
+        want, got = SELF_TEST.get(name, (None,) * 5)[:4], found.get(name)
+        if got is None or want[0] is None or max(abs(a - b) for a, b in zip(want, got)) > 0.01:
+            problems.append(f"{name}: expected {want if name in SELF_TEST else 'nothing'}, captured {got}")
+    return problems
+
+
+def compare_all(names, board_map, ref_dir: Path, app_dir: Path, out_dir: Path, manifest):
+    """Boards do not depend on each other: about a second of one core each."""
+    work = (names, [board_map[b] for b in names], repeat(ref_dir), repeat(app_dir), repeat(out_dir), repeat(manifest))
+    workers = min(4, os.cpu_count() or 1, len(names))
+    if workers <= 1:
+        return list(map(compare_board, *work))
+    with ProcessPoolExecutor(workers) as pool:
+        return list(pool.map(compare_board, *work))
+
+
 def main(argv=None) -> int:
     here = Path(__file__).resolve().parent
     repo = here.parent.parent
@@ -281,9 +334,14 @@ def main(argv=None) -> int:
     ap.add_argument("--boards", help="comma-separated board names (default: every board in the map)")
     ap.add_argument("--ref", type=Path, default=repo / "docs/windows/parity/reference")
     ap.add_argument("--map", type=Path, default=here / "parity-boards.json")
+    ap.add_argument("--self-test", action="store_true", help="check the captured self-test page instead of the boards")
     args = ap.parse_args(argv)
 
     try:
+        if args.self_test:
+            problems = self_test(args.run / "app")
+            print("\n".join(["self-test failed:", *problems]) if problems else "self-test: the capture is exact")
+            return EXIT_ERROR if problems else EXIT_OK
         board_map = load_json(args.map).get("boards", {})
         manifest_path = args.ref / "manifest.json"
         manifest = {m["board"]: m for m in load_json(manifest_path)} if manifest_path.exists() else {}
@@ -293,8 +351,7 @@ def main(argv=None) -> int:
             print(f"error: unknown board(s): {', '.join(unknown)} (not in {args.map})", file=sys.stderr)
             return EXIT_UNKNOWN
         out_dir = args.run / "report"
-        results = [compare_board(b, board_map[b], args.ref, args.run / "app", out_dir, manifest)
-                   for b in sorted(set(names))]
+        results = compare_all(sorted(set(names)), board_map, args.ref, args.run / "app", out_dir, manifest)
         out_dir.mkdir(parents=True, exist_ok=True)
         for r in results:
             if r["status"] == "compared":

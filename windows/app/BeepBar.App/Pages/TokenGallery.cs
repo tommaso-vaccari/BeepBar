@@ -50,7 +50,7 @@ internal static class TokenGallery
         foreach (string key in values.Keys.OfType<string>().Where(k => k.StartsWith("Bb", StringComparison.Ordinal) && k.EndsWith("Brush", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             var cell = new StackPanel { Spacing = 4, Margin = new Thickness(0, 0, 8, 8) };
-            cell.Children.Add(new Border { Height = 32, Background = Token(key), BorderBrush = Token("BbHairlineBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4) });
+            cell.Children.Add(new Border { Height = 32, Background = Token(key), BorderBrush = Token("BbHairlineBrush"), BorderThickness = new Thickness(1), CornerRadius = (CornerRadius)Application.Current.Resources["BbRadiusControl"] });
             cell.Children.Add(Text(key[2..^5], "BbCaptionTextStyle", "BbSecondaryBrush"));
             swatches.Children.Add(cell);
         }

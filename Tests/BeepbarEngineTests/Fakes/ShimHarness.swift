@@ -1,0 +1,130 @@
+import BeepbarCore
+@testable import BeepbarEngine
+import Foundation
+import Testing
+
+@testable import BeepbarHeadlessSwift
+
+/// A C ABI engine over fakes, on any platform: what `beepbar_engine_create` does on Windows, with its own slot.
+final class ShimHarness: @unchecked Sendable {
+    let slot: EngineSlot
+    let fakes: FakePlatform
+    let api = FakeCourseAPI()
+    let access = FakeRootAccess()
+    let runner = FakeSyncRunner()
+    let scopes = MemoryCourseScopes()
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
+    let settingsFile = CountingSettingsFile()
+
+    init(slot: EngineSlot = EngineSlot(), token: String? = nil) {
+        self.slot = slot
+        fakes = FakePlatform(token: token)
+    }
+
+    deinit { try? FileManager.default.removeItem(at: directory) }
+
+    var environment: EngineEnvironment {
+        let directory = directory
+        return EngineEnvironment(
+            clock: fakes.clock, log: fakes.log, network: fakes.network, power: fakes.power, credentials: fakes.credentials,
+            settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
+            courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: access,
+            syncRunner: { [runner] _ in runner })
+    }
+
+    func create() throws -> UnsafeMutableRawPointer {
+        let handle = try EngineFactory.make(language: .italian, slot: slot) { environment }.get()
+        return Unmanaged.passRetained(handle).toOpaque()
+    }
+
+    /// Waits for the engine's start-up work, so a command cannot race the restore.
+    func settle(_ engine: UnsafeMutableRawPointer) async throws {
+        await (try #require(engineHandle(engine))).engine.settleLaunch()
+    }
+
+    func destroyAndWaitForRelease(_ engine: UnsafeMutableRawPointer) async {
+        beepbarEngineDestroy(engine)
+        await withCheckedContinuation { continuation in slot.whenFree { continuation.resume() } }
+    }
+}
+
+/// The sync database's side of the courses slice, in memory.
+final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var roots: [String: UUID] = [:]
+    private var rows: [UUID: [Int64: SyncScope]] = [:]
+
+    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
+        lock.withLock {
+            let id = roots[root.path] ?? UUID()
+            roots[root.path] = id
+            return id
+        }
+    }
+    func scopes(rootID: UUID) async throws -> [SyncScope] { lock.withLock { (rows[rootID]?.values).map(Array.init) ?? [] } }
+    func upsertScope(_ scope: SyncScope) async throws { lock.withLock { rows[scope.rootID, default: [:]][scope.courseID] = scope } }
+    func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}
+    func hasPendingFolderRename(rootID: UUID) async -> Bool { false }
+    func disableAllScopes(rootID: UUID) async throws { lock.withLock { rows[rootID] = nil } }
+}
+
+/// `resolve` waits on `gate`, and says when it got there.
+final class SignallingRootAccess: RootAccess, Sendable {
+    let gate = PlainGate()
+    private let entered = AsyncStream.makeStream(of: Void.self)
+
+    func waitUntilEntered() async {
+        var iterator = entered.stream.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+    func resolve(pickedPath: String) async throws -> AccessibleRoot {
+        entered.continuation.yield()
+        await gate.wait()
+        return AccessibleRoot(path: pickedPath)
+    }
+}
+
+/// Blocks the writing thread inside `replace` until opened: the write is synchronous, so only a thread can wait.
+final class BlockingSettingsFile: SettingsFile, Sendable {
+    private let door = DispatchSemaphore(value: 0)
+    private let entered = AsyncStream.makeStream(of: Void.self)
+
+    func waitUntilEntered() async {
+        var iterator = entered.stream.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+    func open() { door.signal() }
+    func read() throws -> Data? { nil }
+    func replace(with data: Data) throws {
+        entered.continuation.yield()
+        door.wait()
+    }
+    func moveAsideCorrupt() throws {}
+}
+
+/// The saved list's folder, asked for synchronously by the store: the first request blocks until opened.
+final class BlockingDirectory: @unchecked Sendable {
+    private let door = DispatchSemaphore(value: 0)
+    private let entered = AsyncStream.makeStream(of: Void.self)
+    private let lock = NSLock()
+    private var blocked = false
+    private let url = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-list-\(UUID().uuidString)", isDirectory: true)
+
+    func waitUntilEntered() async {
+        var iterator = entered.stream.makeAsyncIterator()
+        _ = await iterator.next()
+    }
+    func open() { door.signal() }
+    func remove() { try? FileManager.default.removeItem(at: url) }
+    func wait() -> URL {
+        let first = lock.withLock { () -> Bool in
+            defer { blocked = true }
+            return !blocked
+        }
+        if first {
+            entered.continuation.yield()
+            door.wait()
+        }
+        return url
+    }
+}

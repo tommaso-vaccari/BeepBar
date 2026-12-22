@@ -95,14 +95,15 @@ final class EngineObserverGate: @unchecked Sendable {
     }
 }
 
-/// Thread identity for the reentrancy check. Only Windows creates an engine (`EngineFactory`), so the
-/// non-Windows value is never compared against a live callback.
+/// Thread identity for the reentrancy check.
 @inline(__always)
 func currentThreadToken() -> UInt64 {
 #if os(Windows)
     UInt64(GetCurrentThreadId())
+#elseif canImport(Darwin)
+    UInt64(pthread_mach_thread_np(pthread_self()))
 #else
-    0
+    UInt64(pthread_self())
 #endif
 }
 
@@ -135,7 +136,7 @@ final class EngineHandle: @unchecked Sendable {
 }
 
 /// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
-/// After destroy the slot stays claimed until the old engine is really gone (`LeasedSettingsFile`), so two
+/// After destroy the slot stays claimed until nothing of the old engine can write (`EngineSlotLease`), so two
 /// engines never write the same data directory.
 final class EngineSlot: @unchecked Sendable {
     static let shared = EngineSlot()
@@ -231,39 +232,34 @@ enum EngineFactory {
         case .failure(let error): return .failure(error)
         case .success(let parsed): document = parsed
         }
-        guard EngineSlot.shared.claim() else { return .failure(EngineCreateError(.busy)) }
-        let result = makeHandle(document)
-        if case .failure = result { EngineSlot.shared.release() }
-        return result
-    }
-
-    private static func makeHandle(_ document: EngineConfigDocument) -> Result<EngineHandle, EngineCreateError> {
 #if os(Windows)
         let appURL = URL(fileURLWithPath: document.appDataDir, isDirectory: true)
         let logURL = URL(fileURLWithPath: document.logDir, isDirectory: true)
-        do {
+        return make(language: document.language, slot: .shared) {
             // User-only from creation: later private-directory calls leave an existing folder as it is.
             try PrivateFile.ensureDirectory(appURL)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
-        } catch {
-            return .failure(EngineCreateError(.io))
+            return try EngineEnvironment.production(appData: appURL, logs: logURL, credentials: DPAPICredentialStore(directory: appURL))
         }
-        let clock = SystemEngineClock()
-        let log = EngineFileLog(directory: logURL)
-        let settings = JSONSettingsStore(file: LeasedSettingsFile(PrivateSettingsFile(directory: appURL)), clock: clock, log: log)
-        let platform = EnginePlatform(
-            clock: clock, settings: settings, credentials: DPAPICredentialStore(directory: appURL),
-            network: StaticNetworkStatus(), power: StaticPowerStatus(),
-            log: log)
-        let engine = BeepbarEngine(config: EngineConfig(language: document.language), platform: platform)
-        let gate = EngineObserverGate()
-        engine.setObserver { event, generation in gate.deliver(event, generation) }
-        return .success(EngineHandle(engine: engine, gate: gate))
 #else
         // Not available in this build (contract E_UNSUPPORTED). Explicit, never a silent null.
         _ = document
         return .failure(EngineCreateError(.unsupported))
 #endif
+    }
+
+    /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
+    /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
+    static func make(
+        language: AppLanguage, slot: EngineSlot, environment: () throws -> EngineEnvironment
+    ) -> Result<EngineHandle, EngineCreateError> {
+        guard slot.claim() else { return .failure(EngineCreateError(.busy)) }
+        let lease = EngineSlotLease(slot)
+        guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
+        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
+        let gate = EngineObserverGate()
+        engine.setObserver { event, generation in gate.deliver(event, generation) }
+        return .success(EngineHandle(engine: engine, gate: gate))
     }
 }
 
@@ -308,7 +304,7 @@ public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
     handle.engine.requestShutdown()
-    // The slot is not released here: `LeasedSettingsFile` does it once the engine is gone.
+    // The slot is not released here: `EngineSlotLease` does it once nothing can write any more.
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
 }
 

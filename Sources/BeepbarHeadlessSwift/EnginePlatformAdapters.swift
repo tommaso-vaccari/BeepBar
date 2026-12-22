@@ -2,6 +2,7 @@
 // for these today. Each default is a stated placeholder until the host reports the real OS state
 // (beepbar_host_* are E_UNSUPPORTED in slice 1). Nothing here decides sync policy.
 
+import BeepbarCore
 import BeepbarEngine
 import Foundation
 
@@ -35,19 +36,54 @@ struct StaticPowerStatus: PowerStatus {
     var isLowPower: Bool { false }
 }
 
-/// Releases the process's engine slot when the settings store lets go of it, which is after the engine
-/// and every task still holding it are gone and after the store's last write (its `deinit` runs before
-/// its properties are released).
-final class LeasedSettingsFile: SettingsFile {
-    private let file: PrivateSettingsFile
+/// What an engine is built from, unleased. Tests pass fakes; `production` is the real one.
+struct EngineEnvironment: Sendable {
+    var clock: any EngineClock
+    var log: any EngineLog
+    var network: any NetworkStatus
+    var power: any PowerStatus
+    var credentials: any CredentialStore
+    var settingsFile: any SettingsFile
+    var accountValidator: @Sendable (MoodleSite) -> any AccountValidator
+    var courseAPI: @Sendable (MoodleSite) -> any CourseListAPI
+    var courseListDirectory: @Sendable () throws -> URL
+    var courseScopes: any CourseScopeStore
+    var rootAccess: any RootAccess
+    var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
 
-    init(_ file: PrivateSettingsFile) { self.file = file }
+    /// Portable, so every platform compiles it; only the credential store differs (DPAPI on Windows).
+    /// Opens the sync database (`sync.sqlite` in `appData`) and nothing on the network.
+    static func production(appData: URL, logs: URL, credentials: any CredentialStore) throws -> EngineEnvironment {
+        let services = EngineRootServices(database: try SyncDatabase(url: appData.appendingPathComponent("sync.sqlite", isDirectory: false)))
+        return EngineEnvironment(
+            clock: SystemEngineClock(), log: EngineFileLog(directory: logs),
+            network: StaticNetworkStatus(), power: StaticPowerStatus(),
+            credentials: credentials, settingsFile: PrivateSettingsFile(directory: appData),
+            accountValidator: { WeBeepAPIClient(policy: $0.serverPolicy) },
+            courseAPI: { WeBeepAPIClient(policy: $0.serverPolicy) },
+            courseListDirectory: { appData },
+            courseScopes: services.scopes, rootAccess: IdentityRootAccess(),
+            syncRunner: {
+                services.runner(
+                    apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
+            })
+    }
 
-    deinit { EngineSlot.shared.release() }
-
-    func read() throws -> Data? { try file.read() }
-    func replace(with data: Data) throws { try file.replace(with: data) }
-    func moveAsideCorrupt() throws { try file.moveAsideCorrupt() }
+    /// The engine's platform, with `lease` held by everything that writes the data directory.
+    func platform(leasedBy lease: EngineSlotLease) -> EnginePlatform {
+        let runner = Leased(syncRunner, lease)
+        let directory = courseListDirectory
+        return EnginePlatform(
+            clock: clock, settings: JSONSettingsStore(file: LeasedSettingsFile(settingsFile, lease), clock: clock, log: log),
+            credentials: credentials, network: network, power: power, log: log,
+            accountValidator: accountValidator, courseAPI: courseAPI,
+            // The closure is a stored property of the store, so the lease lives as long as the store,
+            // which every list read and write holds until it has finished.
+            courseListCache: CourseListSnapshotStore { try withExtendedLifetime(lease) { try directory() } },
+            courseScopes: LeasedCourseScopes(store: Leased(courseScopes, lease)),
+            rootAccess: LeasedRootAccess(access: Leased(rootAccess, lease)),
+            syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) })
+    }
 }
 
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped

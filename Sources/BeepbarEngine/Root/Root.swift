@@ -53,7 +53,7 @@ extension BeepbarEngine {
     /// one still running (`rootSerial`). Refused (`.busy`) while a run is active, as 4.0.x `chooseRoot` does.
     func beginSetRoot(_ path: String) -> CourseOutcome {
         guard let access = platform.rootAccess, let store = platform.courseScopes else { return .rejected(.unsupported) }
-        guard state.courses.renamingCourseID == nil, !state.sync.isActive, choiceRuntime.task == nil else { return .rejected(.busy) }
+        guard state.courses.renamingCourseID == nil, !state.sync.isActive, choiceRuntime.task == nil, !state.isMovingFolders else { return .rejected(.busy) }
         courseRuntime.rootSerial += 1
         let serial = courseRuntime.rootSerial
         state.courses.rootError = nil
@@ -82,7 +82,7 @@ extension BeepbarEngine {
         }
         // A run or choice may have started while registration was awaiting Core. Keep the
         // current folder until the operation finishes, as 4.0.x `useRoot` does for a run (#167).
-        guard !state.sync.isActive, choiceRuntime.task == nil else {
+        guard !state.sync.isActive, choiceRuntime.task == nil, !state.isMovingFolders else {
             platform.log.log(.info, "root change discarded: a folder operation is active")
             return
         }
@@ -106,6 +106,8 @@ extension BeepbarEngine {
         // The old folder's choices are not the new folder's (the new one's are read by restoreSyncResult).
         purgeChoices()
         purgeMaterials()
+        retireOrganize()
+        closeModuleFolders()
         // The old folder's result and announcements are not the new folder's (#457, #410).
         state.sync.excludedUpdates = []
         runtime.excludedStamp = nil

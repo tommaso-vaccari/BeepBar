@@ -187,8 +187,8 @@ struct MaterialsRuntime {
 }
 
 extension EngineSnapshot {
-    /// Why no materials command can run now, whatever its arguments.
-    var materialsRefusal: EngineStatus? {
+    /// Why no command about the files or folders of a course can run now, whatever its arguments.
+    var courseFilesRefusal: EngineStatus? {
         guard account.state != .notConnected else { return .notSignedIn }
         guard !courses.recoveryBlocked, settings.rootID != nil, settings.rootPath != nil else { return .state }
         return nil
@@ -234,7 +234,7 @@ extension BeepbarEngine {
             materialsRuntime.openCourseID = nil
         }
         guard let courseID else { return CourseOutcome() }
-        if let refusal = state.materialsRefusal { return .rejected(refusal) }
+        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
         guard state.courses.courses.contains(where: { $0.id == courseID }) else { return .rejected(.notFound) }
         materialsRuntime.openCourseID = courseID
         refreshOpenMaterials()
@@ -243,7 +243,7 @@ extension BeepbarEngine {
 
     /// Reads the listing on screen again, if there is one. The caller publishes.
     func refreshOpenMaterials() {
-        guard let courseID = materialsRuntime.openCourseID, state.materialsRefusal == nil, !state.isShutDown,
+        guard let courseID = materialsRuntime.openCourseID, state.courseFilesRefusal == nil, !state.isShutDown,
               let store = platform.materials, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return }
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
@@ -304,7 +304,7 @@ extension BeepbarEngine {
 
     private func beginMaterials(_ action: MaterialsAction, courseID: Int64) -> CourseOutcome {
         guard let store = platform.materials else { return .rejected(.unsupported) }
-        if let refusal = state.materialsRefusal { return .rejected(refusal) }
+        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
         guard !state.materials.isBusy else { return .rejected(.busy) }
         guard let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return .rejected(.state) }
         // A listing read before the action must not be shown after it.

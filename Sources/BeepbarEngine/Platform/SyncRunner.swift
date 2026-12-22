@@ -204,6 +204,11 @@ public struct EngineRootServices: Sendable {
         CoreMaterialsStore(database: database, gate: gate, fileStore: fileStore)
     }
 
+    /// The layouts and module folders of the courses (#460), for one site's API client.
+    public func folders(apiClient: WeBeepAPIClient, fileStore: FileStore? = nil) -> CoreCourseFolderStore {
+        CoreCourseFolderStore(database: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
+    }
+
     /// The runner for one site's API client and downloader.
     public func runner(
         apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,

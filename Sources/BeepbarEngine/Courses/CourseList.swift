@@ -166,7 +166,7 @@ extension BeepbarEngine {
             // As `.credentialStorageFailed`: anything but a failed write forgets the account.
             var outcome = CourseOutcome.rejected(.notSignedIn)
             if (error as? CredentialStoreError) != .write {
-                resetAccount()
+                loseAccount()
                 outcome.extra = [.account]
             }
             return outcome
@@ -398,6 +398,8 @@ extension BeepbarEngine {
         runtime.excludedStamp = nil
         // The old account's conflicts and changes are not the new account's.
         purgeChoices()
+        retireOrganize()
+        closeModuleFolders()
         dropSyncResult()
         clearSavedSyncResults()
         let epoch = Int(state.account.accountEpoch)

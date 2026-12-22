@@ -87,7 +87,8 @@ def build_fixture_app(repo, sha, destination, dependency_cache=None):
         with (destination / "Contents" / "Info.plist").open("wb") as stream:
             plistlib.dump({"CFBundleIdentifier": "io.github.tvaccari.beepbar.ui-fixture." + uuid.uuid4().hex,
                            "CFBundleExecutable": "beepbar-ui-fixture", "CFBundleName": "BeepBar UI Fixture",
-                           "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "LSUIElement": False}, stream)
+                           "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "LSUIElement": False,
+                           "BeepbarSourceSHA": sha}, stream)
     return executable
 
 

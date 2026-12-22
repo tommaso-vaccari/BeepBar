@@ -6,6 +6,7 @@ import AppKit
 import SwiftUI
 import QuartzCore
 import BeepbarCore
+import IOKit.ps
 import os
 
 /// Strict, finite workloads: a typo must not silently turn a large-corpus measurement into a
@@ -426,6 +427,49 @@ struct UIFixtureCycle: Codable {
     let resourcesAfterClose: UIFixtureResources
 }
 
+/// What #529 requires to be equal between `motion-session` runs before their numbers are compared.
+struct UIFixtureRunConditions: Codable, Equatable {
+    let powerSource: String
+    let thermalState: Int
+    let lowPowerMode: Bool
+    let displayMaximumFramesPerSecond: Int
+    /// The display mode's refresh rate; macOS reports 0 for some built-in panels.
+    let displayModeRefreshRate: Double
+    let displayPixelWidth: Int
+    let displayPixelHeight: Int
+
+    @MainActor static func read(for window: NSWindow) throws -> Self {
+        guard let screen = window.screen,
+              let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let mode = CGDisplayCopyDisplayMode(display.uint32Value),
+              let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let power = IOPSGetProvidingPowerSourceType(snapshot)?.takeUnretainedValue() else { throw UIFixtureError.missingContent }
+        let process = ProcessInfo.processInfo
+        return Self(powerSource: power as String, thermalState: process.thermalState.rawValue, lowPowerMode: process.isLowPowerModeEnabled,
+                    displayMaximumFramesPerSecond: screen.maximumFramesPerSecond, displayModeRefreshRate: mode.refreshRate,
+                    displayPixelWidth: mode.pixelWidth, displayPixelHeight: mode.pixelHeight)
+    }
+}
+
+/// Conditions at both ends of one `motion-session` run, and the commit the bundle was built from
+/// (`BeepbarSourceSHA`, written into its Info.plist by scripts/profile-app.py; absent otherwise).
+struct UIFixtureMotionRun: Codable {
+    let sourceSHA: String?
+    let start: UIFixtureRunConditions
+    let end: UIFixtureRunConditions
+}
+
+/// One measured resize repetition. The steps are driven by the display link inside a fixed
+/// time, so a slow run can cover less than the scripted distance: record what happened.
+struct UIFixtureResizeRepetition: Codable {
+    struct Size: Codable { let width: Double; let height: Double }
+    let completedSteps: Int
+    let baseSize: Size
+    let startSize: Size
+    let peakSize: Size
+    let endSize: Size
+}
+
 struct UIFixtureReport: Encodable {
     let schemaVersion = 1
     let scenario: String
@@ -440,6 +484,8 @@ struct UIFixtureReport: Encodable {
     let scrollWorkMilliseconds: [Double]?
     let scrollDeliveryMilliseconds: [Double]?
     let motion: [UIMotionMeter.PhaseReport]?
+    let motionRun: UIFixtureMotionRun?
+    let motionResize: [UIFixtureResizeRepetition]?
     let idleSeconds: Int
     let idleBefore: UIFixtureResources?
     let idleAfter: UIFixtureResources?
@@ -469,6 +515,8 @@ struct UIFixtureReport: Encodable {
     var cycles: [UIFixtureCycle] = []
     var scrollMeasurement: UIFixtureScroll?
     var motionMeter: UIMotionMeter?
+    var motionRun: UIFixtureMotionRun?
+    var motionResize: [UIFixtureResizeRepetition]?
     var setupMilliseconds = 0.0
     var iconMilliseconds = 0.0
     var idleBefore: UIFixtureResources?
@@ -730,6 +778,7 @@ struct UIFixtureReport: Encodable {
             try await meter.measure(name, in: view, step: step, body)
         }
         try await pause(2_000)  // Home settles, first sync/listing work drains
+        let startConditions = try UIFixtureRunConditions.read(for: window)
         // Longest entrance is 0.34 s + 0.14 s delay; 900 ms covers it and the tail.
         let transitions: [(String, ShellPage)] = [("navigate.course", .course(1)), ("navigate.home", .home), ("navigate.watchlist", .watchlist), ("navigate.home2", .home), ("navigate.news", .news), ("navigate.home3", .home)]
         for _ in 0..<cycles {
@@ -748,13 +797,24 @@ struct UIFixtureReport: Encodable {
         // Live resize: 90 frame-locked steps out and 90 back, driven from the display link itself.
         let base = window.frame
         let grow = CGSize(width: 260, height: 140)
+        func size(_ value: CGSize) -> UIFixtureResizeRepetition.Size { .init(width: value.width, height: value.height) }
+        var repetitions: [UIFixtureResizeRepetition] = []
         for _ in 0..<max(1, cycles / 2) {
+            let start = window.frame.size
+            var peak = start
+            var completed = 0
             try await phase("resize", step: { index in
                 guard index < 180 else { return }
                 let t = index < 90 ? Double(index + 1) / 90 : Double(180 - index) / 90
                 window.setFrame(NSRect(x: base.minX, y: base.maxY - base.height - grow.height * t, width: base.width + grow.width * t, height: base.height + grow.height * t), display: true)
+                completed += 1
+                peak = CGSize(width: max(peak.width, window.frame.width), height: max(peak.height, window.frame.height))
             }) { try await pause(3_200) }
+            repetitions.append(.init(completedSteps: completed, baseSize: size(base.size), startSize: size(start), peakSize: size(peak), endSize: size(window.frame.size)))
         }
+        motionResize = repetitions
+        motionRun = UIFixtureMotionRun(sourceSHA: Bundle.main.object(forInfoDictionaryKey: "BeepbarSourceSHA") as? String,
+                                       start: startConditions, end: try UIFixtureRunConditions.read(for: window))
         window.setFrame(base, display: true)
         try await pause(500)
     }
@@ -842,7 +902,7 @@ struct UIFixtureReport: Encodable {
                 idleRequests = UIFixtureProtocol.accounts.withLock { ($0[fixture.token]?.requests ?? 0) - requestsBefore }
             }
         } catch { failure = error }
-        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, motion: motionMeter?.reports(), idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
+        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, motion: motionMeter?.reports(), motionRun: motionRun, motionResize: motionResize, idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
             "Synthetic controller DI startup; production credential/bootstrap/migration and process-loader latency are not measured.",
             "Content is SwiftUI onAppear of populated data; not compositor presentation. Key window latency is separate.",
             "Fixtures seed known courses online before offline refresh; this does not prove persisted course restoration at offline app launch (D10).",

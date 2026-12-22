@@ -247,8 +247,8 @@ extension BeepbarEngine {
             await useOwnedRoot(path: root.path, id: id, identity: identity)
         } catch {
             guard unchanged() else { return await again() }
-            // A folder already open stays open: a failed recovery is left to the next run.
-            if shown == state.settings.rootPath, authorizedRoot == nil { setVerdict(.unusable) }
+            // No verdict from an error: a folder already open stays open, a closed one is asked about
+            // again at the next refresh or run.
             rootFailed(serial: serial, error: error)
         }
     }

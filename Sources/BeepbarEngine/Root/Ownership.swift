@@ -225,6 +225,7 @@ extension BeepbarEngine {
         ownership.grant = (id, path, identity.owner, identity.accountEpoch)
         ownership.verdict = nil
         ownership.pending = nil
+        if state.courses.rootError == CourseMessages.rootUnusable { state.courses.rootError = nil }
         // Bound: the recorded owner decides from now on.
         if ownership.legacy?.rootID == id.uuidString { retireLegacyRecord(keepEvidence: false) }
     }
@@ -282,7 +283,7 @@ extension BeepbarEngine {
             let serial = courseRuntime.rootSerial
             guard let root = try? await access.resolve(pickedPath: path) else {
                 guard serial == courseRuntime.rootSerial, validatedIdentity == identity else { return }
-                return refuseRoot(.unusable, path: path)
+                return ownershipUnknown()
             }
             await adopt(root, serial: serial, confirmation: nil)
             return
@@ -312,8 +313,15 @@ extension BeepbarEngine {
         } catch {
             guard isLive() else { return }
             platform.log.log(.error, "root owner not read errorType=\(String(reflecting: type(of: error)))")
-            return refuseRoot(.unusable, path: path)
+            return ownershipUnknown()
         }
+    }
+
+    /// The folder could not be asked about (a busy database, a drive not there yet). Not a verdict:
+    /// nothing is granted, and the next refresh or run asks again.
+    private func ownershipUnknown() {
+        state.courses.rootError = CourseMessages.rootUnusable
+        publish([.courses], rejection: nil)
     }
 
     /// Recovery after the silent bind of an upgrade. Only for the very record just bound; a failure is

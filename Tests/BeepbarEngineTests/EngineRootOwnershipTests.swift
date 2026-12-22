@@ -483,6 +483,42 @@ struct EngineRootOwnershipTests {
         }
     }
 
+    // MARK: A database that cannot answer
+
+    @Test func aFailedOwnerReadIsRetriedAtTheNextRefresh() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.scopes.failOwnershipReads(true)
+        let app = await start(install)
+        await app.refresh()
+        #expect(app.snapshot.root.state != .authorized && app.snapshot.courses.rootError != nil)
+        #expect(app.snapshot.courses.courses.first { $0.id == 1 }?.folder != "Analisi I")
+
+        install.scopes.failOwnershipReads(false)
+        #expect(app.engine.submit(.refreshCourses) == .ok)
+        await app.until { $0.root.state == .authorized }
+        #expect(app.snapshot.courses.rootError == nil)
+        #expect(app.snapshot.courses.courses.first { $0.id == 1 }?.folder == "Analisi I")
+    }
+
+    @Test func aFailedClassificationOfAPendingFolderIsRetried() async throws {
+        let install = try await Install.make(token: nil)
+        defer { install.remove() }
+        let empty = try folder("later")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let app = await start(install)
+        await app.choose(empty)
+        install.scopes.failOwnershipReads(true)
+        await app.signIn("A", user: 1)
+        await app.refresh()
+        #expect(app.snapshot.root.state != .authorized && app.snapshot.settings.rootID == nil)
+
+        install.scopes.failOwnershipReads(false)
+        #expect(app.engine.submit(.refreshCourses) == .ok)
+        await app.until { $0.root.state == .authorized }
+        #expect(app.snapshot.settings.rootID != nil)
+    }
+
     // MARK: Schedule
 
     @Test func aRefusedFolderArmsNothing() async throws {

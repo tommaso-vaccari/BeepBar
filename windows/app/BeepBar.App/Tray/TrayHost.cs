@@ -34,6 +34,8 @@ internal sealed partial class TrayHost : IDisposable
 
     /// <summary>False while Windows has not accepted the icon, as early during sign-in.</summary>
     public bool IsVisible => _icon.IsRegistered;
+    public bool IsPanelOpen => _panel?.AppWindow.IsVisible == true;
+    public event Action? PanelClosed;
 
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit)
     {
@@ -70,7 +72,7 @@ internal sealed partial class TrayHost : IDisposable
     {
         if (_disposed) return;
         // A click on the icon first takes the focus from the panel, which is closing by now.
-        if (_panel?.AppWindow.IsVisible == true && !_closing) { Hide(); _icon.ReturnFocus(); return; }
+        if (IsPanelOpen && !_closing) { Hide(); _icon.ReturnFocus(); return; }
         Open();
     }
 
@@ -95,10 +97,16 @@ internal sealed partial class TrayHost : IDisposable
 
     private void Hide()
     {
-        if (_panel?.AppWindow.IsVisible != true || _closing) return;
+        if (!IsPanelOpen || _closing) return;
         _closing = true;
-        var panel = _panel;
-        Animate((FrameworkElement)panel.Content, opening: false, () => { if (_closing && !_disposed) panel.AppWindow.Hide(); _closing = false; });
+        var panel = _panel!;
+        Animate((FrameworkElement)panel.Content, opening: false, () =>
+        {
+            if (!_closing || _disposed) return; // opened again meanwhile
+            _closing = false;
+            panel.AppWindow.Hide();
+            PanelClosed?.Invoke();
+        });
     }
 
     private Window CreatePanel()

@@ -63,6 +63,7 @@ internal sealed partial class AppHost
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, tray => TrayPanel.Build(tray, _strings.GetString), OpenWindow, SyncNow, Quit);
+        _tray.PanelClosed += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
         _engine = StartEngineAsync();
         if (!background) OpenWindow();
@@ -82,13 +83,22 @@ internal sealed partial class AppHost
         {
             _main = new MainWindow();
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _main = null; if (!_tray.IsVisible) Quit(); };
+            _main.Closed += (_, _) => { _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         _main.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(_main));
     }
+
+    /// <summary>
+    /// WinUI stays loaded once a window has been shown: about 80 MB for an app that shows nothing (B2 allows 60). Windows
+    /// gets the pages back and returns the ones that are needed at the next click, which costs a few milliseconds.
+    /// </summary>
+    private void ReleaseMemory() => _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+    {
+        if (_main is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
+    });
 
     private void SyncNow()
     {
@@ -176,6 +186,9 @@ internal sealed partial class AppHost
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int RegisterApplicationRestart(string commandLine, uint flags);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int SetProcessWorkingSetSize(nint process, nint minimum, nint maximum);
 
     [LibraryImport("user32.dll")]
     private static partial int SetForegroundWindow(nint window);

@@ -201,4 +201,15 @@ public class InteropTests
         _ui.Throw = true;
         _native.Raise(EngineEventKind.Settings, 1); // would crash the process if it escaped the callback
     }
+
+    [Fact]
+    public void Shutdown_ready_completes_on_the_core_thread_without_the_ui()
+    {
+        using var engine = NewEngine();
+        _native.Raise(EngineEventKind.Settings, 1);
+        Assert.False(engine.ShutdownReady.IsCompleted);
+        _ui.Throw = true; // a UI thread that is already gone
+        _native.Raise(EngineEventKind.ShutdownReady, 2);
+        Assert.True(engine.ShutdownReady.IsCompletedSuccessfully);
+    }
 }

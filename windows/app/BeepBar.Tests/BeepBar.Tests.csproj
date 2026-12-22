@@ -11,6 +11,9 @@
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
+    <!-- The app targets WinUI, so the tests compile its UI-free host logic directly. -->
+    <Compile Include="..\BeepBar.App\Hosting\AutomaticSyncTimer.cs;..\BeepBar.App\Hosting\CrashMarker.cs;..\BeepBar.App\Hosting\EngineHost.cs;..\BeepBar.App\Hosting\LaunchAtLogin.cs"
+             Link="Hosting\%(Filename)%(Extension)" />
     <Content Include="..\..\..\docs\windows\contract\**\*.json"
              Exclude="..\..\..\docs\windows\contract\*.schema.json"
              Link="ContractFixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

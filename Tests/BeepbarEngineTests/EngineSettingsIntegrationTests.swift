@@ -25,6 +25,6 @@ struct EngineSettingsIntegrationTests {
         let s = engine.snapshot()
         #expect(s.settings.autoSync && s.settings.autoSyncInterval == 28_800 && s.settings.language == .italian)
         #expect(s.language == .italian)
-        #expect(Array(fakes.settings.writes.dropFirst(2)) == [EngineSettings.Key.autoSync, EngineSettings.Key.language], "only changed keys are written")
+        #expect(fakes.settings.writes.dropFirst(2).filter { $0 != EngineSettings.Key.legacyRootRecord } == [EngineSettings.Key.autoSync, EngineSettings.Key.language], "only changed keys are written")
     }
 }

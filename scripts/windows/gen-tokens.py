@@ -265,7 +265,7 @@ def palette_dictionary(pid, mode, vars_):
     for _, token in COLORS:
         lines.append('<Color x:Key="Bb%sColor">%s</Color>' % (token, values[token]))
         lines.append('<SolidColorBrush x:Key="Bb%sBrush" Color="%s"/>' % (token, values[token]))
-    lines.append("<!-- WinUI overrides: the system accent is the palette's graphite accent; blue is only Bb New* -->")
+    lines.append("<!-- WinUI overrides: the system accent is the palette's own accent (navy in Politecnico, graphite in Classica); BbNew* means new -->")
     for css_name, key in ACCENT_RAMP:
         if css_name not in vars_: raise SystemExit("win.css: palette %s/%s lacks --%s" % (pid, mode, css_name))
         lines.append('<Color x:Key="%s">%s</Color>' % (key, hex_color(vars_[css_name])))
@@ -362,7 +362,8 @@ def main(argv=None):
     files = generate(css, proto)
     if args.check:
         stale = [n for n, text in files.items() if not (out_dir / n).exists() or (out_dir / n).read_text(encoding="utf-8") != text]
-        for n in stale: print("stale: %s (run scripts/windows/gen-tokens.py)" % (out_dir / n), file=sys.stderr)
+        stale += [p.name for p in sorted(out_dir.glob("Palette.*.xaml")) if p.name not in files]   # its palette left win.css
+        for n in stale: print("stale: %s (run scripts/windows/gen-tokens.py; delete a palette that win.css no longer has)" % (out_dir / n), file=sys.stderr)
         if stale: return 1
         print("tokens up to date (%d files)" % len(files))
         return 0

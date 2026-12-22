@@ -13,7 +13,7 @@ for every screen.
 | Which board is which page and state | `scripts/windows/parity-boards.json` (`kind`, `page`, `dark`, `props`, `window`) | Mac side (`gen-parity-boards.py`) |
 | The clickable prototype | `docs/new-ui/design/WinPrototipo.dc.html` (run `python -m http.server` in that folder) | design export |
 | Colours, type ramp, radii, spacing, motion | `windows/app/BeepBar.App/Theme/*.xaml` (keys `Bb…`) | generated, `gen-tokens.py` |
-| All of those at a glance, light and dark | Debug build: `BeepBar.exe --preview-tokens [palette] --snapshot <file.png>` | `Pages/TokenGallery.cs` |
+| Colours and type at a glance, light and dark | Debug build: `BeepBar.exe --preview-tokens [palette] --snapshot <file.png>` | `Pages/TokenGallery.cs` |
 | Every user-facing string, it + en | `windows/app/BeepBar.App/Strings/*/Resources.resw` | generated, `string-parity.py` |
 | Tray and app icons | `windows/app/BeepBar.App/Assets/` (`README.md` maps icon → engine status) | generated, `render-icons.sh` (macOS) |
 | Compare app vs reference | `scripts/windows/parity.py` | shared |

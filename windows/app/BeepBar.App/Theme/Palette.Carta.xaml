@@ -113,7 +113,7 @@
       <SolidColorBrush x:Key="BbCourse09Brush" Color="#FF007C7D"/>
       <Color x:Key="BbCourse10Color">#FF00769F</Color>
       <SolidColorBrush x:Key="BbCourse10Brush" Color="#FF00769F"/>
-      <!-- WinUI overrides: the system accent is the palette's graphite accent; blue is only Bb New* -->
+      <!-- WinUI overrides: the system accent is the palette's own accent (navy in Politecnico, graphite in Classica); BbNew* means new -->
       <Color x:Key="SystemAccentColor">#FF4D453C</Color>
       <Color x:Key="SystemAccentColorDark1">#FF2E261E</Color>
       <Color x:Key="SystemAccentColorDark2">#FF160F08</Color>
@@ -256,7 +256,7 @@
       <SolidColorBrush x:Key="BbCourse09Brush" Color="#FF61CFCF"/>
       <Color x:Key="BbCourse10Color">#FF74C6F0</Color>
       <SolidColorBrush x:Key="BbCourse10Brush" Color="#FF74C6F0"/>
-      <!-- WinUI overrides: the system accent is the palette's graphite accent; blue is only Bb New* -->
+      <!-- WinUI overrides: the system accent is the palette's own accent (navy in Politecnico, graphite in Classica); BbNew* means new -->
       <Color x:Key="SystemAccentColor">#FF4D453C</Color>
       <Color x:Key="SystemAccentColorDark1">#FF2E261E</Color>
       <Color x:Key="SystemAccentColorDark2">#FF160F08</Color>

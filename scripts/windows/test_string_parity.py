@@ -1,5 +1,5 @@
 """Tests for scripts/windows/string-parity.py. Run: python3 -m unittest discover -s scripts/windows"""
-import contextlib, importlib.util, io, pathlib, tempfile, unittest
+import contextlib, importlib.util, io, pathlib, re, tempfile, unittest
 import xml.etree.ElementTree as ET
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -170,6 +170,23 @@ class Check(Fixture):
         self.assertEqual(rc, 1); self.assertIn("new mismatch: skipped Sources/BeepbarApp/A.swift", err)
         self.run_main(root, "--update-baseline")
         self.assertEqual(self.run_main(root, "--check")[0], 0)
+
+    def test_a_key_used_in_the_app_must_exist(self):
+        root = self.make('let a = tr("Uno", "One")\nlet b = tr("\\(n) file", englishCount(n, "file", "files"))\n')
+        self.run_main(root)
+        resw = (root / "windows/app/BeepBar.App/Strings/en-US/Resources.resw").read_text(encoding="utf-8")
+        keys = [k for k in re.findall(r'data name="([^"]+)"', resw)]
+        app = root / "windows/app/BeepBar.App/Page.cs"
+        app.write_text("".join('S("%s");\n' % k for k in keys), encoding="utf-8")
+        self.assertEqual(self.run_main(root, "--check")[0], 0)
+        app.write_text('S("uno_000000");', encoding="utf-8")
+        rc, _, err = self.run_main(root, "--check")
+        self.assertEqual(rc, 1); self.assertIn("unknown key: uno_000000 (windows/app/BeepBar.App/Page.cs)", err)
+
+    def test_a_check_without_the_boards_says_so(self):
+        root = self.make('let a = tr("Uno", "One")\n')
+        self.run_main(root)
+        self.assertIn("mockup texts not checked", self.run_main(root, "--check")[1])
 
 class Mockup(Fixture):
     BOARD = ('<html><head><title>T</title><style>.a{content:"Nascosto"}</style></head><body>'

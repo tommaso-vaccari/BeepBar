@@ -9,6 +9,33 @@ public enum SyncDatabaseError: Error, Sendable, Equatable {
     case legacyPendingOperation
 }
 
+/// A validated, stable account identity. Site IDs are the host's canonical Moodle site IDs.
+public struct SyncRootOwner: Sendable, Equatable {
+    public let siteID: String
+    public let userID: Int64
+
+    public init?(siteID: String, userID: Int64) {
+        guard MoodleSite.all.contains(where: { $0.id == siteID }), userID > 0 else { return nil }
+        self.siteID = siteID
+        self.userID = userID
+    }
+}
+
+/// What the database records about a folder, as seen by one caller. A record only: nothing here
+/// restricts any other operation on the root.
+public enum SyncRootAccess: Sendable, Equatable {
+    /// No record under either path. Not evidence that the folder is new or empty.
+    case unregistered
+    /// The caller is the recorded owner.
+    case owned(UUID)
+    /// Registered without an owner: existing data whose account is unknown.
+    case unowned(UUID)
+    /// An owner is recorded and the caller is not it, including a caller with no identity.
+    case differentOwner(UUID)
+    /// The two paths resolve to distinct records; neither can be silently selected.
+    case ambiguous
+}
+
 private final class SQLiteHandle: @unchecked Sendable {
     let pointer: OpaquePointer?
     var statements: [String: OpaquePointer] = [:]
@@ -225,6 +252,9 @@ public actor SyncDatabase {
     /// and, under `synchronous = FULL`, waited for an `fsync`. It still commits an empty write
     /// transaction, which costs a lock round trip but no frame and no `fsync`. `IS NOT`, not `!=`:
     /// with `!=`, a bookmark added or removed would compare as NULL and the change would be lost.
+    ///
+    /// This can move a record that has an owner to another path: a caller classifies the folder first
+    /// and passes the id `classifyRoot` returned for that same folder.
     public func registerRoot(id: UUID, canonicalPath: String, securityBookmark: Data? = nil) throws {
         try withStatement("INSERT INTO roots(id, canonical_path, security_bookmark) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET canonical_path = excluded.canonical_path, security_bookmark = excluded.security_bookmark WHERE canonical_path IS NOT excluded.canonical_path OR security_bookmark IS NOT excluded.security_bookmark") { statement in
             try bind(id.uuidString, to: statement, index: 1)
@@ -242,6 +272,109 @@ public actor SyncDatabase {
             guard try stepRow(statement) else { return nil }
             guard let id = uuid(statement, 0) else { throw SyncDatabaseError.execution }
             return id
+        }
+    }
+
+    /// Every registered path, those with an owner first: what a picked folder is compared against
+    /// to find its record under another spelling (`FileStore.directoryIdentity`).
+    public func registeredRootPaths() throws -> [String] {
+        try withStatement("SELECT canonical_path FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id ORDER BY root_owners.root_id IS NULL") { statement in
+            var paths: [String] = []
+            while try stepRow(statement) {
+                if let path = text(statement, 0) { paths.append(path) }
+            }
+            return paths
+        }
+    }
+
+    /// Looks a folder up by its canonical and formerly picked paths. Never writes. One statement,
+    /// so both paths and the owner come from the same snapshot. Paths are matched byte for byte, so
+    /// `canonicalPath` must be the canonical on-disk path, or a registered folder reads as unregistered.
+    public func classifyRoot(canonicalPath: String, legacyPath: String? = nil, owner: SyncRootOwner?) throws -> SyncRootAccess {
+        guard Self.absoluteRootPath(canonicalPath), legacyPath.map(Self.absoluteRootPath) ?? true else { throw SyncDatabaseError.invalidPath }
+        return try withStatement("SELECT roots.id, site_id, user_id FROM roots LEFT JOIN root_owners ON root_owners.root_id = roots.id WHERE canonical_path IN (?, ?)") { statement in
+            try bind(canonicalPath, to: statement, index: 1)
+            try bind(legacyPath ?? canonicalPath, to: statement, index: 2)
+            guard try stepRow(statement) else { return .unregistered }
+            guard let id = uuid(statement, 0) else { throw SyncDatabaseError.execution }
+            let site = text(statement, 1)
+            let userID = sqlite3_column_int64(statement, 2)
+            guard try !stepRow(statement) else { return .ambiguous }
+            guard let site else { return .unowned(id) }
+            return owner?.siteID == site && owner?.userID == userID ? .owned(id) : .differentOwner(id)
+        }
+    }
+
+    /// Creates a root and its owner in one transaction. Returns nil, writing nothing, if either
+    /// path is already registered.
+    ///
+    /// The caller must have established that the folder belongs to `owner`: verified empty under
+    /// the root-operation gate, or explicitly confirmed by the user. A missing record is not proof.
+    public func createOwnedRoot(canonicalPath: String, legacyPath: String? = nil, securityBookmark: Data? = nil, owner: SyncRootOwner) throws -> UUID? {
+        try execute("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? execute("ROLLBACK") } }
+        guard try classifyRoot(canonicalPath: canonicalPath, legacyPath: legacyPath, owner: owner) == .unregistered else { return nil }
+        let id = UUID()
+        try registerRoot(id: id, canonicalPath: canonicalPath, securityBookmark: securityBookmark)
+        try insertRootOwner(id: id, owner: owner)
+        try execute("COMMIT")
+        committed = true
+        return id
+    }
+
+    /// Records the owner of a registered root that has none. An owner is never replaced or removed.
+    /// Returns `.owned` when `owner` is now or was already recorded; `.differentOwner` or
+    /// `.unregistered` write nothing. The same evidence duty as `createOwnedRoot` applies.
+    public func bindRoot(id: UUID, owner: SyncRootOwner) throws -> SyncRootAccess {
+        try execute("BEGIN IMMEDIATE")
+        var committed = false
+        defer { if !committed { try? execute("ROLLBACK") } }
+        let registered = try withStatement("SELECT 1 FROM roots WHERE id = ?") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            return try stepRow(statement)
+        }
+        guard registered else { return .unregistered }
+        if let recorded = try rootOwner(id: id) { return recorded == owner ? .owned(id) : .differentOwner(id) }
+        try insertRootOwner(id: id, owner: owner)
+        try execute("COMMIT")
+        committed = true
+        return .owned(id)
+    }
+
+    private func insertRootOwner(id: UUID, owner: SyncRootOwner) throws {
+        try withStatement("INSERT INTO root_owners(root_id, site_id, user_id) VALUES (?, ?, ?)") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            try bind(owner.siteID, to: statement, index: 2)
+            try bind(owner.userID, to: statement, index: 3)
+            try stepDone(statement)
+        }
+    }
+
+    private static func absoluteRootPath(_ path: String) -> Bool {
+        // A NUL would truncate the text SQLite compares.
+        guard !path.utf8.contains(0) else { return false }
+#if os(Windows)
+        let bytes = Array(path.utf8)
+        if bytes.count >= 3, (65...90).contains(bytes[0]) || (97...122).contains(bytes[0]) {
+            return bytes[1] == 58 && (bytes[2] == 92 || bytes[2] == 47)
+        }
+        // UNC needs both a server and a share.
+        return path.hasPrefix("\\\\") && path.dropFirst(2).split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\\" || $0 == "/" })
+            .prefix(2).filter({ !$0.isEmpty }).count == 2
+#else
+        return path.hasPrefix("/")
+#endif
+    }
+
+    /// The recorded owner, `nil` when none. A stored site this build does not know throws, so the
+    /// root fails closed instead of reading as unowned.
+    public func rootOwner(id: UUID) throws -> SyncRootOwner? {
+        try withStatement("SELECT site_id, user_id FROM root_owners WHERE root_id = ?") { statement in
+            try bind(id.uuidString, to: statement, index: 1)
+            guard try stepRow(statement) else { return nil }
+            guard let site = text(statement, 0), let owner = SyncRootOwner(siteID: site, userID: sqlite3_column_int64(statement, 1)) else { throw SyncDatabaseError.execution }
+            return owner
         }
     }
 
@@ -1793,6 +1926,7 @@ public actor SyncDatabase {
         defer { if !committed { try? execute(database, "ROLLBACK") } }
         try execute(database, "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)")
         try execute(database, "CREATE TABLE IF NOT EXISTS roots (id TEXT PRIMARY KEY, canonical_path TEXT NOT NULL UNIQUE, security_bookmark BLOB, settings_json TEXT NOT NULL DEFAULT '{}')")
+        try execute(database, "CREATE TABLE IF NOT EXISTS root_owners (root_id TEXT PRIMARY KEY REFERENCES roots(id) ON DELETE CASCADE, site_id TEXT NOT NULL CHECK(length(site_id) > 0), user_id INTEGER NOT NULL CHECK(user_id > 0))")
         try execute(database, "CREATE TABLE IF NOT EXISTS sync_scopes (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, course_id INTEGER NOT NULL, display_name TEXT NOT NULL, local_folder TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL CHECK(enabled IN (0, 1)), auto_sync INTEGER NOT NULL DEFAULT 0 CHECK(auto_sync IN (0, 1)), managed_directory INTEGER NOT NULL DEFAULT 0 CHECK(managed_directory IN (0, 1)), directory_device INTEGER, directory_inode INTEGER, PRIMARY KEY(root_id, course_id), UNIQUE(root_id, local_folder))")
         // `auto_sync` is unused: automatic sync is one app-wide setting, not per course. The
         // column stays because installed databases already have it and dropping a column means

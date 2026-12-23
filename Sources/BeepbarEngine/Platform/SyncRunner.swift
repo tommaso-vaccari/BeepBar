@@ -159,7 +159,8 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] {
-        try await gate.withLease(.recovering) {
+        // The listing of the page on screen may still be reading the folder when recovery starts.
+        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: FileStore(root: URL(fileURLWithPath: rootPath))).recover()
             guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
             return try await database.scopes(rootID: rootID)
@@ -197,6 +198,16 @@ public struct EngineRootServices: Sendable {
         self.database = database
         self.gate = gate
         scopes = SyncDatabaseCourseScopes(database: database, gate: gate)
+    }
+
+    /// The files of the courses (#460). `fileStore` replaces the default one, e.g. with a fake Trash.
+    public func materials(fileStore: FileStore? = nil) -> CoreMaterialsStore {
+        CoreMaterialsStore(database: database, gate: gate, fileStore: fileStore)
+    }
+
+    /// The layouts and module folders of the courses (#460), for one site's API client.
+    public func folders(apiClient: WeBeepAPIClient, fileStore: FileStore? = nil) -> CoreCourseFolderStore {
+        CoreCourseFolderStore(database: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
     }
 
     /// The runner for one site's API client and downloader.

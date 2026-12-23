@@ -3324,7 +3324,7 @@ struct RecordingsListing: Equatable {
     /// original; it plays through a new filter instead when the student left "Audio migliorato"
     /// on and the filter hasn't failed for this lecture (so a failing filter can't loop).
     private func startPlayer(_ stream: RecordingStream, for recording: RecmanRecording, startAt: TimeInterval?, enhanced: AudioSwitch? = nil) {
-        var played = stream
+        let played = stream
         // Whatever stream this is, a recovery still waiting for its turn is moot, and so is a
         // switch to the filter that was waiting for the stream it replaces.
         cancelScheduledRecovery()

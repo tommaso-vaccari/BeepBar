@@ -38,8 +38,6 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// no global language, no I/O: the same input is the same bytes. Texts that need a language use the
 /// snapshot's.
 public enum ReadModels {
-    public static let hueCount = 10
-
     /// `nil` only for `.course` with an unknown id (the C layer answers `NOT_FOUND`).
     public static func build(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> ReadModelJSON? {
         switch model {
@@ -171,15 +169,6 @@ public enum ReadModels {
 
     // MARK: COURSES, COURSE
 
-    /// The student's colour (0-9), else the automatic one: the course's place among the known ids, ascending.
-    /// A chosen value outside 0-9 is ignored (a damaged or future value).
-    // TODO(#460): the real stable assignment (CoursePalette.resolve); this rank is a stand-in.
-    static func hueIndex(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> Int {
-        if let chosen = inputs.chosenHues[id], (0..<hueCount).contains(chosen) { return chosen }
-        let rank = s.courses.courses.lazy.filter { $0.id < id }.count
-        return rank % hueCount
-    }
-
     static func freshness(_ value: CourseListFreshness) -> (String, Date?) {
         switch value {
         case .unknown: ("unknown", nil)
@@ -193,7 +182,7 @@ public enum ReadModels {
             ("id", .int(c.id)), ("shortName", .string(c.shortName)), ("displayName", .string(c.displayName)), ("folder", .string(c.folder)),
             ("isEnabled", .bool(c.isEnabled)), ("isVisible", c.isVisible.map { .bool($0) } ?? .null),
             ("startDate", .date(c.startDate)), ("endDate", .date(c.endDate)),
-            ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+            ("imageUrl", .string(c.imageURL?.absoluteString)), ("hueIndex", .int(c.hueIndex)),
         ])
     }
 
@@ -272,7 +261,20 @@ public enum ReadModels {
             ("id", .string(m.id)), ("path", .string(m.path)), ("name", .string(name)), ("folder", .string(folder)),
             ("extension", .string(ext)), ("iconKey", .string(iconKey(forExtension: ext))),
             ("modified", .date(m.modified)), ("bytes", .int(m.bytes)), ("state", .string(m.state.rawValue)),
-            ("updatedOnMoodle", .bool(m.updatedOnMoodle)),
+            ("updatedOnMoodle", .bool(m.updatedOnMoodle)), ("isLocallyModified", .bool(m.isLocallyModified)),
+        ])
+    }
+
+    /// The state of the course's files and of the student's last action on them. The action and its Undo are the
+    /// engine's, whatever course asked for them.
+    static func materialsStatus(_ id: Int64, _ s: EngineSnapshot) -> ReadModelJSON {
+        let m = s.materials
+        return .object([
+            ("isLoaded", .bool(m.files[id] != nil)), ("isLoading", .bool(m.loadingCourseID == id)), ("isBusy", .bool(m.isBusy)),
+            ("problem", m.problem.map { .object([
+                ("kind", .string($0 == .extensionConfirmation ? "confirmExtension" : "failed")), ("text", .string($0.message.text(for: s.language))),
+            ]) } ?? .null),
+            ("undo", m.undo.map { .object([("text", .string($0.text(for: s.language))), ("depth", .int(m.undoDepth))]) } ?? .null),
         ])
     }
 
@@ -283,7 +285,7 @@ public enum ReadModels {
     static func course(_ id: Int64, _ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON? {
         guard let c = s.courses.courses.first(where: { $0.id == id }) else { return nil }
         let ordered = inputs.lessons.filter { $0.courseID == id }.sorted(by: lessonOrder)
-        let files = inputs.materials[id] ?? []
+        let files = s.materials.files[id] ?? []
         let known = ordered.allSatisfy(\.known)
         let countsKnown = known && !ordered.isEmpty
         let left = ordered.filter { !$0.isDone }
@@ -302,7 +304,7 @@ public enum ReadModels {
             ])),
             ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
             ("lessons", .array(ordered.map { lessonJSON($0, gated: true) })),
-            ("files", .array(files.map(materialJSON))),
+            ("files", .array(files.map(materialJSON))), ("materials", materialsStatus(id, s)),
         ])
     }
 
@@ -355,7 +357,7 @@ public enum ReadModels {
             let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
             f.minutes += leftMinutes
             f.rows += left
-            let files = (inputs.materials[c.id] ?? []).filter { $0.state == .new }
+            let files = (s.materials.files[c.id] ?? []).filter { $0.state == .new }
             f.newFiles += files.map { ($0, c.id) }
             f.recentFiles += (inputs.recentFiles[c.id] ?? []).map { ($0, c.id) }
             let total = saved?.total ?? ordered.count
@@ -370,7 +372,7 @@ public enum ReadModels {
             let latestFile = files.max { $0.modified < $1.modified }
             f.cards.append(.object([
                 ("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("name", .string(c.displayName)),
-                ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+                ("hueIndex", .int(c.hueIndex)),
                 ("total", .int(total)), ("toWatch", .int(toWatch)), ("hoursLeft", .int(hours(fromMinutes: leftMinutes))),
                 ("newLessons", .int(left.filter(\.isNew).count)), ("newFiles", .int(files.count)),
                 ("status", .string(status(toWatch: toWatch, total: total))),
@@ -449,7 +451,7 @@ public enum ReadModels {
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
             ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
-                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(hueIndex(c.id, s, inputs))),
+                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(c.hueIndex)),
                          ("newCount", .int(f.newCounts[c.id] ?? 0)), ("toWatch", .int(f.toWatch[c.id] ?? 0))])
             })),
         ])

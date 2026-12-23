@@ -118,8 +118,8 @@ struct EngineRunHardeningTests {
         #expect(h.engine.submit(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
         await h.until { !$0.sync.isActive && $0.account.state == .notConnected }
 
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 7)))
-        h.install.api.answer("NEW", userID: 7, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
         await h.until { $0.account.state == .connected }
         await h.until { !$0.courses.isLoading }
@@ -346,7 +346,7 @@ struct EngineRunHardeningTests {
     /// and with no index at all, the current folder is still cleared and nothing else is.
     @Test func resultsOfEarlierVersionsJoinTheIndexAndAFolderWithoutOneIsStillCleared() async throws {
         let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
-        let h = try await RunHarness.make(confirm: false) { install in
+        let h = try await RunHarness.make { install in
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }

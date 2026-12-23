@@ -3,7 +3,8 @@ import Foundation
 
 // Everything a presentation read model needs that is not in `EngineSnapshot` (notifications and the schedule
 // pause are, since #458; pending choices, since #459). The builders are pure functions of (snapshot, inputs):
-// the engine has no source yet for lessons, materials, news or recordings (#460), so the host or a later slice fills these.
+// the engine has no source yet for lessons, news or recordings, so the host or a later slice fills these. The files of
+// a course come from the engine (`MaterialsSnapshot`, #460).
 // Each field is marked with the issue that will provide it. All defaults are empty.
 
 public struct LessonInput: Sendable, Equatable {
@@ -45,9 +46,16 @@ public struct MaterialInput: Sendable, Equatable {
     public var bytes: Int64
     public var state: MaterialState
     public var updatedOnMoodle: Bool
+    /// An excluded file that held the student's own edits when it went to the Trash ("Modifiche tue").
+    public var isLocallyModified: Bool
+    /// Where the listing found the file and which file it was: an action on any other one is refused.
+    public var rootPath: RelativePath?
+    public var identity: DirectoryIdentity?
 
-    public init(id: String, path: String, modified: Date, bytes: Int64, state: MaterialState = .synced, updatedOnMoodle: Bool = false) {
+    public init(id: String, path: String, modified: Date, bytes: Int64, state: MaterialState = .synced, updatedOnMoodle: Bool = false,
+                isLocallyModified: Bool = false, rootPath: RelativePath? = nil, identity: DirectoryIdentity? = nil) {
         self.id = id; self.path = path; self.modified = modified; self.bytes = bytes; self.state = state; self.updatedOnMoodle = updatedOnMoodle
+        self.isLocallyModified = isLocallyModified; self.rootPath = rootPath; self.identity = identity
     }
 }
 
@@ -80,8 +88,6 @@ public struct PresentationInputs: Sendable, Equatable {
     /// the cache through this number. The document's own `generation` stays the snapshot's.
     public var revision: UInt64 = 0
     public var lessons: [LessonInput] = []
-    /// Per course (#460 provides the listing).
-    public var materials: [Int64: [MaterialInput]] = [:]
     /// The files the last syncs added, per course, for Home's fallback when nothing is new (the Mac's `recentFiles`).
     public var recentFiles: [Int64: [MaterialInput]] = [:]
     /// Missing means `.loaded`.
@@ -91,8 +97,6 @@ public struct PresentationInputs: Sendable, Equatable {
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
     public var news: [NewsInput] = []
-    /// A course's colour index chosen by the student (#460). Missing: the automatic one.
-    public var chosenHues: [Int64: Int] = [:]
     public var recordingsEnabled = false
     public var polimiSignInNeeded = false
     public var lastSyncAt: Date?

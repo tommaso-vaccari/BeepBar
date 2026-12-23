@@ -77,6 +77,17 @@ package struct FileStoreCounters: Sendable, Equatable, Codable {
 }
 
 #if !os(Windows)
+extension FileStore {
+    /// Which directory `path` names, however it is spelled (case, trailing separators, aliases).
+    /// Symlinks are followed: validate a new folder with `FileStore(root:)` first. `nil` when it
+    /// cannot be examined.
+    public static func directoryIdentity(atPath path: String) -> DirectoryIdentity? {
+        var metadata = stat()
+        guard stat(path, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFDIR else { return nil }
+        return DirectoryIdentity(device: Int64(metadata.st_dev), inode: UInt64(metadata.st_ino))
+    }
+}
+
 public actor FileStore {
     private let rootFD: Int32
     private let rootURL: URL

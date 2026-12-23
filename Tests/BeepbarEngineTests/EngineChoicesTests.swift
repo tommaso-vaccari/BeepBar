@@ -250,10 +250,17 @@ struct EngineChoicesTests {
         #expect(h.tap.count(.choices) == before + 1, "the purge was not announced")
         #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .notSignedIn)
 
-        // The next sign-in reads the folder's open choices again. Which user may see them is the root's
-        // owner to decide (#581); nothing records it yet.
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 9)))
-        h.install.api.answer("NEW", userID: 9, .success([remoteCourse(1, "Analisi")]))
+        // Another user never sees them; the folder's owner gets them back (#581).
+        h.install.fakes.validator.answer("OTHER", .success(FakeAccountValidator.info(userID: 2)))
+        h.install.api.answer("OTHER", userID: 2, .success([remoteCourse(1, "Analisi")]))
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback("OTHER"), cookies: [])) == .ok)
+        await h.until { $0.root.state == .differentOwner }
+        #expect(h.snapshot.choices == ChoicesSnapshot())
+        #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .notFound)
+        #expect(h.engine.submit(.signOut) == .ok)
+        await h.until { $0.account.state == .notConnected }
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
         await h.until { $0.account.state == .connected && $0.choices.items == [Self.conflict(Self.conflictA)] }
     }
@@ -290,8 +297,8 @@ struct EngineChoicesTests {
         #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 1)) == .ok)
         for await _ in h.runner.resolveHeld { break }
         let epoch = h.snapshot.account.accountEpoch
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 9)))
-        h.install.api.answer("NEW", userID: 9, .success([remoteCourse(1, "Analisi")]))
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
         await h.until { $0.account.accountEpoch > epoch }
         #expect(h.snapshot.choices == ChoicesSnapshot())
@@ -307,8 +314,8 @@ struct EngineChoicesTests {
     // MARK: Reloads without a completed run (#459 review)
 
     private func signIn(_ h: RunHarness) {
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 9)))
-        h.install.api.answer("NEW", userID: 9, .success([remoteCourse(1, "Analisi")]))
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
     }
 
@@ -558,19 +565,24 @@ struct EngineChoicesTests {
         #expect(h.snapshot.isShutDown && h.runner.requests.isEmpty)
     }
 
-    @Test func anExpiredAccountAtLaunchListsItsChoicesAndCanResolveThem() async throws {
+    /// An expired credential validates nobody, so the folder stays closed until its owner signs in (#581).
+    @Test func anExpiredAccountAtLaunchListsNoChoicesUntilItsOwnerSignsInAgain() async throws {
         let runner = FakeSyncRunner()
         runner.setChoices([Self.conflict(Self.conflictA)])
         let h = try await RunHarness.make(
             confirm: false, prepare: { $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.credentialExpired) }, realRunner: { _ in runner })
         defer { h.remove() }
-        #expect(h.snapshot.account.state == .expired)
-        #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictA)])
+        #expect(h.snapshot.account.state == .expired && h.snapshot.root.state == .unverified)
+        #expect(h.snapshot.choices.items.isEmpty)
         #expect(h.phase == .failed(.authenticationExpired))
+        #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .notFound)
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
+        await h.until { $0.choices.items == [Self.conflict(Self.conflictA)] }
         #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
         await h.engine.choiceRuntime.task?.value
         #expect(runner.resolutions == [.conflict(Self.conflictA, .keepLocal)])
-        #expect(h.snapshot.choices.items.isEmpty && h.phase == .failed(.authenticationExpired))
     }
 
     @Test func shutdownWaitsForAResolutionInFlight() async throws {
@@ -658,11 +670,18 @@ struct EngineChoicesTests {
         #expect(h.snapshot.choices == ChoicesSnapshot(), "the purge also ends the recovery's flag")
         gate.open()
         await h.engine.choiceRuntime.task?.value
-        // The folder is not the account's: the block stays, and a retry (as 4.0.x after a new sign-in) lifts it.
+        // The folder is not the account's: the block stays.
         #expect(h.snapshot.choices == ChoicesSnapshot() && h.snapshot.courses.recoveryBlocked && h.phase == .recoveryBlocked)
+        // Signed out, a retry reaches nothing (#581); the owner signs in again and retries.
+        await h.run(.retryRecovery)
+        #expect(h.snapshot.lastRejection == .state && h.snapshot.courses.recoveryBlocked && h.runner.recoverCount == 1)
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
+        await h.until { $0.root.state == .authorized && !$0.courses.isLoading }
         #expect(await h.run(.retryRecovery) == .ok)
         await h.until { !$0.choices.isRecovering && !$0.courses.recoveryBlocked }
-        #expect(h.phase == .loginRequired && h.snapshot.account.state == .notConnected)
+        #expect(h.snapshot.account.state == .connected)
     }
 
     // MARK: Read models and description

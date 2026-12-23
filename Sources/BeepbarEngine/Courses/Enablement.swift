@@ -9,12 +9,14 @@ extension BeepbarEngine {
         guard let course = courseRuntime.list.first(where: { $0.id == id }) else { return .rejected(.notFound) }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
         guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID != id else { return .rejected(.busy) }
+        // A configured folder that is not this account's, or not checked yet, takes no change (#581).
+        if state.settings.rootID != nil, authorizedRoot == nil { return .rejected(.state) }
         var selection = state.settings.enabledCourses
         if enabled { selection.insert(id) } else { selection.remove(id) }
         var outcome = CourseOutcome()
         if updateSettings([.enabledCourses(selection)]) { outcome.extra = [.settings] }
         if let index = state.courses.courses.firstIndex(where: { $0.id == id }) { state.courses.courses[index].isEnabled = enabled }
-        if let store = platform.courseScopes, let rootID = state.settings.rootID {
+        if let store = platform.courseScopes, let rootID = authorizedRoot?.id {
             let folder = courseRuntime.folders[id] ?? state.courses.courses.first(where: { $0.id == id })?.folder
                 ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
             courseRuntime.folders[id] = folder
@@ -46,18 +48,11 @@ extension BeepbarEngine {
     }
 
     /// 4.0.x `selectSite`: course ids belong to one site, so the previous site's selection must not
-    /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
-    /// disables every scope of the root, ordered behind pending scope writes.
+    /// enable whatever course shares an id on the new one. Forgets the list and clears the selection. The old folder's
+    /// records are left alone: the owner check, which includes the site, keeps them out of reach (#581).
     func siteChanged() -> [EngineEvent] {
         forgetCourses()
         _ = updateSettings([.enabledCourses([])])
-        if let store = platform.courseScopes, let rootID = state.settings.rootID {
-            let previous = courseRuntime.scopeWriteTask
-            courseRuntime.scopeWriteTask = Task {
-                await previous?.value
-                try? await store.disableAllScopes(rootID: rootID)
-            }
-        }
         return [.courses]
     }
 

@@ -132,6 +132,17 @@ extension BeepbarEngine {
         }
     }
 
+    /// Reads the saved result in a task of its own, tracked as `reload`. The snapshot already says the
+    /// work is over, so the slot that refuses commands (`task`) must be free: read inside it, a sync
+    /// started at that moment was refused as busy.
+    func restoreInBackground(_ restore: @escaping @Sendable (isolated BeepbarEngine) async -> Void) {
+        intake.beginWork()
+        choiceRuntime.reload = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            if let self { await restore(self) }
+        }
+    }
+
     /// The run's failure stays on screen; only a resting state counts the conflicts, as in 4.0.x.
     private func finishReload(_ loaded: Result<PendingChoiceCounts, any Error>, serial: UInt64, stamp: CourseStamp) async {
         guard choiceIsLive(serial, stamp), !state.courses.recoveryBlocked else { return }
@@ -244,7 +255,7 @@ extension BeepbarEngine {
             state.sync.phase = .failed(.local(SyncCopy.pendingChoicesUnreadable))
         }
         publish([.syncStatus], rejection: nil)
-        if restore { await restoreSyncResult() }
+        if restore { restoreInBackground { await $0.restoreSyncResult() } }
     }
 
     // MARK: `.retryRecovery`, `.abandonPendingMoves`
@@ -293,7 +304,7 @@ extension BeepbarEngine {
         guard choiceIsLive(serial, stamp) else { return }
         state.choices.isRecovering = false
         publish([.courses, .syncStatus], rejection: nil)
-        if opened { await rootWasAuthorized() }
+        if opened { restoreInBackground { await $0.rootWasAuthorized() } }
     }
 
     private func runRecovery(serial: UInt64, stamp: CourseStamp, runner: any SyncRunner, rootID: UUID, rootPath: String, abandoning: Bool) async {
@@ -324,7 +335,7 @@ extension BeepbarEngine {
             state.choices.isRecovering = false
             refreshOpenMaterials()  // Recovery may have moved files, and none were read while blocked.
             publish([.courses, .syncStatus], rejection: nil)
-            await restoreSyncResult()
+            restoreInBackground { await $0.restoreSyncResult() }
         } catch {
             guard choiceIsLive(serial, stamp) else { return }
             let moves = await runner.hasPendingModuleMoves(rootID: rootID)

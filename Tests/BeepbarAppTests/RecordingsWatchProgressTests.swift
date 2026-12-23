@@ -620,6 +620,8 @@ struct RecordingsWatchProgressTests {
         await play("a", on: controller)
         await controller.settleWatchProgress()
         #expect(try storedEntry("a")?.completed == nil, "Play again on the same lecture")
+        // Play again restarted from the last saved position; the student gets back to the end.
+        world.player.move(to: 5_700)
         await play("b", on: controller)
         await controller.settleWatchProgress()
         #expect(try storedEntry("a")?.completed == .playback, "replaced by another lecture")

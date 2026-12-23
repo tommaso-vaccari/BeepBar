@@ -160,6 +160,15 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_engine_sync_cancel(engine) == BEEPBAR_OK);
 
+    /* Notifications: nothing is pending on a new data directory, so no id above 0 can be acknowledged. */
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_NOTIFICATIONS, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"lastId\":0") != NULL && strstr(json, "\"items\":[]") != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_notifications_ack(NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_OK);
+
     /* Unsupported commands are explicit, never silent. */
     CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_E_UNSUPPORTED);
 
@@ -167,6 +176,7 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     /* Returns only once the callback has returned, so its results are complete. */
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);

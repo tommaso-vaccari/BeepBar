@@ -1,0 +1,116 @@
+@testable import BeepbarCore
+@testable import BeepbarEngine
+import Foundation
+import Testing
+
+private struct Reply: Sendable {
+    let exitCode: Int32
+    let json: Data
+    var code: String? {
+        let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
+        return (object?["error"] as? [String: Any])?["code"] as? String
+    }
+}
+
+private final class Replies: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [Reply] = []
+    var received: [Reply] { lock.withLock { all } }
+    func add(_ reply: Reply) { lock.withLock { all.append(reply) } }
+}
+
+private struct NeverSent: AgentCLIEnrolment {
+    func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
+        Issue.record("nothing was confirmed")
+    }
+}
+
+/// A CLI with one enrolment waiting for the user, so `operations ID --wait` stays in flight.
+private func waitingWorld() async throws -> (World, AgentCLI, [String]) {
+    let world = World()
+    world.moodle.found = [DiscoveredCourse(id: 3, shortName: "C3", displayName: "Course 3", teachers: ["T"])]
+    world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
+    let clock = world.clock
+    world.enrolmentHost = AgentCLIEnrolmentHost(
+        api: { _ in NeverSent() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+    let cli = world.makeCLI()
+    let asked = try cliObject(await cli.execute(["courses", "enrol", "3"]))
+    let id = try #require(asked["operationId"] as? String)
+    return (world, cli, ["operations", id, "--wait"])
+}
+
+private func bridge(_ cli: AgentCLI, gate: EngineObserverGate = EngineObserverGate()) -> AgentCLIBridge {
+    AgentCLIBridge(cli: cli, gate: gate, language: { .english })
+}
+
+private func json(_ arguments: [String]) throws -> Data { try JSONEncoder().encode(arguments) }
+
+private func answer(_ bridge: AgentCLIBridge, _ argv: Data) async -> Reply {
+    await withCheckedContinuation { continuation in
+        _ = bridge.execute(argv) { continuation.resume(returning: Reply(exitCode: $0, json: $1)) }
+    }
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct AgentCLIBridgeTests {
+    @Test func answersOnceWithTheExitCodeAndTheDocument() async throws {
+        let gate = EngineObserverGate()
+        let target = bridge(World().makeCLI(), gate: gate)
+        let inside: Bool = await withCheckedContinuation { continuation in
+            _ = target.execute(Data("nonsense".utf8)) { exit, data in
+                #expect(exit == 2 && Reply(exitCode: exit, json: data).code == "invalid_arguments")
+                continuation.resume(returning: gate.isInsideCallback())
+            }
+        }
+        // A `beepbar_*` call from the callback is refused like one from the observer.
+        #expect(inside)
+        #expect(!gate.isInsideCallback())
+        target.close(wait: true)
+    }
+
+    @Test func closingCancelsAWaitExactlyOnce() async throws {
+        let (world, cli, wait) = try await waitingWorld()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let target = bridge(cli)
+        let replies = Replies()
+        #expect(target.execute(try json(wait)) { replies.add(Reply(exitCode: $0, json: $1)) })
+        let tasks = target.close(wait: true)
+        // Already there when `close` returns.
+        #expect(replies.received.map(\.code) == ["cancelled"])
+        #expect(replies.received.map(\.exitCode) == [4])
+        // The command ends by itself afterwards and says nothing more.
+        for task in tasks { await task.value }
+        target.close(wait: true)
+        #expect(replies.received.count == 1)
+        #expect(await cli.pendingEnrolment() == nil)
+        #expect(!target.execute(try json(wait)) { _, _ in Issue.record("closed") })
+    }
+
+    @Test func refusesMoreCommandsThanTheBoundAsBusy() async throws {
+        let (world, cli, wait) = try await waitingWorld()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let target = bridge(cli)
+        let replies = Replies()
+        for _ in 0..<AgentCLIBridge.maximumInFlight {
+            #expect(target.execute(try json(wait)) { replies.add(Reply(exitCode: $0, json: $1)) })
+        }
+        let refused = await answer(target, try json(["operations"]))
+        #expect(refused.code == "busy" && refused.exitCode == 1)
+        #expect(replies.received.isEmpty)
+        target.close(wait: true)
+        #expect(replies.received.map(\.code) == Array(repeating: "cancelled", count: AgentCLIBridge.maximumInFlight))
+    }
+
+    /// "Allow agents" is a setting of the app: no command reaches it.
+    @Test func noCommandChangesAgentAccess() async throws {
+        let fakes = FakePlatform(token: "t")
+        let engine = BeepbarEngine(config: EngineConfig(language: .english), platform: fakes.platform)
+        let cli = AgentCLI(engine: engine, database: nil, downloadsFolder: FileManager.default.temporaryDirectory, logFile: nil)
+        for line in ["settings set agent-access true", "settings set agentAccess true", "agents allow", "courses enable 1 --allow-agents"] {
+            let response = await cli.execute(line.split(separator: " ").map(String.init))
+            #expect(try cliCode(response) == "invalid_arguments", "\(line)")
+        }
+        #expect(try cliCode(await cli.execute(["operations"])) == "agent_access_disabled")
+        #expect(fakes.settings.value(EngineSettings.Key.agentAccess) == nil)
+    }
+}

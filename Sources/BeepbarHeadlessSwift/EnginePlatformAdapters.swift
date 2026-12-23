@@ -39,7 +39,8 @@ extension EngineEnvironment {
     /// Portable, so every platform compiles it; only the credential store differs (DPAPI on Windows).
     /// Opens the sync database (`sync.sqlite` in `appData`) and nothing on the network.
     static func production(appData: URL, logs: URL, credentials: any CredentialStore) throws -> EngineEnvironment {
-        let services = EngineRootServices(database: try SyncDatabase(url: appData.appendingPathComponent("sync.sqlite", isDirectory: false)))
+        let database = try SyncDatabase(url: appData.appendingPathComponent("sync.sqlite", isDirectory: false))
+        let services = EngineRootServices(database: database)
         return EngineEnvironment(
             clock: SystemEngineClock(), log: EngineFileLog(directory: logs),
             network: StaticNetworkStatus(), power: StaticPowerStatus(),
@@ -51,7 +52,8 @@ extension EngineEnvironment {
             syncRunner: {
                 services.runner(
                     apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
-            })
+            },
+            database: database)
     }
 }
 

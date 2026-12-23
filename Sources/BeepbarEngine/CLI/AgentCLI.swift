@@ -117,7 +117,7 @@ public struct AgentCLIDependencies: Sendable {
 /// answer is kept in memory for `cacheLifetime`, for the account and site it was read for only.
 public actor AgentCLI {
     /// Settings key of "Allow agents"; absent means off.
-    public static let allowedSettingsKey = EngineSettings.Key.prefix + "agent-access.v1"
+    public static let allowedSettingsKey = EngineSettings.Key.agentAccess
     /// Long enough for a listing over more courses than one minute of requests can read to finish
     /// on a second try.
     static let cacheLifetime: TimeInterval = 300
@@ -183,6 +183,12 @@ public actor AgentCLI {
 
     public init(dependencies: AgentCLIDependencies) {
         self.dependencies = dependencies
+    }
+
+    /// The engine is going: downloads stop and pending dialogs are cancelled.
+    package func shutdown() {
+        dropOperations()
+        dropEnrolments()
     }
 
     /// `argvJSON` is a JSON array of strings, the arguments after the program name.

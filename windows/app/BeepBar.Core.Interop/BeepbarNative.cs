@@ -29,6 +29,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
 
     public int EngineSyncStart(nint engine, int scope, long courseId) => Guard(() => NativeMethods.beepbar_engine_sync_start(engine, scope, courseId));
     public int EngineSyncCancel(nint engine) => Guard(() => NativeMethods.beepbar_engine_sync_cancel(engine));
+    public int ChoiceResolve(nint engine, string choiceId, int option) => Guard(() => NativeMethods.beepbar_choice_resolve(engine, choiceId, option));
     public int EngineHostTick(nint engine) => Guard(() => NativeMethods.beepbar_host_tick(engine));
     public int EngineSetNetwork(nint engine, bool reachable, bool metered)
         => Guard(() => NativeMethods.beepbar_host_set_network(engine, reachable ? 1 : 0, metered ? 1 : 0));

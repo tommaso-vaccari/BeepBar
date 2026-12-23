@@ -268,5 +268,50 @@
     "it": "Maiusc",
     "en": "Shift",
     "comment": "Key cap"
+  },
+  "NewsLastSync": {
+    "it": "Ultima sincronizzazione: {0}",
+    "en": "Last sync: {0}",
+    "comment": "{0=when} What's New, above the list; the Mac pair is interpolated and cannot be converted"
+  },
+  "NewsConflict": {
+    "it": "L’hai modificato sul PC e su {0} è arrivata una nuova versione.",
+    "en": "You edited it on your PC and a new version arrived on {0}.",
+    "comment": "{0=platform} What's New, pending choice (the Mac says Mac)"
+  },
+  "NewsMoved": {
+    "it": "Su {0} ora è in un’altra cartella. L’hai modificato, quindi è rimasto qui.",
+    "en": "On {0} it is now in another folder. You edited it, so it stayed here.",
+    "comment": "{0=platform} What's New, pending choice; the read model does not say which folder"
+  },
+  "NewsReuploaded": {
+    "it": "Su {0} è stato ricaricato in un’altra cartella. La tua copia è modificata. Prima di spostarla nel Cestino o sostituire quella nuova, BeepBar verifica che il download sia disponibile.",
+    "en": "On {0} it was uploaded again to another folder. Your copy is edited. Before moving it to the Trash or replacing the new copy, BeepBar checks that the download is available.",
+    "comment": "{0=platform} What's New, pending choice; the read model does not say which folder"
+  },
+  "NewsKeepMineDetail": {
+    "it": "La copia sul PC resta com’è",
+    "en": "The copy on your PC stays as it is",
+    "comment": "What's New, under «Mantieni la mia» (the Mac says Mac)"
+  },
+  "NewsKeepDetail": {
+    "it": "Resta sul PC come file tuo",
+    "en": "Stays on your PC as your own file",
+    "comment": "What's New, under «Tieni» (the Mac says Mac)"
+  },
+  "NewsBusy": {
+    "it": "BeepBar sta finendo un’altra operazione. Riprova tra poco.",
+    "en": "BeepBar is finishing something else. Try again in a moment.",
+    "comment": "What's New, a choice made while the engine is busy"
+  },
+  "NewsFilter": {
+    "it": "Filtra le novità",
+    "en": "Filter what's new",
+    "comment": "What's New, name of the filter button for Narrator"
+  },
+  "NewsRemoved": {
+    "it": "Rimosso",
+    "en": "Removed",
+    "comment": "What's New, status of a file that left the platform"
   }
 }

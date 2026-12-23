@@ -11,14 +11,38 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
 
     public string this[string key] => text(key);
 
-    /// <summary>The time of today, «ieri 18:20» or the date.</summary>
-    public string Time(DateTimeOffset moment)
+    public DateTimeOffset Local(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, time.LocalTimeZone);
+    public bool IsToday(DateTimeOffset moment) => DaysAgo(moment) == 0;
+    private int DaysAgo(DateTimeOffset moment) => (time.GetLocalNow().Date - Local(moment).Date).Days;
+    /// <summary>For a moment less than a day away, whatever side of midnight it is on.</summary>
+    public string Clock(DateTimeOffset moment) => Local(moment).ToString("t", culture);
+
+    /// <summary>The time of today, «ieri 18:20» or «28 nov 18:20».</summary>
+    public string Time(DateTimeOffset moment) => IsToday(moment) ? Clock(moment) : When(moment);
+
+    /// <summary>«oggi 10:42», «ieri 18:20» or «28 nov 18:20».</summary>
+    public string When(DateTimeOffset moment) => Dated(moment, "today_ab4f8c", "yesterday_e82af5");
+
+    /// <summary>«oggi alle 10:42», «ieri alle 18:20» or «28 nov 18:20».</summary>
+    public string At(DateTimeOffset moment) => Dated(moment, "today_at_fb64e5", "yesterday_at_59d352");
+
+    private string Dated(DateTimeOffset moment, string today, string yesterday) => DaysAgo(moment) switch
     {
-        var local = TimeZoneInfo.ConvertTime(moment, time.LocalTimeZone);
-        var today = time.GetLocalNow().Date;
-        string clock = local.ToString("t", culture);
-        return local.Date == today ? clock : local.Date == today.AddDays(-1) ? Format("yesterday_e82af5", clock) : $"{local.ToString("d MMM", _language)} {clock}";
+        0 => Format(today, Clock(moment)),
+        1 => Format(yesterday, Clock(moment)),
+        _ => $"{Local(moment).ToString("d MMM", _language)} {Clock(moment)}",
+    };
+
+    /// <summary>«Oggi», «Ieri» or «28 nov 2026».</summary>
+    /// <param name="inside">In the middle of a line: «ieri».</param>
+    public string Day(DateTimeOffset moment, bool inside = false)
+    {
+        string day = DaysAgo(moment) switch { 0 => text("today_4ca2ca"), 1 => text("yesterday_0f9563"), _ => Local(moment).ToString("d MMM yyyy", _language) };
+        return inside && DaysAgo(moment) is (0 or 1) ? day.ToLower(_language) : day;
     }
+
+    /// <summary>«mar 1 dic».</summary>
+    public string Weekday(DateTimeOffset moment) => Local(moment).ToString("ddd d MMM", _language);
 
     /// <summary>«mercoledì 2 dicembre».</summary>
     public string Today() => time.GetLocalNow().ToString(_language.TwoLetterISOLanguageName == "it" ? "dddd d MMMM" : "dddd, MMMM d", _language);

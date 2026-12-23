@@ -61,6 +61,27 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(("Fabio Zorloni", "FZ"), (Shown.Model.AccountName, Shown.Model.Initials));
     }
 
+    [Fact]
+    public void A_retry_after_midnight_has_only_its_time()
+    {
+        foreach (var (key, json) in Documents("WinTrayIncomplete")) _documents[key] = json;
+        var tray = JsonNode.Parse(_documents[(Model.Tray, 0)])!;
+        tray["nextAutomaticRun"] = "2026-12-02T23:10:00Z";
+        _documents[(Model.Tray, 0)] = tray.ToJsonString();
+        Session();
+        Assert.Equal("Incompleta · riprovo alle 00:10", Shown.Model.Sync.Line);
+    }
+
+    [Fact]
+    public void A_sync_of_another_day_has_no_time_of_today()
+    {
+        var tray = JsonNode.Parse(_documents[(Model.Tray, 0)])!;
+        tray["lastSyncAt"] = "2026-11-30T09:42:00Z";
+        _documents[(Model.Tray, 0)] = tray.ToJsonString();
+        Session();
+        Assert.Equal("Aggiornato 30 nov 10:42", Shown.Model.Sync.Line);
+    }
+
     [Theory]
     [InlineData("WinTray", "Ok", "Aggiornato alle 10:42", false, true)]
     [InlineData("WinTraySyncing", "Syncing", "Sincronizzazione…", true, true)]
@@ -218,6 +239,16 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(ShellPage.Home, Shown.Page);
         session.Back();
         Assert.Equal(ShellPageKind.News, Shown.Page.Kind);
+    }
+
+    [Fact]
+    public void News_says_how_much_there_is()
+    {
+        var session = Session();
+        session.Go(new(ShellPageKind.News));
+        Assert.Equal(("Novità", "9 dall’ultima sincronizzazione · 3 da risolvere"), (Shown.Title, Shown.Subtitle));
+        Publish(session, Model.Tray, EngineEventKind.PendingChoices, tray => tray["pendingChoices"] = 0);
+        Assert.Equal("9 dall’ultima sincronizzazione", Shown.Subtitle);
     }
 
     [Fact]

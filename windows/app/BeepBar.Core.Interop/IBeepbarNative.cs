@@ -18,6 +18,7 @@ public unsafe interface IBeepbarNative
     int EngineRequestShutdown(nint engine);
     int EngineSyncStart(nint engine, int scope, long courseId);
     int EngineSyncCancel(nint engine);
+    int ChoiceResolve(nint engine, string choiceId, int option);
     int EngineHostTick(nint engine);
     int EngineSetNetwork(nint engine, bool reachable, bool metered);
     int EngineSetPower(nint engine, bool lowPower);

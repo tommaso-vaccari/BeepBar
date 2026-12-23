@@ -48,7 +48,8 @@ internal sealed class ShellModelBuilder(EngineText text)
             model.ToWatch == 0 ? null : text.Plural("1_lesson_to_watch_b498f1", "lessons_to_watch_b3e20a", model.ToWatch),
             model.NewFiles == 0 ? null : text.Files(model.NewFiles))),
         ShellPageKind.Watchlist => (text["watchlist_c24fbf"], ""),
-        ShellPageKind.News => (text["what_s_new_4e976d"], ""),
+        ShellPageKind.News => (text["what_s_new_4e976d"], EngineText.Join(
+            model.News == 0 ? null : text.Format("since_the_last_sync_3bfdfd", model.News), model.ToResolve == 0 ? null : text.Format("to_resolve_ab4342", model.ToResolve))),
         ShellPageKind.Settings => (text["settings_456822"], ""),
         _ => model.Courses.FirstOrDefault(course => course.Id == page.CourseId) is { } open ? (open.ShortName, open.Name) : ("", ""),
     };
@@ -60,7 +61,7 @@ internal sealed class ShellModelBuilder(EngineText text)
         bool stopping = tray.Icon == TrayIcon.Cancelling;
         if (stopping || tray.CanStop || tray.ShellState == TrayShellState.Syncing)
             return new ShellSync(PanelTone.Syncing, text["syncing_bfe8ff"], true, tray.CanStop && !stopping);
-        string updated = tray.LastSyncAt is { } at ? text.Format("updated_at_bb14b1", text.Time(at)) : text["not_synced_yet_a749df"];
+        string updated = tray.LastSyncAt is { } at ? text.IsToday(at) ? text.Format("updated_at_bb14b1", text.Time(at)) : text.Format("updated_e40ca5", text.When(at)) : text["not_synced_yet_a749df"];
         var (tone, line) = tray.ShellState switch
         {
             TrayShellState.Pending => (PanelTone.Warning, updated),
@@ -68,7 +69,7 @@ internal sealed class ShellModelBuilder(EngineText text)
             TrayShellState.Offline => (PanelTone.Paused, text["offline_retrying_9d3a98"]),
             TrayShellState.Saver => (PanelTone.Paused, text["paused_data_saver_6018c6"]),
             TrayShellState.Incomplete => (PanelTone.Warning,
-                text["incomplete_e08525"] + (tray.NextAutomaticRun is { } next ? text.Format("retrying_at_7a13d5", text.Time(next)) : "")),
+                text["incomplete_e08525"] + (tray.NextAutomaticRun is { } next ? text.Format("retrying_at_7a13d5", text.Clock(next)) : "")),
             TrayShellState.Nofolder => (PanelTone.Warning, text["folder_missing_14c4f9"]),
             _ => (PanelTone.Ok, updated),
         };

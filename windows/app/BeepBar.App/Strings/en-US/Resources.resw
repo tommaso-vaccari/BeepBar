@@ -72,6 +72,15 @@
   <data name="KeyEnter" xml:space="preserve"><value>Enter</value><comment>Key cap</comment></data>
   <data name="KeyShift" xml:space="preserve"><value>Shift</value><comment>Key cap</comment></data>
   <data name="LanguageTag" xml:space="preserve"><value>en-US</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
+  <data name="NewsBusy" xml:space="preserve"><value>BeepBar is finishing something else. Try again in a moment.</value><comment>What's New, a choice made while the engine is busy</comment></data>
+  <data name="NewsConflict" xml:space="preserve"><value>You edited it on your PC and a new version arrived on {0}.</value><comment>{0=platform} What's New, pending choice (the Mac says Mac)</comment></data>
+  <data name="NewsFilter" xml:space="preserve"><value>Filter what's new</value><comment>What's New, name of the filter button for Narrator</comment></data>
+  <data name="NewsKeepDetail" xml:space="preserve"><value>Stays on your PC as your own file</value><comment>What's New, under «Tieni» (the Mac says Mac)</comment></data>
+  <data name="NewsKeepMineDetail" xml:space="preserve"><value>The copy on your PC stays as it is</value><comment>What's New, under «Mantieni la mia» (the Mac says Mac)</comment></data>
+  <data name="NewsLastSync" xml:space="preserve"><value>Last sync: {0}</value><comment>{0=when} What's New, above the list; the Mac pair is interpolated and cannot be converted</comment></data>
+  <data name="NewsMoved" xml:space="preserve"><value>On {0} it is now in another folder. You edited it, so it stayed here.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
+  <data name="NewsRemoved" xml:space="preserve"><value>Removed</value><comment>What's New, status of a file that left the platform</comment></data>
+  <data name="NewsReuploaded" xml:space="preserve"><value>On {0} it was uploaded again to another folder. Your copy is edited. Before moving it to the Trash or replacing the new copy, BeepBar checks that the download is available.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Sign in once with your university credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Sign in once with your Polimi credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Connect demo account</value><comment>Confirmation for the first-run account fixture</comment></data>

@@ -26,11 +26,12 @@ internal sealed partial class ShellView : UserControl
     private const string Swatch = "M4,0 H18 A4,4 0 0 1 22,4 V18 A4,4 0 0 1 18,22 H4 A4,4 0 0 1 0,18 V4 A4,4 0 0 1 4,0 Z";
 
     private readonly ShellSession _session;
+    private readonly NewsSession _news;
     private readonly Func<string, string> _text;
     private readonly Action<ShellCommand> _perform;
     private readonly Action<ShellTheme> _setTheme;
     private readonly Dictionary<ShellPage, NavigationViewItem> _items = [];
-    private readonly NavigationViewItem _home, _watchlist, _news;
+    private readonly NavigationViewItem _home, _watchlist, _newsItem;
     private readonly InfoBadge _watchlistCount = new(), _newsCount = new(), _toResolve = new();
     private ShellContent? _content;
     private ShellTheme _theme;
@@ -41,19 +42,20 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The dialog in the window itself instead of above it, for a capture of the window.</summary>
     internal ContentDialogPlacement DialogPlacement { get; init; } = ContentDialogPlacement.Popup;
 
-    public ShellView(ShellSession session, Func<string, string> text, Action<ShellCommand> perform, ShellTheme theme, Action<ShellTheme> setTheme)
+    /// <param name="news">The page «Novità», which this view opens and closes.</param>
+    public ShellView(ShellSession session, NewsSession news, Func<string, string> text, Action<ShellCommand> perform, ShellTheme theme, Action<ShellTheme> setTheme)
     {
-        (_session, _text, _perform, _setTheme) = (session, text, perform, setTheme);
+        (_session, _news, _text, _perform, _setTheme) = (session, news, text, perform, setTheme);
         InitializeComponent();
         ShowTheme(theme);
 
         Bar.Title = "BeepBar";
         _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
         _watchlist = Item(new(ShellPageKind.Watchlist), new FontIcon { Glyph = "\uE8A4" }, text("watchlist_c24fbf"));
-        _news = Item(new(ShellPageKind.News), new FontIcon { Glyph = "\uE715" }, text("what_s_new_4e976d"));
-        _news.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
-        ToolTipService.SetToolTip(_news, text("what_s_new_4e976d")); // the control gives one only to a plain text
-        _news.InfoBadge = _newsCount;
+        _newsItem = Item(new(ShellPageKind.News), new FontIcon { Glyph = "\uE715" }, text("what_s_new_4e976d"));
+        _newsItem.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
+        ToolTipService.SetToolTip(_newsItem, text("what_s_new_4e976d")); // the control gives one only to a plain text
+        _newsItem.InfoBadge = _newsCount;
 
         Label(SearchButton, "search_courses_lessons_and_files_fdc523", "Ctrl+F");
         SearchBox.PlaceholderText = text("search_dd9969");
@@ -153,6 +155,7 @@ internal sealed partial class ShellView : UserControl
         }
 
         if (_page == content.Page) return;
+        if (_page?.Kind == ShellPageKind.News) _news.Close();
         _page = content.Page;
         PageHost.Content = Page(content.Page);
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
@@ -170,7 +173,7 @@ internal sealed partial class ShellView : UserControl
 
         Count(_newsCount, model.News);
         Count(_toResolve, model.ToResolve);
-        AutomationProperties.SetItemStatus(_news, EngineText.Join(Said("new_cb6358", model.News), Said("to_resolve_ab4342", model.ToResolve)));
+        AutomationProperties.SetItemStatus(_newsItem, EngineText.Join(Said("new_cb6358", model.News), Said("to_resolve_ab4342", model.ToResolve)));
         foreach (var course in model.Courses)
         {
             var item = _items[ShellPage.Course(course.Id)];
@@ -190,7 +193,7 @@ internal sealed partial class ShellView : UserControl
         _items.Clear();
         Add(ShellPage.Home, _home);
         if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
-        Add(new(ShellPageKind.News), _news);
+        Add(new(ShellPageKind.News), _newsItem);
         // A plain number says how many, a coloured one asks for something.
         (_newsCount.Background, _newsCount.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
         (_toResolve.Background, _toResolve.Foreground) = (look.Brush("Warn"), look.OnWarn);
@@ -244,7 +247,7 @@ internal sealed partial class ShellView : UserControl
     }
 
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
-    private TextBlock Page(ShellPage page) => new()
+    private FrameworkElement Page(ShellPage page) => page.Kind == ShellPageKind.News ? new NewsView(_news, _text) : new TextBlock
     {
         Text = _text("ShellPageMissing"), Tag = page, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
         Style = (Style)Application.Current.Resources["BbBodyTextStyle"],

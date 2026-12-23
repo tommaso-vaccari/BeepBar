@@ -116,8 +116,8 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
             return new PanelHeader(PanelTone.Syncing, text(stopping ? "cancelling_9f2282" : "syncing_199db9"), Progress(source), PanelButton.Stop, tray.CanStop && !stopping);
 
         string? last = tray.LastSyncAt is { } at ? Time(at) : null;
-        string? done = last is null ? null : Format("at_bfe69a", last);
-        string retry = (sync?.NextAutomaticRun ?? tray.NextAutomaticRun) is { } next ? Format("retrying_at_7a13d5", Time(next)) : "";
+        string? done = tray.LastSyncAt is not { } end ? null : _texts.IsToday(end) ? Format("at_bfe69a", last) : _texts.When(end);
+        string retry = (sync?.NextAutomaticRun ?? tray.NextAutomaticRun) is { } next ? Format("retrying_at_7a13d5", _texts.Clock(next)) : "";
         var (tone, title, subtitle) = tray.ShellState switch
         {
             TrayShellState.Webeep => (PanelTone.Warning, text("webeep_sign_in_expired_c25ad5"), last is null ? "" : Format("materials_as_of_69782a", last)),

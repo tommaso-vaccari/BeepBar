@@ -16,6 +16,8 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
 {
     /// <summary>What --check-preview does with the page before the capture.</summary>
     public Func<Task>? Check { get; set; }
+    /// <summary>What the engine does with a choice; it accepts every one when null.</summary>
+    public Func<string, int, int>? Resolve { get; set; }
     /// <summary>What has to happen once the page is on screen, before the capture.</summary>
     public Func<Task>? Ready { get; set; }
     /// <summary>What a page that is a whole window does with it.</summary>
@@ -36,8 +38,10 @@ internal static partial class ParityHarness
     private static readonly Dictionary<string, Page> Pages = new(StringComparer.Ordinal)
     {
         ["SelfTest"] = new(SelfTestPage.Build, 400, 300),
-        ["WinShortcuts"] = Shell(),
-        ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", course: 101),
+        ["WinNews"] = Shell(page: new(ShellPageKind.News)),
+        ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
+        ["WinShortcuts"] = Shell(shortcuts: true),
+        ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
         ["WinTray"] = Panel(),
         ["WinTrayDark"] = Panel(dark: true, state: "WinTray"),
         ["WinTrayExpanded"] = Panel(state: "WinTray", expanded: 102),
@@ -61,20 +65,22 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, long? course = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false) => new(context =>
     {
-        var session = new ShellSession(() => context.Engine, new ShellModelBuilder(new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time)));
-        var view = new ShellView(session, context.Text, _ => { }, dark ? ShellTheme.Dark : ShellTheme.Light, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
+        var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
+        var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
+        var view = new ShellView(session, news, context.Text, _ => { }, dark ? ShellTheme.Dark : ShellTheme.Light, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
-        if (course is { } id) session.Go(ShellPage.Course(id));
-        context.Ready = () =>
+        if (page is { } open) session.Go(open);
+        if (shortcuts) context.Ready = () =>
         {
             var opened = new TaskCompletionSource();
             _ = view.ShowShortcutsAsync(opened.SetResult);
             return opened.Task;
         };
         context.Attach = view.Attach;
-        context.Check = () => new ShellCheck(view, session, context.Documents).RunAsync();
+        context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;
@@ -128,8 +134,9 @@ internal static partial class ParityHarness
     {
         var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
-        var engine = Engine.Create(new FixtureNative(documents), new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
-        var context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
+        ParityContext? context = null;
+        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
         content.Width = page.Width;

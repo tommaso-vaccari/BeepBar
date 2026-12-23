@@ -16,7 +16,6 @@ public sealed partial class MainWindow : Window
         Show(shell);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
         Place(this, 1328, 808);
-        shell.Loaded += Limit;
         Activated += OnFirstActivated;
     }
 
@@ -25,12 +24,16 @@ public sealed partial class MainWindow : Window
     {
         Content = shell;
         shell.Attach(this);
+        if (!_isLimited) shell.Loaded += Limit;
     }
+
+    private bool _isLimited;
 
     private void Limit(object sender, RoutedEventArgs e)
     {
         var shell = (ShellView)sender;
         shell.Loaded -= Limit;
+        _isLimited = true;
         LimitSize(shell.XamlRoot.RasterizationScale);
         shell.XamlRoot.Changed += (root, _) => LimitSize(root.RasterizationScale);
     }

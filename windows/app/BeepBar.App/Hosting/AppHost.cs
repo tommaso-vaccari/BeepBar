@@ -82,6 +82,7 @@ internal sealed partial class AppHost
 
         _hostWindow.CloseRequested += Quit;
         _hostWindow.SessionEnding += EndSession;
+        _hostWindow.Resumed += Updater.Resumed;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _look = ShellPreferences.Load(LookFile);
@@ -148,7 +149,6 @@ internal sealed partial class AppHost
             };
             // Without an icon in the notification area nothing would be left to click.
             _main.Closed += (_, _) => { CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
-            if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
         Front(_main);
@@ -173,6 +173,7 @@ internal sealed partial class AppHost
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
         _shell.Open();
+        if (_crash is not null) view.Loaded += OfferCrashReport;
         return view;
     }
 
@@ -402,17 +403,20 @@ internal sealed partial class AppHost
         _look.Save(LookFile);
         host.ReadTray();
         _recolourPanel?.Invoke();
+        _signIn?.Speak();
         if (_main is not null) Rebuild(_main);
     }
 
     /// <summary>As on the Mac, the window stays and everything in it is made again, on the same page.</summary>
     private void Rebuild(MainWindow window)
     {
-        var (page, tab) = (_shell!.Page, _settings!.Tab);
+        var (page, tab, news, filter) = (_shell!.Page, _settings!.Tab, _news!.Tab, _news.Filter);
         CloseSessions();
         var view = BuildView();
         _shell.Go(page);
         _settings.Show(tab);
+        _news.Show(news);
+        _news.SetFilter(filter);
         window.Show(view);
         if (page.Kind != ShellPageKind.Settings) return;
         view.Loaded += (_, _) => (Look.Below(view).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == SettingsView.LanguageId))?.Focus(FocusState.Programmatic);

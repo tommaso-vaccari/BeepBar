@@ -137,7 +137,7 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(("en", drawn + 1, SettingsLanguage.It), (asked, _drawn.Count, Shown.Language));
         status = Status.Ok;
         session.SetLanguage(SettingsLanguage.En);
-        Assert.Equal(drawn + 1, _drawn.Count);
+        Assert.Equal((drawn + 2, SettingsLanguage.En), (_drawn.Count, Shown.Language)); // before SETTINGS: a change back is one too
         Change(Model.Settings, "language", "en");
         session.Published(EngineEventKind.Settings);
         Assert.Equal(SettingsLanguage.En, Shown.Language);

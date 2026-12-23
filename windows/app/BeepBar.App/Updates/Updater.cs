@@ -48,6 +48,12 @@ internal static class Updater
         }
     }
 
+    /// <summary>A timer stands still while the computer sleeps: count again from the last check.</summary>
+    public static void Resumed() => Then(() =>
+    {
+        lock (s_lock) s_next?.Change(UpdateSchedule.Wait(LastCheck, DateTimeOffset.UtcNow), Timeout.InfiniteTimeSpan);
+    });
+
     private static void CheckIfDue()
     {
         lock (s_lock)

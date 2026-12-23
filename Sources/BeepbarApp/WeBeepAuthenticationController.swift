@@ -10,29 +10,11 @@ import BeepbarEngine
 // The sync state, result and copy are the engine's (#465).
 typealias AppSyncState = EngineSyncState
 
-/// What "Risparmio dati" (Data Saver) shows while it holds automatic sync back. Written for
-/// people who don't know what a metered network is: what is happening, that it resumes by itself,
-/// and that «Sincronizza ora» still downloads.
+/// The words of a Data Saver pause are the engine's.
 extension DataSaverPause {
-    /// Window headline and menu title. Names the setting, so the user knows where it comes from.
-    var title: String { tr("In pausa per Risparmio dati", "Paused by Data Saver") }
-
-    /// One short line for the status menu.
-    var compactDetail: String {
-        switch self {
-        case .hotspot: tr("In attesa del Wi-Fi", "Waiting for Wi-Fi")
-        // Not "waiting for Wi-Fi": Low Data Mode is often turned on for a Wi-Fi network.
-        case .lowDataMode: tr("Modalità dati ridotti attiva", "Low Data Mode is on")
-        }
-    }
-
-    /// The window's explanation.
-    var detail: String {
-        switch self {
-        case .hotspot: tr("Il Mac usa l'hotspot del telefono: BeepBar riprende da sola quando torni sul Wi-Fi, così non consuma i tuoi dati. «Sincronizza ora» scarica subito.", "Your Mac is using your phone's hotspot: BeepBar picks up again by itself once you're back on Wi-Fi, so it doesn't use up your data. “Sync now” downloads right away.")
-        case .lowDataMode: tr("Su questa rete è attiva la Modalità dati ridotti: BeepBar riprende da sola quando passi a un'altra rete o la disattivi. «Sincronizza ora» scarica subito.", "Low Data Mode is on for this network: BeepBar picks up again by itself when you switch to another network or turn Low Data Mode off. “Sync now” downloads right away.")
-        }
-    }
+    var title: String { SchedulePauseCopy.title.text }
+    var compactDetail: String { SchedulePauseCopy.compactDetail(.dataSaver(self)).text }
+    var detail: String { SchedulePauseCopy.detail(.dataSaver(self)).text }
 }
 
 /// What an automatic run reads about the Mac before it starts. Injected so tests can stand in for
@@ -603,9 +585,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// AppKit menu callback.
     private let engineHost: EngineHost
     private var apiClient: WeBeepAPIClient
-    // One downloader for the whole app lifetime: a per-run one would leave its URLSession and
-    // delegate alive forever, since nothing invalidates them when a run ends.
-    private var downloader: RemoteDownloader
     private let credentialVault: CredentialVault
     private let notificationCoordinator: SyncNotificationCoordinator
     private var backgroundScheduler: BackgroundActivityRegistration?
@@ -673,11 +652,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var recordingsFollowUpGeneration = 0
     /// The "sign-in expired" notification of a skipped follow-up (`announceRecordingsSessionExpiry`).
     private var recordingsExpiryAnnouncement: Task<Void, Never>?
-    /// How each operation's materials run ended, recorded by its ending path while it is still
-    /// the active operation and taken once by the tail that starts the follow-up. An operation
-    /// with no entry was superseded: no follow-up (`MaterialsRunEnd.superseded`).
-    /// Notification delivery can suspend after the active operation ends, allowing another run.
-    private var materialsRunEnds: [UUID: (generation: Int, end: MaterialsRunEnd)] = [:]
     /// How the last recordings follow-up ended, memory only (for the "N nuove registrazioni"
     /// notification and the menu, package D). Nil until one ends, and again with the account.
     private(set) var lastRecordingsOutcome: RecordingsSyncOutcome?
@@ -763,7 +737,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             refreshMenuBarSnapshot()
         // Only the block: who lifts it is whoever recovered (`rootChanged`, `recoverAndReload`).
         case .recoveryBlocked(true):
-            if !recoveryBlocked { recoveryBlocked = true; setSyncState(.recoveryBlocked) }
+            if !recoveryBlocked { recoveryBlocked = true; publishSyncState(.recoveryBlocked) }
         case .isMovingFolders(let value):
             // A finished move may have moved an open conflict (#367).
             if foldersMoving, !value { refreshConflicts() }
@@ -864,7 +838,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .expired:
             guard accountState == .connected else { return }
             accountState = .expired
-            setSyncState(.failed(.authenticationExpired))
+            publishSyncState(.failed(.authenticationExpired))
             configureBackgroundScheduler()
             Task { [credentialVault] in await credentialVault.invalidate() }
         case .connected:
@@ -883,9 +857,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         siteInfo = nil
         hasStoredCredential = false
         accountState = .notConnected
-        clearSavedSyncResults()
+        clearPanelIdentity()
         retireAccount()
-        setSyncState(.loginRequired)
+        publishSyncState(.loginRequired)
         configureBackgroundScheduler()
     }
 
@@ -938,7 +912,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         rootError = value
         guard !isSyncActive else { return }
         if let value {
-            setSyncState(.failed(.local(value)))
+            publishSyncState(.failed(.local(value)))
         } else if let previous, syncState == .failed(.local(previous)) {
             publishSyncState(engineSync.phase)
         }
@@ -948,7 +922,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func confirmRootOwnership(_ confirmation: RootConfirmation) {
         guard !isSyncActive, !organizeMoveInProgress,
               engineHost.submit(.confirmRootOwnership(confirmation)) == .ok else {
-            setSyncState(.failed(.local(Self.unusableFolderMessage)))
+            publishSyncState(.failed(.local(Self.unusableFolderMessage)))
             return
         }
     }
@@ -1057,7 +1031,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         rootError = settings.rootError
         rootPrompt = settings.rootPrompt
         apiClient = WeBeepAPIClient(policy: settings.selectedSite.serverPolicy)
-        downloader = RemoteDownloader(policy: apiClient.policy)
         self.database = nil
         super.init()
         linked.controller = self
@@ -1115,13 +1088,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 CourseSyncCount(courseID: 23, courseFolder: "Corso di prova 23", added: 2, updated: 2, items: mockItems(added: 2, updated: 2)),
                 CourseSyncCount(courseID: 41, courseFolder: "Corso di prova 41", added: 1, updated: 1, items: mockItems(added: 1, updated: 1)),
             ]
-            setSyncState(.synced(SyncCompletionSummary(completedAt: Date(), added: 12, updated: 4, unchanged: 83, preservedLocal: 1, conflicts: 0, failures: 0, perCourse: mockPerCourse)))
+            publishSyncState(.synced(SyncCompletionSummary(completedAt: Date(), added: 12, updated: 4, unchanged: 83, preservedLocal: 1, conflicts: 0, failures: 0, perCourse: mockPerCourse)))
             return
         }
 #endif
         _ = recordings
         accountState = hasStoredCredential ? .connected : .notConnected
-        setSyncState(.starting)
+        publishSyncState(.starting)
         let credential: LaunchCredential = settings.hasStoredCredential ? .present
             : (settings.credentialUnavailable ? .unavailable(.write) : .absent)
         bootstrapTask = Task { [weak self] in
@@ -1137,7 +1110,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 BeepbarLog.lifecycle.notice("Bootstrap completed")
             } catch {
                 BeepbarLog.lifecycle.error("Bootstrap failed errorType=\(String(reflecting: type(of: error)), privacy: .public)")
-                self?.setSyncState(.failed(.local(BilingualText("Impossibile preparare lo stato locale. Riapri BeepBar.", "Couldn't prepare the local state. Reopen BeepBar."))))
+                self?.publishSyncState(.failed(.local(BilingualText("Impossibile preparare lo stato locale. Riapri BeepBar.", "Couldn't prepare the local state. Reopen BeepBar."))))
             }
         }
     }
@@ -1234,7 +1207,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         dataSaverEnabled = Self.storedDataSaverEnabled(in: isolatedDefaults)
         self.automaticSyncEnvironment = automaticSyncEnvironment
         self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
-        self.downloader = downloader ?? RemoteDownloader(policy: self.apiClient.policy)
         self.database = database
         self.rootID = rootID
         hasBootstrapped = true
@@ -1308,7 +1280,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         setPreviewAccountName("Fabio Zorloni")
 #endif
-        setSyncState(.synced(ShellPreview.lastSync))
+        publishSyncState(.synced(ShellPreview.lastSync))
         remoteChanges = ShellPreview.pendingChanges
     }
 
@@ -1327,7 +1299,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func setSyncStateForTesting(_ state: AppSyncState) {
-        setSyncState(state)
+        publishSyncState(state)
     }
 
     /// Stands for a list Moodle confirmed in this session, as every caller assumed before #98.
@@ -1423,7 +1395,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if account.state != .notConnected { engineHost.submit(.credentialStorageFailed(.absent, epoch: account.accountEpoch)) }
         hasStoredCredential = false
         accountState = .notConnected
-        setSyncState(.loginRequired)
+        publishSyncState(.loginRequired)
     }
 
     func reloadPendingChoicesForTesting() async { await reloadChoiceRecords()?.value }
@@ -1444,7 +1416,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // with a credential: no sync may run to enforce the age limit.
         if Self.credentialIsGone(credential) {
             resetCourseMaterials()
-            clearSavedSyncResults(); retireAccount()
+            clearPanelIdentity(); retireAccount()
         } else { pruneExpiredCourseList() }
         switch credential {
         case .present:
@@ -1696,7 +1668,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard engineHost.submit(.signOut) == .ok else { return }
         await engineHost.settle()
         guard engineHost.viewState.accountState == .notConnected else {
-            setSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
+            publishSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
             return
         }
         resetCourseMaterials()
@@ -1704,12 +1676,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         await credentialVault.invalidate()
         notificationCoordinator.clearFailure()
         siteInfo = nil
-        clearSavedSyncResults()
+        clearPanelIdentity()
         retireAccount()
         courseLoadError = nil
         hasStoredCredential = false
         accountState = .notConnected
-        setSyncState(recoveryBlocked ? .recoveryBlocked : .loginRequired)
+        publishSyncState(recoveryBlocked ? .recoveryBlocked : .loginRequired)
         configureBackgroundScheduler()
         // Whether or not it was on in this launch: a session saved in an earlier one goes too.
         recordings.turnOff()
@@ -1724,18 +1696,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         Self.visibleDataSaverPause(dataSaverPause, syncState: syncState, syncActive: isSyncActive)
     }
 
-    /// The pause only stands in for states that describe an earlier run and that the next
-    /// automatic run would replace anyway: the last result, "Pronto", and an earlier
-    /// "Connessione assente" (the Mac has a network again, a limited one, so the pause is the
-    /// current news). Anything that asks the user to act (conflicts, sign in,
-    /// choose a folder, blocked recovery), an incomplete sync, every other failure and a running
-    /// sync stay in front: hiding them behind "In pausa" would hide the real problem.
     nonisolated static func visibleDataSaverPause(_ pause: DataSaverPause?, syncState: AppSyncState, syncActive: Bool) -> DataSaverPause? {
-        guard let pause, !syncActive else { return nil }
-        switch syncState {
-        case .readyUnchecked, .synced, .failed(.connectivity): return pause
-        default: return nil
-        }
+        SchedulePauseCopy.stands(in: syncState, isActive: syncActive) ? pause : nil
     }
 
     var menuBarActionTitle: String {
@@ -2330,16 +2292,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         status = newState.detail
     }
 
-    /// A state the app sets itself. Results are saved and restored by the engine.
-    private func setSyncState(_ newState: AppSyncState) {
-        publishSyncState(newState)
-    }
-
-    /// The panel's saved identity goes with a retired account; the engine clears the results.
-    private func clearSavedSyncResults() {
-        clearPanelIdentity()
-    }
-
     /// What the student has opened of the last sync's file news (#384); see `FileNewsSeen`.
     @Published private(set) var fileNewsSeen = FileNewsSeen()
     var lastSyncSummaryIdentity: SyncSummaryIdentity? { lastSyncSummary.map(SyncSummaryIdentity.init) }
@@ -2499,7 +2451,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         rootDialog?.folderPicked()
         missingRootAtLaunch = nil
         guard engineHost.submit(.setRoot(url.path)) == .ok else {
-            setSyncState(.failed(.local(Self.unusableFolderMessage)))
+            publishSyncState(.failed(.local(Self.unusableFolderMessage)))
             return
         }
     }
@@ -2903,10 +2855,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             return
         }
 #endif
-        guard !recoveryBlocked else { setSyncState(.recoveryBlocked); return }
+        guard !recoveryBlocked else { publishSyncState(.recoveryBlocked); return }
         guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
         // A rename or a folder change runs in the engine, which the run must not overlap.
-        guard renamingCourseID == nil else { setSyncState(.failed(.local(Self.busyFolderMessage))); return }
+        guard renamingCourseID == nil else { publishSyncState(.failed(.local(Self.busyFolderMessage))); return }
         // «Sincronizza ora» always downloads, on any network: nothing is paused any more.
         guard engineHost.submit(.startSync(onlyCourseID.map(SyncRunScope.course) ?? .all)) == .ok else { return }
         dataSaverPause = nil
@@ -2925,7 +2877,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard activeOperationID == nil else { return }
         let previous = lastSyncSummary
         activeOperationID = UUID()
-        setSyncState(.syncing)
+        publishSyncState(.syncing)
         previewSyncTask = Task { [weak self] in
             guard let self else { return }
             let total = 40
@@ -2937,9 +2889,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
             let cancelled = Task.isCancelled
             self.previewSyncTask = nil
             if cancelled, let previous {
-                self.setSyncState(.synced(previous))
+                self.publishSyncState(.synced(previous))
             } else {
-                self.setSyncState(.synced(SyncCompletionSummary(completedAt: Date(), added: 5, updated: 2, unchanged: 93, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: previous?.perCourse ?? [])))
+                self.publishSyncState(.synced(SyncCompletionSummary(completedAt: Date(), added: 5, updated: 2, unchanged: 93, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: previous?.perCourse ?? [])))
             }
             await Task.yield()
             self.activeOperationID = nil
@@ -2969,7 +2921,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         backgroundScheduler?.invalidate()
         backgroundScheduler = nil
         scheduledInterval = nil
-        if isSyncActive { setSyncState(.cancelling) }
+        if isSyncActive { publishSyncState(.cancelling) }
         return engineHost.stop()
     }
 
@@ -3153,10 +3105,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         authenticationFeedback = nil
         resetCourseMaterials()
-        clearSavedSyncResults()
+        clearPanelIdentity()
         selectedSite = site
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
-        downloader = RemoteDownloader(policy: site.serverPolicy)
         siteInfo = nil
         retireAccount()
         // Recordings exist only for Polimi, and a Polimi session must not wait for the next
@@ -3192,7 +3143,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     self.applyAccountInfo()
                     self.accountState = .connected
                     self.notificationCoordinator.clearFailure()
-                    self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
+                    self.publishSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
                     self.configureBackgroundScheduler()
                 case .failed(let error?): throw error
                 case .failed, .running: throw SyncDatabaseError.execution
@@ -3203,7 +3154,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             } catch let error as CredentialStorageError {
                 await self?.handleCredentialStorageError(error, account: account)
             } catch {
-                self?.setSyncState(.failed(.local(BilingualText("Non è stato possibile verificare la piattaforma. Riprova più tardi.", "The platform couldn't be verified. Try again later."))))
+                self?.publishSyncState(.failed(.local(BilingualText("Non è stato possibile verificare la piattaforma. Riprova più tardi.", "The platform couldn't be verified. Try again later."))))
             }
         }
     }
@@ -3287,11 +3238,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private nonisolated static let onboardingCompletedKey = "io.github.tvaccari.beepbar.onboarding-completed.v1"
     private static let rootKey = "io.github.tvaccari.beepbar.root-path.v1"
     private static let rootIDKey = "io.github.tvaccari.beepbar.root-id.v1"
-    private static let autoSyncKey = "io.github.tvaccari.beepbar.auto-sync.v1"
     private nonisolated static let autoSyncIntervalKey = "io.github.tvaccari.beepbar.auto-sync-interval.v1"
     private nonisolated static let dataSaverKey = "io.github.tvaccari.beepbar.data-saver.v1"
     private static let lastSuccessfulReconciliationKey = "io.github.tvaccari.beepbar.last-successful-reconciliation.v1."
-    private static let lastSuccessfulSummaryKey = "io.github.tvaccari.beepbar.last-successful-summary.v1."
     private static let credentialExpiredKey = "io.github.tvaccari.beepbar.credential-expired.v1"
     private static let selectedSiteKey = "io.github.tvaccari.beepbar.moodle-site.v1"
     private nonisolated static let languageKey = "io.github.tvaccari.beepbar.language.v1"
@@ -3410,7 +3359,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // relaunch with an expired sign-in, the engine compares with what is on disk (#464).
             var kept = previousUserID == userID
             if previousUserID == nil { kept = await self.engineHost.engine.lastSignInKeptSavedResults }
-            if !kept { self.clearSavedSyncResults() }
+            if !kept { self.clearPanelIdentity() }
             self.retireAccount(keepingList: true)
             self.siteInfo = siteInfo
             // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
@@ -3432,7 +3381,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             self.hasStoredCredential = true
             self.accountState = .connected
             self.notificationCoordinator.clearFailure()
-            self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
+            self.publishSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
             self.configureBackgroundScheduler()
             self.loadCourses()
         }
@@ -3551,65 +3500,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     nonisolated static func orderedForDisplay(_ courses: [RemoteCourseSummary], enabledCourseIDs: Set<Int64>) -> [RemoteCourseSummary] {
-        courses.sorted { lhs, rhs in
-            let lhsEnabled = enabledCourseIDs.contains(lhs.id)
-            let rhsEnabled = enabledCourseIDs.contains(rhs.id)
-            if lhsEnabled != rhsEnabled { return lhsEnabled }
-            let comparison = lhs.displayName.localizedStandardCompare(rhs.displayName)
-            return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
-        }
+        CourseFolders.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
     }
 
-    /// Pure and independently testable: a distinct default folder for each course. Courses whose
-    /// short folder collides fall back to their full name; courses that still collide (identical
-    /// names, e.g. two "Tesi di laurea") also get their Moodle ID, then a counter if even that
-    /// name is taken by a folder saved for another course. A collision is with another
-    /// course's default or with a folder already `saved` for another course (a user may have
-    /// renamed one onto a name another course would get). Every result must differ on disk: a
-    /// scope's folder is unique per root, so two courses sharing one left the second impossible
-    /// to enable, forever (ultrareview finding).
     nonisolated static func defaultFolders(for courses: [RemoteCourseSummary], saved: [Int64: String] = [:]) -> [Int64: String] {
-        let uniqueCourses = Dictionary(courses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let savedOwners = Dictionary(grouping: saved.keys, by: { PathKey.of(saved[$0]!) }).mapValues(Set.init)
-        // Each course climbs these levels only while its folder collides with another course's.
-        func candidate(_ course: RemoteCourseSummary, level: Int) -> String {
-            switch level {
-            case 0: LocalPathPolicy.defaultCourseFolder(course.displayName)
-            case 1: LocalPathPolicy.courseFolderSlug(course.displayName)
-            case 2: LocalPathPolicy.courseFolder(LocalPathPolicy.courseFolderSlug(course.displayName), disambiguatedBy: course.id)
-            default: LocalPathPolicy.courseFolder(LocalPathPolicy.courseFolder(LocalPathPolicy.courseFolderSlug(course.displayName), disambiguatedBy: course.id), disambiguatedBy: Int64(level - 1))
-            }
-        }
-        // From level 2 on, a course's candidates all differ from one another, and it climbs only
-        // when a folder saved for another course takes its name or when it loses the tie-break
-        // between two ID-carrying names below. The bound leaves room for both: one level per
-        // saved folder and one per course, past which one of its candidates must be free.
-        let maximumLevel = 3 + saved.count + uniqueCourses.count
-        var levels = uniqueCourses.mapValues { _ in 0 }
-        while true {
-            let folders = Dictionary(uniqueKeysWithValues: levels.map { id, level in (id, candidate(uniqueCourses[id]!, level: level)) })
-            let groups = Dictionary(grouping: folders.keys, by: { PathKey.of(folders[$0]!) })
-            let colliding = folders.keys.filter { id in
-                let key = PathKey.of(folders[id]!)
-                if !(savedOwners[key] ?? []).subtracting([id]).isEmpty { return true }
-                let group = groups[key]!
-                guard group.count > 1 else { return false }
-                // A course already carrying its ID keeps its name against a name-derived one,
-                // which moves aside. Between two ID-carrying names (only possible through the
-                // counter, e.g. "a-5" + counter 2 against a course called "A 5" with ID 2) the
-                // lowest ID keeps it, so every pass still makes progress.
-                if levels[id]! < 2 { return true }
-                let named = group.filter { levels[$0]! < 2 }
-                return named.isEmpty && id != group.min()!
-            }.filter { levels[$0]! < maximumLevel }
-            // Terminates: every pass raises at least one level, and levels stop at `maximumLevel`.
-            guard !colliding.isEmpty else { return folders }
-            for id in colliding { levels[id]! += 1 }
-        }
+        CourseFolders.defaultFolders(for: courses, saved: saved)
     }
 
-    /// Registers what the engine's schedule wants. The system scheduler only says when to tick:
-    /// low power, a busy folder and Data Saver are the engine's rules.
     private func configureBackgroundScheduler() {
         let schedule = engineHost.engine.snapshot().sync.schedule
         let interval = schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil
@@ -4029,31 +3926,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         operationIsCurrent && university == .polimi && startOwner != nil && startOwner == currentOwner
     }
 
-    /// What the window says when an interrupted Moodle move cannot be read at `path` (relative to
-    /// the sync folder). It says which path and what usually causes it (an alias or a folder where
-    /// the file should be, or missing permissions), since the folder stays blocked until it is fixed.
-    nonisolated static func unreadableMoveMessage(_ path: RelativePath) -> BilingualText {
-        BilingualText(
-            "BeepBar non riesce a leggere «\(path.value)», che fa parte di uno spostamento rimasto a metà, fatto per seguire Moodle. Controlla che al suo posto non ci sia un alias o una cartella e che il file sia accessibile, poi premi «Sincronizza ora».",
-            "BeepBar can't read “\(path.value)”, part of an unfinished move to follow Moodle. Check that there's no alias or folder in its place and that the file is accessible, then choose “Sync now”.")
-    }
-
-    /// What the window says while a course-folder rename is unfinished
-    /// (`PendingCourseFolderRenameError`, #183): sync, course renames and "Organizza cartelle"
-    /// stay blocked until recovery finishes and refreshes the displayed folders. It tells the
-    /// student the one thing that unblocks it and that their files were not touched.
-    nonisolated static var pendingFolderRenameMessage: BilingualText {
-        BilingualText(
-            "La rinomina di una cartella del corso è rimasta a metà. Premi «Riprova recupero» dal menu per completarla: fino ad allora sincronizzazione e rinomine sono sospese. I tuoi file restano conservati.",
-            "A course folder rename was left unfinished. Choose “Retry recovery” from the menu to complete it: until then, syncing and renaming are paused. Your files are preserved.")
-    }
+    nonisolated static func unreadableMoveMessage(_ path: RelativePath) -> BilingualText { SyncCopy.unreadableMoveMessage(path) }
+    nonisolated static var pendingFolderRenameMessage: BilingualText { CourseMessages.pendingRename }
 
     private func handleServiceFailure(_ error: WeBeepAPIError, account: UInt64) async {
         switch SyncServiceFailure(error) {
         case .authenticationExpired: await expireCredential(account: account)
-        case .connectivity: setSyncState(.failed(.connectivity))
-        case .serviceUnavailable: setSyncState(.failed(.serviceUnavailable))
-        case .incompatibleResponse: setSyncState(.failed(.incompatibleResponse))
+        case .connectivity: publishSyncState(.failed(.connectivity))
+        case .serviceUnavailable: publishSyncState(.failed(.serviceUnavailable))
+        case .incompatibleResponse: publishSyncState(.failed(.incompatibleResponse))
         }
     }
 
@@ -4067,7 +3948,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         await engineHost.settle()
         guard courseListEpoch == epoch, engineAccountEpoch == accountEpoch else { return }
         accountState = .expired
-        setSyncState(.failed(.authenticationExpired))
+        publishSyncState(.failed(.authenticationExpired))
         configureBackgroundScheduler()
     }
 
@@ -4103,7 +3984,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .absent, .corrupt:
             loseAccountOnScreen()
         case .write:
-            setSyncState(.failed(.credentialUnavailable))
+            publishSyncState(.failed(.credentialUnavailable))
             configureBackgroundScheduler()
         }
     }

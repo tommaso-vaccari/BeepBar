@@ -43,6 +43,11 @@ public enum EngineCommand: Sendable, Equatable {
     case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Asks Moodle for the enrolled courses; the confirmed list replaces a saved one (#98).
     case refreshCourses
+    /// Whether the host is showing the course list; not visible until told. While visible the engine
+    /// refreshes a list older than five minutes or in error (after the running sync, if any) and watches
+    /// for the network after a connection failure. A folder change may ask for the list while hidden
+    /// (`CourseListVisibility`).
+    case setCourseListVisible(Bool)
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
@@ -373,6 +378,7 @@ public actor BeepbarEngine {
     /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
     private(set) var accountDisplayName: String?
     var courseRuntime = CourseRuntime()
+    var listVisibility = CourseListVisibility()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
@@ -507,6 +513,7 @@ public actor BeepbarEngine {
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
             guard box.read().account.state == .connected else { return .notSignedIn }
+            guard box.read().courses.renamingCourseID == nil else { return .busy }
         case .setCourseEnabled(let id, _):
             guard id > 0 else { return .invalidArgument }
             let current = box.read()
@@ -599,7 +606,7 @@ public actor BeepbarEngine {
             guard box.read().sync.schedule.isWanted else { return .state }
         case .acknowledgeNotifications(let id):
             guard id >= 0, id <= box.read().notifications.lastID else { return .invalidArgument }
-        case .cancelSync:
+        case .cancelSync, .setCourseListVisible:
             break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
@@ -740,9 +747,24 @@ public actor BeepbarEngine {
                 event = .account
             }
         case .refreshCourses:
+            // The watch's own request waits for the folders (`startDueCourseRefresh`).
+            if retryOf != nil, isChangingCourseFolders {
+                listVisibility.wantsRefresh = true
+                event = .courses
+                break
+            }
+            // Queued behind a rename: its records still name the old folder, and the list would write it back.
+            if state.courses.renamingCourseID != nil {
+                rejection = .busy
+                event = .courses
+                break
+            }
             let outcome = beginRefresh()
             // Asked by the user: a new attempt, and if it fails for the connection a new episode.
-            if retryOf == nil, outcome.rejection == nil { stopCourseWatch() }
+            if retryOf == nil, outcome.rejection == nil {
+                listVisibility.askedByHost = true
+                stopCourseWatch()
+            }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
@@ -755,6 +777,9 @@ public actor BeepbarEngine {
             let outcome = beginRename(id, name: name)
             rejection = outcome.rejection
             extra = outcome.extra
+            event = .courses
+        case .setCourseListVisible(let visible):
+            setCourseListVisible(visible)
             event = .courses
         case .setCourseColor(let id, let hue):
             rejection = setCourseColor(id, hue: hue).rejection
@@ -907,6 +932,9 @@ public actor BeepbarEngine {
         reconcileAccountInfo()
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
+        for event in startDueCourseRefresh() where !events.contains(event) { events.append(event) }
+        // Starting it can lose the account.
+        state.root = rootSnapshot
         reconcileIdlePhase()
         reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
@@ -1004,6 +1032,8 @@ extension BeepbarEngine {
                 accountInfo = info
                 state.signIn.succeeded = attempt
                 forgetCourses()
+                // 4.0.x `completeLogin` loads the list: due now if it is on screen (`startDueCourseRefresh`).
+                listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
                 purgeNotifications()
                 storedCookies = cookies
@@ -1054,6 +1084,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .wait: "wait"
         case .completeLogin: "completeLogin"
         case .refreshCourses: "refreshCourses"
+        case .setCourseListVisible: "setCourseListVisible"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"

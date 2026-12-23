@@ -1,6 +1,6 @@
 // C ABI 0.2, engine lifecycle (#463 slice 1). Boundary rules: docs/windows-c-api.md, "0.2 engine contract".
-// Implemented here: create, destroy, set_observer, request_shutdown, read (SETTINGS), string_free.
-// Every other 0.2 export is in EngineUnsupported.swift and returns E_UNSUPPORTED.
+// Implemented here: create, destroy, set_observer, request_shutdown, read (SETTINGS, ACCOUNT), string_free.
+// Commands are in EngineCommands.swift; the rest is in EngineUnsupported.swift and returns E_UNSUPPORTED.
 
 #if os(Windows)
 import ucrt
@@ -36,13 +36,7 @@ private struct EngineConfigV1: Decodable {
     let channel: String
 }
 
-/// Why `create` returned NULL. `EngineStatus` is not an `Error`, so `Result` needs this wrapper.
-struct EngineCreateError: Error {
-    let status: EngineStatus
-    init(_ status: EngineStatus) { self.status = status }
-}
-
-enum EngineFactory {
+extension EngineFactory {
     /// Parses `config_json`. Malformed JSON, a missing key or a bad value is E_INVALID_ARGUMENT;
     /// a schemaVersion other than 1 is E_UNSUPPORTED. Nothing is opened here.
     static func parseConfig(_ json: String) -> Result<EngineConfigDocument, EngineCreateError> {
@@ -75,34 +69,15 @@ enum EngineFactory {
         case .failure(let error): return .failure(error)
         case .success(let parsed): document = parsed
         }
-        guard EngineSlot.shared.claim() else { return .failure(EngineCreateError(.busy)) }
-        let result = makeHandle(document)
-        if case .failure = result { EngineSlot.shared.release() }
-        return result
-    }
-
-    private static func makeHandle(_ document: EngineConfigDocument) -> Result<EngineHandle, EngineCreateError> {
 #if os(Windows)
         let appURL = URL(fileURLWithPath: document.appDataDir, isDirectory: true)
         let logURL = URL(fileURLWithPath: document.logDir, isDirectory: true)
-        do {
+        return make(language: document.language, slot: .shared) {
             // User-only from creation: later private-directory calls leave an existing folder as it is.
             try PrivateFile.ensureDirectory(appURL)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
-        } catch {
-            return .failure(EngineCreateError(.io))
+            return try EngineEnvironment.production(appData: appURL, logs: logURL, credentials: DPAPICredentialStore(directory: appURL))
         }
-        let clock = SystemEngineClock()
-        let log = EngineFileLog(directory: logURL)
-        let settings = JSONSettingsStore(file: LeasedSettingsFile(PrivateSettingsFile(directory: appURL)), clock: clock, log: log)
-        let platform = EnginePlatform(
-            clock: clock, settings: settings, credentials: DPAPICredentialStore(directory: appURL),
-            network: StaticNetworkStatus(), power: StaticPowerStatus(),
-            log: log)
-        let engine = BeepbarEngine(config: EngineConfig(language: document.language), platform: platform)
-        let gate = EngineObserverGate()
-        engine.setObserver { event, generation in gate.deliver(event, generation) }
-        return .success(EngineHandle(engine: engine, gate: gate))
 #else
         // Not available in this build (contract E_UNSUPPORTED). Explicit, never a silent null.
         _ = document
@@ -146,7 +121,7 @@ public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
     handle.engine.requestShutdown()
-    // The slot is not released here: `LeasedSettingsFile` does it once the engine is gone.
+    // The slot is not released here: `EngineSlotLease` does it once nothing can write any more.
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
 }
 
@@ -179,8 +154,8 @@ public func beepbarEngineRead(_ engine: UnsafeMutableRawPointer?, _ model: Int32
     guard let readModel = ReadModelID(rawValue: model) else { return EngineStatus.notFound.rawValue }
     let argumentValid = readModel == .course ? arg > 0 : arg == 0
     guard argumentValid else { return EngineStatus.invalidArgument.rawValue }
-    // Slice 1: SETTINGS only. Other models are E_UNSUPPORTED until their slice lands.
-    guard readModel == .settings else { return EngineStatus.unsupported.rawValue }
+    // Other models are E_UNSUPPORTED until their slice lands.
+    guard [ReadModelID.settings, .account].contains(readModel) else { return EngineStatus.unsupported.rawValue }
     guard let json = handle.readModels.read(readModel, snapshot: handle.engine.snapshot()),
           json.utf8.count < engineDocumentCap,
           let buffer = copyOutBuffer(json)

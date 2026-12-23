@@ -416,6 +416,9 @@ struct EngineScheduleTests {
         await network.waitForPulls(2)
         #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
         #expect(h.snapshot.generation == generation && h.runner.requests.isEmpty && h.schedule.retryPending)
+        // A tick the initial path queued would run before this one, and read the network again.
+        await h.run(.acknowledgeNotifications(upToID: 0))
+        #expect(network.currentCount == 1)
 
         h.engine.requestShutdown()
         await h.until { $0.isShutDown }

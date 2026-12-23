@@ -366,19 +366,17 @@ extension BeepbarEngine {
         conclude(operationID, outcome: .localFailure, phase: .failed(.local(SyncCopy.folderBusy)))
     }
 
-    /// A request failed. An automatic Data Saver run that lost its connection asks what the network is
-    /// now: the path that changed under it may be why. The read suspends the actor, so a cancel during
-    /// it ends the run as cancelled and `failedSync` checks the run is still live.
+    /// A request failed. A cancelled run ends as cancelled whatever the request answered: it records
+    /// no failure or pause and starts no watch. An automatic Data Saver run that lost its connection
+    /// asks what the network is now: the path that changed under it may be why. The read suspends the
+    /// actor, so a cancel is looked for again after it, and `failedSync` checks the run is still live.
     private func failedRequest(_ operationID: UUID, error: WeBeepAPIError) async {
+        guard !Task.isCancelled else { return cancelledSync(operationID) }
         var network: NetworkSnapshot?
         if state.sync.activeOperationID == operationID, runtime.trigger == .automatic, runtime.networkAccess == .dataSaver,
            SyncServiceFailure(error) == .connectivity {
-            let wasCancelled = Task.isCancelled
             network = await platform.network.current()
-            if Task.isCancelled, !wasCancelled {
-                cancelledSync(operationID)
-                return
-            }
+            guard !Task.isCancelled else { return cancelledSync(operationID) }
         }
         failedSync(operationID, error: error, network: network)
     }

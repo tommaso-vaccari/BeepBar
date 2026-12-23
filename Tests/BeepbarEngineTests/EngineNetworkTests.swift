@@ -18,6 +18,24 @@ extension BeepbarEngine {
     }
 }
 
+extension BeepbarEngine {
+    /// One actor turn, so what these queue has not run when they return: the command stream needs the
+    /// actor. That is the window between a watch's retry and its execution.
+    func reportToScheduleWatch(_ network: NetworkSnapshot, times: Int) {
+        guard let id = scheduleRuntime.watch?.id else { return }
+        for _ in 0..<times { networkChanged(network, watch: id, .schedule) }
+    }
+
+    var watchesSchedule: Bool { scheduleRuntime.watch != nil }
+    var watchesCourses: Bool { courseRuntime.watch != nil }
+
+    func queueRetryThenEndItsWatch(andStartAnother: Bool) {
+        reportToScheduleWatch(NetworkSnapshot(), times: 1)
+        stopNetworkWatch()
+        if andStartAnother { startNetworkWatch() }
+    }
+}
+
 enum MidReadChange: CaseIterable, Sendable { case interval, automaticSyncOff, accountExpired, newAccount, folderPermission }
 
 /// The network contract: one subscription per failure episode, a bounded number of retries, and a
@@ -36,6 +54,21 @@ struct EngineNetworkTests {
         await h.untilRuns(1)
         await h.fakes.network.waitForWatchers(1)
         return h
+    }
+
+    /// Returns once every command already queued has run: this one is stale, and dropping it is logged.
+    private func drain(_ h: RunHarness) async {
+        #expect(h.engine.submit(.expireCredential(epoch: 987_654)) == .ok)
+        for await message in h.install.fakes.log.messages where message.contains("expireCredential") { return }
+    }
+
+    private func signIn(_ h: RunHarness, _ token: String, user: Int) async {
+        h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
+        h.install.api.answer(token, userID: user, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        let callback = URL(string: "moodlemobile://token=" + Data("site:::\(token)".utf8).base64EncodedString())!
+        let epoch = h.snapshot.account.accountEpoch
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback, cookies: [])) == .ok)
+        await h.until { $0.account.accountEpoch > epoch }
     }
 
     // MARK: The schedule's watch
@@ -111,6 +144,94 @@ struct EngineNetworkTests {
         #expect(network.subscriptionCount == 1)
     }
 
+    @Test func twoReportsBeforeTheRetryRunsSendOneRetry() async throws {
+        let h = try await failingSchedule()
+        defer { h.remove() }
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        await h.engine.reportToScheduleWatch(NetworkSnapshot(), times: 2)
+        await drain(h)
+        #expect(!h.tap.rejections.contains(.busy), "a second tick was queued")
+        gate.open()
+        await h.untilRuns(2)
+    }
+
+    /// The retry is queued, and its watch ends before the command runs: with or without a new episode.
+    @Test(arguments: [false, true])
+    func aQueuedRetryOfAnEndedWatchIsDropped(anotherStarted: Bool) async throws {
+        let h = try await failingSchedule()
+        defer { h.remove() }
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        await h.engine.queueRetryThenEndItsWatch(andStartAnother: anotherStarted)
+        await drain(h)
+        #expect(!h.snapshot.sync.isActive && h.snapshot.sync.recentRuns.count == 1)
+        gate.open()
+    }
+
+    @Test func aChangeWhileATickReadsTheNetworkIsRetriedAfterItsRunFails() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(1)
+        await network.waitForWatchers(1)
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); throw WeBeepAPIError.network(.offline) }
+        let read = network.holdNextRead()
+        #expect(h.engine.submit(.hostTick) == .ok)
+        await network.waitForReads(3)
+        network.update(reachable: true, constraint: .none)
+        await network.waitForPulls(2)
+        read.open()
+        await drain(h)
+        try #require(!h.tap.rejections.contains(.busy), "the change queued a tick behind the one reading")
+        h.runner.script { _, _ in try await gate.wait(); throw WeBeepAPIError.network(.offline) }
+        gate.open()
+        await h.untilRuns(3)
+        #expect(network.subscriptionCount == 1)
+    }
+
+    @Test func aStreamThatEndsKeepsTheEpisodeToOneRetryAndOneSubscription() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 40)
+        network.endStreamsAfterInitialYield(true)
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(2)
+        await network.waitForWatchers(0)
+        await drain(h)
+        try #require(h.runner.requests.count == 2 && network.subscriptionCount == 1)
+        // The host's tick fails too: the same episode, no new subscription.
+        await h.tick()
+        await h.untilRuns(3)
+        await drain(h)
+        #expect(h.runner.requests.count == 3 && network.subscriptionCount == 1)
+        // A success ends the episode, and the next failure watches again.
+        network.yieldCurrentPathOnSubscribe(times: 0)
+        h.runner.script { _, _ in FakeSyncRunner.progress() }
+        await h.tick()
+        await h.untilRuns(4)
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(5)
+        #expect(network.subscriptionCount == 2)
+    }
+
+    @Test func aNewSignInEndsTheSchedulesWatch() async throws {
+        let h = try await failingSchedule()
+        defer { h.remove() }
+        let network = h.fakes.network
+        await signIn(h, "again", user: 1)
+        await network.waitForWatchers(0)
+        #expect(network.subscriptionCount == 1)
+    }
+
     enum WatchEnd: CaseIterable, Sendable {
         case success, serverError, startSync, cancelSync, newInterval, automaticSyncOff, signOut, shutdown
     }
@@ -155,6 +276,8 @@ struct EngineNetworkTests {
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         #expect(h.engine.submit(.setRoot(other.path)) == .ok)
         await h.until { $0.settings.rootPath == other.path }
+        // `publish` reconciles before the path can be seen.
+        try #require(await !h.engine.watchesSchedule)
         await h.fakes.network.waitForWatchers(0)
     }
 
@@ -236,6 +359,45 @@ struct EngineNetworkTests {
         #expect(h.runner.requests.isEmpty && h.fakes.network.subscriptionCount == 0)
     }
 
+    @Test func aShutdownWhileTheNetworkIsReadDecidesNothing() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        h.fakes.network.changeSilently(reachable: true, constraint: .hotspot)
+        let read = h.fakes.network.holdNextRead(ignoringCancellation: true)
+        #expect(h.engine.submit(.hostTick) == .ok)
+        await h.fakes.network.waitForReads(1)
+        h.engine.requestShutdown()
+        read.open()
+        await h.until { $0.isShutDown }
+        #expect(!h.install.fakes.log.entries.contains { $0.1.contains("reason=data-saver") })
+        #expect(h.schedule.pause == nil)
+    }
+
+    enum CancelledPath: CaseIterable, Sendable { case dataSaverOff, dataSaverOffNow, dataSaverHotspot }
+
+    /// The runner answers a cancel with its connection error: the run was still cancelled.
+    @Test(arguments: CancelledPath.allCases)
+    func aCancelledRunThatLosesTheConnectionEndsCancelled(_ path: CancelledPath) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(path != .dataSaverOff)]))
+        let gate = RunGate()
+        h.runner.script { _, _ in
+            try? await gate.wait()
+            throw WeBeepAPIError.network(.offline)
+        }
+        await h.tick()
+        await h.waitForRunnerToStart()
+        if path == .dataSaverHotspot { h.fakes.network.changeSilently(reachable: true, constraint: .hotspot) }
+        #expect(h.engine.submit(.cancelSync) == .ok)
+        await h.untilRuns(1)
+        await drain(h)
+        #expect(h.snapshot.sync.recentRuns.first?.outcome == .cancelled)
+        #expect(h.schedule.pause == nil && h.snapshot.sync.failure == nil)
+        #expect(h.fakes.network.subscriptionCount == 0)
+    }
+
     @Test(arguments: [false, true])
     func stoppingARunWhileItReadsTheNetworkEndsIt(shutdown: Bool) async throws {
         let h = try await RunHarness.make()
@@ -299,7 +461,21 @@ struct EngineNetworkTests {
         #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
     }
 
-    enum CourseWatchEnd: CaseIterable, Sendable { case serverError, userRefresh, signOut, shutdown }
+    @Test func aCourseStreamThatEndsKeepsTheEpisodeToOneRetryAndOneSubscription() async throws {
+        let h = try await RunHarness.make(confirm: false)
+        defer { h.remove() }
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 40)
+        network.endStreamsAfterInitialYield(true)
+        let fetches = h.install.api.fetchCount
+        await failedRefresh(h, offline())
+        await h.until { [api = h.install.api] in api.fetchCount == fetches + 2 && !$0.courses.isLoading }
+        await network.waitForWatchers(0)
+        await drain(h)
+        #expect(h.install.api.fetchCount == fetches + 2 && network.subscriptionCount == 1)
+    }
+
+    enum CourseWatchEnd: CaseIterable, Sendable { case serverError, userRefresh, expiredCredential, newSignIn, signOut, shutdown }
 
     @Test(arguments: CourseWatchEnd.allCases)
     func theCourseWatchEnds(_ reason: CourseWatchEnd) async throws {
@@ -315,6 +491,10 @@ struct EngineNetworkTests {
         case .userRefresh:
             h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]), hold: true)
             await h.run(.refreshCourses)
+        case .expiredCredential:
+            await h.run(.expireCredential(epoch: h.snapshot.account.accountEpoch))
+            try #require(await !h.engine.watchesCourses)
+        case .newSignIn: await signIn(h, "again", user: 1)
         case .signOut: await h.run(.signOut)
         case .shutdown: h.engine.requestShutdown()
         }
@@ -322,15 +502,26 @@ struct EngineNetworkTests {
         #expect(network.subscriptionCount == 1)
     }
 
-    @Test func aNewFolderEndsTheCourseWatch() async throws {
+    /// 4.0.x keeps watching for the list when the folder changes: it belongs to the account. Also in
+    /// onboarding, where the list has never loaded.
+    @Test func aNewFolderKeepsTheCourseWatchAndTheReturnFetchesTheList() async throws {
         let h = try await RunHarness.make(confirm: false, withAccess: true)
         defer { h.remove() }
+        let network = h.fakes.network
         await failedRefresh(h, offline())
-        await h.fakes.network.waitForWatchers(1)
+        await network.waitForWatchers(1)
+        #expect(h.snapshot.courses.freshness != .current)
         let other = h.install.root.appendingPathComponent("other-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
         #expect(h.engine.submit(.setRoot(other.path)) == .ok)
         await h.until { $0.settings.rootPath == other.path }
-        await h.fakes.network.waitForWatchers(0)
+        await drain(h)
+        try #require(network.watcherCount == 1)
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]))
+        let fetches = h.install.api.fetchCount
+        network.update(reachable: true, constraint: .none)
+        await h.until { $0.courses.freshness == .current }
+        await network.waitForWatchers(0)
+        #expect(h.install.api.fetchCount == fetches + 1 && network.subscriptionCount == 1)
     }
 }

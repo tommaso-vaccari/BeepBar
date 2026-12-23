@@ -95,6 +95,7 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     private var waiters: [Int: Waiter] = [:]
     private var cancelledEarly: Set<Int> = []
     private var initialYields = 0
+    private var endsAfterInitial = false
     private var pendingChange: (reachable: Bool, constraint: NetworkConstraint)?
     private var reads = 0
     private var heldRead: (gate: RunGate, ignoresCancellation: Bool)?
@@ -199,6 +200,9 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     /// subscription. Bounded, so an engine that re-subscribes forever still lets the test end.
     func yieldCurrentPathOnSubscribe(times count: Int) { lock.withLock { initialYields = count } }
 
+    /// A stream that reports the current path and then ends by itself, as a monitor that stopped.
+    func endStreamsAfterInitialYield(_ ends: Bool) { lock.withLock { endsAfterInitial = ends } }
+
     /// Changes the path just as the next stream is subscribed: after the reader's last read, before it listens.
     func changeBeforeNextSubscribe(reachable: Bool, constraint: NetworkConstraint) {
         lock.withLock { pendingChange = (reachable, constraint) }
@@ -219,6 +223,7 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
             if initialYields > 0 {
                 initialYields -= 1
                 continuation.yield(snapshot)
+                if endsAfterInitial { continuation.finish() }
             }
             return (nextID, takeSatisfied())
         }

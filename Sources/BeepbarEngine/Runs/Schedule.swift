@@ -90,7 +90,6 @@ struct NetworkWatch {
     var id: UInt64
     var task: Task<Void, Never>
     /// The account and folder the episode belongs to.
-    var account: UInt64
     var rootID: UUID?
     /// A retry is queued and has not started: it will see whatever the network does until then.
     var retryQueued = false
@@ -183,8 +182,6 @@ extension BeepbarEngine {
         guard state.sync.schedule.isWanted, !state.isShutDown else { return .rejected(.state) }
         // A second tick (the host's timer and a network return can both fire) while an automatic run goes.
         if isAutomaticRunActive { return .rejected(.busy) }
-        // This tick reads the network itself: what was missed before it is covered.
-        scheduleRuntime.watch?.missed = nil
         var network: NetworkSnapshot?
         if state.settings.dataSaver, automaticDecision() == .run {
             let generation = scheduleRuntime.generation
@@ -197,7 +194,8 @@ extension BeepbarEngine {
             // A rebuilt schedule has its own dates and, if it wants a run, its own tick to come.
             guard generation == scheduleRuntime.generation, state.sync.schedule.isWanted else { return .rejected(.state) }
             if isAutomaticRunActive { return .rejected(.busy) }
-            // Another account or folder, or its permission changed: decided again by the next tick.
+            // Another account or folder, or its permission changed: decided again by the next tick. No
+            // watch for it: `retryPending` and the host's timer are what bring that tick.
             guard stamp == courseStamp, rootID == state.settings.rootID else {
                 finishSchedule(generation: generation, deferred: true, watchNetwork: false)
                 return .rejected(.state)
@@ -298,7 +296,8 @@ extension BeepbarEngine {
     /// While a run is deferred for a network reason the engine waits for the network to change, so the
     /// retry does not wait for the host's timer. An event stream, never a poll, and one subscription per
     /// failure episode: a retry that fails again keeps it, so there is at most one immediate retry (the
-    /// network at subscription) and then one per change (#168). After a connection failure that is any
+    /// network at subscription) and then one per change (#168). That first element retries even when it
+    /// equals the network at the failure: 4.0.x does, and a down and up again looks the same. After a connection failure that is any
     /// element with the network reachable; during a Data Saver pause, one where the pause's cause changed
     /// or is gone (#464).
     func startNetworkWatch() {
@@ -333,14 +332,13 @@ extension BeepbarEngine {
         courseWatchBox.set(nil)
     }
 
-    /// Ends the watches of an account or folder that is no longer the one on screen; called by `publish`.
+    /// Ends the watches that no longer apply; called by `publish`. The course list belongs to the account,
+    /// not the folder: a new folder keeps its watch (4.0.x). Accounts need no comparison: both places that
+    /// start a new one call `forgetCourses`, which ends the course watch, and leave the folder unchecked,
+    /// so `reconfigureSchedule` ends the schedule's.
     func reconcileWatches() {
-        let account = state.account.accountEpoch
-        let rootID = state.settings.rootID
-        if let watch = scheduleRuntime.watch, watch.account != account || watch.rootID != rootID { stopNetworkWatch() }
-        if let watch = courseRuntime.watch, state.account.state != .connected || watch.account != account || watch.rootID != rootID {
-            stopCourseWatch()
-        }
+        if let watch = scheduleRuntime.watch, watch.rootID != state.settings.rootID { stopNetworkWatch() }
+        if state.account.state != .connected { stopCourseWatch() }
     }
 
     /// Holds the engine weakly: an engine nobody references ends the watch.
@@ -353,11 +351,10 @@ extension BeepbarEngine {
                 guard !Task.isCancelled else { return }
                 await self?.networkChanged(network, watch: id, retry)
             }
-            // The stream ended by itself (no monitor here): a later failure may watch again.
-            guard !Task.isCancelled else { return }
-            await self?.networkStreamEnded(watch: id, retry)
+            // A stream that ends by itself (no monitor here) does not end the episode: the watch stays,
+            // with nothing to listen to, so a later failure does not subscribe and retry all over again.
         }
-        return NetworkWatch(id: id, task: task, account: state.account.accountEpoch, rootID: state.settings.rootID)
+        return NetworkWatch(id: id, task: task, rootID: state.settings.rootID)
     }
 
     private func watch(_ retry: NetworkRetry) -> NetworkWatch? {
@@ -368,14 +365,9 @@ extension BeepbarEngine {
         if retry == .schedule { scheduleRuntime.watch = watch } else { courseRuntime.watch = watch }
     }
 
-    private func networkStreamEnded(watch id: UInt64, _ retry: NetworkRetry) {
-        guard watch(retry)?.id == id else { return }
-        if retry == .schedule { stopNetworkWatch() } else { stopCourseWatch() }
-    }
-
     /// One element of a watch. The retry goes through the command stream, so the decision is the
     /// engine's, serialised like any other.
-    private func networkChanged(_ network: NetworkSnapshot, watch id: UInt64, _ retry: NetworkRetry) {
+    func networkChanged(_ network: NetworkSnapshot, watch id: UInt64, _ retry: NetworkRetry) {
         guard var watch = watch(retry), watch.id == id, !watch.retryQueued, !state.isShutDown else { return }
         let inFlight = retry == .schedule ? scheduleRuntime.isReadingNetwork || isAutomaticRunActive : state.courses.isLoading
         watch.missed = inFlight ? network : nil

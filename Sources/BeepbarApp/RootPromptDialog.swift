@@ -18,6 +18,26 @@ import BeepbarEngine
         var other: @MainActor (RootPrompt.Action) -> Void
     }
 
+    /// How an alert's window gets on and off screen. Tests show nothing.
+    struct Screen {
+        var show: @MainActor (_ alert: NSWindow, _ parent: NSWindow?) -> Void
+        var hide: @MainActor (_ alert: NSWindow, _ parent: NSWindow?) -> Void
+
+        static let system = Screen(
+            show: { alert, parent in
+                if let parent {
+                    parent.beginSheet(alert)
+                } else {
+                    alert.center()
+                    alert.makeKeyAndOrderFront(nil)
+                }
+            },
+            hide: { alert, parent in
+                parent?.endSheet(alert)
+                alert.orderOut(nil)
+            })
+    }
+
     private struct Shown {
         let id: UInt64
         let alert: NSAlert
@@ -31,7 +51,7 @@ import BeepbarEngine
     private let actions: Actions
     private let language: @MainActor () -> AppLanguage
     private let activate: @MainActor () -> Void
-    private let animation: NSWindow.AnimationBehavior
+    private let screen: Screen
     private var presenter = RootPromptPresenter()
     private var shown: Shown?
 
@@ -42,14 +62,14 @@ import BeepbarEngine
         actions: Actions,
         language: @escaping @MainActor () -> AppLanguage = { AppLanguage.current },
         activate: @escaping @MainActor () -> Void = { NSApp.activate() },
-        animation: NSWindow.AnimationBehavior = .default
+        screen: Screen = .system
     ) {
         self.latest = latest
         self.mainWindow = mainWindow
         self.actions = actions
         self.language = language
         self.activate = activate
-        self.animation = animation
+        self.screen = screen
         super.init()
     }
 
@@ -115,8 +135,6 @@ import BeepbarEngine
                 button.keyEquivalent = index == 0 && dialog.askedFor ? "\r" : ""
             }
         }
-        // Tests pass `.none`: the animation stops the main run loop, which ends a test process.
-        alert.window.animationBehavior = animation
         // A sheet would otherwise refuse Quit, logout and Sparkle's relaunch.
         alert.window.preventsApplicationTerminationWhenModal = false
         let parent = visibleWindow
@@ -124,19 +142,15 @@ import BeepbarEngine
         if let parent {
             NotificationCenter.default.addObserver(self, selector: #selector(parentWillClose(_:)),
                                                    name: NSWindow.willCloseNotification, object: parent)
-            parent.beginSheet(alert.window)
-        } else {
-            alert.window.center()
-            alert.window.makeKeyAndOrderFront(nil)
         }
+        screen.show(alert.window, parent)
     }
 
     private func dismiss() {
         guard let shown else { return }
         self.shown = nil
         NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
-        shown.parent?.endSheet(shown.alert.window)
-        shown.alert.window.orderOut(nil)
+        screen.hide(shown.alert.window, shown.parent)
     }
 
     @objc nonisolated private func pressed(_ sender: Any?) {

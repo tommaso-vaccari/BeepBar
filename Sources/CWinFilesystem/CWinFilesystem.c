@@ -58,6 +58,10 @@ static int32_t identity_of(HANDLE handle, beepbar_ntfs_identity *identity) {
     return BEEPBAR_NTFS_OK;
 }
 
+int32_t beepbar_ntfs_handle_identity(void *handle, beepbar_ntfs_identity *identity) {
+    return identity_of((HANDLE)handle, identity);
+}
+
 void *beepbar_ntfs_open_root(const uint16_t *path) {
     // FILE_LIST_DIRECTORY lets migration lookups list the root's real names through this
     // pinned handle. Reopening it for listing (ReOpenFile) is refused with ACCESS_DENIED.

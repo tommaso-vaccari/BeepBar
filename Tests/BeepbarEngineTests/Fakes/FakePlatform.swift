@@ -94,6 +94,8 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     private var pulls = 0
     private var waiters: [Int: Waiter] = [:]
     private var cancelledEarly: Set<Int> = []
+    private var initialYields = 0
+    private var pendingChange: (reachable: Bool, constraint: NetworkConstraint)?
 
     /// Streams handed out by `changes()` that nobody has stopped listening to: an engine at rest holds none (B2).
     var watcherCount: Int { lock.withLock { continuations.count } }
@@ -158,12 +160,31 @@ final class FakeNetworkStatus: NetworkStatus, @unchecked Sendable {
     var isMetered: Bool { lock.withLock { metered } }
     var constraint: NetworkConstraint { lock.withLock { constraintOverride ?? (metered ? .metered : .none) } }
 
+    /// Makes the next `count` streams start with the current path, as `NWPathMonitor` does on every
+    /// subscription. Bounded, so an engine that re-subscribes forever still lets the test end.
+    func yieldCurrentPathOnSubscribe(times count: Int) { lock.withLock { initialYields = count } }
+
+    /// Changes the path just as the next stream is subscribed: after the reader's last read, before it listens.
+    func changeBeforeNextSubscribe(reachable: Bool, constraint: NetworkConstraint) {
+        lock.withLock { pendingChange = (reachable, constraint) }
+    }
+
     func changes() -> AsyncStream<Void> {
         let (inner, continuation) = AsyncStream.makeStream(of: Void.self)
         let (id, ready) = lock.withLock { () -> (Int, [CheckedContinuation<Void, Never>]) in
             nextID += 1
             subscriptions += 1
             continuations[nextID] = continuation
+            if let change = pendingChange {
+                pendingChange = nil
+                reachable = change.reachable
+                metered = change.constraint == .metered
+                constraintOverride = change.constraint
+            }
+            if initialYields > 0 {
+                initialYields -= 1
+                continuation.yield()
+            }
             return (nextID, takeSatisfied())
         }
         ready.forEach { $0.resume() }

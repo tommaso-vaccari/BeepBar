@@ -56,6 +56,7 @@ enum {
 /* The root and each opened ancestor deny delete sharing while borrowed. */
 void *beepbar_ntfs_open_root(const uint16_t *path);
 void beepbar_ntfs_close(void *handle);
+int32_t beepbar_ntfs_handle_identity(void *handle, beepbar_ntfs_identity *identity);
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
                                int32_t mode,
                                void **child, beepbar_ntfs_identity *identity);

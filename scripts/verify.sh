@@ -95,7 +95,7 @@ if [[ "$pass" == all || "$pass" == serial ]]; then
     bash scripts/check-test-run-complete.sh "$test_log" 1 3
     bash scripts/check-warnings.sh "$test_log"
     swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
-    bash scripts/check-test-run-complete.sh "$test_log" 1 307
+    bash scripts/check-test-run-complete.sh "$test_log" 1 308
 fi
 [[ "$mode" == --release ]] || exit 0
 python3 scripts/recordings-seen-isolated-tests.py

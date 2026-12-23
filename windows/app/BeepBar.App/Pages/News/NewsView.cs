@@ -297,12 +297,11 @@ internal sealed partial class NewsView : UserControl
             NewsTone.Warning => ("WarnBackground", "WarnInk"),
             _ => ("Fill2", "Secondary"),
         };
-        var course = row.Course is null ? null : Pill(row.Course, new SolidColorBrush(_look.Course(row.Hue).Color) { Opacity = .15 }, _look.Course(row.Hue));
-        if (course is not null) course.MinWidth = 52;
+        var course = row.Course is null ? null : _look.CoursePill(row.Course, row.Hue);
         var button = _look.Plain(
             Look.Row(Gap, Look.Line(Gap, row.IsLesson ? FileIcon.Recording(_look, row.Hue) : FileIcon.Of(_look, row.Title), course),
                 new StackPanel { Children = { _look.Text(row.Title, "Body"), _look.Text(row.Detail, "Caption", "Secondary") } },
-                Look.Line(Gap, Pill(row.Status, _look.Brush(fill), _look.Brush(ink)), _look.Text(row.Time, "Caption", "Secondary"))),
+                Look.Line(Gap, _look.Pill(row.Status, _look.Brush(fill), _look.Brush(ink)), _look.Text(row.Time, "Caption", "Secondary"))),
             string.Join(", ", new[] { row.CourseName, row.Title, row.Detail, row.Time }.Where(part => !string.IsNullOrEmpty(part))), $"news.list.row[{index}]", () => _session.OpenCourse(row));
         button.Tag = row;
         AutomationProperties.SetItemStatus(button, row.Status);
@@ -311,13 +310,6 @@ internal sealed partial class NewsView : UserControl
         (button.Height, button.Padding, button.IsEnabled) = (48, new Thickness(8, 0, 8, 0), row.Opens);
         (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
         return button;
-    }
-
-    private Border Pill(string text, Brush fill, Brush ink)
-    {
-        var label = _look.Text(text, "CaptionStrong");
-        (label.Foreground, label.HorizontalAlignment) = (ink, HorizontalAlignment.Center);
-        return new Border { Child = label, Background = fill, CornerRadius = Look.SmallRadius, Padding = new Thickness(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center };
     }
 
     private StackPanel Empty(NewsEmpty empty)

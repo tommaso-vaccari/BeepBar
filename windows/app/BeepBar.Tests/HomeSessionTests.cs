@@ -331,7 +331,7 @@ public sealed class HomeSessionTests : IDisposable
         session.Close();
         (_reads, int drawn) = (0, _drawn.Count);
         foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
-        session.Activated();
+        session.Activated(true);
         session.EngineStarted();
         Assert.Equal((0, drawn), (_reads, _drawn.Count));
     }

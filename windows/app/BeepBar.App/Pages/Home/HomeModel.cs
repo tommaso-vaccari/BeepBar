@@ -3,9 +3,6 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-/// <summary>The course panel of Home, as the boards of Windows have it. The Mac has other three beside the column.</summary>
-internal enum HomeLayout { Column, Strip, Rows, Grid }
-
 /// <summary>A list that is equal to another with the same items, so that a page that did not change is not drawn again.</summary>
 internal sealed class Values<T>(IEnumerable<T> items) : IReadOnlyList<T>, IEquatable<Values<T>>
 {

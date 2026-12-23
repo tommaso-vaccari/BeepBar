@@ -28,6 +28,7 @@ internal sealed partial class AppHost
     private readonly EngineText _texts;
     private ShellPreferences _look;
     private ShellSession? _shell;
+    private HomeSession? _home;
     private NewsSession? _news;
     private FrameworkElement? _panelRoot;
     private readonly Task<EngineHost?> _engine;
@@ -101,13 +102,19 @@ internal sealed partial class AppHost
         if (_main is null)
         {
             _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
+            _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
             _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
-            var view = new ShellView(_shell, _news, _strings.GetString, Perform, _look.Theme, SetTheme);
+            var view = new ShellView(_shell, _home, _news, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
             _main = new MainWindow(view);
-            _main.Activated += (_, e) => _news?.Activated(e.WindowActivationState != WindowActivationState.Deactivated);
+            _main.Activated += (_, e) =>
+            {
+                bool active = e.WindowActivationState != WindowActivationState.Deactivated;
+                _news?.Activated(active);
+                _home?.Activated(active);
+            };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); _news.Close(); (_main, _shell, _news) = (null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); (_main, _shell, _home, _news) = (null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
@@ -181,6 +188,12 @@ internal sealed partial class AppHost
         if (_panelRoot is { } panel) panel.RequestedTheme = theme.ToElementTheme();
     }
 
+    private void SetLayout(HomeLayout layout)
+    {
+        _look = _look with { Home = layout };
+        _look.Save(LookFile);
+    }
+
     private async void OpenFolder()
     {
         if (_quitting) return; // the panel can still be clicked while it closes
@@ -200,11 +213,23 @@ internal sealed partial class AppHost
         if (!await Task.Run(() => File.Exists(file) && Explore($"/select,\"{file}\""))) OpenFolder();
     }
 
+    /// <summary>A file in the user's own app for it, or marked in its folder when there is none.</summary>
+    private async void ShowFile(string file, bool open)
+    {
+        if (open && await Task.Run(() => File.Exists(file) && Start(new ProcessStartInfo(file) { UseShellExecute = true }))) return;
+        ShowInExplorer(file);
+    }
+
     private static bool Explore(string arguments)
     {
         string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-        try { Process.Start(new ProcessStartInfo(explorer, arguments))?.Dispose(); }
-        catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy
+        return Start(new ProcessStartInfo(explorer, arguments));
+    }
+
+    private static bool Start(ProcessStartInfo program)
+    {
+        try { Process.Start(program)?.Dispose(); }
+        catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy, or no app for this file
         return true;
     }
 
@@ -276,6 +301,7 @@ internal sealed partial class AppHost
         host.TrayChanged += _tray.Update;
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
+        host.Published += kind => _home?.Published(kind);
         host.Published += kind => _news?.Published(kind);
         host.ReadTray();
         // A panel or a window opened before the engine was ready has nothing yet.
@@ -283,6 +309,7 @@ internal sealed partial class AppHost
         {
             _panel.Published(EngineEventKind.Settings);
             _shell?.EngineStarted();
+            _home?.EngineStarted();
             _news?.EngineStarted();
         });
         return host;

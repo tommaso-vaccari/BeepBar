@@ -18,6 +18,19 @@ public sealed class PreferenceTests : IDisposable
     {
         new ShellPreferences(ShellTheme.Dark).Save(File);
         Assert.Equal(ShellTheme.Dark, ShellPreferences.Load(File).Theme);
+        new ShellPreferences(ShellTheme.Light, HomeLayout.Rows).Save(File);
+        Assert.Equal(new ShellPreferences(ShellTheme.Light, HomeLayout.Rows), ShellPreferences.Load(File));
+    }
+
+    [Theory]
+    [InlineData("""{"Theme":2}""", ShellTheme.Dark, HomeLayout.Column)] // written before the layouts
+    [InlineData("""{"Theme":2,"Home":9}""", ShellTheme.Dark, HomeLayout.Column)]
+    [InlineData("""{"Theme":9,"Home":3}""", ShellTheme.System, HomeLayout.Grid)]
+    public void AnUnknownChoiceFallsBackAlone(string text, object theme, object home)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+        System.IO.File.WriteAllText(File, text);
+        Assert.Equal(new ShellPreferences((ShellTheme)theme, (HomeLayout)home), ShellPreferences.Load(File));
     }
 
     [Theory]

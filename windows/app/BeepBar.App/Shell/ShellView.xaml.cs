@@ -26,7 +26,10 @@ internal sealed partial class ShellView : UserControl
     private const string Swatch = "M4,0 H18 A4,4 0 0 1 22,4 V18 A4,4 0 0 1 18,22 H4 A4,4 0 0 1 0,18 V4 A4,4 0 0 1 4,0 Z";
 
     private readonly ShellSession _session;
+    private readonly HomeSession _homePage;
     private readonly NewsSession _news;
+    private readonly Action<HomeLayout> _setLayout;
+    private HomeLayout _layout;
     private readonly Func<string, string> _text;
     private readonly Action<ShellCommand> _perform;
     private readonly Action<ShellTheme> _setTheme;
@@ -42,12 +45,12 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The dialog in the window itself instead of above it, for a capture of the window.</summary>
     internal ContentDialogPlacement DialogPlacement { get; init; } = ContentDialogPlacement.Popup;
 
-    /// <param name="news">The page «Novità», which this view opens and closes.</param>
-    public ShellView(ShellSession session, NewsSession news, Func<string, string> text, Action<ShellCommand> perform, ShellTheme theme, Action<ShellTheme> setTheme)
+    /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità».</param>
+    public ShellView(ShellSession session, HomeSession home, NewsSession news, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
     {
-        (_session, _news, _text, _perform, _setTheme) = (session, news, text, perform, setTheme);
+        (_session, _homePage, _news, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, text, perform, setTheme, setLayout, look.Home);
         InitializeComponent();
-        ShowTheme(theme);
+        ShowTheme(look.Theme);
 
         Bar.Title = "BeepBar";
         _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
@@ -156,6 +159,7 @@ internal sealed partial class ShellView : UserControl
 
         if (_page == content.Page) return;
         if (_page?.Kind == ShellPageKind.News) _news.Close();
+        if (_page?.Kind == ShellPageKind.Home) _homePage.Close();
         _page = content.Page;
         PageHost.Content = Page(content.Page);
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
@@ -247,10 +251,15 @@ internal sealed partial class ShellView : UserControl
     }
 
     /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
-    private FrameworkElement Page(ShellPage page) => page.Kind == ShellPageKind.News ? new NewsView(_news, _text) : new TextBlock
+    private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
-        Text = _text("ShellPageMissing"), Tag = page, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        Style = (Style)Application.Current.Resources["BbBodyTextStyle"],
+        ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
+        ShellPageKind.News => new NewsView(_news, _text),
+        _ => new TextBlock
+        {
+            Text = _text("ShellPageMissing"), Tag = page, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Style = (Style)Application.Current.Resources["BbBodyTextStyle"],
+        },
     };
 
     private void Fit(double width)
@@ -319,6 +328,14 @@ internal sealed partial class ShellView : UserControl
         }
         Add("palette_and_colours_2efc47", null, () => _session.Go(new(ShellPageKind.Settings)));
         ViewMenu.Items.Add(new MenuFlyoutSeparator());
+        Header("course_layout_107b94");
+        foreach (var (layout, key) in new[] { (HomeLayout.Column, "one_card_per_course_1f62c4"), (HomeLayout.Strip, "HomeLayoutStrip"), (HomeLayout.Rows, "HomeLayoutRows"), (HomeLayout.Grid, "grid_a1b9db") })
+        {
+            var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = "HomeLayout", IsChecked = _layout == layout };
+            item.Click += (_, _) => ShowLayout(layout);
+            ViewMenu.Items.Add(item);
+        }
+        ViewMenu.Items.Add(new MenuFlyoutSeparator());
         Header("ShellGoTo");
         Add("home_e1cbe5", "Ctrl+1", () => _session.Go(ShellPage.Home));
         if (_content?.Model.HasWatchlist == true) Add("watchlist_c24fbf", "Ctrl+2", () => _session.Go(new(ShellPageKind.Watchlist)));
@@ -331,6 +348,15 @@ internal sealed partial class ShellView : UserControl
             item.Click += (_, _) => click();
             ViewMenu.Items.Add(item);
         }
+    }
+
+    /// <summary>As on the Mac, choosing a layout from another page opens Home, where it shows.</summary>
+    private void ShowLayout(HomeLayout layout)
+    {
+        _layout = layout;
+        _setLayout(layout);
+        (PageHost.Content as HomeView)?.SetLayout(layout);
+        _session.Go(ShellPage.Home);
     }
 
     // Keyboard.

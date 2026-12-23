@@ -12,6 +12,7 @@ WinCourseTrash
 WinHome
 WinHomeDark
 WinHomeGriglia
+WinHomeNoNew
 WinHomeRighe
 WinHomeStriscia
 WinHomeStrisciaDark

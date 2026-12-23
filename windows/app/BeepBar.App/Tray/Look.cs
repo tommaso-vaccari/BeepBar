@@ -102,6 +102,34 @@ internal sealed class Look
         Background = Brush("Control"), BorderBrush = Brush("ControlBorder"), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
     };
 
+    /// <summary>A word on a coloured ground: a state, or the name of a course.</summary>
+    public Border Pill(string text, Brush fill, Brush ink)
+    {
+        var label = Text(text, "CaptionStrong");
+        (label.Foreground, label.HorizontalAlignment) = (ink, HorizontalAlignment.Center);
+        return new Border { Child = label, Background = fill, CornerRadius = SmallRadius, Padding = new Thickness(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center };
+    }
+
+    /// <summary>The short name of a course in its colour.</summary>
+    public Border CoursePill(string name, long hue)
+    {
+        var pill = Pill(name, new SolidColorBrush(Course(hue).Color) { Opacity = .15 }, Course(hue));
+        pill.MinWidth = 52;
+        return pill;
+    }
+
+    /// <summary>How many things are new, on the corner of a picture. Two digits make it wider.</summary>
+    public Border CountBadge(long count)
+    {
+        var text = Text(count > 99 ? "99+" : $"{count}", "CaptionStrong");
+        text.Foreground = OnFill;
+        var badge = Dot(20, Brush("New"), text);
+        (badge.Width, badge.MinWidth, badge.Padding) = (double.NaN, 20, new Thickness(3, 0, 3, 0));
+        (badge.BorderBrush, badge.BorderThickness) = (Brush("LayerSolid"), new Thickness(1.5));
+        (badge.HorizontalAlignment, badge.VerticalAlignment, badge.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, -6, -6, 0));
+        return badge;
+    }
+
     public static StackPanel Line(double spacing, params UIElement?[] parts)
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing, VerticalAlignment = VerticalAlignment.Center };
@@ -209,6 +237,28 @@ internal sealed class Look
             pie.Children.Add(new Path { Data = new PathGeometry { Figures = { slice } }, Fill = color });
         }
         return pie;
+    }
+
+    /// <summary>A share of a ring, clockwise from the top, around <paramref name="child"/>.</summary>
+    public Grid Ring(double fraction, Brush color, double size, double width, FrameworkElement child)
+    {
+        fraction = Math.Clamp(fraction, 0, 1);
+        var ring = new Grid { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        ring.Children.Add(new Microsoft.UI.Xaml.Shapes.Ellipse { Stroke = fraction >= 1 ? color : Brush("Fill2"), StrokeThickness = width });
+        if (fraction is > 0 and < 1)
+        {
+            double middle = size / 2, r = middle - width / 2, angle = 2 * Math.PI * fraction;
+            var arc = new PathFigure { StartPoint = new(middle, width / 2) };
+            arc.Segments.Add(new ArcSegment
+            {
+                Point = new(middle + r * Math.Sin(angle), middle - r * Math.Cos(angle)), Size = new(r, r),
+                IsLargeArc = fraction > .5, SweepDirection = SweepDirection.Clockwise,
+            });
+            ring.Children.Add(new Path { Data = new PathGeometry { Figures = { arc } }, Stroke = color, StrokeThickness = width, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+        }
+        (child.HorizontalAlignment, child.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+        ring.Children.Add(child);
+        return ring;
     }
 
     /// <summary>One bar per lesson, filled as far as it was watched. Three shapes however many lessons, as a row of elements would take longer to make than the rest of the panel.</summary>

@@ -40,7 +40,14 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     }
 
     /// <summary>The window came to the front: «oggi» may be another day by now.</summary>
-    public void Activated() => Refresh();
+    public void Activated(bool active)
+    {
+        IsActive = active;
+        if (active) Refresh();
+    }
+
+    /// <summary>False while another window has the keyboard, which a redraw must not take.</summary>
+    public bool IsActive { get; private set; } = true;
 
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
     public void Published(int kind)

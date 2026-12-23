@@ -121,6 +121,8 @@ extension BeepbarEngine {
     func beginRename(_ id: Int64, name: String) -> CourseOutcome {
         guard let newFolder = CourseFolders.validatedName(name) else { return .rejected(.invalidArgument) }
         guard let course = state.courses.courses.first(where: { $0.id == id }) else { return .rejected(.notFound) }
+        // While a new folder is being opened it is not authorized yet.
+        guard !courseRuntime.adoptingRoot else { return .rejected(.busy) }
         guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else {
             return .rejected(.state)
         }

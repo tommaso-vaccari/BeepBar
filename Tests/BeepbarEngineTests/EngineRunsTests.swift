@@ -244,6 +244,7 @@ struct EngineRunsTests {
             install.api.answer(RunHarness.token, .failure(WeBeepAPIError.network(.offline)))
         }
         defer { h.remove() }
+        await EngineCoursesTests().askForSavedCourses(h.engine, h.recorder)
         guard case .saved = h.snapshot.courses.freshness else {
             Issue.record("the saved list was not shown: \(h.snapshot.courses.freshness)")
             return

@@ -86,7 +86,7 @@ public protocol SyncRunner: Sendable {
 /// course folder renamer and the root adoption take it too), so the host passes the same instance:
 /// `SyncDatabaseCourseScopes` and this runner are made together by `EngineRootServices`.
 public struct CoreSyncRunner: SyncRunner {
-    private let database: SyncDatabase
+    private let lazyDatabase: LazySyncDatabase
     private let gate: RootOperationGate
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
@@ -95,11 +95,11 @@ public struct CoreSyncRunner: SyncRunner {
 
     /// Internal: a host gets its runner from `EngineRootServices.runner`, which shares the one gate with the scopes.
     init(
-        database: SyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
+        database: LazySyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
         fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) {
         self.fileStore = fileStore
-        self.database = database
+        lazyDatabase = database
         self.gate = gate
         self.apiClient = apiClient
         self.downloader = downloader
@@ -109,6 +109,7 @@ public struct CoreSyncRunner: SyncRunner {
     public func prepare() async throws {}
 
     public func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+        let database = try await lazyDatabase.database()
         let coordinator = try SyncCoordinator(
             rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
             downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
@@ -116,6 +117,7 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts {
+        let database = try await lazyDatabase.database()
         let conflicts = try await database.conflicts(rootID: rootID)
         let changes = try await database.remoteChanges(rootID: rootID)
         var choices: [PendingChoice] = []
@@ -143,6 +145,7 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {
+        let database = try await lazyDatabase.database()
         let resolver = ConflictResolver(database: database, fileStore: try FileStore(root: URL(fileURLWithPath: rootPath)), gate: gate)
         switch resolution {
         case .keepLocal:
@@ -154,13 +157,15 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
+        let database = try await lazyDatabase.database()
         let resolver = RemoteChangeResolver(database: database, fileStore: try FileStore(root: URL(fileURLWithPath: rootPath)), gate: gate)
         return try await resolver.perform(action, on: id, rootID: rootID)
     }
 
     public func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] {
+        let database = try await lazyDatabase.database()
         // The listing of the page on screen may still be reading the folder when recovery starts.
-        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
+        return try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             let report = try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: FileStore(root: URL(fileURLWithPath: rootPath))).recover()
             guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
             return try await database.scopes(rootID: rootID)
@@ -168,10 +173,11 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func hasPendingModuleMoves(rootID: UUID) async -> Bool {
-        (try? await database.hasPendingModuleMoves(rootID: rootID)) ?? false
+        (try? await lazyDatabase.database().hasPendingModuleMoves(rootID: rootID)) ?? false
     }
 
     public func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {
+        let database = try await lazyDatabase.database()
         try await gate.withLease(.recovering) {
             let fileStore = try FileStore(root: URL(fileURLWithPath: rootPath))
             for move in try await database.pendingModuleMoves(rootID: rootID) {
@@ -181,6 +187,7 @@ public struct CoreSyncRunner: SyncRunner {
     }
 
     public func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {
+        let database = try await lazyDatabase.database()
         let notified = Dictionary(updates.map { ($0.remoteID, $0.revision) }, uniquingKeysWith: { _, last in last })
         try await database.recordExcludedChanges(rootID: rootID, updated: [:], notified: notified, transferred: [:], forgotten: [])
     }
@@ -192,9 +199,18 @@ public struct CoreSyncRunner: SyncRunner {
 public struct EngineRootServices: Sendable {
     public let gate: RootOperationGate
     public let scopes: SyncDatabaseCourseScopes
-    private let database: SyncDatabase
+    private let database: LazySyncDatabase
 
     public init(database: SyncDatabase, gate: RootOperationGate = RootOperationGate()) {
+        self.init(database: LazySyncDatabase(database), gate: gate)
+    }
+
+    /// Opens nothing here: the file is opened by the first call that needs it, off the caller.
+    public init(databaseURL: URL, gate: RootOperationGate = RootOperationGate()) {
+        self.init(database: LazySyncDatabase(url: databaseURL), gate: gate)
+    }
+
+    public init(database: LazySyncDatabase, gate: RootOperationGate = RootOperationGate()) {
         self.database = database
         self.gate = gate
         scopes = SyncDatabaseCourseScopes(database: database, gate: gate)
@@ -202,12 +218,12 @@ public struct EngineRootServices: Sendable {
 
     /// The files of the courses (#460). `fileStore` replaces the default one, e.g. with a fake Trash.
     public func materials(fileStore: FileStore? = nil) -> CoreMaterialsStore {
-        CoreMaterialsStore(database: database, gate: gate, fileStore: fileStore)
+        CoreMaterialsStore(lazyDatabase: database, gate: gate, fileStore: fileStore)
     }
 
     /// The layouts and module folders of the courses (#460), for one site's API client.
     public func folders(apiClient: WeBeepAPIClient, fileStore: FileStore? = nil) -> CoreCourseFolderStore {
-        CoreCourseFolderStore(database: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
+        CoreCourseFolderStore(lazyDatabase: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
     }
 
     /// The runner for one site's API client and downloader.

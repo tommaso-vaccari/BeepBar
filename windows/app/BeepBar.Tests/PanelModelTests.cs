@@ -81,6 +81,24 @@ public class PanelModelTests
     }
 
     [Fact]
+    public void A_sync_can_be_stopped_whatever_state_the_icon_shows()
+    {
+        var source = Board("WinTrayPolimi");
+        var header = Builder.Build(source with { Tray = source.Tray! with { CanStop = true } }).Header;
+        Assert.Equal((PanelTone.Syncing, PanelButton.Stop, true), (header.Tone, header.Button, header.ButtonEnabled));
+    }
+
+    [Fact]
+    public void A_lesson_watched_a_little_more_is_a_new_value()
+    {
+        var course = Panel("WinTray").Courses[0];
+        var bars = course.Histogram.ToArray();
+        bars[^2] = bars[^2] with { Watched = .5 };
+        Assert.Equal(course, course with { Histogram = [.. course.Histogram] });
+        Assert.NotEqual(course, course with { Histogram = bars });
+    }
+
+    [Fact]
     public void The_hero_resumes_the_next_lesson()
     {
         var hero = Assert.IsType<PanelLesson>(Panel("WinTray").Hero);

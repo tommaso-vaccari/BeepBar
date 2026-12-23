@@ -196,6 +196,7 @@ internal sealed partial class AppHost
                 _settings?.SignIn();
                 return true;
             case PanelCommand.ChooseFolder:
+                if (_quitting) return false;
                 OpenWindow(new(ShellPageKind.Settings));
                 _settings?.Show(SettingsTab.General);
                 _settings?.ChooseFolder();
@@ -310,13 +311,9 @@ internal sealed partial class AppHost
 
     private async Task<string?> PickFolder()
     {
-        if (_main is not { } window) return null;
-        try
-        {
-            var picker = new FolderPicker(window.AppWindow.Id) { CommitButtonText = _strings.GetString("SettingsFolderPick") };
-            return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
-        }
-        catch (COMException error) { Debug.WriteLine(error); return null; } // the window closed under it
+        if (_quitting || _main is not { } window) return null; // the panel can still be clicked while it closes
+        var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
+        return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
     }
 
     private async void OpenFolder()

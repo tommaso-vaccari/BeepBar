@@ -81,6 +81,9 @@ public sealed class SettingsSessionTests : IDisposable
         session.ChooseFolder();
         Assert.Equal([@"D:\Corsi"], _roots);
         Assert.Single(_drawn);
+        _pick = Task.FromResult<string?>(@"E:\Altro");
+        session.ChooseFolder();
+        Assert.Equal([@"D:\Corsi", @"E:\Altro"], _roots);
     }
 
     [Fact]
@@ -96,24 +99,67 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal([@"D:\Corsi"], _roots);
     }
 
-    [Fact]
-    public void A_sync_holds_the_change_of_folder_until_it_ends()
+    [Theory]
+    [InlineData(EngineEventKind.RunEnded)]
+    [InlineData(EngineEventKind.PendingChoices)]
+    public void Another_operation_holds_the_change_of_folder_until_it_ends(int ended)
     {
         _rootStatus = Status.Busy;
         var session = Session();
         session.ChooseFolder();
-        Assert.Equal("stop_syncing_before_changing_folders_45263a", Shown.FolderDetail);
-        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal("another_operation_is_running_on_the_folder_try_a_8fbae6", Shown.FolderDetail);
+        session.Published(ended);
+        Assert.Equal("SettingsFolderDetail", Shown.FolderDetail);
+    }
+
+    [Theory]
+    [InlineData(Status.State)]
+    [InlineData(Status.InvalidArgument)]
+    public void A_folder_the_engine_does_not_take_is_not_silent(int status)
+    {
+        _rootStatus = status;
+        Session().ChooseFolder();
+        Assert.Equal(@"D:\Corsi: this_folder_couldn_t_be_used_choose_another_one_cb3b4e", Shown.FolderDetail);
+    }
+
+    [Fact]
+    public void A_picker_that_does_not_open_says_so_and_can_be_tried_again()
+    {
+        _pick = Task.FromException<string?>(new System.Runtime.InteropServices.COMException());
+        var session = Session();
+        session.ChooseFolder();
+        Assert.Equal("this_folder_couldn_t_be_used_choose_another_one_cb3b4e", Shown.FolderDetail);
+        _pick = Task.FromResult<string?>(@"D:\Corsi");
+        session.ChooseFolder();
+        Assert.Equal([@"D:\Corsi"], _roots);
         Assert.Equal("SettingsFolderDetail", Shown.FolderDetail);
     }
 
     [Fact]
-    public void A_refused_folder_says_the_engine_s_reason()
+    public void A_refused_folder_is_named_with_the_engine_s_reason_until_the_page_is_left()
     {
         var session = Session();
+        session.ChooseFolder();
         Change(Model.Courses, "rootError", "Serve un disco NTFS.");
         session.Published(EngineEventKind.Courses);
-        Assert.Equal("Serve un disco NTFS.", Shown.FolderDetail);
+        Assert.Equal((@"Documenti\Polimi", @"D:\Corsi: Serve un disco NTFS."), (Shown.Folder, Shown.FolderDetail));
+        session.Show(SettingsTab.General);
+        Assert.Equal("SettingsFolderDetail", Shown.FolderDetail);
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal("SettingsFolderDetail", Shown.FolderDetail);
+        session.ChooseFolder(); // the same folder, for the same reason
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal(@"D:\Corsi: Serve un disco NTFS.", Shown.FolderDetail);
+    }
+
+    [Fact]
+    public void What_is_wrong_with_the_folder_in_use_stays()
+    {
+        var session = Session();
+        Change(Model.Courses, "rootError", "Non raggiungibile.");
+        session.Published(EngineEventKind.Courses);
+        session.Show(SettingsTab.General);
+        Assert.Equal("Non raggiungibile.", Shown.FolderDetail);
         Change(Model.Courses, "rootError", null);
         Change(Model.Settings, "rootPath", null);
         session.Published(EngineEventKind.Settings);

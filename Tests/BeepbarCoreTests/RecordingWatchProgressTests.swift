@@ -310,9 +310,6 @@ struct RecordingWatchProgressTests {
         #expect(line(0, 0, 0) == BilingualText("Analisi 2 — nessuna registrazione", "Analisi 2 — no recordings"))
     }
 
-    /// The time-left text shared by the menu bar and the window's course header: nothing when
-    /// nothing is left (never "~0 min"), minutes under an hour, rounded hours after. Mutation:
-    /// drop the `<= 0` guard and a finished course reads "~0 min" in the window header.
     private func remaining(_ lessons: [(Int?, Double?)]) -> RemainingWatchTime {
         var result = RemainingWatchTime()
         for (minutes, watched) in lessons { result.add(minutes: minutes, watched: watched) }
@@ -337,6 +334,9 @@ struct RecordingWatchProgressTests {
         #expect(remaining([(nil, 0), (1, 0.5)]).text == nil)
     }
 
+    /// The time-left text shared by the menu bar and the window's course header: nothing when
+    /// nothing is left (never "~0 min"), minutes under an hour, rounded hours after. Mutation:
+    /// drop the `<= 0` guard and a finished course reads "~0 min" in the window header.
     @Test func remainingTimeTextIsSharedAndOmitsZero() {
         #expect(Progress.remainingTimeText(minutes: 0) == nil)
         #expect(Progress.remainingTimeText(minutes: -5) == nil)

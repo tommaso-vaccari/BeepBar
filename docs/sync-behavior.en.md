@@ -404,6 +404,8 @@ Changing university leaves the folder's sync records as they were: courses are n
 
 **[Unreleased, #464]** On the shared engine, exclusions (section 2.2) belong to the folder and its owner. Signing out, changing account, changing university or a missing or unreadable stored sign-in never deletes them, and the engine does not record an accepted account (`materials-accepted-account-v1.json`) of its own. When the owner is confirmed again in that folder, the excluded files are still excluded. Another account is refused the folder, so it neither sees nor changes them, and they do not follow it to its own folder. Once the Mac app runs on the engine, this replaces two statements of section 2.2: the table row «You change university» and the paragraph beginning «Signing out, changing account or changing university forgets exclusions»; until then both describe the current app.
 
+Going back to BeepBar 4.0.2 can forget exclusions, so excluded files may be downloaded again; local files are not deleted.
+
 Known limit: a folder recorded before owners existed that a different person confirms as theirs keeps the exclusions made in it earlier.
 
 ## Privacy and deletion

@@ -319,9 +319,9 @@
     "en": "Not checked yet.",
     "comment": "Settings, Advanced, under the version"
   },
-  "SettingsUpdatesDevelopment": {
-    "it": "Versione di sviluppo: non si aggiorna.",
-    "en": "Development build: it does not update itself.",
+  "SettingsUpdatesNone": {
+    "it": "Questa copia non si aggiorna da sola.",
+    "en": "This copy does not update itself.",
     "comment": "Settings, Advanced, under the version"
   },
   "SettingsLoginFailed": {

@@ -11,7 +11,7 @@ internal enum SettingsTab { General, Look, Sync, Account, Advanced }
 /// <summary>What this computer keeps by itself, without the engine.</summary>
 internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette);
 
-/// <param name="CanCheck">False in a development build, which never updates itself.</param>
+/// <param name="CanCheck">False in a development build, which never updates itself, and without WinSparkle.</param>
 /// <param name="LastCheck">Null when it never checked.</param>
 internal sealed record UpdateStatus(string Version, bool CanCheck, bool IsAutomatic, DateTimeOffset? LastCheck);
 
@@ -262,7 +262,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     private SettingsUpdates ReadUpdates()
     {
         var (version, canCheck, isAutomatic, last) = host.Updates();
-        return new(version, !canCheck ? Text("SettingsUpdatesDevelopment") : last is { } at ? text.Format("SettingsUpdatesChecked", text.At(at)) : Text("SettingsUpdatesNever"), canCheck, canCheck && isAutomatic);
+        return new(version, !canCheck ? Text("SettingsUpdatesNone") : last is { } at ? text.Format("SettingsUpdatesChecked", text.At(at)) : Text("SettingsUpdatesNever"), canCheck, canCheck && isAutomatic);
     }
 
     private SettingsSync ReadSync()

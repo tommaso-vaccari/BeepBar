@@ -196,10 +196,10 @@ internal sealed partial class SettingsView : UserControl
     {
         Title("updates_e1b48e");
         var check = Button("check_for_updates_190a52", "settings.updates.check", _session.CheckForUpdates);
-        check.IsEnabled = updates.CanCheck;
         Card(null, updates.Detail, check, $"BeepBar {updates.Version}", live: page => page.Updates!.Detail);
         var automatic = Toggle("check_for_updates_automatically_6f92b5", "settings.updates.automatic", "", page => page.Updates?.IsAutomatic == true, _session.SetAutomaticUpdates);
-        automatic.IsEnabled = updates.CanCheck;
+        check.IsEnabled = automatic.IsEnabled = updates.CanCheck;
+        _follow += page => check.IsEnabled = automatic.IsEnabled = page.Updates!.CanCheck;
         Card("check_for_updates_automatically_6f92b5", null, automatic);
     }
 

@@ -66,13 +66,9 @@ public enum MaterialCatalog {
             positionByID[section.id] = positionByID[section.id] ?? position
             positionByName[section.name] = positionByName[section.name] ?? position
         }
-        // Extension point: page files join as further `RemoteFileCandidate`s once the client keeps them.
-        for section in contents.sections {
-            for module in section.modules {
-                for file in module.files {
-                    entries.append(entry(file: file, courseID: courseID, position: positionByID[file.sectionID] ?? .max))
-                }
-            }
+        // Files attached to pages are ordinary file rows here; sync never sees them.
+        for file in contents.sections.flatMap({ $0.modules.flatMap(\.files) }) + contents.pageFiles {
+            entries.append(entry(file: file, courseID: courseID, position: positionByID[file.sectionID] ?? .max))
         }
         var seenLinks: Set<String> = []
         for link in contents.links {

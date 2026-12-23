@@ -59,6 +59,28 @@ private func found(_ names: [String], _ terms: [String]) -> Set<String> {
         #expect(external.linkURL?.absoluteString == "https://example.org/esami/tema.pdf?e=1")
     }
 
+    @Test func pageFilesAreOrdinaryFileRowsInTheirSection() throws {
+        let inModule = candidate("a.pdf", module: 40, section: "Prima", sectionID: 5)
+        let onPage = candidate("tema.pdf", module: 30, moduleName: "Pagina", section: "Prima", sectionID: 5)
+        let later = candidate("z.pdf", module: 10, section: "Seconda", sectionID: 6)
+        let base = contents([inModule, later], sectionOrder: [5, 6])
+        let catalog = MaterialCatalog.rows(courseID: 7, contents: RemoteCourseContents(sections: base.sections, issueCount: 0, pageFiles: [onPage]))
+        #expect(catalog.map(\.fileName) == ["tema.pdf", "a.pdf", "z.pdf"])
+        let row = try #require(catalog.first)
+        #expect(row.kind == .file)
+        #expect(row.moduleName == "Pagina")
+        #expect(row.downloadable)
+        #expect(row.remoteID == onPage.id)
+        #expect(row.linkURL == nil)
+        #expect(MaterialSearch.search(catalog, query: MaterialQuery(terms: ["pagina"])).items.map(\.row.id) == [row.id])
+    }
+
+    @Test func noRowExposesAFileAddress() {
+        let catalog = rows([candidate("a.pdf")], links: [link("https://webeep.polimi.it/pluginfile.php/1/a.pdf"), link("https://example.org/a?wstoken=x")])
+        #expect(catalog.count == 1)
+        #expect(catalog.allSatisfy { $0.linkURL == nil })
+    }
+
     @Test func unsupportedFileIsListedButNotDownloadableAndZeroDateIsNoDate() throws {
         let row = try #require(rows([candidate("a.pdf", modified: 0, supported: false)]).first)
         #expect(row.downloadable == false)

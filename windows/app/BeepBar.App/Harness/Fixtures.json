@@ -171,6 +171,7 @@
       "autoSync": {"enabled": true, "intervalMinutes": 60},
       "dataSaver": true,
       "notificationsEnabled": true,
+      "agentAccess": false,
       "moodleSite": "polimi",
       "rootPath": "C:\\Users\\studente\\Documenti\\Polimi",
       "onboardingCompleted": true,

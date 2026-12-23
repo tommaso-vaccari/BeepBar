@@ -314,6 +314,7 @@ public sealed record SettingsModel(
     SettingsAutoSync AutoSync,
     bool DataSaver,
     bool NotificationsEnabled,
+    bool AgentAccess,
     string? MoodleSite,
     string? RootPath,
     bool OnboardingCompleted,

@@ -7,10 +7,7 @@ extension BeepbarEngine {
     /// rename of this course runs, and while a run is active (as 4.0.x `setCourse` does).
     func setCourseEnabled(_ id: Int64, enabled: Bool) -> CourseOutcome {
         guard let course = courseRuntime.list.first(where: { $0.id == id }) else { return .rejected(.notFound) }
-        guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
-        guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID != id else { return .rejected(.busy) }
-        // A configured folder that is not this account's, or not checked yet, takes no change (#581).
-        if state.settings.rootID != nil, authorizedRoot == nil { return .rejected(.state) }
+        if let refusal = selectionRefusal(id) { return .rejected(refusal) }
         var selection = state.settings.enabledCourses
         if enabled { selection.insert(id) } else { selection.remove(id) }
         var outcome = CourseOutcome()
@@ -32,6 +29,15 @@ extension BeepbarEngine {
             }
         }
         return outcome
+    }
+
+    /// Why the selection of this course cannot change right now; `nil` when it can.
+    func selectionRefusal(_ id: Int64) -> EngineStatus? {
+        guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .state }
+        guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot, state.courses.renamingCourseID != id else { return .busy }
+        // A configured folder that is not this account's, or not checked yet, takes no change (#581).
+        if state.settings.rootID != nil, authorizedRoot == nil { return .state }
+        return nil
     }
 
     /// The settings only the course and root commands change: `.updateSettings` refuses them.

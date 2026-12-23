@@ -163,8 +163,10 @@ int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, i
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
 /* visible: 0 or 1. While the list is on screen the engine refreshes an old or failed one by itself. */
 int32_t beepbar_course_set_list_visible(beepbar_engine_t engine, int32_t visible);
-/* hue_index: 0 to 9, the hueIndex of the read models. Allowed during a sync. Before Moodle has said whose
-   account it is (at launch, offline) the colour stays as it is: read COURSES again. */
+/* Both colour commands are allowed during a sync. They change nothing, and send no event, while Moodle has not
+   said whose account it is (at launch, offline) or if the saved colours cannot be read: show the hueIndex of
+   COURSES, not the one asked for. */
+/* hue_index: 0 to 9, the hueIndex of the read models. */
 int32_t beepbar_course_set_color(beepbar_engine_t engine, int64_t course_id, int32_t hue_index);
 /* The courses that are synced go back to their automatic colour; the others keep theirs. */
 int32_t beepbar_course_reset_colors(beepbar_engine_t engine);

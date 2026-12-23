@@ -20,7 +20,6 @@ final class TapLog: @unchecked Sendable {
     /// Every rejection a published snapshot carried, also those a later publish replaced.
     var rejections: [EngineStatus] { lock.withLock { rejected } }
     var all: [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] { lock.withLock { items } }
-    func count(_ event: EngineEvent) -> Int { lock.withLock { items.filter { $0.event == event }.count } }
 }
 
 func courseCount(_ id: Int64, folder: String, added: Int = 0, failed: [FailedSyncItem] = []) -> CourseSyncCount {
@@ -92,12 +91,14 @@ struct RunHarness {
     var snapshot: EngineSnapshot { engine.snapshot() }
     var phase: EngineSyncState { snapshot.sync.phase }
 
-    /// Events of one kind so far. A snapshot is visible an instant before its events are recorded:
+    /// What was announced so far. A snapshot is visible an instant before its events are recorded:
     /// the hop to the engine's actor waits for the publish that `until` may have just seen.
-    func eventCount(_ event: EngineEvent) async -> Int {
+    func events() async -> [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] {
         _ = await engine.state.generation
-        return tap.count(event)
+        return tap.all
     }
+
+    func eventCount(_ event: EngineEvent) async -> Int { await events().filter { $0.event == event }.count }
 
     /// Submits a command and returns once the actor has published for it.
     @discardableResult
@@ -163,7 +164,7 @@ struct EngineRunsTests {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await h.runToEnd(ends: 1)
-        let queued = h.tap.all
+        let queued = await h.events()
         let ended = try #require(queued.last(where: { $0.event == .runEnded }))
         #expect(h.snapshot.sync.recentRuns.last?.generation == ended.generation)
         #expect(h.snapshot.generation == ended.generation, "the run's end is the last publish")
@@ -365,7 +366,7 @@ struct EngineRunsTests {
 
         #expect(h.engine.submit(.cancelSync) == .ok)
         await h.until { $0.sync.recentRuns.count == 1 }
-        #expect(h.tap.all.contains { $0.phase == .cancelling }, "the cancellation was never shown")
+        #expect(await h.events().contains { $0.phase == .cancelling }, "the cancellation was never shown")
         #expect(h.phase == .readyUnchecked && !h.snapshot.sync.isActive && h.snapshot.sync.progress == nil)
         #expect(h.snapshot.sync.recentRuns[0].outcome == .cancelled && h.snapshot.sync.recentRuns[0].summary == nil)
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil, "a cancelled run saved a result")

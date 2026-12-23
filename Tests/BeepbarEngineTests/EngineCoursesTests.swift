@@ -25,7 +25,7 @@ struct EngineCoursesTests {
         static func make(token: String? = "A", seed: Bool = true, owned: Bool = true) async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"))
+            let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"), durability: .unflushed)
             let gate = RootOperationGate()
             let rootID = UUID()
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
@@ -53,7 +53,7 @@ struct EngineCoursesTests {
         var file: URL { storeFolder.appendingPathComponent(CourseListSnapshotStore.fileName) }
         func cache() -> CourseListSnapshotStore {
             let folder = storeFolder
-            return CourseListSnapshotStore { folder }
+            return CourseListSnapshotStore(durability: .unflushed) { folder }
         }
         func identity(_ token: String) -> CourseListSnapshot.Identity {
             CourseListSnapshot.Identity(siteID: MoodleSite.site(id: nil).id, rootID: rootID, token: token)

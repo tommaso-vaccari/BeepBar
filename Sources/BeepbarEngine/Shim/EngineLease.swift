@@ -52,6 +52,7 @@ struct LeasedCourseScopes: CourseScopeStore {
     }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await store.value.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await store.value.upsertScope(scope) }
+    func disableScopes(rootID: UUID) async throws { try await store.value.disableScopes(rootID: rootID) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
         try await store.value.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
@@ -181,6 +182,8 @@ package enum EngineFactory {
             downloadsFolder: downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true),
             logFile: logFile)
         let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }
-        return .success(EngineHandle(engine: engine, gate: gate, cli: bridge))
+        return .success(EngineHandle(
+            engine: engine, gate: gate, cli: bridge,
+            hostNetwork: environment.network as? HostNetworkStatus, hostPower: environment.power as? HostPowerStatus))
     }
 }

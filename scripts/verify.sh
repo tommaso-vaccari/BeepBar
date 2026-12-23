@@ -88,10 +88,12 @@ sb=${skip_build[@]+"${skip_build[@]}"}
 if [[ "$pass" == all || "$pass" == parallel ]]; then
     swift test $sb --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/check-test-run-complete.sh "$test_log" "$test_targets"
+    bash scripts/check-warnings.sh "$test_log"
 fi
 if [[ "$pass" == all || "$pass" == serial ]]; then
     swift test $sb --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
     bash scripts/check-test-run-complete.sh "$test_log" 1 3
+    bash scripts/check-warnings.sh "$test_log"
     swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
     bash scripts/check-test-run-complete.sh "$test_log" 1 308
 fi

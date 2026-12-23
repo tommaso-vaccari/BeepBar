@@ -25,8 +25,11 @@ nonisolated struct WatchlistLesson: Equatable, Identifiable {
     /// When a lesson added by link was added; the subtitle of a linked lesson says so.
     let addedAt: Date?
     let minutes: Int?
-    /// 0...1, the furthest point reached.
+    /// 0...1, the last position.
     let fraction: Double
+    /// The saved position, without the playing session's: the page's total follows this, so it
+    /// changes when a position is saved and not on every playback tick. Nil: same as `fraction`.
+    var savedFraction: Double? = nil
     let isDone: Bool
     let isNew: Bool
     /// The lesson was added by a Webex link («Aggiunte da link»).
@@ -193,13 +196,28 @@ nonisolated struct WatchlistModel: Equatable {
     /// Formatted row text belongs to this language-scoped projection, not selection redraws.
     var rowModels: [String: LessonRowModel] = [:]
     var visibleIDs: [String] = []
+    /// What is left to watch over every lesson of the Watchlist, whatever the search.
+    var remaining = RemainingWatchTime()
 
     /// Lessons drawn (a collapsed group draws none).
     var shown: Int { sections.reduce(0) { $0 + $1.rows.count } }
     var rows: [WatchlistLesson] { sections.flatMap(\.rows) }
 
-    /// «5 lezioni»: the window's subtitle (`.tbtitle small`).
-    var subtitle: String { WatchlistFormat.count(total) }
+    /// «5 lezioni · ~14 h»: the window's subtitle (`.tbtitle small`), with the time left to watch.
+    var subtitle: String {
+        [WatchlistFormat.count(total), remaining.text?.text].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Done lessons and those gone from the archive (they can't be played) add nothing. A lesson
+    /// whose saved progress hasn't been read counts as unknown, never as not started.
+    static func remainingTime(_ lessons: [WatchlistLesson]) -> RemainingWatchTime {
+        var result = RemainingWatchTime()
+        for lesson in lessons where !lesson.isDone && !lesson.unavailable {
+            result.add(minutes: lesson.minutes.flatMap { $0 > 0 ? $0 : nil },
+                       watched: lesson.known ? lesson.savedFraction ?? lesson.fraction : nil)
+        }
+        return result
+    }
 
     /// Groups, orders and filters. A group with no lessons is not drawn. Within a group lessons
     /// run course by course in the sidebar's order, by date in `sort`'s direction (today's default:
@@ -235,6 +253,7 @@ nonisolated struct WatchlistModel: Equatable {
         var result = WatchlistModel(sections: sections, total: lessons.count, empty: empty)
         result.rowModels = Dictionary(sections.flatMap(\.rows).map { ($0.id, $0.rowModel) }, uniquingKeysWith: { first, _ in first })
         result.visibleIDs = sections.flatMap(\.rows).map(\.id)
+        result.remaining = remainingTime(lessons)
         return result
     }
 }

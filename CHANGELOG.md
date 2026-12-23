@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Watchlist shows roughly how much time you still have to watch.
+- Lesson progress and time left now follow where you stopped, also after going back. A lesson counts as watched, and leaves the Watchlist, only if you close the player near its end.
+
 ## 2026-12-20
 
 ### Release highlights

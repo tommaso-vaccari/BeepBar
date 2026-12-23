@@ -6,19 +6,20 @@ import Foundation
 // these rules what every report means. Foundation-only and free of app types, so the decisions are
 // covered by Core tests and `scripts/recman-probe` keeps compiling this folder on its own.
 //
-// Product rules (approved 2026-10-11):
-// - Every lecture starts at 0 %. Progress is the furthest point reached; it never goes down, and
-//   seeking ahead raises it.
+// Product rules (approved 2026-10-11, position rule changed 2026-12-23, #635):
+// - Every lecture starts at 0 %. Progress is where the student last was, so seeking back lowers
+//   it. Within `RecordingPlaybackProgress.startMargin` of the start it is 0 %: not started.
 // - A lecture is completed by playback only when the player is closed (window closed, `close()`,
-//   or replaced by a different lecture) with progress at or past `completionThreshold`, or by the
-//   student ticking it ("done / attended in person"). Pausing, a playback failure and quitting
-//   never complete it.
+//   or replaced by a different lecture) at or past `completionThreshold`, or by the student
+//   ticking it ("done / attended in person"). Seeking past the threshold and back changes
+//   nothing. Pausing, a playback failure and quitting never complete it.
 // - Un-ticking keeps the progress but blocks automatic completion: from then on only a crossing
-//   seen in one session (below the threshold, then at or past it, then a close) completes it, so
-//   reopening a lecture that resumes at 92 % and closing it doesn't undo the student's choice.
+//   seen in one session (below the threshold, then at or past it, then a close there) completes
+//   it, so reopening a lecture that resumes at 92 % and closing it doesn't undo the choice.
 // - Watching a completed lecture again keeps it completed.
+// - A bookmarked lecture leaves the Watchlist at a close at or past `watchlistRemovalThreshold`.
 
-/// What is stored for one recording of one account: the furthest point reached and whether the
+/// What is stored for one recording of one account: the last saved position and whether the
 /// lecture is done. A recording without an entry is untouched (0 %, not done).
 public struct RecordingWatchEntry: Codable, Equatable, Sendable {
     /// How a lecture became done. The raw values are persisted (`progress.completed`) and must
@@ -35,7 +36,10 @@ public struct RecordingWatchEntry: Codable, Equatable, Sendable {
         case manual = 2
     }
 
-    /// The furthest point reached, as a fraction of the lecture in 0...1. Never decreases.
+    /// The position at the last checkpoint, as a fraction of the lecture in 0...1. It can go
+    /// down. The name is historical (it used to be the furthest point reached) and stays because
+    /// the `progress.furthest` column and the Codable key are persisted; rows written by older
+    /// builds keep their value until the lecture is next played.
     public let furthest: Double
     /// Nil while the lecture is not done.
     public let completed: Completion?
@@ -71,12 +75,16 @@ public struct RecordingWatchEntry: Codable, Equatable, Sendable {
 /// The crossing flags exist for the un-tick rule: a lecture resumed at 92 % has never been below
 /// the threshold in this session, so closing it is not a fresh "watched to the end".
 public struct RecordingWatchSession: Equatable, Sendable {
-    /// The furthest fraction observed in this session, nil before any usable observation.
-    public private(set) var maxFraction: Double?
+    /// The latest fraction observed in this session, nil before any usable observation.
+    public private(set) var lastFraction: Double?
     /// An observation below `completionThreshold` happened (since the start or the last reset).
     public private(set) var sawBelowThreshold = false
     /// After such an observation, one at or past the threshold followed.
     public private(set) var crossedAfterBelow = false
+    /// The order in which the app recorded this checkpoint, to tell a retried save from a newer one.
+    public private(set) var sequence = 0
+    /// A newer checkpoint of the same recording exists (see `supersedePosition`).
+    public private(set) var isPositionSuperseded = false
 
     /// `start` is the fraction where playback begins (0 from the beginning, the resume position
     /// otherwise), or nil when the length is unknown; a known start counts as an observation.
@@ -88,7 +96,7 @@ public struct RecordingWatchSession: Equatable, Sendable {
     /// finite are ignored; others are clamped to 0...1.
     public mutating func observe(_ fraction: Double) {
         guard let value = RecordingWatchProgress.clampedFraction(fraction) else { return }
-        maxFraction = max(maxFraction ?? 0, value)
+        lastFraction = value
         if value < RecordingWatchProgress.completionThreshold {
             sawBelowThreshold = true
         } else if sawBelowThreshold {
@@ -96,9 +104,19 @@ public struct RecordingWatchSession: Equatable, Sendable {
         }
     }
 
+    public mutating func stamp(_ sequence: Int) {
+        self.sequence = sequence
+    }
+
+    /// For a save that failed and is retried after a newer checkpoint of the same recording: it
+    /// may still complete the lecture (its close happened), but must not move the position back.
+    public mutating func supersedePosition() {
+        isPositionSuperseded = true
+    }
+
     /// Forget any crossing seen so far: called when the student un-ticks the lecture while it is
     /// playing, so a crossing that happened before the un-tick can't complete it at close. The
-    /// furthest point stays.
+    /// position stays.
     public mutating func resetCrossing() {
         sawBelowThreshold = false
         crossedAfterBelow = false
@@ -291,13 +309,71 @@ public struct StoredCourseWatchSummary: Codable {
     }
 }
 
+/// The time left to watch over a set of lectures that are not done: the one sum behind a course's
+/// summary and the Watchlist's total (#636). Done lectures are never added.
+public struct RemainingWatchTime: Equatable, Sendable {
+    /// Unrounded, so many partly watched lectures don't each lose half a minute.
+    private var minutes = 0.0
+    /// Lectures that added nothing because their length or their progress isn't known.
+    public private(set) var unknownCount = 0
+
+    public init() {}
+
+    /// `watched` is the fraction already watched, nil when the stored progress hasn't been read. A
+    /// length outside `0...RecmanRecording.maxPlausibleMinutes` is treated as unknown, whatever
+    /// the caller passed, so a damaged row can't make the sum overflow (see `maxPlausibleMinutes`).
+    public mutating func add(minutes length: Int?, watched: Double?) {
+        guard let length, (0...RecmanRecording.maxPlausibleMinutes).contains(length),
+              let watched = watched.flatMap(RecordingWatchProgress.clampedFraction) else {
+            unknownCount += 1
+            return
+        }
+        minutes += Double(length) * (1 - watched)
+    }
+
+    /// Whole minutes, rounded once over the sum. With every lecture capped the sum can't reach
+    /// `Int.max` in practice; the saturating conversion is a second guard, because `Int(_:)` traps
+    /// on an out-of-range Double and this runs on every listing and menu refresh.
+    public var roundedMinutes: Int { Self.whole(minutes.rounded()) }
+
+    /// "~45 min" or "~14 h", as `remainingTimeText`. With unknown lectures the sum is only a lower
+    /// bound and reads "at least 45 min" or "at least 14 h", rounded down so the bound holds.
+    /// Nil when there is nothing to show.
+    public var text: BilingualText? {
+        guard unknownCount > 0 else {
+            return RecordingWatchProgress.remainingTimeText(minutes: roundedMinutes).map { BilingualText($0, $0) }
+        }
+        let least = Self.whole(minutes.rounded(.down))
+        guard least > 0 else { return nil }
+        let time = least < 60 ? "\(least) min" : "\(least / 60) h"
+        return BilingualText("almeno " + time, "at least " + time)
+    }
+
+    private static func whole(_ value: Double) -> Int {
+        value < Double(Int.max) ? Int(value) : Int.max
+    }
+}
+
 /// The rules that turn player reports and the student's ticks into stored progress.
 public enum RecordingWatchProgress {
     /// At or past this fraction (inclusive) a closed lecture counts as watched: the last minutes
     /// of a recording are often questions, greetings or an empty room.
     public static let completionThreshold = 0.9
 
+    /// A close at or past this fraction (inclusive) takes a bookmarked lecture off the Watchlist.
+    public static let watchlistRemovalThreshold = 0.98
+
+    public static func removesFromWatchlist(_ session: RecordingWatchSession, closes: Bool) -> Bool {
+        closes && (session.lastFraction ?? 0) >= watchlistRemovalThreshold
+    }
+
+    /// The fraction to show: the playing session's position when there is one, else the saved one.
+    public static func currentFraction(stored: Double, live: Double?) -> Double {
+        live.flatMap(clampedFraction) ?? stored
+    }
+
     /// Where `position` is in the lecture, as a fraction in 0...1, or nil when it can't be told.
+    /// Within `RecordingPlaybackProgress.startMargin` of the start it is 0 (not started).
     /// The player's own duration is preferred (it is the real stream length); Recman's minutes are
     /// the fallback while the player doesn't know it yet. Nil for a negative or non-finite
     /// position, and when neither length is usable, so an unknown length never reads as 0 % or 100 %.
@@ -311,35 +387,37 @@ public enum RecordingWatchProgress {
         } else {
             return nil
         }
+        if position < RecordingPlaybackProgress.startMargin { return 0 }
         return min(1, position / length)
     }
 
     /// The new entry after a player checkpoint, or nil when nothing changed (the caller then
     /// writes nothing). `session` must already include the checkpoint's own position.
     ///
-    /// - Furthest becomes the larger of the stored one and the session's maximum.
+    /// - The stored position becomes the session's latest one, unless it is superseded.
     /// - A done lecture stays done, whatever this session saw.
-    /// - Otherwise only a close (`closes`) can complete it: when not blocked, with furthest at or
-    ///   past the threshold; when blocked by an un-tick, only with a crossing in this session.
-    ///   Completing clears the block.
+    /// - Otherwise only a close (`closes`) can complete it, and only with the latest position at
+    ///   or past the threshold; when blocked by an un-tick, also only with a crossing in this
+    ///   session. Completing clears the block.
     public static func applyCheckpoint(_ entry: RecordingWatchEntry?, session: RecordingWatchSession, closes: Bool) -> RecordingWatchEntry? {
         let old = entry ?? .untouched
-        let furthest = max(old.furthest, session.maxFraction ?? 0)
+        let latest = session.lastFraction ?? old.furthest
+        let position = session.isPositionSuperseded ? old.furthest : latest
         var completed = old.completed
         var blocked = old.autoCompletionBlocked
         if completed == nil, closes {
-            let qualifies = blocked ? session.crossedAfterBelow : furthest >= completionThreshold
+            let qualifies = latest >= completionThreshold && (!blocked || session.crossedAfterBelow)
             if qualifies {
                 completed = .playback
                 blocked = false
             }
         }
-        let new = RecordingWatchEntry(furthest: furthest, completed: completed, autoCompletionBlocked: blocked)
+        let new = RecordingWatchEntry(furthest: position, completed: completed, autoCompletionBlocked: blocked)
         return new == old ? nil : new
     }
 
     /// The new entry after the student ticks (`done`) or un-ticks the lecture, or nil when nothing
-    /// changed. Ticking keeps the furthest point (an untouched lecture is done at 0 %); un-ticking
+    /// changed. Ticking keeps the position (an untouched lecture is done at 0 %); un-ticking
     /// keeps it too and blocks automatic completion, so the next close doesn't immediately undo it.
     public static func setManual(_ entry: RecordingWatchEntry?, done: Bool) -> RecordingWatchEntry? {
         let old = entry ?? .untouched
@@ -357,12 +435,13 @@ public enum RecordingWatchProgress {
     /// The entry after taking back a tick, or nil when nothing should change. `prior` is the entry
     /// before the tick (nil: the lecture had no row). Applies only while the stored entry is still
     /// what a tick leaves (done by hand, not blocked): a lecture completed by playback meanwhile,
-    /// or already un-ticked by the student, is never touched. The furthest point only grows, as
-    /// everywhere, and the completion and the block come back exactly as they were.
+    /// or already un-ticked by the student, is never touched. The position stays the stored one
+    /// (playback may have moved it since the tick); the completion and the block come back
+    /// exactly as they were.
     public static func restoreManual(_ entry: RecordingWatchEntry?, prior: RecordingWatchEntry?) -> RecordingWatchEntry? {
         guard let entry, entry.completed == .manual, !entry.autoCompletionBlocked else { return nil }
         let before = prior ?? .untouched
-        return RecordingWatchEntry(furthest: max(entry.furthest, before.furthest), completed: before.completed, autoCompletionBlocked: before.autoCompletionBlocked)
+        return RecordingWatchEntry(furthest: entry.furthest, completed: before.completed, autoCompletionBlocked: before.autoCompletionBlocked)
     }
 
     /// Whether a checkpoint closes the session, which is the only moment a lecture can be completed
@@ -378,37 +457,24 @@ public enum RecordingWatchProgress {
     }
 
     /// The summary of one course's archive rows. `entries` are the stored entries by recording id,
-    /// `live` the in-memory fractions of lectures playing now (they may be ahead of the stored
-    /// furthest). Every row counts in `total`; a row of unknown length adds no minutes and, when
-    /// not done, counts in `unknownDurationCount`. A length outside
-    /// `0...RecmanRecording.maxPlausibleMinutes` is treated as unknown, whatever the caller passed,
-    /// so a damaged row can't make the sum overflow (see `maxPlausibleMinutes`). Rows are expected
+    /// `live` the in-memory fractions of lectures playing now (they replace the stored
+    /// position). Every row counts in `total`; a row of unknown length adds no minutes and, when
+    /// not done, counts in `unknownDurationCount` (see `RemainingWatchTime`). Rows are expected
     /// to have distinct ids, as the parser guarantees. Rows carry no date, so `next` is nil here:
     /// callers that have the recordings use `courseSummary(recordings:entries:live:newCount:)`.
     public static func courseSummary(_ rows: [(id: String, minutes: Int?)], entries: [String: RecordingWatchEntry], live: [String: Double]) -> CourseWatchSummary {
         var done = 0
-        var unknown = 0
-        var remaining = 0.0
+        var remaining = RemainingWatchTime()
         for row in rows {
             let entry = entries[row.id] ?? .untouched
             if entry.isCompleted {
                 done += 1
                 continue
             }
-            guard let minutes = row.minutes, (0...RecmanRecording.maxPlausibleMinutes).contains(minutes) else {
-                unknown += 1
-                continue
-            }
-            let watched = max(entry.furthest, live[row.id].flatMap(clampedFraction) ?? 0)
-            remaining += Double(minutes) * (1 - watched)
+            remaining.add(minutes: row.minutes, watched: currentFraction(stored: entry.furthest, live: live[row.id]))
         }
-        // Rounded once over the whole course, so many partly watched lectures don't each lose
-        // half a minute. With every row capped the sum can't reach `Int.max` in practice; the
-        // saturating conversion is a second guard, because `Int(_:)` traps on an out-of-range
-        // Double and this runs on every listing and menu refresh.
-        let rounded = remaining.rounded()
-        let remainingMinutes = rounded < Double(Int.max) ? Int(rounded) : Int.max
-        return CourseWatchSummary(done: done, total: rows.count, remainingMinutes: remainingMinutes, unknownDurationCount: unknown)
+        return CourseWatchSummary(done: done, total: rows.count, remainingMinutes: remaining.roundedMinutes,
+                                  unknownDurationCount: remaining.unknownCount)
     }
 
     /// The rows-based `courseSummary` over full archive rows, with `next` filled in by

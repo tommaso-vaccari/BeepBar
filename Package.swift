@@ -60,7 +60,7 @@ let package = Package(
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
-        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift"]),
     ]
 )
 #else
@@ -96,7 +96,7 @@ let package = Package(
         .executableTarget(name: "BeepbarBenchmarks", dependencies: ["BeepbarBenchmarkKit"]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
-        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift"]),
         .testTarget(name: "BeepbarBenchmarkKitTests", dependencies: ["BeepbarBenchmarkKit", "BeepbarCore"]),
         .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp", "BeepbarEngine"]),
     ]

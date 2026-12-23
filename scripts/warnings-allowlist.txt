@@ -1,0 +1,6 @@
+Sources/BeepbarApp/BeepbarApp.swift:1
+Sources/BeepbarApp/LecturePlayer.swift:18
+Sources/BeepbarApp/LectureScreen.swift:7
+Sources/BeepbarApp/PlayerZoom.swift:5
+Sources/BeepbarApp/RecordingPlayerControls.swift:9
+Tests/BeepbarCoreTests/SyncCoordinatorEndToEndTests.swift:1

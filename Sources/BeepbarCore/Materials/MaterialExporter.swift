@@ -114,8 +114,13 @@ public actor MaterialExporter {
     private let mark: @Sendable (URL) throws -> Void
     private var isRunning = false
 
-    public init(folder: URL, downloader: RemoteDownloader, limits: MaterialExportLimits = MaterialExportLimits()) {
-        self.init(folder: folder, downloader: downloader, limits: limits, beforeInstall: nil)
+    /// `mayInstall` is asked right before each downloaded file gets its name. Throwing keeps that file
+    /// out; a `CancellationError` reports it as cancelled.
+    public init(folder: URL, downloader: RemoteDownloader, limits: MaterialExportLimits = MaterialExportLimits(),
+                mayInstall: (@Sendable () throws -> Void)? = nil) {
+        var check: (@Sendable (RelativePath) throws -> Void)?
+        if let mayInstall { check = { _ in try mayInstall() } }
+        self.init(folder: folder, downloader: downloader, limits: limits, beforeInstall: check)
     }
 
     /// Tests act between a completed download and its install, and replace the mark.

@@ -26,14 +26,6 @@ struct WatchlistModelTests {
         #expect(snapshots.map(\.ids) == [["a"], ["a"], ["a"], ["a"], []])
         withExtendedLifetime(subscription) {}
     }
-    @Test @MainActor func automaticRemovalRequiresCrossingThreshold() {
-        #expect(RecordingsController.crossedWatchlistThreshold(from: 0.97, to: 0.98))
-        #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.97, to: 0.979))
-        #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.98, to: 1))
-        #expect(!RecordingsController.crossedWatchlistThreshold(from: nil, to: 1))
-        #expect(!RecordingsController.crossedWatchlistThreshold(from: 0.5, to: .nan))
-    }
-
     private static func lesson(_ id: String, title: String = "Lezione", course: String = "NAML", name: String = "Numerical Analysis",
                                rank: Int = 0, day: Double = 0, minutes: Int? = 90, fraction: Double = 0, done: Bool = false,
                                linked: Bool = false, terms: [String] = []) -> WatchlistLesson {
@@ -54,6 +46,19 @@ struct WatchlistModelTests {
         lesson("c", title: "C", rank: 0, day: 2, done: true, linked: false),
         lesson("d", title: "D", rank: 2, day: 1, fraction: 0.2, linked: true),
     ]
+
+    /// The subtitle's total: full length of a lesson not started, the rest of one in progress,
+    /// nothing for done or unavailable ones; the saved position counts, not the playing one; the
+    /// search doesn't change it.
+    @Test func subtitleTotalsTheTimeLeftToWatch() {
+        var playing = Self.lesson("b", minutes: 120, fraction: 0.9)
+        playing.savedFraction = 0.5
+        let lessons = [Self.lesson("a", minutes: 90), playing, Self.lesson("c", done: true)]
+        #expect(WatchlistModel.make(lessons: lessons, query: "").subtitle == "3 lezioni · ~3 h")
+        #expect(WatchlistModel.make(lessons: lessons, query: "zzz").subtitle == "3 lezioni · ~3 h")
+        #expect(WatchlistModel.make(lessons: lessons + [Self.lesson("d", minutes: nil)], query: "").subtitle == "4 lezioni · almeno 2 h")
+        #expect(WatchlistModel.make(lessons: [Self.lesson("d", minutes: 0)], query: "").subtitle == "1 lezione")
+    }
 
     /// Started lessons go to «Da continuare», the rest (not started, or done) to «In coda», linked
     /// ones to «Aggiunte da link» whatever their progress; groups keep this order. Fails if a rule or the order changes.

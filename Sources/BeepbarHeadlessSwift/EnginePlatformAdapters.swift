@@ -2,6 +2,7 @@
 // for these today. Each default is a stated placeholder until the host reports the real OS state
 // (beepbar_host_* are E_UNSUPPORTED in slice 1). Nothing here decides sync policy.
 
+import BeepbarCore
 import BeepbarEngine
 import Foundation
 
@@ -34,19 +35,24 @@ struct StaticPowerStatus: PowerStatus {
     var isLowPower: Bool { false }
 }
 
-/// Releases the process's engine slot when the settings store lets go of it, which is after the engine
-/// and every task still holding it are gone and after the store's last write (its `deinit` runs before
-/// its properties are released).
-final class LeasedSettingsFile: SettingsFile {
-    private let file: PrivateSettingsFile
-
-    init(_ file: PrivateSettingsFile) { self.file = file }
-
-    deinit { EngineSlot.shared.release() }
-
-    func read() throws -> Data? { try file.read() }
-    func replace(with data: Data) throws { try file.replace(with: data) }
-    func moveAsideCorrupt() throws { try file.moveAsideCorrupt() }
+extension EngineEnvironment {
+    /// Portable, so every platform compiles it; only the credential store differs (DPAPI on Windows).
+    /// Opens the sync database (`sync.sqlite` in `appData`) and nothing on the network.
+    static func production(appData: URL, logs: URL, credentials: any CredentialStore) throws -> EngineEnvironment {
+        let services = EngineRootServices(database: try SyncDatabase(url: appData.appendingPathComponent("sync.sqlite", isDirectory: false)))
+        return EngineEnvironment(
+            clock: SystemEngineClock(), log: EngineFileLog(directory: logs),
+            network: StaticNetworkStatus(), power: StaticPowerStatus(),
+            credentials: credentials, settingsFile: PrivateSettingsFile(directory: appData),
+            accountValidator: { WeBeepAPIClient(policy: $0.serverPolicy) },
+            courseAPI: { WeBeepAPIClient(policy: $0.serverPolicy) },
+            courseListDirectory: { appData },
+            courseScopes: services.scopes, rootAccess: IdentityRootAccess(),
+            syncRunner: {
+                services.runner(
+                    apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
+            })
+    }
 }
 
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped

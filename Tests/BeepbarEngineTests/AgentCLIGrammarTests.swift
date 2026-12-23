@@ -29,6 +29,14 @@ import Testing
         #expect(try parse("materials --all-enrolled --since 2026-09-01T01:00:00Z") == .materials(all))
     }
 
+    @Test func downloadAndOperations() throws {
+        #expect(try parse("download m:1:2:ab m:1:2:ab m:3:4:cd~2 --wait --dry-run")
+            == .download(.init(ids: ["m:1:2:ab", "m:3:4:cd~2"], dryRun: true, wait: true)))
+        #expect(try parse("operations") == .operations(id: nil, wait: false))
+        let id = UUID()
+        #expect(try parse("operations \(id.uuidString) --wait") == .operations(id: id, wait: true))
+    }
+
     /// Everything outside the grammar is an argument error, the commands an agent must never have
     /// included (#600).
     @Test(arguments: [
@@ -37,6 +45,8 @@ import Testing
         "materials", "materials --all-enrolled --course 1", "materials --course", "materials --course -1",
         "materials --all-enrolled --limit 201", "materials --all-enrolled --limit 1 --limit 2", "materials --all-enrolled --kind page",
         "materials --all-enrolled --since yesterday", "materials --all-enrolled --match", "materials --all-enrolled --match --refresh",
+        "download", "download --wait", "download 12", "download m:0:1:a", "download m:1:2:a --to /tmp",
+        "operations --wait", "operations nope",
         "conflicts resolve 1 --use-remote", "conflicts resolve 1 --keep-local", "trash m:1:2:3", "settings set root /tmp",
         "sign-in", "sign-out", "settings set agent-access true",
     ])
@@ -65,7 +75,9 @@ import Testing
             (.notEnrolled, "not_enrolled", 1), (.enrolmentUnavailable, "enrolment_unavailable", 1),
             (.rateLimited(retryAfter: 7), "rate_limited", 1), (.offline, "offline", 1),
             (.serviceUnavailable, "service_unavailable", 1), (.incompatibleResponse, "incompatible_response", 1),
-            (.stateChanged, "state_changed", 4), (.cancelled, "cancelled", 4),
+            (.stateChanged, "state_changed", 4), (.cancelled, "cancelled", 4), (.busy, "busy", 1),
+            (.limitExceeded, "limit_exceeded", 1), (.destinationRefused(.insideSyncRoot), "destination_refused", 1),
+            (.folderUnavailable, "folder_unavailable", 1),
         ]
         for (error, code, exitCode) in table {
             #expect(error.code == code)
@@ -76,7 +88,7 @@ import Testing
     @Test func errorDocument() {
         let response = AgentCLIResponse.failure(.rateLimited(retryAfter: 7), language: .english)
         #expect(String(decoding: response.json, as: UTF8.self)
-            == #"{"error":{"code":"rate_limited","message":"Too many requests. Try again later.","retryAfter":7},"schemaVersion":1}"#)
+            == #"{"error":{"code":"rate_limited","message":"Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.","retryAfter":7},"schemaVersion":1}"#)
     }
 
     @Test func requestLimitsOverSlidingWindows() throws {

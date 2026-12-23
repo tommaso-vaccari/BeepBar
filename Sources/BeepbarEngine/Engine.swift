@@ -274,6 +274,10 @@ final class CommandIntake: @unchecked Sendable {
     private var inFlight: (@Sendable () -> Void)?
     /// Accepted and not yet run; what an engine released too early drops (see `BeepbarEngine`).
     private var pending = 0
+    /// Tasks still going that the actor started apart from a command (`beginWork`).
+    private var working = 0
+    /// Whether anything was accepted or going when `close()` closed the intake.
+    private var pendingAtClose = false
 
     init(_ continuation: AsyncStream<QueuedCommand>.Continuation) { self.continuation = continuation }
 
@@ -303,15 +307,26 @@ final class CommandIntake: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Every unstructured task the actor starts that may write, or lead to a write, is counted from
+    /// before it exists until its body returns. A task started by a counted one begins before that
+    /// one ends, so the count never reaches zero between them.
+    func beginWork() { lock.withLock { working += 1 } }
+
+    func endWork() { lock.withLock { working -= 1 } }
+
     /// Stops new work, cancels the running wait and queues the shutdown command behind everything
-    /// already accepted. `false` when it was already closed.
-    func close() -> Bool {
+    /// already accepted. A second call changes nothing and repeats the first one's answers.
+    @discardableResult
+    func close() -> (closed: Bool, wasPending: Bool) {
         lock.lock()
         guard !isClosed else {
+            let wasPending = pendingAtClose
             lock.unlock()
-            return false
+            return (false, wasPending)
         }
         isClosed = true
+        let wasPending = pending > 0 || working > 0
+        pendingAtClose = wasPending
         continuation.yield(QueuedCommand(command: .shutdown))
         pending += 1
         continuation.finish()
@@ -319,7 +334,7 @@ final class CommandIntake: @unchecked Sendable {
         lock.unlock()
         // Outside the lock: a clock's or a network's cancellation handler may call back into the engine.
         running?()
-        return true
+        return (true, wasPending)
     }
 
     /// How to cancel what the command being run is waiting for.
@@ -471,7 +486,9 @@ public actor BeepbarEngine {
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
-        launchBox.set(Task { [weak self] in
+        intake.beginWork()
+        launchBox.set(Task { [weak self, intake] in
+            defer { intake.endWork() }
             await self?.launchCourses()
             await self?.restoreSyncResult()
         })
@@ -628,7 +645,7 @@ public actor BeepbarEngine {
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
             runBox.cancelForShutdown()
-            return intake.close() ? .ok : .state
+            return intake.close().closed ? .ok : .state
         }
         switch command {
         case .setRoot, .confirmRootOwnership:
@@ -653,13 +670,20 @@ public actor BeepbarEngine {
     }
 
     /// Stops new work, cancels a running wait and ends with a `.shutdownReady` event. Idempotent.
-    public nonisolated func requestShutdown() {
+    ///
+    /// Returns whether anything was pending when the intake closed: an accepted command not finished,
+    /// or a task it left going (a run, a sign-in, a course list load, a rename, a write of the folder's
+    /// records or of the saved list). `false` means nothing of the engine's is writing or about to, so
+    /// a host that is quitting need not wait for `.shutdownReady`. A store that buffers its writes
+    /// (`JSONSettingsStore`) is still the host's to flush. Takes one short lock; never waits.
+    @discardableResult
+    public nonisolated func requestShutdown() -> Bool {
         watchBox.cancelForShutdown()
         courseWatchBox.cancelForShutdown()
         // A running run is cancelled now, not when the shutdown command reaches it (4.0.x
         // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
         runBox.cancelForShutdown()
-        _ = intake.close()
+        return intake.close().wasPending
     }
 
     private func execute(_ command: EngineCommand, retryOf: UInt64?) async {
@@ -1040,7 +1064,9 @@ extension BeepbarEngine {
         state.account.feedback = nil
         // The validation suspends this task, not the actor: later commands, including a newer
         // login, run meanwhile. `finishLogin` re-enters the actor and checks `serial`.
-        Task { [weak self] in
+        intake.beginWork()
+        Task { [weak self, intake] in
+            defer { intake.endWork() }
             let result: Result<WeBeepSiteInfo, any Error>
             do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
             await self?.finishLogin(serial: serial, attempt: attempt, token: token, cookies: cookies, result: result)
@@ -1065,6 +1091,8 @@ extension BeepbarEngine {
                     state.sync.phase = .readyUnchecked
                     ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil)
                 }
+                // Asked before the identity below is replaced.
+                let sameAccount = isSignedInAccount(info.userID)
                 // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
                 if (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
@@ -1073,7 +1101,7 @@ extension BeepbarEngine {
                 recordIdentity(userID: info.userID, token: token)
                 accountInfo = info
                 state.signIn.succeeded = attempt
-                forgetCourses()
+                forgetCourses(keepingSavedSyncResults: sameAccount)
                 // 4.0.x `completeLogin` loads the list: due now if it is on screen (`startDueCourseRefresh`).
                 listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
@@ -1098,6 +1126,17 @@ extension BeepbarEngine {
             // or run may still change them.
             await restoreChoicesAfterLogin()
         }
+    }
+
+    /// Whether `userID` on the current site is the account this session already knows, expired or not:
+    /// then a sign-in keeps the saved sync results (4.0.x `completeLogin`). Every id held must agree, and
+    /// knowing none counts as another account. Not proof of who saved them: a token replaced behind the
+    /// engine leaves the ids apart only if a sign-in set `account.userID` before; with none, all of them
+    /// name the new user. So nothing is shown on this answer alone (`forgetCourses`, `restoreSyncResult`).
+    private func isSignedInAccount(_ userID: Int) -> Bool {
+        if let owner = ownership.identity?.owner, owner.siteID != courseSite.id { return false }
+        let known = [state.account.userID, ownership.identity.map { Int($0.owner.userID) }, accountInfo?.userID].compactMap { $0 }
+        return !known.isEmpty && known.allSatisfy { $0 == userID }
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.

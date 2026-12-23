@@ -123,7 +123,9 @@ extension BeepbarEngine {
               let runner = platform.syncRunner?(courseSite), let rootID = authorizedRoot?.id else { return }
         let serial = choiceRuntime.serial
         let stamp = courseStamp
-        choiceRuntime.reload = Task { [weak self] in
+        intake.beginWork()
+        choiceRuntime.reload = Task { [weak self, intake] in
+            defer { intake.endWork() }
             let loaded: Result<PendingChoiceCounts, any Error>
             do { loaded = .success(try await runner.pendingChoices(rootID: rootID)) } catch { loaded = .failure(error) }
             await self?.finishReload(loaded, serial: serial, stamp: stamp)
@@ -167,7 +169,9 @@ extension BeepbarEngine {
         let stamp = courseStamp
         state.choices.resolvingID = id
         state.choices.feedback = nil
-        choiceRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        choiceRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await self?.runResolution(target, option: chosen, serial: serial, stamp: stamp, runner: runner, rootID: rootID, rootPath: rootPath)
         }
         return CourseOutcome()
@@ -257,7 +261,9 @@ extension BeepbarEngine {
         let stamp = courseStamp
         state.choices.isRecovering = true
         state.choices.feedback = nil
-        choiceRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        choiceRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await self?.runRecovery(serial: serial, stamp: stamp, runner: runner, rootID: rootID, rootPath: rootPath, abandoning: abandoning)
         }
         // The idle phase shows `.starting` while it runs, and no event comes with a derived phase.
@@ -273,7 +279,11 @@ extension BeepbarEngine {
         let stamp = courseStamp
         state.choices.isRecovering = true
         state.choices.feedback = nil
-        choiceRuntime.task = Task { [weak self] in await self?.runOpeningRoot(serial: serial, stamp: stamp) }
+        intake.beginWork()
+        choiceRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            await self?.runOpeningRoot(serial: serial, stamp: stamp)
+        }
         return CourseOutcome(extra: [.syncStatus])
     }
 
@@ -330,7 +340,9 @@ extension BeepbarEngine {
         guard state.courses.recoveryBlocked, let runner = platform.syncRunner?(courseSite), let rootID = authorizedRoot?.id else { return }
         let serial = choiceRuntime.serial
         let stamp = courseStamp
-        Task { [weak self] in
+        intake.beginWork()
+        Task { [weak self, intake] in
+            defer { intake.endWork() }
             let moves = await runner.hasPendingModuleMoves(rootID: rootID)
             await self?.finishModuleMoveRefresh(moves, serial: serial, stamp: stamp)
         }

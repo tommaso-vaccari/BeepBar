@@ -66,12 +66,14 @@ import Foundation
     private var inputs: Inputs
     private var mirror: EngineSnapshotMirror?
     private let shutdownReady: AsyncStream<Void>
-    private var stopping: Task<Void, Never>?
     private var waiters: [(isDone: (EngineSnapshot) -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
     /// `.wait` commands accepted, and `.completeLogin` commands accepted: the engine numbers them
     /// in this order.
     private var waitsRequested = 0
     private var signInAttempts: UInt64 = 0
+    /// Ends when the engine has shut down; set by the first `stop()`, whatever it returned.
+    private(set) var shutdown: Task<Void, Never>?
+    private var stoppedWithWorkPending = false
 
     /// Reads a few preferences, the token and the account file; opens no database, reads no saved
     /// list and asks the network nothing.
@@ -124,14 +126,14 @@ import Foundation
     }
 
     private func wait(until isDone: @escaping (EngineSnapshot) -> Bool) async {
-        guard stopping == nil else { return }
+        guard shutdown == nil else { return }
         let current = engine.snapshot()
         if isDone(current) { return apply(current) }
         await withCheckedContinuation { waiters.append((isDone, $0)) }
     }
 
     func apply(_ snapshot: EngineSnapshot) {
-        guard stopping == nil else { return }
+        guard shutdown == nil else { return }
         let next = Inputs(snapshot)
         if next != inputs {
             inputs = next
@@ -147,12 +149,13 @@ import Foundation
     }
 
     /// For `prepareForTermination`: asks the engine to stop and returns at once, with no I/O, lock or
-    /// wait. Commands already accepted still run. The task ends when they have landed and the settings
-    /// are flushed; it needs no main actor, and the quit keeps its own time bound on it.
+    /// wait. `nil` when the engine had nothing pending (`requestShutdown`), so the quit can go on at
+    /// once. Otherwise accepted commands still run, and the task ends when they have landed and the
+    /// settings are flushed; it needs no main actor, and the quit keeps its own time bound on it.
     @discardableResult
-    func stop() -> Task<Void, Never> {
-        if let stopping { return stopping }
-        engine.requestShutdown()
+    func stop() -> Task<Void, Never>? {
+        if let shutdown { return stoppedWithWorkPending ? shutdown : nil }
+        stoppedWithWorkPending = engine.requestShutdown()
         for waiter in waiters { waiter.continuation.resume() }
         waiters = []
         let ready = shutdownReady
@@ -161,8 +164,8 @@ import Foundation
             for await _ in ready {}
             withExtendedLifetime(self) {}
         }
-        stopping = task
-        return task
+        shutdown = task
+        return stoppedWithWorkPending ? task : nil
     }
 
     // MARK: Construction

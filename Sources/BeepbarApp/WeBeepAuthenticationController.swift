@@ -1632,6 +1632,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// up: lets a test change the folder mid-lookup.
     var beforeActivityLookupForTesting: (@MainActor () async -> Void)?
 
+    /// The engine signs out in its own time: a test that then changes the university or signs in awaits
+    /// `settleEngineForTesting()` first.
     func setDisconnectedForTesting() {
         // The engine too, which a test controller starts signed in.
         let account = engineHost.engine.snapshot().account

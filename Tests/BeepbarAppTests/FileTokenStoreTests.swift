@@ -295,6 +295,7 @@ struct LoginFeedbackTests {
         })
         let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, apiClient: WeBeepAPIClient(session: session), credentialVault: vault)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let login = Task { await controller.completeLoginForTesting(callback(token)) }
         var started = gate.started.stream.makeAsyncIterator()
         _ = await started.next()
@@ -382,6 +383,7 @@ struct LoginFeedbackTests {
         let vault = CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in })
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), credentialVault: vault)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let release = AsyncStream<Void>.makeStream()
         defer { release.continuation.yield() }
         let write = Task {
@@ -437,6 +439,7 @@ struct LoginFeedbackTests {
         let vault = CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in Issue.record("Malformed callback must not save a token") })
         let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, credentialVault: vault)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         controller.startLogin()
         #expect(controller.isAuthenticating)
         controller.selectUniversity(.unipd)

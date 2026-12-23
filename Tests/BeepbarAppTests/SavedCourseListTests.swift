@@ -203,6 +203,7 @@ import os
         await controller.refreshOnWindowOpen().value
         #expect(controller.accountFullName == "Ada Lovelace")
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         controller.selectSite(try #require(MoodleSite.unipd.first))
         #expect(controller.accountFullName == nil)
     }
@@ -953,6 +954,7 @@ import os
 
         let controller = install.launch(token: token)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let other = try #require(MoodleSite.unipd.first { $0 != controller.selectedSite })
         controller.selectSite(other)
         await controller.waitForCourseListWriteForTesting()

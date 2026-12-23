@@ -89,6 +89,7 @@ import Testing
         let defaults = WeBeepAuthenticationController.throwawayDefaults()
         let before = WeBeepAuthenticationController(testRootURL: folder.url, database: folder.database, rootID: folder.rootID, defaults: defaults)
         before.setDisconnectedForTesting()
+        await before.settleEngineForTesting()
         before.selectSite(MoodleSite.unipd[0])
         #expect(before.selectedSite == MoodleSite.unipd[0])
         await before.waitForScopeWritesForTesting()

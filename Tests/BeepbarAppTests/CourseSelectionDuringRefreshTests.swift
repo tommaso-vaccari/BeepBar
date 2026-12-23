@@ -119,6 +119,7 @@ struct CourseSelectionDuringRefreshTests {
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let release = AsyncStream<Void>.makeStream()
         let write = Task {
             for await _ in release.stream { break }

@@ -24,6 +24,8 @@ private final class FakeSnapshotSource: EngineSnapshotSource, @unchecked Sendabl
         self.duringSubscription = duringSubscription
     }
 
+    var isObserved: Bool { lock.withLock { observer != nil } }
+
     func snapshot() -> EngineSnapshot { lock.withLock { current } }
 
     func setObserver(_ observer: (@Sendable (EngineEvent, UInt64) -> Void)?) {
@@ -89,6 +91,8 @@ private struct OfflineNetwork: NetworkStatus {
 private struct NormalPower: PowerStatus { var isLowPower: Bool { false } }
 private struct DiscardLog: EngineLog { func log(_ level: LogLevel, _ message: String) {} }
 
+/// A lost refresh or event leaves a test waiting on a stream: the limit turns that hang into a failure.
+@Suite(.timeLimit(.minutes(1)))
 struct EngineSnapshotMirrorTests {
     @Test @MainActor func mirrorsARealEnginePublication() async {
         let platform = EnginePlatform(
@@ -242,6 +246,33 @@ struct EngineSnapshotMirrorTests {
         #expect(newID != nil && newID != oldID)
         if let newID { #expect(mirror.isCurrentObservation(newID)) }
         mirror.stop()
+    }
+
+    @Test @MainActor func stopRemovesTheObserver() {
+        let source = FakeSnapshotSource(snapshot(0))
+        let mirror = EngineSnapshotMirror(source: source, enqueue: ControlledMainQueue().enqueue) { _ in }
+        mirror.start()
+        #expect(source.isObserved)
+
+        mirror.stop()
+
+        #expect(!source.isObserved)
+    }
+
+    @Test @MainActor func anEventInFlightAcrossStopSchedulesNoRefresh() {
+        let source = FakeSnapshotSource(snapshot(0))
+        let queue = ControlledMainQueue()
+        nonisolated(unsafe) var mirror: EngineSnapshotMirror?
+        // Published from the main thread, so the event sink runs there, in the middle of the delivery.
+        mirror = EngineSnapshotMirror(source: source, enqueue: queue.enqueue, onEvent: { _, _, _, _ in
+            MainActor.assumeIsolated { mirror?.stop() }
+        }) { _ in }
+        mirror?.start()
+
+        source.publish(snapshot(1))
+
+        #expect(!source.isObserved)
+        #expect(queue.count == 0)
     }
 
     @Test @MainActor func releaseWithoutStopDoesNotScheduleFurtherCallbacks() {

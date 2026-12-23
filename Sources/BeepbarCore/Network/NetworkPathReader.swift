@@ -46,8 +46,15 @@ public enum NetworkPathReader {
 #if !canImport(Network)
         return AsyncStream { $0.finish() }
 #else
-        return reachabilityChanges { yield in monitor { yield($0.isSatisfied) } }
+        return reachability(monitor: monitor)
 #endif
+    }
+
+    /// The reachability of each update of `monitor`; tests feed it a fake one.
+    internal static func reachability(
+        monitor: (@escaping @Sendable (NetworkPathConditions) -> Void) -> @Sendable () -> Void
+    ) -> AsyncStream<Bool> {
+        reachabilityChanges { yield in monitor { yield($0.isSatisfied) } }
     }
 
     /// Starts a monitor that reports the current path, then every system update, also one that leaves

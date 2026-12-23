@@ -4,8 +4,8 @@ import Foundation
 import Testing
 
 /// Changing university (#464, G6). Course ids are unique within one site only: course 1 exists on both
-/// sites here, enabled on the first. 4.0.2 clears the selection and disables the folder's scopes; the
-/// engine clears the selection and leaves the folder's records to the folder and its owner.
+/// sites here, enabled on the first. Like 4.0.2, the change clears the selection and turns the courses
+/// of the configured folder off in its records; folder names and exclusions stay.
 @Suite(.timeLimit(.minutes(1)))
 struct EngineSiteChangeTests {
     private typealias Install = EngineCoursesTests.Install
@@ -74,12 +74,12 @@ struct EngineSiteChangeTests {
         #expect(enabledOnScreen(app).isEmpty)
         #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
         #expect(app.engine.snapshot().courses.selectedForSync.isEmpty)
-        #expect(try await enabledScopes(install) == [1], "the owner's records changed")
+        #expect(try await enabledScopes(install).isEmpty)
+        let folders = try await install.database.scopes(rootID: install.rootID).map(\.localFolder)
+        #expect(!folders.isEmpty && folders.allSatisfy { !$0.isEmpty }, "the folder names went with the selection")
     }
 
-    /// docs/sync-behavior.en.md: "Changing university leaves the folder's sync records as they were:
-    /// courses are not turned off". 4.0.2 would show nothing enabled here.
-    @Test func returningToTheFirstUniversityWithItsFolderRestoresItsCourses() async throws {
+    @Test func returningToTheFirstUniversityWithItsFolderEnablesNothing() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let app = await start(install)
@@ -89,18 +89,60 @@ struct EngineSiteChangeTests {
         await refresh(app)
 
         await changeSite(app, to: nil)
-        #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
         try await signIn(app, "A")
         await refresh(app)
 
         #expect(app.engine.snapshot().root.state == .authorized)
-        #expect(enabledOnScreen(app) == [1])
+        #expect(enabledOnScreen(app).isEmpty)
+        #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
     }
 
-    /// Known limit (#464, docs/sync-behavior.en.md "Folder ownership"): a folder from before owners were
-    /// recorded, confirmed for another site than its records are from, keeps its stored selection, so a
-    /// course with the same id on the new site is enabled. The student can turn it off.
-    @Test func anUnownedFolderConfirmedForAnotherSiteKeepsItsStoredSelection() async throws {
+    /// The records are turned off before anything reads them again, however slow the write is.
+    @Test func aSlowWriteIsStillSeenByTheNextReadOfTheRecords() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await refresh(app)
+        let gate = PlainGate()
+        install.scopes.holdNextDisable(gate)
+        await changeSite(app, to: Self.secondSite)
+        await run(app, .updateSettings([.moodleSite(nil)]))
+
+        let url = try #require(URL(string: "moodlemobile://token=" + Data("x:::A:::y".utf8).base64EncodedString()))
+        #expect(app.engine.submit(.completeLogin(callbackURL: url, cookies: [])) == .ok)
+        await engines.until(app.engine, app.recorder) { $0.account.state == .connected }
+        _ = app.engine.submit(.refreshCourses)
+        // Drains the engine's queue, so the sign-in and the refresh reach their read of the records.
+        for saver in [true, false, true] { await run(app, .updateSettings([.dataSaver(saver)])) }
+        let log = install.scopes.log
+        let disable = try #require(log.lastIndex(of: "disable"))
+        #expect(!log[disable...].contains("scopes"), "the records were read before they were turned off")
+
+        gate.open()
+        await refresh(app)
+        #expect(enabledOnScreen(app).isEmpty)
+        #expect(try await enabledScopes(install).isEmpty)
+    }
+
+    /// The change of university does not depend on the database answering.
+    @Test func aFailedWriteStillChangesUniversityAndClearsTheSelection() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await refresh(app)
+        install.scopes.failNextDisable()
+
+        await changeSite(app, to: Self.secondSite)
+        await app.engine.awaitScopeWrites()
+
+        #expect(app.engine.snapshot().settings.moodleSite == Self.secondSite)
+        #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
+        #expect(try await enabledScopes(install) == [1])
+    }
+
+    /// A folder from before owners were recorded, confirmed for another site than its records are from,
+    /// enables no course by id.
+    @Test func anUnownedFolderConfirmedForAnotherSiteEnablesNothing() async throws {
         let install = try await Install.make(token: nil, owned: false)
         defer { install.remove() }
         let app = await start(install)
@@ -115,13 +157,8 @@ struct EngineSiteChangeTests {
 
         #expect(app.engine.snapshot().root.state == .authorized)
         // The grant reconciles the confirmed list with the folder's records, as a refresh does.
-        #expect(enabledOnScreen(app) == [1])
-        #expect(app.engine.snapshot().settings.enabledCourses == [1])
-
-        await run(app, .setCourseEnabled(id: 1, enabled: false))
-        await app.engine.awaitScopeWrites()
-        await engines.refreshAgain(app.engine, app.recorder)
         #expect(enabledOnScreen(app).isEmpty)
+        #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
         #expect(try await enabledScopes(install).isEmpty)
     }
 }

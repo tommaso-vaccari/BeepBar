@@ -951,6 +951,7 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
     func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool { try await inner.recoverRoot(rootID: rootID, rootPath: rootPath) }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await inner.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await inner.upsertScope(scope) }
+    func disableScopes(rootID: UUID) async throws { try await inner.disableScopes(rootID: rootID) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }

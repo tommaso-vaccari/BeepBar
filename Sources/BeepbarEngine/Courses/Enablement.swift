@@ -56,12 +56,30 @@ extension BeepbarEngine {
     }
 
     /// 4.0.x `selectSite`: course ids belong to one site, so the previous site's selection must not
-    /// enable whatever course shares an id on the new one. Forgets the list and clears the selection. The old folder's
-    /// records are left alone: the owner check, which includes the site, keeps them out of reach (#581).
+    /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
+    /// turns the courses of the configured folder off in its records, keeping folders and exclusions.
     func siteChanged() -> [EngineEvent] {
         forgetCourses()
         _ = updateSettings([.enabledCourses([])])
+        disableConfiguredRootScopes()
         return [.courses]
+    }
+
+    /// Chained on `scopeWriteTask`, so it lands after the selections already submitted and before any
+    /// later read of the records.
+    private func disableConfiguredRootScopes() {
+        guard let store = platform.courseScopes, let rootID = state.settings.rootID else { return }
+        let previous = courseRuntime.scopeWriteTask
+        intake.beginWork()
+        courseRuntime.scopeWriteTask = Task { [platform, intake] in
+            defer { intake.endWork() }
+            await previous?.value
+            do {
+                try await store.disableScopes(rootID: rootID)
+            } catch {
+                platform.log.log(.error, "course selection of the previous site not cleared errorType=\(String(reflecting: type(of: error)))")
+            }
+        }
     }
 
     private func scopeWriteFailed(courseID: Int64, stamp: CourseStamp) {

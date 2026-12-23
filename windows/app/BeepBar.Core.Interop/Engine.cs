@@ -79,6 +79,8 @@ public sealed unsafe class Engine : IDisposable
     public int AcknowledgeNotifications(long upToId) => _disposed ? Status.State : _native.EngineNotificationsAck(_handle.DangerousGetHandle(), upToId);
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>
     public int SyncAll() => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 0, 0);
+    /// <summary>Starts a manual sync of one course (BEEPBAR_SCOPE_COURSE).</summary>
+    public int SyncCourse(long courseId) => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 1, courseId);
     /// <summary>Asks the running sync to stop. What it already downloaded stays.</summary>
     public int CancelSync() => _disposed ? Status.State : _native.EngineSyncCancel(_handle.DangerousGetHandle());
     /// <summary>Carries out one of the options of a pending choice. The only call that can overwrite or move a file the user edited.</summary>
@@ -101,6 +103,23 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>Drops the rule of a module that is gone from Moodle. Its files stay.</summary>
     public int ModuleFoldersDeleteRule(long moduleId) => _disposed ? Status.State : _native.ModuleFoldersDeleteRule(_handle.DangerousGetHandle(), moduleId);
     public int ModuleFoldersClose() => _disposed ? Status.State : _native.ModuleFoldersClose(_handle.DangerousGetHandle());
+    /// <summary>Starts or stops syncing a course; its files stay. Ignored on a list that was not confirmed in this session.</summary>
+    public int SetCourseEnabled(long courseId, bool enabled) => _disposed ? Status.State : _native.CourseSetEnabled(_handle.DangerousGetHandle(), courseId, enabled);
+    /// <summary>Moves the folder of a course. COURSES has renamingCourseId while it runs and renameErrors when it fails.</summary>
+    public int RenameCourseFolder(long courseId, string name) => _disposed ? Status.State : _native.CourseRenameFolder(_handle.DangerousGetHandle(), courseId, name);
+    public int SetCourseColor(long courseId, int hue) => _disposed ? Status.State : _native.CourseSetColor(_handle.DangerousGetHandle(), courseId, hue);
+    /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
+    public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
+    /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>
+    public int RenameFile(long courseId, string fileId, string name, bool extensionConfirmed) => _disposed ? Status.State : _native.FileRename(_handle.DangerousGetHandle(), courseId, fileId, name, extensionConfirmed);
+    /// <summary><paramref name="folder"/> is inside the folder of the course, with '/'; "" is that folder itself.</summary>
+    public int MoveFile(long courseId, string fileId, string folder) => _disposed ? Status.State : _native.FileMove(_handle.DangerousGetHandle(), courseId, fileId, folder);
+    /// <summary>To the Recycle Bin. A synced file is left out of the next syncs. Undo cannot take it back on Windows: <see cref="DownloadFileAgain"/> can.</summary>
+    public int TrashFile(long courseId, string fileId) => _disposed ? Status.State : _native.FileTrash(_handle.DangerousGetHandle(), courseId, fileId);
+    /// <summary>E_STATE for a file that is not excluded.</summary>
+    public int DownloadFileAgain(long courseId, string fileId) => _disposed ? Status.State : _native.FileDownloadAgain(_handle.DangerousGetHandle(), courseId, fileId);
+    /// <summary>Takes back the last action on a file, of any course.</summary>
+    public int UndoFileChange() => _disposed ? Status.State : _native.FileUndo(_handle.DangerousGetHandle());
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

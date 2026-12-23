@@ -56,6 +56,17 @@ internal static unsafe partial class NativeMethods
     internal static partial int beepbar_module_folders_apply(nint engine, string planId);
     [LibraryImport(Dll)] internal static partial int beepbar_module_folders_delete_rule(nint engine, long moduleId);
     [LibraryImport(Dll)] internal static partial int beepbar_module_folders_close(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_set_color(nint engine, long courseId, int hue);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_show_files(nint engine, long courseId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_rename(nint engine, long courseId, string fileId, string name, int extensionConfirmed);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_move(nint engine, long courseId, string fileId, string folder);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_trash(nint engine, long courseId, string fileId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_download_again(nint engine, long courseId, string fileId);
+    [LibraryImport(Dll)] internal static partial int beepbar_file_undo(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_engine_notifications_ack(nint engine, long upToId);
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]

@@ -44,6 +44,15 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int ModuleFoldersApply(nint engine, string planId) => Guard(() => NativeMethods.beepbar_module_folders_apply(engine, planId));
     public int ModuleFoldersDeleteRule(nint engine, long moduleId) => Guard(() => NativeMethods.beepbar_module_folders_delete_rule(engine, moduleId));
     public int ModuleFoldersClose(nint engine) => Guard(() => NativeMethods.beepbar_module_folders_close(engine));
+    public int CourseSetEnabled(nint engine, long courseId, bool enabled) => Guard(() => NativeMethods.beepbar_course_set_enabled(engine, courseId, enabled ? 1 : 0));
+    public int CourseRenameFolder(nint engine, long courseId, string name) => Guard(() => NativeMethods.beepbar_course_rename_folder(engine, courseId, name));
+    public int CourseSetColor(nint engine, long courseId, int hue) => Guard(() => NativeMethods.beepbar_course_set_color(engine, courseId, hue));
+    public int CourseShowFiles(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_course_show_files(engine, courseId));
+    public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Guard(() => NativeMethods.beepbar_file_rename(engine, courseId, fileId, name, extensionConfirmed ? 1 : 0));
+    public int FileMove(nint engine, long courseId, string fileId, string folder) => Guard(() => NativeMethods.beepbar_file_move(engine, courseId, fileId, folder));
+    public int FileTrash(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_trash(engine, courseId, fileId));
+    public int FileDownloadAgain(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_download_again(engine, courseId, fileId));
+    public int FileUndo(nint engine) => Guard(() => NativeMethods.beepbar_file_undo(engine));
     public int EngineHostTick(nint engine) => Guard(() => NativeMethods.beepbar_host_tick(engine));
     public int EngineSetNetwork(nint engine, bool reachable, bool metered)
         => Guard(() => NativeMethods.beepbar_host_set_network(engine, reachable ? 1 : 0, metered ? 1 : 0));

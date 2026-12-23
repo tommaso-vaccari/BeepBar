@@ -33,6 +33,15 @@ public unsafe interface IBeepbarNative
     int ModuleFoldersApply(nint engine, string planId);
     int ModuleFoldersDeleteRule(nint engine, long moduleId);
     int ModuleFoldersClose(nint engine);
+    int CourseSetEnabled(nint engine, long courseId, bool enabled);
+    int CourseRenameFolder(nint engine, long courseId, string name);
+    int CourseSetColor(nint engine, long courseId, int hue);
+    int CourseShowFiles(nint engine, long courseId);
+    int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed);
+    int FileMove(nint engine, long courseId, string fileId, string folder);
+    int FileTrash(nint engine, long courseId, string fileId);
+    int FileDownloadAgain(nint engine, long courseId, string fileId);
+    int FileUndo(nint engine);
     int EngineHostTick(nint engine);
     int EngineSetNetwork(nint engine, bool reachable, bool metered);
     int EngineSetPower(nint engine, bool lowPower);

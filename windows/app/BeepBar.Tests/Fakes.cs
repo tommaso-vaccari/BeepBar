@@ -71,6 +71,15 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int ModuleFoldersApply(nint engine, string planId) { Signals.Add($"ModuleFoldersApply {planId}"); return Status.Ok; }
     public int ModuleFoldersDeleteRule(nint engine, long moduleId) { Signals.Add($"ModuleFoldersDeleteRule {moduleId}"); return Status.Ok; }
     public int ModuleFoldersClose(nint engine) { Signals.Add($"ModuleFoldersClose"); return Status.Ok; }
+    public int CourseSetEnabled(nint engine, long courseId, bool enabled) { Signals.Add($"CourseSetEnabled {courseId} {enabled}"); return Status.Ok; }
+    public int CourseRenameFolder(nint engine, long courseId, string name) { Signals.Add($"CourseRenameFolder {courseId} {name}"); return Status.Ok; }
+    public int CourseSetColor(nint engine, long courseId, int hue) { Signals.Add($"CourseSetColor {courseId} {hue}"); return Status.Ok; }
+    public int CourseShowFiles(nint engine, long courseId) { Signals.Add($"CourseShowFiles {courseId}"); return Status.Ok; }
+    public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) { Signals.Add($"FileRename {courseId} {fileId} {name} {extensionConfirmed}"); return Status.Ok; }
+    public int FileMove(nint engine, long courseId, string fileId, string folder) { Signals.Add($"FileMove {courseId} {fileId} {folder}"); return Status.Ok; }
+    public int FileTrash(nint engine, long courseId, string fileId) { Signals.Add($"FileTrash {courseId} {fileId}"); return Status.Ok; }
+    public int FileDownloadAgain(nint engine, long courseId, string fileId) { Signals.Add($"FileDownloadAgain {courseId} {fileId}"); return Status.Ok; }
+    public int FileUndo(nint engine) { Signals.Add($"FileUndo"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
     public void EngineDestroy(nint engine)

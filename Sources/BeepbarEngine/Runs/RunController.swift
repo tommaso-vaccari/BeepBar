@@ -122,8 +122,10 @@ extension BeepbarEngine {
             try Task.checkCancellation()
             guard isLive(operationID) else { return }
             // Only a list Moodle confirmed in this session selects anything (#98): ask first.
-            // The same request validates the identity the folder is checked against (#581).
-            if state.courses.freshness != .current || validatedIdentity == nil, state.account.state == .connected {
+            // The same request validates the identity the folder is checked against (#581). An automatic
+            // run always asks for the enrolments, as 4.0.x: nobody is looking at the list.
+            if runtime.trigger == .automatic || state.courses.freshness != .current || validatedIdentity == nil,
+               state.account.state == .connected {
                 _ = try loadRunToken()
                 do {
                     try await refreshCoursesForRun()

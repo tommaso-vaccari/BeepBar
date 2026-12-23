@@ -410,7 +410,7 @@ import Testing
         let reachedBoundary = Flag()
         controller.organizeBeforeJournalAdmissionForTesting = {
             reachedBoundary.set()
-            controller.signOut()
+            await controller.signOut()
             #expect(!controller.hasStoredCredential)
         }
         do {
@@ -449,7 +449,7 @@ import Testing
             reservedBeforeJournal.set()
             let pendingBeforeJournal = try await install.database.pendingLayoutMoves(rootID: rootID)
             #expect(pendingBeforeJournal.isEmpty)
-            controller.signOut()
+            await controller.signOut()
             controller.startLogin()
             #expect(controller.hasStoredCredential)
             #expect(!controller.isAuthenticating)
@@ -461,7 +461,7 @@ import Testing
             #expect(pendingAfterJournal.count == 1)
             let duringMove = try install.snapshot()
             #expect(duringMove == before)
-            controller.signOut()
+            await controller.signOut()
             #expect(controller.hasStoredCredential)
             #expect(controller.organizeIdentity(courseID: 1) == identity)
         }
@@ -478,7 +478,7 @@ import Testing
         #expect(after.count == before.count)
         #expect(try await install.database.pendingLayoutMoves(rootID: rootID).isEmpty)
         #expect((try await install.database.scope(rootID: rootID, courseID: 1))?.layout == .week)
-        controller.signOut()
+        await controller.signOut()
         #expect(!controller.hasStoredCredential)
         #expect(try install.snapshot() == after)
     }

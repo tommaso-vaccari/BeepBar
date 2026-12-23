@@ -1,5 +1,7 @@
 import Foundation
 import BeepbarCore
+import BeepbarEngine
+import os
 
 /// The installed app's data: its Application Support folder and its preferences. A test process
 /// never gets them: a path or preference that was not injected fails at once instead of reaching the
@@ -146,6 +148,40 @@ enum FileTokenStore {
         return try InstalledData.applicationSupport(for: directoryName, create: true)
     }
 }
+
+#if DEBUG
+/// The engine's store in a test controller: the same backing as the vault the test injected, so a
+/// token saved by one side is read by the other.
+struct VaultCredentialStore: CredentialStore, @unchecked Sendable {
+    let vault: CredentialVault
+    let remove: () throws -> Void
+    /// The token the engine finds at launch when the vault has none; gone at the first save or delete.
+    private let assumed: OSAllocatedUnfairLock<String?>
+
+    init(vault: CredentialVault, remove: @escaping () throws -> Void, signedInAtLaunch: Bool = false) {
+        self.vault = vault
+        self.remove = remove
+        assumed = OSAllocatedUnfairLock(initialState: signedInAtLaunch ? "synthetic-launch-token" : nil)
+    }
+
+    func load() throws -> String? {
+        do { return try vault.readStored(.nonInteractive) }
+        catch CredentialStorageError.absent { return assumed.withLock { $0 } }
+        catch CredentialStorageError.corrupt { throw CredentialStoreError.corrupt }
+        catch { throw CredentialStoreError.write }
+    }
+
+    func save(_ token: String) throws {
+        try vault.writeStored(token)
+        assumed.withLock { $0 = nil }
+    }
+
+    func delete() throws {
+        try remove()
+        assumed.withLock { $0 = nil }
+    }
+}
+#endif
 
 enum PreviewMode {
     static var isActive: Bool {

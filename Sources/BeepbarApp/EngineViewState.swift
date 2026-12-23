@@ -4,7 +4,7 @@ import Foundation
 
 /// What an engine snapshot means for the settings, account, course list and folder that
 /// `WeBeepAuthenticationController` publishes today (#464). Pure: nothing is read from disk, so a
-/// value is only as new as its snapshot. Not wired into the controller yet.
+/// value is only as new as its snapshot.
 struct EngineViewState: Equatable {
     // MARK: Settings
 
@@ -29,6 +29,9 @@ struct EngineViewState: Equatable {
     var isAuthenticating: Bool
     var authenticationFeedback: BilingualText?
     var accountFullName: String?
+    var userID: Int?
+    var availableFunctions: Set<String>
+    var signIn: SignInSnapshot
 
     // MARK: Folder
 
@@ -77,6 +80,9 @@ struct EngineViewState: Equatable {
         isAuthenticating = account.isAuthenticating
         authenticationFeedback = account.feedback
         accountFullName = account.displayName
+        userID = account.userID
+        availableFunctions = account.availableFunctions
+        signIn = snapshot.signIn
 
         rootID = settings.rootID
         rootURL = snapshot.root.state == .unavailable(.folderNotReachable)
@@ -120,6 +126,9 @@ struct EngineViewState: Equatable {
         add(\.isAuthenticating, EngineViewChange.isAuthenticating)
         add(\.authenticationFeedback, EngineViewChange.authenticationFeedback)
         add(\.accountFullName, EngineViewChange.accountFullName)
+        add(\.userID, EngineViewChange.userID)
+        add(\.availableFunctions, EngineViewChange.availableFunctions)
+        add(\.signIn, EngineViewChange.signIn)
         add(\.rootID, EngineViewChange.rootID)
         add(\.rootURL, EngineViewChange.rootURL)
         add(\.rootPrompt, EngineViewChange.rootPrompt)
@@ -153,6 +162,9 @@ enum EngineViewChange: Equatable {
     case isAuthenticating(Bool)
     case authenticationFeedback(BilingualText?)
     case accountFullName(String?)
+    case userID(Int?)
+    case availableFunctions(Set<String>)
+    case signIn(SignInSnapshot)
     case rootID(UUID?)
     case rootURL(URL?)
     case rootPrompt(RootPrompt?)

@@ -139,7 +139,7 @@ struct SyncFinalizationTests {
         controller.setSyncStateForTesting(synced: await EncodedSyncSummary.encode(summary))
         let secondKey = "io.github.tvaccari.beepbar.last-successful-summary.v1." + UUID().uuidString
         defaults.set(Data([1]), forKey: secondKey)
-        controller.signOut()
+        await controller.signOut()
         #expect(defaults.data(forKey: secondKey) == nil)
         let next = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
         await next.restorePersistedSyncStateForTesting()
@@ -294,6 +294,9 @@ struct SyncFinalizationTests {
             await EncodedSyncSummary.encode(SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: time), added: added, updated: 0, unchanged: 40, preservedLocal: 0, conflicts: 0, failures: 0))
         }
 
+        // What building the controller's engine stores is not part of a result.
+        await controller.settleEngineForTesting()
+        defaults.resetWrites()
         controller.setSyncStateForTesting(synced: await run(at: 100))
         #expect(Set(defaults.writes) == [timeKey, summaryKey], "the first result saves both keys")
         defaults.resetWrites()
@@ -445,6 +448,8 @@ struct SyncFinalizationTests {
         switch action {
         case "sync": controller.setOperationForTesting(UUID()); controller.setSyncStateForTesting(.syncing)
         case "signout": controller.setDisconnectedForTesting()
+            // The sign-out's own preference writes end here: only the late decode's are counted below.
+            await controller.settleEngineForTesting()
         case "root": controller.setRootIDForTesting(UUID()); controller.setSyncStateForTesting(.needsFolder)
         case "root-roundtrip": controller.setRootIDForTesting(UUID()); controller.setRootIDForTesting(rootID)
         case "cancel": restore.cancel()

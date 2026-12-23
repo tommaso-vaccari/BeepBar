@@ -3,7 +3,7 @@ Tests/BeepbarAppTests/ActivityVirtualizationTests.swift:1
 Tests/BeepbarAppTests/ComponentCSSParityTests.swift:9
 Tests/BeepbarAppTests/CourseContextMenuTests.swift:1
 Tests/BeepbarAppTests/CourseLessonsObservationTests.swift:2
-Tests/BeepbarAppTests/CourseMaterialsWiringTests.swift:11
+Tests/BeepbarAppTests/CourseMaterialsWiringTests.swift:10
 Tests/BeepbarAppTests/CourseOrganizeTests.swift:3
 Tests/BeepbarAppTests/CourseSelectionDuringRefreshTests.swift:2
 Tests/BeepbarAppTests/CoursesPageTests.swift:3

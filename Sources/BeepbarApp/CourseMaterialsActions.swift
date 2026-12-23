@@ -83,17 +83,14 @@ import BeepbarCore
 nonisolated enum CourseMaterialsFailure: Error, Sendable, Equatable {
     case local(LocalFileActionError)
     case unavailable
-    case cleanup
     case extensionConfirmation
     init(_ error: Error) {
-        if error is CourseMaterialsCleanupError { self = .cleanup; return }
         self = (error as? Self) ?? (error as? LocalFileActionError).map(Self.local) ?? .unavailable
     }
     var message: String { bilingualMessage.text }
     var bilingualMessage: BilingualText {
         switch self {
         case .local(let error): error.bilingualMessage
-        case .cleanup: CourseMaterialsCleanupError.message
         case .unavailable: Self.fallback
         case .extensionConfirmation: BilingualText("Conferma prima il cambio di estensione.", "Confirm the extension change first.")
         }
@@ -145,40 +142,6 @@ nonisolated enum CourseMaterialsUndo: Sendable, Equatable {
     }
 }
 
-/// A failed cleanup stays retryable without losing its ordering behind older retirements.
-/// Callers share one attempt; only a later call retries a failure. Work always runs off-main.
-actor CourseMaterialsCleanup {
-    private let operation: @Sendable () async throws -> Void
-    private var attempt: (UUID, Task<Void, Error>)?
-    private var completed = false
-
-    init(_ operation: @escaping @Sendable () async throws -> Void) {
-        self.operation = operation
-        attempt = (UUID(), Task.detached(operation: operation))
-    }
-
-    func run() async throws {
-        if completed { return }
-        if attempt == nil { attempt = (UUID(), Task.detached(operation: operation)) }
-        guard let (id, task) = attempt else { return }
-        do {
-            try await task.value
-            completed = true
-        } catch {
-            if attempt?.0 == id { attempt = nil }
-            throw error
-        }
-    }
-}
-
-/// Cleanup failures block this run safely; the next sync retries instead of requiring relaunch.
-nonisolated struct CourseMaterialsCleanupError: Error {
-    static var message: BilingualText {
-        BilingualText("Impossibile rimuovere le esclusioni dell’account precedente o salvare il nuovo account. La prossima sincronizzazione riproverà. I tuoi file sono conservati.",
-                      "Couldn’t remove the previous account’s exclusions or save the new account. The next sync will retry. Your files are preserved.")
-    }
-}
-
 /// One actor per root/account, created without I/O. All FileStore construction, directory reads
 /// and Core calls run on this actor. The gate is supplied by the controller, never created here.
 actor CourseMaterialsRepository {
@@ -186,21 +149,17 @@ actor CourseMaterialsRepository {
     let rootURL: URL
     private let database: SyncDatabase
     private let gate: RootOperationGate
-    private let cleanup: CourseMaterialsCleanup?
     private var storage: (FileStore, LocalFileActions)?
     private let suppliedStore: FileStore?
 
     init(rootID: UUID, rootURL: URL, database: SyncDatabase, gate: RootOperationGate,
-         cleanup: CourseMaterialsCleanup? = nil, fileStore: FileStore? = nil) {
+         fileStore: FileStore? = nil) {
         self.suppliedStore = fileStore
         self.rootID = rootID; self.rootURL = rootURL; self.database = database
-        self.gate = gate; self.cleanup = cleanup
+        self.gate = gate
     }
 
-    /// A failed account cleanup blocks new actions; another identity must not inherit exclusions.
     private func prepared() async throws -> (FileStore, LocalFileActions) {
-        do { try await cleanup?.run() }
-        catch { throw CourseMaterialsCleanupError() }
         try Task.checkCancellation()
         if let storage { return storage }
         let store = try suppliedStore ?? FileStore(root: rootURL)
@@ -313,70 +272,5 @@ actor CourseMaterialsRepository {
             guard let path else { return .missing }
             return ActivityFilePolicy.action(trackedPath: path, root: rootURL, fileState: try await store.openableFileState(path))
         } catch { return .unreadable }
-    }
-
-    /// Retirement covers earlier roots too: re-picking a folder must not revive another
-    /// account's exclusions. All repositories share this gate with atomic Core actions.
-    nonisolated static func forget(database: SyncDatabase, gate: RootOperationGate,
-                                   after previous: CourseMaterialsCleanup?) -> CourseMaterialsCleanup {
-        CourseMaterialsCleanup {
-            try await previous?.run()
-            try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
-                try await database.forgetAllExclusions()
-            }
-        }
-    }
-
-}
-
-/// The last accepted credential's owner, scoped to its site. Exclusions must survive a restart
-/// followed by renewal of the same account's expired token (#348). This is an ownership record,
-/// not a credential: it contains no token, name, or course data. Version 1 had no predecessor.
-/// Missing/invalid ownership is treated conservatively as unknown before accepting an account.
-actor CourseMaterialsAcceptedAccountStore {
-    private struct Owner: Codable, Equatable {
-        let version: Int
-        let siteID: String
-        let accountID: Int
-    }
-    private let directory: @Sendable () throws -> URL
-    private static let fileName = "materials-accepted-account-v1.json"
-
-    init(directory: @escaping @Sendable () throws -> URL) { self.directory = directory }
-
-    /// The provider is invoked only on this actor, never while constructing the controller.
-    nonisolated static func installed() -> CourseMaterialsAcceptedAccountStore {
-        CourseMaterialsAcceptedAccountStore {
-            let support = try InstalledData.applicationSupport()
-            return WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: support)
-        }
-    }
-
-    private func read() throws -> Owner? {
-        let url = try directory().appendingPathComponent(Self.fileName)
-        do {
-            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
-            guard attributes[.type] as? FileAttributeType == .typeRegular,
-                  let size = attributes[.size] as? NSNumber, size.intValue <= 2048 else { return nil }
-            let owner = try JSONDecoder().decode(Owner.self, from: Data(contentsOf: url))
-            return owner.version == 1 && owner.accountID > 0 ? owner : nil
-        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
-        catch is DecodingError { return nil }
-    }
-
-    func account(siteID: String) throws -> Int? {
-        guard let owner = try read(), owner.siteID == siteID else { return nil }
-        return owner.accountID
-    }
-
-    /// Commit the ownership record before persisting a replacement credential. PrivateFile
-    /// writes and flushes a private temporary file, then atomically replaces this record.
-    func save(accountID: Int, siteID: String) throws {
-        let owner = Owner(version: 1, siteID: siteID, accountID: accountID)
-        guard try read() != owner else { return }
-        let folder = try directory()
-        try PrivateFile.ensureDirectory(folder)
-        try PrivateFile.replace(folder.appendingPathComponent(Self.fileName),
-            with: JSONEncoder().encode(owner), temporaryName: ".materials-accepted-account-\(UUID()).tmp")
     }
 }

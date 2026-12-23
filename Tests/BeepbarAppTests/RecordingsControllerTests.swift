@@ -6409,7 +6409,7 @@ struct RecordingsAccountTests {
         // Not touched in this launch: the sign-out must still find and delete the session.
         #expect(controller.recordingsIfCreated == nil)
 
-        controller.signOut()
+        await controller.signOut()
         #expect(!controller.hasStoredCredential)
         await controller.recordings.settleSessionFile()
         #expect(try store.load() == nil)
@@ -6431,7 +6431,7 @@ struct RecordingsAccountTests {
         let saved = try session(owner: 1)
         try store.save(saved)
         let controller = WeBeepAuthenticationController(testRootURL: root.appendingPathComponent("sync"), deleteCredential: { throw CredentialStorageError.write }, defaults: defaults, recordingsStore: store)
-        controller.signOut()
+        await controller.signOut()
         #expect(controller.hasStoredCredential)
         #expect(try store.load() == saved)
         #expect(defaults.bool(forKey: RecordingsController.enabledKey))
@@ -6495,7 +6495,7 @@ struct RecordingsAccountTests {
         player.pause(at: 1_800)
         #expect(defaults.data(forKey: RecordingsController.resumePointsKey) != nil)
 
-        controller.signOut()
+        await controller.signOut()
         #expect(player.closes == 1)
         #expect(!player.isOpen)
         #expect(defaults.data(forKey: RecordingsController.resumePointsKey) == nil)

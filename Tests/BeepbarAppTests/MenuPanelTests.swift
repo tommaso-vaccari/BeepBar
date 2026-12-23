@@ -307,7 +307,7 @@ struct MenuPanelTests {
 
     /// A failed run keeps the prior success and retry in the drawn panel; sign-out clears both
     /// timing and the cached session expiry, even without siteInfo ever being loaded (#347).
-    @Test func failureRetainsTimingAndSignOutClearsIdentity() throws {
+    @Test func failureRetainsTimingAndSignOutClearsIdentity() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "menu-panel-\(UUID().uuidString)")
         let controller = WeBeepAuthenticationController(testRootURL: root, deleteCredential: {}, defaults: MemoryCountingDefaults.isolated())
         controller.setAutomaticSync(enabled: true, interval: 3_600)
@@ -321,7 +321,7 @@ struct MenuPanelTests {
             #expect(panel.header.subtitle.contains(expectedTime))
             #expect(panel.header.subtitle.contains("riprovo alle") == (failure != .connectivity))
         }
-        controller.signOut()
+        await controller.signOut()
         let cleared = controller.menuPanelInputs(now: now)
         #expect(cleared.polimiExpiration == nil)
         #expect(!cleared.presentation.subtitle.contains(expectedTime))

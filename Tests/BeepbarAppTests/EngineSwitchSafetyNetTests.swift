@@ -99,7 +99,7 @@ import Testing
         controller.selectSite(other)
         #expect(controller.enabledCourseIDs == Upgrade402Fixture.enabledCourseIDs)
 
-        controller.signOut()
+        await controller.signOut()
         // Choosing the current one changes nothing.
         controller.selectSite(.site(id: Upgrade402Fixture.siteID))
         await controller.waitForScopeWritesForTesting()

@@ -259,7 +259,7 @@ private enum MirroredValue: CaseIterable {
             case .autoSyncInterval: .automaticSyncInterval
             case .dataSaver: .dataSaverEnabled
             case .notificationsEnabled: .notificationsEnabled
-            case .rootPath, .rootID, .enabledCourses, .credentialExpired: nil
+            case .rootPath, .rootID, .enabledCourses, .credentialExpired, .agentAccess: nil
             }
         }
         default: []

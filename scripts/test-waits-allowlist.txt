@@ -31,7 +31,7 @@ Tests/BeepbarAppTests/RecordingsMenuPlayTests.swift:2
 Tests/BeepbarAppTests/RecordingsSyncFollowUpTests.swift:15
 Tests/BeepbarAppTests/RecordingsSyncRefreshTests.swift:2
 Tests/BeepbarAppTests/RecordingsWebBeepSessionTests.swift:1
-Tests/BeepbarAppTests/SavedCourseListTests.swift:2
+Tests/BeepbarAppTests/SavedCourseListTests.swift:1
 Tests/BeepbarAppTests/SearchFieldFocusTests.swift:4
 Tests/BeepbarAppTests/ShellAuraTests.swift:14
 Tests/BeepbarAppTests/ShellGeometryTests.swift:11

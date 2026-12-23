@@ -503,6 +503,29 @@ struct RecordingPlayerControllerTests {
         controller.close()
     }
 
+    /// A seek made on the `AVPlayer` itself, as AVKit's own scrubber does, saves nothing on its
+    /// own; closing the window or the player right after reports where it went.
+    @Test(.timeLimit(.minutes(2)), arguments: [false, true]) func closingAfterANativeSeekWhilePausedReportsTheNewPosition(byUser: Bool) async throws {
+        let media = try await TestMedia.shared.url()
+        let controller = makeController()
+        var checkpoints: [RecordingCheckpoint] = []
+        controller.onPositionCheckpoint = { checkpoints.append($0) }
+        controller.play(media, title: "Lezione", cookies: [])
+        try await Self.waitUntil { controller.isCurrentItemReady }
+        controller.pause()
+        try await Self.waitUntil { controller.player?.timeControlStatus == .paused }
+        await Self.settle()
+        let player = try #require(controller.player)
+        await withCheckedContinuation { continuation in
+            player.seek(to: CMTime(seconds: 30, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { _ in continuation.resume() }
+        }
+        if byUser { controller.window?.close() } else { controller.close() }
+        try await Self.waitUntil { !controller.isOpen }
+        let last = try #require(checkpoints.last)
+        #expect(last.reason == .closed)
+        #expect(abs(last.position - 30) < 1)
+    }
+
     /// Leaving while a replacement item of the same lecture (recovery, audio switch) is still
     /// loading reports the position it was resuming at, instead of nothing (#635).
     /// Mutation: drop `checkpointReplacedLecture` and no close is reported.

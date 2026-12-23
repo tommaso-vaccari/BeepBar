@@ -936,6 +936,33 @@ struct RecordingsWatchProgressTests {
         controller.turnOff()
     }
 
+    /// A failed close keeps the live value, which is where the student left; it goes when the
+    /// retry lands or the account changes, so it can't hide a later stored value. Mutation: drop
+    /// `setLive(nil` in `commitProgress`, or `live` from `reset()`.
+    @Test(arguments: [false, true]) func theLiveValueOfAFailedCloseIsCleared(byAccountChange: Bool) async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        await play("a", on: controller)
+        world.player.move(to: 5_700)
+        fault.isFailing = true
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(controller.watchProgress.live[identity("a")] == 0.95)
+        fault.isFailing = false
+        if byAccountChange {
+            world.owner = 7
+            controller.webBeepAccountChanged(to: 7)
+            #expect(controller.watchProgress.live.isEmpty)
+        } else {
+            await play("b", on: controller)
+            world.player.pause(at: 600)
+            await controller.settleWatchProgress()
+            #expect(controller.watchProgress.live[identity("a")] == nil)
+            #expect(try storedEntry("a")?.furthest == 0.95)
+        }
+        controller.turnOff()
+    }
+
     // MARK: Listing and snapshots
 
     /// A listing read that started before a commit and returns after it requeries instead of

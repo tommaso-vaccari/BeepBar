@@ -194,7 +194,12 @@ int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *si
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
 
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
+/* The host's timer fired. E_STATE when no automatic schedule is wanted. A tick that finds an automatic
+ * run going returns OK and does nothing. */
 int32_t beepbar_host_tick(beepbar_engine_t engine);
+/* What the host sees, in place when the call returns: send the first network report before the first
+ * tick. Each argument is 0 or 1. Before a report the network is reachable and unmetered and low-power
+ * mode is off. A network report can start a run that was waiting for it. */
 int32_t beepbar_host_set_network(beepbar_engine_t engine, int32_t reachable, int32_t metered);
 int32_t beepbar_host_set_power(beepbar_engine_t engine, int32_t low_power);
 #ifdef __cplusplus

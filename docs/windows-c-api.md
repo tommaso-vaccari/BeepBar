@@ -208,7 +208,7 @@ Any command can also return:
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only), `BUSY` (the two auto sync setters while a sync runs; the moodle site also while a root change is pending) | `SETTINGS`, only if the value changed |
-| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
+| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted); a tick during an automatic run returns OK and is dropped | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | `SYNC_STATUS`, if it changes |
 
@@ -396,7 +396,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 - The engine owns the scheduling **policy**: interval, eligibility, backoff and what to run.
 - The host owns the **timer**: `NSBackgroundActivityScheduler` on macOS, a native timer on Windows. It calls `beepbar_host_tick` when the timer fires.
-- The host reports OS state through `beepbar_host_set_network` and `beepbar_host_set_power`.
+- The host reports OS state through `beepbar_host_set_network` and `beepbar_host_set_power`. A report is in place when the call returns, so the first network report goes before the first tick. Before any report the network is reachable and unmetered and low-power mode is off. With Data Saver on, a metered network pauses automatic runs, and the report that ends the pause starts one.
 - `nextAutomaticRun` in `SYNC_STATUS` is an estimate and may be `null`.
 - The Core has no timer of its own.
 

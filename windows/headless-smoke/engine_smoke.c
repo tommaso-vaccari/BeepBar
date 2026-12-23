@@ -168,7 +168,15 @@ int main(int argc, char **argv) {
     CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_OK);
 
     /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_host_tick(engine) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_E_UNSUPPORTED);
+
+    /* Host reports. No account or folder here, so no schedule is wanted and a tick is refused. */
+    CHECK(beepbar_host_tick(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_tick(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_host_set_network(engine, 2, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_network(engine, 1, 1) == BEEPBAR_OK);
+    CHECK(beepbar_host_set_power(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_power(engine, 1) == BEEPBAR_OK);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);

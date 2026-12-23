@@ -170,6 +170,8 @@ package enum EngineFactory {
         let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
         let gate = EngineObserverGate()
         engine.setObserver { event, generation in gate.deliver(event, generation) }
-        return .success(EngineHandle(engine: engine, gate: gate))
+        return .success(EngineHandle(
+            engine: engine, gate: gate,
+            hostNetwork: environment.network as? HostNetworkStatus, hostPower: environment.power as? HostPowerStatus))
     }
 }

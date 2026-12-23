@@ -23,18 +23,3 @@ public func beepbarEngineNotificationsAck(_ engine: UnsafeMutableRawPointer?, _ 
 public func beepbarChoiceResolve(_ engine: UnsafeMutableRawPointer?, _ choiceID: UnsafePointer<CChar>?, _ option: Int32) -> Int32 {
     unsupportedCommand(engine)
 }
-
-@_cdecl("beepbar_host_tick")
-public func beepbarHostTick(_ engine: UnsafeMutableRawPointer?) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_host_set_network")
-public func beepbarHostSetNetwork(_ engine: UnsafeMutableRawPointer?, _ reachable: Int32, _ metered: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_host_set_power")
-public func beepbarHostSetPower(_ engine: UnsafeMutableRawPointer?, _ lowPower: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}

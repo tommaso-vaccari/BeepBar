@@ -4,7 +4,7 @@
 #
 #   scripts/ci-local.sh fast         changed-target subset, for the pre-push hook (default)
 #   scripts/ci-local.sh full         everything `Test (dev)` runs: build + parallel + serial passes
-#   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` (job `Build tests`)
+#   scripts/ci-local.sh build        toolchain check + `swift build --build-tests` + warnings check (job `Build tests`)
 #   scripts/ci-local.sh test parallel|serial [--skip-build]   one shard of `Test (dev)`
 #   scripts/ci-local.sh release      the dev -> main gate (`Test`): scripts/verify.sh --release
 #
@@ -15,10 +15,19 @@ cd "$(dirname "$0")/.."
 cmd=${1:-fast}
 shift || true
 
+# Compiles everything and compares the warnings with scripts/warnings-allowlist.txt.
+build_tests() {
+    build_log=$(mktemp)
+    trap 'rm -f "$build_log"' EXIT
+    swift build --build-tests 2>&1 | tee "$build_log"
+    bash scripts/check-warnings.sh "$build_log"
+}
+
 case "$cmd" in
     build)
         bash scripts/check-toolchain.sh
-        swift build --build-tests
+        bash scripts/test-check-warnings.sh
+        build_tests
         ;;
     test)
         pass=${1:-}
@@ -44,7 +53,7 @@ case "$cmd" in
         fi
         bash scripts/check-toolchain.sh
         bash scripts/check-test-waits.sh
-        swift build --build-tests
+        build_tests
         # Core is pure logic and runs in parallel without a hosted UI: the quick signal. The App
         # suites (AppKit, web views, player) are what `full` is for.
         swift test --skip-build --filter 'BeepbarCoreTests\.' --skip '^BeepbarCoreTests\.MetadataHTTPTests/'

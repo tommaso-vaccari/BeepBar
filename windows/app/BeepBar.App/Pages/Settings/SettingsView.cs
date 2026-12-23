@@ -122,7 +122,7 @@ internal sealed partial class SettingsView : UserControl
             return ($"{name}, {detail}", (FrameworkElement)new StackPanel { Width = PictureWidth, Children = { Picture(entry.Value, ShellTheme.System, PictureWidth, PictureHeight), words } });
         })));
         var note = _look.Text(_text("blue_is_reserved_for_new_status_colours_always_c_083876"), "Caption", "Secondary");
-        (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 12, 0, 0));
+        (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 24, 0, 0));
         _body.Children.Add(note);
     }
 
@@ -173,7 +173,7 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>Pictures to choose one from.</summary>
     private GridView Tiles(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, IEnumerable<(string Name, FrameworkElement Content)> tiles)
     {
-        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, Margin = new Thickness(-4, 0, 0, 0) };
+        var grid = new GridView { SelectionMode = ListViewSelectionMode.Single, IsMultiSelectCheckBoxEnabled = false, ItemContainerTransitions = null, Margin = new Thickness(-4, 0, 0, -12) };
         ScrollViewer.SetVerticalScrollMode(grid, ScrollMode.Disabled); // the page scrolls
         foreach (var (label, content) in tiles)
         {

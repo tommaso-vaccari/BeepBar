@@ -7,35 +7,6 @@ import WebKit
 import BeepbarCore
 #endif
 
-/// Why an archive operation stopped, in terms the Recordings page can act on.
-enum RecmanBrowserError: Error, Equatable {
-    /// The Polimi session is gone: the user has to sign in again.
-    case needsSignIn
-    /// Offline, a page failed to load, or Polimi didn't answer in time.
-    case unavailable
-    /// Polimi or the archive didn't look as BeepBar expects: a changed page or an unknown way in.
-    case unrecognized
-    /// The archive's pages didn't add up to the whole list.
-    case incomplete
-    /// The archive doesn't list that academic year (yet).
-    case yearUnavailable
-    /// The recording's player couldn't be found, or Webex answered in a way native playback
-    /// doesn't recognize: open the player in the browser instead.
-    case playbackUnavailable
-    /// Native playback (#148): signed out of Webex, and there is no confirmed Polimi email to
-    /// sign in with. The Recordings page asks the user to confirm it, then tries again.
-    case needsEmail
-}
-
-/// A stream lookup that failed after the archive had already given the recording's player link
-/// (PR #152 review). It carries the link, so the browser fallback opens it directly instead of
-/// walking the archive a second time (up to another page-load timeout). `underlying` is what
-/// actually failed; the controller decides on it as if it had been thrown alone.
-struct RecmanStreamFailure: Error {
-    let player: URL
-    let underlying: Error
-}
-
 /// The Recman browser as the Recordings controller sees it. `RecmanWebSession` is the real one;
 /// controller tests use a fake.
 @MainActor protocol RecmanBrowsing: AnyObject {
@@ -340,7 +311,7 @@ extension RecmanBrowsing {
             do {
                 try await enterInBackground(operation: operation)
             } catch {
-                diagnose("stream: step=archive-reentry result=\(Self.reentryResult(error))")
+                diagnose("stream: step=archive-reentry result=\(RecmanSessionRules.reentryResult(error))")
                 switch error {
                 case is CancellationError, RecmanBrowserError.needsSignIn: throw error
                 // Whatever else stopped the re-entry (a page that looks different, a timeout), the
@@ -352,17 +323,6 @@ extension RecmanBrowsing {
             }
             diagnose("stream: step=archive-reentry result=archive")
             return try await previewPlayerLink(for: recording, operation: operation)
-        }
-    }
-
-    /// The label a failed re-entry carries in the diagnostics: the error's case only, never more.
-    private static func reentryResult(_ error: Error) -> String {
-        switch error {
-        case is CancellationError: "cancelled"
-        case RecmanBrowserError.needsSignIn: "needs-user"
-        case RecmanBrowserError.unavailable: "unavailable"
-        case RecmanBrowserError.unrecognized: "unrecognized"
-        default: "failed"
         }
     }
 
@@ -907,31 +867,14 @@ extension RecmanBrowsing {
         return PolimiPage.classify(webView.url, facts: try await pageFacts(operation: operation)) == .archive
     }
 
-    /// Whether probing the page could find the archive. Not while a load is under way, and not
-    /// on a web view with no page yet, as right after `open(cookies:)`: `PolimiPage.classify`
-    /// never calls a missing URL the archive, so the script could not change the answer, yet as
-    /// the first script of a fresh web process it could miss `scriptTimeout` under load and end
-    /// the first `recordings(for:)` or `playbackURL(for:)` as `unavailable` before it even
-    /// tried to enter (#174; seen on CI with the same fresh session). Any page with an address
-    /// is still probed: a stalled one there is `unavailable` on purpose (see `evaluate`).
+    /// See `RecmanSessionRules.archiveProbeCanAnswer`.
     nonisolated static func archiveProbeCanAnswer(url: URL?, isLoading: Bool) -> Bool {
-        url != nil && !isLoading
+        RecmanSessionRules.archiveProbeCanAnswer(url: url, isLoading: isLoading)
     }
 
-    /// What a finished load tells the entry's navigator, given how its page probe ended.
-    ///
-    /// A probe that answered, even with something unreadable, is a page with those facts (an
-    /// unreadable one has none). A probe that timed out or was interrupted says nothing about the
-    /// page, so nothing is fed: the entry then ends as it did before page scripts were bounded,
-    /// at `RecmanEntryNavigator.deadline` for a background entry ("Polimi isn't responding") or
-    /// with the window for an interactive one. Feeding empty facts instead would classify a
-    /// stalled login page as "sign in again", or the archive as "looks different" (#112 review).
+    /// See `RecmanSessionRules.entryEvent`.
     nonisolated static func entryEvent(afterProbe probe: Result<PolimiPageFacts, Error>, load id: Int, url: URL?) -> RecmanEntryNavigator.Event? {
-        switch probe {
-        case .success(let facts): .loadFinished(id: id, url: url, facts: facts)
-        case .failure(RecmanBrowserError.unrecognized): .loadFinished(id: id, url: url, facts: PolimiPageFacts())
-        case .failure: nil
-        }
+        RecmanSessionRules.entryEvent(afterProbe: probe, load: id, url: url)
     }
 
     private func pageFacts(operation: Int) async throws -> PolimiPageFacts {
@@ -1220,9 +1163,7 @@ extension RecmanBrowsing {
     }
 
     nonisolated static func mainFrameServerErrorStatus(_ response: URLResponse, isMainFrame: Bool) -> Int? {
-        guard isMainFrame, let response = response as? HTTPURLResponse,
-              (500...599).contains(response.statusCode) else { return nil }
-        return response.statusCode
+        RecmanSessionRules.mainFrameServerErrorStatus(response, isMainFrame: isMainFrame)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -1421,10 +1362,7 @@ extension RecmanBrowsing {
         traceHandler?(line)
     }
 
-    static func redacted(_ url: URL?) -> String {
-        guard let url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return "(none)" }
-        return "\(components.scheme ?? "?")://\(components.host ?? "?")"
-    }
+    static func redacted(_ url: URL?) -> String { RecmanSessionRules.redacted(url) }
 }
 
 /// The Recman browser's web view, which handles the editing shortcuts itself.

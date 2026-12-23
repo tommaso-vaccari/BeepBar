@@ -448,6 +448,8 @@ struct SyncFinalizationTests {
         switch action {
         case "sync": controller.setOperationForTesting(UUID()); controller.setSyncStateForTesting(.syncing)
         case "signout": controller.setDisconnectedForTesting()
+            // The sign-out's own preference writes end here: only the late decode's are counted below.
+            await controller.settleEngineForTesting()
         case "root": controller.setRootIDForTesting(UUID()); controller.setSyncStateForTesting(.needsFolder)
         case "root-roundtrip": controller.setRootIDForTesting(UUID()); controller.setRootIDForTesting(rootID)
         case "cancel": restore.cancel()

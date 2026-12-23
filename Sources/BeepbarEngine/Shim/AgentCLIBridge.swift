@@ -2,6 +2,7 @@
 // are in flight and calls each completion exactly once, `cancelled` when the engine goes first.
 // It lives in this module, like the other shim types, so the tests can reach it.
 
+import BeepbarCore
 import Foundation
 
 package final class AgentCLIBridge: @unchecked Sendable {

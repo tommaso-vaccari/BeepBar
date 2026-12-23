@@ -395,6 +395,9 @@ public actor BeepbarEngine {
     private var loginSerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
+    /// Whether the last successful sign-in kept the saved sync results, for a host that holds its own
+    /// copy of them: only the engine knows who they belong to after a relaunch.
+    public private(set) var lastSignInKeptSavedResults = false
     /// The latest validation answer; what of it is published is decided at `publish`.
     var accountInfo: WeBeepSiteInfo? { didSet { accountDisplayName = accountInfo?.displayName } }
     /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
@@ -1084,6 +1087,8 @@ extension BeepbarEngine {
         switch result {
         case .success(let info):
             do {
+                // Asked before the stored token and the identity below are replaced.
+                let sameAccount = isSignedInAccount(info.userID)
                 try platform.credentials.save(token)
                 // The launch could not record what was stored; this sign-in must not pass for it.
                 if credentialUnreadable {
@@ -1091,8 +1096,7 @@ extension BeepbarEngine {
                     state.sync.phase = .readyUnchecked
                     ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil)
                 }
-                // Asked before the identity below is replaced.
-                let sameAccount = isSignedInAccount(info.userID)
+                lastSignInKeptSavedResults = sameAccount
                 // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
                 if (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
@@ -1129,14 +1133,31 @@ extension BeepbarEngine {
     }
 
     /// Whether `userID` on the current site is the account this session already knows, expired or not:
-    /// then a sign-in keeps the saved sync results (4.0.x `completeLogin`). Every id held must agree, and
-    /// knowing none counts as another account. Not proof of who saved them: a token replaced behind the
+    /// then a sign-in keeps the saved sync results (4.0.x `completeLogin`). Every id held must agree. With
+    /// none held, as after a relaunch, the one on disk decides, and nothing there counts as another
+    /// account. Not proof of who saved them: a token replaced behind the
     /// engine leaves the ids apart only if a sign-in set `account.userID` before; with none, all of them
     /// name the new user. So nothing is shown on this answer alone (`forgetCourses`, `restoreSyncResult`).
     private func isSignedInAccount(_ userID: Int) -> Bool {
         if let owner = ownership.identity?.owner, owner.siteID != courseSite.id { return false }
         let known = [state.account.userID, ownership.identity.map { Int($0.owner.userID) }, accountInfo?.userID].compactMap { $0 }
-        return !known.isEmpty && known.allSatisfy { $0 == userID }
+        if known.isEmpty { return storedAccountUserID() == userID }
+        return known.allSatisfy { $0 == userID }
+    }
+
+    /// The account of this site the data on disk belongs to: the last validation of this version, if the
+    /// stored token is still the validated one, else what 4.0.x last accepted. 4.0.x stores another
+    /// token after a rollback; a missing one says nothing about which of the two records is newer.
+    private func storedAccountUserID() -> Int? {
+        let site = courseSite.id
+        if let record = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity) {
+            guard record.version == 1, let token = try? platform.credentials.load() else { return nil }
+            if record.fingerprint == CourseListSnapshot.credentialFingerprint(token: token, siteID: site) {
+                return record.siteID == site ? Int(record.userID) : nil
+            }
+        }
+        guard let prior = platform.priorAccount?(), prior.siteID == site else { return nil }
+        return Int(prior.accountID)
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.

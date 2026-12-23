@@ -1,0 +1,195 @@
+using System.Globalization;
+using BeepBar.Core.Interop.Contract;
+
+namespace BeepBar.App;
+
+internal enum LessonFilter { ToDo, All }
+internal enum FileFilter { All, New, Mine }
+internal enum FileSort { Name, Date, Size }
+
+/// <summary>What the user chose on the page. It lasts as long as the page is open, as on the Mac.</summary>
+/// <param name="Folded">The folders that are closed, by their path.</param>
+internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, FileFilter Files = FileFilter.All, FileSort Sort = FileSort.Name, bool Descending = false, bool Excluded = false)
+{
+    public Values<string> Folded { get; init; } = new(["Esami"]);
+}
+
+/// <param name="Meta">«10 da guardare · ~15 h», «14 di 24 fatte», the folder.</param>
+/// <param name="Play">«Riprendi la lezione 15», null without a lesson to play.</param>
+internal sealed record CourseCover(string Title, long Hue, CourseCountsStatus? Status, string? StatusText, Values<string> Meta, string? Play, string? Mark);
+
+/// <summary>A line of the list of lessons: a week, when it has no <paramref name="Id"/>, or a lesson.</summary>
+/// <param name="Amount">«1 da fare» of a week; «36 min rimasti» or «1 h 31» of a lesson.</param>
+internal sealed record CourseLessonRow(string? Id, string Title, string Detail, string Amount, double? Progress, bool IsDone, bool HasCheckbox, bool InWatchlist);
+
+/// <summary>A line of the list of files: a folder, when it has no <paramref name="Id"/>, or a file.</summary>
+/// <param name="Path">Inside the folder of the course.</param>
+internal sealed record CourseFileRow(string? Id, string Path, string Name, int Depth, bool IsOpen, string Badge, CourseMaterialState State, string Time, string Size, string Note);
+
+/// <param name="Sentence">What to do, under what is missing.</param>
+internal sealed record CourseEmpty(string Title, string? Sentence);
+
+/// <summary>The page of a course in one language: the Mac's CourseScreen on the engine's read models.</summary>
+internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
+    bool ShowsLessons, string LessonsNote, bool LessonsLoading, Values<CourseLessonRow> Lessons, CourseEmpty? LessonsEmpty, bool NeedsSignIn,
+    string FilesNote, bool FilesLoading, Values<CourseFileRow> Files, string? FilesEmpty, string Footer, string? ExcludedLink, Values<CourseFileRow> Excluded, string? Problem)
+{
+    internal sealed record Source(CourseModel? Course, HomeModel? Home, TrayModel? Tray, SettingsModel? Settings);
+}
+
+/// <param name="home">The user's own folder.</param>
+internal sealed class CourseBuilder(EngineText text, string home)
+{
+    /// <summary>Null for a course the engine does not have.</summary>
+    public CoursePage? Build(CoursePage.Source source, CourseChoices choices)
+    {
+        if (source.Course is not { } model) return null;
+        var state = source.Home?.Cards.FirstOrDefault(card => card.CourseId == model.Course.Id)?.LessonsState;
+        bool signedOut = source.Tray?.ShellState == TrayShellState.Polimi;
+        var lessons = Lessons(model, choices.Lessons);
+        var files = model.Files.Where(file => !IsExcluded(file)).ToArray();
+        var excluded = model.Files.Where(IsExcluded).ToArray();
+        var shown = files.Where(file => choices.Files switch
+        {
+            FileFilter.New => file.State == CourseMaterialState.New,
+            FileFilter.Mine => file.State is CourseMaterialState.Modified or CourseMaterialState.Personal,
+            _ => true,
+        }).ToArray();
+        // An engine that has not read the folder yet has no files: nothing to say about them.
+        bool loading = files.Length == 0 && excluded.Length == 0 && !model.Materials.IsLoaded;
+        string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
+        string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
+        return new CoursePage(choices, Cover(model, source, signedOut),
+            HomeBuilder.ShowsLessons(source.Home, source.Tray, source.Settings) || model.Lessons.Length > 0, LessonCount(model.Counts),
+            model.Lessons.Length == 0 && state == HomeCardsItemLessonsState.Loading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, state, signedOut), signedOut && model.Lessons.Length > 0,
+            loading ? "" : count, loading, new(Rows(shown, choices)),
+            loading || shown.Length > 0 ? null : text[choices.Files switch
+            {
+                FileFilter.New => "no_new_files_94188f",
+                FileFilter.Mine => "no_personal_files_or_files_edited_by_you_a66a0b",
+                _ => "no_materials_in_this_course_e66a9b",
+            }],
+            loading ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.Format("synced_at_e1b3f4", text.Time(at)) : null, link), link,
+            new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), model.Materials.Problem?.Text);
+    }
+
+    private static bool IsExcluded(CourseMaterial file) => file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
+
+    // ----- The cover -----
+
+    private CourseCover Cover(CourseModel model, CoursePage.Source source, bool signedOut)
+    {
+        var (course, counts) = (model.Course, model.Counts);
+        var meta = new List<string>();
+        if (counts is { CountsKnown: true, ToWatch: { } left, Done: { } done })
+        {
+            meta.Add(left > 0 ? text.Format("to_watch_h_99a75e", left, counts.HoursLeft) : text["all_done_d146c4"]);
+            meta.Add(text.Format("of_done_61f02f", done, counts.Total));
+        }
+        if (source.Settings?.RootPath is { Length: > 0 } root && course.Folder.Length > 0) meta.Add(Short(Path.Combine(root, course.Folder)));
+        CourseLesson? Named(string? id) => id is null ? null : model.Lessons.FirstOrDefault(lesson => lesson.Id == id);
+        string? play = Named(model.TargetLessonId) is not { } target ? null
+            : signedOut ? text["sign_in_with_polimi_to_play_9c3e49"]
+            : (target.Fraction > 0, target.Number) switch
+            {
+                (true, { } number) => text.Format("resume_lesson_aaf63c", number),
+                (false, { } number) => text.Format("start_lesson_9c7339", number),
+                (true, null) => text.Format("resume_e7115f", target.Title),
+                (false, null) => text.Format("start_ee3066", target.Title),
+            };
+        return new CourseCover(course.DisplayName, course.HueIndex, counts.Status, counts.Status is { } status ? text[Key(status)] : null, new(meta), play,
+            Named(model.MarkTargetLessonId) is { } latest ? text.Format("attended_in_class_mark_as_done_58c3d9", latest.Title) : null);
+    }
+
+    private static string Key(CourseCountsStatus status) => PanelModelBuilder.Key(Enum.Parse<HomeCardsItemStatus>(status.ToString()));
+
+    /// <summary>«Documents\Polimi\NAML»: inside the user's own folder its path says nothing.</summary>
+    private string Short(string path) => path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path[(home.Length + 1)..] : path;
+
+    // ----- Lessons -----
+
+    private string LessonCount(CourseCounts counts)
+    {
+        string total = text.Plural("lesson_a80e31_one", "lesson_a80e31_other", counts.Total);
+        return counts is { CountsKnown: true, Done: { } done } ? EngineText.Join(total, text.Format("done_235f90", done)) : total;
+    }
+
+    /// <summary>By week. What is to do starts from the oldest, so that the next lesson is on top; all of them from the newest.</summary>
+    private List<CourseLessonRow> Lessons(CourseModel model, LessonFilter filter)
+    {
+        // The engine lists them oldest first. Without a checkbox nobody has read whether it is done: it stays.
+        var shown = model.Lessons.Where(lesson => filter == LessonFilter.All || !(lesson.CheckboxVisible && lesson.IsDone));
+        if (filter == LessonFilter.All) shown = shown.Reverse();
+        var rows = new List<CourseLessonRow>();
+        foreach (var week in shown.GroupBy(lesson => Monday(text.Local(lesson.Date).Date)))
+        {
+            int left = week.Count(lesson => lesson.CheckboxVisible && !lesson.IsDone);
+            rows.Add(new CourseLessonRow(null, text.Format("week_of_7ba7e5", text.ShortDay(week.Key)), "",
+                week.Any(lesson => !lesson.CheckboxVisible) ? "" : left > 0 ? text.Format("to_do_f2c732", left) : text["done_f68949"], null, false, false, false));
+            rows.AddRange(week.Select(Lesson));
+        }
+        return rows;
+
+        static DateTime Monday(DateTime day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+    }
+
+    private CourseLessonRow Lesson(CourseLesson lesson)
+    {
+        string name = lesson.Title.Trim(), day = text.Weekday(lesson.Date);
+        bool started = lesson is { CheckboxVisible: true, IsDone: false, Fraction: > 0 };
+        if (lesson is { IsNew: true, IsDone: false }) day = text["new_75c1bb"] + day;
+        return new CourseLessonRow(lesson.Id,
+            lesson.Number is not { } number ? name : name.Length == 0 || name == lesson.Kind ? text.Format("lesson_d0a814", number) : $"{number} · {name}",
+            // The archive writes the kind in Italian, and the engine passes it on as it is.
+            EngineText.Join(day, lesson.Kind is "Lezione" ? null : lesson.Kind),
+            lesson.Minutes is not { } minutes ? "" : started ? text.Left(minutes, lesson.Fraction) : PanelModelBuilder.Duration(minutes),
+            started ? lesson.Fraction : null, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.InWatchlist);
+    }
+
+    private CourseEmpty? NoLessons(CourseModel model, HomeCardsItemLessonsState? state, bool signedOut) =>
+        model.Lessons.Length > 0 ? new(text["nothing_to_watch_f300ec"], text["every_lesson_is_marked_as_done_find_them_under_a_c4a7e8"])
+        : state == HomeCardsItemLessonsState.Loading ? null
+        : signedOut ? new(text["sign_in_with_polimi_to_see_the_lessons_f61419"], text["beepbar_doesn_t_have_this_course_s_list_yet_f69593"])
+        : state == HomeCardsItemLessonsState.Failed ? new(text["list_unavailable_b9fcfd"], null)
+        : new(text["no_lessons_yet_d5b17d"], text["when_a_lesson_is_published_you_ll_find_it_here_08fb70"]);
+
+    // ----- Files -----
+
+    /// <summary>The folders as the engine lists them, each with its files in the chosen order. With a filter every folder is open.</summary>
+    private IEnumerable<CourseFileRow> Rows(CourseMaterial[] files, CourseChoices choices, string folder = "", int depth = 0)
+    {
+        foreach (var inside in files.Where(file => file.Path.IndexOf('/', folder.Length) > folder.Length).GroupBy(file => file.Path[folder.Length..file.Path.IndexOf('/', folder.Length)]))
+        {
+            string path = folder + inside.Key;
+            bool open = choices.Files != FileFilter.All || !choices.Folded.Contains(path);
+            yield return new CourseFileRow(null, path, inside.Key, depth, open, "", CourseMaterialState.Synced, text.Plural("file_de516f_one", "file_de516f_other", inside.Count()), "", "");
+            if (!open) continue;
+            foreach (var row in Rows([.. inside], choices, path + "/", depth + 1)) yield return row;
+        }
+        foreach (var file in Sorted(files.Where(file => file.Path.IndexOf('/', folder.Length) <= folder.Length), choices)) yield return File(file, depth);
+    }
+
+    /// <summary>«Lab 2» comes before «Lab 10».</summary>
+    private static readonly IComparer<string> Names = CultureInfo.CurrentCulture.CompareInfo.GetStringComparer(CompareOptions.NumericOrdering | CompareOptions.IgnoreCase);
+
+    private static IOrderedEnumerable<CourseMaterial> Sorted(IEnumerable<CourseMaterial> files, CourseChoices choices)
+    {
+        var (sort, down) = (choices.Sort, choices.Descending);
+        var sorted = sort switch
+        {
+            FileSort.Date => down ? files.OrderByDescending(file => file.Modified) : files.OrderBy(file => file.Modified),
+            FileSort.Size => down ? files.OrderByDescending(file => file.Bytes) : files.OrderBy(file => file.Bytes),
+            _ => down ? files.OrderByDescending(file => file.Name, Names) : files.OrderBy(file => file.Name, Names),
+        };
+        return sorted.ThenBy(file => file.Id, StringComparer.Ordinal);
+    }
+
+    private CourseFileRow File(CourseMaterial file, int depth) => new(file.Id, file.Path, file.Name, depth, false,
+        file.State switch
+        {
+            CourseMaterialState.New => text["new_373317"],
+            CourseMaterialState.Modified => text["edited_by_you_228724"],
+            CourseMaterialState.Personal => text["yours_9690dd"],
+            _ => "",
+        }, file.State, text.File(file.Modified), text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "");
+}

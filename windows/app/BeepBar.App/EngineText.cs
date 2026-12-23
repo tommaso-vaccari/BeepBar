@@ -26,6 +26,23 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     /// <summary>«oggi 10:42», «ieri 18:20» or «sab 28 nov».</summary>
     public string Recent(DateTimeOffset moment) => DaysAgo(moment) is 0 or 1 ? When(moment) : Weekday(moment);
 
+    /// <summary>«oggi 9:58», «ieri 18:20» or «6 ott».</summary>
+    public string File(DateTimeOffset moment) => DaysAgo(moment) is 0 or 1 ? When(moment) : ShortDay(Local(moment).DateTime);
+    public string ShortDay(DateTime day) => day.ToString("d MMM", _language);
+
+    /// <summary>«4,0 MB», «420 KB»: always one decimal from a megabyte up, in thousands as on the Mac.</summary>
+    public string Size(long bytes)
+    {
+        if (bytes < 1000) return $"{bytes} byte";
+        double value = bytes / 1000.0;
+        int unit = 0;
+        while (value >= (unit == 0 ? 999.5 : 999.95) && unit < 3) (value, unit) = (value / 1000, unit + 1);
+        return $"{value.ToString(unit == 0 ? "0" : "0.0", _language)} {(unit switch { 0 => "KB", 1 => "MB", 2 => "GB", _ => "TB" })}";
+    }
+
+    /// <summary>«36 min rimasti» of a lesson watched up to <paramref name="fraction"/>.</summary>
+    public string Left(long minutes, double fraction) => Format("left_8e5ef6", PanelModelBuilder.Duration((long)Math.Round(minutes * (1 - Math.Clamp(fraction, 0, 1)), MidpointRounding.AwayFromZero)));
+
     /// <summary>«oggi alle 10:42», «ieri alle 18:20» or «28 nov 18:20».</summary>
     public string At(DateTimeOffset moment) => Dated(moment, "today_at_fb64e5", "yesterday_at_59d352");
 

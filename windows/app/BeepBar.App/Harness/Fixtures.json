@@ -170,7 +170,7 @@
       "generation": 1,
       "language": "it",
       "autoSync": {"enabled": true, "intervalMinutes": 60},
-      "dataSaver": true,
+      "dataSaver": false,
       "notificationsEnabled": true,
       "moodleSite": "polimi",
       "rootPath": "C:\\Users\\studente\\Documenti\\Polimi",

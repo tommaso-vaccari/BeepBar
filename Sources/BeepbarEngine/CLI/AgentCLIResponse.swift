@@ -56,6 +56,9 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     /// The download folder is inside or around the sync folder, or that cannot be ruled out.
     case destinationRefused(ExportDestinationError)
     case folderUnavailable
+    /// BeepBar has not confirmed the course list or the sync folder, so nothing can change yet.
+    case notReady
+    case saveFailed
 
     public var code: String {
         switch self {
@@ -77,6 +80,8 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .limitExceeded: "limit_exceeded"
         case .destinationRefused: "destination_refused"
         case .folderUnavailable: "folder_unavailable"
+        case .notReady: "not_ready"
+        case .saveFailed: "save_failed"
         }
     }
 
@@ -99,8 +104,8 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .notFound: BilingualText("Non trovato.", "Not found.")
         case .notEnrolled: BilingualText("Non sei iscritto a questo corso.", "You aren't enrolled in this course.")
         case .enrolmentUnavailable: BilingualText(
-            "L’iscrizione richiede una conferma in BeepBar, non ancora disponibile.",
-            "Enrolling needs a confirmation in BeepBar, which isn't available yet.")
+            "Qui non è possibile iscriversi a questo corso: manca la conferma in BeepBar o l’iscrizione autonoma non è disponibile.",
+            "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.")
         // Said to agents too: starting over with `--refresh` could keep a long listing from ever finishing.
         case .rateLimited: BilingualText(
             "Troppe richieste. Attendi e ripeti lo stesso comando senza --refresh: quanto già letto resta in memoria per qualche minuto.",
@@ -110,7 +115,13 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .incompatibleResponse: BilingualText("Risposta del sito non riconosciuta.", "Unrecognised answer from the site.")
         case .stateChanged: BilingualText("L’account è cambiato durante il comando.", "The account changed while the command ran.")
         case .cancelled: BilingualText("Comando annullato.", "Command cancelled.")
-        case .busy: BilingualText("È già in corso un download.", "A download is already running.")
+        case .busy: BilingualText(
+            "È in corso un’altra operazione (download, iscrizione o sincronizzazione). Riprova quando è finita.",
+            "Another operation is running (download, enrolment or sync). Try again when it has finished.")
+        case .notReady: BilingualText(
+            "BeepBar non ha ancora confermato i corsi o la cartella. Apri BeepBar e riprova.",
+            "BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again.")
+        case .saveFailed: CourseMessages.saveSelectionFailed
         case .limitExceeded: BilingualText(
             "Troppi file o troppi dati: al massimo 200 file o 1 GiB per operazione e 5 GiB al giorno.",
             "Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day.")

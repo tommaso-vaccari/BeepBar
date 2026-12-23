@@ -82,6 +82,9 @@ public struct MaterialExportReport: Sendable, Equatable {
     public let results: [MaterialExportResult]
     /// Bytes the run set out to download (dry run: would download).
     public let bytesToDownload: Int64
+    /// File bytes the network delivered, whether or not they were kept: a transfer cut short counts
+    /// what arrived, one that never connected counts nothing.
+    public let transferredBytes: Int64
     /// Dry run only: the limit a real run would refuse this request for.
     public let exceededLimit: MaterialExportLimit?
     /// `false` when the de-duplication record could not be written: the files are there, but a
@@ -192,6 +195,7 @@ public actor MaterialExporter {
         }
 
         var manifestSaved = true
+        var transferred: Int64 = 0
         if !dryRun, !pending.isEmpty {
             do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true) }
             catch { throw MaterialExportError.folderUnavailable }
@@ -206,14 +210,14 @@ public actor MaterialExporter {
             manifestSaved = await Self.run(
                 pending, of: files, into: opened, at: target, with: downloader, token: token, access: access,
                 width: max(limits.concurrentDownloads, 1), beforeInstall: beforeInstall, mark: mark,
-                manifest: &manifest, results: &results)
+                manifest: &manifest, results: &results, transferred: &transferred)
         }
 
         // Only cancellation leaves a file without a result: it was never started.
         let settled = files.indices.map {
             results[$0] ?? MaterialExportResult(identity: files[$0].identity, status: .cancelled, path: nil, size: files[$0].size)
         }
-        return MaterialExportReport(folder: target, results: settled, bytesToDownload: bytes,
+        return MaterialExportReport(folder: target, results: settled, bytesToDownload: bytes, transferredBytes: transferred,
                                     exceededLimit: exceeded, manifestSaved: manifestSaved)
     }
 
@@ -223,29 +227,33 @@ public actor MaterialExporter {
         _ pending: [(index: Int, path: RelativePath)], of files: [MaterialExportFile], into store: FileStore,
         at folder: URL, with downloader: RemoteDownloader, token: String, access: NetworkAccess, width: Int,
         beforeInstall: (@Sendable (RelativePath) throws -> Void)?, mark: @Sendable (URL) throws -> Void,
-        manifest: inout ExportManifest, results: inout [MaterialExportResult?]
+        manifest: inout ExportManifest, results: inout [MaterialExportResult?], transferred: inout Int64
     ) async -> Bool {
         var manifestSaved = true
-        await withTaskGroup(of: (Int, Result<StagedArtifact, any Error>).self) { group in
+        await withTaskGroup(of: (Int, Result<StagedArtifact, any Error>, Int64).self) { group in
             var next = 0
             func startNext() {
                 guard next < pending.count, !Task.isCancelled else { return }
                 let position = next
                 let file = files[pending[position].index]
                 group.addTask {
+                    let received = ReceivedBytes()
                     do {
-                        return (position, .success(try await downloader.download(
-                            Self.candidate(file), token: token, access: access, into: store)))
+                        let artifact = try await downloader.download(
+                            Self.candidate(file), token: token, access: access, into: store,
+                            onBytes: { received.add($0) })
+                        return (position, .success(artifact), received.count)
                     } catch {
-                        return (position, .failure(error))
+                        return (position, .failure(error), received.count)
                     }
                 }
                 next += 1
             }
             for _ in 0..<width { startNext() }
-            while let (position, outcome) = await group.next() {
+            while let (position, outcome, received) = await group.next() {
                 let (index, preferred) = pending[position]
                 let file = files[index]
+                transferred += received
                 if case .success(let artifact) = outcome, !Task.isCancelled {
                     // On the stage, so the file never exists under its name without the mark.
                     try? mark(folder.appendingPathComponent(artifact.stagePath.value))
@@ -391,6 +399,14 @@ public actor MaterialExporter {
         case .tooLarge: return .failed(.tooLarge)
         }
     }
+}
+
+/// Bytes one transfer delivered; the transport reports them from its own queue.
+private final class ReceivedBytes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var total: Int64 = 0
+    var count: Int64 { lock.withLock { total } }
+    func add(_ bytes: Int64) { lock.withLock { total += bytes } }
 }
 
 /// What earlier runs downloaded, kept in the export folder. It only ever saves downloads: a

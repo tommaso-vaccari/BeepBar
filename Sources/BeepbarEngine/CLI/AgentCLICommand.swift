@@ -26,7 +26,8 @@ struct AgentCLIDownloadRequest: Equatable {
 enum AgentCLICommand: Equatable {
     case searchCourses(text: String, paging: AgentCLIPaging)
     case courseInfo(id: Int64)
-    case enrol(id: Int64)
+    case enrol(id: Int64, dryRun: Bool)
+    case selectCourse(id: Int64, enabled: Bool, dryRun: Bool)
     case materials(AgentCLIMaterialsRequest)
     case download(AgentCLIDownloadRequest)
     /// Without an id, every operation of this run of the app.
@@ -61,12 +62,25 @@ enum AgentCLICommand: Equatable {
             case "search": self = try Self.search(&rest)
             case "info": self = .courseInfo(id: try Self.onlyID(&rest))
             case "enrol":
-                rest = rest.filter { $0 != "--dry-run" }[...]
-                self = .enrol(id: try Self.onlyID(&rest))
+                let dryRun = Self.flag("--dry-run", &rest)
+                self = .enrol(id: try Self.onlyID(&rest), dryRun: dryRun)
+            case "enable":
+                let dryRun = Self.flag("--dry-run", &rest)
+                self = .selectCourse(id: try Self.onlyID(&rest), enabled: true, dryRun: dryRun)
+            case "disable":
+                let dryRun = Self.flag("--dry-run", &rest)
+                self = .selectCourse(id: try Self.onlyID(&rest), enabled: false, dryRun: dryRun)
             default: throw AgentCLIError.invalidArguments
             }
         default: throw AgentCLIError.invalidArguments
         }
+    }
+
+    /// Takes `name` out, once: a second one is left and refused with the rest.
+    private static func flag(_ name: String, _ rest: inout ArraySlice<String>) -> Bool {
+        guard let index = rest.firstIndex(of: name) else { return false }
+        rest.remove(at: index)
+        return true
     }
 
     private static func positiveID(_ text: String?) throws -> Int64 {

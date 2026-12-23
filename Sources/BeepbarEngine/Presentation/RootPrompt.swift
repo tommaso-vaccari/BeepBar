@@ -19,6 +19,8 @@ public struct RootPrompt: Sendable, Equatable {
         /// The same folder picker, where picking the same folder again is one of the answers.
         case chooseFolder
         case signInWithOriginalAccount
+        /// Send `.retryRecovery`: the folder in use could not be opened or recovered, for this reason.
+        case retry(RootUnavailableReason)
 
         public var title: BilingualText {
             switch self {
@@ -26,6 +28,8 @@ public struct RootPrompt: Sendable, Equatable {
             case .chooseAnotherFolder: BilingualText("Scegli un'altra cartella…", "Choose another folder…")
             case .chooseFolder: BilingualText("Scegli la cartella…", "Choose the folder…")
             case .signInWithOriginalAccount: BilingualText("Accedi con l'account originale", "Sign in with the original account")
+            case .retry(.recoveryFailed): BilingualText("Riprova recupero", "Retry recovery")
+            case .retry: BilingualText("Riprova", "Retry")
             }
         }
     }
@@ -51,7 +55,7 @@ public struct RootPrompt: Sendable, Equatable {
 
     init?(root: RootSnapshot, account: AccountSnapshot) {
         let blocked = switch root.state {
-        case .noRoot, .needsConfirmation, .differentOwner, .conflictingEvidence, .unusable: true
+        case .noRoot, .needsConfirmation, .differentOwner, .conflictingEvidence, .unusable, .unavailable: true
         case .authorized, .unverified: false
         }
         if let confirmation = root.confirmation {
@@ -86,6 +90,21 @@ public struct RootPrompt: Sendable, Equatable {
             title = BilingualText("BeepBar non può usare questa cartella", "BeepBar can't use this folder")
             message = CourseMessages.rootUnusable
             actions = [.chooseAnotherFolder]
+        case .unavailable(let reason):
+            // The owner of the folder is not in question: try the same one first. Another folder is offered
+            // only when this one cannot be reached; an unfinished operation or the database stay with it.
+            switch reason {
+            case .folderNotReachable:
+                title = BilingualText("BeepBar non riesce a raggiungere la cartella", "BeepBar can't reach the folder")
+                actions = [.retry(reason), .chooseAnotherFolder]
+            case .recoveryFailed:
+                title = BilingualText("BeepBar non è riuscito a recuperare la cartella", "BeepBar couldn't recover the folder")
+                actions = [.retry(reason)]
+            case .databaseUnavailable:
+                title = BilingualText("BeepBar non riesce ad aprire i suoi dati", "BeepBar can't open its data")
+                actions = [.retry(reason)]
+            }
+            message = RootOwnershipMessages.unavailable(reason)
         }
         menuLine = BilingualText("La cartella richiede attenzione", "The folder needs attention")
     }

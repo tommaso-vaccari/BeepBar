@@ -30,10 +30,22 @@
 		A10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000016 /* Assets.xcassets */; };
 		A10000000000000000000003 /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000021 /* WebKit.framework */; };
 		A10000000000000000000005 /* BeepbarCore in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000040 /* BeepbarCore */; };
+		B46400000000000000000001 /* BeepbarEngine in Frameworks */ = {isa = PBXBuildFile; productRef = B46400000000000000000002 /* BeepbarEngine */; };
+		B62100000000000000000001 /* RootPromptPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B62100000000000000000002 /* RootPromptPresenter.swift */; };
+		B62100000000000000000003 /* RootPromptDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B62100000000000000000004 /* RootPromptDialog.swift */; };
+		B46400000000000000000003 /* UserDefaultsSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000004 /* UserDefaultsSettingsStore.swift */; };
+		B46400000000000000000005 /* SystemEngineClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000006 /* SystemEngineClock.swift */; };
+		B46400000000000000000007 /* EngineSnapshotMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000008 /* EngineSnapshotMirror.swift */; };
+		B46400000000000000000009 /* EnginePowerAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000A /* EnginePowerAdapter.swift */; };
+		B464000000000000000000F1 /* EnginePriorAccountAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B464000000000000000000F2 /* EnginePriorAccountAdapter.swift */; };
+		B4640000000000000000000B /* EngineLogAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000C /* EngineLogAdapter.swift */; };
+		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
+		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
+		B46400000000000000000011 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000012 /* EngineHost.swift */; };
+		B46400000000000000000013 /* EngineViewState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000014 /* EngineViewState.swift */; };
 		A10000000000000000000008 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* Sparkle */; };
-		A100000000000000000000B0 /* RecmanScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* RecmanScripts.swift */; };
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
-		B148000000000000000E0001 /* WebexStreamResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B148000000000000000E0002 /* WebexStreamResolver.swift */; };
+		B148000000000000000E0001 /* WebexURLSessionTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B148000000000000000E0002 /* WebexURLSessionTransport.swift */; };
 		A100000000000000000000B8 /* LessonPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* LessonPresentation.swift */; };
 		A100000000000000000000B6 /* RecordingsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* RecordingsController.swift */; };
 		A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* RecordingsSessionStore.swift */; };
@@ -145,6 +157,18 @@
 		A100000000000000000000AF /* SyncNotifications.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncNotifications.swift; sourceTree = "<group>"; };
 		A10000000000000000000091 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
 		A10000000000000000000093 /* CredentialStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStorage.swift; sourceTree = "<group>"; };
+		B62100000000000000000002 /* RootPromptPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootPromptPresenter.swift; sourceTree = "<group>"; };
+		B62100000000000000000004 /* RootPromptDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootPromptDialog.swift; sourceTree = "<group>"; };
+		B46400000000000000000004 /* UserDefaultsSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDefaultsSettingsStore.swift; sourceTree = "<group>"; };
+		B46400000000000000000006 /* SystemEngineClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemEngineClock.swift; sourceTree = "<group>"; };
+		B46400000000000000000008 /* EngineSnapshotMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSnapshotMirror.swift; sourceTree = "<group>"; };
+		B4640000000000000000000A /* EnginePowerAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnginePowerAdapter.swift; sourceTree = "<group>"; };
+		B464000000000000000000F2 /* EnginePriorAccountAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnginePriorAccountAdapter.swift; sourceTree = "<group>"; };
+		B4640000000000000000000C /* EngineLogAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineLogAdapter.swift; sourceTree = "<group>"; };
+		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
+		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
+		B46400000000000000000012 /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
+		B46400000000000000000014 /* EngineViewState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineViewState.swift; sourceTree = "<group>"; };
 		A100000000000000000000A1 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		A1000000000000000000F302 /* PagesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesModel.swift; sourceTree = "<group>"; };
 		A100000000000000000000A5 /* SettingsSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSupport.swift; sourceTree = "<group>"; };
@@ -154,9 +178,8 @@
 		A10000000000000000000015 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Signing.xcconfig; sourceTree = SOURCE_ROOT; };
 		A10000000000000000000016 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A10000000000000000000021 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
-		A100000000000000000000B1 /* RecmanScripts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecmanScripts.swift; sourceTree = "<group>"; };
 		A100000000000000000000B3 /* RecmanWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecmanWebSession.swift; sourceTree = "<group>"; };
-		B148000000000000000E0002 /* WebexStreamResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebexStreamResolver.swift; sourceTree = "<group>"; };
+		B148000000000000000E0002 /* WebexURLSessionTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebexURLSessionTransport.swift; sourceTree = "<group>"; };
 		A100000000000000000000B9 /* LessonPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LessonPresentation.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* RecordingsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsController.swift; sourceTree = "<group>"; };
 		A100000000000000000000B5 /* RecordingsSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsSessionStore.swift; sourceTree = "<group>"; };
@@ -258,6 +281,7 @@
 			files = (
 				A10000000000000000000003 /* WebKit.framework in Frameworks */,
 				A10000000000000000000005 /* BeepbarCore in Frameworks */,
+				B46400000000000000000001 /* BeepbarEngine in Frameworks */,
 				A10000000000000000000008 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -305,6 +329,18 @@
 				A100000000000000000000AF /* SyncNotifications.swift */,
 				A10000000000000000000091 /* OnboardingView.swift */,
 				A10000000000000000000093 /* CredentialStorage.swift */,
+				B62100000000000000000002 /* RootPromptPresenter.swift */,
+				B62100000000000000000004 /* RootPromptDialog.swift */,
+				B46400000000000000000004 /* UserDefaultsSettingsStore.swift */,
+				B46400000000000000000006 /* SystemEngineClock.swift */,
+				B46400000000000000000008 /* EngineSnapshotMirror.swift */,
+				B4640000000000000000000A /* EnginePowerAdapter.swift */,
+				B464000000000000000000F2 /* EnginePriorAccountAdapter.swift */,
+				B4640000000000000000000C /* EngineLogAdapter.swift */,
+				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
+				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
+				B46400000000000000000012 /* EngineHost.swift */,
+				B46400000000000000000014 /* EngineViewState.swift */,
 				A100000000000000000000A1 /* DesignSystem.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
 				C1A0000000000000000006A2 /* StyleGallery.swift */,
@@ -328,9 +364,8 @@
 				A100000000000000000000A5 /* SettingsSupport.swift */,
 				A100000000000000000000A9 /* NewsFileActions.swift */,
 				A100000000000000000000AB /* ModuleDestinationsSheet.swift */,
-				A100000000000000000000B1 /* RecmanScripts.swift */,
 				A100000000000000000000B3 /* RecmanWebSession.swift */,
-				B148000000000000000E0002 /* WebexStreamResolver.swift */,
+				B148000000000000000E0002 /* WebexURLSessionTransport.swift */,
 				A100000000000000000000B9 /* LessonPresentation.swift */,
 				A100000000000000000000B7 /* RecordingsController.swift */,
 				A100000000000000000000B5 /* RecordingsSessionStore.swift */,
@@ -454,6 +489,7 @@
 			name = Beepbar;
 			packageProductDependencies = (
 				A10000000000000000000040 /* BeepbarCore */,
+				B46400000000000000000002 /* BeepbarEngine */,
 				A10000000000000000000041 /* Sparkle */,
 			);
 			productName = Beepbar;
@@ -509,6 +545,18 @@
 				A100000000000000000000AE /* SyncNotifications.swift in Sources */,
 				A10000000000000000000090 /* OnboardingView.swift in Sources */,
 				A10000000000000000000092 /* CredentialStorage.swift in Sources */,
+				B62100000000000000000001 /* RootPromptPresenter.swift in Sources */,
+				B62100000000000000000003 /* RootPromptDialog.swift in Sources */,
+				B46400000000000000000003 /* UserDefaultsSettingsStore.swift in Sources */,
+				B46400000000000000000005 /* SystemEngineClock.swift in Sources */,
+				B46400000000000000000007 /* EngineSnapshotMirror.swift in Sources */,
+				B46400000000000000000009 /* EnginePowerAdapter.swift in Sources */,
+				B464000000000000000000F1 /* EnginePriorAccountAdapter.swift in Sources */,
+				B4640000000000000000000B /* EngineLogAdapter.swift in Sources */,
+				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
+				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,
+				B46400000000000000000011 /* EngineHost.swift in Sources */,
+				B46400000000000000000013 /* EngineViewState.swift in Sources */,
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,
 				C1A0000000000000000006A1 /* StyleGallery.swift in Sources */,
@@ -531,9 +579,8 @@
 				A100000000000000000000A4 /* SettingsSupport.swift in Sources */,
 				A100000000000000000000A8 /* NewsFileActions.swift in Sources */,
 				A100000000000000000000AA /* ModuleDestinationsSheet.swift in Sources */,
-				A100000000000000000000B0 /* RecmanScripts.swift in Sources */,
 				A100000000000000000000B2 /* RecmanWebSession.swift in Sources */,
-				B148000000000000000E0001 /* WebexStreamResolver.swift in Sources */,
+				B148000000000000000E0001 /* WebexURLSessionTransport.swift in Sources */,
 				A100000000000000000000B8 /* LessonPresentation.swift in Sources */,
 				A100000000000000000000B6 /* RecordingsController.swift in Sources */,
 				A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */,
@@ -717,6 +764,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		B46400000000000000000002 /* BeepbarEngine */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BeepbarEngine;
+		};
 		A10000000000000000000040 /* BeepbarCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BeepbarCore;

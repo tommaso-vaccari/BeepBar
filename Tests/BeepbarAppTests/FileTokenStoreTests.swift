@@ -4,6 +4,7 @@ import Testing
 import os
 @testable import BeepbarApp
 import BeepbarCore
+import BeepbarEngine
 
 /// Exercises the real file system, but pointed at a unique, throwaway subdirectory of
 /// Application Support so a test run can never read or clobber the developer's own stored
@@ -49,6 +50,23 @@ final class FileTokenStoreTests: XCTestCase {
         XCTAssertTrue(try FileTokenStore.containsCredential())
         XCTAssertEqual(try FileTokenStore.load(.interactive), "a-token")
         XCTAssertEqual(try FileTokenStore.load(.nonInteractive), "a-token")
+    }
+
+    func testEngineCredentialStoreReadsAndWritesMacCredentials() throws {
+        let directory = try FileManager.default
+            .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent(testDirectoryName, isDirectory: true)
+        let engineStore = FileCredentialStore(directory: directory)
+
+        // The synthetic 4.0.x credential survives migration to the engine.
+        try FileTokenStore.save("legacy-synthetic-token")
+        XCTAssertEqual(try engineStore.load(), "legacy-synthetic-token")
+
+        // An older app can still read a token replaced by the engine after rollback.
+        try engineStore.save("engine-synthetic-token")
+        XCTAssertEqual(try FileTokenStore.load(.nonInteractive), "engine-synthetic-token")
+        try engineStore.delete()
+        XCTAssertFalse(try FileTokenStore.containsCredential())
     }
 
     func testTokenAndExistingTokenAreExcludedFromBackups() throws {

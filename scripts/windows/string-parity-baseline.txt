@@ -163,8 +163,10 @@ skipped Sources/BeepbarApp/WeBeepAuthenticationController.swift d34f8983ec
 skipped Sources/BeepbarCore/Localization/AppLanguage.swift 3843fd68f3
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 0d6f8bc266
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 1477807090
+skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 17095b6636
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 3db3f101ef
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 6c5ec2978d
+skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 82ade36b20
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 848f6775ff
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift de417b62a1
 skipped Sources/BeepbarCore/Sync/WeekLayout.swift 99907f880d

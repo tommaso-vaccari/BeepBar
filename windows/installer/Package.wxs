@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Per-user MSI (#474, #440 section 8). User data (%LOCALAPPDATA%\BeepBar) and the synced course folder are
+     never components, so neither upgrade nor uninstall can touch them. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <!-- UpgradeCode never changes for the life of the product. Each build gets a new ProductCode. -->
+  <Package Name="BeepBar" Manufacturer="BeepBar" Version="$(ProductVersion)" UpgradeCode="6D1F4C7A-9B2E-4E53-A0C8-3F5B7D9E2A41"
+           Scope="perUser" Language="1033" Codepage="1252" InstallerVersion="500">
+    <!-- AllowSameVersionUpgrades: two test builds of one version must replace each other, not sit side by side. -->
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of BeepBar is already installed. / È già installata una versione più recente di BeepBar." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="BeepBar.ico" SourceFile="..\app\BeepBar.App\Assets\AppIcon\BeepBar.ico" />
+    <Property Id="ARPPRODUCTICON" Value="BeepBar.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/tommaso-vaccari/BeepBar" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <!-- Never restart the PC: a silent install would do it without asking. -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
+
+    <!-- Windows 11 ships the WebView2 Evergreen runtime; these find the machine-wide or per-user copy. -->
+    <Property Id="WEBVIEW2_MACHINE">
+      <RegistrySearch Id="WebView2Machine" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Bitness="always32" />
+    </Property>
+    <Property Id="WEBVIEW2_USER">
+      <RegistrySearch Id="WebView2User" Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder_" Name="Programs">
+        <!-- LaunchAtLogin.cs recognises the installed copy by this exact path. -->
+        <Directory Id="INSTALLFOLDER" Name="BeepBar" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main">
+      <ComponentGroupRef Id="Payload" />
+    </Feature>
+
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Component>
+        <File Id="BeepBarExe" Source="$(AppDir)\BeepBar.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="StartMenuShortcut">
+        <RegistryValue Root="HKCU" Key="Software\BeepBar\Installer" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+        <!-- The AUMID gives the unpackaged app an identity for notifications (#440 section 8.4). -->
+        <Shortcut Id="StartMenu" Directory="ProgramMenuFolder" Name="BeepBar" Target="[INSTALLFOLDER]BeepBar.exe" WorkingDirectory="INSTALLFOLDER" Icon="BeepBar.ico">
+          <ShortcutProperty Key="System.AppUserModel.ID" Value="BeepBar.App" />
+        </Shortcut>
+      </Component>
+      <!-- Everything else in the staged folder, subfolders included. -->
+      <Files Include="$(AppDir)\**">
+        <Exclude Files="$(AppDir)\BeepBar.exe" />
+        <Exclude Files="$(AppDir)\**\*.pdb" />
+      </Files>
+    </ComponentGroup>
+
+    <!-- Nothing here starts BeepBar after an install: an exe action after InstallFinalize gave a process that sometimes could
+         not load its own assemblies. Restarting after an update belongs to #475. -->
+
+    <!-- No action for a running BeepBar: the Restart Manager ends it through WM_ENDSESSION (HostWindow.cs) before any
+         file is replaced. The smoke test upgrades and uninstalls over a running instance. -->
+
+    <Binary Id="WebView2Setup" SourceFile="$(WebView2Setup)" />
+    <!-- Return="ignore": with no network BeepBar still installs. -->
+    <CustomAction Id="InstallWebView2" BinaryRef="WebView2Setup" ExeCommand="/silent /install" Return="ignore" />
+
+    <!-- The app, not the MSI, writes the "open at login" item, so uninstall has to remove it. The default-applied mark
+         goes only if the item was there: a later install then turns it on again, but not for a user who had turned it off. -->
+    <CustomAction Id="SetRemoveLoginItem" Property="RemoveLoginItem"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BeepBar /f &amp;&amp; &quot;[System64Folder]reg.exe&quot; delete HKCU\Software\BeepBar /v LaunchAtLoginDefaultApplied /f&quot;" />
+    <CustomAction Id="RemoveLoginItem" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="SetRemoveLoginItem" Before="RemoveLoginItem" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveLoginItem" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="InstallWebView2" After="InstallFinalize" Condition="NOT WEBVIEW2_MACHINE AND NOT WEBVIEW2_USER AND NOT REMOVE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

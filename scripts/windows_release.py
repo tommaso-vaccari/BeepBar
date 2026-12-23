@@ -13,6 +13,7 @@ Subcommands:
   runtime is copied app-local from the Visual Studio redist folder (Microsoft allows this for
   `vcruntime140*`/`msvcp140*`), never from `System32`, so the arm64 bundle cannot pick up an x64
   copy. Every bundled DLL must match the requested machine type.
+- `stage` (Windows only): copies the same DLLs into a published app folder, for the installer.
 - `appcast`: signs each archive with the Sparkle EdDSA key and writes `appcast-windows.xml`.
 
 Signing reuses the macOS Sparkle key (secret `SPARKLE_PRIVATE_KEY`, the base64 private key
@@ -32,6 +33,7 @@ import email.utils
 import os
 import plistlib
 import re
+import shutil
 import struct
 import sys
 import zipfile
@@ -168,6 +170,44 @@ def package(args: argparse.Namespace) -> None:
     print(f"{out}: {', '.join(sorted(p.name for p in bundle.values()))}")
 
 
+def stage_runtime(app: Path, build: Path, search: list[Path], system: Path, redist: Path, arch: str) -> list[str]:
+    """Copies next to the app everything `BeepbarCore.dll` needs, plus the MSVC runtime any other image
+    in the folder imports, so the installed folder runs with nothing but Windows. Returns the names added."""
+    # The Core: the same strict walk as `package`.
+    wanted = resolve(build / "BeepbarCore.dll", [build, *search], system, redist, arch)
+    # The app's own images (.NET, Windows App SDK) load optional Windows DLLs, so only their MSVC runtime
+    # imports are followed: the loader would otherwise find those in a build runner's System32 and nowhere else.
+    images = [p for p in app.rglob("*") if p.suffix.lower() in (".dll", ".exe") and p.is_file()]
+    pending = list(images)
+    while pending:
+        image = pending.pop()
+        for dll in pe_info(image.read_bytes())[1]:
+            if NOT_ON_CLEAN_WINDOWS.match(dll):
+                raise PEError(f"{dll} (needed by {image.name}) is a debug or Visual Studio-only runtime")
+            if not VC_RUNTIME.match(dll) or dll.lower() in wanted or find(dll, [app]):
+                continue
+            if not (found := find(dll, [redist])):
+                raise PEError(f"{dll} (needed by {image.name}) not found in the MSVC redist folder {redist}")
+            wanted[dll.lower()] = found
+            pending.append(found)
+    added = []
+    for path in sorted(wanted.values(), key=lambda p: p.name.lower()):
+        if existing := find(path.name, [app]):
+            # The app already ships the MSVC runtime: keep its copy. Any other clash would silently pick one.
+            if not VC_RUNTIME.match(path.name) and existing.read_bytes() != path.read_bytes():
+                raise PEError(f"{path.name} exists in {app} with different content")
+            continue
+        shutil.copyfile(path, app / path.name)
+        added.append(path.name)
+    return added
+
+
+def stage(args: argparse.Namespace) -> None:
+    added = stage_runtime(Path(args.app_dir), Path(args.build_dir), list(map(Path, args.search)),
+                          Path(args.system_dir), Path(args.vc_redist), args.arch)
+    print(f"{args.app_dir}: added {', '.join(added)}")
+
+
 def private_key(encoded: str):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
     raw = base64.b64decode(encoded.strip(), validate=True)
@@ -273,6 +313,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--system-dir", default=os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"))
     p.add_argument("--output", required=True)
     p.set_defaults(run=package)
+    s = commands.add_parser("stage", help="copy the Core and its runtime into a published app folder")
+    s.add_argument("--arch", choices=sorted(MACHINES), required=True)
+    s.add_argument("--app-dir", required=True, help="the `dotnet publish` folder")
+    s.add_argument("--build-dir", required=True, help="the `swift build --show-bin-path` folder")
+    s.add_argument("--search", action="append", default=[], help="folder with DLLs to bundle (repeatable)")
+    s.add_argument("--vc-redist", required=True, help="the Microsoft.VC*.CRT folder for --arch")
+    s.add_argument("--system-dir", default=os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"))
+    s.set_defaults(run=stage)
     a = commands.add_parser("appcast", help="sign archives and write the WinSparkle appcast")
     a.add_argument("--version", required=True)
     a.add_argument("--tag", required=True, help="release tag the archives are published under")

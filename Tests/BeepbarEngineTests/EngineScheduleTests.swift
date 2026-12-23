@@ -56,6 +56,27 @@ struct EngineScheduleTests {
         #expect(!h.schedule.isWanted && h.next == nil, "not connected, no schedule")
     }
 
+    @Test func anAutomaticRunAsksForTheEnrolmentsEvenOverAConfirmedList() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let asked = h.install.api.fetchCount
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.install.api.fetchCount == asked + 1)
+    }
+
+    @Test func aPlatformThatWatchesNothingRetriesOnlyFromItsOwnTimer() async throws {
+        let h = try await RunHarness.make(watchesNetwork: false)
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.schedule.retryPending)
+        #expect(await !h.engine.watchesSchedule && h.fakes.network.subscriptionCount == 0)
+    }
+
     @Test func aLaunchWithoutAFolderHasNoSchedule() async throws {
         let h = try await RunHarness.make(confirm: false, prepare: {
             $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)

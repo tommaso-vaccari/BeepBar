@@ -52,7 +52,7 @@ public enum AgentCLIEnrolmentState: Sendable, Equatable {
     case enrolled
     case denied
     case expired
-    /// The account, the site or the switch changed before anything was sent.
+    /// The account, the site or the switch changed, and nothing was sent.
     case cancelled
     /// The reason is a code of the schema (`wrong_key`, `full`, `outcome_unknown`, ...).
     case failed(String)
@@ -170,13 +170,20 @@ extension AgentCLI {
 
     // MARK: Host
 
-    /// The confirmation the app has to ask for now, if any.
+    /// The confirmation the app has to ask for now, if any. One that can no longer be sent is
+    /// cancelled here, so its dialog closes.
     public func pendingEnrolment() -> AgentCLIPendingEnrolment? {
         expireDue()
         let context = dependencies.context()
-        return enrolments.first {
-            $0.state == .awaitingConfirmation && $0.siteID == context.siteID && $0.accountEpoch == context.accountEpoch
-        }?.request
+        for enrolment in enrolments where enrolment.state == .awaitingConfirmation && !canSend(enrolment, in: context) {
+            settle(enrolment.request.id, .cancelled)
+        }
+        return enrolments.first { $0.state == .awaitingConfirmation }?.request
+    }
+
+    private func canSend(_ enrolment: Enrolment, in context: AgentCLIContext) -> Bool {
+        context.isAllowed && context.account == .connected && context.siteID == enrolment.siteID
+            && context.accountEpoch == enrolment.accountEpoch
     }
 
     /// The user closed or refused the dialog.
@@ -203,11 +210,12 @@ extension AgentCLI {
         defer { release() }
         // Again after waiting for the turn: nothing is sent for an account that has gone.
         let context = dependencies.context()
-        guard context.isAllowed, context.account == .connected, context.siteID == enrolment.siteID,
-              context.accountEpoch == enrolment.accountEpoch, let token = try? dependencies.token() else {
-            return settle(id, .cancelled)
+        guard canSend(enrolment, in: context), let token = try? dependencies.token() else {
+            return conclude(enrolment, .cancelled)
         }
-        do { try throttle.record(at: dependencies.now()) } catch { return settle(id, .failed(AgentCLIError(error).code)) }
+        do { try throttle.record(at: dependencies.now()) } catch {
+            return conclude(enrolment, .failed(AgentCLIError(error).code))
+        }
         let site = MoodleSite.site(id: enrolment.siteID)
         let courseID = enrolment.request.courseID
         let result: AgentCLIEnrolmentState
@@ -221,11 +229,21 @@ extension AgentCLI {
         } catch {
             result = .failed(Self.reason(error))
         }
-        if result == .enrolled {
+        // Also when unknown: the user may be in, so the course list is read again.
+        if result == .enrolled || result == .failed("outcome_unknown") {
             cache[.enrolled] = nil
             host.enrolled()
         }
-        return settle(id, result) ?? result
+        return conclude(enrolment, result)
+    }
+
+    /// Ends a confirmed operation. One dropped with its account meanwhile is no longer reported to
+    /// anyone, but what happened to it is still logged.
+    private func conclude(_ enrolment: Enrolment, _ state: AgentCLIEnrolmentState) -> AgentCLIEnrolmentState {
+        if settle(enrolment.request.id, state) == nil {
+            log("enrolment", ids: [String(enrolment.request.courseID)], outcome: state.error ?? state.name)
+        }
+        return state
     }
 
     private func isEnrolled(_ courseID: Int64, site: MoodleSite, token: String) async -> Bool {
@@ -275,9 +293,11 @@ extension AgentCLI {
         }
     }
 
-    /// The account or site changed: nothing asked for the old one stays.
+    /// The account or site changed: nothing asked for the old one stays. A confirmed one may already
+    /// be on its way, so it is not called cancelled: `conclude` logs how it really ended.
     func dropEnrolments() {
-        for enrolment in enrolments where !enrolment.state.isSettled { settle(enrolment.request.id, .cancelled) }
+        for enrolment in enrolments where enrolment.state == .awaitingConfirmation { settle(enrolment.request.id, .cancelled) }
+        for enrolment in enrolments { for continuation in enrolment.waiting { continuation.resume() } }
         enrolments = []
     }
 }

@@ -82,8 +82,8 @@ public struct MaterialExportReport: Sendable, Equatable {
     public let results: [MaterialExportResult]
     /// Bytes the run set out to download (dry run: would download).
     public let bytesToDownload: Int64
-    /// Upper bound of what the network carried: the size of every file that arrived, installed or
-    /// not, and of every transfer cut short. Files never started or refused outright count nothing.
+    /// File bytes the network delivered, whether or not they were kept: a transfer cut short counts
+    /// what arrived, one that never connected counts nothing.
     public let transferredBytes: Int64
     /// Dry run only: the limit a real run would refuse this request for.
     public let exceededLimit: MaterialExportLimit?
@@ -230,27 +230,30 @@ public actor MaterialExporter {
         manifest: inout ExportManifest, results: inout [MaterialExportResult?], transferred: inout Int64
     ) async -> Bool {
         var manifestSaved = true
-        await withTaskGroup(of: (Int, Result<StagedArtifact, any Error>).self) { group in
+        await withTaskGroup(of: (Int, Result<StagedArtifact, any Error>, Int64).self) { group in
             var next = 0
             func startNext() {
                 guard next < pending.count, !Task.isCancelled else { return }
                 let position = next
                 let file = files[pending[position].index]
                 group.addTask {
+                    let received = ReceivedBytes()
                     do {
-                        return (position, .success(try await downloader.download(
-                            Self.candidate(file), token: token, access: access, into: store)))
+                        let artifact = try await downloader.download(
+                            Self.candidate(file), token: token, access: access, into: store,
+                            onBytes: { received.add($0) })
+                        return (position, .success(artifact), received.count)
                     } catch {
-                        return (position, .failure(error))
+                        return (position, .failure(error), received.count)
                     }
                 }
                 next += 1
             }
             for _ in 0..<width { startNext() }
-            while let (position, outcome) = await group.next() {
+            while let (position, outcome, received) = await group.next() {
                 let (index, preferred) = pending[position]
                 let file = files[index]
-                if Self.reachedTheNetwork(outcome) { transferred += max(file.size, 0) }
+                transferred += received
                 if case .success(let artifact) = outcome, !Task.isCancelled {
                     // On the stage, so the file never exists under its name without the mark.
                     try? mark(folder.appendingPathComponent(artifact.stagePath.value))
@@ -266,15 +269,6 @@ public actor MaterialExporter {
             }
         }
         return manifestSaved
-    }
-
-    private static func reachedTheNetwork(_ outcome: Result<StagedArtifact, any Error>) -> Bool {
-        guard case .failure(let error) = outcome else { return true }
-        switch error as? RemoteDownloadError {
-        case .missingURL, .invalidSize, .unsafeURL, .unsupportedFile, .tooLarge, .transport: return false
-        // A dropped connection, a wrong body, a full disk, a cancellation: bytes may have arrived.
-        case .network, .invalidResponse, .unexpectedRedirect, nil: return true
-        }
     }
 
     /// Installs one finished download, or discards its stage.
@@ -405,6 +399,14 @@ public actor MaterialExporter {
         case .tooLarge: return .failed(.tooLarge)
         }
     }
+}
+
+/// Bytes one transfer delivered; the transport reports them from its own queue.
+private final class ReceivedBytes: @unchecked Sendable {
+    private let lock = NSLock()
+    private var total: Int64 = 0
+    var count: Int64 { lock.withLock { total } }
+    func add(_ bytes: Int64) { lock.withLock { total += bytes } }
 }
 
 /// What earlier runs downloaded, kept in the export folder. It only ever saves downloads: a

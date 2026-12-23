@@ -88,8 +88,11 @@ final class World: @unchecked Sendable {
     private var served: [String] = []
     var downloads: [String] { lock.withLock { served } }
 
+    /// Replaces the server that answers every file.
+    var brokenDownloader: RemoteDownloader?
+
     var downloader: RemoteDownloader {
-        RemoteDownloader(transport: FixtureHTTPTransport(response: { request in
+        brokenDownloader ?? RemoteDownloader(transport: FixtureHTTPTransport(response: { request in
             self.lock.withLock { self.served.append(request.url!.lastPathComponent) }
             self.duringDownload?()
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!

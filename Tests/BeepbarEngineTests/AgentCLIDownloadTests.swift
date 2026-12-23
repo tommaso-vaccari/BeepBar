@@ -1,6 +1,9 @@
 @testable import BeepbarCore  // the downloader's transport seam, `MaterialCatalog.shortID`
 @testable import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 
 private final class Locked<Value>: @unchecked Sendable {
@@ -8,6 +11,22 @@ private final class Locked<Value>: @unchecked Sendable {
     private var value: Value
     init(_ value: Value) { self.value = value }
     func withLock<Result>(_ body: (inout Value) -> Result) -> Result { lock.withLock { body(&value) } }
+}
+
+private final class Unreachable: FixtureHTTPProtocol, @unchecked Sendable {
+    override func startLoading() {
+        client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
+    }
+}
+
+/// Drops the connection after 4 of the 10 bytes.
+private final class CutShort: FixtureHTTPProtocol, @unchecked Sendable {
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("0123".utf8))
+        client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+    }
 }
 
 private func materialID(_ name: String) -> String {
@@ -133,6 +152,23 @@ struct AgentCLIDownloadTests {
         _ = await world.makeCLI().execute(["download", materialID("a.pdf"), materialID("b.pdf"), materialID("c.pdf"), "--wait"])
         // The first file crossed the network, though it was not kept; the other two never started.
         #expect(try used(world) == [10])
+    }
+
+    @Test func attemptsThatNeverConnectCostNothing() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.brokenDownloader = RemoteDownloader(transport: FixtureHTTPTransport(Unreachable.self))
+        let response = await world.makeCLI().execute(["download", materialID("a.pdf"), materialID("b.pdf"), "--wait"])
+        #expect(try items(response).compactMap { $0["error"] as? String } == ["offline", "offline"])
+        #expect(try used(world) == [])
+    }
+
+    @Test func aTransferCutShortCostsWhatArrived() async throws {
+        let world = makeWorld(["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.brokenDownloader = RemoteDownloader(transport: FixtureHTTPTransport(CutShort.self))
+        _ = await world.makeCLI().execute(["download", materialID("a.pdf"), "--wait"])
+        #expect(try used(world) == [4])
     }
 
     @Test func aFileTooBigForAnOperationIsRefused() async throws {

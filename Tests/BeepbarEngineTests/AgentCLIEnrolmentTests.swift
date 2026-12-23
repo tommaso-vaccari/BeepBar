@@ -7,10 +7,16 @@ private final class FakeEnrolment: AgentCLIEnrolment, @unchecked Sendable {
     private let lock = NSLock()
     private var sentKeys: [String?] = []
     var failure: (any Error)?
+    /// Runs while the request is on its way.
+    var during: (@Sendable () async -> Void)?
+    private var refreshCount = 0
     var keys: [String?] { lock.withLock { sentKeys } }
+    var refreshes: Int { lock.withLock { refreshCount } }
+    func refreshed() { lock.withLock { refreshCount += 1 } }
 
     func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
         lock.withLock { sentKeys.append(key) }
+        await during?()
         if let failure { throw failure }
     }
 }
@@ -22,7 +28,7 @@ private func makeWorld(_ api: FakeEnrolment) -> World {
     world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in api }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+        api: { _ in api }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: { api.refreshed() })
     return world
 }
 
@@ -132,6 +138,52 @@ struct AgentCLIEnrolmentTests {
         #expect(await cli.pendingEnrolment() == nil)
         #expect(await cli.confirmEnrolment(id, key: "k") == .cancelled)
         #expect(api.keys.isEmpty)
+    }
+
+    @Test func aRequestAlreadySentLogsItsRealOutcomeAfterTheAccountChanges() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        api.during = {
+            world.context.accountEpoch = 2
+            _ = await cli.execute(["operations"])
+        }
+        #expect(await cli.confirmEnrolment(id, key: "k") == .enrolled)
+        let log = try String(contentsOf: world.logFile, encoding: .utf8)
+        #expect(log.contains(#""command":"enrolment","ids":["3"],"outcome":"enrolled""#))
+        #expect(!log.contains("cancelled"))
+        // Not shown to the next account.
+        #expect(try cliCode(await cli.execute(["operations", id.uuidString])) == "not_found")
+    }
+
+    @Test(arguments: [false, true])
+    func aDialogThatCanNoLongerBeSentIsCancelled(signedOut: Bool) async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        if signedOut { world.context.account = .notConnected } else { world.context.isAllowed = false }
+        #expect(await cli.pendingEnrolment() == nil)
+        world.context.account = .connected
+        world.context.isAllowed = true
+        #expect(await cli.confirmEnrolment(id, key: "k") == .cancelled)
+        #expect(api.keys.isEmpty)
+    }
+
+    @Test func anUnknownOutcomeReadsTheCourseListAgain() async throws {
+        let api = FakeEnrolment()
+        api.failure = CourseDiscoveryError.outcomeUnknown
+        let world = makeWorld(api)
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        #expect(await cli.confirmEnrolment(id, key: "k") == .failed("outcome_unknown"))
+        #expect(api.refreshes == 1)
+        // Moodle shows the enrolment a little later: no second dialog for it.
+        world.moodle.enrolled = [1, 2, 3]
+        #expect(try cliObject(await cli.execute(enrol))["state"] as? String == "enrolled")
+        #expect(await cli.pendingEnrolment() == nil)
     }
 
     @Test func tenDialogsAnHour() async throws {

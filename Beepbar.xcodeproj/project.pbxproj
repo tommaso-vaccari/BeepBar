@@ -39,6 +39,8 @@
 		B4640000000000000000000B /* EngineLogAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000C /* EngineLogAdapter.swift */; };
 		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
 		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
+		B46400000000000000000011 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000012 /* EngineHost.swift */; };
+		B46400000000000000000013 /* EngineViewState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000014 /* EngineViewState.swift */; };
 		A10000000000000000000008 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* Sparkle */; };
 		A100000000000000000000B0 /* RecmanScripts.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B1 /* RecmanScripts.swift */; };
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
@@ -162,6 +164,8 @@
 		B4640000000000000000000C /* EngineLogAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineLogAdapter.swift; sourceTree = "<group>"; };
 		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
+		B46400000000000000000012 /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
+		B46400000000000000000014 /* EngineViewState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineViewState.swift; sourceTree = "<group>"; };
 		A100000000000000000000A1 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		A1000000000000000000F302 /* PagesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesModel.swift; sourceTree = "<group>"; };
 		A100000000000000000000A5 /* SettingsSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSupport.swift; sourceTree = "<group>"; };
@@ -331,6 +335,8 @@
 				B4640000000000000000000C /* EngineLogAdapter.swift */,
 				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
 				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
+				B46400000000000000000012 /* EngineHost.swift */,
+				B46400000000000000000014 /* EngineViewState.swift */,
 				A100000000000000000000A1 /* DesignSystem.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
 				C1A0000000000000000006A2 /* StyleGallery.swift */,
@@ -544,6 +550,8 @@
 				B4640000000000000000000B /* EngineLogAdapter.swift in Sources */,
 				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
 				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,
+				B46400000000000000000011 /* EngineHost.swift in Sources */,
+				B46400000000000000000013 /* EngineViewState.swift in Sources */,
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,
 				C1A0000000000000000006A1 /* StyleGallery.swift in Sources */,

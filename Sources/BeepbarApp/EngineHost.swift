@@ -1,0 +1,172 @@
+import BeepbarCore
+import BeepbarEngine
+import Foundation
+
+/// Builds `BeepbarEngine` over the Mac adapters and turns its snapshots into the changes the
+/// controller will publish (#464). Inert: nothing in the app constructs it until the switch.
+///
+/// Constructing it is the engine's launch: the first one on an installation records, from the stored
+/// token and the 4.0.x account file, what may be bound to the folder without asking (#581). Construct
+/// it before anything can change the site, the folder or the token, and never over real data from a
+/// test or a preview.
+@MainActor final class EngineHost {
+    /// Everything that reaches outside. The two that hold user data have no default.
+    struct Dependencies {
+        var defaults: UserDefaults
+        /// The folder that contains `Beepbar/`, that is `~/Library/Application Support`.
+        var applicationSupport: URL
+        var clock: any EngineClock = SystemEngineClock()
+        var network: any NetworkStatus = MacNetworkStatus()
+        var power: any PowerStatus = MacPowerStatus()
+        var log: any EngineLog = MacEngineLog()
+        var rootAccess: any RootAccess = MacRootAccess()
+        /// Whatever else works on the folder must take the same gate.
+        var gate = RootOperationGate()
+        /// Asked once per site.
+        var apiClient: @Sendable (MoodleSite) -> WeBeepAPIClient = { WeBeepAPIClient(policy: $0.serverPolicy) }
+        var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
+        /// What a run found linked in the courses (Recordings).
+        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+    }
+
+    /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
+    /// nothing to map.
+    private struct Inputs: Equatable {
+        let language: AppLanguage
+        let settings: EngineSettings
+        let account: AccountSnapshot
+        let courses: CoursesSnapshot
+        let root: RootSnapshot
+
+        init(_ snapshot: EngineSnapshot) {
+            language = snapshot.language
+            settings = snapshot.settings
+            account = snapshot.account
+            courses = snapshot.courses
+            root = snapshot.root
+        }
+    }
+
+    let engine: BeepbarEngine
+    /// Current from the start: a host takes its initial values from here, then sets `onChange` in the
+    /// same main-actor turn.
+    private(set) var viewState: EngineViewState
+    var onChange: (@MainActor (EngineViewChange) -> Void)?
+    private let needsOnboardingAtLaunch: Bool
+    private var inputs: Inputs
+    private var mirror: EngineSnapshotMirror?
+    private let shutdownReady: AsyncStream<Void>
+    private var stopping: Task<Void, Never>?
+
+    /// Reads a few preferences, the token and the account file; opens no database, reads no saved
+    /// list and asks the network nothing.
+    init(_ dependencies: Dependencies, enqueue: @escaping EngineSnapshotMirror.Enqueue = { action in Task { @MainActor in action() } }) {
+        let launch = Self.resolveLaunchPreferences(in: dependencies.defaults)
+        let engine = BeepbarEngine(config: EngineConfig(language: launch.language), platform: Self.platform(dependencies))
+        self.engine = engine
+        needsOnboardingAtLaunch = launch.needsOnboarding
+        let snapshot = engine.snapshot()
+        inputs = Inputs(snapshot)
+        viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
+        let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
+        shutdownReady = ready
+        let mirror = EngineSnapshotMirror(source: engine, enqueue: enqueue, onEvent: { _, event, _, _ in
+            if event == .shutdownReady { continuation.finish() }
+        }) { [weak self] in
+            self?.apply($0)
+        }
+        self.mirror = mirror
+        mirror.start()
+    }
+
+    func submit(_ command: EngineCommand) -> EngineStatus { engine.submit(command) }
+
+    func apply(_ snapshot: EngineSnapshot) {
+        guard stopping == nil else { return }
+        let next = Inputs(snapshot)
+        guard next != inputs else { return }
+        inputs = next
+        let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
+        let changes = state.changes(from: viewState)
+        viewState = state
+        for change in changes { onChange?(change) }
+    }
+
+    /// For `prepareForTermination`: asks the engine to stop and returns at once, with no I/O, lock or
+    /// wait. Commands already accepted still run. The task ends when they have landed and the settings
+    /// are flushed; it needs no main actor, and the quit keeps its own time bound on it.
+    @discardableResult
+    func stop() -> Task<Void, Never> {
+        if let stopping { return stopping }
+        engine.requestShutdown()
+        let ready = shutdownReady
+        // Keeps the host, and so the observer that hears `.shutdownReady`, alive until then.
+        let task = Task.detached { [self] in
+            for await _ in ready {}
+            withExtendedLifetime(self) {}
+        }
+        stopping = task
+        return task
+    }
+
+    // MARK: Construction
+
+    /// What 4.0.x decides and writes back at every launch before anything reads the settings.
+    private static func resolveLaunchPreferences(in defaults: UserDefaults) -> (needsOnboarding: Bool, language: AppLanguage) {
+        let completed = defaults.bool(forKey: EngineSettings.Key.onboardingCompleted)
+        var existingRoot: URL?
+        // The folder is examined only for an install not yet marked complete.
+        if !completed, let path = defaults.string(forKey: EngineSettings.Key.rootPath), !path.isEmpty {
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue { existingRoot = url }
+        }
+        let needsOnboarding = WeBeepAuthenticationController.resolveNeedsOnboarding(
+            existingRootURL: existingRoot, onboardingAlreadyCompleted: completed)
+        if existingRoot != nil { WeBeepAuthenticationController.markOnboardingCompletedAtLaunch(in: defaults) }
+        let language = WeBeepAuthenticationController.resolveLanguage(
+            stored: defaults.string(forKey: EngineSettings.Key.language), needsOnboarding: needsOnboarding)
+        let interval = EngineSettings.validatedAutomaticInterval(defaults.object(forKey: EngineSettings.Key.autoSyncInterval) as? Int)
+        WeBeepAuthenticationController.persistLaunchPreferences(language: language, automaticInterval: interval, in: defaults)
+        return (needsOnboarding, language)
+    }
+
+    private static func platform(_ dependencies: Dependencies) -> EnginePlatform {
+        let applicationSupport = dependencies.applicationSupport
+        let directory = WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: applicationSupport)
+        // The database is opened by the first use, off the main actor.
+        let services = EngineRootServices(databaseURL: directory.appendingPathComponent("sync.sqlite"), gate: dependencies.gate)
+        let clients = SiteClients(dependencies.apiClient)
+        let downloader = dependencies.downloader
+        let linkedContent = dependencies.linkedContent
+        return EnginePlatform(
+            clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
+            credentials: FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
+            log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
+            courseListCache: CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
+            syncRunner: { site in
+                let api = clients.api(site)
+                return services.runner(apiClient: api, downloader: downloader(api), linkedContent: linkedContent)
+            },
+            materials: services.materials(), courseFolders: { services.folders(apiClient: clients.api($0)) },
+            priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }))
+    }
+}
+
+/// One API client per site, made on first use: the engine asks for it at every command.
+private final class SiteClients: @unchecked Sendable {
+    private let lock = NSLock()
+    private var clients: [String: WeBeepAPIClient] = [:]
+    private let make: @Sendable (MoodleSite) -> WeBeepAPIClient
+
+    init(_ make: @escaping @Sendable (MoodleSite) -> WeBeepAPIClient) { self.make = make }
+
+    func api(_ site: MoodleSite) -> WeBeepAPIClient {
+        lock.withLock {
+            if let client = clients[site.id] { return client }
+            let client = make(site)
+            clients[site.id] = client
+            return client
+        }
+    }
+}

@@ -133,7 +133,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
 
     private PanelBanner? Banner(PanelModel.Source source) => source.Tray?.ShellState switch
     {
-        TrayShellState.Pending => new(Plural("file_to_resolve_3f1d61", Math.Max(1, source.Tray.PendingChoices)), text("choose_what_to_keep_bccf54"),
+        TrayShellState.Pending => new(Plural("file_to_resolve_3f1d61_one", "file_to_resolve_3f1d61_other", Math.Max(1, source.Tray.PendingChoices)), text("choose_what_to_keep_bccf54"),
             text("resolve_ef1029"), new(PanelCommand.Resolve)),
         TrayShellState.Polimi => new(text("polimi_sign_in_expired_4d909a"), text("your_lessons_stay_here_aa1b3b"), text("sign_in_30c4f4"), new(PanelCommand.SignInPolimi)),
         TrayShellState.Webeep => new(text("sign_in_again_3f7896"), text("materials_are_on_hold_90ceda"), text("sign_in_30c4f4"), new(PanelCommand.SignInWeBeep)),
@@ -188,7 +188,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
             return new PanelCourse(card.CourseId, card.ShortName, Title(card), card.HueIndex, meta, null, files, null, "", 0, 0, [], meta, false);
         }
         long done = card.Total - card.ToWatch;
-        string? fresh = card.NewLessons > 0 ? Plural("new_68e262", card.NewLessons) : null;
+        string? fresh = card.NewLessons > 0 ? Plural("new_68e262_one", "new_68e262_other", card.NewLessons) : null;
         string label = Format("of_lessons_done_722a58", done, card.Total);
         if (card.NewLessons > 0) label += ", " + (card.NewLessons == 1 ? text("1_new_lesson_84e1e4") : Format("new_lessons_cbf225", card.NewLessons));
         // With every lesson done there is nothing to do in place, unless the last mark can still be undone.
@@ -260,8 +260,8 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
         return local.Date == today ? clock : local.Date == today.AddDays(-1) ? Format("yesterday_e82af5", clock) : $"{local.ToString("d MMM", culture)} {clock}";
     }
 
-    private string Files(long count) => Plural("new_file_4e303d", count);
-    private string Plural(string key, long count) => Format(count == 1 ? key + "_one" : key + "_other", count);
+    private string Files(long count) => Plural("new_file_4e303d_one", "new_file_4e303d_other", count);
+    private string Plural(string one, string other, long count) => Format(count == 1 ? one : other, count);
     private string Format(string key, params object?[] values) => string.Format(culture, text(key), values);
     private static string Join(params string?[] parts) => string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
 

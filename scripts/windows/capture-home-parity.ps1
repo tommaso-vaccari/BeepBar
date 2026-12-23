@@ -72,8 +72,8 @@ $capture = {
     } catch { "${board}: $($_.Exception.Message)" }
     finally { if ($process) { $process.Dispose() } }
 }
-# These two also click through the page. Another window that opens meanwhile takes the focus and closes their flyouts.
-$interactive = 'WinHome', 'WinOnboarding1'
+# These also click through the page. Another window that opens meanwhile takes the focus and closes their flyouts.
+$interactive = 'WinHome', 'WinOnboarding1', 'WinTray'
 $failures = @($Boards | Where-Object { $_ -cin $interactive } | ForEach-Object -ThrottleLimit 1 -Parallel $capture)
 $failures += @($Boards | Where-Object { $_ -cnotin $interactive } | ForEach-Object -ThrottleLimit $Parallel -Parallel $capture)
 

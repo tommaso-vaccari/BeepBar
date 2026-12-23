@@ -10,10 +10,12 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     private nint _context;
 
     /// <summary>The engine of a board in Fixtures.json.</summary>
-    public static FixtureNative Of(string board)
+    public static FixtureNative Of(string board) => new(Documents(board));
+
+    public static Dictionary<(int Model, long Argument), string> Documents(string board)
     {
         using var json = typeof(FixtureNative).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
-        return new FixtureNative(new ParityFixtures(json).Documents(board));
+        return new ParityFixtures(json).Documents(board);
     }
 
     public uint AbiVersion() => AbiCheck.Expected;

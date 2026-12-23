@@ -12,7 +12,11 @@ using WinRT.Interop;
 namespace BeepBar.App;
 
 /// <summary>What a page gets from the app, here with a fixed state: the engine, the time and the texts.</summary>
-internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<string, string> Text);
+internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<string, string> Text, Dictionary<(int Model, long Argument), string> Documents)
+{
+    /// <summary>What --check-preview does with the page before the capture.</summary>
+    public Func<Task>? Check { get; set; }
+}
 
 /// <summary>
 /// "--parity BOARD --snapshot FILE.png" for the pages of the real app (#477): the engine is a fixture, everything above
@@ -58,6 +62,7 @@ internal static partial class ParityHarness
             () => new PanelPreferences(grid, progress), _ => { }, _ => true, () => { });
         session.Changed += content => shown = content;
         var panel = new TrayPanel(session, context.Text);
+        context.Check = () => new PanelCheck(panel, session, context.Documents).RunAsync();
         session.Open();
         if (expanded is { } id) session.Toggle(shown!.Model.Courses.Single(course => course.Id == id));
         // The panel lets the desktop through, which a capture does not have.
@@ -96,10 +101,11 @@ internal static partial class ParityHarness
 
     private static Window Show(string board, Page page, string snapshot)
     {
-        var native = FixtureNative.Of(page.State ?? board);
+        var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
-        var engine = Engine.Create(native, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
-        var content = page.Build(new ParityContext(engine, clock, HomePreview.ItalianTexts()));
+        var engine = Engine.Create(new FixtureNative(documents), new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        var context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
+        var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
         content.Width = page.Width;
         if (!page.Fits) content.Height = page.Height;
@@ -109,7 +115,11 @@ internal static partial class ParityHarness
         var window = new Window { Content = content };
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
         window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(page.Width * scale), (int)Math.Ceiling(page.Height * scale)));
-        HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, () => ImagesAsync(content));
+        HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, async () =>
+        {
+            if (Environment.GetCommandLineArgs().Contains("--check-preview") && context.Check is { } check) await check();
+            await ImagesAsync(content);
+        });
         window.Activate();
         return window;
     }

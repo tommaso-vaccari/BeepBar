@@ -15,6 +15,8 @@ public sealed class PanelSessionTests : IDisposable
     private readonly Engine _engine;
     private bool _performs = true;
     private int _hidden;
+    /// <summary>The session asks for the engine once for each read.</summary>
+    private int _reads;
 
     public PanelSessionTests() =>
         _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
@@ -37,7 +39,7 @@ public sealed class PanelSessionTests : IDisposable
     private PanelSession Session(Func<Engine?>? engine = null)
     {
         var builder = new PanelModelBuilder(key => key, CultureInfo.InvariantCulture, new ParityClock());
-        var session = new PanelSession(engine ?? (() => _engine), builder, () => PanelPreferences.Load(Preferences), look => look.Save(Preferences), action => { _performed.Add(action); return _performs; }, () => _hidden++);
+        var session = new PanelSession(engine ?? (() => { _reads++; return _engine; }), builder, () => PanelPreferences.Load(Preferences), look => look.Save(Preferences), action => { _performed.Add(action); return _performs; }, () => _hidden++);
         session.Changed += _shown.Add;
         return session;
     }
@@ -61,8 +63,23 @@ public sealed class PanelSessionTests : IDisposable
         session.Published(EngineEventKind.Courses);
         session.Open();
         session.Close();
+        int reads = _reads;
         session.Published(EngineEventKind.Courses);
         Assert.Single(_shown);
+        Assert.Equal(reads, _reads);
+    }
+
+    [Fact]
+    public void A_course_is_read_again_when_courses_change_but_not_for_the_progress_of_a_sync()
+    {
+        var session = Opened();
+        session.Toggle(Shown.Model.Courses[1]);
+        string first = Shown.Detail!.Main!.Text;
+        _documents[(Model.Course, 102)] = _documents[(Model.Course, 102)].Replace("MPI collective", "OpenMP");
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(first, Shown.Detail!.Main!.Text);
+        session.Published(EngineEventKind.Courses);
+        Assert.NotEqual(first, Shown.Detail!.Main!.Text);
     }
 
     [Fact]

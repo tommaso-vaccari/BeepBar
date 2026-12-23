@@ -26,7 +26,9 @@ internal sealed class TrayPanel
     private readonly Border _hero = new();
     private readonly Border _coursesHeader = new() { MinHeight = 32 };
     private readonly StackPanel _courses = new();
+    private readonly ScrollViewer _scroll;
     private readonly Border _footer = new() { Margin = new Thickness(0, 16, 0, 0), MinHeight = 56, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 0, 16, 0) };
+    private TextBlock _subtitle = new();
     private PanelContent? _shown;
     private Look _look;
 
@@ -39,15 +41,15 @@ internal sealed class TrayPanel
         (_session, _text) = (session, text);
         foreach (var height in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             _root.RowDefinitions.Add(new RowDefinition { Height = height });
-        var scroll = new ScrollViewer
+        _scroll = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new StackPanel { Spacing = 12, Margin = new Thickness(16, 0, 16, 0), Children = { _banner, _hero, _coursesHeader, _courses } },
         };
-        Grid.SetRow(scroll, 1);
+        Grid.SetRow(_scroll, 1);
         Grid.SetRow(_footer, 2);
         _root.Children.Add(_header);
-        _root.Children.Add(scroll);
+        _root.Children.Add(_scroll);
         _root.Children.Add(_footer);
         AutomationProperties.SetName(_root, "BeepBar");
         Name(_root, "tray.panel");
@@ -57,8 +59,6 @@ internal sealed class TrayPanel
         Name(_coursesHeader, "tray.coursesHeader");
         Name(_courses, "tray.courses");
         Name(_footer, "tray.footer");
-        // Said while the panel is open: a sync that starts, ends or stops changes the title.
-        AutomationProperties.SetLiveSetting(_header, AutomationLiveSetting.Polite);
 
         var stop = new KeyboardAccelerator { Key = (VirtualKey)0xbe, Modifiers = VirtualKeyModifiers.Control }; // Ctrl+. as on the Mac
         stop.Invoked += (_, e) =>
@@ -80,6 +80,13 @@ internal sealed class TrayPanel
         session.Changed += Show;
     }
 
+    /// <summary>The panel is about to show: from the top, whatever was scrolled and focused the last time.</summary>
+    public void Opening()
+    {
+        _scroll.ChangeView(null, 0, null, disableAnimation: true);
+        if (FocusedId() is not null) Focus("tray.sync", FocusState.Programmatic);
+    }
+
     private void Show(PanelContent content)
     {
         var (old, model) = (_shown, content.Model);
@@ -94,7 +101,10 @@ internal sealed class TrayPanel
             _footer.Background = _look.Brush("Fill");
         }
         if (old?.Model.CanOpenFolder != model.CanOpenFolder) Draw(_footer, Footer(model.CanOpenFolder));
-        if (old?.Model.Header != model.Header) Draw(_header, Header(model.Header));
+        // The progress is in the subtitle and moves ten times a second: a new Stop button each time would lose the click on it.
+        if (old is not null && old.Model.Header with { Subtitle = model.Header.Subtitle } == model.Header) Subtitle(model.Header.Subtitle);
+        else Draw(_header, Header(model.Header));
+        if (old is not null && old.Model.Header.Title != model.Header.Title) Announce(model.Header.Title);
         if (old is null || old.Model.Banner != model.Banner) Draw(_banner, model.Banner is { } banner ? Banner(banner) : null);
         if (old is null || old.Model.Hero != model.Hero) Draw(_hero, model.Hero switch { PanelLesson lesson => Lesson(lesson), PanelSummary summary => Summary(summary), _ => null });
         if (old is null || (old.Model.CoursesDetail, old.Look.Grid) != (model.CoursesDetail, content.Look.Grid)) Draw(_coursesHeader, CoursesHeader(model.CoursesDetail, content.Look.Grid));
@@ -104,6 +114,8 @@ internal sealed class TrayPanel
             Courses(content);
             redrawn = true;
         }
+        // Nothing to list yet, unless the engine says that there are no courses.
+        _courses.Visibility = _coursesHeader.Visibility = model.Courses.Count == 0 && model.Header.Tone == PanelTone.None ? Visibility.Collapsed : Visibility.Visible;
         if (!redrawn) return;
         if (focused is var (id, state)) Focus(id, state);
         Redrawn?.Invoke();
@@ -131,7 +143,7 @@ internal sealed class TrayPanel
         FrameworkElement? status = header.Tone switch
         {
             PanelTone.Ok => Status(Look.Check(11, _look.OnFill), "Ok"),
-            PanelTone.Warning => Status(new TextBlock { Text = "!", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.Black), IsTextScaleFactorEnabled = false, Margin = new Thickness(0, -1, 0, 1) }, "Warn"),
+            PanelTone.Warning => Status(Exclamation(), "Warn"),
             PanelTone.Paused => Status(Look.Icon("\uE769", 11, _look.Brush("Label")), "Fill2"),
             PanelTone.Syncing => new ProgressRing { Width = 24, Height = 24, MinWidth = 0, MinHeight = 0, Foreground = _look.Brush("New"), IsTabStop = false },
             _ => null,
@@ -145,9 +157,9 @@ internal sealed class TrayPanel
         texts.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         texts.ColumnDefinitions.Add(new ColumnDefinition());
         var title = _look.Text(header.Title, "BodyStrongLarge");
-        var subtitle = _look.Text(header.Subtitle, "Caption", "Secondary");
+        var subtitle = _subtitle = _look.Text("", "Caption", "Secondary");
+        Subtitle(header.Subtitle);
         subtitle.Margin = new Thickness(0, 1, 0, 0);
-        if (header.Subtitle.Length > 0) ToolTipService.SetToolTip(subtitle, header.Subtitle); // long ones are cut
         Grid.SetColumn(subtitle, 1);
         texts.Children.Add(title);
         texts.Children.Add(subtitle);
@@ -163,24 +175,40 @@ internal sealed class TrayPanel
             Grid.SetColumn(subtitle, under ? 0 : 1);
             Grid.SetColumnSpan(subtitle, under ? 2 : 1);
             Grid.SetRow(subtitle, under ? 1 : 0);
+            Redrawn?.Invoke();
         };
 
         bool stop = header.Button == PanelButton.Stop;
         var button = _look.IconButton("\uE895", _text(stop ? "stop_syncing_bdfb67" : "sync_now_875b23"), stop ? "tray.stop" : "tray.sync", 36,
             () => _session.Perform(new(stop ? PanelCommand.Stop : PanelCommand.Sync)));
-        if (stop) button.Content = new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = _look.Brush("Label") };
-        button.IsEnabled = header.ButtonEnabled;
+        if (stop) button.Content = Look.Icon("\uE73B", 10, _look.Brush("Label"));
+        Look.Enable(button, header.ButtonEnabled);
         button.Margin = new Thickness(0, 0, -2, 0);
         var row = Look.Row(10, status, texts, button);
-        AutomationProperties.SetName(_header, $"{header.Title}. {header.Subtitle}");
         return row;
 
-        Border Status(FrameworkElement mark, string fill)
+        Border Status(FrameworkElement mark, string fill) => Look.Dot(24, _look.Brush(fill), mark);
+
+        TextBlock Exclamation()
         {
-            mark.HorizontalAlignment = HorizontalAlignment.Center;
-            mark.VerticalAlignment = VerticalAlignment.Center;
-            return new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(12), Background = _look.Brush(fill), Child = mark };
+            var mark = _look.Text("!", "BodyStrong");
+            (mark.Foreground, mark.IsTextScaleFactorEnabled) = (_look.OnWarn, false);
+            return mark;
         }
+    }
+
+    private void Subtitle(string text)
+    {
+        if (_subtitle.Text == text) return;
+        _subtitle.Text = text;
+        ToolTipService.SetToolTip(_subtitle, text.Length > 0 ? text : null); // long ones are cut
+    }
+
+    /// <summary>Narrator says that a sync started, ended or stopped, not how far it is.</summary>
+    private void Announce(string title)
+    {
+        if (((Grid)_header.Child).Children.OfType<Button>().FirstOrDefault() is { } button)
+            FrameworkElementAutomationPeer.CreatePeerForElement(button).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, title, "tray.status");
     }
 
     private Button Banner(PanelBanner banner)
@@ -210,7 +238,7 @@ internal sealed class TrayPanel
         ((TextBlock)chip.Child).Foreground = color;
         var heading = new StackPanel { Spacing = 2, Children = { Look.Line(6, _look.Text(lesson.Eyebrow, "CaptionStrong", "Secondary"), chip), title } };
         var play = Look.Filled(Look.Icon(lesson.Fraction is null ? "\uE77B" : "\uF5B0", lesson.Fraction is null ? 16 : 13, _look.OnFill), lesson.Play.Label, "tray.next.play", fill, () => _session.Perform(lesson.Play.Action));
-        (play.Width, play.Height, play.CornerRadius) = (48, 48, new CornerRadius(24));
+        Look.Round(play, 48);
         ToolTipService.SetToolTip(play, lesson.Play.Label);
         // The picture and the title are the course: a click opens it, as on the Mac.
         var open = _look.Plain(Look.Row(12, Tile(lesson.Hue, 56), heading, null), lesson.OpenLabel, "tray.next.open", () => _session.Perform(new(PanelCommand.OpenCourse, lesson.CourseId)));
@@ -235,12 +263,8 @@ internal sealed class TrayPanel
     private Border Summary(PanelSummary summary)
     {
         string tone = summary.HasFiles ? "New" : "Ok";
-        var icon = new Border
-        {
-            Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = _look.Brush($"{tone}Background"),
-            Child = summary.HasFiles ? Look.Icon("\uE8A5", 14, _look.Brush("NewInk")) : Look.Check(12, _look.Brush("OkInk")),
-        };
-        ((FrameworkElement)icon.Child).HorizontalAlignment = HorizontalAlignment.Center;
+        var icon = Look.Dot(34, _look.Brush($"{tone}Background"),
+            summary.HasFiles ? Look.Icon("\uE8A5", 14, _look.Brush("NewInk")) : Look.Check(12, _look.Brush("OkInk")));
         var texts = new StackPanel { Children = { _look.Text(summary.Title, "Heading"), _look.Text(summary.Subtitle, "Caption", "Secondary") } };
         ToolTipService.SetToolTip(texts, summary.Subtitle);
         Button? show = null;
@@ -291,7 +315,6 @@ internal sealed class TrayPanel
     {
         var (courses, grid) = (content.Model.Courses, content.Look.Grid);
         _courses.Spacing = grid ? 8 : 2;
-        _courses.Visibility = _coursesHeader.Visibility = courses.Count == 0 && content.Model.Header.Tone == PanelTone.None ? Visibility.Collapsed : Visibility.Visible;
         if (courses.Count == 0) _courses.Children.Add(_look.Text(_text("no_synced_courses_049ad5"), "Caption", "Secondary"));
         for (int i = 0; i < courses.Count; i += grid ? 2 : 1)
         {
@@ -356,13 +379,12 @@ internal sealed class TrayPanel
         if (course.Updates > 0)
         {
             var count = _look.Text(course.Updates > 99 ? "99+" : $"{course.Updates}", "CaptionStrong");
-            (count.Foreground, count.HorizontalAlignment) = (_look.OnFill, HorizontalAlignment.Center);
-            art.Children.Add(new Border
-            {
-                MinWidth = 20, Height = 20, CornerRadius = new CornerRadius(10), Background = _look.Brush("New"), Padding = new Thickness(3, 0, 3, 0), Child = count,
-                BorderBrush = _look.Brush("LayerSolid"), BorderThickness = new Thickness(1.5),
-                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -6, -6, 0),
-            });
+            count.Foreground = _look.OnFill;
+            var badge = Look.Dot(20, _look.Brush("New"), count);
+            (badge.Width, badge.MinWidth, badge.Padding) = (double.NaN, 20, new Thickness(3, 0, 3, 0)); // two digits make it wider
+            (badge.BorderBrush, badge.BorderThickness) = (_look.Brush("LayerSolid"), new Thickness(1.5));
+            (badge.HorizontalAlignment, badge.VerticalAlignment, badge.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, -6, -6, 0));
+            art.Children.Add(badge);
         }
         var meta = Look.Row(5, course.Status is { } state ? Look.Dot(6, _look.Brush(Tone(state))) : null, _look.Text(course.Meta, "Caption", "Secondary"), null);
         var tile = new StackPanel { Spacing = 7, Children = { Look.Row(8, art, _look.Text(course.Title, "BodyStrong"), null), meta } };
@@ -398,11 +420,8 @@ internal sealed class TrayPanel
         else if (detail.Main is { } main)
         {
             bool files = main.Action.Command == PanelCommand.OpenCourseFiles;
-            var circle = new Border
-            {
-                Width = 27, Height = 27, CornerRadius = new CornerRadius(13.5), Background = files ? _look.Brush("NewBackground") : _look.CourseFill(hue),
-                Child = Look.Icon(files ? "\uE8A5" : detail.NeedsSignIn ? "\uE77B" : "\uF5B0", files || detail.NeedsSignIn ? 11 : 8, files ? _look.Brush("NewInk") : _look.OnFill),
-            };
+            var circle = Look.Dot(27, files ? _look.Brush("NewBackground") : _look.CourseFill(hue),
+                Look.Icon(files ? "\uE8A5" : detail.NeedsSignIn ? "\uE77B" : "\uF5B0", files || detail.NeedsSignIn ? 11 : 8, files ? _look.Brush("NewInk") : _look.OnFill));
             var amount = detail.Amount.Length > 0 ? _look.Text(detail.Amount, "Caption", "Secondary") : null;
             var play = _look.Raised(Look.Row(8, circle, _look.Text(main.Text, "Body"), amount), main.Label, $"tray.course.play[{index}]", () => _session.Perform(main.Action));
             (play.MinHeight, play.Padding) = (31, new Thickness(3, 0, 10, 0));
@@ -442,7 +461,7 @@ internal sealed class TrayPanel
         (open.MinHeight, open.MinWidth, open.Padding) = (40, 141, new Thickness(6, 0, 8, 0));
         open.HorizontalContentAlignment = HorizontalAlignment.Left;
         var folder = Command(0, "\uE8B7", "open_the_courses_folder_6fe6b3", PanelCommand.OpenFolder);
-        folder.IsEnabled = canOpenFolder;
+        Look.Enable(folder, canOpenFolder);
         return Look.Row(8, null, new Border { Child = open, HorizontalAlignment = HorizontalAlignment.Left },
             Look.Line(4, folder, Command(1, "\uE713", "settings_456822", PanelCommand.OpenSettings), Command(2, "\uE7E8", "quit_beepbar_337fc3", PanelCommand.Quit)));
 

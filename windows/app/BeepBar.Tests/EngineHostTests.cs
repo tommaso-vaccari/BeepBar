@@ -230,6 +230,30 @@ public sealed class EngineHostTests
             "network reachable=False metered=False", "power low=True"], _native.Signals);
     }
 
+    // ----- Panel -----
+
+    [Fact]
+    public void Changes_are_passed_on_after_the_tray_state_but_notifications_are_not()
+    {
+        Schedule(wanted: false);
+        var host = NewHost();
+        List<string> seen = [];
+        host.TrayChanged += _ => seen.Add("tray");
+        host.Published += kind => seen.Add($"{kind}");
+        _native.Raise(EngineEventKind.Courses, 1);
+        _native.Raise(EngineEventKind.Notification, 2);
+        _ui.Pump();
+        Assert.Equal(["tray", $"{EngineEventKind.Courses}"], seen);
+    }
+
+    [Fact]
+    public void Stop_cancels_the_running_sync()
+    {
+        Schedule(wanted: false);
+        NewHost().Engine.CancelSync();
+        Assert.Equal(["cancel"], _native.Signals);
+    }
+
     // ----- Quit -----
 
     [Fact]

@@ -41,6 +41,8 @@ internal sealed class Look
     /// <summary>A course colour dark enough for white on it.</summary>
     public SolidColorBrush CourseFill(long hue) => (SolidColorBrush)_light[$"Bb{CourseName(hue)}Brush"];
     public SolidColorBrush OnFill => (SolidColorBrush)_light["BbOnAccentBrush"];
+    /// <summary>On the yellow of a warning, which stays bright in both themes.</summary>
+    public SolidColorBrush OnWarn => (SolidColorBrush)_light["BbLabelBrush"];
     private static string CourseName(long hue) => $"Course{(hue % 10 + 10) % 10 + 1:00}";
 
     public static Color Mix(Color surface, Color tint, double strength)
@@ -86,8 +88,12 @@ internal sealed class Look
         };
     }
 
-    public static Border Dot(double size, Brush color) =>
-        new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = color, VerticalAlignment = VerticalAlignment.Center };
+    /// <summary>A disc, with something in its middle.</summary>
+    public static Border Dot(double size, Brush color, FrameworkElement? child = null)
+    {
+        if (child is not null) (child.HorizontalAlignment, child.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+        return new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = color, Child = child, VerticalAlignment = VerticalAlignment.Center };
+    }
 
     public static StackPanel Line(double spacing, params UIElement?[] parts)
     {
@@ -151,6 +157,11 @@ internal sealed class Look
         ToolTipService.SetToolTip(button, name);
         return button;
     }
+
+    public static void Round(Button button, double size) => (button.Width, button.Height, button.CornerRadius) = (size, size, new CornerRadius(size / 2));
+
+    /// <summary>The content has its own colours, so the disabled ones of WinUI would not show.</summary>
+    public static void Enable(Button button, bool enabled) => (button.IsEnabled, button.Opacity) = (enabled, enabled ? 1 : .4);
 
     private static Brush Fade(Brush fill, double opacity) => fill is SolidColorBrush solid ? new SolidColorBrush(solid.Color) { Opacity = solid.Opacity * opacity } : fill;
 

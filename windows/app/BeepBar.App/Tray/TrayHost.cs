@@ -161,7 +161,8 @@ internal sealed partial class TrayHost : IDisposable
     private Window CreatePanel()
     {
         var window = new Window { Title = "BeepBar", Content = _content(this), SystemBackdrop = new DesktopAcrylicBackdrop() };
-        var presenter = OverlappedPresenter.CreateForToolWindow();
+        // Not CreateForToolWindow: it keeps a 3 pixel frame, light on the dark panel and taken from the content.
+        var presenter = OverlappedPresenter.CreateForContextMenu();
         presenter.SetBorderAndTitleBar(false, false);
         presenter.IsResizable = presenter.IsMaximizable = presenter.IsMinimizable = false;
         presenter.IsAlwaysOnTop = true;

@@ -117,6 +117,7 @@ internal sealed partial class AppHost
     {
         var panel = new TrayPanel(_panel, _strings.GetString);
         panel.Redrawn += tray.Resize;
+        tray.PanelOpening += panel.Opening;
         return panel.Root;
     }
 
@@ -136,7 +137,10 @@ internal sealed partial class AppHost
 
     private async void OpenFolder()
     {
-        if (LiveEngine?.Read<SettingsModel>(0, out var settings) != Status.Ok || settings?.RootPath is not { Length: > 0 } root) { OpenWindow(); return; }
+        SettingsModel? settings = null;
+        try { LiveEngine?.Read(0, out settings); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        if (settings?.RootPath is not { Length: > 0 } root) { OpenWindow(); return; }
         // Off the UI thread: a folder on a network drive that is away takes seconds to answer.
         bool opened = await Task.Run(() =>
         {
@@ -146,7 +150,7 @@ internal sealed partial class AppHost
             catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy
             return true;
         });
-        if (!opened) OpenWindow();
+        if (!opened && !_quitting) OpenWindow(); // while quitting it would start BeepBar again
     }
 
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>

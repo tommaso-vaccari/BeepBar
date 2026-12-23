@@ -223,7 +223,7 @@ class Appcast(unittest.TestCase):
             self.assertEqual(enclosure.get("length"), str(path.stat().st_size))
             self.assertEqual(item.findtext(f"{SPARKLE}version"), "1.2.3")
             self.assertEqual(item.findtext(f"{SPARKLE}minimumSystemVersion"), "10.0")
-            self.assertEqual(item.findtext(f"{SPARKLE}releaseNotesLink"), "https://github.com/owner/BeepBar/blob/main/CHANGELOG.md")
+            self.assertEqual(item.findtext(f"{SPARKLE}releaseNotesLink"), "https://github.com/owner/BeepBar/blob/main/CHANGELOG-windows.md")
             # What WinSparkle checks: an Ed25519 signature of the file's bytes by SUPublicEDKey.
             wr.verify(self.public, path, enclosure.get(f"{SPARKLE}edSignature"))
 

@@ -33,6 +33,8 @@ extension BeepbarEngine {
     func finishCourseWorkForTesting() async {
         await courseRuntime.rootTask?.value
         await courseRuntime.refreshTask?.value
+        await courseRuntime.renameTask?.value
+        await courseRuntime.savedListTask?.value
         await settleCourseListIO()
         await awaitScopeWrites()
     }
@@ -48,7 +50,10 @@ extension WeBeepAuthenticationController {
         await waitForRootChangeForTesting()
     }
 
-    func waitForCourseListWriteForTesting() async { await settleCoursesForTesting() }
+    func waitForCourseListWriteForTesting() async {
+        await courseListPruneForTesting?.value
+        await settleCoursesForTesting()
+    }
 
     /// The saved list read again, as a window that opens during a run reads it.
     func restoreSavedCourseListForTesting() async {
@@ -72,14 +77,15 @@ extension WeBeepAuthenticationController {
     }
 }
 
-/// The engine's wall clock, moved by hand. Its sleeps end only when cancelled: no test here waits
-/// for a deadline.
+/// The engine's wall clock, moved by hand. A sleep that is already due returns at once, as the
+/// engine's barriers need; any other ends only when cancelled.
 final class ManualEngineClock: EngineClock {
     private let time = OSAllocatedUnfairLock(initialState: Date())
 
     func advance(by seconds: TimeInterval) { time.withLock { $0 += seconds } }
     func now() -> Date { time.withLock { $0 } }
     func sleep(until deadline: Date) async throws {
+        if deadline <= now() { return }
         for await _ in AsyncStream<Never>.makeStream().stream {}
         try Task.checkCancellation()
     }

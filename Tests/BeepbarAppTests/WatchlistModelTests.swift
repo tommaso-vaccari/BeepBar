@@ -47,6 +47,19 @@ struct WatchlistModelTests {
         lesson("d", title: "D", rank: 2, day: 1, fraction: 0.2, linked: true),
     ]
 
+    /// The subtitle's total: full length of a lesson not started, the rest of one in progress,
+    /// nothing for done or unavailable ones; the saved position counts, not the playing one; the
+    /// search doesn't change it.
+    @Test func subtitleTotalsTheTimeLeftToWatch() {
+        var playing = Self.lesson("b", minutes: 120, fraction: 0.9)
+        playing.savedFraction = 0.5
+        let lessons = [Self.lesson("a", minutes: 90), playing, Self.lesson("c", done: true)]
+        #expect(WatchlistModel.make(lessons: lessons, query: "").subtitle == "3 lezioni · ~3 h")
+        #expect(WatchlistModel.make(lessons: lessons, query: "zzz").subtitle == "3 lezioni · ~3 h")
+        #expect(WatchlistModel.make(lessons: lessons + [Self.lesson("d", minutes: nil)], query: "").subtitle == "4 lezioni · almeno 2 h")
+        #expect(WatchlistModel.make(lessons: [Self.lesson("d", minutes: 0)], query: "").subtitle == "1 lezione")
+    }
+
     /// Started lessons go to «Da continuare», the rest (not started, or done) to «In coda», linked
     /// ones to «Aggiunte da link» whatever their progress; groups keep this order. Fails if a rule or the order changes.
     @Test func groupsFollowTheBoard() {

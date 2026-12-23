@@ -7,7 +7,7 @@
 
 .EXAMPLE
   ./scripts/ci-local.ps1                 # = "Windows Core x64" on this machine
-  ./scripts/ci-local.ps1 -Arch arm64     # = "Windows Core arm64" (serial tests)
+  ./scripts/ci-local.ps1 -Arch arm64     # = "Windows Core arm64"
   ./scripts/ci-local.ps1 -Fast           # build + Core tests only, no DLL / C ABI / tray smokes
 
   See docs/ci.md.
@@ -42,17 +42,18 @@ Write-Host "::group::Windows environment ($Arch): scripts/windows/env.ps1"
 Write-Host '::endgroup::'
 
 # --- Tests and smokes -------------------------------------------------------------------------
+# One test at a time on both architectures. In parallel, Swift Testing starts all ~1,300 tests at
+# once and the 4-core runners starve them: each waits most of the run (x64 median 120 s of 160 s) and
+# the 10-second and one-minute limits fire first. Serially the whole run takes as long (arm64 158 s).
 if ($Arch -eq 'arm64') {
-    # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
-    # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s). No
-    # arm64 image has VS 2022, so the STL version gate is lifted for the C++ sources of
+    # No arm64 image has VS 2022, so the STL version gate is lifted for the C++ sources of
     # swift-crypto (BoringSSL), which use almost no STL.
     Invoke-Step 'Run the Core tests (arm64)' {
         swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
     }
     return
 }
-Invoke-Step 'Build and run supported Core tests' { swift test }
+Invoke-Step 'Build and run supported Core tests' { swift test --no-parallel }
 if ($Fast) { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }

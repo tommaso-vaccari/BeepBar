@@ -35,6 +35,9 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
         lock.withLock { gates[token] }?.open()
     }
 
+    /// The gate the fetches started so far wait on; a later `answer(hold: true)` gives the next ones another.
+    func gate(_ token: String) -> RunGate? { lock.withLock { gates[token] } }
+
     func validateToken(_ token: String) async throws -> WeBeepSiteInfo {
         let user = lock.withLock { () -> Int? in validations += 1; return users[token] }
         guard let user else { throw WeBeepAPIError.invalidToken }
@@ -97,6 +100,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var holdScopes = false
     private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
+    private var renameGate: PlainGate?
     private var failScopes: (any Error)?
     private var failOwnership = false
     private var ownerWrite: (@Sendable () async -> Void)?
@@ -142,6 +146,9 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     func failScopeReads(with error: any Error = Injected()) { lock.withLock { failScopes = error } }
     /// Holds the next `count` upserts until `releaseUpsert`.
     func holdNextUpserts(_ count: Int) { lock.withLock { holdUpserts = count } }
+
+    /// Holds the next rename, before the store does it, until `gate` opens.
+    func holdNextRename(_ gate: PlainGate) { lock.withLock { renameGate = gate } }
 
     func releaseScopeReads() {
         let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
@@ -216,7 +223,13 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
-        lock.withLock { events.append("rename") }
+        let gate = lock.withLock { () -> PlainGate? in
+            events.append("rename")
+            defer { renameGate = nil }
+            return renameGate
+        }
+        startedContinuation.yield("rename")
+        await gate?.wait()
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
 

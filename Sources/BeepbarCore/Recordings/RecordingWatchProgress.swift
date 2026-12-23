@@ -309,6 +309,51 @@ public struct StoredCourseWatchSummary: Codable {
     }
 }
 
+/// The time left to watch over a set of lectures that are not done: the one sum behind a course's
+/// summary and the Watchlist's total (#636). Done lectures are never added.
+public struct RemainingWatchTime: Equatable, Sendable {
+    /// Unrounded, so many partly watched lectures don't each lose half a minute.
+    private var minutes = 0.0
+    /// Lectures that added nothing because their length or their progress isn't known.
+    public private(set) var unknownCount = 0
+
+    public init() {}
+
+    /// `watched` is the fraction already watched, nil when the stored progress hasn't been read. A
+    /// length outside `0...RecmanRecording.maxPlausibleMinutes` is treated as unknown, whatever
+    /// the caller passed, so a damaged row can't make the sum overflow (see `maxPlausibleMinutes`).
+    public mutating func add(minutes length: Int?, watched: Double?) {
+        guard let length, (0...RecmanRecording.maxPlausibleMinutes).contains(length),
+              let watched = watched.flatMap(RecordingWatchProgress.clampedFraction) else {
+            unknownCount += 1
+            return
+        }
+        minutes += Double(length) * (1 - watched)
+    }
+
+    /// Whole minutes, rounded once over the sum. With every lecture capped the sum can't reach
+    /// `Int.max` in practice; the saturating conversion is a second guard, because `Int(_:)` traps
+    /// on an out-of-range Double and this runs on every listing and menu refresh.
+    public var roundedMinutes: Int { Self.whole(minutes.rounded()) }
+
+    /// "~45 min" or "~14 h", as `remainingTimeText`. With unknown lectures the sum is only a lower
+    /// bound and reads "at least 45 min" or "at least 14 h", rounded down so the bound holds.
+    /// Nil when there is nothing to show.
+    public var text: BilingualText? {
+        guard unknownCount > 0 else {
+            return RecordingWatchProgress.remainingTimeText(minutes: roundedMinutes).map { BilingualText($0, $0) }
+        }
+        let least = Self.whole(minutes.rounded(.down))
+        guard least > 0 else { return nil }
+        let time = least < 60 ? "\(least) min" : "\(least / 60) h"
+        return BilingualText("almeno " + time, "at least " + time)
+    }
+
+    private static func whole(_ value: Double) -> Int {
+        value < Double(Int.max) ? Int(value) : Int.max
+    }
+}
+
 /// The rules that turn player reports and the student's ticks into stored progress.
 public enum RecordingWatchProgress {
     /// At or past this fraction (inclusive) a closed lecture counts as watched: the last minutes
@@ -414,35 +459,22 @@ public enum RecordingWatchProgress {
     /// The summary of one course's archive rows. `entries` are the stored entries by recording id,
     /// `live` the in-memory fractions of lectures playing now (they replace the stored
     /// position). Every row counts in `total`; a row of unknown length adds no minutes and, when
-    /// not done, counts in `unknownDurationCount`. A length outside
-    /// `0...RecmanRecording.maxPlausibleMinutes` is treated as unknown, whatever the caller passed,
-    /// so a damaged row can't make the sum overflow (see `maxPlausibleMinutes`). Rows are expected
+    /// not done, counts in `unknownDurationCount` (see `RemainingWatchTime`). Rows are expected
     /// to have distinct ids, as the parser guarantees. Rows carry no date, so `next` is nil here:
     /// callers that have the recordings use `courseSummary(recordings:entries:live:newCount:)`.
     public static func courseSummary(_ rows: [(id: String, minutes: Int?)], entries: [String: RecordingWatchEntry], live: [String: Double]) -> CourseWatchSummary {
         var done = 0
-        var unknown = 0
-        var remaining = 0.0
+        var remaining = RemainingWatchTime()
         for row in rows {
             let entry = entries[row.id] ?? .untouched
             if entry.isCompleted {
                 done += 1
                 continue
             }
-            guard let minutes = row.minutes, (0...RecmanRecording.maxPlausibleMinutes).contains(minutes) else {
-                unknown += 1
-                continue
-            }
-            let watched = currentFraction(stored: entry.furthest, live: live[row.id])
-            remaining += Double(minutes) * (1 - watched)
+            remaining.add(minutes: row.minutes, watched: currentFraction(stored: entry.furthest, live: live[row.id]))
         }
-        // Rounded once over the whole course, so many partly watched lectures don't each lose
-        // half a minute. With every row capped the sum can't reach `Int.max` in practice; the
-        // saturating conversion is a second guard, because `Int(_:)` traps on an out-of-range
-        // Double and this runs on every listing and menu refresh.
-        let rounded = remaining.rounded()
-        let remainingMinutes = rounded < Double(Int.max) ? Int(rounded) : Int.max
-        return CourseWatchSummary(done: done, total: rows.count, remainingMinutes: remainingMinutes, unknownDurationCount: unknown)
+        return CourseWatchSummary(done: done, total: rows.count, remainingMinutes: remaining.roundedMinutes,
+                                  unknownDurationCount: remaining.unknownCount)
     }
 
     /// The rows-based `courseSummary` over full archive rows, with `next` filled in by

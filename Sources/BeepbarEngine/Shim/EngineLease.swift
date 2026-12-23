@@ -1,0 +1,172 @@
+// The engine slot outlives `destroy` for as long as anything can still write the data directory (#463).
+// Engine tasks capture the adapters they write through (settings, course scopes, root access, sync runner,
+// saved course list), so each adapter holds the slot's lease: the slot frees when the last one is gone.
+
+import BeepbarCore
+import Foundation
+
+/// Releases the slot when its last holder lets go. Holds nothing but the slot, so it cannot form a cycle.
+package final class EngineSlotLease: Sendable {
+    private let slot: EngineSlot
+
+    package init(_ slot: EngineSlot) { self.slot = slot }
+
+    deinit { slot.release() }
+}
+
+/// A resource and the lease. The resource is let go first, so its files are closed before the slot frees
+/// (Swift destroys stored properties only after `deinit` returns, in no promised order).
+package final class Leased<Value: Sendable>: @unchecked Sendable {
+    /// One element until `deinit`; an array only so it can be emptied there.
+    private var held: [Value]
+    private let lease: EngineSlotLease
+
+    package init(_ value: Value, _ lease: EngineSlotLease) {
+        held = [value]
+        self.lease = lease
+    }
+
+    var value: Value { held[0] }
+
+    deinit { held.removeAll() }
+}
+
+/// The settings store writes through this, its last write included (its `deinit` runs before its
+/// properties are released).
+final class LeasedSettingsFile: SettingsFile {
+    private let file: Leased<any SettingsFile>
+
+    init(_ file: any SettingsFile, _ lease: EngineSlotLease) { self.file = Leased(file, lease) }
+
+    func read() throws -> Data? { try file.value.read() }
+    func replace(with data: Data) throws { try file.value.replace(with: data) }
+    func moveAsideCorrupt() throws { try file.value.moveAsideCorrupt() }
+}
+
+struct LeasedCourseScopes: CourseScopeStore {
+    let store: Leased<any CourseScopeStore>
+
+    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await store.value.adoptRoot(root) }
+    func scopes(rootID: UUID) async throws -> [SyncScope] { try await store.value.scopes(rootID: rootID) }
+    func upsertScope(_ scope: SyncScope) async throws { try await store.value.upsertScope(scope) }
+    func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
+        try await store.value.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
+    }
+    func hasPendingFolderRename(rootID: UUID) async -> Bool { await store.value.hasPendingFolderRename(rootID: rootID) }
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await store.value.canonicalRoot(for: root) }
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        try await store.value.classifyRoot(root, owner: owner)
+    }
+    func rootID(rootPath: String) async throws -> UUID? { try await store.value.rootID(rootPath: rootPath) }
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await store.value.rootOwner(rootID: rootID) }
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID? {
+        try await store.value.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
+    }
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        try await store.value.bindRoot(id: id, owner: owner, stillValid: stillValid)
+    }
+}
+
+struct LeasedRootAccess: RootAccess {
+    let access: Leased<any RootAccess>
+
+    func resolve(pickedPath: String) async throws -> AccessibleRoot { try await access.value.resolve(pickedPath: pickedPath) }
+}
+
+struct LeasedSyncRunner: SyncRunner {
+    let runner: Leased<any SyncRunner>
+
+    func prepare() async throws { try await runner.value.prepare() }
+    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+        try await runner.value.synchronize(request, progress: progress)
+    }
+    func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts { try await runner.value.pendingChoices(rootID: rootID) }
+    func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {
+        try await runner.value.acknowledgeExcludedUpdates(updates, rootID: rootID)
+    }
+    func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {
+        try await runner.value.resolveConflict(id: id, resolution: resolution, rootPath: rootPath)
+    }
+    func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
+        try await runner.value.resolveChange(id: id, action: action, rootID: rootID, rootPath: rootPath)
+    }
+    func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] { try await runner.value.recover(rootID: rootID, rootPath: rootPath) }
+    func hasPendingModuleMoves(rootID: UUID) async -> Bool { await runner.value.hasPendingModuleMoves(rootID: rootID) }
+    func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {
+        try await runner.value.abandonPendingModuleMoves(rootID: rootID, rootPath: rootPath)
+    }
+}
+
+/// What an engine is built from, unleased. Tests pass fakes; `production` is the real one.
+package struct EngineEnvironment: Sendable {
+    package var clock: any EngineClock
+    package var log: any EngineLog
+    package var network: any NetworkStatus
+    package var power: any PowerStatus
+    package var credentials: any CredentialStore
+    package var settingsFile: any SettingsFile
+    package var accountValidator: @Sendable (MoodleSite) -> any AccountValidator
+    package var courseAPI: @Sendable (MoodleSite) -> any CourseListAPI
+    package var courseListDirectory: @Sendable () throws -> URL
+    package var courseScopes: any CourseScopeStore
+    package var rootAccess: any RootAccess
+    package var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
+
+    package init(
+        clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner
+    ) {
+        self.clock = clock
+        self.log = log
+        self.network = network
+        self.power = power
+        self.credentials = credentials
+        self.settingsFile = settingsFile
+        self.accountValidator = accountValidator
+        self.courseAPI = courseAPI
+        self.courseListDirectory = courseListDirectory
+        self.courseScopes = courseScopes
+        self.rootAccess = rootAccess
+        self.syncRunner = syncRunner
+    }
+
+    /// The engine's platform, with `lease` held by everything that writes the data directory.
+    package func platform(leasedBy lease: EngineSlotLease) -> EnginePlatform {
+        let runner = Leased(syncRunner, lease)
+        let directory = courseListDirectory
+        return EnginePlatform(
+            clock: clock, settings: JSONSettingsStore(file: LeasedSettingsFile(settingsFile, lease), clock: clock, log: log),
+            credentials: credentials, network: network, power: power, log: log,
+            accountValidator: accountValidator, courseAPI: courseAPI,
+            // The closure is a stored property of the store, so the lease lives as long as the store,
+            // which every list read and write holds until it has finished.
+            courseListCache: CourseListSnapshotStore { try withExtendedLifetime(lease) { try directory() } },
+            courseScopes: LeasedCourseScopes(store: Leased(courseScopes, lease)),
+            rootAccess: LeasedRootAccess(access: Leased(rootAccess, lease)),
+            syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) })
+    }
+}
+
+/// Why `create` returned NULL. `EngineStatus` is not an `Error`, so `Result` needs this wrapper.
+package struct EngineCreateError: Error {
+    package let status: EngineStatus
+    package init(_ status: EngineStatus) { self.status = status }
+}
+
+/// Builds engines for the C ABI. Parsing `config_json` and the production environment are in the shim.
+package enum EngineFactory {
+    /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
+    /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
+    package static func make(
+        language: AppLanguage, slot: EngineSlot, environment: () throws -> EngineEnvironment
+    ) -> Result<EngineHandle, EngineCreateError> {
+        guard slot.claim() else { return .failure(EngineCreateError(.busy)) }
+        let lease = EngineSlotLease(slot)
+        guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
+        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
+        let gate = EngineObserverGate()
+        engine.setObserver { event, generation in gate.deliver(event, generation) }
+        return .success(EngineHandle(engine: engine, gate: gate))
+    }
+}

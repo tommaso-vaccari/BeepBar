@@ -429,7 +429,9 @@ struct EngineNetworkTests {
     private func failedRefresh(_ h: RunHarness, _ error: WeBeepAPIError) async {
         h.install.api.answer(RunHarness.token, .failure(error))
         let fetches = h.install.api.fetchCount
-        #expect(h.engine.submit(.refreshCourses) == .ok)
+        // The watch exists only for a list on screen; showing it is itself the first request.
+        let command: EngineCommand = await h.engine.listVisibility.visible ? .refreshCourses : .setCourseListVisible(true)
+        #expect(h.engine.submit(command) == .ok)
         await h.until { [api = h.install.api] in api.fetchCount > fetches && !$0.courses.isLoading && $0.courses.loadError != nil }
     }
 

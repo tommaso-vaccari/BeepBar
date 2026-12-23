@@ -398,6 +398,12 @@ import BeepbarEngine
         let path = install.root.appending(path: old)
         try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
         try Data("local".utf8).write(to: path.appending(path: "local.txt"))
+        // The engine recovers the folder once, when it first grants it: the failed rename is
+        // left after that, as one that fails while the app runs.
+        let controller = install.launch(token: token)
+        controller.loadCourses()
+        await controller.waitForCourseLoadForTesting()
+        await controller.settleCoursesForTesting()
         let store = try FileStore(root: install.root)
         let identity = try #require(try await store.topLevelDirectoryIdentity(old))
         try await install.database.upsertScope(SyncScope(rootID: install.rootID, courseID: 1, displayName: name, localFolder: old, enabled: true, managedDirectory: identity))
@@ -407,7 +413,6 @@ import BeepbarEngine
             try await CourseFolderRenamer(database: install.database, fileStore: failingFlush, gate: RootOperationGate())
                 .rename(rootID: install.rootID, courseID: 1, from: old, to: "gpus-heterogeneous-systems")
         }
-        let controller = install.launch(token: token)
         controller.loadCourses()
         await controller.waitForCourseLoadForTesting()
         #expect(controller.recoveryBlocked)
@@ -670,6 +675,8 @@ import BeepbarEngine
         let operation = UUID()
         relaunched.setOperationForTesting(operation)
         await relaunched.refreshOnWindowOpen().value
+        // The engine reads the saved list in its own task.
+        await relaunched.settleCoursesForTesting()
         guard case .saved = relaunched.courseListFreshness else {
             Issue.record("The saved list was not shown during the sync: \(relaunched.courseListFreshness)")
             return

@@ -243,6 +243,8 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
             .selectedSite(before.selectedSite), .automaticSyncEnabled(before.automaticSyncEnabled),
             .automaticSyncInterval(before.automaticSyncInterval), .dataSaverEnabled(before.dataSaverEnabled),
             .notificationsEnabled(before.notificationsEnabled),
+            // The selection goes with the university, so it is held and delivered again with it.
+            .enabledCourseIDs(before.enabledCourseIDs),
         ])
         await harness.remove()
     }

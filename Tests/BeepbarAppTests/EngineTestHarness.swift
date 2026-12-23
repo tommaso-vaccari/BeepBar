@@ -33,6 +33,7 @@ extension BeepbarEngine {
     func finishCourseWorkForTesting() async {
         await courseRuntime.rootTask?.value
         await courseRuntime.refreshTask?.value
+        await courseRuntime.renameTask?.value
         await courseRuntime.savedListTask?.value
         await settleCourseListIO()
         await awaitScopeWrites()

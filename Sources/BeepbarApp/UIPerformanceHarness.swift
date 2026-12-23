@@ -264,43 +264,30 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-/// The `progress-burst` workload: 10,000 events from an off-main producer, fed to the same sink a
-/// real sync hands to `SyncCoordinator`, so D08's throttle decides off the main actor exactly as
-/// in production (#95, #96). Kept outside the opt-in entry point so the normal test build
-/// compiles and runs it: a burst that bypasses the sink, or a seam removed from the controller,
-/// fails `UIFixtureTests` instead of only the fixture build.
+/// The `progress-burst` workload: a running sync whose progress moves ten times, a frame apart, as
+/// the engine delivers it (it throttles the run's events itself, #95, #96). Kept outside the opt-in
+/// entry point so the normal test build compiles and runs it.
 @MainActor enum UIFixtureProgressBurst {
     nonisolated static let events = 10_000
 
-    /// `total` is the number of events (a multiple of ten); zero runs the same begin and end of a
-    /// run with no event in between, which #280's test uses as the baseline of publications.
-    /// Returns the burst's sink so a test can prove the run is closed: a late event must die in
-    /// the relay, off the main actor.
-    @discardableResult
-    static func run(_ controller: WeBeepAuthenticationController, events total: Int = events) async -> @Sendable (SyncProgress) async -> Void {
-        let operationID = UUID()
-        controller.setOperationForTesting(operationID)
-        let sink = controller.beginTransferForTesting(operationID, automatic: false)
+    /// `total` is the number of files (a multiple of ten); zero runs the same begin and end of a
+    /// run with no progress in between, which #280's test uses as the baseline of publications.
+    static func run(_ controller: WeBeepAuthenticationController, events total: Int = events) async {
+        controller.setOperationForTesting(UUID())
         let trace = PerformanceTrace.shared.begin("ui.fixtureProgressBurst", category: .ui)
-        await Task.detached {
-            // Ten bursts of 1,000 separated by a frame, so the throttle sees both back-to-back
-            // events and pauses rather than one uninterrupted stream.
-            for batch in 0..<10 {
-                for index in 0..<(total / 10) {
-                    let completed = batch * (total / 10) + index + 1
-                    await sink(SyncProgress(completed: completed, total: total, installed: completed, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-                }
+        if total > 0 {
+            for batch in 1...10 {
+                let completed = batch * (total / 10)
+                controller.showProgressForTesting(SyncProgress(completed: completed, total: total, installed: completed, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
                 try? await Task.sleep(for: .milliseconds(16))
             }
-        }.value
+        }
         PerformanceTrace.shared.end("ui.fixtureProgressBurst", category: .ui, state: trace)
-        // Retire the run as `endOperation` would, so a later cycle starts from a closed stream.
-        controller.progressStore.closeCurrentRun()
         controller.setOperationForTesting(nil)
         controller.setSyncStateForTesting(.readyUnchecked)
-        return sink
     }
 }
+
 /// The wall clock, moved forward by hand: the engine's freshness window reads it (#277).
 private struct UIFixtureClock: EngineClock {
     private let offset = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)

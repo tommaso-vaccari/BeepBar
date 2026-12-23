@@ -275,6 +275,13 @@ extension BeepbarEngine {
             }
             saveConfirmedCourseList(fetched.courses, token: token)
         case .failure(let error):
+            // No list, but the records may have changed behind the engine (the host's own recovery
+            // finishes a pending rename): a later switch must not write an old name back (#183).
+            await rereadFolderNames(stamp: stamp)
+            guard isLive() else {
+                platform.log.log(.info, "stale course refresh discarded")
+                return
+            }
             state.courses.isLoading = false
             courseRuntime.lastRefreshError = error
             if error is CancellationError {
@@ -316,6 +323,22 @@ extension BeepbarEngine {
         events.append(.courses)
         publish(events, rejection: nil)
         if folderAuthorized { await rootWasAuthorized() }
+    }
+
+    /// Takes the folder names the database holds now, for the courses that already have one.
+    /// A failed read keeps the names as they are.
+    private func rereadFolderNames(stamp: CourseStamp) async {
+        guard !courseRuntime.folders.isEmpty else { return }
+        await courseRuntime.scopeWriteTask?.value
+        guard isCurrent(stamp), let store = platform.courseScopes, let rootID = authorizedRoot?.id,
+              let scopes = try? await store.scopes(rootID: rootID), isCurrent(stamp) else { return }
+        var changed = false
+        for scope in scopes where !scope.localFolder.isEmpty {
+            guard let known = courseRuntime.folders[scope.courseID], known != scope.localFolder else { continue }
+            courseRuntime.folders[scope.courseID] = scope.localFolder
+            changed = true
+        }
+        if changed { rebuildCourseSnapshot() }
     }
 
     /// Reconciles a confirmed list with the root's records: renames folders of courses whose name

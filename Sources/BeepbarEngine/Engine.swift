@@ -188,6 +188,9 @@ public struct EnginePlatform: Sendable {
     /// The account 4.0.x recorded as the last accepted one (`PriorAccount.read`), asked once, at the
     /// first launch that records folder owners; `nil`: no evidence.
     public var priorAccount: (@Sendable () -> PriorAccount?)?
+    /// Whether a deferred automatic run also waits for a network change. `false` on macOS, where the
+    /// system scheduler's retry is the only one (#464, D6); the course list's watch is not affected.
+    public var watchesNetworkForSchedule: Bool
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -197,7 +200,7 @@ public struct EnginePlatform: Sendable {
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
         courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil,
-        priorAccount: (@Sendable () -> PriorAccount?)? = nil
+        priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true
     ) {
         self.clock = clock
         self.settings = settings
@@ -214,6 +217,7 @@ public struct EnginePlatform: Sendable {
         self.materials = materials
         self.courseFolders = courseFolders
         self.priorAccount = priorAccount
+        self.watchesNetworkForSchedule = watchesNetworkForSchedule
     }
 }
 

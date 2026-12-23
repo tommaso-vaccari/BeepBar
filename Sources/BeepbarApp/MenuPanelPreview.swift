@@ -1,4 +1,5 @@
 #if DEBUG
+import BeepbarEngine
 import AppKit
 import SwiftUI
 import BeepbarCore
@@ -176,10 +177,7 @@ import BeepbarCore
         authentication.setMenuPanelRecordingsForTesting(enabled: state != .norec, needsSignIn: state == .polimi)
         if state == .syncing {
             // The board's running sync, «7 di 11 file», through the progress store's own path.
-            let store = authentication.progressStore
-            let run = store.reset(automatic: false)
-            let progress = SyncProgress(completed: 7, total: 11, added: 0, updated: 0, preservedLocal: 0, unchanged: 7, conflicts: 0, failures: 0, perCourse: [])
-            if let accepted = store.accept(progress, run: run) { _ = store.receive(accepted, run: run) }
+            authentication.progressStore.show(SyncProgress(completed: 7, total: 11, added: 0, updated: 0, preservedLocal: 0, unchanged: 7, conflicts: 0, failures: 0, perCourse: []))
         }
         authentication.menuPanelStateOverride = state
         authentication.refreshMenuPanel()

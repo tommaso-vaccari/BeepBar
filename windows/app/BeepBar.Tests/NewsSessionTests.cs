@@ -286,6 +286,23 @@ public sealed class NewsSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_list_of_other_lines_makes_the_cards_wait_too()
+    {
+        // As many lines, but a day is lower than a file: the page gets shorter and can scroll the cards.
+        var session = Session();
+        int lines = Shown.Lines.Count;
+        Publish(session, Model.News, EngineEventKind.News, news =>
+        {
+            var items = news["items"]!.AsArray();
+            items.RemoveAt(0);
+            items[^1]!["date"] = "2026-11-02T09:00:00Z";
+        });
+        Assert.Equal(lines, Shown.Lines.Count);
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Empty(_resolved);
+    }
+
+    [Fact]
     public void Nor_does_it_reach_the_option_that_a_message_pushes_under_the_pointer()
     {
         var session = Session();

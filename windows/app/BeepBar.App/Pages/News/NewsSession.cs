@@ -147,8 +147,8 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
         var (before, page) = (_shown, builder.Build(_source, _tab, _filter, _problem));
         _shown = page;
         _draw(page);
-        // After the drawing, which can take longer than a double click. A shorter list can scroll the cards too.
-        if (before is null || before.Problem != page.Problem || !before.Cards.SequenceEqual(page.Cards) || before.Lines.Count != page.Lines.Count) _touched = time.GetTimestamp();
+        // After the drawing, which can take longer than a double click. Another list can scroll the cards too.
+        if (before is null || before.Problem != page.Problem || !before.Cards.SequenceEqual(page.Cards) || !before.Lines.SequenceEqual(page.Lines)) _touched = time.GetTimestamp();
     }
 
     private T? Read<T>() where T : class, IReadModel

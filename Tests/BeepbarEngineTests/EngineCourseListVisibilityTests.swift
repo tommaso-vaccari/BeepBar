@@ -308,4 +308,123 @@ struct EngineCourseListVisibilityTests {
         await apply(h, .acknowledgeNotifications(upToID: 0))
         #expect(fetches(h) == before && !h.snapshot.courses.isLoading)
     }
+
+    // MARK: a folder change drops the request in flight
+
+    private func makeWithFolders() async throws -> (RunHarness, String) {
+        let h = try await RunHarness.make(confirm: false, withAccess: true)
+        let other = h.install.root.appendingPathComponent("other-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        return (h, other.path)
+    }
+
+    private func applied(_ h: RunHarness, _ command: EngineCommand) async {
+        let generation = h.snapshot.generation
+        #expect(h.engine.submit(command) == .ok)
+        await h.until { $0.generation > generation }
+    }
+
+    /// A request held in flight: `command` starts it.
+    private func holding(_ h: RunHarness, _ command: EngineCommand) async {
+        h.install.api.answer(RunHarness.token, .success(courses), hold: true)
+        await applied(h, command)
+        #expect(h.snapshot.courses.isLoading)
+    }
+
+    private func choose(_ h: RunHarness, _ path: String) async {
+        #expect(h.engine.submit(.setRoot(path)) == .ok)
+        await h.until { $0.settings.rootPath == path }
+    }
+
+    /// Lets the held answers through and waits for what is in flight.
+    private func release(_ h: RunHarness, _ token: String = RunHarness.token) async {
+        h.install.api.release(token)
+        await h.until { !$0.courses.isLoading }
+        await h.engine.awaitScopeWrites()
+    }
+
+    @Test(arguments: [false, true])
+    func aFolderChosenDuringAFirstLoadGetsTheList(explicit: Bool) async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await holding(h, explicit ? .refreshCourses : .setCourseListVisible(true))
+        await choose(h, other)
+        #expect(h.snapshot.courses.isLoading, "the dropped request was not made again")
+        await release(h)
+        #expect(h.snapshot.courses.freshness == .current && h.snapshot.courses.courses.count == 2)
+        #expect(fetches(h) == 2)
+    }
+
+    /// An explicit request is owed also when a request the visible list had started answered for it.
+    @Test func anExplicitRequestOutlivesHidingTheList() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await holding(h, .setCourseListVisible(true))
+        await applied(h, .refreshCourses)
+        await applied(h, .setCourseListVisible(false))
+        await choose(h, other)
+        #expect(h.snapshot.courses.isLoading)
+        await release(h)
+        #expect(h.snapshot.courses.freshness == .current && fetches(h) == 2)
+    }
+
+    @Test func aListHiddenSinceItsRequestIsNotAskedForAgain() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await holding(h, .setCourseListVisible(true))
+        await applied(h, .setCourseListVisible(false))
+        await choose(h, other)
+        #expect(!h.snapshot.courses.isLoading)
+        await release(h)
+        #expect(h.snapshot.courses.freshness == .unknown && fetches(h) == 1)
+        // Nothing is left owed for a later folder.
+        await choose(h, h.install.root.path)
+        #expect(!h.snapshot.courses.isLoading && fetches(h) == 1)
+    }
+
+    /// The replacement follows the watch's rules: a connection failure with the list visible waits for the network.
+    @Test func aReplacementThatFailsForTheConnectionWatches() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        h.install.fakes.network.update(reachable: false, constraint: .none)
+        await holding(h, .setCourseListVisible(true))
+        h.install.api.answer(RunHarness.token, .failure(WeBeepAPIError.network(.offline)))
+        await choose(h, other)
+        await release(h)
+        await h.until { !$0.courses.isLoading && $0.courses.loadError != nil }
+        await h.install.fakes.network.waitForWatchers(1)
+    }
+
+    /// A folder only remembered while signed out is resolved at sign-in, here to another path.
+    @Test func aFolderResolvedElsewhereAtSignInStillGetsTheList() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await apply(h, .signOut)
+        let picked = h.install.root.appendingPathComponent("picked", isDirectory: true).path
+        await choose(h, picked)
+        // The same folder under another path by the time of the sign-in.
+        h.install.access.map(picked, to: AccessibleRoot(path: other))
+        await show(h)
+        let before = fetches(h)
+        h.install.api.answer("again", userID: 1, .success(courses), hold: true)
+        h.install.fakes.validator.answer("again", .success(FakeAccountValidator.info(userID: 1)))
+        let callback = try #require(URL(string: "moodlemobile://token=" + Data("site:::again".utf8).base64EncodedString()))
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback, cookies: [])) == .ok)
+        await h.until { $0.settings.rootPath == other }
+        #expect(h.snapshot.courses.isLoading, "the dropped request was not made again")
+        await release(h, "again")
+        #expect(h.snapshot.courses.freshness == .current && fetches(h) == before + 2)
+    }
+
+    @Test func signingOutDuringTheReplacementEndsIt() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await holding(h, .setCourseListVisible(true))
+        await choose(h, other)
+        #expect(h.snapshot.courses.isLoading)
+        await applied(h, .signOut)
+        await release(h)
+        #expect(h.snapshot.account.state == .notConnected && h.snapshot.courses.courses.isEmpty)
+        #expect(h.snapshot.courses.freshness == .unknown && !h.snapshot.courses.isLoading)
+    }
 }

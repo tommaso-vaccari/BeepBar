@@ -408,6 +408,8 @@ extension BeepbarEngine {
     func forgetCourses() {
         stopCourseWatch()
         listVisibility.wantsRefresh = false
+        listVisibility.replacementDue = false
+        listVisibility.askedByHost = false
         listVisibility.confirmation = nil
         courseRuntime.refreshSerial += 1
         courseRuntime.list = []

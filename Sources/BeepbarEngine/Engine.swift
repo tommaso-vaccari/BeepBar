@@ -739,7 +739,10 @@ public actor BeepbarEngine {
         case .refreshCourses:
             let outcome = beginRefresh()
             // Asked by the user: a new attempt, and if it fails for the connection a new episode.
-            if retryOf == nil, outcome.rejection == nil { stopCourseWatch() }
+            if retryOf == nil, outcome.rejection == nil {
+                listVisibility.askedByHost = true
+                stopCourseWatch()
+            }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses

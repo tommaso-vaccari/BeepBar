@@ -54,7 +54,10 @@ extension BeepbarEngine {
             platform.log.log(.info, "stale credential check discarded")
             return
         }
-        guard state.account.accountEpoch == stamp.account, courseSite.id == stamp.site, state.account.state != .notConnected else {
+        // The answer is about one token: if another is stored by now, it says nothing about it, not even
+        // that it expired. The next check or refresh asks about the stored one.
+        guard state.account.accountEpoch == stamp.account, courseSite.id == stamp.site, state.account.state != .notConnected,
+              (try? platform.credentials.load()) == token else {
             platform.log.log(.info, "stale credential check discarded")
             state.account.credentialCheck = nil
             publish([.account], rejection: nil)
@@ -81,10 +84,11 @@ extension BeepbarEngine {
                 }
                 // What a sign-out followed by a sign-in forgets, without touching the stored token.
                 resetAccount()
-                listVisibility.wantsRefresh = listVisibility.visible
             } else {
                 clearFailureRecords()
             }
+            // A visible list the expiry kept from loading loads now; one still current is not asked again.
+            listVisibility.wantsRefresh = listVisibility.visible
             state.account.state = .connected
             state.account.feedback = nil
             state.account.userID = info.userID

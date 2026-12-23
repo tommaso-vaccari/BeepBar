@@ -33,6 +33,7 @@ public struct AccountSnapshot: Sendable, Equatable {
     /// The Moodle web service functions of that same answer; empty when `displayName` could not be set either.
     public internal(set) var availableFunctions: Set<String> = []
     /// `nil` until a `.verifyCredential`; cleared by a sign-in attempt, a sign-out and an account change.
+    /// Back to `nil` after `.running`, the answer was dropped: the check has no outcome.
     public internal(set) var credentialCheck: CredentialCheck? = nil
 }
 

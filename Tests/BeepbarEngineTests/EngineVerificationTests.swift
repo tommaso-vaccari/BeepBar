@@ -187,6 +187,55 @@ struct EngineVerificationTests {
         #expect(verified.fingerprint == CourseListSnapshot.credentialFingerprint(token: "B", siteID: MoodleSite.site(id: nil).id))
     }
 
+    /// The token is replaced behind the engine during the check: the answer about the old one neither
+    /// names nor expires the account of the new one.
+    @Test(arguments: [true, false])
+    func anAnswerAboutATokenNoLongerStoredIsDropped(_ accepted: Bool) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await refresh(app)
+        let result: Result<WeBeepSiteInfo, any Error> = accepted
+            ? .success(FakeAccountValidator.info(userID: 1)) : .failure(WeBeepAPIError.invalidToken)
+        install.fakes.validator.answer("A", result, hold: true)
+        #expect(app.engine.submit(.verifyCredential) == .ok)
+        for await token in install.fakes.validator.started where token == "A" { break }
+        install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 2)))
+        install.api.answer("B", userID: 2, .success([remoteCourse(7, "Chimica")]))
+        try install.fakes.credentials.save("B")
+        #expect(app.engine.submit(.refreshCourses) == .ok)
+        await engines.until(app.engine, app.recorder) { $0.root.state == .differentOwner }
+        let userID = app.engine.snapshot().account.userID
+
+        install.fakes.validator.release("A")
+        await engines.staleMessage(install, "stale credential check discarded")
+
+        let snapshot = app.engine.snapshot()
+        #expect(snapshot.account.credentialCheck == nil)
+        #expect(snapshot.account.state == .connected)
+        #expect(snapshot.account.userID == userID)
+        #expect(!snapshot.settings.credentialExpired)
+        #expect(snapshot.root.state == .differentOwner)
+    }
+
+    /// The list became visible while the sign-in was expired, so it could not load.
+    @Test func aVisibleListLoadsOnceTheExpiryIsLifted() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.fakes.settings.set(.bool(true), for: EngineSettings.Key.credentialExpired)
+        let app = await start(install)
+        #expect(app.engine.submit(.setCourseListVisible(true)) == .ok)
+
+        await verify(app)
+        await engines.until(app.engine, app.recorder) { $0.courses.freshness == .current && !$0.courses.isLoading }
+        #expect(app.engine.snapshot().courses.courses.count == 2)
+        #expect(install.api.fetchCount == 1)
+
+        await verify(app)
+        #expect(!app.engine.snapshot().courses.isLoading, "a current list was asked for again")
+        #expect(install.api.fetchCount == 1)
+    }
+
     @Test func aCheckIsRefusedWithoutAnAccountOrWhileOneRuns() async throws {
         let install = try await Install.make()
         defer { install.remove() }

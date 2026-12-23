@@ -97,6 +97,24 @@ struct EngineSiteChangeTests {
         #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
     }
 
+    /// A folder of another university than the one being left keeps its records: its owner did not leave it.
+    @Test func leavingAnotherUniversityDoesNotTouchTheFolder() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await refresh(app)
+        await changeSite(app, to: Self.secondSite)
+        await app.engine.awaitScopeWrites()
+        let scope = try #require(try await install.database.scopes(rootID: install.rootID).first { $0.courseID == 1 })
+        try await install.database.upsertScope(SyncScope(
+            rootID: scope.rootID, courseID: scope.courseID, displayName: scope.displayName, localFolder: scope.localFolder, enabled: true))
+
+        await run(app, .updateSettings([.moodleSite(nil)]))
+        await app.engine.awaitScopeWrites()
+
+        #expect(try await enabledScopes(install) == [1])
+    }
+
     /// The records are turned off before anything reads them again, however slow the write is.
     @Test func aSlowWriteIsStillSeenByTheNextReadOfTheRecords() async throws {
         let install = try await Install.make()

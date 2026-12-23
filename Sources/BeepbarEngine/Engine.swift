@@ -738,12 +738,13 @@ public actor BeepbarEngine {
             // A double optional: `.moodleSite(nil)` names the default site and is not "no site".
             var newSite: String?? = nil
             for case .moodleSite(let v) in changes { newSite = .some(v) }
-            let changesSite = newSite.map { MoodleSite.site(id: $0).id != MoodleSite.site(id: state.settings.moodleSite).id } ?? false
+            let previousSite = MoodleSite.site(id: state.settings.moodleSite).id
+            let changesSite = newSite.map { MoodleSite.site(id: $0).id != previousSite } ?? false
             if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
                 rejection = .state
             } else if updateSettings(changes) {
                 event = .settings
-                if changesSite { extra = siteChanged() }
+                if changesSite { extra = siteChanged(from: previousSite) }
             }
         case .wait(let deadline):
             let clock = platform.clock

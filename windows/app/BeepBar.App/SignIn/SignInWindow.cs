@@ -25,6 +25,9 @@ internal sealed partial class SignInWindow : Window
     private readonly DispatcherQueueTimer _retry;
     private bool _closed;
 
+    /// <summary>For the check, which answers for the site.</summary>
+    public Action<CoreWebView2>? Prepare { get; init; }
+
     /// <summary>False when Windows has no WebView2: the window would stay empty.</summary>
     public static bool IsRuntimeInstalled
     {
@@ -113,6 +116,7 @@ internal sealed partial class SignInWindow : Window
             // A cancelled navigation is one of the steps above, not a failure: starting over would never end.
             else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled && _flow.Retry()) _retry.Start();
         };
+        Prepare?.Invoke(core);
         Load();
     }
 

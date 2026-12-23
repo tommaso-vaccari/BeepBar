@@ -1,0 +1,56 @@
+using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Windows.Storage.Streams;
+
+namespace BeepBar.App;
+
+/// <summary>The whole sign-in in the real browser, with a site that this check answers for: no network, no account.</summary>
+internal static class SignInCheck
+{
+    private const string Token = "moodlemobile://token=c2lnbmF0dXJlOjo6VG9rZW4rLw==";
+
+    public static async Task RunAsync(Func<string, string> text)
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "BeepBar-sign-in-check-" + Guid.NewGuid().ToString("N"));
+        var site = MoodleSite.With(null);
+        var asked = new List<string>();
+        var done = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var clock = Stopwatch.StartNew();
+        int answers = 0;
+        var window = new SignInWindow(site, folder, text, Microsoft.UI.Xaml.ElementTheme.Default, address => { answers++; done.TrySetResult(address); })
+        {
+            Prepare = core =>
+            {
+                core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+                core.WebResourceRequested += (_, e) =>
+                {
+                    asked.Add(e.Request.Uri);
+                    string path = new Uri(e.Request.Uri).AbsolutePath;
+                    // A token nobody asked for, a page of another program and the landing page; then the token that was asked for.
+                    string body = path.EndsWith("/launch.php", StringComparison.Ordinal) ? $"<script>location='{Token}'</script>"
+                        : path.EndsWith("/index.php", StringComparison.Ordinal) ? "<script>location='moodlemobile://token=bm9ib2R5'; setTimeout(()=>{location='/my/'},200)</script>" : "";
+                    e.Response = core.Environment.CreateWebResourceResponse(Stream(body), 200, "OK", "Content-Type: text/html");
+                };
+            },
+        };
+        window.Closed += (_, _) => closed.TrySetResult();
+        window.Activate();
+        if (await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(20))) != done.Task)
+        {
+            window.Close();
+            throw new InvalidOperationException("Sign-in: no token after 20 s. Asked for: " + string.Join(", ", asked));
+        }
+        long took = clock.ElapsedMilliseconds;
+        await closed.Task;
+        var failures = new List<string>();
+        if (await done.Task != Token || answers != 1) failures.Add("the engine gets the address as the site wrote it, once");
+        if (!asked.Any(address => address.StartsWith(site.LoginUri, StringComparison.Ordinal))) failures.Add("it starts at the sign-in page");
+        for (int i = 0; Directory.Exists(folder) && i < 100; i++) await Task.Delay(100);
+        if (Directory.Exists(folder)) failures.Add("the browser's files are gone 10 s after the window");
+        if (failures.Count > 0) throw new InvalidOperationException("Sign-in: " + string.Join("; ", failures));
+        Console.WriteLine($"Sign-in: token after {took} ms, files gone after {clock.ElapsedMilliseconds} ms");
+    }
+
+    private static IRandomAccessStream Stream(string body) => new MemoryStream(System.Text.Encoding.UTF8.GetBytes(body)).AsRandomAccessStream();
+}

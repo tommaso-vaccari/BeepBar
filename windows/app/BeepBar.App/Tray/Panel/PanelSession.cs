@@ -56,12 +56,16 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
         Refresh();
     }
 
-    public void SetGrid(bool grid)
+    /// <summary>How the panel draws the courses, for the settings too.</summary>
+    public PanelPreferences Preferences => _look ??= load();
+
+    public void SetGrid(bool grid) => SetPreferences(Preferences with { Grid = grid });
+
+    public void SetPreferences(PanelPreferences look)
     {
-        if (_look is null || _look.Grid == grid) return;
-        _look = _look with { Grid = grid };
-        save(_look);
-        Refresh();
+        if (Preferences == look) return;
+        save(_look = look);
+        if (_open) Refresh();
     }
 
     /// <summary>A click on a course: its actions open in place, one course at a time.</summary>

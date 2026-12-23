@@ -31,6 +31,7 @@ internal sealed partial class AppHost
     private HomeSession? _home;
     private NewsSession? _news;
     private CourseSession? _course;
+    private SettingsSession? _settings;
     private FrameworkElement? _panelRoot;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
@@ -107,7 +108,13 @@ internal sealed partial class AppHost
             _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
             _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
             _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
-            var view = new ShellView(_shell, _home, _news, _course, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+            _settings = new SettingsSession(() => LiveEngine, _strings.GetString, new SettingsHost
+            {
+                Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
+                SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
+                OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
+            }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+            var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
             _main = new MainWindow(view);
             _main.Activated += (_, e) =>
@@ -116,9 +123,10 @@ internal sealed partial class AppHost
                 _news?.Activated(active);
                 _home?.Activated(active);
                 _course?.Activated(active);
+                _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); (_main, _shell, _home, _news, _course) = (null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); _settings.Close(); (_main, _shell, _home, _news, _course, _settings) = (null, null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
@@ -190,6 +198,17 @@ internal sealed partial class AppHost
         _look.Save(LookFile);
         (_main?.Content as ShellView)?.ShowTheme(theme);
         if (_panelRoot is { } panel) panel.RequestedTheme = theme.ToElementTheme();
+    }
+
+    private void SetPalette(Palette palette)
+    {
+        _look = _look with { Palette = palette };
+        _look.Save(LookFile);
+        Look.Use(palette);
+        (_main?.Content as ShellView)?.Recolour();
+        if (_panelRoot is not { } panel) return;
+        panel.RequestedTheme = panel.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        panel.RequestedTheme = _look.Theme.ToElementTheme();
     }
 
     private void SetLayout(HomeLayout layout)
@@ -308,6 +327,7 @@ internal sealed partial class AppHost
         host.Published += kind => _home?.Published(kind);
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
+        host.Published += kind => _settings?.Published(kind);
         host.ReadTray();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
@@ -317,6 +337,7 @@ internal sealed partial class AppHost
             _home?.EngineStarted();
             _news?.EngineStarted();
             _course?.EngineStarted();
+            _settings?.EngineStarted();
         });
         return host;
     }

@@ -177,6 +177,17 @@ public sealed class PanelSessionTests : IDisposable
         Assert.True(Shown.Look.Grid);
     }
 
+    [Fact]
+    public void The_settings_change_the_panel_while_it_is_closed_and_while_it_is_open()
+    {
+        var session = Session();
+        session.SetPreferences(session.Preferences with { Progress = PanelProgress.Pie });
+        session.Open();
+        Assert.Equal(PanelProgress.Pie, Shown.Look.Progress);
+        session.SetPreferences(new(Grid: true));
+        Assert.Equal((new PanelPreferences(Grid: true), new PanelPreferences(Grid: true)), (Shown.Look, Session().Preferences));
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("null")]

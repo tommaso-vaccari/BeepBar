@@ -5,7 +5,7 @@ name: Windows Installer
 on:
   pull_request:
     branches: [dev, windows, main]
-    paths: &paths
+    paths:
       - 'windows/installer/**'
       - 'scripts/windows/build-msi.ps1'
       - 'scripts/windows/smoke-msi.ps1'
@@ -13,7 +13,20 @@ on:
       - '.github/workflows/windows-installer.yml'
   push:
     branches: [windows]
-    paths: *paths
+    # What goes into the package, on top of the installer's own files. Only after a merge: too slow for every PR.
+    paths:
+      - 'windows/installer/**'
+      - 'scripts/windows/build-msi.ps1'
+      - 'scripts/windows/smoke-msi.ps1'
+      - 'scripts/windows_release.py'
+      - '.github/workflows/windows-installer.yml'
+      - 'windows/app/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'Sources/BeepbarCore/**'
+      - 'Sources/BeepbarEngine/**'
+      - 'Sources/BeepbarHeadless/**'
+      - 'Sources/BeepbarHeadlessSwift/**'
   workflow_dispatch:
 
 concurrency:

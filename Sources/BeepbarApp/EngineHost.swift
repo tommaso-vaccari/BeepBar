@@ -68,7 +68,8 @@ import Foundation
     private var inputs: Inputs
     private var mirror: EngineSnapshotMirror?
     private let shutdownReady: AsyncStream<Void>
-    private var waiters: [(isDone: (EngineSnapshot) -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
+    private var waiters: [Int: (isDone: (EngineSnapshot) -> Bool, continuation: CheckedContinuation<Void, Never>)] = [:]
+    private var waiterCount = 0
     /// `.wait` commands accepted, and `.completeLogin` commands accepted: the engine numbers them
     /// in this order.
     private var waitsRequested = 0
@@ -148,8 +149,21 @@ import Foundation
         let status = submit(.refreshCourses)
         guard status == .ok else { return status }
         await settle()
-        await wait { !$0.courses.isLoading }
+        await finishCourseRefresh()
         return .ok
+    }
+
+    /// Returns once no course list request is in flight.
+    func finishCourseRefresh() async {
+        await wait { !$0.courses.isLoading }
+    }
+
+    /// Asks Moodle about the stored token and returns its answer; `nil` when nothing was asked.
+    func verifyCredential() async -> CredentialCheck? {
+        guard submit(.verifyCredential) == .ok else { return nil }
+        await settle()
+        await wait { $0.account.credentialCheck != .running }
+        return engine.snapshot().account.credentialCheck
     }
 
     /// Submits a sign-in and returns once it is over: `true` if this very attempt signed in.
@@ -160,11 +174,20 @@ import Foundation
         return viewState.signIn.succeeded == attempt
     }
 
+    /// Cancelling the waiting task ends the wait; the engine's own work goes on.
     private func wait(until isDone: @escaping (EngineSnapshot) -> Bool) async {
         guard shutdown == nil else { return }
         let current = engine.snapshot()
         if isDone(current) { return apply(current) }
-        await withCheckedContinuation { waiters.append((isDone, $0)) }
+        waiterCount += 1
+        let id = waiterCount
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled { continuation.resume() } else { waiters[id] = (isDone, continuation) }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.waiters.removeValue(forKey: id)?.continuation.resume() }
+        }
     }
 
     func apply(_ snapshot: EngineSnapshot) {
@@ -185,9 +208,10 @@ import Foundation
         // what corrects the local one.
         for change in released.map({ $0.change(in: viewState) }) + changes { onChange?(change) }
         guard !waiters.isEmpty else { return }
-        let done = waiters.filter { $0.isDone(snapshot) }
-        waiters.removeAll { $0.isDone(snapshot) }
-        for waiter in done { waiter.continuation.resume() }
+        for (id, waiter) in waiters where waiter.isDone(snapshot) {
+            waiters[id] = nil
+            waiter.continuation.resume()
+        }
     }
 
     /// For `prepareForTermination`: asks the engine to stop and returns at once, with no I/O, lock or
@@ -198,8 +222,8 @@ import Foundation
     func stop() -> Task<Void, Never>? {
         if let shutdown { return stoppedWithWorkPending ? shutdown : nil }
         stoppedWithWorkPending = engine.requestShutdown()
-        for waiter in waiters { waiter.continuation.resume() }
-        waiters = []
+        for waiter in waiters.values { waiter.continuation.resume() }
+        waiters = [:]
         let ready = shutdownReady
         // Keeps the host, and so the observer that hears `.shutdownReady`, alive until then.
         let task = Task.detached { [self] in

@@ -45,8 +45,7 @@ internal sealed class QuickLook
     private CancellationTokenSource _turning = new();
     private readonly Dictionary<SelectorItem, CancellationTokenSource> _thumbsBeingDrawn = [];
     private readonly XamlRoot _root;
-    private Stream? _file;
-    private PdfDocument? _pdf;
+    private OpenPdf? _pdf;
     private int _shownPage = -1;
     private CourseFileRow _current;
     private Action? _then;
@@ -150,9 +149,8 @@ internal sealed class QuickLook
         _passing = false;
         _reading.Cancel();
         _turning.Cancel();
+        _pdf?.Close();
         (_pdf, _shownPage) = (null, -1);
-        _file?.Dispose();
-        _file = null;
         _thumbs.ItemsSource = null;
         _thumbs.Visibility = Visibility.Collapsed;
         _thumbColumn.Width = new GridLength(0);
@@ -328,17 +326,18 @@ internal sealed class QuickLook
     {
         var file = await Task.Run(() => FilePreview.Hold(path));
         PdfDocument pdf;
-        try { pdf = await PdfDocument.LoadFromStreamAsync(file.AsRandomAccessStream()).AsTask(stop); }
+        try { pdf = await PdfDocument.LoadFromStreamAsync(file.AsRandomAccessStream()); } // to the end, as in OpenPdf
         catch { file.Dispose(); throw; }
         if (stop.IsCancellationRequested || pdf.PageCount == 0) { file.Dispose(); return false; }
-        (_file, _pdf, _shownPage) = (file, pdf, 0);
+        var open = new OpenPdf(pdf, file);
+        (_pdf, _shownPage) = (open, 0);
         _turning = new CancellationTokenSource();
         try { await ShowPageAsync(0, _turning.Token); }
         catch (Exception error) when (stop.IsCancellationRequested || _shownPage != 0) { Ignore(error, stop); } // the user has gone on
         catch
         {
-            (_pdf, _file, _shownPage) = (null, null, -1);
-            file.Dispose();
+            (_pdf, _shownPage) = (null, -1);
+            open.Close();
             throw;
         }
         if (pdf.PageCount > 1 && !stop.IsCancellationRequested)
@@ -362,12 +361,47 @@ internal sealed class QuickLook
 
     private string PageName(int index) => string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("QuickLookPage"), index + 1, _pdf?.PageCount ?? 1);
 
-    private async Task<BitmapImage> DrawAsync(PdfDocument pdf, int index, double width, CancellationToken stop)
+    /// <summary>
+    /// A PDF that is open. Windows draws it on threads of its own, which a cancelled drawing leaves at work: each one goes on to
+    /// its end, and the file is closed after the last. Used from the UI thread alone.
+    /// </summary>
+    private sealed class OpenPdf(PdfDocument document, Stream file)
     {
-        using var page = pdf.GetPage((uint)index);
+        private int _drawings;
+        private bool _isClosed;
+
+        public uint PageCount => document.PageCount;
+
+        public async Task DrawAsync(int index, Func<PdfPage, Task> draw)
+        {
+            ObjectDisposedException.ThrowIf(_isClosed, this);
+            _drawings++;
+            try
+            {
+                using var page = document.GetPage((uint)index);
+                await draw(page);
+            }
+            finally { if (--_drawings == 0 && _isClosed) file.Dispose(); }
+        }
+
+        public void Close()
+        {
+            if (_isClosed) return;
+            _isClosed = true;
+            if (_drawings == 0) file.Dispose();
+        }
+    }
+
+    private async Task<BitmapImage> DrawAsync(OpenPdf pdf, int index, double width, CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
         using var drawn = new InMemoryRandomAccessStream();
-        var (wide, high) = FilePreview.Fit(page.Size.Width, page.Size.Height, Math.Ceiling(width * _root.RasterizationScale));
-        await page.RenderToStreamAsync(drawn, new PdfPageRenderOptions { DestinationWidth = wide, DestinationHeight = high }).AsTask(stop);
+        double scale = _root.RasterizationScale;
+        await pdf.DrawAsync(index, async page =>
+        {
+            var (wide, high) = FilePreview.Fit(page.Size.Width, page.Size.Height, Math.Ceiling(width * scale));
+            await page.RenderToStreamAsync(drawn, new PdfPageRenderOptions { DestinationWidth = wide, DestinationHeight = high });
+        });
         stop.ThrowIfCancellationRequested();
         drawn.Seek(0);
         var picture = new BitmapImage();

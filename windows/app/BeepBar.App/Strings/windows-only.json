@@ -319,9 +319,14 @@
     "en": "Open Windows Settings",
     "comment": "Settings, General"
   },
+  "SettingsFolderPick": {
+    "it": "Usa questa cartella",
+    "en": "Use this folder",
+    "comment": "The button of the Windows dialog that chooses the materials folder"
+  },
   "SettingsFolderDetail": {
-    "it": "Una sottocartella per corso. Spostarla in Esplora file interrompe la sincronizzazione.",
-    "en": "One subfolder per course. Moving it in File Explorer stops the sync.",
+    "it": "Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.",
+    "en": "One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.",
     "comment": "Settings, General, under the materials folder"
   },
   "SettingsPanel": {

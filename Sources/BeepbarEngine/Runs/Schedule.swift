@@ -43,10 +43,19 @@ public enum SchedulePause: Sendable, Equatable {
     case metered
 }
 
-/// The words of a Data Saver pause. The title and the two `DataSaverPause` causes are the app's
-/// `DataSaverPause` extension, same pairs (DUPLICATION for #464); the metered texts are new and neutral.
+/// The words of a pause, and when it shows. The metered texts are neutral.
 public enum SchedulePauseCopy {
     public static let title = BilingualText("In pausa per Risparmio dati", "Paused by Data Saver")
+
+    /// The pause only stands in for states that describe an earlier run and that the next automatic
+    /// run would replace anyway. Anything that asks the user to act, an incomplete sync, other
+    /// failures and a running sync stay in front: hiding them would hide the real problem.
+    public static func stands(in phase: EngineSyncState, isActive: Bool) -> Bool {
+        switch phase {
+        case .readyUnchecked, .synced, .failed(.connectivity): !isActive
+        default: false
+        }
+    }
 
     public static func compactDetail(_ pause: SchedulePause) -> BilingualText {
         switch pause {

@@ -112,11 +112,11 @@ struct CourseStamp: Equatable {
     var authorization: UInt64
 }
 
-enum CourseMessages {
+public enum CourseMessages {
     static let saveSelectionFailed = BilingualText("Impossibile salvare la selezione del corso.", "Couldn't save the course selection.")
     static let invalidFolderName = BilingualText("Nome cartella non valido.", "Invalid folder name.")
     static let renameFailed = BilingualText("Rinomina non riuscita.", "Rename failed.")
-    static let pendingRename = BilingualText(
+    public static let pendingRename = BilingualText(
         "La rinomina di una cartella del corso è rimasta a metà. Premi «Riprova recupero» dal menu per completarla: fino ad allora sincronizzazione e rinomine sono sospese. I tuoi file restano conservati.",
         "A course folder rename was left unfinished. Choose “Retry recovery” from the menu to complete it: until then, syncing and renaming are paused. Your files are preserved.")
     static let folderExists = BilingualText("Esiste già una cartella con questo nome.", "A folder with this name already exists.")

@@ -36,8 +36,9 @@ internal sealed class TrayPanel
     /// <summary>A section was made again, so the height may have changed.</summary>
     public event Action? Redrawn;
 
-    public TrayPanel(PanelSession session, Func<string, string> text)
+    public TrayPanel(PanelSession session, Func<string, string> text, ElementTheme theme = ElementTheme.Default)
     {
+        _root.RequestedTheme = theme; // before the first Look below
         (_session, _text) = (session, text);
         foreach (var height in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             _root.RowDefinitions.Add(new RowDefinition { Height = height });

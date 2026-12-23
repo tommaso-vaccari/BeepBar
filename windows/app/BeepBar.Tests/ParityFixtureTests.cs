@@ -31,6 +31,9 @@ public class ParityFixtureTests
                     Model.SyncStatus => ContractJson.Parse<SyncStatusModel>(json),
                     Model.Settings => ContractJson.Parse<SettingsModel>(json),
                     Model.Course => ContractJson.Parse<CourseModel>(json),
+                    Model.Courses => ContractJson.Parse<CoursesModel>(json),
+                    Model.News => ContractJson.Parse<NewsModel>(json),
+                    Model.Account => ContractJson.Parse<AccountModel>(json),
                     _ => throw new InvalidOperationException($"Check model {model} here."),
                 };
     }
@@ -61,7 +64,7 @@ public class ParityFixtureTests
         Assert.Equal(Status.Ok, engine.Read<CourseModel>(102, out var course));
         Assert.Equal(102, course!.Course.Id);
         Assert.Equal(Status.NotFound, engine.Read<CourseModel>(999, out _));
-        Assert.Equal(Status.NotFound, engine.Read<NewsModel>(0, out _));
+        Assert.Equal(Status.NotFound, engine.Read<TourModel>(0, out _));
     }
 
     [Fact]

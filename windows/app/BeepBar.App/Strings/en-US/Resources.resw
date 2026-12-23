@@ -68,6 +68,10 @@
   <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Settings are unavailable. Check that the Core 0.2 DLL and its dependencies are in the app folder.</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsUnset" xml:space="preserve"><value>Not configured</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsYes" xml:space="preserve"><value>Yes</value><comment>Settings preview with live Core values</comment></data>
+  <data name="KeyDelete" xml:space="preserve"><value>Del</value><comment>Key cap</comment></data>
+  <data name="KeyEnter" xml:space="preserve"><value>Enter</value><comment>Key cap</comment></data>
+  <data name="KeyShift" xml:space="preserve"><value>Shift</value><comment>Key cap</comment></data>
+  <data name="LanguageTag" xml:space="preserve"><value>en-US</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Sign in once with your university credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Sign in once with your Polimi credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Connect demo account</value><comment>Confirmation for the first-run account fixture</comment></data>
@@ -76,6 +80,15 @@
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Connect demo recordings</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Keeps course materials and recorded lectures on your PC, always up to date. Where do your courses come from?</value><comment>Windows device wording for first run</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value><comment>Settings preview with live Core values</comment></data>
+  <data name="ShellFileRange" xml:space="preserve"><value>File range</value><comment>Shortcuts, selecting files with Shift</comment></data>
+  <data name="ShellGoTo" xml:space="preserve"><value>Go to</value><comment>View menu</comment></data>
+  <data name="ShellNoCourse" xml:space="preserve"><value>No course found</value><comment>Main window, search</comment></data>
+  <data name="ShellPageMissing" xml:space="preserve"><value>This page is not ready yet.</value><comment>Main window, until the page is built (#481-#486)</comment></data>
+  <data name="ShellShowInExplorer" xml:space="preserve"><value>Show in File Explorer</value><comment>Shortcuts (the Mac says Finder)</comment></data>
+  <data name="ShellStop" xml:space="preserve"><value>Stop</value><comment>Main window, stops the running sync</comment></data>
+  <data name="ShellTheme" xml:space="preserve"><value>App theme</value><comment>View menu</comment></data>
+  <data name="ShellThemeSystem" xml:space="preserve"><value>Use system setting</value><comment>View menu</comment></data>
+  <data name="ShellView" xml:space="preserve"><value>View</value><comment>Main window, the button of the view menu</comment></data>
   <data name="TrayFileProgress" xml:space="preserve"><value>{0} of {1} files</value><comment>{0=files done, 1=files in total} Tray panel while syncing; the Mac pair is interpolated and cannot be converted</comment></data>
   <data name="TrayFolderMoved" xml:space="preserve"><value>moved in File Explorer?</value><comment>Tray panel, the courses folder is missing (the Mac says Finder)</comment></data>
   <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} of {1} files · {2}</value><comment>{0=files done, 1=files in total, 2=current file} Tray panel preview</comment></data>

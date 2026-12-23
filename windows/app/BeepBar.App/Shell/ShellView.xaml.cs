@@ -1,0 +1,399 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+
+namespace BeepBar.App;
+
+/// <summary>What the window asks its host to do. Everything else is navigation, which the session does itself.</summary>
+internal enum ShellCommand { Sync, Stop, OpenFolder }
+
+/// <summary>The main window around its pages: title bar, navigation, command bar, search and shortcuts (#478).</summary>
+internal sealed partial class ShellView : UserControl
+{
+    /// <summary>Below this width the navigation shows only its icons, or the page would have no room.</summary>
+    private const double CompactWidth = 1024;
+
+    /// <summary>A square of 22 with round corners: as an icon it stays when the pane is closed.</summary>
+    private const string Swatch = "M4,0 H18 A4,4 0 0 1 22,4 V18 A4,4 0 0 1 18,22 H4 A4,4 0 0 1 0,18 V4 A4,4 0 0 1 4,0 Z";
+
+    private readonly ShellSession _session;
+    private readonly Func<string, string> _text;
+    private readonly Action<ShellCommand> _perform;
+    private readonly Action<ShellTheme> _setTheme;
+    private readonly Dictionary<ShellPage, NavigationViewItem> _items = [];
+    private readonly NavigationViewItem _home, _watchlist, _news;
+    private readonly InfoBadge _watchlistCount = new(), _newsCount = new(), _toResolve = new();
+    private ShellContent? _content;
+    private ShellTheme _theme;
+    private bool? _stops;
+    private ShellPage? _page;
+    private ContentDialog? _shortcuts;
+
+    /// <summary>The dialog in the window itself instead of above it, for a capture of the window.</summary>
+    internal ContentDialogPlacement DialogPlacement { get; init; } = ContentDialogPlacement.Popup;
+
+    public ShellView(ShellSession session, Func<string, string> text, Action<ShellCommand> perform, ShellTheme theme, Action<ShellTheme> setTheme)
+    {
+        (_session, _text, _perform, _setTheme) = (session, text, perform, setTheme);
+        InitializeComponent();
+        ShowTheme(theme);
+
+        Bar.Title = "BeepBar";
+        _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
+        _watchlist = Item(new(ShellPageKind.Watchlist), new FontIcon { Glyph = "\uE8A4" }, text("watchlist_c24fbf"));
+        _news = Item(new(ShellPageKind.News), new FontIcon { Glyph = "\uE715" }, text("what_s_new_4e976d"));
+        _news.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
+        ToolTipService.SetToolTip(_news, text("what_s_new_4e976d")); // the control gives one only to a plain text
+        _news.InfoBadge = _newsCount;
+
+        Label(SearchButton, "search_courses_lessons_and_files_fdc523", "Ctrl+F");
+        SearchBox.PlaceholderText = text("search_dd9969");
+        AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
+        Label(SettingsButton, "settings_456822", "Ctrl+,");
+        ViewButton.Label = text("ShellView");
+        ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
+        ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
+
+        AddShortcuts();
+        Navigation.PaneOpening += (_, _) => FitAccount(open: true);
+        Navigation.PaneClosing += (_, _) => FitAccount(open: false);
+        SizeChanged += (_, e) => Fit(e.NewSize.Width);
+        ActualThemeChanged += (_, _) => Draw(redraw: true);
+        session.Changed += content =>
+        {
+            _content = content;
+            Draw(redraw: false);
+        };
+    }
+
+    /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
+    public void Attach(Window window)
+    {
+        window.ExtendsContentIntoTitleBar = true;
+        window.SetTitleBar(Bar);
+        window.SystemBackdrop = new MicaBackdrop();
+        ActualThemeChanged += (_, _) => ColourSystemButtons();
+        ColourSystemButtons();
+        Loaded += (_, _) =>
+        {
+            FitSystemButtons();
+            XamlRoot.Changed += (_, _) => FitSystemButtons();
+        };
+
+        // Windows App SDK 2.7.2: the TitleBar control takes the width of the system buttons in physical pixels, so at 150%
+        // it leaves half as much again beside them.
+        void FitSystemButtons()
+        {
+            if (VisualTreeHelper.GetChild(Bar, 0) is Grid { ColumnDefinitions: [.., var last] })
+                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale);
+        }
+
+        // Windows draws them for its own theme, not for the one chosen in the app.
+        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+    }
+
+    public void ShowTheme(ShellTheme theme)
+    {
+        _theme = theme;
+        RequestedTheme = theme.ToElementTheme();
+    }
+
+    private void Label(Button button, string key, string keys)
+    {
+        AutomationProperties.SetName(button, _text(key));
+        ToolTipService.SetToolTip(button, $"{_text(key)} ({keys})");
+    }
+
+    // Drawing. Text and colours change in place: a rebuilt control would lose the focus and a click that is under way.
+
+    private void Draw(bool redraw)
+    {
+        if (_content is not { } content) return;
+        long started = Stopwatch.GetTimestamp();
+        var (model, look) = (content.Model, Look.Of(this));
+        Bar.IsBackButtonVisible = content.CanGoBack;
+        Bar.IsBackButtonEnabled = content.CanGoBack;
+        (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle);
+
+        DrawNavigation(model, look, redraw);
+        var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page);
+        if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
+
+        AccountName.Text = model.AccountName;
+        Portrait.Initials = model.Initials;
+        if (StatusLine.Text != model.Sync.Line)
+        {
+            AccountLine.Text = StatusLine.Text = model.Sync.Line;
+            FrameworkElementAutomationPeer.FromElement(StatusLine)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+        AccountDot.Fill = StatusDot.Fill = look.Brush(model.Sync.Tone switch
+        {
+            PanelTone.Ok => "Ok",
+            PanelTone.Syncing => "Accent",
+            PanelTone.Warning => "Warn",
+            _ => "Tertiary",
+        });
+        AccountDot.Visibility = StatusDot.Visibility = model.Sync.Line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SyncButton.IsEnabled = model.Sync.ButtonEnabled;
+        if (_stops != model.Sync.ShowsStop)
+        {
+            _stops = model.Sync.ShowsStop;
+            SyncButton.Label = _text(model.Sync.ShowsStop ? "ShellStop" : "sync_36d337");
+            SyncIcon.Glyph = model.Sync.ShowsStop ? "\uE73B" : "\uE895";
+            ToolTipService.SetToolTip(SyncButton, _text(model.Sync.ShowsStop ? "stop_syncing_bdfb67" : "sync_now_dabead") + (model.Sync.ShowsStop ? " (Ctrl+.)" : " (Ctrl+R)"));
+        }
+
+        if (_page == content.Page) return;
+        _page = content.Page;
+        PageHost.Content = Page(content.Page);
+        StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
+    }
+
+    private IReadOnlyList<ShellCourse> _courses = [], _unsynced = [];
+
+    private void DrawNavigation(ShellModel model, Look look, bool redraw)
+    {
+        static IEnumerable<ShellCourse> Rows(IEnumerable<ShellCourse> courses) => courses.Select(course => course with { New = 0 });
+        if (redraw || Navigation.MenuItems.Count == 0 || _items.ContainsKey(new(ShellPageKind.Watchlist)) != model.HasWatchlist
+            || !Rows(model.Courses).SequenceEqual(Rows(_courses)) || !Rows(model.Unsynced).SequenceEqual(Rows(_unsynced)))
+            BuildNavigation(model, look);
+        (_courses, _unsynced) = (model.Courses, model.Unsynced);
+
+        Count(_newsCount, model.News);
+        Count(_toResolve, model.ToResolve);
+        AutomationProperties.SetItemStatus(_news, EngineText.Join(Said("new_cb6358", model.News), Said("to_resolve_ab4342", model.ToResolve)));
+        foreach (var course in model.Courses)
+        {
+            var item = _items[ShellPage.Course(course.Id)];
+            Count(item.InfoBadge, course.New);
+            AutomationProperties.SetItemStatus(item, Said("new_cb6358", course.New) ?? "");
+        }
+
+        string? Said(string key, long count) => count > 0 ? string.Format(CultureInfo.CurrentCulture, _text(key), count) : null;
+
+        static void Count(InfoBadge badge, long count) => (badge.Value, badge.Visibility) = ((int)count, count > 0 ? Visibility.Visible : Visibility.Collapsed);
+    }
+
+    private void BuildNavigation(ShellModel model, Look look)
+    {
+        Navigation.SelectedItem = null;
+        Navigation.MenuItems.Clear();
+        _items.Clear();
+        Add(ShellPage.Home, _home);
+        if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
+        Add(new(ShellPageKind.News), _news);
+        // A plain number says how many, a coloured one asks for something.
+        (_newsCount.Background, _newsCount.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
+        (_toResolve.Background, _toResolve.Foreground) = (look.Brush("Warn"), look.OnWarn);
+
+        if (model.Courses.Count > 0) Section("courses_e69edf", 0);
+        int position = 0;
+        foreach (var course in model.Courses)
+        {
+            var item = Item(ShellPage.Course(course.Id),
+                new PathIcon { Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Swatch), Foreground = look.CourseFill(course.Hue) }, course.ShortName);
+            item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 22.0;
+            AutomationProperties.SetName(item, course.Name);
+            int digit = position++ + 4;
+            ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
+            item.InfoBadge = new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill };
+            Add(ShellPage.Course(course.Id), item);
+        }
+        if (model.Unsynced.Count > 0) Section("not_synced_2daa6c", 1);
+        foreach (var course in model.Unsynced)
+        {
+            // Turning a course on asks first (#483): until then the row only says that the course exists.
+            var item = Item(ShellPage.Course(course.Id), new FontIcon { Glyph = "\uE753" }, course.Name);
+            item.IsEnabled = false;
+            Number(item);
+            Navigation.MenuItems.Add(item);
+        }
+
+        void Add(ShellPage page, NavigationViewItem item)
+        {
+            Number(item);
+            _items.Add(page, item);
+            Navigation.MenuItems.Add(item);
+        }
+
+        void Number(NavigationViewItem item) => AutomationProperties.SetAutomationId(item, $"nav.item[{Navigation.MenuItems.OfType<NavigationViewItem>().Count()}]");
+
+        void Section(string key, int index)
+        {
+            // The template shows a string only, 40 high; the rows here are 36.
+            var header = new NavigationViewItemHeader { Content = _text(key), Margin = new Thickness(0, -2, 0, -2) };
+            AutomationProperties.SetAutomationId(header, $"nav.section[{index}]");
+            Navigation.MenuItems.Add(header);
+        }
+    }
+
+    private static NavigationViewItem Item(ShellPage page, IconElement icon, string text)
+    {
+        var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
+        AutomationProperties.SetName(item, text);
+        return item;
+    }
+
+    /// <summary>The pages are their own issues (#481 to #486); each replaces its line here.</summary>
+    private TextBlock Page(ShellPage page) => new()
+    {
+        Text = _text("ShellPageMissing"), Tag = page, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        Style = (Style)Application.Current.Resources["BbBodyTextStyle"],
+    };
+
+    private void Fit(double width)
+    {
+        bool compact = width < CompactWidth;
+        if (Bar.IsPaneToggleButtonVisible == compact) return;
+        Bar.IsPaneToggleButtonVisible = compact;
+        Navigation.PaneDisplayMode = compact ? NavigationViewPaneDisplayMode.LeftCompact : NavigationViewPaneDisplayMode.Left;
+        Navigation.IsPaneOpen = !compact;
+        // The account card has the same line.
+        Status.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        FitAccount(open: !compact);
+    }
+
+    /// <summary>The closed pane has room for the settings button only.</summary>
+    private void FitAccount(bool open)
+    {
+        Portrait.Visibility = AccountTexts.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        (AccountCard.Padding, AccountGrid.ColumnSpacing) = open ? (new Thickness(10, 0, 8, 0), 10) : (new Thickness(0), 0);
+    }
+
+    // Clicks.
+
+    private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag is ShellPage page) _session.Go(page);
+    }
+
+    private void OnBack(TitleBar sender, object args) => _session.Back();
+    private void OnPaneToggle(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
+    private void OnSettings(object sender, RoutedEventArgs e) => _session.Go(new(ShellPageKind.Settings));
+    private void OnSync(object sender, RoutedEventArgs e) => _perform(_stops == true ? ShellCommand.Stop : ShellCommand.Sync);
+    private void OnShortcuts(object sender, RoutedEventArgs e) => ShowShortcuts();
+
+    private void OnSearchOpened(object? sender, object e)
+    {
+        SearchBox.Text = "";
+        SearchBox.ItemsSource = null;
+        SearchBox.Focus(FocusState.Keyboard);
+    }
+
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        var found = _session.Search(sender.Text);
+        SearchBox.ItemsSource = found.Count > 0 || string.IsNullOrWhiteSpace(sender.Text) ? found : new[] { _text("ShellNoCourse") };
+    }
+
+    /// <summary>Enter opens the course chosen in the list, or the first one found.</summary>
+    private void OnSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        if ((args.ChosenSuggestion as ShellCourse ?? _session.Search(args.QueryText).FirstOrDefault()) is not { } course) return;
+        SearchFlyout.Hide();
+        _session.Go(ShellPage.Course(course.Id));
+    }
+
+    private void OnViewMenu(object? sender, object e)
+    {
+        ViewMenu.Items.Clear();
+        Header("ShellTheme");
+        foreach (var (theme, key) in new[] { (ShellTheme.Light, "light_ed9da6"), (ShellTheme.Dark, "dark_3854a6"), (ShellTheme.System, "ShellThemeSystem") })
+        {
+            var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = "Theme", IsChecked = _theme == theme };
+            item.Click += (_, _) => _setTheme(theme);
+            ViewMenu.Items.Add(item);
+        }
+        Add("palette_and_colours_2efc47", null, () => _session.Go(new(ShellPageKind.Settings)));
+        ViewMenu.Items.Add(new MenuFlyoutSeparator());
+        Header("ShellGoTo");
+        Add("home_e1cbe5", "Ctrl+1", () => _session.Go(ShellPage.Home));
+        if (_content?.Model.HasWatchlist == true) Add("watchlist_c24fbf", "Ctrl+2", () => _session.Go(new(ShellPageKind.Watchlist)));
+        Add("what_s_new_4e976d", "Ctrl+3", () => _session.Go(new(ShellPageKind.News)));
+
+        void Header(string key) => ViewMenu.Items.Add(new MenuFlyoutItem { Text = _text(key), IsEnabled = false });
+        void Add(string key, string? keys, Action click)
+        {
+            var item = new MenuFlyoutItem { Text = _text(key), KeyboardAcceleratorTextOverride = keys ?? "" };
+            item.Click += (_, _) => click();
+            ViewMenu.Items.Add(item);
+        }
+    }
+
+    // Keyboard.
+
+    private void AddShortcuts()
+    {
+        const VirtualKeyModifiers ctrl = VirtualKeyModifiers.Control, shift = VirtualKeyModifiers.Shift;
+        const VirtualKey comma = (VirtualKey)0xBC, period = (VirtualKey)0xBE; // the same keys on every layout
+        On(VirtualKey.R, ctrl, () => { if (_content?.Model.Sync is { ShowsStop: false, ButtonEnabled: true }) _perform(ShellCommand.Sync); });
+        On(period, ctrl, () => { if (_content?.Model.Sync is { ShowsStop: true, ButtonEnabled: true }) _perform(ShellCommand.Stop); });
+        On(VirtualKey.F, ctrl, () => SearchFlyout.ShowAt(SearchButton));
+        On(VirtualKey.Number1, ctrl, () => _session.Go(ShellPage.Home));
+        On(VirtualKey.Number2, ctrl, () => { if (_content?.Model.HasWatchlist == true) _session.Go(new(ShellPageKind.Watchlist)); });
+        On(VirtualKey.Number3, ctrl, () => _session.Go(new(ShellPageKind.News)));
+        for (int i = 0; i < 6; i++)
+        {
+            int position = i;
+            On(VirtualKey.Number4 + i, ctrl, () => _session.OpenCourse(position));
+        }
+        On(VirtualKey.Left, VirtualKeyModifiers.Menu, _session.Back);
+        On(comma, ctrl, () => _session.Go(new(ShellPageKind.Settings)));
+        On(VirtualKey.O, ctrl | shift, () => _perform(ShellCommand.OpenFolder));
+        // «/» is a key of its own on a US keyboard and Shift+7 on an Italian one. Where it needs AltGr, or is missing, there is the button.
+        short slash = VkKeyScanW('/');
+        if (slash >> 8 is 0 or 1) On((VirtualKey)(slash & 0xFF), slash >> 8 == 1 ? ctrl | shift : ctrl, ShowShortcuts);
+
+        void On(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
+        {
+            var accelerator = new KeyboardAccelerator { Key = key, Modifiers = modifiers };
+            accelerator.Invoked += (_, args) =>
+            {
+                args.Handled = true;
+                if (!IsDialogOpen) action(); // the page under a dialog does not move
+            };
+            KeyboardAccelerators.Add(accelerator);
+        }
+    }
+
+    /// <summary>Also one that is not from here, such as the crash report. A second one would throw.</summary>
+    internal bool IsDialogOpen => _shortcuts is not null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
+
+    private async void ShowShortcuts() => await ShowShortcutsAsync();
+
+    /// <param name="opened">Called when the opening animation is over.</param>
+    internal async Task ShowShortcutsAsync(Action? opened = null)
+    {
+        if (IsDialogOpen) return;
+        var dialog = _shortcuts = ShortcutsSheet.Build(Look.Of(this), _text);
+        dialog.RequestedTheme = ActualTheme;
+        if (DialogPlacement == ContentDialogPlacement.InPlace)
+        {
+            Grid.SetRowSpan(dialog, 2);
+            Layers.Children.Add(dialog);
+        }
+        else dialog.XamlRoot = XamlRoot;
+        if (opened is not null) dialog.Opened += (_, _) => opened();
+        try { await dialog.ShowAsync(DialogPlacement); }
+        finally { _shortcuts = null; }
+    }
+
+    [LibraryImport("user32.dll")]
+    private static partial short VkKeyScanW(ushort character);
+}
+
+internal static class ShellThemes
+{
+    public static ElementTheme ToElementTheme(this ShellTheme theme) =>
+        theme switch { ShellTheme.Light => ElementTheme.Light, ShellTheme.Dark => ElementTheme.Dark, _ => ElementTheme.Default };
+}

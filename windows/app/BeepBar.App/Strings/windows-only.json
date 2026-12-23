@@ -203,5 +203,70 @@
     "it": "No",
     "en": "No",
     "comment": "Settings preview with live Core values"
+  },
+  "ShellView": {
+    "it": "Visualizza",
+    "en": "View",
+    "comment": "Main window, the button of the view menu"
+  },
+  "ShellTheme": {
+    "it": "Tema dell'app",
+    "en": "App theme",
+    "comment": "View menu"
+  },
+  "ShellThemeSystem": {
+    "it": "Usa l'impostazione di sistema",
+    "en": "Use system setting",
+    "comment": "View menu"
+  },
+  "ShellGoTo": {
+    "it": "Vai a",
+    "en": "Go to",
+    "comment": "View menu"
+  },
+  "ShellStop": {
+    "it": "Ferma",
+    "en": "Stop",
+    "comment": "Main window, stops the running sync"
+  },
+  "ShellShowInExplorer": {
+    "it": "Mostra in Esplora file",
+    "en": "Show in File Explorer",
+    "comment": "Shortcuts (the Mac says Finder)"
+  },
+  "ShellFileRange": {
+    "it": "Intervallo di file",
+    "en": "File range",
+    "comment": "Shortcuts, selecting files with Shift"
+  },
+  "ShellPageMissing": {
+    "it": "Questa pagina non è ancora pronta.",
+    "en": "This page is not ready yet.",
+    "comment": "Main window, until the page is built (#481-#486)"
+  },
+  "ShellNoCourse": {
+    "it": "Nessun corso trovato",
+    "en": "No course found",
+    "comment": "Main window, search"
+  },
+  "KeyEnter": {
+    "it": "Invio",
+    "en": "Enter",
+    "comment": "Key cap"
+  },
+  "LanguageTag": {
+    "it": "it-IT",
+    "en": "en-US",
+    "comment": "Not shown: the language of these texts, for the names of days and months"
+  },
+  "KeyDelete": {
+    "it": "Canc",
+    "en": "Del",
+    "comment": "Key cap"
+  },
+  "KeyShift": {
+    "it": "Maiusc",
+    "en": "Shift",
+    "comment": "Key cap"
   }
 }

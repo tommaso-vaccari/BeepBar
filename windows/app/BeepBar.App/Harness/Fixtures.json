@@ -150,6 +150,20 @@
       "nextAutomaticRun": "2026-12-02T10:42:00Z",
       "schedule": {"isWanted": true, "intervalSeconds": 3600, "retryPending": false, "pause": null}
     },
+    "account": {"schemaVersion": 1, "generation": 1, "state": "connected", "displayName": "Fabio Zorloni", "isAuthenticating": false, "feedback": null, "userId": 1},
+    "courses": {
+      "schemaVersion": 1, "generation": 1, "freshness": "current", "savedAt": null, "isLoading": false, "loadError": null, "renamingCourseId": null,
+      "renameErrors": [], "recoveryBlocked": false, "rootError": null,
+      "courses": [
+        {"id": 101, "shortName": "NAML", "displayName": "Numerical Analysis for Machine Learning", "folder": "NAML", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 1},
+        {"id": 105, "shortName": "FT", "displayName": "Fisica Tecnica", "folder": "Fisica Tecnica", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 3},
+        {"id": 102, "shortName": "AMSC", "displayName": "Advanced Methods for Scientific Computing", "folder": "AMSC", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 0},
+        {"id": 103, "shortName": "PC", "displayName": "Parallel Computing", "folder": "Parallel Computing", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 8},
+        {"id": 104, "shortName": "NMPDE", "displayName": "Numerical Methods for Partial Differential Equations", "folder": "NMPDE", "isEnabled": true, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 2},
+        {"id": 106, "shortName": "EOA", "displayName": "Economia e organizzazione aziendale", "folder": "Economia", "isEnabled": false, "isVisible": true, "startDate": null, "endDate": null, "imageUrl": null, "hueIndex": 4}
+      ]
+    },
+    "news": {"schemaVersion": 1, "generation": 1, "counts": {"all": 9, "lessons": 4, "files": 5, "toResolve": 0}, "items": []},
     "settings": {
       "schemaVersion": 1,
       "generation": 1,
@@ -387,6 +401,10 @@
   "boards": {
     "SelfTest": {"tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5}},
     "WinTray": {},
+    "WinShortcuts": {
+      "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3}, "syncStatus": {"phase": "conflicts", "conflictCount": 3},
+      "news": {"counts": {"all": 9, "lessons": 4, "files": 5, "toResolve": 3}}
+    },
     "WinTraySyncing": {
       "tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.6363636363636364},
       "syncStatus": {"phase": "syncing", "progress": {"done": 7, "total": 11, "currentCourseId": 101}}

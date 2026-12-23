@@ -95,6 +95,13 @@ internal sealed class Look
         return new() { Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = color, Child = child, VerticalAlignment = VerticalAlignment.Center };
     }
 
+    /// <summary>A key as it looks on the keyboard.</summary>
+    public Border KeyCap(string key) => new()
+    {
+        Child = Text(key, "CaptionStrong"), MinWidth = 24, Padding = new Thickness(6, 3, 6, 3), CornerRadius = SmallRadius,
+        Background = Brush("Control"), BorderBrush = Brush("ControlBorder"), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center,
+    };
+
     public static StackPanel Line(double spacing, params UIElement?[] parts)
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = spacing, VerticalAlignment = VerticalAlignment.Center };

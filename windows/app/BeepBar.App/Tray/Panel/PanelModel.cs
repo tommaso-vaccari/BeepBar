@@ -54,6 +54,8 @@ internal sealed record PanelModel(PanelHeader Header, PanelBanner? Banner, Panel
 /// <summary>Builds the panel's values. <paramref name="text"/> looks a key up in Strings/*/Resources.resw.</summary>
 internal sealed partial class PanelModelBuilder(Func<string, string> text, CultureInfo culture, TimeProvider time)
 {
+    private readonly EngineText _texts = new(text, culture, time);
+
     // The Mac's CourseAbbreviation.connectives.
     private static readonly HashSet<string> Connectives = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -252,18 +254,11 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
     private static string? FolderName(string? path) =>
         path?.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } parts ? string.Join('\\', parts.TakeLast(2)) : null;
 
-    private string Time(DateTimeOffset moment)
-    {
-        var local = TimeZoneInfo.ConvertTime(moment, time.LocalTimeZone);
-        var today = time.GetLocalNow().Date;
-        string clock = local.ToString("t", culture);
-        return local.Date == today ? clock : local.Date == today.AddDays(-1) ? Format("yesterday_e82af5", clock) : $"{local.ToString("d MMM", culture)} {clock}";
-    }
-
-    private string Files(long count) => Plural("new_file_4e303d_one", "new_file_4e303d_other", count);
-    private string Plural(string one, string other, long count) => Format(count == 1 ? one : other, count);
-    private string Format(string key, params object?[] values) => string.Format(culture, text(key), values);
-    private static string Join(params string?[] parts) => string.Join(" · ", parts.Where(part => !string.IsNullOrEmpty(part)));
+    private string Time(DateTimeOffset moment) => _texts.Time(moment);
+    private string Files(long count) => _texts.Files(count);
+    private string Plural(string one, string other, long count) => _texts.Plural(one, other, count);
+    private string Format(string key, params object?[] values) => _texts.Format(key, values);
+    private static string Join(params string?[] parts) => EngineText.Join(parts);
 
     [GeneratedRegex(@"^[\d\s]+ - ")] private static partial Regex CodePrefix();
     [GeneratedRegex(@"\[[^\]]*\]|\([^)]*\)")] private static partial Regex Extras();

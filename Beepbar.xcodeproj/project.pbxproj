@@ -35,6 +35,7 @@
 		B46400000000000000000005 /* SystemEngineClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000006 /* SystemEngineClock.swift */; };
 		B46400000000000000000007 /* EngineSnapshotMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000008 /* EngineSnapshotMirror.swift */; };
 		B46400000000000000000009 /* EnginePowerAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000A /* EnginePowerAdapter.swift */; };
+		B464000000000000000000F1 /* EnginePriorAccountAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B464000000000000000000F2 /* EnginePriorAccountAdapter.swift */; };
 		B4640000000000000000000B /* EngineLogAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000C /* EngineLogAdapter.swift */; };
 		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
 		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
@@ -157,6 +158,7 @@
 		B46400000000000000000006 /* SystemEngineClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemEngineClock.swift; sourceTree = "<group>"; };
 		B46400000000000000000008 /* EngineSnapshotMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSnapshotMirror.swift; sourceTree = "<group>"; };
 		B4640000000000000000000A /* EnginePowerAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnginePowerAdapter.swift; sourceTree = "<group>"; };
+		B464000000000000000000F2 /* EnginePriorAccountAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnginePriorAccountAdapter.swift; sourceTree = "<group>"; };
 		B4640000000000000000000C /* EngineLogAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineLogAdapter.swift; sourceTree = "<group>"; };
 		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
@@ -325,6 +327,7 @@
 				B46400000000000000000006 /* SystemEngineClock.swift */,
 				B46400000000000000000008 /* EngineSnapshotMirror.swift */,
 				B4640000000000000000000A /* EnginePowerAdapter.swift */,
+				B464000000000000000000F2 /* EnginePriorAccountAdapter.swift */,
 				B4640000000000000000000C /* EngineLogAdapter.swift */,
 				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
 				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
@@ -537,6 +540,7 @@
 				B46400000000000000000005 /* SystemEngineClock.swift in Sources */,
 				B46400000000000000000007 /* EngineSnapshotMirror.swift in Sources */,
 				B46400000000000000000009 /* EnginePowerAdapter.swift in Sources */,
+				B464000000000000000000F1 /* EnginePriorAccountAdapter.swift in Sources */,
 				B4640000000000000000000B /* EngineLogAdapter.swift in Sources */,
 				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
 				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,

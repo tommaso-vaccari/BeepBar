@@ -19,12 +19,11 @@ struct SystemEngineClock: EngineClock {
 
 /// Placeholder: reachable and unmetered until beepbar_host_set_network exists (slice with host commands).
 struct StaticNetworkStatus: NetworkStatus {
-    var isReachable: Bool { true }
-    var isMetered: Bool { false }
+    func current() async -> NetworkSnapshot { NetworkSnapshot() }
 
     /// Never yields: the value above never changes in this slice, so there is nothing to announce.
-    func changes() -> AsyncStream<Void> {
-        let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+    func changes() -> AsyncStream<NetworkSnapshot> {
+        let (stream, continuation) = AsyncStream.makeStream(of: NetworkSnapshot.self)
         continuation.finish()
         return stream
     }

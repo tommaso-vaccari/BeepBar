@@ -137,6 +137,7 @@
   <data name="added_from_a_webex_link_80eacb" xml:space="preserve"><value>Added from a Webex link · </value><comment>Mac: Sources/BeepbarApp/WatchlistModel.swift</comment></data>
   <data name="advanced_f6d201" xml:space="preserve"><value>Advanced</value><comment>Mac: Sources/BeepbarApp/SettingsTabs.swift</comment></data>
   <data name="after_e0d5fc" xml:space="preserve"><value>After</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
+  <data name="agent_access_is_turned_off_in_beepbar_s_settings_693b2d" xml:space="preserve"><value>Agent access is turned off in BeepBar's settings.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="all_12_lessons_done_2c676a" xml:space="preserve"><value>All 12 lessons done</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="all_4a237e" xml:space="preserve"><value>All</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsModel.swift, Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="all_b71433" xml:space="preserve"><value>All</value><comment>Mac: Sources/BeepbarApp/PagesModel.swift</comment></data>
@@ -275,6 +276,7 @@
   <data name="columns_a94367" xml:space="preserve"><value>Columns</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsViews.swift</comment></data>
   <data name="coming_1ee7be" xml:space="preserve"><value>Coming</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="coming_a480bf" xml:space="preserve"><value>coming</value><comment>Mac: Sources/BeepbarApp/HomeLayoutViews.swift</comment></data>
+  <data name="command_cancelled_2cd6b1" xml:space="preserve"><value>Command cancelled.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="command_installed_at_local_bin_beepbar_add_local_f92447" xml:space="preserve"><value>Command installed at ~/.local/bin/beepbar. Add ~/.local/bin to PATH if Terminal cannot find it.</value><comment>Mac: Sources/BeepbarApp/SettingsSupport.swift</comment></data>
   <data name="complete_local_recovery_before_refreshing_course_96ba0a" xml:space="preserve"><value>Complete local recovery before refreshing courses.</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="confirm_da13d2" xml:space="preserve"><value>Confirm</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
@@ -321,6 +323,7 @@
   <data name="couldn_t_read_pending_choices_try_again_cfb935" xml:space="preserve"><value>Couldn't read pending choices. Try again.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Runs/SyncCopy.swift</comment></data>
   <data name="couldn_t_read_selected_courses_try_again_5bd378" xml:space="preserve"><value>Couldn't read selected courses. Try again.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift</comment></data>
   <data name="couldn_t_read_the_course_from_webeep_check_your_695faa" xml:space="preserve"><value>Couldn't read the course from WeBeep. Check your connection and try again.</value><comment>Mac: Sources/BeepbarApp/CourseOrganizeScreen.swift, Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
+  <data name="couldn_t_read_the_saved_credential_f2b950" xml:space="preserve"><value>Couldn't read the saved credential.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="couldn_t_refresh_courses_from_try_again_1be04c" xml:space="preserve"><value>Couldn't refresh courses from {0}. Try again.</value><comment>{0=self.selectedSite.platformName} Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="couldn_t_refresh_courses_try_again_aafe47" xml:space="preserve"><value>Couldn't refresh courses. Try again.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="couldn_t_remove_beepbar_from_your_login_items_ae0aaa" xml:space="preserve"><value>Couldn't remove BeepBar from your login items.</value><comment>Mac: Sources/BeepbarApp/LaunchAtLogin.swift</comment></data>
@@ -408,6 +411,7 @@
   <data name="enhanced_audio_didn_t_work_for_this_lecture_you_3bc822" xml:space="preserve"><value>Enhanced audio didn't work for this lecture: you're hearing the original audio.</value><comment>Mac: Sources/BeepbarApp/AudioEnhancer.swift</comment></data>
   <data name="enhanced_audio_is_unavailable_reinstall_beepbar_bd6673" xml:space="preserve"><value>Enhanced audio is unavailable. Reinstall BeepBar.</value><comment>Mac: Sources/BeepbarApp/AudioEnhancer.swift</comment></data>
   <data name="enhanced_audio_needs_ffmpeg_brew_install_ffmpeg_f4c005" xml:space="preserve"><value>Enhanced audio needs ffmpeg (brew install ffmpeg)</value><comment>Mac: Sources/BeepbarApp/AudioEnhancer.swift</comment></data>
+  <data name="enrolling_needs_a_confirmation_in_beepbar_which_032b8f" xml:space="preserve"><value>Enrolling needs a confirmation in BeepBar, which isn't available yet.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="every_2_hours_5db0cc" xml:space="preserve"><value>Every 2 hours</value><comment>Mac: Sources/BeepbarApp/DesignSystem.swift</comment></data>
   <data name="every_30_minutes_404da0" xml:space="preserve"><value>Every 30 minutes</value><comment>Mac: Sources/BeepbarApp/DesignSystem.swift</comment></data>
   <data name="every_4_hours_779f9c" xml:space="preserve"><value>Every 4 hours</value><comment>Mac: Sources/BeepbarApp/DesignSystem.swift</comment></data>
@@ -515,6 +519,7 @@
   <data name="install_command_55e627" xml:space="preserve"><value>Install command</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="install_updates_automatically_211197" xml:space="preserve"><value>Install updates automatically</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="intensity_6695d7" xml:space="preserve"><value>Intensity</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
+  <data name="invalid_command_or_arguments_705d1f" xml:space="preserve"><value>Invalid command or arguments.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="invalid_download_response_f52cb3" xml:space="preserve"><value>Invalid download response.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="invalid_file_metadata_03bda8" xml:space="preserve"><value>Invalid file metadata.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="invalid_folder_name_30a4c5" xml:space="preserve"><value>Invalid folder name.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
@@ -743,6 +748,7 @@
   <data name="no_archived_recordings_3a8af7" xml:space="preserve"><value>No archived recordings</value><comment>Mac: Sources/BeepbarApp/CourseLessonsStates.swift</comment></data>
   <data name="no_connection_91691a" xml:space="preserve"><value>No connection</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="no_connection_bcca52" xml:space="preserve"><value>No connection</value><comment>Mac: Sources/BeepbarApp/ShellSyncState.swift, Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
+  <data name="no_connection_or_it_failed_c98fc7" xml:space="preserve"><value>No connection, or it failed.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="no_connection_try_again_when_you_re_online_b43e0a" xml:space="preserve"><value>No connection. Try again when you're online.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/ModuleFolders.swift</comment></data>
   <data name="no_courses_with_new_materials_438cd2" xml:space="preserve"><value>No courses with new materials</value><comment>Mac: Sources/BeepbarApp/NewsScreen.swift</comment></data>
   <data name="no_excluded_files_e87d57" xml:space="preserve"><value>No excluded files.</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsScreen.swift</comment></data>
@@ -775,6 +781,7 @@
   <data name="not_checked_yet_63255e" xml:space="preserve"><value>Not checked yet</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift</comment></data>
   <data name="not_every_file_can_be_safely_attributed_to_this_81349f" xml:space="preserve"><value>Not every file can be safely attributed to this module.</value><comment>Mac: Sources/BeepbarCore/Sync/ModulePathMigrator.swift</comment></data>
   <data name="not_every_file_was_moved_beepbar_finishes_the_mo_01dcfb" xml:space="preserve"><value>Not every file was moved. BeepBar finishes the move at the next sync, without overwriting anything.</value><comment>Mac: Sources/BeepbarApp/CourseOrganizeScreen.swift, Sources/BeepbarEngine/Courses/Organize.swift</comment></data>
+  <data name="not_found_fb1951" xml:space="preserve"><value>Not found.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="not_signed_in_240613" xml:space="preserve"><value>Not signed in</value><comment>Mac: Sources/BeepbarApp/ShellSidebar.swift</comment></data>
   <data name="not_started_315f38" xml:space="preserve"><value>Not started</value><comment>Mac: Sources/BeepbarApp/MenuPanelModel.swift</comment></data>
   <data name="not_synced_2daa6c" xml:space="preserve"><value>Not synced</value><comment>Mac: Sources/BeepbarApp/ShellNavigation.swift, Sources/BeepbarApp/ShellSidebar.swift</comment></data>
@@ -1034,6 +1041,7 @@
   <data name="sign_in_87d860" xml:space="preserve"><value>Sign In…</value><comment>Mac: Sources/BeepbarApp/ShellSidebar.swift</comment></data>
   <data name="sign_in_again_375a6d" xml:space="preserve"><value>Sign In Again…</value><comment>Mac: Sources/BeepbarApp/ShellSidebar.swift</comment></data>
   <data name="sign_in_again_3f7896" xml:space="preserve"><value>Sign in again</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift, Sources/BeepbarApp/ShellSyncState.swift, Sources/BeepbarApp/WeBeepAuthenticationController.swift +1</comment></data>
+  <data name="sign_in_again_from_beepbar_1f6080" xml:space="preserve"><value>Sign in again from BeepBar.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="sign_in_again_in_beepbar_6ae1c2" xml:space="preserve"><value>Sign in again in BeepBar.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift</comment></data>
   <data name="sign_in_again_in_settings_account_to_keep_gettin_8f5d29" xml:space="preserve"><value>Sign in again in Settings &gt; Account to keep getting new lectures.</value><comment>Mac: Sources/BeepbarCore/Domain/RecordingsSessionExpiryNotice.swift</comment></data>
   <data name="sign_in_again_to_play_lessons_f8650d" xml:space="preserve"><value>Sign in again to play lessons.</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
@@ -1146,6 +1154,7 @@
   <data name="tap_a_palette_the_app_changes_at_once_theme_crea_fa0e71" xml:space="preserve"><value>Tap a palette: the app changes at once. Theme, «Create your own» and course colours are here too.</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="terminal_0403d3" xml:space="preserve"><value>Terminal</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift, Sources/BeepbarApp/ShellNavigation.swift</comment></data>
   <data name="text_612916" xml:space="preserve"><value> · </value><comment>Mac: Sources/BeepbarApp/Components/ComponentFrames.swift</comment></data>
+  <data name="the_account_changed_while_the_command_ran_82c7e0" xml:space="preserve"><value>The account changed while the command ran.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_account_or_materials_folder_changed_retry_th_837a1e" xml:space="preserve"><value>The account or materials folder changed. Retry the query.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift</comment></data>
   <data name="the_archive_doesn_t_have_this_academic_year_s_re_b5b697" xml:space="preserve"><value>The archive doesn't have this academic year's recordings yet.</value><comment>Mac: Sources/BeepbarApp/RecordingsController.swift</comment></data>
   <data name="the_archive_s_list_is_unavailable_try_again_with_b6d637" xml:space="preserve"><value>The archive's list is unavailable. Try again with the refresh button.</value><comment>Mac: Sources/BeepbarApp/CourseLessonsStates.swift</comment></data>
@@ -1208,6 +1217,7 @@
   <data name="the_saved_watchlist_couldn_t_be_read_the_origina_4670cd" xml:space="preserve"><value>The saved watchlist couldn't be read. The original data has been preserved.</value><comment>Mac: Sources/BeepbarApp/RecordingsController.swift</comment></data>
   <data name="the_sections_of_the_course_page_797108" xml:space="preserve"><value>The sections of the course page</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
   <data name="the_semester_39ce9f" xml:space="preserve"><value>The semester</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
+  <data name="the_site_doesn_t_offer_or_isn_t_serving_this_75316b" xml:space="preserve"><value>The site doesn't offer or isn't serving this.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_trash_cant_take_this_file_it_stayed_where_it_b66952" xml:space="preserve"><value>The Trash can’t take this file: it stayed where it was.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="the_watchlist_can_t_be_changed_right_now_sign_in_d0806b" xml:space="preserve"><value>The watchlist can't be changed right now. Sign in with your WeBeep account and try again.</value><comment>Mac: Sources/BeepbarApp/RecordingsController.swift</comment></data>
   <data name="theme_11ef4f" xml:space="preserve"><value>Theme</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
@@ -1253,6 +1263,8 @@
   <data name="today_ab4f8c" xml:space="preserve"><value>today {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/HomeScreen.swift, Sources/BeepbarApp/NewsModel.swift</comment></data>
   <data name="today_at_fb64e5" xml:space="preserve"><value>today at {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/NewsScreen.swift</comment></data>
   <data name="tomorrow_fff4b9" xml:space="preserve"><value>Tomorrow</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
+  <data name="too_many_arguments_aaa9b1" xml:space="preserve"><value>Too many arguments.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
+  <data name="too_many_requests_try_again_later_56d677" xml:space="preserve"><value>Too many requests. Try again later.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="transparency_3b8898" xml:space="preserve"><value>Transparency</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
   <data name="try_again_with_the_refresh_button_52bd89" xml:space="preserve"><value>Try again with the refresh button.</value><comment>Mac: Sources/BeepbarApp/CourseLessonsStates.swift</comment></data>
   <data name="try_them_the_app_changes_at_once_e68d2d" xml:space="preserve"><value>Try them: the app changes at once</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
@@ -1271,6 +1283,7 @@
   <data name="unknown_catalog_command_c21269" xml:space="preserve"><value>Unknown catalog command.</value><comment>Mac: Sources/BeepbarApp/TerminalCatalog.swift</comment></data>
   <data name="unknown_error_b9450a" xml:space="preserve"><value>Unknown error.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="unmute_m_399cf5" xml:space="preserve"><value>Unmute (M)</value><comment>Mac: Sources/BeepbarApp/LectureScreen.swift</comment></data>
+  <data name="unrecognised_answer_from_the_site_684321" xml:space="preserve"><value>Unrecognised answer from the site.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="unsafe_download_address_64a91f" xml:space="preserve"><value>Unsafe download address.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="unsupported_format_090f17" xml:space="preserve"><value>Unsupported format.</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncRun.swift</comment></data>
   <data name="unsupported_material_425568" xml:space="preserve"><value>unsupported material</value><comment>Mac: Sources/BeepbarCore/Sync/ManualSyncEngine.swift</comment></data>
@@ -1357,6 +1370,7 @@ If loading fails, close and try again, or press Reload.</value><comment>{0=site.
   <data name="yesterday_at_59d352" xml:space="preserve"><value>yesterday at {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/NewsScreen.swift</comment></data>
   <data name="yesterday_e82af5" xml:space="preserve"><value>yesterday {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/HomeScreen.swift</comment></data>
   <data name="you_are_signed_out_eed2dd" xml:space="preserve"><value>You are signed out</value><comment>Mac: Sources/BeepbarApp/HomeScreen.swift</comment></data>
+  <data name="you_aren_t_enrolled_in_this_course_3e7b1e" xml:space="preserve"><value>You aren't enrolled in this course.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="you_can_change_it_later_in_settings_2d5054" xml:space="preserve"><value>You can change it later in Settings.</value><comment>Mac: Sources/BeepbarApp/OnboardingView.swift</comment></data>
   <data name="you_can_close_this_window_and_keep_using_beepbar_95761f" xml:space="preserve"><value>You can close this window and keep using BeepBar.</value><comment>Mac: Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
   <data name="you_can_only_move_it_to_another_folder_of_the_sa_2ac2c1" xml:space="preserve"><value>You can only move it to another folder of the same course.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>

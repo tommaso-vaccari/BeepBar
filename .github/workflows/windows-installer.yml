@@ -27,6 +27,9 @@ on:
       - 'Sources/BeepbarEngine/**'
       - 'Sources/BeepbarHeadless/**'
       - 'Sources/BeepbarHeadlessSwift/**'
+      - 'Sources/CSQLite/**'
+      - 'Sources/CWinFilesystem/**'
+      - 'Sources/CWinHTTP/**'
   workflow_dispatch:
 
 concurrency:

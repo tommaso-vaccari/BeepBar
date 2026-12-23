@@ -231,6 +231,14 @@ public sealed class OrganizeSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_new_window_shows_a_move_that_failed_while_there_was_none()
+    {
+        Organize("OrganizeProblem", open: false).Start();
+        Assert.NotNull(Page.Problem);
+        Assert.Empty(_sent);
+    }
+
+    [Fact]
     public void A_new_window_closes_a_sheet_nobody_sees()
     {
         Organize("Organize4", open: false).Start();
@@ -251,6 +259,17 @@ public sealed class OrganizeSessionTests : IDisposable
         session.Dismiss();
         Assert.Null(_pages[^1]);
         Assert.Equal(sent, _sent.Count);
+    }
+
+    [Fact]
+    public void An_interrupted_move_is_not_a_missing_folder()
+    {
+        _status = Status.State;
+        _documents[(Model.Courses, 0)] = _documents[(Model.Courses, 0)].Replace("\"recoveryBlocked\":false", "\"recoveryBlocked\":true");
+        Organize("Closed");
+        Folders();
+        const string recovering = "BeepBar sta completando un'operazione interrotta su questa cartella. Riprova dopo la prossima sincronizzazione.";
+        Assert.Equal((recovering, recovering), (Page.Problem, Sheet.Problem));
     }
 
     [Fact]

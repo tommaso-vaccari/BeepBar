@@ -86,7 +86,7 @@ internal sealed class OrganizeBuilder(EngineText text)
     }
 
     /// <summary>The engine did not open the sheet: it says why, and can only be closed.</summary>
-    public OrganizePage Refused(string course, int status) => new(OrganizeSheetStep.Choose, text.Format("how_do_you_want_to_organize_s_folders_76e14d", course), null, Refusal(status));
+    public OrganizePage Refused(string course, int status, bool recovering) => new(OrganizeSheetStep.Choose, text.Format("how_do_you_want_to_organize_s_folders_76e14d", course), null, Refusal(status, recovering));
 
     public ModuleFoldersPage Build(ModuleFoldersSheet sheet, string course, long? editing, string? discarded)
     {
@@ -96,11 +96,12 @@ internal sealed class OrganizeBuilder(EngineText text)
             sheet.Plan is { } plan && plan.Id != discarded ? new ModulePlan(plan.Id, plan.ModuleId, text.Format("ModuleFoldersPlan", plan.Name), plan.Summary, new(plan.Notes)) : null, editing);
     }
 
-    public ModuleFoldersPage RefusedModules(string course, int status) => new(course, false, false, false, Refusal(status), new([]), new([]), null, null);
+    public ModuleFoldersPage RefusedModules(string course, int status, bool recovering) => new(course, false, false, false, Refusal(status, recovering), new([]), new([]), null, null);
 
-    private string Refusal(int status) => status switch
+    private string Refusal(int status, bool recovering) => status switch
     {
         Status.NotSignedIn => text.Format("sign_in_to_815ec5", "WeBeep"),
+        Status.State when recovering => text["beepbar_is_finishing_an_interrupted_operation_on_77eaa2"],
         Status.State => text["choose_the_materials_folder_in_settings_91e53a"],
         _ => text["course_could_not_be_read_6c104a"],
     };

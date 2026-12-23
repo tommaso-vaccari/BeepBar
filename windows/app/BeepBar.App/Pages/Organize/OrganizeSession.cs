@@ -32,10 +32,11 @@ internal sealed class OrganizeSession(Func<Engine?> engine, OrganizeBuilder buil
     public void Start()
     {
         if (_active || Read<OrganizeModel>()?.Sheet is not { } sheet) return;
-        (_id, _active, _hidden) = (sheet.CourseId, true, true);
+        // A preview with a problem is a move that failed while no window could say so: one that the user closed is closed in the engine too.
+        (_id, _active, _hidden, _wasMoving) = (sheet.CourseId, true, true, sheet is { Step: OrganizeSheetStep.Preview, Problem: not null });
         Refresh();
         // Any other step waits for an answer that nobody can give any more.
-        if (_active && !_wasMoving) End();
+        if (_active && _hidden && !_wasMoving) End();
     }
 
     /// <param name="restore">Starts from the preview of going back to WeBeep's layout.</param>
@@ -47,7 +48,7 @@ internal sealed class OrganizeSession(Func<Engine?> engine, OrganizeBuilder buil
         if (status == Status.Busy && Read<OrganizeModel>()?.Sheet is { } busy) (course, status) = (busy.CourseId, Status.Ok);
         (_id, _course, _chosen, _hidden, _wasMoving, _active) = (course, Card(course), null, false, false, status == Status.Ok);
         if (_active) Refresh();
-        else Draw(builder.Refused(_course?.ShortName ?? "", status));
+        else Draw(builder.Refused(_course?.ShortName ?? "", status, Read<CoursesModel>()?.RecoveryBlocked == true));
     }
 
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>

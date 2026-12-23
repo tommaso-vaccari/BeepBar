@@ -44,7 +44,8 @@ internal sealed class Sheet
         _layout.KeyDown += (_, e) =>
         {
             // Enter confirms, as in any dialog, unless it is on a button or in a field that has its own answer.
-            if (e.Key != VirtualKey.Enter || e.Handled || _default is not { IsEnabled: true } button || e.OriginalSource is Button or TextBox) return;
+            // One press is one answer: a key held down would go on through the next step before anyone has read it.
+            if (e.Key != VirtualKey.Enter || e.Handled || e.KeyStatus.WasKeyDown || _default is not { IsEnabled: true } button || e.OriginalSource is Button or TextBox) return;
             e.Handled = true;
             new ButtonAutomationPeer(button).Invoke();
         };
@@ -129,14 +130,16 @@ internal sealed class Sheet
     /// <summary>What has the keyboard in this sheet, by its automation id.</summary>
     public string? Focused() => Find(element => ReferenceEquals(element, _layout.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null)) is { } focused ? AutomationProperties.GetAutomationId(focused) : null;
 
-    /// <summary>Gives the keyboard back to <paramref name="id"/>, or to the first control that can have it.</summary>
-    public void Focus(string? id)
+    /// <summary>Gives the keyboard to the first of <paramref name="ids"/> that can have it. False when none can: then it is on the default button.</summary>
+    public bool Focus(params string?[] ids)
     {
-        if (_layout.XamlRoot is null) return;
+        if (_layout.XamlRoot is null) return false;
         _layout.UpdateLayout();
-        if (id is { Length: > 0 } && Find(element => AutomationProperties.GetAutomationId(element) == id) is Control { IsEnabled: true } same && same.Focus(FocusState.Programmatic)) return;
+        foreach (string? id in ids)
+            if (id is { Length: > 0 } && Find(element => AutomationProperties.GetAutomationId(element) == id) is Control { IsEnabled: true } same && same.Focus(FocusState.Programmatic)) return true;
         if (_default is { IsEnabled: true } go) go.Focus(FocusState.Programmatic);
         else (FocusManager.FindFirstFocusableElement(_layout) as Control)?.Focus(FocusState.Programmatic);
+        return false;
     }
 
     /// <summary>Narrator says it, wherever the keyboard is.</summary>

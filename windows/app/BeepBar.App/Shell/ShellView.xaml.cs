@@ -80,7 +80,7 @@ internal sealed partial class ShellView : UserControl
         (OrganizeButton.Label, FolderButton.Label) = (text("organize_538a0f"), text("open_folder_b4b8f7"));
         ToolTipService.SetToolTip(OrganizeButton, text("organize_folders_4e1909"));
         ToolTipService.SetToolTip(FolderButton, text("open_the_course_folder_04601e"));
-        AutomationProperties.SetName(CourseButton, text("more_actions_8b9a91"));
+        CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
         CourseCommand("organize_folders_4e1909", "\uE8DE", course => _organize.Open(course, restore: false));
         CourseCommand("OrganizeRestoreLayout", "\uE7A7", course => _organize.Open(course, restore: true));
@@ -452,7 +452,11 @@ internal sealed partial class ShellView : UserControl
     }
 
     /// <summary>Also one that is not from here, such as the crash report. A second one would throw.</summary>
-    internal bool IsDialogOpen => _dialog is not null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
+    internal bool IsDialogOpen => _dialog is not null || Other is not null;
+
+    /// <summary>The open dialog of someone else.</summary>
+    private ContentDialog? Other => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().FirstOrDefault(dialog => dialog != _dialog);
+    private ContentDialog? _awaited;
 
     private async void ShowShortcuts() => await ShowShortcutsAsync();
 
@@ -469,6 +473,11 @@ internal sealed partial class ShellView : UserControl
     /// </summary>
     private void DrawSheets()
     {
+        if (XamlRoot is not null && (_organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
+        {
+            _awaited = other;
+            other.Closed += (_, _) => DispatcherQueue.TryEnqueue(DrawSheets);
+        }
         if (_organize.Shown is { } organize)
         {
             if (_organizeView is null && XamlRoot is not null && !IsDialogOpen)
@@ -516,10 +525,12 @@ internal sealed partial class ShellView : UserControl
     internal Action? SheetOpened { get; set; }
     internal Action? SheetClosed { get; set; }
 
-    /// <param name="closed">Whoever closed it: a button, Esc or the session.</param>
+    /// <param name="closed">Whoever closed it: a button, Esc or the session. Called twice, and the second time there is nothing left to do.</param>
     private async void ShowSheet(Sheet sheet, Action closed)
     {
         sheet.Fit(XamlRoot);
+        // At once, not after the animation: what fails in between has to come back.
+        sheet.Dialog.Closing += (_, _) => closed();
         try { await ShowAsync(sheet.Dialog, SheetOpened); }
         catch (COMException error) { Debug.WriteLine(error); } // another dialog opened in the meantime
         closed();

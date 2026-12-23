@@ -25,6 +25,9 @@ internal sealed partial class AppHost
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
+    private readonly EngineText _texts;
+    private ShellPreferences _look;
+    private ShellSession? _shell;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
@@ -48,6 +51,7 @@ internal sealed partial class AppHost
         }
     }
 
+    private static string LookFile => Path.Combine(DataDirectory, "look.json");
     private static string Version => typeof(AppHost).Assembly.GetName().Version!.ToString(3);
 
     public AppHost(Application app, bool background)
@@ -66,6 +70,8 @@ internal sealed partial class AppHost
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
+        _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
+        _look = ShellPreferences.Load(LookFile);
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide);
@@ -81,7 +87,10 @@ internal sealed partial class AppHost
 
     public static bool IsBackground(string? arguments) => arguments?.Contains(LaunchAtLogin.BackgroundArgument, StringComparison.Ordinal) == true;
 
-    public void OpenWindow()
+    public void OpenWindow() => OpenWindow(null);
+
+    /// <param name="page">The page to show; the open one, or Home in a new window, when null.</param>
+    private void OpenWindow(ShellPage? page)
     {
         if (_finished) return;
         Program.Launches.Handled();
@@ -89,11 +98,15 @@ internal sealed partial class AppHost
         if (_quitting) { _relaunch = true; return; }
         if (_main is null)
         {
-            _main = new MainWindow();
+            _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
+            var view = new ShellView(_shell, _strings.GetString, Perform, _look.Theme, SetTheme);
+            _shell.Open();
+            _main = new MainWindow(view);
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _shell.Close(); (_main, _shell) = (null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
+        if (page is { } target) _shell!.Go(target);
         if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         _main.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(_main));
@@ -118,6 +131,7 @@ internal sealed partial class AppHost
         var panel = new TrayPanel(_panel, _strings.GetString);
         panel.Redrawn += tray.Resize;
         tray.PanelOpening += panel.Opening;
+        tray.PanelOpening += () => panel.Root.RequestedTheme = _look.Theme.ToElementTheme();
         return panel.Root;
     }
 
@@ -130,9 +144,33 @@ internal sealed partial class AppHost
             case PanelCommand.Stop: LiveEngine?.CancelSync(); return true;
             case PanelCommand.OpenFolder: OpenFolder(); return true;
             case PanelCommand.Quit: Quit(); return true;
-            // The Core has no command for these yet, and the main window no pages (#478): it opens as it is.
+            case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
+            case PanelCommand.OpenNews or PanelCommand.Resolve: OpenWindow(new(ShellPageKind.News)); return true;
+            case PanelCommand.OpenCourse or PanelCommand.OpenCourseFiles: OpenWindow(ShellPage.Course(action.CourseId)); return true;
+            case PanelCommand.OpenApp: OpenWindow(); return true;
+            // The Core has no command for these yet: BeepBar opens where the user can go on.
+            case PanelCommand.Play or PanelCommand.MarkDone: OpenWindow(ShellPage.Course(action.CourseId)); return false;
+            case PanelCommand.SignInWeBeep or PanelCommand.SignInPolimi or PanelCommand.ChooseFolder: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
         }
+    }
+
+    /// <summary>What a click in the window asks for.</summary>
+    private void Perform(ShellCommand command)
+    {
+        switch (command)
+        {
+            case ShellCommand.Sync: SyncNow(); break;
+            case ShellCommand.Stop: LiveEngine?.CancelSync(); break;
+            case ShellCommand.OpenFolder: OpenFolder(); break;
+        }
+    }
+
+    private void SetTheme(ShellTheme theme)
+    {
+        _look = _look with { Theme = theme };
+        _look.Save(LookFile);
+        (_main?.Content as ShellView)?.ShowTheme(theme);
     }
 
     private async void OpenFolder()
@@ -221,9 +259,14 @@ internal sealed partial class AppHost
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
         host.TrayChanged += _tray.Update;
         host.Published += _panel.Published;
+        host.Published += kind => _shell?.Published(kind);
         host.ReadTray();
-        // A panel opened before the engine was ready has nothing yet.
-        _queue.TryEnqueue(() => _panel.Published(EngineEventKind.Settings));
+        // A panel or a window opened before the engine was ready has nothing yet.
+        _queue.TryEnqueue(() =>
+        {
+            _panel.Published(EngineEventKind.Settings);
+            _shell?.EngineStarted();
+        });
         return host;
     }
 

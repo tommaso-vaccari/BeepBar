@@ -19,7 +19,9 @@ extension BeepbarEngine {
             courseRuntime.folders[id] = folder
             let stamp = courseStamp
             let previous = courseRuntime.scopeWriteTask
-            courseRuntime.scopeWriteTask = Task { [weak self] in
+            intake.beginWork()
+            courseRuntime.scopeWriteTask = Task { [weak self, intake] in
+                defer { intake.endWork() }
                 await previous?.value
                 do {
                     try await store.upsertScope(SyncScope(rootID: rootID, courseID: id, displayName: course.displayName, localFolder: folder, enabled: enabled))

@@ -224,7 +224,9 @@ extension BeepbarEngine {
         let serial = courseRuntime.rootSerial
         // One adoption at a time: two recoveries of the root gate would collide as busy.
         let previous = courseRuntime.rootTask
-        courseRuntime.rootTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.rootTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             await self?.holdRootChange()
             let result: Result<AccessibleRoot, any Error>

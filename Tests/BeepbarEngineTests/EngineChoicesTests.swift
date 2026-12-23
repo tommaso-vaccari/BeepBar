@@ -313,9 +313,9 @@ struct EngineChoicesTests {
 
     // MARK: Reloads without a completed run (#459 review)
 
-    private func signIn(_ h: RunHarness) {
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
-        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
+    private func signIn(_ h: RunHarness, user: Int = 1) {
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: user)))
+        h.install.api.answer("NEW", userID: user, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
     }
 
@@ -544,7 +544,7 @@ struct EngineChoicesTests {
         await h.runToEnd(ends: 1)
         #expect(h.snapshot.sync.summary != nil)
         let epoch = h.snapshot.account.accountEpoch
-        signIn(h)
+        signIn(h, user: 2)
         await h.until { $0.account.accountEpoch > epoch }
         #expect(h.phase == .readyUnchecked)
     }

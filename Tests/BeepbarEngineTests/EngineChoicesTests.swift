@@ -127,9 +127,9 @@ struct EngineChoicesTests {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await seed(h, [Self.conflict(Self.conflictA)])
-        #expect(h.tap.count(.choices) == 1)
+        #expect(await h.eventCount(.choices) == 1)
         await h.runToEnd(ends: 2)
-        #expect(h.tap.count(.choices) == 1, "the same list announced again")
+        #expect(await h.eventCount(.choices) == 1, "the same list announced again")
         let gate = PlainGate()
         h.runner.holdResolve(gate)
         let id = PendingChoice.conflictID(Self.conflictA)
@@ -243,11 +243,11 @@ struct EngineChoicesTests {
         let h = try await RunHarness.make(withAccess: true)
         defer { h.remove() }
         await seed(h, [Self.conflict(Self.conflictA)])
-        let before = h.tap.count(.choices)
+        let before = await h.eventCount(.choices)
         #expect(h.engine.submit(.signOut) == .ok)
         await h.until { $0.account.state == .notConnected }
         #expect(h.snapshot.choices == ChoicesSnapshot())
-        #expect(h.tap.count(.choices) == before + 1, "the purge was not announced")
+        #expect(await h.eventCount(.choices) == before + 1, "the purge was not announced")
         #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .notSignedIn)
 
         // Another user never sees them; the folder's owner gets them back (#581).

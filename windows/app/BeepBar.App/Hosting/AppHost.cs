@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 using Microsoft.Windows.ApplicationModel.Resources;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
 
 namespace BeepBar.App;
@@ -45,6 +46,7 @@ internal sealed partial class AppHost
     private bool _quitting;
     private bool _relaunch;
     private bool _finished;
+    private string? _installer;
 
     public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
@@ -98,6 +100,12 @@ internal sealed partial class AppHost
         });
         _engine = StartEngineAsync();
         if (!background) OpenWindow();
+#if !DEBUG
+        // As on the Mac, a development build never updates itself.
+        Updater.Start(Version, installer => _queue.TryEnqueue(() => Install(installer)));
+#endif
+        if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
+            _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
         Task.Run(() => SignInWindow.Forget(BrowserFolder)); // what a crash or a quit left
@@ -125,7 +133,7 @@ internal sealed partial class AppHost
                 Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
                 SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
                 OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
-                SignIn = SignIn,
+                SignIn = SignIn, PickFolder = PickFolder,
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
@@ -195,7 +203,13 @@ internal sealed partial class AppHost
                 _settings?.Show(SettingsTab.Account);
                 _settings?.SignIn();
                 return true;
-            case PanelCommand.SignInPolimi or PanelCommand.ChooseFolder: OpenWindow(new(ShellPageKind.Settings)); return false;
+            case PanelCommand.ChooseFolder:
+                if (_quitting) return false;
+                OpenWindow(new(ShellPageKind.Settings));
+                _settings?.Show(SettingsTab.General);
+                _settings?.ChooseFolder();
+                return true;
+            case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
         }
     }
@@ -303,6 +317,13 @@ internal sealed partial class AppHost
         _look.Save(LookFile);
     }
 
+    private async Task<string?> PickFolder()
+    {
+        if (_quitting || _main is not { } window) return null; // the panel can still be clicked while it closes
+        var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
+        return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
+    }
+
     private async void OpenFolder()
     {
         if (_quitting) return; // the panel can still be clicked while it closes
@@ -342,11 +363,23 @@ internal sealed partial class AppHost
         return true;
     }
 
+    /// <summary>
+    /// The user chose to install a downloaded update: quit, then install. As on the Mac, a running sync is cancelled and
+    /// given the drain limit to stop; the journal recovers a run that needed longer.
+    /// </summary>
+    private void Install(string installer)
+    {
+        if (_quitting) return;
+        _installer = installer;
+        Quit();
+    }
+
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
     public async void Quit()
     {
         if (_quitting) return;
         _quitting = true;
+        bool hadWindow = _main?.AppWindow.IsVisible == true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
@@ -359,7 +392,7 @@ internal sealed partial class AppHost
             if (_cli is not null) await _cli.DisposeAsync();
         }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { _queue.TryEnqueue(Finish); } // never inside the click or the window event that asked to quit
+        finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
     }
 
     private void EndSession()
@@ -369,10 +402,11 @@ internal sealed partial class AppHost
         _marker.End(); // first: Windows may end the process while the engine winds down
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
-        _queue.TryEnqueue(Finish); // the Restart Manager (an update) waits for the process to go
+        _installer = null; // the session ends: nothing is installed or started
+        _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
     }
 
-    private void Finish()
+    private void Finish(bool hadWindow)
     {
         if (_finished) return;
         _finished = true;
@@ -382,8 +416,14 @@ internal sealed partial class AppHost
         _tray.Dispose(); // before its window
         _hostWindow.Dispose();
         _marker.End();
-        static void Relaunch() => Process.Start(Environment.ProcessPath!)?.Dispose();
-        if (Program.Launches.Close(Relaunch) || _relaunch) Relaunch();
+        Updater.Stop();
+        static void Relaunch(string arguments = "") => Process.Start(Environment.ProcessPath!, arguments)?.Dispose();
+        if (_installer is { } installer)
+        {
+            // The helper starts BeepBar again; a launch from here on starts its own process, which the installer closes.
+            if (!UpdateHelper.Start(installer, background: !hadWindow && !_relaunch)) Relaunch(UpdateHelper.FailedArgument);
+        }
+        else if (Program.Launches.Close(() => Relaunch()) || _relaunch) Relaunch();
         Application.Current.Exit();
     }
 

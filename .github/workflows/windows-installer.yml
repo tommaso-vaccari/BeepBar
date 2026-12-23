@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [dev, windows, main]
     paths:
+      - 'windows/app/BeepBar.App/Updates/**'
+      - 'windows/app/BeepBar.App/Hosting/AppHost.cs'
+      - 'scripts/windows/msi-common.ps1'
+      - 'scripts/windows/smoke-update.ps1'
       - 'windows/installer/**'
       - 'windows/app/BeepBar.Cli/**'
       - 'scripts/windows/build-msi.ps1'
@@ -19,6 +23,8 @@ on:
       - 'windows/installer/**'
       - 'scripts/windows/build-msi.ps1'
       - 'scripts/windows/smoke-msi.ps1'
+      - 'scripts/windows/msi-common.ps1'
+      - 'scripts/windows/smoke-update.ps1'
       - 'scripts/windows_release.py'
       - '.github/workflows/windows-installer.yml'
       - 'windows/app/**'
@@ -71,6 +77,12 @@ jobs:
         run: |
           $m = "$env:RUNNER_TEMP\msi"
           ./scripts/windows/smoke-msi.ps1 -Msi "$m\BeepBar-4.1.0-windows-${{ matrix.arch }}.msi" -LowerMsi "$m\BeepBar-4.0.99-windows-${{ matrix.arch }}.msi" -Payload "$m\app"
+      # The real update path, old version to new through WinSparkle, against a local feed and a throwaway key (#475).
+      - name: Update through WinSparkle
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check cryptography==46.0.1
+          ./scripts/windows/smoke-update.ps1 -Arch ${{ matrix.arch }} -WorkDir "$env:RUNNER_TEMP\update"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

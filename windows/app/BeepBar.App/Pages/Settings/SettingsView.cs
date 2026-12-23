@@ -25,6 +25,7 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>What makes the controls show a choice that was made elsewhere, such as in the panel.</summary>
     private Action<SettingsPage>? _follow;
     private int _rows;
+    private Button? _choose;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
@@ -68,6 +69,9 @@ internal sealed partial class SettingsView : UserControl
         if (page.Tab == SettingsTab.General) General(page);
         else if (page.Account is { } account) Account(account);
         else Appearance(page);
+        // Narrator says what became of the folder just picked.
+        if (page.Tab == SettingsTab.General && before?.Tab == page.Tab && (before.Folder, before.FolderDetail) != (page.Folder, page.FolderDetail))
+            FrameworkElementAutomationPeer.CreatePeerForElement(_choose!).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, $"{page.Folder}. {page.FolderDetail}", "settings.folder");
         if (string.IsNullOrEmpty(id)) return;
         UpdateLayout();
         var controls = Look.Below(_body).OfType<Control>().Where(control => control.IsEnabled).ToLookup(AutomationProperties.GetAutomationId);
@@ -96,7 +100,10 @@ internal sealed partial class SettingsView : UserControl
         Card("open_beepbar_at_login_4b4c8a", page.LoginDetail, page.LoginNeedsWindows ? Look.Line(12, Button("SettingsOpenWindows", "settings.login.windows", _session.OpenWindowsStartup), login) : login);
 
         Title("materials_folder_2802cb");
-        var folder = Card(null, page.Folder is null ? null : _text("SettingsFolderDetail"), page.Folder is null ? null : Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), page.Folder ?? _text("no_folder_chosen_2e61c6"));
+        var choose = Button(page.Folder is null ? "choose_folder_73a02e" : "change_1a6c2e", "settings.folder.choose", _session.ChooseFolder);
+        AutomationProperties.SetHelpText(choose, page.FolderDetail);
+        _choose = choose;
+        var folder = Card(null, page.FolderDetail, page.Folder is null ? choose : Look.Line(8, Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), choose), page.Folder ?? _text("no_folder_chosen_2e61c6"));
         ToolTipService.SetToolTip(folder, page.FolderPath);
 
         Title("SettingsPanel");

@@ -1,0 +1,56 @@
+name: Windows measurements
+
+# The budgets of #440 (B1 to B8) and the Core benchmarks, alone on a runner: nothing else builds or tests while they run.
+# Informational, never a required check, so `on.paths` is safe here. It takes about 30 minutes: only a PR that changes the
+# script or this file starts it, at every push, or a person does (Actions > Windows measurements > Run workflow, once it is on the
+# default branch; before that `gh workflow run` has nothing to find).
+# A missed budget is a warning and a row of the report; the job fails when something could not be measured, or failed otherwise.
+# A runner is slower and noisier than a PC: read its numbers next to earlier ones of the same runner.
+on:
+  pull_request:
+    branches: [windows]
+    paths: ['scripts/windows/measure.ps1', '.github/workflows/windows-measure.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Measure x64
+    timeout-minutes: 60
+    # Same image as Windows Core x64: Swift 6.2.1's Clang predates the VS 2026 STL.
+    runs-on: windows-2022
+    env:
+      MSBUILDDISABLENODEREUSE: 1 # no compiler left running after the build
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+      - name: Measure
+        shell: pwsh
+        run: |
+          ./scripts/windows/check.ps1 -Scope Core -Arch x64
+          # -Force: a fresh runner is rarely under the 15 % a PC must be. The report states the load it found.
+          ./scripts/windows/measure.ps1 -Out measured -Engine -Force
+      - name: Report
+        if: always()
+        shell: pwsh
+        run: if (Test-Path measured/report.md) { Get-Content measured/report.md | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-measurements
+          path: |
+            measured/report.md
+            measured/results.json
+            measured/engine.log

@@ -222,8 +222,8 @@ class Appcast(unittest.TestCase):
             self.assertEqual(enclosure.get("url"), f"https://github.com/owner/BeepBar/releases/download/windows-v1.2.3/{path.name}")
             self.assertEqual(enclosure.get("length"), str(path.stat().st_size))
             self.assertEqual(item.findtext(f"{SPARKLE}version"), "1.2.3")
-            self.assertEqual(item.findtext(f"{SPARKLE}minimumSystemVersion"), "10.0")
-            self.assertEqual(item.findtext(f"{SPARKLE}releaseNotesLink"), "https://github.com/owner/BeepBar/blob/main/CHANGELOG.md")
+            self.assertEqual(item.findtext(f"{SPARKLE}minimumSystemVersion"), "10.0.22621")
+            self.assertEqual(item.findtext(f"{SPARKLE}releaseNotesLink"), "https://github.com/owner/BeepBar/blob/main/CHANGELOG-windows.md")
             # What WinSparkle checks: an Ed25519 signature of the file's bytes by SUPublicEDKey.
             wr.verify(self.public, path, enclosure.get(f"{SPARKLE}edSignature"))
 
@@ -264,6 +264,33 @@ class Appcast(unittest.TestCase):
         # SUPublicEDKey is the raw 32-byte Ed25519 public key in base64, as derived here.
         published = wr.published_public_key(Path(__file__).resolve().parents[1] / "App/Info.plist")
         self.assertEqual(len(base64.b64decode(published)), 32)
+
+
+class FeedMinimum(unittest.TestCase):
+    """Needs no key: a refusal comes before any signing."""
+
+    def minimum(self, *arguments):
+        return ET.fromstring(wr.appcast_xml("1.2.3", [{"arch": "x64", "signature": "s", "length": 1, "url": "u", "installer_arguments": None}],
+                                            "o/r", "now", *arguments)).findtext(f"channel/item/{SPARKLE}minimumSystemVersion")
+
+    def test_is_the_app_s_own_unless_lowered(self):
+        project = Path(__file__).resolve().parents[1] / "windows/app/BeepBar.App/BeepBar.App.csproj"
+        app = ET.parse(project).getroot().findtext(".//TargetPlatformMinVersion")
+        self.assertEqual(f"{self.minimum()}.0", app)
+        self.assertEqual(self.minimum("10.0"), "10.0")
+
+    def refusal(self, *extra):
+        with self.assertRaises(SystemExit) as raised:
+            wr.main(["appcast", "--version", "1.2.3", "--tag", "t", "--repository", "o/r", "--output", "unused", "--archive=x64=unused", *extra])
+        return str(raised.exception)
+
+    def test_cannot_be_lowered_in_a_feed_of_github_releases(self):
+        self.assertIn("needs --download-base", self.refusal("--minimum-windows", "10.0"))
+
+    def test_must_be_a_version(self):
+        # WinSparkle reads anything else as no minimum at all.
+        for value in ("", "eleven", "10.", "10.0.22621\n"):
+            self.assertIn("invalid Windows version", self.refusal("--download-base", "http://localhost", "--minimum-windows", value))
 
 
 if __name__ == "__main__":

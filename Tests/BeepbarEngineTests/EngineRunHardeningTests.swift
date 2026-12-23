@@ -383,4 +383,85 @@ struct EngineRunHardeningTests {
         #expect(settings.value(h.timeKey) == nil)
         #expect(EngineSettings.lastSuccessfulReconciliation(in: settings, root: stranger) != nil)
     }
+
+    // MARK: A new sign-in and the last result (#464)
+
+    /// One run saved for user 1, whose session then expires.
+    private func expiredAfterARun() async throws -> RunHarness {
+        let h = try await RunHarness.make()
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2) }
+        await h.runToEnd(ends: 1)
+        await h.run(.expireCredential(epoch: h.snapshot.account.accountEpoch))
+        #expect(h.snapshot.account.state == .expired)
+        return h
+    }
+
+    private func signIn(_ h: RunHarness, token: String, user: Int) async {
+        h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
+        let epoch = h.snapshot.account.accountEpoch
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback(token), cookies: [])) == .ok)
+        await h.until { $0.account.accountEpoch > epoch && $0.account.state == .connected }
+        await h.engine.courseRuntime.rootTask?.value
+    }
+
+    @Test func signingInAgainToTheSameAccountKeepsAndShowsTheLastResult() async throws {
+        let h = try await expiredAfterARun()
+        defer { h.remove() }
+        let saved = try #require(h.savedSummary)
+        await signIn(h, token: "NEW", user: 1)
+        try #require(h.savedSummary == saved, "the same account's result was cleared")
+        #expect(h.install.fakes.settings.value(h.timeKey) != nil)
+        await h.until { $0.sync.phase == .synced(saved) }
+        // And once more while connected: it stays on screen.
+        await signIn(h, token: "NEWER", user: 1)
+        #expect(h.snapshot.sync.phase == .synced(saved) && h.savedSummary == saved)
+    }
+
+    @Test func signingInAsAnotherUserNeverKeepsOrShowsTheLastResult() async throws {
+        let h = try await expiredAfterARun()
+        defer { h.remove() }
+        await signIn(h, token: "B", user: 2)
+        #expect(h.savedSummary == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+        #expect(h.snapshot.sync.phase.summary == nil)
+    }
+
+    @Test func aFailedSignInLeavesTheLastResultToItsAccount() async throws {
+        let h = try await expiredAfterARun()
+        defer { h.remove() }
+        let saved = try #require(h.savedSummary)
+        h.install.fakes.validator.answer("BAD", .failure(WeBeepAPIError.invalidToken))
+        await h.run(.completeLogin(callbackURL: callback("BAD"), cookies: []))
+        await h.until { !$0.account.isAuthenticating && $0.account.feedback != nil }
+        await signIn(h, token: "NEW", user: 1)
+        #expect(h.savedSummary == saved)
+    }
+
+    /// The token was replaced behind the engine and validated as someone else: the ids this session
+    /// holds disagree, so no sign-in passes for the same account.
+    @Test func aTokenReplacedBehindTheEngineMakesTheNextSignInClearTheResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2) }
+        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        await signIn(h, token: "NEW", user: 1)
+        await h.runToEnd(ends: 1)
+        #expect(h.savedSummary != nil)
+        try h.install.fakes.credentials.save("B")
+        h.install.api.answer("B", userID: 2, .success([remoteCourse(3, "Chimica")]))
+        await h.run(.refreshCourses)
+        await h.until { !$0.courses.isLoading }
+        await signIn(h, token: "A-AGAIN", user: 1)
+        #expect(h.savedSummary == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+    }
+
+    /// Nothing validated in this session before the sign-in: unknown counts as another account (4.0.x).
+    @Test func aSignInWithNoKnownPreviousAccountClearsTheSavedResult() async throws {
+        let h = try await RunHarness.make(confirm: false) { install in
+            install.fakes.settings.set(.bool(true), for: EngineSettings.Key.credentialExpired)
+            EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        await signIn(h, token: "NEW", user: 1)
+        #expect(h.install.fakes.settings.value(h.timeKey) == nil)
+    }
 }

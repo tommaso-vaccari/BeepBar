@@ -1065,6 +1065,8 @@ extension BeepbarEngine {
                     state.sync.phase = .readyUnchecked
                     ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil)
                 }
+                // Asked before the identity below is replaced.
+                let sameAccount = isSignedInAccount(info.userID)
                 // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
                 if (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
@@ -1073,7 +1075,7 @@ extension BeepbarEngine {
                 recordIdentity(userID: info.userID, token: token)
                 accountInfo = info
                 state.signIn.succeeded = attempt
-                forgetCourses()
+                forgetCourses(keepingSyncResults: sameAccount)
                 // 4.0.x `completeLogin` loads the list: due now if it is on screen (`startDueCourseRefresh`).
                 listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
@@ -1098,6 +1100,15 @@ extension BeepbarEngine {
             // or run may still change them.
             await restoreChoicesAfterLogin()
         }
+    }
+
+    /// Whether `userID` on the current site is the account this session already knows, expired or not:
+    /// then a sign-in keeps the last sync result (4.0.x `completeLogin`). Every id held must agree (a
+    /// token replaced behind the engine leaves them apart), and knowing none counts as another account.
+    private func isSignedInAccount(_ userID: Int) -> Bool {
+        if let owner = ownership.identity?.owner, owner.siteID != courseSite.id { return false }
+        let known = [state.account.userID, ownership.identity.map { Int($0.owner.userID) }, accountInfo?.userID].compactMap { $0 }
+        return !known.isEmpty && known.allSatisfy { $0 == userID }
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.

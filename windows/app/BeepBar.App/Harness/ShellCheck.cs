@@ -42,6 +42,16 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         foreach (var (key, json) in before) documents.Add(key, json);
         session.Published(EngineEventKind.Courses);
         Expect(Rows().Count() == rows, "a course that is back has its row");
+        var dialog = new ContentDialog { XamlRoot = view.XamlRoot };
+        var opened = new TaskCompletionSource();
+        dialog.Opened += (_, _) => opened.SetResult();
+        var closed = dialog.ShowAsync();
+        await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Expect(view.IsDialogOpen, "a dialog from elsewhere is seen, or the shortcuts on top of it end the app");
+        dialog.Hide();
+        await closed;
+        Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
+
         await Click("nav.item[0]");
         Expect(Title() == home, "Home opens again");
         while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();

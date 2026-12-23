@@ -71,6 +71,7 @@
   <data name="KeyDelete" xml:space="preserve"><value>Canc</value><comment>Key cap</comment></data>
   <data name="KeyEnter" xml:space="preserve"><value>Invio</value><comment>Key cap</comment></data>
   <data name="KeyShift" xml:space="preserve"><value>Maiusc</value><comment>Key cap</comment></data>
+  <data name="LanguageTag" xml:space="preserve"><value>it-IT</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>

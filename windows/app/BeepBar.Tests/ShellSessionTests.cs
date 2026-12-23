@@ -10,8 +10,10 @@ namespace BeepBar.Tests;
 /// <summary>What the main window shows around its pages, and where clicks lead, without a window.</summary>
 public sealed class ShellSessionTests : IDisposable
 {
-    private static readonly Dictionary<string, string> Italian =
-        XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Resources.it.resw")).Root!.Elements("data")
+    private static readonly Dictionary<string, string> Italian = Texts("it");
+
+    private static Dictionary<string, string> Texts(string language) =>
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
 
     private readonly Dictionary<(int Model, long Argument), string> _documents = Documents("WinShortcuts");
@@ -159,12 +161,70 @@ public sealed class ShellSessionTests : IDisposable
         session.Published(EngineEventKind.SyncStatus);
         Assert.Equal(1, _reads);
         session.Published(EngineEventKind.Notification);
-        session.Published(EngineEventKind.RunEnded);
         Assert.Equal(1, _reads);
         session.Close();
         session.Published(EngineEventKind.SyncStatus);
         Assert.Equal(1, _reads);
     }
+
+    [Fact]
+    public void A_choice_made_or_found_changes_the_count_at_once()
+    {
+        var session = Session();
+        Publish(session, Model.Tray, EngineEventKind.PendingChoices, tray => tray["pendingChoices"] = 1);
+        Assert.Equal(1, Shown.Model.ToResolve);
+    }
+
+    [Fact]
+    public void The_news_are_counted_again_after_a_run()
+    {
+        var session = Session();
+        Publish(session, Model.News, EngineEventKind.RunEnded, news => news["counts"]!["all"] = 12);
+        Assert.Equal(12, Shown.Model.News);
+    }
+
+    [Fact]
+    public void Nothing_is_drawn_when_nothing_changed()
+    {
+        var session = Session();
+        _shown.Clear();
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["generation"] = 99);
+        session.Published(EngineEventKind.Courses);
+        Assert.Empty(_shown);
+    }
+
+    [Fact]
+    public void An_engine_that_starts_later_fills_the_window()
+    {
+        bool runs = false;
+        var session = new ShellSession(() => runs ? _engine : null, new ShellModelBuilder(new EngineText(key => Italian[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock())));
+        session.Changed += _shown.Add;
+        session.Open();
+        session.Go(ShellPage.Course(102)); // asked for by the panel before the course is known
+        Assert.Equal(ShellPage.Home, Shown.Page);
+        runs = true;
+        session.EngineStarted();
+        Assert.Equal((ShellPage.Course(102), 4), (Shown.Page, Shown.Model.Courses.Count));
+    }
+
+    [Fact]
+    public void Back_never_leads_to_the_page_already_on_screen()
+    {
+        var session = Session();
+        session.Go(new(ShellPageKind.News));
+        session.Go(ShellPage.Home);
+        session.Go(ShellPage.Course(101));
+        Publish(session, Model.Courses, EngineEventKind.Courses, courses => courses["courses"]![0]!["isEnabled"] = false);
+        Assert.Equal(ShellPage.Home, Shown.Page);
+        session.Back();
+        Assert.Equal(ShellPageKind.News, Shown.Page.Kind);
+    }
+
+    [Theory]
+    [InlineData("it", "en-US", "mercoledì 2 dicembre")]
+    [InlineData("en", "it-IT", "Wednesday, December 2")]
+    public void The_date_is_in_the_language_of_the_texts(string language, string region, string date) =>
+        Assert.Equal(date, new EngineText(key => Texts(language)[key], CultureInfo.GetCultureInfo(region), new ParityClock()).Today());
 
     [Fact]
     public void Without_an_engine_the_window_still_opens()
@@ -182,6 +242,6 @@ public sealed class ShellSessionTests : IDisposable
         var groups = ShellShortcuts.Groups(key => Italian[key]);
         Assert.Equal([9, 8, 9], groups.Select(group => group.Rows.Count));
         Assert.Contains(groups[0].Rows, row => row.Label == "Sincronizza ora" && row.Keys.SequenceEqual(["Ctrl", "R"]));
-        Assert.All(groups.SelectMany(group => group.Rows), row => Assert.NotEmpty(row.Keys));
+        Assert.All(groups.Concat(ShellShortcuts.Groups(key => Texts("en")[key])).SelectMany(group => group.Rows), row => Assert.True(row.Label.Length > 0 && row.Keys.Count > 0));
     }
 }

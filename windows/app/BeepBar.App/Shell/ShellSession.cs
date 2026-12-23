@@ -15,6 +15,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
     private readonly ShellRouter _router = new();
     private ShellModel.Source _source = new(null, null, null, null, null);
     private ShellModel? _model;
+    private ShellContent? _shown;
     private bool _open;
 
     public event Action<ShellContent>? Changed;
@@ -22,6 +23,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
     public void Open()
     {
         _open = true;
+        _shown = null;
         ReadAll();
         Refresh();
     }
@@ -35,6 +37,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         switch (kind)
         {
             case EngineEventKind.SyncStatus or EngineEventKind.PendingChoices: break;
+            case EngineEventKind.RunEnded: _source = _source with { News = Read<NewsModel>() }; break; // the engine has no event for the news a run brings
             case EngineEventKind.Courses: _source = _source with { Courses = Read<CoursesModel>() }; break;
             case EngineEventKind.News: _source = _source with { News = Read<NewsModel>() }; break;
             case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>() }; break;
@@ -59,7 +62,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
 
     public void Back()
     {
-        _router.Back(page => _model?.Shows(page) == true);
+        _router.Back(page => page != _shown?.Page && _model?.Shows(page) == true);
         if (_open) Refresh();
     }
 
@@ -79,11 +82,21 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
 
     private void Refresh()
     {
-        _model = builder.Build(_source);
+        var model = builder.Build(_source);
+        // The same lists as before compare equal, and so does the content below.
+        if (_model is { } last)
+        {
+            if (last.Courses.SequenceEqual(model.Courses)) model = model with { Courses = last.Courses };
+            if (last.Unsynced.SequenceEqual(model.Unsynced)) model = model with { Unsynced = last.Unsynced };
+        }
+        _model = model;
         // Never an empty window: a page whose course is gone gives way to Home, and comes back with it.
         var page = _model.Shows(_router.Page) ? _router.Page : ShellPage.Home;
         var (title, subtitle) = builder.Header(page, _model);
-        Changed?.Invoke(new ShellContent(_model, page, title, subtitle, _router.CanGoBack));
+        var content = new ShellContent(_model, page, title, subtitle, _router.CanGoBack);
+        if (content == _shown) return; // the progress of a sync, for example, is not in this window
+        _shown = content;
+        Changed?.Invoke(content);
     }
 
     private void ReadAll() => _source = new(Read<TrayModel>(), Read<CoursesModel>(), Read<NewsModel>(), Read<AccountModel>(), Read<SettingsModel>());

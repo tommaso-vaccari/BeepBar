@@ -17,6 +17,7 @@
     <Content Include="..\BeepBar.App\Assets\Tray\Icons\*.ico" Link="TrayIcons\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <EmbeddedResource Include="..\BeepBar.App\Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
     <Content Include="..\BeepBar.App\Strings\it-IT\Resources.resw" Link="Resources.it.resw" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\BeepBar.App\Strings\en-US\Resources.resw" Link="Resources.en.resw" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\docs\windows\contract\**\*.json"
              Exclude="..\..\..\docs\windows\contract\*.schema.json"
              Link="ContractFixtures\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

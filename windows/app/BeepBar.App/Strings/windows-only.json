@@ -254,6 +254,11 @@
     "en": "Enter",
     "comment": "Key cap"
   },
+  "LanguageTag": {
+    "it": "it-IT",
+    "en": "en-US",
+    "comment": "Not shown: the language of these texts, for the names of days and months"
+  },
   "KeyDelete": {
     "it": "Canc",
     "en": "Del",

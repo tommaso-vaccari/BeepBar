@@ -39,7 +39,7 @@ internal sealed class ShellModelBuilder(EngineText text)
         return new ShellModel(Sync(tray), [.. (courses?.Courses ?? []).Where(card => card.IsEnabled).Select(Course)],
             [.. (courses?.Courses ?? []).Where(card => !card.IsEnabled).Select(Course)],
             settings?.MoodleSite is null or "polimi", // the only university with recordings
-            news?.Counts.All ?? 0, news?.Counts.ToResolve ?? 0, name ?? text["not_signed_in_240613"], Initials(name), tray?.ToWatchTotal ?? 0, tray?.NewFilesTotal ?? 0);
+            news?.Counts.All ?? 0, tray?.PendingChoices ?? 0, name ?? text["not_signed_in_240613"], Initials(name), tray?.ToWatchTotal ?? 0, tray?.NewFilesTotal ?? 0);
     }
 
     public (string Title, string Subtitle) Header(ShellPage page, ShellModel model) => page.Kind switch

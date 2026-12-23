@@ -28,6 +28,7 @@ internal sealed partial class AppHost
     private readonly EngineText _texts;
     private ShellPreferences _look;
     private ShellSession? _shell;
+    private FrameworkElement? _panelRoot;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
@@ -131,8 +132,8 @@ internal sealed partial class AppHost
         var panel = new TrayPanel(_panel, _strings.GetString);
         panel.Redrawn += tray.Resize;
         tray.PanelOpening += panel.Opening;
-        tray.PanelOpening += () => panel.Root.RequestedTheme = _look.Theme.ToElementTheme();
-        return panel.Root;
+        panel.Root.RequestedTheme = _look.Theme.ToElementTheme();
+        return _panelRoot = panel.Root;
     }
 
     /// <summary>What a click in the panel asks for. False when BeepBar was opened instead of doing it.</summary>
@@ -171,6 +172,7 @@ internal sealed partial class AppHost
         _look = _look with { Theme = theme };
         _look.Save(LookFile);
         (_main?.Content as ShellView)?.ShowTheme(theme);
+        if (_panelRoot is { } panel) panel.RequestedTheme = theme.ToElementTheme();
     }
 
     private async void OpenFolder()
@@ -280,6 +282,7 @@ internal sealed partial class AppHost
         var dialog = new ContentDialog
         {
             XamlRoot = content.XamlRoot,
+            RequestedTheme = content.ActualTheme,
             Title = _strings.GetString("CrashReportTitle"),
             Content = _strings.GetString("CrashReportBody"),
             PrimaryButtonText = _strings.GetString("CrashReportOpen"),

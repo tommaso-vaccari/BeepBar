@@ -30,7 +30,7 @@
                     <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeBodySize}" />
                     <Button.Flyout>
                         <Flyout x:Name="SearchFlyout" Placement="Bottom" Opened="OnSearchOpened">
-                            <AutoSuggestBox x:Name="SearchBox" Width="320" QueryIcon="Find"
+                            <AutoSuggestBox x:Name="SearchBox" Width="320" QueryIcon="Find" UpdateTextOnSelect="False"
                                             AutomationProperties.AutomationId="titlebar.search.input" TextChanged="OnSearchChanged" QuerySubmitted="OnSearchSubmitted" />
                         </Flyout>
                     </Button.Flyout>

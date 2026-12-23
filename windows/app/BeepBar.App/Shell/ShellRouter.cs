@@ -26,7 +26,7 @@ internal sealed class ShellRouter
         Page = target;
     }
 
-    /// <summary>To the newest page behind that can still be shown and is not the open one, which would look like a dead click.</summary>
+    /// <summary>To the newest page behind that <paramref name="isValid"/> accepts and that is not the open one, which would look like a dead click.</summary>
     public void Back(Func<ShellPage, bool> isValid)
     {
         while (_history.Count > 0)

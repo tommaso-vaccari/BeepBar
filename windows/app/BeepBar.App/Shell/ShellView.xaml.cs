@@ -1,8 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
@@ -46,10 +48,11 @@ internal sealed partial class ShellView : UserControl
         ShowTheme(theme);
 
         Bar.Title = "BeepBar";
-        _home = Item(ShellPage.Home, "\uE80F", text("home_e1cbe5"));
-        _watchlist = Item(new(ShellPageKind.Watchlist), "\uE8A4", text("watchlist_c24fbf"));
-        _news = Item(new(ShellPageKind.News), "\uE715", text("what_s_new_4e976d"));
+        _home = Item(ShellPage.Home, new FontIcon { Glyph = "\uE80F" }, text("home_e1cbe5"));
+        _watchlist = Item(new(ShellPageKind.Watchlist), new FontIcon { Glyph = "\uE8A4" }, text("watchlist_c24fbf"));
+        _news = Item(new(ShellPageKind.News), new FontIcon { Glyph = "\uE715" }, text("what_s_new_4e976d"));
         _news.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
+        ToolTipService.SetToolTip(_news, text("what_s_new_4e976d")); // the control gives one only to a plain text
         _news.InfoBadge = _newsCount;
 
         Label(SearchButton, "search_courses_lessons_and_files_fdc523", "Ctrl+F");
@@ -127,7 +130,11 @@ internal sealed partial class ShellView : UserControl
 
         AccountName.Text = model.AccountName;
         Portrait.Initials = model.Initials;
-        AccountLine.Text = StatusLine.Text = model.Sync.Line;
+        if (StatusLine.Text != model.Sync.Line)
+        {
+            AccountLine.Text = StatusLine.Text = model.Sync.Line;
+            FrameworkElementAutomationPeer.FromElement(StatusLine)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
         AccountDot.Fill = StatusDot.Fill = look.Brush(model.Sync.Tone switch
         {
             PanelTone.Ok => "Ok",
@@ -163,12 +170,15 @@ internal sealed partial class ShellView : UserControl
 
         Count(_newsCount, model.News);
         Count(_toResolve, model.ToResolve);
+        AutomationProperties.SetItemStatus(_news, EngineText.Join(Said("new_cb6358", model.News), Said("to_resolve_ab4342", model.ToResolve)));
         foreach (var course in model.Courses)
         {
             var item = _items[ShellPage.Course(course.Id)];
             Count(item.InfoBadge, course.New);
-            AutomationProperties.SetItemStatus(item, course.New > 0 ? string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("new_cb6358"), course.New) : "");
+            AutomationProperties.SetItemStatus(item, Said("new_cb6358", course.New) ?? "");
         }
+
+        string? Said(string key, long count) => count > 0 ? string.Format(CultureInfo.CurrentCulture, _text(key), count) : null;
 
         static void Count(InfoBadge badge, long count) => (badge.Value, badge.Visibility) = ((int)count, count > 0 ? Visibility.Visible : Visibility.Collapsed);
     }
@@ -186,13 +196,15 @@ internal sealed partial class ShellView : UserControl
         (_toResolve.Background, _toResolve.Foreground) = (look.Brush("Warn"), look.OnWarn);
 
         if (model.Courses.Count > 0) Section("courses_e69edf", 0);
+        int position = 0;
         foreach (var course in model.Courses)
         {
-            var item = Item(ShellPage.Course(course.Id), "", course.ShortName);
-            item.Icon = new PathIcon { Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Swatch), Foreground = look.CourseFill(course.Hue) };
+            var item = Item(ShellPage.Course(course.Id),
+                new PathIcon { Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Swatch), Foreground = look.CourseFill(course.Hue) }, course.ShortName);
             item.Resources["NavigationViewItemOnLeftIconBoxHeight"] = 22.0;
             AutomationProperties.SetName(item, course.Name);
-            ToolTipService.SetToolTip(item, course.Name);
+            int digit = position++ + 4;
+            ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
             item.InfoBadge = new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill };
             Add(ShellPage.Course(course.Id), item);
         }
@@ -200,7 +212,7 @@ internal sealed partial class ShellView : UserControl
         foreach (var course in model.Unsynced)
         {
             // Turning a course on asks first (#483): until then the row only says that the course exists.
-            var item = Item(ShellPage.Course(course.Id), "\uE753", course.Name);
+            var item = Item(ShellPage.Course(course.Id), new FontIcon { Glyph = "\uE753" }, course.Name);
             item.IsEnabled = false;
             Number(item);
             Navigation.MenuItems.Add(item);
@@ -224,9 +236,9 @@ internal sealed partial class ShellView : UserControl
         }
     }
 
-    private static NavigationViewItem Item(ShellPage page, string glyph, string text)
+    private static NavigationViewItem Item(ShellPage page, IconElement icon, string text)
     {
-        var item = new NavigationViewItem { Tag = page, Icon = new FontIcon { Glyph = glyph }, Content = text };
+        var item = new NavigationViewItem { Tag = page, Icon = icon, Content = text };
         AutomationProperties.SetName(item, text);
         return item;
     }
@@ -273,12 +285,15 @@ internal sealed partial class ShellView : UserControl
     private void OnSearchOpened(object? sender, object e)
     {
         SearchBox.Text = "";
+        SearchBox.ItemsSource = null;
         SearchBox.Focus(FocusState.Keyboard);
     }
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) SearchBox.ItemsSource = _session.Search(sender.Text);
+        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        var found = _session.Search(sender.Text);
+        SearchBox.ItemsSource = found.Count > 0 || string.IsNullOrWhiteSpace(sender.Text) ? found : new[] { _text("ShellNoCourse") };
     }
 
     /// <summary>Enter opens the course chosen in the list, or the first one found.</summary>
@@ -335,9 +350,9 @@ internal sealed partial class ShellView : UserControl
         On(VirtualKey.Left, VirtualKeyModifiers.Menu, _session.Back);
         On(comma, ctrl, () => _session.Go(new(ShellPageKind.Settings)));
         On(VirtualKey.O, ctrl | shift, () => _perform(ShellCommand.OpenFolder));
-        // «/» is a key of its own on a US keyboard and Shift+7 on an Italian one.
+        // «/» is a key of its own on a US keyboard and Shift+7 on an Italian one. Where it needs AltGr, or is missing, there is the button.
         short slash = VkKeyScanW('/');
-        if (slash != -1) On((VirtualKey)(slash & 0xFF), (slash >> 8 & 1) != 0 ? ctrl | shift : ctrl, ShowShortcuts);
+        if (slash >> 8 is 0 or 1) On((VirtualKey)(slash & 0xFF), slash >> 8 == 1 ? ctrl | shift : ctrl, ShowShortcuts);
 
         void On(VirtualKey key, VirtualKeyModifiers modifiers, Action action)
         {
@@ -345,18 +360,21 @@ internal sealed partial class ShellView : UserControl
             accelerator.Invoked += (_, args) =>
             {
                 args.Handled = true;
-                if (_shortcuts is null) action(); // the page under an open dialog does not move
+                if (!IsDialogOpen) action(); // the page under a dialog does not move
             };
             KeyboardAccelerators.Add(accelerator);
         }
     }
+
+    /// <summary>Also one that is not from here, such as the crash report. A second one would throw.</summary>
+    internal bool IsDialogOpen => _shortcuts is not null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
 
     private async void ShowShortcuts() => await ShowShortcutsAsync();
 
     /// <param name="opened">Called when the opening animation is over.</param>
     internal async Task ShowShortcutsAsync(Action? opened = null)
     {
-        if (_shortcuts is not null) return;
+        if (IsDialogOpen) return;
         var dialog = _shortcuts = ShortcutsSheet.Build(Look.Of(this), _text);
         dialog.RequestedTheme = ActualTheme;
         if (DialogPlacement == ContentDialogPlacement.InPlace)

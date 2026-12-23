@@ -71,6 +71,7 @@
   <data name="KeyDelete" xml:space="preserve"><value>Del</value><comment>Key cap</comment></data>
   <data name="KeyEnter" xml:space="preserve"><value>Enter</value><comment>Key cap</comment></data>
   <data name="KeyShift" xml:space="preserve"><value>Shift</value><comment>Key cap</comment></data>
+  <data name="LanguageTag" xml:space="preserve"><value>en-US</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Sign in once with your university credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Sign in once with your Polimi credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Connect demo account</value><comment>Confirmation for the first-run account fixture</comment></data>

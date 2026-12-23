@@ -12,7 +12,7 @@ Tests/BeepbarAppTests/LectureModelTests.swift:9
 Tests/BeepbarAppTests/LiveAudioMeasurements.swift:2
 Tests/BeepbarAppTests/LiveAudioPipelineTests.swift:7
 Tests/BeepbarAppTests/LiveAudioSessionTests.swift:2
-Tests/BeepbarAppTests/MenuQuitTests.swift:5
+Tests/BeepbarAppTests/MenuQuitTests.swift:4
 Tests/BeepbarAppTests/MoodleRecordingProtocol.swift:1
 Tests/BeepbarAppTests/NewUIStyleTests.swift:1
 Tests/BeepbarAppTests/NewsModelTests.swift:2

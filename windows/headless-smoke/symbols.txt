@@ -2,6 +2,7 @@ beepbar_abi_version
 beepbar_account_complete_login
 beepbar_account_sign_out
 beepbar_choice_resolve
+beepbar_cli_execute
 beepbar_course_refresh
 beepbar_course_rename_folder
 beepbar_course_reset_colors
@@ -31,6 +32,7 @@ beepbar_organize_close
 beepbar_organize_open
 beepbar_organize_preview
 beepbar_root_set
+beepbar_settings_set_agent_access
 beepbar_settings_set_auto_sync_enabled
 beepbar_settings_set_auto_sync_interval
 beepbar_settings_set_data_saver

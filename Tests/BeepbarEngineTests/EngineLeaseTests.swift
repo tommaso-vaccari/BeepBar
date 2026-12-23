@@ -164,3 +164,26 @@ private final class DeinitProbe: Sendable {
     init(_ onDeinit: @escaping @Sendable () -> Void) { self.onDeinit = onDeinit }
     deinit { onDeinit() }
 }
+
+/// What a test's C observer and the forwarding saw, in order.
+private final class Forwarded: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [String] = []
+    var seen: [String] { lock.withLock { all } }
+    func add(_ entry: String) { lock.withLock { all.append(entry) } }
+}
+
+@Suite struct EngineObserverForwardingTests {
+    @Test func accountEventsReachTheCLIAndEveryEventReachesTheHost() {
+        let seen = Forwarded()
+        let gate = EngineObserverGate()
+        gate.set({ context, code, generation in
+            Unmanaged<Forwarded>.fromOpaque(context!).takeUnretainedValue().add("host \(code) \(generation)")
+        }, context: Unmanaged.passUnretained(seen).toOpaque())
+        let observer = EngineFactory.forwarding(to: gate) { seen.add("cli") }
+        observer(.account, 1)
+        observer(.courses, 2)
+        #expect(seen.seen == ["cli", "host 4 1", "host 2 2"])
+        gate.set(nil, context: nil)
+    }
+}

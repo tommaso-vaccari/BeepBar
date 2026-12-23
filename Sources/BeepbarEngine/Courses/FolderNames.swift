@@ -141,7 +141,9 @@ extension BeepbarEngine {
         let oldFolder = course.folder
         // A just-ticked course's scope is written before the rename reads it.
         let writes = courseRuntime.scopeWriteTask
-        courseRuntime.renameTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.renameTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await writes?.value
             var failure: (any Error)?
             var pending = false

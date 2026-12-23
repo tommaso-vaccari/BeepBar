@@ -21,8 +21,8 @@ extern "C" {
 /* major << 16 | minor. Minor adds functions or states; major breaks existing ones.
    Major 0 is the preview and promises no stability between minors.
    0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
-   change together, in the same PR as the first 0.2 export. */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 2u)
+   change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 3u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -242,6 +242,20 @@ int32_t beepbar_settings_set_notifications_enabled(beepbar_engine_t engine, int3
    runs or a root change is pending. */
 int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *site);
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
+/* 0.3. "Allow agents", off by default. Only this changes it; no agent CLI command does. */
+int32_t beepbar_settings_set_agent_access(beepbar_engine_t engine, int32_t enabled);
+
+/* 0.3. Agent CLI (#595): runs one command. argv_json is a JSON array of strings, the arguments after
+   the program name. OK means accepted: callback is then called exactly once, on a Core thread, with
+   the process exit code and the JSON document to print. The string is valid only during the callback.
+   At most 16 commands are in flight; the ones above answer "busy". A command still in flight at
+   request_shutdown or destroy answers "cancelled", and destroy returns only after every callback has.
+   The callback must not call any beepbar_* function and must not wait for the shell's thread.
+   E_INVALID_ARGUMENT (NULL or malformed UTF-8) and E_STATE (after shutdown, inside a callback) call
+   nothing. Confirming an operation is not possible through this function. */
+typedef void (*beepbar_cli_callback_t)(void *context, int32_t exit_code, const char *json);
+int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json, beepbar_cli_callback_t callback,
+                            void *context);
 
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
 /* The host's timer fired. E_STATE when no automatic schedule is wanted. A tick that finds an automatic

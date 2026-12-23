@@ -66,6 +66,7 @@ public enum ReadModels {
             ("autoSync", .object([("enabled", .bool(v.autoSync)), ("intervalMinutes", .int(v.autoSyncInterval / 60))])),
             ("dataSaver", .bool(v.dataSaver)),
             ("notificationsEnabled", .bool(v.notificationsEnabled)),
+            ("agentAccess", .bool(v.agentAccess)),
             ("moodleSite", .string(v.moodleSite)),
             ("rootPath", .string(v.rootPath)),
             ("onboardingCompleted", .bool(v.onboardingCompleted)),

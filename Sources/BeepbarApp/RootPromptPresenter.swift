@@ -54,11 +54,9 @@ nonisolated struct RootPromptPresenter {
         _ id: UInt64, _ action: RootPrompt.Action?, latest: RootPrompt?, windowVisible: Bool
     ) -> RootPrompt.Action? {
         guard let answered = dialog, answered.id == id else { return nil }
-        if let action {
-            guard latest == answered.prompt else {
-                refresh(latest, windowVisible: windowVisible)
-                return nil
-            }
+        if action != nil, latest != answered.prompt {
+            refresh(latest, windowVisible: windowVisible)
+            return nil
         }
         // Any answer counts, not only Cancel: a folder picker closed without picking leaves the
         // question pending, and it must not come back by itself.

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "isLoading": false,
+    "isWorking": false,
+    "canChange": true,
+    "problem": null,
+    "modules": [
+      {
+        "moduleId": 110,
+        "name": "Slides",
+        "type": "folder",
+        "detail": "12 files exposed · 10 tracked",
+        "folder": null,
+        "isAvailable": true
+      },
+      {
+        "moduleId": 111,
+        "name": "Esercizi",
+        "type": "resource",
+        "detail": "1 file exposed · 1 tracked",
+        "folder": "materiali/esercizi",
+        "isAvailable": true
+      },
+      {
+        "moduleId": 90,
+        "name": "Laboratorio 2025",
+        "type": "",
+        "detail": "1 tracked file · lab",
+        "folder": "lab",
+        "isAvailable": false
+      }
+    ],
+    "plan": {
+      "id": "00000000-0000-0000-0000-0000000000A1",
+      "moduleId": 110,
+      "name": "Slides",
+      "folder": "materiali/slide",
+      "movingFiles": 2,
+      "summary": "2 files to move; 1 with local changes preserved.",
+      "notes": [
+        "Left where they are: 1 tracked file not exposed by Moodle.",
+        "Not moved: 2 older files with no attributable module."
+      ]
+    }
+  }
+}

@@ -16,6 +16,17 @@ public struct ModuleFoldersSnapshot: Sendable, Equatable {
     public internal(set) var problem: BilingualText?
 }
 
+extension EngineSnapshot {
+    /// Why a change of the open sheet cannot start. `submit` answers it too: a refusal by the engine publishes nothing
+    /// a host could wait for.
+    func moduleChangeRefusal(where matches: (ModulePathRuleRow) -> Bool) -> EngineStatus? {
+        guard let sheet = moduleFolders else { return .state }
+        if let refusal = courseFilesRefusal { return refusal }
+        guard !sheet.isLoading, !sheet.isWorking else { return .busy }
+        return sheet.rows.contains(where: matches) ? nil : .notFound
+    }
+}
+
 struct ModuleFoldersRuntime {
     var owner: FolderSheetOwner?
     var serial: UInt64 = 0
@@ -110,10 +121,8 @@ extension BeepbarEngine {
         _ work: @escaping @Sendable (BeepbarEngine, any CourseFolderStore, FolderSheetOwner, UInt64) async -> Void
     ) -> CourseOutcome {
         guard let store = platform.courseFolders?(courseSite) else { return .rejected(.unsupported) }
-        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
+        if let refusal = state.moduleChangeRefusal(where: matches) { return .rejected(refusal) }
         guard let sheet = state.moduleFolders, let owner = moduleFoldersRuntime.owner else { return .rejected(.state) }
-        guard !sheet.isLoading, !sheet.isWorking else { return .rejected(.busy) }
-        guard sheet.rows.contains(where: matches) else { return .rejected(.notFound) }
         // The course's folder was renamed under the sheet: its plan and rows are for the old one.
         guard moduleOwnerIsCurrent else {
             return openModuleFolders(sheet.courseID, keeping: sheet.plan == nil ? nil : ModulePathMigrationError.planChanged.bilingualMessage)

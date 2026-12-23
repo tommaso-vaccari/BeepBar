@@ -25,6 +25,11 @@ beepbar_file_undo
 beepbar_host_set_network
 beepbar_host_set_power
 beepbar_host_tick
+beepbar_module_folders_apply
+beepbar_module_folders_close
+beepbar_module_folders_delete_rule
+beepbar_module_folders_open
+beepbar_module_folders_preview
 beepbar_organize_apply
 beepbar_organize_back
 beepbar_organize_close

@@ -58,9 +58,9 @@ extension BeepbarEngine {
         // that it expired. The next check or refresh asks about the stored one.
         guard state.account.accountEpoch == stamp.account, courseSite.id == stamp.site, state.account.state != .notConnected,
               (try? platform.credentials.load()) == token else {
-            platform.log.log(.info, "stale credential check discarded")
             state.account.credentialCheck = nil
             publish([.account], rejection: nil)
+            platform.log.log(.info, "stale credential check discarded")
             return
         }
         switch result {
@@ -74,7 +74,8 @@ extension BeepbarEngine {
             }
             publish(events, rejection: nil)
         case .success(let info):
-            let anotherUser = known.contains { $0 != Int64(info.userID) }
+            // Asked again: another token may have been stored, validated and replaced during the check.
+            let anotherUser = known.union(knownUserIDs()).contains { $0 != Int64(info.userID) }
             if anotherUser {
                 // A move in flight holds the old account's files; the next check takes the token over.
                 guard !state.isMovingFolders else {

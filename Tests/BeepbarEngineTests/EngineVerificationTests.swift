@@ -218,6 +218,29 @@ struct EngineVerificationTests {
         #expect(snapshot.root.state == .differentOwner)
     }
 
+    /// Replaced and put back during the check: the answer holds, but the list on screen is the other user's.
+    @Test func anAnswerAboutATokenPutBackIsAnAccountChange() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let app = await start(install)
+        await refresh(app)
+        let epoch = app.engine.snapshot().account.accountEpoch
+        await held(app)
+        install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 2)))
+        install.api.answer("B", userID: 2, .success([remoteCourse(7, "Chimica")]))
+        try install.fakes.credentials.save("B")
+        #expect(app.engine.submit(.refreshCourses) == .ok)
+        await engines.until(app.engine, app.recorder) { $0.root.state == .differentOwner && $0.courses.courses.map(\.id) == [7] }
+        try install.fakes.credentials.save("A")
+
+        install.fakes.validator.release("A")
+        await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .verified && $0.root.state == .authorized }
+
+        #expect(app.engine.snapshot().account.accountEpoch == epoch + 1)
+        #expect(app.engine.snapshot().account.userID == 1)
+        #expect(!app.engine.snapshot().courses.courses.contains { $0.id == 7 })
+    }
+
     /// The list became visible while the sign-in was expired, so it could not load.
     @Test func aVisibleListLoadsOnceTheExpiryIsLifted() async throws {
         let install = try await Install.make()
@@ -231,7 +254,11 @@ struct EngineVerificationTests {
         #expect(app.engine.snapshot().courses.courses.count == 2)
         #expect(install.api.fetchCount == 1)
 
-        await verify(app)
+        // Held, so the second check is seen running before its answer is waited for.
+        await held(app)
+        await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .running }
+        install.fakes.validator.release("A")
+        await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .verified }
         #expect(!app.engine.snapshot().courses.isLoading, "a current list was asked for again")
         #expect(install.api.fetchCount == 1)
     }

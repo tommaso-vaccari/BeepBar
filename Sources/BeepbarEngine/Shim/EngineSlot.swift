@@ -34,6 +34,8 @@ package final class EngineObserverGate: @unchecked Sendable {
     private var callback: EngineObserverFunction?
     private var context: UnsafeMutableRawPointer?
     private var callbackThread: UInt64?
+    /// Threads inside an agent CLI completion, which may run several at once.
+    private var completionThreads: Set<UInt64> = []
 
     package init() {}
 
@@ -57,11 +59,24 @@ package final class EngineObserverGate: @unchecked Sendable {
         context = newCallback == nil ? nil : newContext
     }
 
-    /// True when the calling thread is inside the observer right now.
+    /// Runs an agent CLI completion: no lock held, and reentrant calls refused as from the observer.
+    package func runCallback(_ body: () -> Void) {
+        let thread = currentThreadToken()
+        tagLock.lock()
+        completionThreads.insert(thread)
+        tagLock.unlock()
+        body()
+        tagLock.lock()
+        completionThreads.remove(thread)
+        tagLock.unlock()
+    }
+
+    /// True when the calling thread is inside the observer or an agent CLI completion right now.
     package func isInsideCallback() -> Bool {
         tagLock.lock()
         defer { tagLock.unlock() }
-        return callbackThread == currentThreadToken()
+        let thread = currentThreadToken()
+        return callbackThread == thread || completionThreads.contains(thread)
     }
 
     private func tag(_ thread: UInt64?) {
@@ -94,6 +109,8 @@ package final class EngineHandle: @unchecked Sendable {
     package let gate: EngineObserverGate
     /// Encodes once per snapshot generation (#461).
     package let readModels = ReadModelCache()
+    /// The agent CLI of this engine (#595). Idle until a command arrives.
+    package let cli: AgentCLIBridge
     private let lock = NSLock()
     private var shutdownAccepted = false
 
@@ -114,9 +131,10 @@ package final class EngineHandle: @unchecked Sendable {
     package let hostNetwork: HostNetworkStatus?
     package let hostPower: HostPowerStatus?
 
-    package init(engine: BeepbarEngine, gate: EngineObserverGate, hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
+    package init(engine: BeepbarEngine, gate: EngineObserverGate, cli: AgentCLIBridge, hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
         self.engine = engine
         self.gate = gate
+        self.cli = cli
         self.hostNetwork = hostNetwork
         self.hostPower = hostPower
     }

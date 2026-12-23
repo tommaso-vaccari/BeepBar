@@ -237,6 +237,22 @@ public sealed class OnboardingSessionTests : IDisposable
         Assert.Null(Shown.FolderProblem);
     }
 
+    [Fact]
+    public void At_the_account_only_the_folder_in_use_matters()
+    {
+        Open(2);
+        _session.ChooseFolder();
+        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        _pick = Task.FromResult<string?>(@"E:\Chiavetta");
+        _session.ChooseFolder();
+        Refuse("Il disco non è NTFS.");
+        Assert.Equal((@"E:\Chiavetta: Il disco non è NTFS.", true), (Shown.FolderProblem, Shown.CanContinue));
+        _session.Next();
+        Assert.Null(Shown.FolderProblem);
+        _session.Back();
+        Assert.NotNull(Shown.FolderProblem);
+    }
+
     [Theory]
     [InlineData(Status.Busy, "another_operation_is_running_on_the_folder_try_a_8fbae6")]
     [InlineData(Status.InvalidArgument, @"D:\Corsi: this_folder_couldn_t_be_used_choose_another_one_cb3b4e")]

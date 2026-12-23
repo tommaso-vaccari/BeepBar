@@ -39,9 +39,9 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
             Expect(card.ActualWidth > 100 && card.ActualHeight > 60, $"{other}: a card is {card.ActualWidth:0} × {card.ActualHeight:0}");
             var home = Page();
             (home.Width, home.Height) = (600, 300); // what a small window at 200 % leaves
-            foreach (string id in new[] { "home.toWatch", "home.newFiles" })
+            foreach (var (place, id) in new[] { ("home.pane[1]", "home.toWatch"), ("home.pane[2]", "home.newFiles") })
             {
-                var pane = (FrameworkElement)Find(id)!;
+                var pane = (FrameworkElement)Find(place)!;
                 double left = pane.TransformToVisual(home).TransformPoint(new(0, 0)).X;
                 Expect(left >= 0 && left + pane.ActualWidth <= home.ActualWidth, $"{other}: {id} is inside a small window");
                 Expect(((FrameworkElement)Find($"{id}.row[4]")!).TransformToVisual(pane).TransformPoint(new(0, 0)).Y < pane.ActualHeight, $"{other}: in a small window the page scrolls, not {id}");

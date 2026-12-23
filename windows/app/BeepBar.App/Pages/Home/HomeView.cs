@@ -23,7 +23,8 @@ internal sealed partial class HomeView : UserControl
         public readonly ScrollViewer Scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         public readonly Border Root;
 
-        public Pane(string id)
+        /// <param name="index">Its place on the boards.</param>
+        public Pane(int index)
         {
             Title.Style = (Style)Application.Current.Resources["BbSubtitleTextStyle"];
             Note.Style = (Style)Application.Current.Resources["BbCaptionTextStyle"];
@@ -34,7 +35,9 @@ internal sealed partial class HomeView : UserControl
             var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, Scroll } };
             Grid.SetRow(Scroll, 1);
             Root = new Border { Child = grid, CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
-            AutomationProperties.SetAutomationId(Root, id);
+            AutomationProperties.SetAutomationId(Root, $"home.pane[{index}]");
+            AutomationProperties.SetAutomationId(header, $"home.pane.header[{index}]");
+            AutomationProperties.SetAutomationId(Title, $"home.pane.title[{index}]");
         }
 
         public void Color(Look look)
@@ -46,7 +49,7 @@ internal sealed partial class HomeView : UserControl
 
     private readonly HomeSession _session;
     private readonly Func<string, string> _text;
-    private readonly Pane _courses = new("home.courses"), _lessons = new("home.toWatch"), _files = new("home.newFiles");
+    private readonly Pane _courses = new(0), _lessons = new(1), _files = new(2);
     private readonly StackPanel _notices = new() { Spacing = 8 };
     private readonly Grid _panes = new() { ColumnSpacing = Gap, RowSpacing = Gap };
     private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
@@ -62,6 +65,7 @@ internal sealed partial class HomeView : UserControl
         _lessons.Title.Text = text("to_watch_771669");
         _lessons.Note.Text = text("newest_first_f13590");
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
+        AutomationProperties.SetAutomationId(_page, "home");
         _page.Children.Add(_notices);
         _page.Children.Add(_panes);
         Grid.SetRow(_panes, 1);

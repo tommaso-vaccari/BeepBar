@@ -555,7 +555,7 @@ private final class RightClickCatcherView: NSView {
     }
     nonisolated override func rightMouseDown(with event: NSEvent) {
         let window = event.locationInWindow
-        nonisolated(unsafe) let view = self
+        let view = self
         Task { @MainActor in
             guard let handler = view.onRightClick else { return }
             handler(view.convert(window, from: nil))
@@ -654,7 +654,7 @@ struct WindowPopEntrance: ViewModifier {
     func body(content: Content) -> some View {
         content
             .opacity(reduceMotion || (entered && !leaving) ? 1 : 0)
-            .visualEffect { view, geometry in
+            .visualEffect { [reduceMotion, leaving, entered, settings] view, geometry in
                 view.scaleEffect(reduceMotion ? 1 : (leaving ? 0.96 : (entered ? 1 : 0.97)),
                     anchor: settings ? UnitPoint(x: -40 / max(1, geometry.size.width), y: 1 + 60 / max(1, geometry.size.height)) : .center)
             }

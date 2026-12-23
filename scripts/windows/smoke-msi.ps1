@@ -171,7 +171,7 @@ Check ((Get-Item $runKey).Property -notcontains 'BeepBar') 'open-at-login item r
 Check (-not (Test-Path 'HKCU:\Software\BeepBar\Installer')) 'installer registry key removed'
 foreach ($file in $sentinels) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "kept $file" }
 
-$left = Test-Path 'HKCU:\Software\BeepBar' ? ((Get-Item 'HKCU:\Software\BeepBar').Property -join ', ') : ''
+$left = (Test-Path 'HKCU:\Software\BeepBar') ? ((Get-Item 'HKCU:\Software\BeepBar').Property -join ', ') : ''
 $size = [math]::Round((Get-Item $Msi).Length / 1MB, 1)
 $installed = [math]::Round((Get-ChildItem $Payload -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
 @"

@@ -18,13 +18,15 @@ internal sealed partial class WindowsNotifications
 #endif
 
     private readonly Func<string, string> _text;
-    private readonly Task<bool> _registered;
+    private readonly Action<NotificationTarget> _clicked;
+    private Task<bool> _registered;
+    private bool _listening;
 
     /// <param name="clicked">Called on a Windows thread.</param>
     public WindowsNotifications(Func<string, string> text, Action<NotificationTarget> clicked)
     {
-        _text = text;
-        _registered = Task.Run(() => Register(clicked));
+        (_text, _clicked) = (text, clicked);
+        _registered = Task.Run(Register);
     }
 
     /// <summary>Before the first window, or the taskbar shows it under another id.</summary>
@@ -33,30 +35,45 @@ internal sealed partial class WindowsNotifications
     /// <summary>Windows started this process for a click on a notification.</summary>
     public static bool StartedByClick() => Environment.GetCommandLineArgs().Any(a => a.StartsWith("----AppNotificationActivated:", StringComparison.Ordinal));
 
-    public async Task<bool> ShowAsync(NotificationsItemsItem item) => await _registered && await Task.Run(() => Show(item));
+    /// <summary>One at a time, as <see cref="NotificationDelivery"/> does.</summary>
+    public async Task<bool> ShowAsync(NotificationsItemsItem item)
+    {
+        if (!await _registered) await (_registered = Task.Run(Register)); // Windows may not have been ready at logon
+        return await _registered && await Task.Run(() => Show(item));
+    }
 
     /// <summary>From here on a click starts BeepBar again.</summary>
     public void Close()
     {
         if (_registered is not { IsCompletedSuccessfully: true, Result: true }) return;
-        try { AppNotificationManager.Default.Unregister(); }
-        catch (COMException error) { Debug.WriteLine(error); }
+        // On a pool thread, like Register: COM takes the registration back from the apartment that made it.
+        Task.Run(() =>
+        {
+            try { AppNotificationManager.Default.Unregister(); }
+            catch (Exception error) { Debug.WriteLine(error); }
+        }).Wait(TimeSpan.FromSeconds(1));
     }
 
-    private static bool Register(Action<NotificationTarget> clicked)
+    private bool Register()
     {
         try
         {
             if (!AppNotificationManager.IsSupported()) return false; // run as administrator, for one
             var manager = AppNotificationManager.Default;
-            manager.NotificationInvoked += (_, e) => clicked(NotificationPayload.Target(e.Argument)); // before Register, or Windows starts a second process
+            // Before Register, or Windows starts a second process for a click.
+            if (!_listening) manager.NotificationInvoked += (_, e) => _clicked(NotificationPayload.Target(e.Argument));
+            _listening = true;
             manager.Register();
-            // The click that started the process raises no event: it waits here, and only after Register.
-            if (StartedByClick() && AppInstance.GetCurrent().GetActivatedEventArgs().Data is AppNotificationActivatedEventArgs click)
-                clicked(NotificationPayload.Target(click.Argument));
-            return true;
         }
         catch (Exception error) { Debug.WriteLine(error); return false; } // BeepBar works without
+        try
+        {
+            // The click that started the process raises no event: it waits here, and only after Register.
+            if (StartedByClick() && AppInstance.GetCurrent().GetActivatedEventArgs().Data is AppNotificationActivatedEventArgs click)
+                _clicked(NotificationPayload.Target(click.Argument));
+        }
+        catch (Exception error) { Debug.WriteLine(error); } // the window is open, on Home
+        return true;
     }
 
     private bool Show(NotificationsItemsItem item)
@@ -64,7 +81,7 @@ internal sealed partial class WindowsNotifications
         try
         {
             var manager = AppNotificationManager.Default;
-            // Turned off in Windows: gone, as on the Mac. Kept, they would all come at once the day they are turned on.
+            // Turned off in Windows: taken and not shown. Kept, they would all come at once the day they are turned on.
             if (manager.Setting is not (AppNotificationSetting.Enabled or AppNotificationSetting.Unsupported)) return true;
             var notification = new AppNotification(NotificationPayload.Xml(item, _text)) { Tag = NotificationPayload.Tag(item) };
             manager.Show(notification);

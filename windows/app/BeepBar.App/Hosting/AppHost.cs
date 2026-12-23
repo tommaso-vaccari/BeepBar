@@ -26,6 +26,7 @@ internal sealed partial class AppHost
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
     private readonly WindowsNotifications _notifications;
+    private NotificationDelivery? _delivery;
     private readonly EngineText _texts;
     private ShellPreferences _look;
     private ShellSession? _shell;
@@ -89,7 +90,11 @@ internal sealed partial class AppHost
         _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
-        _notifications = new WindowsNotifications(_strings.GetString, target => _queue.TryEnqueue(() => Open(target)));
+        _notifications = new WindowsNotifications(_strings.GetString, target =>
+        {
+            Program.Launches.Arrived(); // kept like a second launch when BeepBar is ending
+            _queue.TryEnqueue(() => Open(target));
+        });
         _engine = StartEngineAsync();
         if (!background) OpenWindow();
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
@@ -206,14 +211,18 @@ internal sealed partial class AppHost
                 _news?.Show(NewsTab.All); // it may have been left on the choices to make
                 break;
             case NotificationTarget.Recordings: OpenWindow(new(ShellPageKind.Watchlist)); break;
-            // An old notification: signed in since then, there is nothing to sign in to.
-            case NotificationTarget.SignIn when IsSignedIn():
-                OpenWindow(new(ShellPageKind.Settings));
-                _settings?.Show(SettingsTab.Account);
-                break;
-            case NotificationTarget.SignIn: Perform(new PanelAction(PanelCommand.SignInWeBeep)); break;
+            case NotificationTarget.SignIn: SignInAgain(); break;
             default: OpenWindow(new(ShellPageKind.Home)); break;
         }
+    }
+
+    private async void SignInAgain()
+    {
+        OpenWindow(new(ShellPageKind.Settings));
+        _settings?.Show(SettingsTab.Account);
+        await Task.WhenAny(_engine); // the click may have started BeepBar
+        // An old notification: signed in since then, there is nothing to sign in to.
+        if (!_quitting && !IsSignedIn()) _settings?.SignIn();
     }
 
     private bool IsSignedIn()
@@ -341,6 +350,7 @@ internal sealed partial class AppHost
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
         _main?.AppWindow.Hide();
+        if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
         finally { _queue.TryEnqueue(Finish); } // never inside the click or the window event that asked to quit
@@ -349,6 +359,7 @@ internal sealed partial class AppHost
     private void EndSession()
     {
         _quitting = true;
+        _ = _delivery?.StopAsync();
         _marker.End(); // first: Windows may end the process while the engine winds down
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _queue.TryEnqueue(Finish); // the Restart Manager (an update) waits for the process to go
@@ -407,9 +418,9 @@ internal sealed partial class AppHost
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _settings?.Published(kind);
         host.ReadTray();
-        var delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
-        engine.EventReceived += e => { if (!_quitting && NotificationDelivery.Concerns(e.Kind)) _ = delivery.DeliverAsync(); };
-        _ = delivery.DeliverAsync(); // what the last launch left
+        _delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
+        engine.EventReceived += e => { if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync(); };
+        _ = _delivery.DeliverAsync(); // what the last launch left
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {

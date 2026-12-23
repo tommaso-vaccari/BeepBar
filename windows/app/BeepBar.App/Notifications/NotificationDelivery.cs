@@ -13,32 +13,45 @@ namespace BeepBar.App;
 internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItemsItem, Task<bool>> show)
 {
     private long _accepted;
-    private long _acknowledged;
-    private bool _running;
     private bool _again;
+    private bool _stopped;
+    private Task _running = Task.CompletedTask;
 
     public static bool Concerns(int kind) => kind is EngineEventKind.Notification or EngineEventKind.RunEnded;
 
-    public async Task DeliverAsync()
+    /// <summary>One delivery at a time: the one that runs reads again.</summary>
+    public Task DeliverAsync()
     {
         _again = true;
-        if (_running) return; // the one that runs reads again
-        _running = true;
-        try
+        return _running.IsCompleted ? _running = RunAsync() : _running;
+    }
+
+    /// <summary>Before the engine is asked to stop, which takes no acknowledgement after that. Ends with the item at hand.</summary>
+    public Task StopAsync()
+    {
+        _stopped = true;
+        return _running;
+    }
+
+    private async Task RunAsync()
+    {
+        while (_again && !_stopped)
         {
-            while (_again)
+            _again = false;
+            bool owed = false;
+            foreach (var item in Pending())
             {
-                _again = false;
-                foreach (var item in Pending())
+                if (_stopped) break;
+                // Shown before: the engine did not carry out the acknowledgement (it waits for a sync to end), or not yet.
+                if (item.Id > _accepted)
                 {
-                    if (item.Id <= _accepted) continue; // the engine may still list what was just acknowledged
                     if (!await show(item)) break;
                     _accepted = item.Id;
                 }
-                if (_accepted > _acknowledged && engine.AcknowledgeNotifications(_accepted) == Status.Ok) _acknowledged = _accepted;
+                owed = true;
             }
+            if (owed) engine.AcknowledgeNotifications(_accepted);
         }
-        finally { _running = false; }
     }
 
     private NotificationsItemsItem[] Pending()

@@ -28,7 +28,8 @@ public sealed class NotificationTests
         var delivery = new NotificationDelivery(engine, Show);
         Publish(3, 5);
         await delivery.DeliverAsync();
-        await delivery.DeliverAsync(); // a read just after the acknowledgement may still list them
+        Publish();
+        await delivery.DeliverAsync();
         Assert.Equal([3, 5], _shown);
         Assert.Equal(["ack 5"], _native.Signals);
     }
@@ -64,15 +65,14 @@ public sealed class NotificationTests
     }
 
     [Fact]
-    public async Task A_refused_acknowledgement_is_sent_again_without_showing_the_item_again()
+    public async Task An_item_still_listed_is_acknowledged_again_and_not_shown_again()
     {
         using var engine = NewEngine();
         var delivery = new NotificationDelivery(engine, Show);
         Publish(4);
-        _native.AckStatus = Status.Busy;
         await delivery.DeliverAsync();
-        _native.AckStatus = Status.Ok;
-        await delivery.DeliverAsync();
+        await delivery.DeliverAsync(); // OK was only "queued": during a sync the engine keeps some items
+        Publish();
         await delivery.DeliverAsync();
         Assert.Equal([4], _shown);
         Assert.Equal(["ack 4", "ack 4"], _native.Signals);
@@ -87,13 +87,34 @@ public sealed class NotificationTests
         Publish(1);
         var first = delivery.DeliverAsync();
         Publish(1, 2);
-        await delivery.DeliverAsync();
+        Assert.Same(first, delivery.DeliverAsync());
         Assert.Equal([1], _shown);
         slow.SetResult(true);
         await first;
         Assert.Equal([1, 2], _shown);
         Assert.Equal(["ack 1", "ack 2"], _native.Signals);
     }
+
+    [Fact]
+    public async Task Quitting_waits_for_the_item_at_hand_acknowledges_it_and_shows_no_more()
+    {
+        using var engine = NewEngine();
+        var slow = new TaskCompletionSource<bool>();
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return slow.Task; });
+        Publish(1, 2);
+        _ = delivery.DeliverAsync();
+        var stopped = delivery.StopAsync();
+        Assert.False(stopped.IsCompleted);
+        slow.SetResult(true);
+        await stopped;
+        await delivery.DeliverAsync();
+        Assert.Equal([1], _shown);
+        Assert.Equal(["ack 1"], _native.Signals);
+    }
+
+    [Fact]
+    public void New_items_and_the_end_of_a_sync_start_a_delivery() =>
+        Assert.Equal([EngineEventKind.Notification, EngineEventKind.RunEnded], Enumerable.Range(0, 32).Where(NotificationDelivery.Concerns).Order());
 
     private static NotificationsItemsItem Item(NotificationsItemsItemKind kind, NotificationsItemsItemDestination destination, string body = "b", params string[] actions) =>
         new(9, kind, "Titolo", body, actions, destination, DateTimeOffset.UnixEpoch);

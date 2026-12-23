@@ -97,6 +97,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var holdScopes = false
     private var recoveryGate: PlainGate?
     private var recoveryFails = false
+    private var ownerGate: PlainGate?
     private var nextScopesGate: PlainGate?
     private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
@@ -126,6 +127,10 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     func rootID(rootPath: String) async throws -> UUID? { try await inner.rootID(rootPath: rootPath) }
     func rootOwner(rootID: UUID) async throws -> SyncRootOwner? {
         if lock.withLock({ failOwnership }) { throw Injected() }
+        if let gate = lock.withLock({ ownerGate }) {
+            startedContinuation.yield("owner")
+            await gate.wait()
+        }
         return try await inner.rootOwner(rootID: rootID)
     }
     func createOwnedRoot(
@@ -142,6 +147,8 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
     var log: [String] { lock.withLock { events } }
     func holdScopeReads() { lock.withLock { holdScopes = true } }
+    /// Holds every owner read until the gate opens.
+    func holdOwnerReads(_ gate: PlainGate) { lock.withLock { ownerGate = gate } }
     /// Holds only the next read until the gate opens.
     func holdNextScopeRead(_ gate: PlainGate) { lock.withLock { nextScopesGate = gate } }
     func failScopeReads(with error: any Error = Injected()) { lock.withLock { failScopes = error } }

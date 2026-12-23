@@ -53,6 +53,17 @@ import Testing
         for await call in install.scopes.started where call == "recover" { break }
     }
 
+    private func scopeReads(_ install: Install) -> Int { install.scopes.log.filter { $0 == "scopes" }.count }
+
+    /// Returns once a scope read beyond the first `reads` has started. A test that holds the next read
+    /// must stop here when none does, or it would hold some other read and hang.
+    private func scopeReadStarted(_ install: Install, after reads: Int) async throws {
+        for await call in install.scopes.started where call == "scopes" {
+            if scopeReads(install) > reads { break }
+        }
+        try #require(scopeReads(install) > reads)
+    }
+
     /// Returns once every command submitted before it has run.
     private func barrier(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
         let waits = engine.snapshot().waitsCompleted
@@ -391,8 +402,9 @@ import Testing
         let read = PlainGate()
         install.scopes.holdNextScopeRead(read)
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        let reads = scopeReads(install)
         #expect(engine.submit(.loadSavedCourses) == .ok)
-        for await call in install.scopes.started where call == "scopes" { break }
+        try await scopeReadStarted(install, after: reads)
         await shutdownWaiting(engine)
         install.api.release("A")
         await engine.courseRuntime.refreshTask?.value
@@ -400,6 +412,22 @@ import Testing
         #expect(!install.scopes.log.contains("recover"))
         read.open()
         await helpers.until(engine, recorder) { $0.isShutDown }
+    }
+
+    @Test func noRecoveryStartsWhenShutdownArrivesWhileTheOwnerIsRead() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let gate = PlainGate()
+        install.scopes.holdOwnerReads(gate)
+        let (engine, recorder) = await start(install)
+        #expect(engine.submit(.refreshCourses) == .ok)
+        for await call in install.scopes.started where call == "owner" { break }
+        await shutdownWaiting(engine)
+        #expect(!engine.snapshot().isShutDown)
+        gate.open()
+        await helpers.until(engine, recorder) { $0.isShutDown }
+        #expect(!install.scopes.log.contains("recover"))
     }
 
     @Test func shutdownWaitsForARecoveryAlreadyStarted() async throws {
@@ -424,8 +452,9 @@ import Testing
         let (engine, recorder) = await start(install)
         let gate = PlainGate()
         install.scopes.holdNextScopeRead(gate)
+        let reads = scopeReads(install)
         for _ in 0..<requests { #expect(engine.submit(.loadSavedCourses) == .ok) }
-        for await call in install.scopes.started where call == "scopes" { break }
+        try await scopeReadStarted(install, after: reads)
         await barrier(engine, recorder)
         await hop(engine)
         await shutdownWaiting(engine)
@@ -551,8 +580,9 @@ import Testing
         let (engine, recorder) = await start(install)
         let gate = PlainGate()
         install.scopes.holdNextScopeRead(gate)
+        let reads = scopeReads(install)
         #expect(engine.submit(.loadSavedCourses) == .ok)
-        for await call in install.scopes.started where call == "scopes" { break }
+        try await scopeReadStarted(install, after: reads)
         await refreshed(engine, recorder)
         gate.open()
         await engine.settleLaunch()

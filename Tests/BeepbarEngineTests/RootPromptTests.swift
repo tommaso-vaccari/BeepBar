@@ -7,7 +7,8 @@ import Testing
 struct RootPromptTests {
     private static let states: [RootAuthorization] = [
         .noRoot, .unverified, .authorized, .needsConfirmation(.folderNotEmpty), .needsConfirmation(.unownedRecords),
-        .differentOwner, .conflictingEvidence, .unusable,
+        .differentOwner, .conflictingEvidence, .unusable, .unavailable(.folderNotReachable), .unavailable(.recoveryFailed),
+        .unavailable(.databaseUnavailable),
     ]
 
     private func question(
@@ -88,7 +89,11 @@ struct RootPromptTests {
             case .noRoot, .unverified, .authorized: #expect(prompt(state) == nil)
             default:
                 let prompt = try #require(prompt(state))
-                #expect(prompt.actions.contains(.chooseAnotherFolder) || prompt.actions == [.chooseFolder])
+                if case .unavailable(let reason) = state {
+                    #expect(prompt.actions.first == .retry(reason))
+                } else {
+                    #expect(prompt.actions.contains(.chooseAnotherFolder) || prompt.actions == [.chooseFolder])
+                }
                 #expect(prompt.menuLine != nil)
             }
         }
@@ -121,6 +126,25 @@ struct RootPromptTests {
         #expect(prompt.confirmation == nil && prompt.actions == [.chooseFolder])
         #expect(prompt.message.italian == "Scegli di nuovo «Vecchia» per confermarla, oppure usa un'altra cartella.")
         #expect(prompt.message.english == "Choose “Vecchia” again to confirm it, or use another folder.")
+    }
+
+    /// Retry comes first, and another folder is offered only for one that cannot be reached.
+    @Test func aFolderThatCannotBeOpenedIsRetried() throws {
+        let away = try #require(prompt(.unavailable(.folderNotReachable)))
+        #expect(away.actions == [.retry(.folderNotReachable), .chooseAnotherFolder])
+        #expect(away.actions[0].title == BilingualText("Riprova", "Retry"))
+        #expect(away.message.italian.contains("Ricollega il disco"))
+        let unrecovered = try #require(prompt(.unavailable(.recoveryFailed)))
+        #expect(unrecovered.actions == [.retry(.recoveryFailed)])
+        // The button the message names.
+        #expect(unrecovered.message.italian.contains("«\(unrecovered.actions[0].title.italian)»"))
+        #expect(unrecovered.message.english.contains("“\(unrecovered.actions[0].title.english)”"))
+        let closed = try #require(prompt(.unavailable(.databaseUnavailable)))
+        #expect(closed.actions == [.retry(.databaseUnavailable)])
+        for prompt in [away, unrecovered, closed] {
+            #expect(prompt.confirmation == nil && !prompt.opensByItself(declined: nil))
+            #expect(!prompt.message.italian.contains("Ada Prova"))
+        }
     }
 
     @Test func theApprovedButtons() {

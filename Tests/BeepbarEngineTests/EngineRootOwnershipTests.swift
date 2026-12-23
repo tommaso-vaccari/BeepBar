@@ -581,7 +581,7 @@ struct EngineRootOwnershipTests {
             defer { install.remove() }
             try await install.save([remoteCourse(1, "Analisi")], token: token)
             let app = await start(install)
-            await app.until { !$0.courses.courses.isEmpty }
+            await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
             #expect((app.snapshot.courses.courses.first?.folder == "Analisi I") == names)
             #expect(app.snapshot.root.state == .unverified)
             #expect(app.engine.submit(.setCourseEnabled(id: 1, enabled: false)) == .ok)
@@ -779,7 +779,8 @@ struct EngineRootOwnershipTests {
         defer { install.remove() }
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
         let app = await start(install) { $0.materials = FakeMaterialsStore(files: [], undo: EngineMaterialsTests.renamed) }
-        await app.until { !$0.courses.courses.isEmpty }
+        await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
+        #expect(!app.snapshot.courses.courses.isEmpty)
         #expect(app.snapshot.root.state == .unverified)
         #expect(app.engine.submit(.showMaterials(courseID: 1)) == .state)
     }
@@ -823,7 +824,8 @@ struct EngineRootOwnershipTests {
         install.fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity)
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
         let app = await start(install)
-        await app.until { !$0.courses.courses.isEmpty }
+        await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
+        #expect(!app.snapshot.courses.courses.isEmpty)
         #expect(app.snapshot.courses.courses.first?.folder != "Analisi I")
     }
 
@@ -857,7 +859,7 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.sync.schedule.isWanted)
         install.scopes.failOwnershipReads(true)
         await app.signIn("B", user: 2)
-        #expect(app.snapshot.root.state == .unverified)
+        #expect(app.snapshot.root.state == .unavailable(.databaseUnavailable))
         #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
     }
 
@@ -891,6 +893,7 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
     private let inner: any CourseScopeStore
     init(_ inner: any CourseScopeStore) { self.inner = inner }
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool { try await inner.recoverRoot(rootID: rootID, rootPath: rootPath) }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await inner.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await inner.upsertScope(scope) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {

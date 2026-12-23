@@ -143,7 +143,9 @@ extension EngineCoursesTests {
         await until(engine, recorder) { $0.courses.rootEpoch == 1 && !$0.courses.isLoading && $0.courses.loadError != nil }
         let courses = engine.snapshot().courses
         #expect(engine.snapshot().settings.rootPath == root.path, "the root was adopted")
-        #expect(courses.rootError == nil)
+        // The folder takes no write until its names can be read, and says so.
+        #expect(courses.rootError == RootOwnershipMessages.unavailable(.databaseUnavailable))
+        #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
         #expect(courses.freshness == .unknown && courses.courses.isEmpty && !courses.recoveryBlocked)
         #expect(install.api.fetchCount == fetches + 1, "no new refresh was started")
     }

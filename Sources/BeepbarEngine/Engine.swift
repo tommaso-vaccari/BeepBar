@@ -43,6 +43,10 @@ public enum EngineCommand: Sendable, Equatable {
     case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Asks Moodle for the enrolled courses; the confirmed list replaces a saved one (#98).
     case refreshCourses
+    /// The host is about to show the courses (4.0.x restores when the window opens): the list saved at
+    /// an earlier launch is read and shown while nothing newer is on screen. Never read otherwise, so a
+    /// menu bar that stays closed costs no read. `.unsupported` without a course list cache.
+    case loadSavedCourses
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
@@ -285,6 +289,9 @@ final class CommandIntake: @unchecked Sendable {
         return .ok
     }
 
+    /// A shutdown was requested: no recovery starts from here on.
+    var isClosing: Bool { lock.withLock { isClosed } }
+
     func ran() {
         lock.lock()
         pending -= 1
@@ -492,7 +499,9 @@ public actor BeepbarEngine {
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
-            guard current.courses.recoveryBlocked else { return .state }
+            var unopened = false
+            if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
+            guard current.courses.recoveryBlocked || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy else { return .busy }
         case .completeLogin:
@@ -504,6 +513,8 @@ public actor BeepbarEngine {
             guard !current.sync.isActive, !current.isMovingFolders else { return .busy }
         case .expireCredential, .credentialStorageFailed:
             break
+        case .loadSavedCourses:
+            guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
             guard box.read().account.state == .connected else { return .notSignedIn }
@@ -591,7 +602,7 @@ public actor BeepbarEngine {
                 return .notFound
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil,
-                  current.root.state == .authorized || current.root.state == .unverified else { return .state }
+                  current.root.state.mayBeUsable else { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
@@ -739,6 +750,13 @@ public actor BeepbarEngine {
                 loseAccount()
                 event = .account
             }
+        case .loadSavedCourses:
+            // Not awaited: the commands behind it must be able to make the read stale.
+            let previous = courseRuntime.savedListTask
+            courseRuntime.savedListTask = Task { [weak self] in
+                await previous?.value
+                await self?.restoreSavedCourseList()
+            }
         case .refreshCourses:
             let outcome = beginRefresh()
             // Asked by the user: a new attempt, and if it fails for the connection a new episode.
@@ -844,6 +862,7 @@ public actor BeepbarEngine {
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
             runtime.task?.cancel()
+            courseRuntime.onShutdownWait?()
             await runtime.task?.value
             // A run superseded earlier may still be unwinding with the folder's lease.
             await awaitRetiredRun()
@@ -854,6 +873,7 @@ public actor BeepbarEngine {
             // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
+            await courseRuntime.savedListTask?.value
             await stopOrganize()
             await stopModuleFolders()
             await stopMaterials()
@@ -1020,8 +1040,10 @@ extension BeepbarEngine {
         if signedIn {
             if await resolveOwnership() {
                 publish([.courses], rejection: nil)
-                await rootWasAuthorized()
+                refreshOpenMaterials()
             }
+            // Not `rootWasAuthorized`: it reads the choices at once, while the old account's resolution
+            // or run may still change them.
             await restoreChoicesAfterLogin()
         }
     }
@@ -1054,6 +1076,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .wait: "wait"
         case .completeLogin: "completeLogin"
         case .refreshCourses: "refreshCourses"
+        case .loadSavedCourses: "loadSavedCourses"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"

@@ -260,8 +260,7 @@ struct PanelCourseRow: View {
     }
 
     private var header: some View {
-        let hasViz = card.progress != nil
-        return Button(action: toggle) {
+        Button(action: toggle) {
             HStack(spacing: 10) {
                 CourseTileIcon(abbreviation: card.abbreviation, hueIndex: card.hueIndex, courseID: card.id, size: 28, cornerRadius: 8, cornerStyle: .circular, showsLabel: false)
                 VStack(alignment: .leading, spacing: 1) {

@@ -576,7 +576,7 @@ struct DonePulseModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .keyframeAnimator(initialValue: Phase(), trigger: pulses) { view, phase in
+            .keyframeAnimator(initialValue: Phase(), trigger: pulses) { [reduceMotion] view, phase in
                 view
                     .scaleEffect(reduceMotion ? 1 : BeepbarStyle.Motion.keyframes(phase.scale, BeepbarStyle.Motion.Frames.donePulse, curve: .spring))
                     .background {
@@ -676,7 +676,7 @@ struct ConfirmationPulse: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .keyframeAnimator(initialValue: 1.0, trigger: count) { view, scale in
+            .keyframeAnimator(initialValue: 1.0, trigger: count) { [reduceMotion] view, scale in
                 view.scaleEffect(reduceMotion ? 1 : BeepbarStyle.Motion.keyframes(scale, [(0, 1), (peak, amount), (1, 1)], curve: .spring))
             } keyframes: { _ in
                 LinearKeyframe(0, duration: 0)
@@ -863,7 +863,7 @@ private struct RollingGlyph: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Text(glyph)
-            .keyframeAnimator(initialValue: 1.0, trigger: glyph) { view, progress in
+            .keyframeAnimator(initialValue: 1.0, trigger: glyph) { [reduceMotion, previous] view, progress in
                 let p = reduceMotion || !rolls ? 1 : BeepbarStyle.Motion.Curve.ease.value(progress)
                 view.opacity(p)
                     .visualEffect { view, geometry in view.offset(y: geometry.size.height * (1 - p)) }
@@ -949,7 +949,7 @@ private struct BookmarkDrop: ViewModifier {
     @State private var generation = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: 1.0, trigger: generation) { view, progress in
+        content.keyframeAnimator(initialValue: 1.0, trigger: generation) { [reduceMotion] view, progress in
             let p = reduceMotion ? 1 : BeepbarStyle.Motion.Curve.spring.value(progress)
             view.opacity(0.4 + 0.6 * p).scaleEffect(1.2 - 0.2 * p).offset(y: -5 * (1 - p))
         } keyframes: { _ in
@@ -970,7 +970,7 @@ private struct CaughtUpSignal: ViewModifier {
     @State private var generation = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: 1.0, trigger: generation) { view, progress in
+        content.keyframeAnimator(initialValue: 1.0, trigger: generation) { [reduceMotion] view, progress in
             let p = reduceMotion ? 1 : progress
             let scale = BeepbarStyle.Motion.keyframes(p, [(0, 1), (0.4, 1.5), (1, 1)])
             let ring = BeepbarStyle.Motion.Curve.ease.value(p)

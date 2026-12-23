@@ -44,12 +44,13 @@ try { & (Join-Path $PSScriptRoot 'check-release-app.ps1') -AppDir (Join-Path $wo
 Check $refused 'a test build is refused for release'
 
 # Signs $File as $Version and makes it the feed. $Tamper changes one byte after signing.
+# The runner is Windows Server 2022 (build 20348), older than the minimum of the real feed.
 function Publish-Feed([string]$Version, [string]$File, [switch]$Tamper) {
     Get-ChildItem $feed | Remove-Item
     $served = Join-Path $feed "BeepBar-$Version-windows-$Arch.msi"
     Copy-Item $File $served
     python (Join-Path $repo 'scripts\windows_release.py') appcast --version $Version --tag test --repository test/test `
-        --download-base $base --key-env BEEPBAR_UPDATE_TEST_KEY --info-plist $plist --installer-arguments /passive `
+        --download-base $base --key-env BEEPBAR_UPDATE_TEST_KEY --info-plist $plist --installer-arguments /passive --minimum-windows 10.0 `
         --archive "$Arch=$served" --output (Join-Path $feed 'appcast.xml') | Out-Host
     Check ($LASTEXITCODE -eq 0) "feed offers $Version"
     if ($Tamper) {

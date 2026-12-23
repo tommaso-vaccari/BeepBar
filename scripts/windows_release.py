@@ -46,8 +46,8 @@ NOT_ON_CLEAN_WINDOWS = re.compile(r"^(vcruntime140(_\d+)?d|msvcp140(_\w+)?d|conc
 # API sets are resolved by the Windows loader, never real files to ship.
 API_SET = re.compile(r"^(api|ext)-ms-", re.I)
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-# Swift on Windows supports Windows 10 and later.
-MINIMUM_WINDOWS = "10.0"
+# Windows 11 22H2, the app's TargetPlatformMinVersion. WinSparkle compares the build since 0.8.2.
+MINIMUM_WINDOWS = "10.0.22621"
 
 
 class PEError(Exception):
@@ -209,7 +209,7 @@ def verify(public: str, path: Path, signature: str) -> None:
     Ed25519PublicKey.from_public_bytes(base64.b64decode(public)).verify(base64.b64decode(signature), path.read_bytes())
 
 
-def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) -> str:
+def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str, minimum_windows: str = MINIMUM_WINDOWS) -> str:
     """One <item> per architecture: WinSparkle keeps only items whose `sparkle:os` matches its
     own DLL's architecture and offers the highest compatible version, whatever the order."""
     # WinSparkle shows release notes as HTML and has no Markdown format, so the feed links to the
@@ -225,7 +225,7 @@ def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) 
       <pubDate>{pubdate}</pubDate>
       <sparkle:version>{escape(version)}</sparkle:version>
       <sparkle:shortVersionString>{escape(version)}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>{MINIMUM_WINDOWS}</sparkle:minimumSystemVersion>
+      <sparkle:minimumSystemVersion>{escape(minimum_windows)}</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>{escape(notes)}</sparkle:releaseNotesLink>
       <enclosure url={quoteattr(item['url'])} sparkle:os="windows-{item['arch']}" sparkle:version="{escape(version)}" sparkle:edSignature="{item['signature']}" length="{item['length']}" type="application/octet-stream"{arguments}/>
     </item>""")
@@ -271,7 +271,7 @@ def appcast(args: argparse.Namespace) -> None:
     if len({item["arch"] for item in items}) != len(items):
         raise SystemExit("one archive per architecture")
     pubdate = email.utils.formatdate(usegmt=True).replace("GMT", "+0000")
-    Path(args.output).write_text(appcast_xml(args.version, items, args.repository, pubdate), encoding="utf-8")
+    Path(args.output).write_text(appcast_xml(args.version, items, args.repository, pubdate, args.minimum_windows), encoding="utf-8")
     print(f"{args.output}: {len(items)} item(s), public key {public}")
 
 
@@ -295,6 +295,7 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--info-plist", default=str(Path(__file__).resolve().parents[1] / "App/Info.plist"))
     a.add_argument("--installer-arguments", help="sparkle:installerArguments, once the enclosure is an installer")
     a.add_argument("--download-base", help="URL the archives are served from, for the update test's local feed")
+    a.add_argument("--minimum-windows", default=MINIMUM_WINDOWS, help="lower only for the update test, whose runner is Windows Server 2022")
     a.add_argument("--output", required=True)
     a.set_defaults(run=appcast)
     args = parser.parse_args(argv)

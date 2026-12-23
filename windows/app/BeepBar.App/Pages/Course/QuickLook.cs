@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Data.Pdf;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.FileProperties;
 using Windows.Storage.Streams;
@@ -40,11 +41,16 @@ internal sealed class QuickLook
     private readonly ScrollViewer _page = new() { IsTabStop = true, UseSystemFocusVisuals = false, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly Button _previous, _next, _rename, _trash;
     private CancellationTokenSource _reading = new();
+    /// <summary>Of the page that is wanted: the ones passed on the way are not drawn to the end.</summary>
+    private CancellationTokenSource _turning = new();
+    private readonly Dictionary<SelectorItem, CancellationTokenSource> _thumbsBeingDrawn = [];
+    private readonly XamlRoot _root;
     private Stream? _file;
     private PdfDocument? _pdf;
     private int _shownPage = -1;
     private CourseFileRow _current;
     private Action? _then;
+    private bool _passing;
 
     /// <summary>It closed, with the file that it showed last.</summary>
     public event Action<CourseFileRow>? Closed;
@@ -60,6 +66,7 @@ internal sealed class QuickLook
     public QuickLook(FrameworkElement owner, CourseSession session, CourseFileRow file, string course, double scale, Func<string, string> text)
     {
         (_owner, _session, _current, _course, _scale, _text, _look) = (owner, session, file, course, scale, text, Look.Of(owner));
+        _root = owner.XamlRoot; // kept: the owner has none any more when its window closes
         _title = _look.Text("", "BodyStrong");
         _detail = _look.Text("", "Caption", "Secondary");
         AutomationProperties.SetAutomationId(_title, "quickLook.title");
@@ -95,16 +102,21 @@ internal sealed class QuickLook
         AutomationProperties.SetAutomationId(_panel, "quickLook");
         AutomationProperties.SetName(_panel, text("quick_look_6c4cab"));
         _panel.PreviewKeyDown += OnKey;
+        _panel.PreviewKeyUp += (_, e) =>
+        {
+            if (!_passing || e.Key is not (VirtualKey.Left or VirtualKey.Right)) return;
+            Load();
+        };
         SetUpThumbnails();
         _page.SizeChanged += (_, _) => Fit();
-        _popup = new Popup { XamlRoot = owner.XamlRoot, Child = _panel, IsLightDismissEnabled = true };
+        _popup = new Popup { XamlRoot = _root, Child = _panel, IsLightDismissEnabled = true };
         _popup.Opened += (_, _) => _page.Focus(FocusState.Programmatic);
         _popup.Closed += (_, _) => End();
     }
 
     public void Open()
     {
-        _owner.XamlRoot.Changed += OnWindow;
+        _root.Changed += OnWindow;
         Place();
         _popup.IsOpen = true;
         Draw();
@@ -126,8 +138,8 @@ internal sealed class QuickLook
 
     private void End()
     {
-        _owner.XamlRoot.Changed -= OnWindow;
         Stop();
+        _root.Changed -= OnWindow;
         Closed?.Invoke(_current);
         _then?.Invoke();
     }
@@ -135,7 +147,9 @@ internal sealed class QuickLook
     /// <summary>Lets go of the file and of what is still being drawn of it.</summary>
     private void Stop()
     {
+        _passing = false;
         _reading.Cancel();
+        _turning.Cancel();
         (_pdf, _shownPage) = (null, -1);
         _file?.Dispose();
         _file = null;
@@ -143,6 +157,7 @@ internal sealed class QuickLook
         _thumbs.Visibility = Visibility.Collapsed;
         _thumbColumn.Width = new GridLength(0);
         _page.Content = null;
+        _page.VerticalContentAlignment = VerticalAlignment.Top;
     }
 
     // ----- Where it is -----
@@ -151,7 +166,7 @@ internal sealed class QuickLook
 
     private void Place()
     {
-        var window = _owner.XamlRoot.Size;
+        var window = _root.Size;
         (_panel.Width, _panel.Height) = (Math.Max(0, Math.Min(Width * _scale, window.Width - 2 * Edge)), Math.Max(0, Math.Min(Height * _scale, window.Height - 2 * Edge)));
         (_popup.HorizontalOffset, _popup.VerticalOffset) = ((window.Width - _panel.Width) / 2, (window.Height - _panel.Height) / 2);
     }
@@ -166,11 +181,13 @@ internal sealed class QuickLook
         ToolTipService.SetToolTip(_title, _current.Name);
         string folder = CourseFiles.Folder(_current.Path);
         _detail.Text = string.Join(" · ", new[] { _course, folder, _current.Size, files.Count > 1 ? string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("QuickLookPosition"), at + 1, files.Count) : "" }.Where(part => part.Length > 0));
-        AutomationProperties.SetName(_page, _current.Name);
+        NamePage();
         Look.Enable(_previous, files.Count > 1);
         Look.Enable(_next, files.Count > 1);
         foreach (var button in new[] { _rename, _trash }) Look.Enable(button, _session.Shown?.CanEdit == true);
     }
+
+    private void NamePage() => AutomationProperties.SetName(_page, _pdf is { PageCount: > 1 } && _shownPage >= 0 ? $"{_current.Name}, {PageName(_shownPage)}" : _current.Name);
 
     private Button Icon(string glyph, string name, string id, Action click) => _look.IconButton(glyph, _text(name), $"quickLook.{id}", 32, click);
 
@@ -184,8 +201,8 @@ internal sealed class QuickLook
             (VirtualKey.Escape, _) => Close,
             (VirtualKey.Space, VirtualKeyModifiers.None) when !onButton => Close,
             (VirtualKey.Enter, VirtualKeyModifiers.None) when !onButton => OpenFile,
-            (VirtualKey.Left, VirtualKeyModifiers.None) => () => Step(-1),
-            (VirtualKey.Right, VirtualKeyModifiers.None) => () => Step(1),
+            (VirtualKey.Left, VirtualKeyModifiers.None) => () => Step(-1, isHeld: e.KeyStatus.WasKeyDown),
+            (VirtualKey.Right, VirtualKeyModifiers.None) => () => Step(1, isHeld: e.KeyStatus.WasKeyDown),
             (VirtualKey.PageUp, VirtualKeyModifiers.None) => () => Turn(-1),
             (VirtualKey.PageDown, VirtualKeyModifiers.None) => () => Turn(1),
             (VirtualKey.F2, VirtualKeyModifiers.None) => Rename,
@@ -199,13 +216,16 @@ internal sealed class QuickLook
         if (!e.KeyStatus.WasKeyDown || e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.PageUp or VirtualKey.PageDown) does();
     }
 
-    internal void Step(int by)
+    /// <param name="isHeld">The key is held down: only the file where it stops is read.</param>
+    internal void Step(int by, bool isHeld = false)
     {
         var files = _session.Previews();
         if (files.Count < 2) return;
         int at = files.ToList().FindIndex(file => file.Id == _current.Id);
         _current = files[(at + by + files.Count) % files.Count];
+        if (isHeld) Stop();
         Draw();
+        if (isHeld) { _passing = true; return; }
         Load();
         FrameworkElementAutomationPeer.CreatePeerForElement(_page).RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, $"{_title.Text}, {_detail.Text}", "quickLook.file");
     }
@@ -215,7 +235,30 @@ internal sealed class QuickLook
     {
         bool canScroll = by > 0 ? _page.VerticalOffset < _page.ScrollableHeight - 1 : _page.VerticalOffset > 1;
         if (canScroll) _page.ChangeView(null, _page.VerticalOffset + by * _page.ViewportHeight * .9, null);
-        else if (_pdf is { } pdf && _shownPage + by >= 0 && _shownPage + by < pdf.PageCount) _thumbs.SelectedIndex = _shownPage + by;
+        else if (_pdf is { } pdf && _shownPage + by >= 0 && _shownPage + by < pdf.PageCount) GoTo(_shownPage + by);
+    }
+
+    /// <summary>The list at the side follows: it may still be empty while the first page is drawn.</summary>
+    private async void GoTo(int index)
+    {
+        _turning.Cancel();
+        _turning = new CancellationTokenSource();
+        var stop = _turning.Token;
+        _shownPage = index;
+        if (index < _thumbs.Items.Count)
+        {
+            _thumbs.SelectedIndex = index;
+            _thumbs.ScrollIntoView(_thumbs.SelectedItem);
+        }
+        var file = _current;
+        Loaded = ShowPageAsync(index, stop);
+        try { await Loaded; }
+        catch (Exception error)
+        {
+            Ignore(error, stop);
+            // Not the page before under the number of this one.
+            if (!stop.IsCancellationRequested) ShowDetails(file, null);
+        }
     }
 
     private void OpenFile() => _session.OpenFile(_current);
@@ -283,17 +326,25 @@ internal sealed class QuickLook
 
     private async Task<bool> PdfAsync(string path, CancellationToken stop)
     {
-        var file = FilePreview.Open(path);
+        var file = await Task.Run(() => FilePreview.Hold(path));
         PdfDocument pdf;
         try { pdf = await PdfDocument.LoadFromStreamAsync(file.AsRandomAccessStream()).AsTask(stop); }
         catch { file.Dispose(); throw; }
         if (stop.IsCancellationRequested || pdf.PageCount == 0) { file.Dispose(); return false; }
-        (_file, _pdf) = (file, pdf);
-        await ShowPageAsync(0, stop);
+        (_file, _pdf, _shownPage) = (file, pdf, 0);
+        _turning = new CancellationTokenSource();
+        try { await ShowPageAsync(0, _turning.Token); }
+        catch (Exception error) when (stop.IsCancellationRequested || _shownPage != 0) { Ignore(error, stop); } // the user has gone on
+        catch
+        {
+            (_pdf, _file, _shownPage) = (null, null, -1);
+            file.Dispose();
+            throw;
+        }
         if (pdf.PageCount > 1 && !stop.IsCancellationRequested)
         {
             _thumbs.ItemsSource = Enumerable.Range(0, (int)pdf.PageCount).ToArray();
-            _thumbs.SelectedIndex = 0;
+            _thumbs.SelectedIndex = _shownPage;
             _thumbs.Visibility = Visibility.Visible;
             _thumbColumn.Width = new GridLength(ThumbWidth + Inside);
         }
@@ -303,11 +354,10 @@ internal sealed class QuickLook
     private async Task ShowPageAsync(int index, CancellationToken stop)
     {
         if (_pdf is not { } pdf) return;
-        _shownPage = index;
         var picture = await DrawAsync(pdf, index, PageWidth * _scale, stop);
-        if (stop.IsCancellationRequested || _shownPage != index) return;
+        if (stop.IsCancellationRequested) return;
         Show(picture);
-        AutomationProperties.SetName(_page, pdf.PageCount > 1 ? $"{_current.Name}, {PageName(index)}" : _current.Name);
+        NamePage();
     }
 
     private string PageName(int index) => string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("QuickLookPage"), index + 1, _pdf?.PageCount ?? 1);
@@ -316,7 +366,9 @@ internal sealed class QuickLook
     {
         using var page = pdf.GetPage((uint)index);
         using var drawn = new InMemoryRandomAccessStream();
-        await page.RenderToStreamAsync(drawn, new PdfPageRenderOptions { DestinationWidth = (uint)Math.Ceiling(width * _owner.XamlRoot.RasterizationScale) }).AsTask(stop);
+        var (wide, high) = FilePreview.Fit(page.Size.Width, page.Size.Height, Math.Ceiling(width * _root.RasterizationScale));
+        await page.RenderToStreamAsync(drawn, new PdfPageRenderOptions { DestinationWidth = wide, DestinationHeight = high }).AsTask(stop);
+        stop.ThrowIfCancellationRequested();
         drawn.Seek(0);
         var picture = new BitmapImage();
         await picture.SetSourceAsync(drawn);
@@ -325,10 +377,14 @@ internal sealed class QuickLook
 
     private async Task<bool> PictureAsync(string path, CancellationToken stop)
     {
-        using var file = FilePreview.Open(path);
+        using var file = await Task.Run(() => FilePreview.Open(path));
+        using var source = file.AsRandomAccessStream();
+        var decoder = await BitmapDecoder.CreateAsync(source).AsTask(stop);
         // A photo of a phone has far more points than the screen.
-        var picture = new BitmapImage { DecodePixelType = DecodePixelType.Logical, DecodePixelWidth = (int)(Width * _scale) };
-        await picture.SetSourceAsync(file.AsRandomAccessStream());
+        var (wide, high) = FilePreview.Fit(decoder.OrientedPixelWidth, decoder.OrientedPixelHeight, Math.Min(decoder.OrientedPixelWidth, Width * _scale * _root.RasterizationScale));
+        source.Seek(0);
+        var picture = new BitmapImage { DecodePixelType = DecodePixelType.Physical, DecodePixelWidth = (int)wide, DecodePixelHeight = (int)high };
+        await picture.SetSourceAsync(source);
         if (stop.IsCancellationRequested) return false;
         Show(picture);
         return true;
@@ -380,7 +436,7 @@ internal sealed class QuickLook
     {
         if (_page.Content is not Image { Source: BitmapImage picture } image) return;
         // A small picture is not blown up; a page of a PDF is as sharp as it is wide.
-        image.MaxWidth = picture.PixelWidth / _owner.XamlRoot.RasterizationScale;
+        image.MaxWidth = picture.PixelWidth / _root.RasterizationScale;
         image.MaxHeight = picture.PixelHeight > picture.PixelWidth ? double.PositiveInfinity : Math.Max(1, _page.ActualHeight);
     }
 
@@ -399,22 +455,22 @@ internal sealed class QuickLook
         {
             if (e.ItemContainer.ContentTemplateRoot is not StackPanel { Children: [Border { Child: Image image } frame, TextBlock number] }) return;
             image.Source = null;
+            if (_thumbsBeingDrawn.Remove(e.ItemContainer, out var before)) before.Cancel();
             if (e.InRecycleQueue || e.Item is not int index) return;
             e.Handled = true;
             (frame.Background, frame.BorderBrush, number.Style, number.Foreground) = (_look.OnFill, _look.Brush("Hairline"), (Style)Application.Current.Resources["BbCaptionTextStyle"], _look.Brush("Secondary"));
             number.Text = (index + 1).ToString(System.Globalization.CultureInfo.CurrentCulture);
             AutomationProperties.SetName(e.ItemContainer, PageName(index));
-            Thumbnails = Task.WhenAll(Thumbnails.IsCompleted ? Task.CompletedTask : Thumbnails, ThumbnailAsync(image, e.ItemContainer, index, _reading.Token));
+            Thumbnails = Task.WhenAll(Thumbnails.IsCompleted ? Task.CompletedTask : Thumbnails, ThumbnailAsync(image, e.ItemContainer, index, Draws(e.ItemContainer)));
         };
-        _thumbs.SelectionChanged += async (_, _) =>
+        _thumbs.SelectionChanged += (_, _) => { if (_thumbs.SelectedIndex is >= 0 and var index && index != _shownPage) GoTo(index); };
+
+        CancellationToken Draws(SelectorItem container)
         {
-            if (_thumbs.SelectedIndex is var index && (index < 0 || index == _shownPage)) return;
-            _thumbs.ScrollIntoView(_thumbs.SelectedItem);
-            var stop = _reading.Token;
-            Loaded = ShowPageAsync(index, stop);
-            try { await Loaded; }
-            catch (Exception error) { Ignore(error, stop); }
-        };
+            var drawing = CancellationTokenSource.CreateLinkedTokenSource(_reading.Token);
+            _thumbsBeingDrawn[container] = drawing;
+            return drawing.Token;
+        }
     }
 
     private async Task ThumbnailAsync(Image image, SelectorItem container, int index, CancellationToken stop)

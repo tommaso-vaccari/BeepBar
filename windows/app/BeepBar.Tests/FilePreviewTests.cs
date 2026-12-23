@@ -37,6 +37,7 @@ public sealed class FilePreviewTests : IDisposable
         Assert.Equal("perché", await Text("b.txt", [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes("perché")]));
         Assert.Equal("perché", await Text("c.txt", [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes("perché")]));
         Assert.Equal("perché", await Text("d.txt", Encoding.Latin1.GetBytes("perché")));
+        Assert.Equal("€ “ok”", await Text("w.txt", [0x80, 0x20, 0x93, 0x6F, 0x6B, 0x94])); // as Windows wrote it before UTF-8
         Assert.Equal("", await Text("e.txt", []));
     }
 
@@ -49,6 +50,23 @@ public sealed class FilePreviewTests : IDisposable
         // The limit falls in the middle of an «è».
         string text = (await Text("long.csv", "x" + new string('è', FilePreview.MostText)))!;
         Assert.Equal("x" + new string('è', (FilePreview.MostText - 1) / 2) + "…", text);
+    }
+
+    [Theory]
+    [InlineData(595, 842, 990, 990, 1401)]
+    [InlineData(1000, 30000, 990, 546, 16384)] // a notebook printed on one page
+    [InlineData(40000, 1, 990, 990, 1)]
+    public void A_page_is_never_drawn_bigger_than_a_graphics_card_can_show(double width, double height, double wide, int w, int h) =>
+        Assert.Equal(((uint)w, (uint)h), FilePreview.Fit(width, height, wide));
+
+    [Fact]
+    public void The_folder_of_a_file_that_is_held_can_be_renamed()
+    {
+        string folder = Directory.CreateDirectory(Path.Combine(_folder, "Corso")).FullName;
+        File.WriteAllText(Path.Combine(folder, "a.pdf"), "%PDF");
+        using var held = FilePreview.Hold(Path.Combine(folder, "a.pdf"));
+        Directory.Move(folder, folder + " 2");
+        Assert.Equal((4, 0), (held.Length, held.Position));
     }
 
     [Fact]

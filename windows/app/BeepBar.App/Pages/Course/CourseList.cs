@@ -137,12 +137,13 @@ internal sealed partial class CourseList : ListView
         };
     }
 
-    /// <summary>Selects a row and gives it the keyboard, if it is in the list.</summary>
-    public void Go(string key)
+    /// <summary>Selects a row, if it is in the list, and can give it the keyboard.</summary>
+    public void Go(string key, bool focus)
     {
         if (_lines.FirstOrDefault(line => line.Row.Key == key) is not { } line) return;
         SelectedItem = line;
         ScrollIntoView(line);
+        if (!focus) return;
         UpdateLayout();
         (ContainerFromItem(line) as Control)?.Focus(FocusState.Programmatic);
     }

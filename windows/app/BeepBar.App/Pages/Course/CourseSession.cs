@@ -110,6 +110,13 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>The column that sorts already turns the order round.</summary>
     public void Sort(FileSort sort) => Choose(_choices with { Sort = sort, Descending = _choices.Sort == sort && !_choices.Descending });
 
+    /// <summary>Opens the folders that a file is in, so that it has a row.</summary>
+    public void Unfold(CourseFileRow file)
+    {
+        var open = _choices.Folded.Where(folder => !file.Path.StartsWith(folder + "/", StringComparison.Ordinal)).ToArray();
+        if (open.Length < _choices.Folded.Count) Choose(_choices with { Folded = new(open) });
+    }
+
     public void Fold(CourseFileRow folder)
     {
         if (_choices.Files == FileFilter.All) // a filter shows what it found, in every folder

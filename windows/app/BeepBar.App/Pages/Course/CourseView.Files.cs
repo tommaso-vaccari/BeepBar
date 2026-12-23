@@ -54,13 +54,15 @@ internal sealed partial class CourseView
         undo.Invoked += (_, e) =>
         {
             // In a field it takes back what was typed; under a dialog the page does nothing.
-            if (FocusManager.GetFocusedElement(XamlRoot) is TextBox || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog)) return;
+            if (FocusManager.GetFocusedElement(XamlRoot) is TextBox || _preview is not null || IsUnderDialog) return;
             e.Handled = true;
             _session.Undo();
         };
         KeyboardAccelerators.Add(undo);
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
     }
+
+    private bool IsUnderDialog => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
 
     private bool Press(object row, VirtualKey key, VirtualKeyModifiers modifiers)
     {
@@ -83,7 +85,9 @@ internal sealed partial class CourseView
         _preview.Closed += last =>
         {
             _preview = null;
-            if (_shown is not null && IsLoaded) _fileList.Go($"file {last.Id}");
+            if (_shown is null || !IsLoaded) return;
+            _session.Unfold(last); // the preview goes through closed folders too
+            _fileList.Go($"file {last.Id}", focus: _session.IsActive && !IsUnderDialog);
         };
         _preview.Open();
     }

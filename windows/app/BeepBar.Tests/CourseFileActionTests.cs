@@ -216,6 +216,18 @@ public sealed class CourseFileActionTests : IDisposable
         Assert.Equal(["Lecture 15 - Gradient descent.pdf", "Appunti L15.md"], _session.Previews().Select(file => file.Name));
     }
 
+    [Fact]
+    public void The_file_last_seen_in_the_preview_has_a_row_even_if_its_folder_was_closed()
+    {
+        Open();
+        var exam = _session.Previews().Single(file => file.Name == "Exam rules 2025.pdf");
+        _session.Fold(Page.Files.First(row => row is { Id: null, Name: "Slide" }));
+        Assert.DoesNotContain(Page.Files, row => row.Id == exam.Id);
+        _session.Unfold(exam);
+        Assert.Contains(Page.Files, row => row.Id == exam.Id);
+        Assert.DoesNotContain(Page.Files, row => row.Name == Adam); // the other folder stays closed
+    }
+
     // ----- Move, trash, download again -----
 
     [Fact]

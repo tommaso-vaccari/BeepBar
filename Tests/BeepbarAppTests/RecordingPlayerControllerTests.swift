@@ -499,7 +499,8 @@ struct RecordingPlayerControllerTests {
         let last = try #require(checkpoints.last)
         let duration = try #require(last.duration)
         #expect(last.reason == .paused)
-        #expect(abs(last.position - duration / 2) < 1)
+        let tolerance = RecordingPlayerController.seekTolerance.seconds
+        #expect(abs(last.position - duration / 2) <= tolerance + 0.1, "landed at \(last.position)")
         controller.close()
     }
 

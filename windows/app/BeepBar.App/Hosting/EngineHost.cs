@@ -42,8 +42,10 @@ internal sealed class EngineHost
     {
         // Windows raises several notifications for one change.
         if (_stopping || _network == (reachable, metered)) return;
+        bool first = _network is null;
         _network = (reachable, metered);
         Engine.SetNetwork(reachable, metered);
+        if (first) _timer.Start();
     }
 
     public void SetPower(bool lowPower)

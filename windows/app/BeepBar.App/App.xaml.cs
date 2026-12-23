@@ -29,7 +29,6 @@ public partial class App : Application
             return;
         }
 #endif
-        // Only the 0.1 version check touches the real Core. The 0.2 exports are not there yet.
         var check = AbiCheck.Run(new BeepbarNative(), out uint actual);
         if (check != AbiCheckResult.Compatible)
         {

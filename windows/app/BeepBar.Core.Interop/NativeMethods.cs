@@ -6,13 +6,13 @@ namespace BeepBar.Core.Interop;
 /// Raw P/Invoke bindings for BeepbarCore.dll, as declared in Sources/BeepbarHeadless/include/BeepbarHeadless.h
 /// (contract: docs/windows-c-api.md). Nothing here runs until called: LibraryImport resolves each export on its
 /// first call, so a missing symbol surfaces as EntryPointNotFoundException at the call, never at startup.
-/// The 0.2 block is declared but NOT exported by the DLL yet; go through <see cref="IBeepbarNative"/>.
+/// Go through <see cref="IBeepbarNative"/>.
 /// </summary>
 internal static unsafe partial class NativeMethods
 {
     private const string Dll = "BeepbarCore";
 
-    // ----- 0.1 (exported) -----
+    // ----- 0.1 -----
     [LibraryImport(Dll)] internal static partial uint beepbar_abi_version();
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
@@ -23,7 +23,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial void beepbar_sync_set_observer(nint handle, delegate* unmanaged<nint, int, void> callback, nint context);
     [LibraryImport(Dll)] internal static partial void beepbar_sync_destroy(nint handle);
 
-    // ----- 0.2 (declared, not exported yet) -----
+    // ----- 0.2 -----
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial nint beepbar_engine_create(string configJson, out int status);
     [LibraryImport(Dll)] internal static partial int beepbar_engine_set_observer(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context);

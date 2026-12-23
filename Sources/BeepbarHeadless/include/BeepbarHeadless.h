@@ -20,9 +20,9 @@ extern "C" {
 
 /* major << 16 | minor. Minor adds functions or states; major breaks existing ones.
    Major 0 is the preview and promises no stability between minors.
-   Stays 0.1 until the first 0.2 symbol is exported: this value and
-   @_cdecl("beepbar_abi_version") in Headless.swift change together, in that same PR. */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 1u)
+   0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
+   change together, in the same PR as the first 0.2 export. */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 2u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -53,9 +53,11 @@ void beepbar_sync_set_observer(beepbar_sync_t handle, beepbar_observer_t callbac
 /* Clears the observer, requests cancellation and invalidates the handle. */
 void beepbar_sync_destroy(beepbar_sync_t handle);
 
-/* ===== 0.2 engine contract (#462): DECLARED, NOT YET EXPORTED ==========================
-   Nothing below is implemented or exported by this DLL yet. Do not call or link against
-   these symbols until beepbar_abi_version() reports 0.2. Rules: docs/windows-c-api.md,
+/* ===== 0.2 engine contract (#462), exported since #463 slice 1 =========================
+   Every symbol below is exported by the 0.2 DLL. Implemented in slice 1: engine_create,
+   engine_destroy, engine_set_observer, engine_request_shutdown, engine_read (model SETTINGS
+   only), string_free. Every other command or read returns BEEPBAR_E_UNSUPPORTED (or, for a
+   read, *out_json = NULL) until its slice lands. Rules: docs/windows-c-api.md,
    "0.2 engine contract". Names approved by the owner on PR #521. */
 
 /* Status codes (ARCHITECTURE §5.3, EngineStatus). Append-only; an unknown negative code is
@@ -107,7 +109,9 @@ typedef void *beepbar_engine_t;
    Directories absolute; unknown keys ignored. Returns NULL on error and sets *status
    (if status is not NULL): malformed JSON, missing key or bad value E_INVALID_ARGUMENT;
    schemaVersion other than 1 E_UNSUPPORTED; a directory that cannot be created E_IO.
-   *status = OK on success. Opens nothing on the network; loads the settings file. */
+   *status = OK on success. Opens nothing on the network; loads the settings file.
+   One live engine per process: E_BUSY while one exists, and for a moment after destroy
+   until the old engine is released; retry. */
 beepbar_engine_t beepbar_engine_create(const char *config_json, int32_t *status);
 
 /* cb(context, event, generation). No payload: read the model again. Serial Core context,

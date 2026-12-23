@@ -116,9 +116,9 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 ---
 
-# 0.2 engine contract (#462, not yet exported)
+# 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **contract only.** The 0.2 declarations are in the header, but the DLL does not export them yet. `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` stay `0.1` until the first 0.2 symbol is exported. Both change together, in that PR. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5) only, and `beepbar_string_free`. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -133,6 +133,8 @@ Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #
 5. `beepbar_engine_destroy(e)` releases the handle. Without a prior shutdown handshake, pending commands are dropped. The DLL is never unloaded.
 
 *Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
+
+`destroy` does not wait for engine work, so the old engine can outlive it for a moment. Until it is released, `create` returns `NULL` with `E_BUSY`; the host retries.
 
 ### `config_json`, schemaVersion 1
 
@@ -378,7 +380,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
   - `destroy` is a no-op;
   - `beepbar_string_free` works normally.
 
-  The smoke test for this comes in #463.
+  The C smoke and `EngineShimTests` check this.
 - **No callback after return.** `set_observer` and `destroy`, called from outside the observer, guarantee that, once they return, no callback is running or will start, and the previous `context` may then be freed. To do so they **may wait for an in-flight callback to return**.
   - The wait is bounded, because the observer must not block or call `beepbar_*`.
   - A blocking hand-off from the observer (`SendMessageW`, `Dispatcher.Invoke`) deadlocks against these calls.
@@ -402,7 +404,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 | Version | Change |
 |---|---|
-| 0.2 (planned) | engine handle, typed commands, JSON read models, events, `beepbar_string_free`; the 0.1 `beepbar_sync_*` functions are kept |
+| 0.2 | engine handle, typed commands, JSON read models, events, `beepbar_string_free`; the 0.1 `beepbar_sync_*` functions are kept. Slice 1 (#463) implements the lifecycle, observer, `SETTINGS` read and `string_free`; the rest is `E_UNSUPPORTED` |
 
 ## Bindings (0.2)
 

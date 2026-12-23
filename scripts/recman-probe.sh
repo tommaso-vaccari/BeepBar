@@ -106,7 +106,7 @@ swiftc -swift-version 6 -O \
   "${core_files[@]}" \
   "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" "$root/Sources/BeepbarCore/Performance/PlaybackTimeline.swift" "$root/Sources/BeepbarCore/Performance/PerformanceTrace.swift" \
   "$root/Sources/BeepbarApp/RecmanWebSession.swift" \
-  "$root/Sources/BeepbarApp/WebexStreamResolver.swift" \
+  "$root/Sources/BeepbarApp/WebexURLSessionTransport.swift" \
   -framework WebKit -framework AVFoundation -o "$app/Contents/MacOS/RecmanProbe"
 codesign --force --sign - "$app" >/dev/null 2>&1
 

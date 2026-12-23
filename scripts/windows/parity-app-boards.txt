@@ -43,6 +43,8 @@ WinQuickLook
 WinQuickLookDark
 WinSettings
 WinSettingsAspetto
+WinSettingsAspettoCarta
+WinSettingsAspettoDark
 WinSettingsDark
 WinSheetOrganize
 WinShortcuts

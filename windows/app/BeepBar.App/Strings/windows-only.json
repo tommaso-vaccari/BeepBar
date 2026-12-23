@@ -289,6 +289,81 @@
     "en": "closed folder",
     "comment": "Course page, a folder of the files, for a screen reader"
   },
+  "SettingsStartup": {
+    "it": "Avvio",
+    "en": "Startup",
+    "comment": "Settings, General"
+  },
+  "SettingsLoginDetail": {
+    "it": "Resta nell’area di notifica e controlla le novità.",
+    "en": "Stays in the notification area and checks for news.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsLoginOffInWindows": {
+    "it": "È disattivata in Impostazioni di Windows, dove puoi riattivarla.",
+    "en": "It’s turned off in Windows Settings, where you can turn it back on.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsLoginNotInstalled": {
+    "it": "Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.",
+    "en": "Install BeepBar to open it at login: this copy may be moved or deleted.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsLoginFailed": {
+    "it": "Non è stato possibile cambiare l’avvio al login.",
+    "en": "Couldn’t change opening at login.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsOpenWindows": {
+    "it": "Apri Impostazioni di Windows",
+    "en": "Open Windows Settings",
+    "comment": "Settings, General"
+  },
+  "SettingsFolderDetail": {
+    "it": "Una sottocartella per corso. Spostarla in Esplora file interrompe la sincronizzazione.",
+    "en": "One subfolder per course. Moving it in File Explorer stops the sync.",
+    "comment": "Settings, General, under the materials folder"
+  },
+  "SettingsPanel": {
+    "it": "Pannello nell’area di notifica",
+    "en": "Notification area panel",
+    "comment": "Settings, General"
+  },
+  "SettingsThemeDetail": {
+    "it": "Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.",
+    "en": "Light, dark or like the rest of Windows. The pictures use the colours of the palette chosen below.",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteDefault": {
+    "it": "predefinita",
+    "en": "default",
+    "comment": "Settings, Appearance, beside the default palette"
+  },
+  "SettingsPalettePolitecnico": {
+    "it": "Blu d’ateneo e cielo lombardo",
+    "en": "University blue and Lombard sky",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteClassica": {
+    "it": "Grafite sobrio, come Windows",
+    "en": "Sober graphite, like Windows",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteNebbia": {
+    "it": "Ardesia fredda, quieta e tecnica",
+    "en": "Cool slate, quiet and technical",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteNitido": {
+    "it": "Neutri puliti, contrasto alto",
+    "en": "Clean neutrals, high contrast",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteAurora": {
+    "it": "Pastelli lilla, pesca e menta",
+    "en": "Lilac, peach and mint pastels",
+    "comment": "Settings, Appearance"
+  },
   "ShellPageMissing": {
     "it": "Questa pagina non è ancora pronta.",
     "en": "This page is not ready yet.",

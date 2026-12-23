@@ -29,6 +29,7 @@ internal sealed partial class ShellView : UserControl
     private readonly HomeSession _homePage;
     private readonly NewsSession _news;
     private readonly CourseSession _course;
+    private readonly SettingsSession _settings;
     private readonly Action<HomeLayout> _setLayout;
     private HomeLayout _layout;
     private readonly Func<string, string> _text;
@@ -46,10 +47,10 @@ internal sealed partial class ShellView : UserControl
     /// <summary>The dialog in the window itself instead of above it, for a capture of the window.</summary>
     internal ContentDialogPlacement DialogPlacement { get; init; } = ContentDialogPlacement.Popup;
 
-    /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», and <paramref name="course"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
+    /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
+    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
     {
-        (_session, _homePage, _news, _course, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, text, perform, setTheme, setLayout, look.Home);
+        (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
         InitializeComponent();
         ShowTheme(look.Theme);
 
@@ -113,6 +114,13 @@ internal sealed partial class ShellView : UserControl
         RequestedTheme = theme.ToElementTheme();
     }
 
+    /// <summary>Another palette is in the resources: only a change of theme makes WinUI and the pages read them again.</summary>
+    public void Recolour()
+    {
+        RequestedTheme = ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
+        ShowTheme(_theme);
+    }
+
     private void Label(Button button, string key, string keys)
     {
         AutomationProperties.SetName(button, _text(key));
@@ -162,6 +170,7 @@ internal sealed partial class ShellView : UserControl
         if (_page?.Kind == ShellPageKind.News) _news.Close();
         if (_page?.Kind == ShellPageKind.Home) _homePage.Close();
         if (_page?.Kind == ShellPageKind.Course) _course.Close();
+        if (_page?.Kind == ShellPageKind.Settings) _settings.Close();
         _page = content.Page;
         PageHost.Content = Page(content.Page);
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
@@ -257,6 +266,7 @@ internal sealed partial class ShellView : UserControl
     {
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
         ShellPageKind.News => new NewsView(_news, _text),
+        ShellPageKind.Settings => new SettingsView(_settings, _text),
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text),
         _ => new TextBlock
         {

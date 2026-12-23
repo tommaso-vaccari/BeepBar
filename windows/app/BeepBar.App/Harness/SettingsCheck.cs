@@ -1,0 +1,110 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+
+namespace BeepBar.App;
+
+/// <summary>What a test without a window cannot see of the settings: the colours change at once, and the keyboard stays where it was.</summary>
+internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, SettingsSession session, Func<SettingsOptions> options, Action<PanelPreferences> elsewhere)
+{
+    private readonly List<string> _failures = [];
+
+    public async Task RunAsync()
+    {
+        var (start, tab) = (options(), session.Tab);
+        session.Show(SettingsTab.General);
+        Login().Focus(FocusState.Keyboard);
+        Login().IsOn = false; // each change makes the switch again
+        Expect(options().Login == LoginItemStatus.NotRegistered && !Login().IsOn, "the switch turns opening at login off");
+        Expect(Login().FocusState == FocusState.Keyboard, "and keeps the keyboard");
+        Login().IsOn = true;
+        Expect(options().Login == LoginItemStatus.Enabled && Login().IsOn, "and on again");
+        var progress = (SelectorBar)Find("settings.segment[1]")!;
+        progress.SelectedItem = progress.Items[1];
+        Expect(options().Panel.Progress == PanelProgress.Pie, "the progress of the panel is chosen here");
+        elsewhere(new(Grid: true, PanelProgress.Hidden));
+        session.Activated(true);
+        Expect(ReferenceEquals(progress.SelectedItem, progress.Items[2]) && Find("settings.segment[0]") is SelectorBar courses && ReferenceEquals(courses.SelectedItem, courses.Items[1]), "what the panel changed shows here");
+        Expect(options().Panel == new PanelPreferences(true, PanelProgress.Hidden), "and showing it changes nothing");
+
+        session.Show(SettingsTab.Look);
+        await Later();
+        var (ink, mica, picture) = (Ink(), Colour("BbMicaBrush"), Picture());
+        var themes = (GridView)Find("settings.theme")!;
+        themes.SelectedIndex = -1;
+        Expect(themes.SelectedIndex == (int)options().Theme, "one theme is always chosen");
+        var tile = (GridViewItem)Find("settings.palette[2]")!;
+        tile.Focus(FocusState.Keyboard);
+        ((GridView)Find("settings.palette")!).SelectedIndex = 2;
+        await Later();
+        Expect(options().Palette == Palette.Carta && Colour("BbMicaBrush") != mica, "a palette is used at once");
+        Expect(Ink() != ink, $"and the page is drawn with it ({ink}, then {Ink()})");
+        Expect(Picture() != picture, "the pictures of the themes too");
+        Expect(FocusManager.GetFocusedElement(view.XamlRoot) is GridViewItem now && AutomationProperties.GetAutomationId(now) == "settings.palette[2]", "the keyboard stays on the palette");
+        Expect(((GridView)Find("settings.palette")!).SelectedIndex == 2, "which is the chosen one");
+        ((GridView)Find("settings.theme")!).SelectedIndex = 2;
+        await Later();
+        Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
+
+        var page = Below<SettingsView>().Single();
+        (page.Width, page.Height) = (600, 300);
+        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look })
+        {
+            session.Show(each);
+            view.UpdateLayout();
+            foreach (var part in Look.Below(page).OfType<FrameworkElement>().Where(part => AutomationProperties.GetAutomationId(part).StartsWith("settings.", StringComparison.Ordinal) && part.ActualWidth > 0))
+            {
+                double left = part.TransformToVisual(page).TransformPoint(new(0, 0)).X;
+                Expect(left >= 0 && left + part.ActualWidth <= page.ActualWidth + .5, $"{AutomationProperties.GetAutomationId(part)} is inside a small window ({left:0} + {part.ActualWidth:0})");
+            }
+        }
+        (page.Width, page.Height) = (double.NaN, double.NaN);
+
+        var times = new List<double>();
+        for (int i = 0; i < 5; i++)
+        {
+            shell.Go(ShellPage.Home);
+            view.UpdateLayout();
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            shell.Go(new(ShellPageKind.Settings));
+            view.UpdateLayout();
+            times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        Console.Error.WriteLine($"Settings, appearance: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms");
+
+        // The capture that follows is of the board.
+        elsewhere(start.Panel);
+        session.SetPalette(start.Palette);
+        session.SetTheme(start.Theme);
+        session.Show(tab);
+        await Later();
+        if (_failures.Count > 0) throw new InvalidOperationException("The settings do not do this:\n" + string.Join('\n', _failures));
+    }
+
+    private ToggleSwitch Login() => (ToggleSwitch)Find("settings.toggle[0]")!;
+    private Windows.UI.Color Picture() => ((SolidColorBrush)Look.Below(Find("settings.theme[1]")!).OfType<Border>().First(border => border.Child is Canvas).Background).Color;
+    private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(Find("settings.row[0]")!).OfType<TextBlock>().First().Foreground).Color;
+    private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
+
+    private Task Later()
+    {
+        var done = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, done.SetResult);
+        return done.Task;
+    }
+
+    private void Expect(bool holds, string rule)
+    {
+        if (!holds) _failures.Add(rule);
+    }
+
+    private IEnumerable<T> Below<T>() => Look.Below(view).OfType<T>();
+
+    private DependencyObject? Find(string id)
+    {
+        view.UpdateLayout();
+        return Look.Below(view).FirstOrDefault(element => AutomationProperties.GetAutomationId(element) == id);
+    }
+}

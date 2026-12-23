@@ -26,14 +26,22 @@ public sealed class LaunchAtLoginTests : IDisposable
     /// <summary>What Task Manager and Settings, Apps, Startup write: an odd first byte is off.</summary>
     private void SetInWindows(bool on) { using var key = _user.CreateSubKey(Approved); key.SetValue("BeepBar", new byte[] { (byte)(on ? 2 : 3), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }); }
     /// <summary>Makes Windows refuse writes to the Run key, as a policy does.</summary>
-    private void Lock(bool locked)
+    private void Lock(bool locked, RegistryRights rights = RegistryRights.SetValue)
     {
         if (locked) _user.CreateSubKey(Run).Dispose();
-        var rule = new RegistryAccessRule(WindowsIdentity.GetCurrent().User!, RegistryRights.SetValue, AccessControlType.Deny);
+        var rule = new RegistryAccessRule(WindowsIdentity.GetCurrent().User!, rights, AccessControlType.Deny);
         using var acl = _user.OpenSubKey(Run, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ReadPermissions | RegistryRights.ChangePermissions)!;
         var security = acl.GetAccessControl();
         if (locked) security.AddAccessRule(rule); else security.RemoveAccessRule(rule);
         acl.SetAccessControl(security);
+    }
+
+    [Fact]
+    public void A_registry_that_cannot_be_read_is_not_an_error()
+    {
+        Lock(true, RegistryRights.QueryValues);
+        try { Assert.Equal(LoginItemStatus.NotRegistered, At(Installed).Status); }
+        finally { Lock(false, RegistryRights.QueryValues); }
     }
 
     [Theory]

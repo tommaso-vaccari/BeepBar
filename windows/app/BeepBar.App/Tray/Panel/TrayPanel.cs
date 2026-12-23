@@ -72,13 +72,16 @@ internal sealed class TrayPanel
         _root.KeyboardAccelerators.Add(stop);
 
         _look = Look.Of(_root);
-        _root.ActualThemeChanged += (_, _) =>
-        {
-            var content = _shown;
-            (_look, _shown) = (Look.Of(_root), null);
-            if (content is not null) Show(content);
-        };
+        _root.ActualThemeChanged += (_, _) => Recolour();
         session.Changed += Show;
+    }
+
+    /// <summary>The colours changed. A panel that was made but never shown hears of no change of theme.</summary>
+    public void Recolour()
+    {
+        var content = _shown;
+        (_look, _shown) = (Look.Of(_root), null);
+        if (content is not null) Show(content);
     }
 
     /// <summary>The panel is about to show: from the top, whatever was scrolled and focused the last time.</summary>

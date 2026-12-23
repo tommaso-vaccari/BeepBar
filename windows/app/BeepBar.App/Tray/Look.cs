@@ -31,11 +31,45 @@ internal sealed class Look
         _palette = IsDark ? (ResourceDictionary)palette.ThemeDictionaries["Dark"] : _light;
     }
 
-    /// <summary>Before the first screen is made: what is on screen keeps the colours it was drawn with.</summary>
+    private static Palette _used; // App.xaml has the default
+
+    /// <summary>What is on screen keeps the colours it was drawn with until its theme changes.</summary>
     public static void Use(Palette palette)
     {
-        if (palette == default) return; // App.xaml has it
-        Application.Current.Resources.MergedDictionaries[^1] = new ResourceDictionary { Source = new Uri($"ms-appx:///Theme/Palette.{palette}.xaml") };
+        if (palette == _used) return;
+        _used = palette;
+        Application.Current.Resources.MergedDictionaries[^1] = Load(palette);
+    }
+
+    private static ResourceDictionary Load(Palette palette) => new() { Source = new Uri($"ms-appx:///Theme/Palette.{palette}.xaml") };
+
+    /// <summary>Everything drawn inside an element.</summary>
+    internal static IEnumerable<DependencyObject> Below(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var deeper in Below(child)) yield return deeper;
+        }
+    }
+
+    /// <summary>A few colours of a palette that is not in use, for its picture in the settings.</summary>
+    internal sealed class Swatches(Palette palette)
+    {
+        private readonly ResourceDictionary _colors = Load(palette);
+        public Swatch Light => new((ResourceDictionary)_colors.ThemeDictionaries["Light"]);
+        public Swatch Dark => new((ResourceDictionary)_colors.ThemeDictionaries["Dark"]);
+    }
+
+    internal readonly struct Swatch(ResourceDictionary colors)
+    {
+        public Brush Mica => (Brush)colors["BbMicaBrush"];
+        public Brush Layer => (Brush)colors["BbLayerSolidBrush"];
+        public Brush Label => (Brush)colors["BbLabelBrush"];
+        public Brush Line => (Brush)colors["BbTertiaryBrush"];
+        public Brush Accent => (Brush)colors["BbAccentBrush"];
+        public Brush Course(long hue) => (Brush)colors[$"Bb{CourseName(hue)}Brush"];
     }
 
     public static Look Of(FrameworkElement element) => new(element.ActualTheme);

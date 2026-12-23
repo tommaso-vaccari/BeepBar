@@ -313,6 +313,7 @@ extension BeepbarEngine {
                     }
                     reconciled = true
                 } else {
+                    await awaitScopeWrites()
                     let scopes = try await store.scopes(rootID: id)
                     guard isLive() else { return false }
                     courseRuntime.folders.merge(

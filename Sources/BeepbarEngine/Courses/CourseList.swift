@@ -184,11 +184,15 @@ extension BeepbarEngine {
         let stamp = courseStamp
         let api = factory(courseSite)
         courseRuntime.refreshTask = Task { [weak self] in
-            let result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>
+            let result: Result<(userID: Int, info: WeBeepSiteInfo?, courses: [RemoteCourseSummary]), any Error>
             do {
+                let info: WeBeepSiteInfo?
                 let userID: Int
-                if let known { userID = known } else { userID = try await api.validateToken(token).userID }
-                result = .success((userID, try await api.fetchCourses(userID: userID, token: token)))
+                if let known { (info, userID) = (nil, known) } else {
+                    let validated = try await api.validateToken(token)
+                    (info, userID) = (validated, validated.userID)
+                }
+                result = .success((userID, info, try await api.fetchCourses(userID: userID, token: token)))
             } catch {
                 result = .failure(error)
             }
@@ -198,7 +202,7 @@ extension BeepbarEngine {
     }
 
     private func finishRefresh(
-        serial: UInt64, stamp: CourseStamp, token: String, result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>,
+        serial: UInt64, stamp: CourseStamp, token: String, result: Result<(userID: Int, info: WeBeepSiteInfo?, courses: [RemoteCourseSummary]), any Error>,
         forRun: Bool
     ) async {
         func isLive() -> Bool { serial == courseRuntime.refreshSerial && isCurrent(stamp) }
@@ -213,6 +217,7 @@ extension BeepbarEngine {
         switch result {
         case .success(let fetched):
             recordIdentity(userID: fetched.userID, token: token)
+            if let info = fetched.info { accountInfo = info }
             folderAuthorized = await resolveOwnership()
             guard serial == courseRuntime.refreshSerial, isCurrent(stamp) else {
                 platform.log.log(.info, "stale course refresh discarded")

@@ -204,6 +204,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var language: AppLanguage
     public internal(set) var settings: EngineSettings
     public internal(set) var account: AccountSnapshot
+    /// The sign-in attempts of this process, for the host that sends them.
+    public internal(set) var signIn = SignInSnapshot()
     public internal(set) var courses: CoursesSnapshot
     /// Whether the configured folder may be used, and by whom it must be confirmed (#581).
     public internal(set) var root = RootSnapshot()
@@ -351,6 +353,8 @@ public actor BeepbarEngine {
     private var loginSerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
+    /// The latest validation answer; what of it is published is decided at `publish`.
+    var accountInfo: WeBeepSiteInfo?
     var courseRuntime = CourseRuntime()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
@@ -657,6 +661,7 @@ public actor BeepbarEngine {
                 rejection = error is CancellationError ? .state : .internalError
             }
         case .completeLogin(let url, let cookies):
+            state.signIn.attempts += 1
             if state.isMovingFolders {
                 rejection = .busy
             } else if let factory = platform.accountValidator {
@@ -872,6 +877,7 @@ public actor BeepbarEngine {
         var events = events
         // The folder's permission as it stands now, before anything derives from it.
         state.root = rootSnapshot
+        reconcileAccountInfo()
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
         reconcileIdlePhase()
@@ -880,6 +886,9 @@ public actor BeepbarEngine {
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
         let published = box.read()
         if state.choices != published.choices, !events.contains(.choices) { events.append(.choices) }
+        // A validating refresh, a revoked identity or an expiry can change them on a path with no `.account`.
+        if state.account.displayName != published.account.displayName || state.account.availableFunctions != published.account.availableFunctions,
+           !events.contains(.account) { events.append(.account) }
         // The files and the folder sheets are part of the course pages, and so of `.courses`, as is the folder.
         if !events.contains(.courses), state.root != published.root || state.materials != published.materials || state.organize != published.organize
             || state.moduleFolders != published.moduleFolders { events.append(.courses) }
@@ -932,6 +941,7 @@ extension BeepbarEngine {
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
         let serial = loginSerial
+        let attempt = state.signIn.attempts
         state.account.isAuthenticating = true
         state.account.feedback = nil
         // The validation suspends this task, not the actor: later commands, including a newer
@@ -939,11 +949,11 @@ extension BeepbarEngine {
         Task { [weak self] in
             let result: Result<WeBeepSiteInfo, any Error>
             do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
-            await self?.finishLogin(serial: serial, token: token, cookies: cookies, result: result)
+            await self?.finishLogin(serial: serial, attempt: attempt, token: token, cookies: cookies, result: result)
         }
     }
 
-    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
+    private func finishLogin(serial: UInt64, attempt: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
             return
@@ -961,6 +971,8 @@ extension BeepbarEngine {
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
                 recordIdentity(userID: info.userID, token: token)
+                accountInfo = info
+                state.signIn.succeeded = attempt
                 forgetCourses()
                 clearFailureRecords()
                 purgeNotifications()
@@ -993,6 +1005,8 @@ extension BeepbarEngine {
         purgeNotifications()
         forgetIdentity()
         storedCookies = []
+        accountInfo = nil
+        state.signIn.succeeded = nil
         purgeMaterials()
         forgetCourses()
     }

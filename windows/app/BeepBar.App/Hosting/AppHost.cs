@@ -137,6 +137,7 @@ internal sealed partial class AppHost
 
     private async void OpenFolder()
     {
+        if (_quitting) return; // the panel can still be clicked while it closes
         SettingsModel? settings = null;
         try { LiveEngine?.Read(0, out settings); }
         catch (JsonException error) { Debug.WriteLine(error); }

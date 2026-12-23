@@ -354,6 +354,8 @@ extension BeepbarEngine {
         ownership.grant = nil
         ownership.verdict = (blocked, path, identity)
         courseRuntime.folders = [:]
+        // An earlier failure to open this folder no longer describes it.
+        if let error = state.courses.rootError, RootOwnershipMessages.isUnavailable(error) { state.courses.rootError = nil }
     }
 
     /// The configured folder shows the reason in `root`; a folder just picked, in `rootError`.

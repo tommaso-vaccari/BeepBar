@@ -284,6 +284,32 @@ import Testing
         #expect(engine.snapshot().sync.recentRuns.count == 1)
     }
 
+    enum NewerVerdict: CaseIterable, Sendable { case needsConfirmation, differentOwner }
+
+    @Test(arguments: NewerVerdict.allCases) func aNewerVerdictDropsTheOldUnavailableMessage(verdict: NewerVerdict) async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        answer(install)
+        switch verdict {
+        case .needsConfirmation:
+            install.fakes.settings.set(.data(Data("junk".utf8)), for: EngineSettings.Key.legacyRootRecord)
+        case .differentOwner:
+            let other = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 2))
+            _ = try await install.database.bindRoot(id: install.rootID, owner: other)
+        }
+        let (engine, recorder) = await start(install)
+        install.scopes.failOwnershipReads(true)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
+        #expect(engine.snapshot().courses.rootError != nil)
+        install.scopes.failOwnershipReads(false)
+        await helpers.refreshAgain(engine, recorder)
+        await engine.courseRuntime.rootTask?.value
+        await barrier(engine, recorder)
+        #expect(!engine.snapshot().root.state.isUnavailable)
+        if let error = engine.snapshot().courses.rootError { #expect(!RootOwnershipMessages.isUnavailable(error)) }
+    }
+
     // MARK: Unfinished work on a granted folder
 
     @Test func aFolderGrantedBlockedByARunOffersToAbandonItsModuleMoves() async throws {

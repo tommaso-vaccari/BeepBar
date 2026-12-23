@@ -304,7 +304,7 @@ private enum MirroredValue: CaseIterable {
             case .dataSaver: [.dataSaverEnabled]
             case .notificationsEnabled: [.notificationsEnabled]
             case .enabledCourses: [.enabledCourseIDs]
-            case .rootPath, .rootID, .credentialExpired: []
+            case .rootPath, .rootID, .credentialExpired, .agentAccess: []
             }
         }
         default: []

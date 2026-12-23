@@ -23,6 +23,8 @@ struct EngineConfigDocument: Equatable {
     let appDataDir: String
     let logDir: String
     let language: AppLanguage
+    /// Where the agent CLI puts its downloads; nil is `BeepBar` in the user's Downloads.
+    var downloadsDir: String? = nil
 }
 
 private struct EngineConfigProbe: Decodable {
@@ -35,6 +37,7 @@ private struct EngineConfigV1: Decodable {
     let logDir: String
     let language: String
     let channel: String
+    let downloadsDir: String?
 }
 
 extension EngineFactory {
@@ -50,11 +53,13 @@ extension EngineFactory {
         guard let config = try? decoder.decode(EngineConfigV1.self, from: data),
               absolute(config.appDataDir), absolute(config.logDir),
               let language = AppLanguage(rawValue: config.language),
-              config.channel == "stable" || config.channel == "beta"
+              config.channel == "stable" || config.channel == "beta",
+              config.downloadsDir.map(absolute) ?? true
         else { return .failure(EngineCreateError(.invalidArgument)) }
         // TODO(#463, later slice): `channel` is validated but not stored. EngineConfig has no channel field and
         // the coordinator decided not to invent one here; the consuming slice decides where it lives.
-        return .success(EngineConfigDocument(appDataDir: config.appDataDir, logDir: config.logDir, language: language))
+        return .success(EngineConfigDocument(
+            appDataDir: config.appDataDir, logDir: config.logDir, language: language, downloadsDir: config.downloadsDir))
     }
 
     /// Decodes a borrowed C string. NULL or malformed UTF-8 gives nil, which the caller maps to E_INVALID_ARGUMENT.
@@ -73,7 +78,13 @@ extension EngineFactory {
 #if os(Windows)
         let appURL = URL(fileURLWithPath: document.appDataDir, isDirectory: true)
         let logURL = URL(fileURLWithPath: document.logDir, isDirectory: true)
-        return make(language: document.language, slot: .shared) {
+        let downloads = document.downloadsDir.map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? (FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first ?? appURL)
+                .appendingPathComponent("BeepBar", isDirectory: true)
+        return make(
+            language: document.language, slot: .shared, downloadsFolder: downloads,
+            logFile: logURL.appendingPathComponent("agent.log", isDirectory: false)
+        ) {
             // User-only from creation: later private-directory calls leave an existing folder as it is.
             try PrivateFile.ensureDirectory(appURL)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
@@ -115,13 +126,15 @@ public func beepbarEngineCreate(_ config: UnsafePointer<CChar>?, _ status: Unsaf
 }
 
 /// Clears the observer first (waits only for an in-flight callback), requests shutdown so engine work is
-/// cancelled, and does not wait for that work. From inside the observer it is a no-op.
+/// cancelled, and does not wait for that work. Agent commands in flight are answered `cancelled`, and it
+/// returns only after their callbacks have. From inside a callback it is a no-op.
 @_cdecl("beepbar_engine_destroy")
 public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     guard let engine, let handle = engineHandle(engine) else { return }
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
     handle.engine.requestShutdown()
+    handle.cli.close(wait: true)
     // The slot is not released here: `EngineSlotLease` does it once nothing can write any more.
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
 }
@@ -140,7 +153,10 @@ public func beepbarEngineRequestShutdown(_ engine: UnsafeMutableRawPointer?) -> 
     guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
     if handle.gate.isInsideCallback() { return EngineStatus.state.rawValue }
     let result = handle.engine.submit(.shutdown)
-    if result == .ok { handle.markShuttingDown() }
+    if result == .ok {
+        handle.markShuttingDown()
+        handle.cli.close(wait: false)
+    }
     return result.rawValue
 }
 

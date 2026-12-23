@@ -83,6 +83,7 @@ extension AgentCLI {
             ])
         }
         // No suspension from here to the start of the task, so two commands cannot both pass.
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         guard !operations.contains(where: { $0.state == "running" }) else { throw AgentCLIError.busy }
         guard usedToday() + preview.bytesToDownload <= Self.maximumBytesPerDay else { throw AgentCLIError.limitExceeded }
         let needed = preview.results.contains { $0.status == .planned }

@@ -33,3 +33,34 @@ public func beepbarAccountCompleteLogin(_ engine: UnsafeMutableRawPointer?, _ ca
 public func beepbarAccountSignOut(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     submit(.signOut, to: engine)
 }
+
+// MARK: Courses and root
+
+@_cdecl("beepbar_root_set")
+public func beepbarRootSet(_ engine: UnsafeMutableRawPointer?, _ absolutePath: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: absolutePath).map { .setRoot($0) } }
+}
+
+@_cdecl("beepbar_course_refresh")
+public func beepbarCourseRefresh(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.refreshCourses, to: engine)
+}
+
+@_cdecl("beepbar_course_set_enabled")
+public func beepbarCourseSetEnabled(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ enabled: Int32) -> Int32 {
+    submit(to: engine) { boolean(enabled).map { .setCourseEnabled(id: courseID, enabled: $0) } }
+}
+
+@_cdecl("beepbar_course_rename_folder")
+public func beepbarCourseRenameFolder(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ name: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: name).map { .renameCourseFolder(id: courseID, name: $0) } }
+}
+
+/// ABI booleans are exactly 0 or 1.
+private func boolean(_ value: Int32) -> Bool? {
+    switch value {
+    case 0: false
+    case 1: true
+    default: nil
+    }
+}

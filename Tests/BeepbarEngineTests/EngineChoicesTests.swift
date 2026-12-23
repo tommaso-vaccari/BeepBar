@@ -339,7 +339,13 @@ struct EngineChoicesTests {
         for await _ in h.runner.resolveHeld { break }
         let epoch = h.snapshot.account.accountEpoch
         signIn(h)
-        await h.until { $0.account.accountEpoch > epoch }
+        // The new sign-in is through and the folder is open again, with the old resolution still held.
+        await h.until { $0.account.accountEpoch > epoch && $0.root.state == .authorized }
+        for _ in 0..<100 {
+            await h.engine.awaitScopeWrites()
+            await Task.yield()
+        }
+        #expect(h.snapshot.choices.items.isEmpty, "nothing is read while the old resolution runs")
         gate.open()
         await h.until { !$0.choices.items.isEmpty }
         #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictB, "AMSC/b.pdf")])

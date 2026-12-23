@@ -2,6 +2,7 @@ beepbar_abi_version
 beepbar_account_complete_login
 beepbar_account_sign_out
 beepbar_choice_resolve
+beepbar_course_refresh
 beepbar_course_rename_folder
 beepbar_course_set_enabled
 beepbar_engine_create

@@ -47,6 +47,9 @@ struct LeasedCourseScopes: CourseScopeStore {
     let store: Leased<any CourseScopeStore>
 
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await store.value.adoptRoot(root) }
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        try await store.value.recoverRoot(rootID: rootID, rootPath: rootPath)
+    }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await store.value.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await store.value.upsertScope(scope) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {

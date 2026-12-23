@@ -149,7 +149,15 @@ void beepbar_engine_destroy(beepbar_engine_t engine);
 int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *callback_url);
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
+/* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.
+   A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
+   adopted and is not reported yet: rootPath does not change and rootError stays empty. The read model
+   state and the confirm command are still missing from this ABI (#621). */
+/* Until the change shows in SETTINGS or COURSES, sync_start and choice_resolve return E_BUSY. */
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
+/* Asks the platform for the enrolled courses; COURSES shows the progress and the outcome. */
+int32_t beepbar_course_refresh(beepbar_engine_t engine);
+/* enabled: 0 or 1. Takes effect only on a list confirmed in this session (COURSES.freshness "current"). */
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);
 /* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);

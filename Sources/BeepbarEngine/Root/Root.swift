@@ -4,16 +4,21 @@ import Foundation
 /// `CourseScopeStore` over the Core sync database. The gate is the one every root operation shares
 /// (the runs of #457 take it too), so the host passes the same instance to both.
 public struct SyncDatabaseCourseScopes: CourseScopeStore {
-    private let database: SyncDatabase
+    private let lazyDatabase: LazySyncDatabase
     private let gate: RootOperationGate
 
     /// Internal: a host gets it from `EngineRootServices`, which shares the one gate with the runner.
-    init(database: SyncDatabase, gate: RootOperationGate) {
-        self.database = database
+    init(database: LazySyncDatabase, gate: RootOperationGate) {
+        lazyDatabase = database
         self.gate = gate
     }
 
+    init(database: SyncDatabase, gate: RootOperationGate) {
+        self.init(database: LazySyncDatabase(database), gate: gate)
+    }
+
     public func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
+        let database = try await lazyDatabase.database()
         let url = URL(fileURLWithPath: root.path)
         _ = try FileStore(root: url)
         // A root registered before paths were resolved is still found by the path it was picked with.
@@ -22,27 +27,35 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         if existing == nil, let picked = root.legacyPath, picked != root.path { legacy = try await database.rootID(canonicalPath: picked) }
         let id = existing ?? legacy ?? UUID()
         try await database.registerRoot(id: id, canonicalPath: root.path, securityBookmark: root.bookmark)
-        let report = try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
-            try await RecoveryCoordinator(rootID: id, database: database, fileStore: try FileStore(root: url)).recover()
-        }
-        guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
+        guard try await recoverRoot(rootID: id, rootPath: root.path) else { throw RootRecoveryUnresolved(rootID: id) }
         return id
     }
 
-    public func scopes(rootID: UUID) async throws -> [SyncScope] { try await database.scopes(rootID: rootID) }
+    public func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        let database = try await lazyDatabase.database()
+        // The listing of the page on screen may still be reading the folder when recovery starts.
+        return try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
+            let fileStore = try FileStore(root: URL(fileURLWithPath: rootPath))
+            return try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: fileStore).recover().unresolved.isEmpty
+        }
+    }
 
-    public func upsertScope(_ scope: SyncScope) async throws { try await database.upsertScope(scope) }
+    public func scopes(rootID: UUID) async throws -> [SyncScope] { try await lazyDatabase.database().scopes(rootID: rootID) }
+
+    public func upsertScope(_ scope: SyncScope) async throws { try await lazyDatabase.database().upsertScope(scope) }
 
     public func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
+        let database = try await lazyDatabase.database()
         let renamer = CourseFolderRenamer(database: database, fileStore: try FileStore(root: URL(fileURLWithPath: rootPath)), gate: gate)
         try await renamer.rename(rootID: rootID, courseID: courseID, from: from, to: to)
     }
 
     public func hasPendingFolderRename(rootID: UUID) async -> Bool {
-        (try? await database.pendingScopeMoves(rootID: rootID).isEmpty) == false
+        (try? await lazyDatabase.database().pendingScopeMoves(rootID: rootID).isEmpty) == false
     }
 
     public func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot {
+        let database = try await lazyDatabase.database()
         var result = root
 #if !os(Windows)
         // `IdentityRootAccess` gives Windows paths without these already.
@@ -85,6 +98,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        let database = try await lazyDatabase.database()
         // A folder that is not there is unusable, not merely "not empty".
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -93,14 +107,15 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         return try await database.classifyRoot(canonicalPath: root.path, legacyPath: root.legacyPath, owner: owner)
     }
 
-    public func rootID(rootPath: String) async throws -> UUID? { try await database.rootID(canonicalPath: rootPath) }
+    public func rootID(rootPath: String) async throws -> UUID? { try await lazyDatabase.database().rootID(canonicalPath: rootPath) }
 
-    public func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await database.rootOwner(id: rootID) }
+    public func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await lazyDatabase.database().rootOwner(id: rootID) }
 
     public func createOwnedRoot(
         _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
     ) async throws -> UUID? {
-        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
+        let database = try await lazyDatabase.database()
+        return try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             if requireEmpty, !Self.isEmptyFolder(root.path) { return nil }
             guard await stillValid() else { return nil }
             return try await database.createOwnedRoot(
@@ -109,6 +124,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        let database = try await lazyDatabase.database()
         guard await stillValid() else { return nil }
         return try await database.bindRoot(id: id, owner: owner)
     }
@@ -126,6 +142,33 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 }
 
+/// Root changes accepted by `submit` and not yet settled. While there is one, nothing that works on the
+/// sync folder starts: it would run on the old folder, and the change would be discarded under it.
+/// Each accepted `.setRoot` or `.confirmRootOwnership` releases exactly once, before the publish that
+/// shows its outcome. A folder that never resolves (a hung drive) keeps it pending until the restart.
+final class RootChangeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var isPending: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return count > 0
+    }
+
+    func begin() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
+
+    func end() {
+        lock.lock()
+        count -= 1
+        lock.unlock()
+    }
+}
+
 // MARK: `.setRoot`
 
 extension BeepbarEngine {
@@ -133,8 +176,8 @@ extension BeepbarEngine {
     /// and adopts it for the validated identity (`adopt`). A newer `.setRoot` supersedes an older one
     /// still running (`rootSerial`). Refused (`.busy`) while a run is active, as 4.0.x `chooseRoot` does.
     func beginSetRoot(_ path: String) -> CourseOutcome {
-        guard platform.rootAccess != nil, platform.courseScopes != nil else { return .rejected(.unsupported) }
-        guard !isFolderBusy else { return .rejected(.busy) }
+        guard platform.rootAccess != nil, platform.courseScopes != nil else { return rejectRootChange(.unsupported) }
+        guard !isFolderBusy else { return rejectRootChange(.busy) }
         ownership.pending = nil
         state.courses.rootError = nil
         enqueueAdoption(path: path, confirmation: nil)
@@ -144,14 +187,32 @@ extension BeepbarEngine {
     /// `.confirmRootOwnership`: the student said the folder is theirs. Only the confirmation currently
     /// published is accepted, so one for an older identity or folder does nothing.
     func beginConfirmRootOwnership(_ confirmation: RootConfirmation) -> CourseOutcome {
-        guard platform.rootAccess != nil, platform.courseScopes != nil else { return .rejected(.unsupported) }
-        guard currentConfirmation == confirmation else { return .rejected(.state) }
-        guard !isFolderBusy else { return .rejected(.busy) }
+        guard platform.rootAccess != nil, platform.courseScopes != nil else { return rejectRootChange(.unsupported) }
+        guard currentConfirmation == confirmation else { return rejectRootChange(.state) }
+        guard !isFolderBusy else { return rejectRootChange(.busy) }
         // The question stays until the folder is adopted, so a failed confirmation can be repeated.
         state.courses.rootError = nil
         enqueueAdoption(path: confirmation.path, confirmation: confirmation)
         return CourseOutcome(extra: [.courses])
     }
+
+    /// An accepted root change the actor refuses. A busy one says why: `submit` already answered `.ok`.
+    private func rejectRootChange(_ status: EngineStatus) -> CourseOutcome {
+        rootChange.end()
+        if status == .busy { state.courses.rootError = SyncCopy.folderBusy }
+        return .rejected(status)
+    }
+
+    /// The adoption in progress stops counting as pending. Called before each publish of its outcome, and
+    /// once more when its task ends, for the ways out that publish nothing. A no-op for an adoption that
+    /// no command asked for (`resolveOwnership`): adoptions run one at a time.
+    func settleRootChange() {
+        guard courseRuntime.holdsRootChange else { return }
+        courseRuntime.holdsRootChange = false
+        rootChange.end()
+    }
+
+    private func holdRootChange() { courseRuntime.holdsRootChange = true }
 
     private var isFolderBusy: Bool {
         state.courses.renamingCourseID != nil || state.sync.isActive || choiceRuntime.task != nil || state.isMovingFolders
@@ -165,9 +226,11 @@ extension BeepbarEngine {
         let previous = courseRuntime.rootTask
         courseRuntime.rootTask = Task { [weak self] in
             await previous?.value
+            await self?.holdRootChange()
             let result: Result<AccessibleRoot, any Error>
             do { result = .success(try await access.resolve(pickedPath: path)) } catch { result = .failure(error) }
             await self?.finishResolveRoot(serial: serial, result: result, confirmation: confirmation)
+            await self?.settleRootChange()
         }
     }
 
@@ -228,6 +291,7 @@ extension BeepbarEngine {
         guard path != current, state.sync.isActive || choiceRuntime.task != nil || state.isMovingFolders else { return false }
         platform.log.log(.info, "root change discarded: a folder operation is active")
         state.courses.rootError = SyncCopy.folderBusy
+        settleRootChange()
         publish([.courses], rejection: nil)
         return true
     }
@@ -237,6 +301,7 @@ extension BeepbarEngine {
         if !(error is CancellationError) {
             state.courses.rootError = error is RootOperationGateError ? SyncCopy.folderBusy : CourseMessages.rootUnusable
         }
+        settleRootChange()
         publish([.courses], rejection: nil)
     }
 
@@ -259,7 +324,7 @@ extension BeepbarEngine {
         let stillValid: @Sendable () async -> Bool = { [weak self] in await self?.validatedIdentity == identity }
         var root = picked
         // A refusal shows on the configured folder also when it was picked under another spelling.
-        var shown: String { picked.path == state.settings.rootPath ? picked.path : root.path }
+        func shown(_ resolved: String) -> String { picked.path == state.settings.rootPath ? picked.path : resolved }
         do {
             root = try await store.canonicalRoot(for: picked)
             guard unchanged() else { return await again() }
@@ -275,33 +340,55 @@ extension BeepbarEngine {
                 if created == nil {
                     guard confirmation == nil else { return rootFailed(serial: serial, error: nil) }
                     return askConfirmation(
-                        .folderNotEmpty, path: shown, identity: identity, folder: FileStore.directoryIdentity(atPath: root.path))
+                        .folderNotEmpty, path: shown(root.path), identity: identity, folder: FileStore.directoryIdentity(atPath: root.path))
                 }
             case .unowned(let id):
-                if contradicts(rootID: id, identity) { return refuseRoot(.conflictingEvidence, path: shown) }
+                if contradicts(rootID: id, identity) { return refuseRoot(.conflictingEvidence, path: shown(root.path)) }
                 guard confirmation != nil || (id == state.settings.rootID && matchesLegacyCandidate(rootID: id, identity)) else {
                     return askConfirmation(
-                        .unownedRecords, path: shown, identity: identity, folder: FileStore.directoryIdentity(atPath: root.path))
+                        .unownedRecords, path: shown(root.path), identity: identity, folder: FileStore.directoryIdentity(atPath: root.path))
                 }
                 let bound = try await store.bindRoot(id: id, owner: identity.owner, stillValid: stillValid)
                 guard unchanged() else { return await again() }
-                guard bound == .owned(id) else { return refuseRoot(.differentOwner, path: shown) }
+                guard bound == .owned(id) else { return refuseRoot(.differentOwner, path: shown(root.path)) }
             case .differentOwner:
-                return refuseRoot(.differentOwner, path: shown)
+                return refuseRoot(.differentOwner, path: shown(root.path))
             case .ambiguous:
-                return refuseRoot(.unusable, path: shown)
+                return refuseRoot(.unusable, path: shown(root.path))
             }
             // Ownership is established: register (path and bookmark) and recover.
-            let id = try await store.adoptRoot(root)
+            guard !intake.isClosing else { return }
+            let id: UUID
+            var blocked = false
+            do {
+                id = try await store.adoptRoot(root)
+            } catch let unresolved as RootRecoveryUnresolved {
+                guard unchanged() else { return await again() }
+                // The configured folder is opened blocked, so it can be retried; another one is not taken.
+                let configured = unresolved.rootID == state.settings.rootID
+                    || (state.settings.rootID == nil && shown(root.path) == state.settings.rootPath)
+                guard configured else {
+                    state.courses.rootError = RootOwnershipMessages.unfinishedFolder
+                    settleRootChange()
+                    return publish([.courses], rejection: nil)
+                }
+                (id, blocked) = (unresolved.rootID, true)
+            }
+            ownership.recoveredRoots.insert(id)
             let recorded = try await store.rootOwner(rootID: id)
             guard unchanged() else { return await again() }
-            guard recorded == identity.owner else { return refuseRoot(.unusable, path: shown) }
-            await useOwnedRoot(path: root.path, id: id, identity: identity)
+            guard recorded == identity.owner else { return refuseRoot(.unusable, path: shown(root.path)) }
+            await useOwnedRoot(path: root.path, id: id, identity: identity, blocked: blocked)
         } catch {
             guard unchanged() else { return await again() }
-            // No verdict from an error: a folder already open stays open, a closed one is asked about
-            // again at the next refresh or run.
-            rootFailed(serial: serial, error: error)
+            // A folder already open stays open. The configured one, closed, says why it could not be
+            // opened and is tried again at the next refresh, run or retry.
+            if authorizedRoot == nil, shown(root.path) == state.settings.rootPath, !(error is CancellationError), !(error is RootOperationGateError) {
+                let fallback: RootUnavailableReason = error is SyncDatabaseError ? .databaseUnavailable : .recoveryFailed
+                rootUnavailable(Self.unavailableReason(error, path: root.path, otherwise: fallback))
+            } else {
+                rootFailed(serial: serial, error: error)
+            }
         }
     }
 
@@ -309,45 +396,51 @@ extension BeepbarEngine {
         // Choosing the folder already configured, also under an earlier spelling, changes nothing.
         guard root.path != state.settings.rootPath,
               root.legacyPath == nil || root.legacyPath != state.settings.rootPath else {
+            settleRootChange()
             publish([.status], rejection: nil)
             return
         }
-        await switchRoot(path: root.path, id: nil)
+        await switchRoot(path: root.path, to: nil)
     }
 
-    private func useOwnedRoot(path: String, id: UUID, identity: ValidatedIdentity) async {
+    private func useOwnedRoot(path: String, id: UUID, identity: ValidatedIdentity, blocked: Bool) async {
         if self.path(path, wouldInterrupt: state.settings.rootPath) { return }
-        let wasAuthorized = authorizedRoot != nil
-        grantRoot(id: id, path: path, identity: identity)
         if path == state.settings.rootPath {
-            if state.settings.rootID == id {
-                publish([.courses], rejection: nil)
-                if !wasAuthorized { await rootWasAuthorized() }
-                return
-            }
             // Chosen before an identity was validated: the folder only gets its id. Nothing ran on
             // it, so nothing is dropped, and whoever is validating goes on with it.
-            if state.settings.rootID == nil {
+            let unnamed = state.settings.rootID == nil
+            if unnamed || state.settings.rootID == id {
                 var events: [EngineEvent] = [.courses]
-                if updateSettings([.rootID(id)]) { events.append(.settings) }
+                if unnamed, updateSettings([.rootID(id)]) { events.append(.settings) }
+                if blocked { state.courses.recoveryBlocked = true }
+                if authorizedRoot != nil {
+                    refreshModuleMoves()
+                    settleRootChange()
+                    return publish(events, rejection: nil)
+                }
+                let opened = await openRoot(id: id, path: path, identity: identity)
+                settleRootChange()
                 publish(events, rejection: nil)
+                if opened, !unnamed { await rootWasAuthorized() }
                 return
             }
         }
-        await switchRoot(path: path, id: id)
+        await switchRoot(path: path, to: (id, identity), blocked: blocked)
     }
 
-    /// Makes `path` the configured folder. `id` is `nil` for a folder no identity has been checked
+    /// Makes `path` the configured folder. `owned` is `nil` for a folder no identity has been checked
     /// against yet. The previous folder's database records and files are left as they are.
-    private func switchRoot(path: String, id: UUID?) async {
+    private func switchRoot(path: String, to owned: (id: UUID, identity: ValidatedIdentity)?, blocked: Bool = false) async {
         var events: [EngineEvent] = [.courses]
+        ownership.grant = nil
         // The new root starts a new epoch first: anything still running for the old one is dropped.
         state.courses.rootEpoch += 1
+        replaceDroppedCourseRefresh()
         courseRuntime.refreshSerial += 1
         state.courses.isLoading = false
         courseRuntime.folders = [:]
         state.courses.renameErrors = [:]
-        state.courses.recoveryBlocked = false
+        state.courses.recoveryBlocked = blocked
         // The old folder's choices are not the new folder's (the new one's are read by restoreSyncResult).
         purgeChoices()
         // The page on screen stays open: its files are read from the new folder once that is adopted.
@@ -361,7 +454,7 @@ extension BeepbarEngine {
         runtime.excludedStamp = nil
         runtime.lastSaved = nil
         dropSyncResult()
-        if updateSettings([.rootPath(path), .rootID(id)]) { events.append(.settings) }
+        if updateSettings([.rootPath(path), .rootID(owned?.id)]) { events.append(.settings) }
         let adopted = courseStamp
         var refreshAfter = false
         if case .saved = state.courses.freshness {
@@ -369,39 +462,33 @@ extension BeepbarEngine {
             // set aside and Moodle's list is loaded instead.
             setAsideList()
             refreshAfter = true
-        } else if state.courses.freshness == .current, !courseRuntime.list.isEmpty {
-            let confirmed = courseRuntime.list
+        }
+        if let owned {
+            let confirmed = state.courses.freshness == .current ? courseRuntime.list : []
             // Course changes wait while the records are restored: the awaits below let other commands in.
             courseRuntime.adoptingRoot = true
-            do {
-                if try await restoreScopes(for: confirmed, stamp: adopted) { events.append(.settings) }
-                courseRuntime.adoptingRoot = false
-            } catch {
-                courseRuntime.adoptingRoot = false
-                guard isCurrent(adopted) else {
-                    publish(events, rejection: nil)
-                    return
-                }
-                // The root was adopted; only its records could not be read. An unfinished rename blocks
-                // course changes (#459); otherwise the list is set aside and Moodle's is loaded again.
-                if error is PendingCourseFolderRenameError {
-                    state.courses.recoveryBlocked = true
-                    refreshModuleMoves()
+            let opened = await openRoot(id: owned.id, path: path, identity: owned.identity)
+            courseRuntime.adoptingRoot = false
+            guard isCurrent(adopted) else {
+                settleRootChange()
+                publish(events, rejection: nil)
+                return
+            }
+            if !confirmed.isEmpty {
+                if opened {
+                    // The saved list names its folder: saved again for this one.
+                    if let token = (try? platform.credentials.load()) ?? nil { saveConfirmedCourseList(confirmed, token: token) }
                 } else {
+                    // Its records could not be read: Moodle's list is loaded again.
                     setAsideList()
                     refreshAfter = true
                 }
             }
-            guard isCurrent(adopted) else {
-                publish(events, rejection: nil)
-                return
-            }
-            // The saved list names its folder: saved again for this one.
-            if !refreshAfter, let token = (try? platform.credentials.load()) ?? nil { saveConfirmedCourseList(confirmed, token: token) }
         }
         rebuildCourseSnapshot()
         refreshOpenMaterials()
         if refreshAfter { events.append(contentsOf: beginRefresh().extra) }
+        settleRootChange()
         publish(events, rejection: nil)
         // The new folder's own saved result, if it has one.
         await restoreSyncResult()

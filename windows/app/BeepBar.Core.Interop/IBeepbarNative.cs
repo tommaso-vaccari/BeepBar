@@ -18,6 +18,7 @@ public unsafe interface IBeepbarNative
     int EngineRequestShutdown(nint engine);
     int AccountCompleteLogin(nint engine, string callbackUrl);
     int AccountSignOut(nint engine);
+    int EngineNotificationsAck(nint engine, long upToId);
     int EngineSyncStart(nint engine, int scope, long courseId);
     int EngineSyncCancel(nint engine);
     int ChoiceResolve(nint engine, string choiceId, int option);

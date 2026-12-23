@@ -7,6 +7,7 @@ on:
     branches: [dev, windows, main]
     paths: &paths
       - 'windows/installer/**'
+      - 'windows/app/BeepBar.Cli/**'
       - 'scripts/windows/build-msi.ps1'
       - 'scripts/windows/smoke-msi.ps1'
       - 'scripts/windows_release.py'

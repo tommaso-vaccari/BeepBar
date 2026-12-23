@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.Tests", "BeepBar.Te
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.App", "BeepBar.App\BeepBar.App.csproj", "{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BeepBar.Cli", "BeepBar.Cli\BeepBar.Cli.csproj", "{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -41,6 +43,14 @@ Global
 		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|x64.Build.0 = Release|x64
 		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|ARM64.ActiveCfg = Release|ARM64
 		{0B44058B-EDC4-4FE5-B5D5-24D9ECD78BD3}.Release|ARM64.Build.0 = Release|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|x64.ActiveCfg = Debug|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|x64.Build.0 = Debug|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|ARM64.ActiveCfg = Debug|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Debug|ARM64.Build.0 = Debug|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|x64.ActiveCfg = Release|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|x64.Build.0 = Release|x64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|ARM64.ActiveCfg = Release|ARM64
+		{6C0E3B4A-5D0F-4E0B-9A2E-1C7B2D9F8A31}.Release|ARM64.Build.0 = Release|ARM64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

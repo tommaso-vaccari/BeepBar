@@ -28,6 +28,8 @@ $core = swift build -c release --show-bin-path @swiftFlags
 
 $platform = $Arch -eq 'arm64' ? 'ARM64' : 'x64'
 dotnet publish windows/app/BeepBar.App -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) -o $payload
+# The agent CLI (#595): one native file beside the app, which is the only BeepBar.exe it starts.
+dotnet publish windows/app/BeepBar.Cli -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) -p:PublishAot=true -o $payload
 
 # env.ps1 put both on PATH. Not $env:VCPKG_ROOT: the VS developer shell points it at its own vcpkg.
 $dlls = 'swiftCore.dll', 'sqlite3.dll' | ForEach-Object {

@@ -31,6 +31,15 @@ Text that exists only on Windows goes in `BeepBar.App/Strings/windows-only.json`
 
 In a Debug build, `BEEPBAR_TEST_APP_DATA_DIR=<absolute folder>` replaces `%LOCALAPPDATA%\BeepBar`, and `BEEPBAR_TEST_FIXTURE=<board of Harness/Fixtures.json, such as WinTray>` runs the whole app on that example state in place of the Core.
 
+## Agent CLI (`BeepBar.Cli`, `BeepBar.App/Cli`)
+
+`beepbar-cli.exe` hands its arguments to the running BeepBar over a named pipe and prints the JSON answer; the grammar lives in the engine (`beepbar_cli_execute`). `CliWire` and `CliClient` are compiled into both programs, `CliServer` into the app.
+
+- The pipe is per data folder, for the current user alone, never over the network. If the name is taken BeepBar runs without the CLI. The client checks that the server process runs as the same user before it sends anything.
+- With BeepBar closed, the client starts the `BeepBar.exe` beside it, only if the saved settings allow agents.
+- A link lost after sending is `outcome_unknown`; nothing is ever sent twice.
+- The program's own codes: `agent_access_disabled`, `app_not_running`, `server_untrusted`, `outcome_unknown`, `limit_exceeded`, `cancelled`. Frames are a 32-bit little-endian length and UTF-8 JSON: request at most 512 KiB, answer at most 4 MiB.
+
 ## Home preview and comparison
 
 In a Debug build, `BeepBar.exe --preview-home` opens the native Home with the design fixture. Add `--dark` to preview the dark board or `--contract-fixture` to use the shared HOME JSON. The preview accepts Ctrl+F for search.

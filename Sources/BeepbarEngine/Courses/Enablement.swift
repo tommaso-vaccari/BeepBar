@@ -57,7 +57,8 @@ extension BeepbarEngine {
 
     /// 4.0.x `selectSite`: course ids belong to one site, so the previous site's selection must not
     /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
-    /// turns the courses of the configured folder off in its records, keeping folders and exclusions.
+    /// turns the courses of the configured folder off in its records, keeping folders and exclusions. A
+    /// folder with no recorded owner is not written to (#581): its records wait for a confirmation.
     func siteChanged() -> [EngineEvent] {
         forgetCourses()
         _ = updateSettings([.enabledCourses([])])
@@ -75,6 +76,7 @@ extension BeepbarEngine {
             defer { intake.endWork() }
             await previous?.value
             do {
+                guard try await store.rootOwner(rootID: rootID) != nil else { return }
                 try await store.disableScopes(rootID: rootID)
             } catch {
                 platform.log.log(.error, "course selection of the previous site not cleared errorType=\(String(reflecting: type(of: error)))")

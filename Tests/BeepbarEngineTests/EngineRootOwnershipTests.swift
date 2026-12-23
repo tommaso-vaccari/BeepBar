@@ -454,7 +454,8 @@ struct EngineRootOwnershipTests {
         await app.run(.updateSettings([.moodleSite("unipd-stem")]))
         await app.signIn("B", user: 1)
         #expect(app.snapshot.root.state == .differentOwner)
-        #expect(try await install.database.scopes(rootID: install.rootID).contains(where: \.enabled))
+        let scopes = try await install.database.scopes(rootID: install.rootID)
+        #expect(!scopes.isEmpty && !scopes.contains(where: \.enabled))
     }
 
     @Test func aSignInOfAnotherUserDuringARunDiscardsItAndClosesTheFolder() async throws {

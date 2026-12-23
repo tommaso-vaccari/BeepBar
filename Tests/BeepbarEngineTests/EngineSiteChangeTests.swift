@@ -5,7 +5,7 @@ import Testing
 
 /// Changing university (#464, G6). Course ids are unique within one site only: course 1 exists on both
 /// sites here, enabled on the first. Like 4.0.2, the change clears the selection and turns the courses
-/// of the configured folder off in its records; folder names and exclusions stay.
+/// of the configured folder off in its records, when that folder has an owner; folder names and exclusions stay.
 @Suite(.timeLimit(.minutes(1)))
 struct EngineSiteChangeTests {
     private typealias Install = EngineCoursesTests.Install
@@ -140,9 +140,10 @@ struct EngineSiteChangeTests {
         #expect(try await enabledScopes(install) == [1])
     }
 
-    /// A folder from before owners were recorded, confirmed for another site than its records are from,
-    /// enables no course by id.
-    @Test func anUnownedFolderConfirmedForAnotherSiteEnablesNothing() async throws {
+    /// Known limit (#464, docs/sync-behavior.en.md "Folder ownership"): a folder from before owners were
+    /// recorded, confirmed for another site than its records are from, keeps its stored selection, so a
+    /// course with the same id on the new site is enabled. The student can turn it off.
+    @Test func anUnownedFolderConfirmedForAnotherSiteKeepsItsStoredSelection() async throws {
         let install = try await Install.make(token: nil, owned: false)
         defer { install.remove() }
         let app = await start(install)
@@ -157,8 +158,13 @@ struct EngineSiteChangeTests {
 
         #expect(app.engine.snapshot().root.state == .authorized)
         // The grant reconciles the confirmed list with the folder's records, as a refresh does.
+        #expect(enabledOnScreen(app) == [1])
+        #expect(app.engine.snapshot().settings.enabledCourses == [1])
+
+        await run(app, .setCourseEnabled(id: 1, enabled: false))
+        await app.engine.awaitScopeWrites()
+        await engines.refreshAgain(app.engine, app.recorder)
         #expect(enabledOnScreen(app).isEmpty)
-        #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
         #expect(try await enabledScopes(install).isEmpty)
     }
 }

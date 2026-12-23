@@ -50,10 +50,10 @@ function Find-HostWindow([int]$ProcessId) {
 }
 
 # Starts the installed app with only Windows on PATH and waits until it is up.
-function Start-App {
+function Start-App([switch]$Window) {
     $path = $env:PATH
     $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
-    try { $app = Start-Process $exe -ArgumentList '--background' -WorkingDirectory $install -PassThru }
+    try { $app = Start-Process $exe -ArgumentList ($Window ? '--window' : '--background') -WorkingDirectory $install -PassThru }
     finally { $env:PATH = $path }
     $null = $app.Handle
     $null = Wait-Until { if ($app.HasExited) { throw "FAILED: BeepBar ended at start ($($app.ExitCode))" }; Find-HostWindow $app.Id } 'BeepBar to start'

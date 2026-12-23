@@ -62,12 +62,22 @@ function Wait-Report([string]$Pattern, [int]$Seconds = 120) {
 
 function Get-Installed { @(Get-Process BeepBar -ErrorAction SilentlyContinue | Where-Object Path -eq $exe) }
 
-function Start-Update([string]$Case) {
+function Start-Update([string]$Case, [switch]$Window) {
     Write-Host "--- $Case"
     Check ((Invoke-Msi /i $msis[$old] "$Case-install") -eq 0) "installs $old"
     Remove-Item $report -ErrorAction SilentlyContinue
     $env:BEEPBAR_TEST_UPDATE_LOG = $report
-    Start-App
+    Start-App -Window:$Window
+}
+
+# The restarted app is as the old one was: in the tray only, or with its window.
+function Check-Restored([int]$ProcessId, [bool]$Window) {
+    $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $ProcessId").CommandLine
+    if ($Window) {
+        Check ($command -notmatch '--background') "restarted with a window asked for ($command)"
+        $null = Wait-Until { (Get-Process -Id $ProcessId).MainWindowHandle -ne 0 } 'the window of the restarted app'
+    }
+    else { Check ($command -match '--background') "restarted in the background ($command)" }
 }
 
 function Stop-Update([string]$Msi) {
@@ -95,15 +105,16 @@ try {
 
     Publish-Feed $new $msis[$new]
     foreach ($run in 1..$Repeat) {
-        $app = Start-Update "update-$run"
+        $window = $run % 2 -eq 0
+        $app = Start-Update "update-$run" -Window:$window
         Check ($app.WaitForExit(120000)) 'the old version quits for the installer'
         # Written by the new version after it started: it is running, not only created.
         $line = Wait-Report "^no-update $([regex]::Escape($new)) " 180
         $id = [int]($line -split ' ')[2]
         $running = @(Get-Installed)
         Check ($running.Count -eq 1 -and $running[0].Id -eq $id) 'exactly the new version is running'
-        $command = (Get-CimInstance Win32_Process -Filter "ProcessId = $id").CommandLine
-        Check ($command -match '--background' -and $command -notmatch '--update-failed') "restarted as it was ($command)"
+        Check-Restored $id $window
+        Check ((Get-CimInstance Win32_Process -Filter "ProcessId = $id").CommandLine -notmatch '--update-failed') 'not reported as failed'
         Check-Version $new
         Stop-Update $msis[$new]
     }
@@ -126,15 +137,18 @@ try {
     $broken = Join-Path $work 'broken.msi'
     Set-Content $broken 'not an installer'
     Publish-Feed '5.0.0' $broken
-    $app = Start-Update 'failed-installer'
-    Check ($app.WaitForExit(120000)) 'the app quits for the installer'
-    $back = Wait-Until {
-        Close-InstallerErrors
-        Get-CimInstance Win32_Process -Filter "Name = 'BeepBar.exe'" | Where-Object { $_.CommandLine -match '--update-failed' }
-    } 'the old version to come back' 180
-    $null = Wait-Until { Find-HostWindow ([int]$back.ProcessId) } 'the old version to be up'
-    Check-Version $old
-    Stop-Update $msis[$old]
+    foreach ($window in $false, $true) {
+        $app = Start-Update "failed-installer-$window" -Window:$window
+        Check ($app.WaitForExit(120000)) 'the app quits for the installer'
+        $back = Wait-Until {
+            Close-InstallerErrors
+            Get-CimInstance Win32_Process -Filter "Name = 'BeepBar.exe'" | Where-Object { $_.CommandLine -match '--update-failed' }
+        } 'the old version to come back' 180
+        $null = Wait-Until { Find-HostWindow ([int]$back.ProcessId) } 'the old version to be up'
+        Check-Restored ([int]$back.ProcessId) $window
+        Check-Version $old
+        Stop-Update $msis[$old]
+    }
 }
 finally {
     $server.Kill()

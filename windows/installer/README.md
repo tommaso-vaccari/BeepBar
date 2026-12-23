@@ -11,10 +11,10 @@ The smoke test installs, launches, upgrades and uninstalls for real. Run it on a
 
 - Only the Italian and English language folders of the Windows App SDK are packaged.
 - The MSI does not start BeepBar after installing.
+- A running BeepBar is closed by the Restart Manager.
+- Uninstall removes the program, the Start menu shortcut and the "open at login" item. Settings, the sync database and the saved sign-in stay.
+- `.github/workflows/windows-installer.yml` produces CI artifacts only. It never creates a tag or a release.
 
 ## Updates (#475)
 
 WinSparkle checks the `windows-feed` appcast every 8 hours, downloads the MSI and verifies its EdDSA signature. When the user chooses to install, BeepBar quits as from its menu (a running sync is cancelled, with up to 5 s to stop, as on the Mac) and `BeepBarUpdate.exe` (copied next to the download) runs `msiexec /passive` and starts BeepBar again, also when the installation failed. Development builds do not check. There is no silent "install automatically" mode: WinSparkle has none.
-- A running BeepBar is closed by the Restart Manager.
-- Uninstall removes the program, the Start menu shortcut and the "open at login" item. Settings, the sync database and the saved sign-in stay.
-- `.github/workflows/windows-installer.yml` produces CI artifacts only. It never creates a tag or a release.

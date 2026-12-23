@@ -319,6 +319,11 @@
     "en": "Open Windows Settings",
     "comment": "Settings, General"
   },
+  "SettingsSyncShortcut": {
+    "it": "Sincronizza ora con Ctrl+R.",
+    "en": "Sync now with Ctrl+R.",
+    "comment": "Settings, Sync, after when the last sync was"
+  },
   "SettingsNotificationsBlocked": {
     "it": "Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.",
     "en": "Windows is blocking BeepBar's notifications. You can allow them in Windows Settings.",

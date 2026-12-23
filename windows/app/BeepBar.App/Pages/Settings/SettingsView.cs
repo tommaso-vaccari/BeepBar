@@ -54,9 +54,9 @@ internal sealed partial class SettingsView : UserControl
         var before = _shown;
         _shown = page;
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
-        // The switches of the engine as well: what the user turned already shows it.
-        var turned = before?.Sync is { } was && page.Sync is { } now ? was with { Minutes = now.Minutes, DataSaver = now.DataSaver, Notifications = now.Notifications } : null;
-        if (!redraw && before is not null && before with { Options = page.Options, Sync = turned ?? before.Sync } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
+        var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
+        if (!redraw && before is not null && before with { Options = page.Options, Sync = turned } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -120,7 +120,8 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(often, "settings.sync.often");
         often.SelectionChanged += (_, _) => { if (often.SelectedIndex is >= 0 and var index && index != Chosen(_shown!)) _session.SetMinutes(Intervals[index].Minutes); };
         _follow += page => often.SelectedIndex = Chosen(page);
-        Card("check_for_news_6ec3c3", sync.LastSync, often);
+        _follow += page => AutomationProperties.SetHelpText(often, page.Sync!.LastSync);
+        Card("check_for_news_6ec3c3", sync.LastSync, often, live: page => page.Sync!.LastSync);
 
         string saver = _text("on_a_hotspot_or_metered_network_i_wait_for_wi_fi_04e28a");
         Card("data_saver_4eb9c3", saver, Toggle("data_saver_4eb9c3", "settings.sync.saver", saver, page => page.Sync?.DataSaver == true, _session.SetDataSaver));
@@ -131,8 +132,22 @@ internal sealed partial class SettingsView : UserControl
 
         Title("courses_e69edf");
         var refresh = Button("refresh_courses_2d6859", "settings.sync.refresh", _session.RefreshCourses);
-        refresh.IsEnabled = sync.CanRefresh;
-        Card("course_list_12b9de", sync.Courses, refresh);
+        refresh.AllowFocusWhenDisabled = true; // it waits for its own list: the keyboard stays on it
+        bool asked = false;
+        string said = sync.Courses;
+        refresh.Click += (_, _) => asked = true;
+        void Offer(SettingsSync sync)
+        {
+            refresh.IsEnabled = sync.CanRefresh;
+            AutomationProperties.SetHelpText(refresh, sync.Courses);
+            // Narrator says what became of the list the user asked for.
+            if (asked && said != sync.Courses)
+                FrameworkElementAutomationPeer.CreatePeerForElement(refresh).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, sync.Courses, "settings.sync.refresh");
+            (asked, said) = (asked && !sync.CanRefresh, sync.Courses);
+        }
+        Offer(sync);
+        _follow += page => Offer(page.Sync!);
+        Card("course_list_12b9de", sync.Courses, refresh, live: page => page.Sync!.Courses);
 
         static int Chosen(SettingsPage page) => Array.FindIndex(Intervals, choice => choice.Minutes == page.Sync?.Minutes);
     }
@@ -280,13 +295,14 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(title);
     }
 
-    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null)
+    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null)
     {
         var words = new StackPanel { Children = { _look.Text(name ?? _text(key!), "Body") } };
         if (detail is not null)
         {
             var text = _look.Text(detail, "Caption", "Secondary");
             text.TextWrapping = TextWrapping.Wrap;
+            if (live is not null) _follow += page => text.Text = live(page);
             words.Children.Add(dot is null ? text : Look.Row(8, dot, text, null));
         }
         var card = new Border

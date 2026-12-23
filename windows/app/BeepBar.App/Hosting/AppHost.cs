@@ -125,7 +125,7 @@ internal sealed partial class AppHost
                 Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
                 SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
                 OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
-                SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = () => _notifications?.Blocked() == true,
+                SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
                 OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);

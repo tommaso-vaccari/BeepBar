@@ -112,7 +112,7 @@ internal static partial class ParityHarness
             SetPanel = panel => options = options with { Panel = panel },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => false, OpenWindowsNotifications = () => { },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
         }, @"C:\Users\studente");
         settings.Show(tab);
         view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };

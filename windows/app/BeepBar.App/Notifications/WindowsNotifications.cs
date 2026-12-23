@@ -36,12 +36,11 @@ internal sealed partial class WindowsNotifications
     public static bool StartedByClick() => Environment.GetCommandLineArgs().Any(a => a.StartsWith("----AppNotificationActivated:", StringComparison.Ordinal));
 
     /// <summary>The user or an administrator turned them off in Windows. Unknown counts as shown.</summary>
-    public bool Blocked()
+    public async Task<bool> BlockedAsync() => await _registered && await Task.Run(() =>
     {
-        if (_registered is not { IsCompletedSuccessfully: true, Result: true }) return false;
         try { return AppNotificationManager.Default.Setting is AppNotificationSetting.DisabledForApplication or AppNotificationSetting.DisabledForUser or AppNotificationSetting.DisabledByGroupPolicy; }
         catch (Exception error) { Debug.WriteLine(error); return false; }
-    }
+    });
 
     /// <summary>One at a time, as <see cref="NotificationDelivery"/> does.</summary>
     public async Task<bool> ShowAsync(NotificationsItemsItem item)

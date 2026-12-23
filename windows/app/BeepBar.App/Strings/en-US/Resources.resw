@@ -119,6 +119,7 @@
   <data name="SettingsSignOutDetail" xml:space="preserve"><value>The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value><comment>Settings preview with live Core values</comment></data>
+  <data name="SettingsSyncShortcut" xml:space="preserve"><value>Sync now with Ctrl+R.</value><comment>Settings, Sync, after when the last sync was</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Light, dark or like the rest of Windows. The pictures use the colours of the palette chosen below.</value><comment>Settings, Appearance</comment></data>
   <data name="ShellFileRange" xml:space="preserve"><value>File range</value><comment>Shortcuts, selecting files with Shift</comment></data>
   <data name="ShellGoTo" xml:space="preserve"><value>Go to</value><comment>View menu</comment></data>

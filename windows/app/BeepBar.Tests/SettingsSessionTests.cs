@@ -18,7 +18,8 @@ public sealed class SettingsSessionTests : IDisposable
     private LoginItemChange _change = LoginItemChange.Done;
     private Task<string?> _pick = Task.FromResult<string?>(@"D:\Corsi");
     private readonly List<string> _roots = [], _set = [];
-    private bool _blocked;
+    private bool _blocked, _running = true;
+    private int _refreshes, _refreshStatus = Status.Ok;
     private int _setStatus = Status.Ok;
     /// <summary>The keys themselves, with a place for what is put in.</summary>
     private static readonly EngineText Keys = new(key => key switch
@@ -31,7 +32,7 @@ public sealed class SettingsSessionTests : IDisposable
     }, CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
     private int _rootStatus = Status.Ok;
 
-    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { SetRoot = path => { _roots.Add(path); return _rootStatus; }, Set = (setting, value) => { _set.Add($"{setting} {value}"); return _setStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { SetRoot = path => { _roots.Add(path); return _rootStatus; }, Set = (setting, value) => { _set.Add($"{setting} {value}"); return _setStatus; }, RefreshCourses = () => { _refreshes++; return _refreshStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> FixtureDocuments()
@@ -42,7 +43,7 @@ public sealed class SettingsSessionTests : IDisposable
 
     private SettingsSession Session(bool open = true)
     {
-        var session = new SettingsSession(() => _engine, Keys, new SettingsHost
+        var session = new SettingsSession(() => _running ? _engine : null, Keys, new SettingsHost
         {
             Read = () => _options,
             SetLogin = on =>
@@ -57,7 +58,7 @@ public sealed class SettingsSessionTests : IDisposable
             OpenWindowsStartup = () => { },
             SignIn = _signIns.Add,
             PickFolder = () => _pick,
-            NotificationsBlocked = () => _blocked,
+            NotificationsBlocked = () => Task.FromResult(_blocked),
             OpenWindowsNotifications = () => { },
         }, @"C:\Users\studente");
         if (open) session.Open(_drawn.Add);
@@ -214,15 +215,68 @@ public sealed class SettingsSessionTests : IDisposable
     {
         var session = Session();
         session.Show(SettingsTab.Sync);
-        int drawn = _drawn.Count;
-        session.SetDataSaver(true);
-        Assert.Equal(drawn, _drawn.Count); // taken: SETTINGS will show it
         _setStatus = Status.State;
-        session.SetDataSaver(true);
-        Assert.Equal(drawn + 1, _drawn.Count);
+        var (drawn, before) = (_drawn.Count, Shown);
+        session.SetDataSaver(!ShownSync.DataSaver);
         session.SetMinutes(120);
         Assert.Equal(drawn + 2, _drawn.Count);
+        Assert.Equal(before, Shown);
         Assert.DoesNotContain("AutoSync 1", _set);
+    }
+
+    [Fact]
+    public void A_second_change_counts_from_the_first_before_the_engine_publishes_it()
+    {
+        Change(Model.Settings, "dataSaver", false);
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        session.SetDataSaver(true);
+        Assert.True(ShownSync.DataSaver);
+        session.SetDataSaver(false);
+        session.SetMinutes(120);
+        Assert.Equal((false, 120), (ShownSync.DataSaver, ShownSync.Minutes));
+        session.SetMinutes(0);
+        Assert.Equal(0, ShownSync.Minutes);
+    }
+
+    [Fact]
+    public void The_last_sync_restored_after_the_start_is_shown()
+    {
+        Change(Model.SyncStatus, "phase", "ready");
+        Change(Model.Tray, "lastSyncAt", null);
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        Change(Model.SyncStatus, "phase", "synced");
+        Change(Model.Tray, "lastSyncAt", "2026-12-02T09:42:00Z");
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.StartsWith("today ", ShownSync.LastSync);
+    }
+
+    [Fact]
+    public void A_list_that_cannot_be_read_now_says_so_until_the_engine_publishes_one()
+    {
+        Change(Model.SyncStatus, "phase", "ready");
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        string list = ShownSync.Courses;
+        session.RefreshCourses();
+        Assert.Equal((1, list), (_refreshes, ShownSync.Courses));
+        _refreshStatus = Status.Busy;
+        session.RefreshCourses();
+        Assert.StartsWith("another_operation", ShownSync.Courses);
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal(list, ShownSync.Courses);
+    }
+
+    [Fact]
+    public void Without_an_engine_the_sync_tab_is_still_a_page()
+    {
+        var session = Session();
+        _running = false;
+        session.Show(SettingsTab.Sync);
+        session.SetDataSaver(true);
+        session.RefreshCourses();
+        Assert.Equal((0, false, false), (ShownSync.Minutes, ShownSync.DataSaver, ShownSync.CanRefresh));
     }
 
     [Theory]

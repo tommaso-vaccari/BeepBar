@@ -306,11 +306,6 @@ struct SyncDatabaseTests {
         #expect(try await database.baselines(rootID: rootID) == ["file": baseline])
     }
 
-    /// The journal row of a sync step must be on disk before the rename it describes, so every
-    /// commit syncs the log (`synchronous = FULL`, 2). WAL alone would leave the system SQLite at
-    /// NORMAL (1), which can drop committed rows on a kernel panic or power cut. Checked on a new
-    /// database, after a write, and on a database an older release left in WAL mode without the
-    /// setting: the pragma is per connection, so existing users get it as soon as they update.
     /// The unflushed mode is for test suites only; whatever is not asked for it stays durable.
     @Test func storesAreDurableUnlessBuiltOtherwise() async throws {
         let root = try temporaryRoot()
@@ -321,6 +316,11 @@ struct SyncDatabaseTests {
         #expect(await CourseListSnapshotStore { root }.durability == .durable)
     }
 
+    /// The journal row of a sync step must be on disk before the rename it describes, so every
+    /// commit syncs the log (`synchronous = FULL`, 2). WAL alone would leave the system SQLite at
+    /// NORMAL (1), which can drop committed rows on a kernel panic or power cut. Checked on a new
+    /// database, after a write, and on a database an older release left in WAL mode without the
+    /// setting: the pragma is per connection, so existing users get it as soon as they update.
     @Test func everyConnectionSyncsTheLogOnEachCommit() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

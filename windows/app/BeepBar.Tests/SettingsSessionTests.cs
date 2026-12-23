@@ -149,6 +149,27 @@ public sealed class SettingsSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_sign_out_that_failed_does_not_look_connected()
+    {
+        Account("connected", feedback: "Impossibile eliminare il token.");
+        Session().Show(SettingsTab.Account);
+        Assert.Equal(("Impossibile eliminare il token.", true), (Shown.Account!.Detail, Shown.Account.CanSignOut));
+    }
+
+    [Fact]
+    public void A_refused_sign_in_shows_until_the_next_one()
+    {
+        Account("notConnected");
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        session.SignInFailed();
+        session.Activated(true); // its window just closed
+        Assert.Equal("SettingsSignInFailed", Shown.Account!.Detail);
+        session.SignIn();
+        Assert.Equal("no_account_connected_2b935b", Shown.Account.Detail);
+    }
+
+    [Fact]
     public void Signing_in_opens_the_site_of_the_settings()
     {
         var settings = JsonNode.Parse(_documents[(Model.Settings, 0)])!;
@@ -174,6 +195,11 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal((1, "wait_for_sync_to_finish_before_signing_out_b8e75b"), (calls, Shown.Account!.Detail));
         session.Published(EngineEventKind.RunEnded);
         Assert.Equal("connected_726f71", Shown.Account.Detail);
+        session.SignOut();
+        session.Close();
+        session.Open(_drawn.Add); // the sync ended meanwhile
+        Assert.Equal("connected_726f71", Shown.Account.Detail);
+        calls = 1;
         status = Status.Ok;
         session.SignOut();
         Assert.Equal((2, "connected_726f71"), (calls, Shown.Account.Detail)); // the engine says when it is done

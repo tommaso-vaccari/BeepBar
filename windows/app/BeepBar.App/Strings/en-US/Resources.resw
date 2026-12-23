@@ -111,6 +111,7 @@
   <data name="SettingsPaletteNitido" xml:space="preserve"><value>Clean neutrals, high contrast</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPalettePolitecnico" xml:space="preserve"><value>University blue and Lombard sky</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPanel" xml:space="preserve"><value>Notification area panel</value><comment>Settings, General</comment></data>
+  <data name="SettingsSignInFailed" xml:space="preserve"><value>Sign-in failed. Try again.</value><comment>Settings, account: the browser did not start or the Core refused its answer</comment></data>
   <data name="SettingsSignOutDetail" xml:space="preserve"><value>The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value><comment>Settings preview with live Core values</comment></data>

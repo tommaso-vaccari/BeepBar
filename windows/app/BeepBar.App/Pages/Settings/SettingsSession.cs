@@ -40,14 +40,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     public SettingsTab Tab { get; private set; }
     private string? _root;
     private MoodleSite _site = MoodleSite.With(null);
-    private bool _loginFailed, _signOutHeld;
+    private bool _loginFailed, _signOutHeld, _signInFailed;
 
     /// <summary>This window has the keyboard.</summary>
     public bool IsActive { get; private set; } = true;
 
     public void Open(Action<SettingsPage> draw)
     {
-        (_draw, _shown, _loginFailed) = (draw, null, false);
+        (_draw, _shown, _loginFailed, _signOutHeld) = (draw, null, false, false); // a sign-in may have failed before the page was there
         ReadRoot();
         Refresh();
     }
@@ -62,6 +62,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     {
         if (_draw is null || kind is not (EngineEventKind.Settings or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
+        if (kind == EngineEventKind.Account) _signInFailed = false;
         ReadRoot();
         Refresh();
     }
@@ -77,7 +78,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld) = (tab, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed) = (tab, false, false, false);
         Refresh();
     }
 
@@ -94,8 +95,17 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     /// <summary>From the panel too, before the page has read anything.</summary>
     public void SignIn()
     {
+        _signInFailed = false;
         ReadRoot();
+        Refresh();
         host.SignIn(_site);
+    }
+
+    /// <summary>The browser did not start, or the engine refused what it brought.</summary>
+    public void SignInFailed()
+    {
+        _signInFailed = true;
+        Refresh();
     }
 
     /// <summary>The user said yes. The engine publishes the account when it is done.</summary>
@@ -134,9 +144,9 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         bool busy = account?.IsAuthenticating == true;
         string detail = busy ? text("signing_in_d218b2")
             : _signOutHeld ? text("wait_for_sync_to_finish_before_signing_out_b8e75b")
-            : state == AccountState.Connected ? text("connected_726f71")
-            : account?.Feedback is { Length: > 0 } feedback ? feedback
-            : text(state == AccountState.Expired ? "sign_in_expired_dd5e20" : "no_account_connected_2b935b");
+            : _signInFailed ? text("SettingsSignInFailed")
+            : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
+            : text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });
         string name = state == AccountState.NotConnected ? _site.Name : account?.DisplayName is { Length: > 0 } user ? user : _site.Platform;
         string? signIn = state switch { AccountState.Connected => null, AccountState.Expired => text("sign_in_again_3f7896"), _ => text("sign_in_30c4f4") };
         return new(_site.Platform, name, detail, state, busy, signIn, state != AccountState.NotConnected);

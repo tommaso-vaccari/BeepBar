@@ -58,6 +58,7 @@ internal sealed partial class AppHost
         }
     }
 
+    private static string BrowserFolder => Path.Combine(DataDirectory, "WebView2");
     private static string LookFile => Path.Combine(DataDirectory, "look.json");
     private static string Version => typeof(AppHost).Assembly.GetName().Version!.ToString(3);
 
@@ -91,6 +92,7 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
+        Task.Run(() => SignInWindow.Forget(BrowserFolder)); // what a crash or a quit left
     }
 
     public static bool IsBackground(string? arguments) => arguments?.Contains(LaunchAtLogin.BackgroundArgument, StringComparison.Ordinal) == true;
@@ -207,23 +209,29 @@ internal sealed partial class AppHost
         if (_quitting || LiveEngine is null) return;
         if (_signIn is not null) { _signIn.Activate(); return; }
         if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
-        string folder = Path.Combine(DataDirectory, "WebView2");
-        SignInWindow.Forget(folder); // what a crash left
-        _signIn = new SignInWindow(site, Path.Combine(folder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(), address => LiveEngine?.CompleteLogin(address));
+        _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
+            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) _settings?.SignInFailed(); }, () => _settings?.SignInFailed());
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();
     }
 
     private async Task OfferRuntime()
     {
-        if (_main?.Content is not FrameworkElement { XamlRoot: { } root } content) return;
+        if (_main?.Content is not FrameworkElement content) return;
+        if (!content.IsLoaded) // the panel has just opened the window
+        {
+            var loaded = new TaskCompletionSource();
+            content.Loaded += (_, _) => loaded.TrySetResult();
+            await loaded.Task;
+        }
         var dialog = new ContentDialog
         {
-            XamlRoot = root, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = content.XamlRoot, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Primary,
             Title = _strings.GetString("SignInRuntimeTitle"), Content = _strings.GetString("SignInRuntimeBody"),
             PrimaryButtonText = _strings.GetString("SignInRuntimeGet"), CloseButtonText = _strings.GetString("cancel_60cfce"),
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Windows.System.Launcher.LaunchUriAsync(new Uri(SignInWindow.RuntimeDownload));
+        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Windows.System.Launcher.LaunchUriAsync(new Uri(SignInWindow.RuntimeDownload)); }
+        catch (COMException error) { Debug.WriteLine(error); _settings?.SignInFailed(); } // another dialog is open
     }
 
     private void SetTheme(ShellTheme theme)
@@ -299,7 +307,7 @@ internal sealed partial class AppHost
         _quitting = true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
-        _signIn?.Close();
+        _signIn?.Leave();
         _main?.AppWindow.Hide();
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }

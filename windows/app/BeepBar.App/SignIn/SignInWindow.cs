@@ -2,15 +2,15 @@ using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
-using Windows.Graphics;
 
 namespace BeepBar.App;
 
 /// <summary>
 /// The university's own sign-in page in a window of its own (#471). The browser lives as long as the window, in private
-/// mode: what the user types stays between them and the page, and nothing of it is on disk afterwards.
+/// mode: what the user types stays between them and the page. Its working files hold nothing of it, and are deleted.
 /// </summary>
 internal sealed partial class SignInWindow : Window
 {
@@ -20,10 +20,16 @@ internal sealed partial class SignInWindow : Window
     private readonly MoodleSite _site;
     private readonly string _folder;
     private readonly Action<string> _done;
+    private readonly Action _failed;
     private readonly WebView2 _web = new();
     private readonly Grid _waiting;
+    private readonly TextBlock _words;
+    /// <summary>The last navigation that was allowed: the others end as cancelled, and that says nothing.</summary>
+    private ulong _navigation;
     private readonly DispatcherQueueTimer _retry;
-    private bool _closed;
+    private bool _closed, _focused;
+    /// <summary>The event that deletes the files comes from here after the window has gone: until then someone must hold it.</summary>
+    private static readonly HashSet<CoreWebView2Environment> s_ending = [];
 
     /// <summary>For the check, which answers for the site.</summary>
     public Action<CoreWebView2>? Prepare { get; init; }
@@ -40,9 +46,10 @@ internal sealed partial class SignInWindow : Window
 
     /// <param name="folder">Where the browser may keep its working files. It is deleted when the browser ends.</param>
     /// <param name="done">Takes the address with the token, at most once.</param>
-    public SignInWindow(MoodleSite site, string folder, Func<string, string> text, ElementTheme theme, Action<string> done)
+    /// <param name="failed">The browser cannot run.</param>
+    public SignInWindow(MoodleSite site, string folder, Func<string, string> text, ElementTheme theme, Action<string> done, Action failed)
     {
-        (_site, _flow, _folder, _done) = (site, new(site), folder, done);
+        (_site, _flow, _folder, _done, _failed) = (site, new(site), folder, done, failed);
         Title = string.Format(text("sign_in_to_08856b"), site.Name);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
 
@@ -50,13 +57,14 @@ internal sealed partial class SignInWindow : Window
         AutomationProperties.SetAutomationId(reload, "signin.reload");
         reload.Click += (_, _) => { _flow.Restart(); Load(); };
         AutomationProperties.SetAutomationId(_web, "signin.page");
+        AutomationProperties.SetName(_web, Title);
 
-        var words = new TextBlock { Text = string.Format(text("waiting_for_to_respond_this_can_take_a_few_secon_bda217"), site.Name), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 };
-        AutomationProperties.SetLiveSetting(words, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        _words = new TextBlock { Text = string.Format(text("waiting_for_to_respond_this_can_take_a_few_secon_bda217"), site.Name), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 };
+        AutomationProperties.SetLiveSetting(_words, AutomationLiveSetting.Polite);
         _waiting = new Grid
         {
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"],
-            Children = { new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { new ProgressRing { IsActive = true }, words } } },
+            Children = { new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { new ProgressRing { IsActive = true }, _words } } },
         };
         Grid.SetRow(_web, 1);
         Grid.SetRow(_waiting, 1);
@@ -66,32 +74,51 @@ internal sealed partial class SignInWindow : Window
         _retry = DispatcherQueue.CreateTimer();
         (_retry.Interval, _retry.IsRepeating) = (TimeSpan.FromSeconds(1), false);
         _retry.Tick += (_, _) => Load();
-        root.Loaded += (_, _) =>
-        {
-            double scale = root.XamlRoot.RasterizationScale;
-            AppWindow.Resize(new SizeInt32((int)(920 * scale), (int)(720 * scale)));
-            Start();
-        };
-        Closed += (_, _) => { _closed = true; _retry.Stop(); _web.Close(); };
+        MainWindow.Place(this, 920, 720);
+        root.Loaded += (_, _) => Start();
+        Closed += (_, _) => EndBrowser();
+    }
+
+    /// <summary>BeepBar is quitting: the window goes at once, and Exit closes it. See <see cref="AppHost.Quit"/>.</summary>
+    public void Leave()
+    {
+        AppWindow.Hide();
+        EndBrowser();
+    }
+
+    private void EndBrowser()
+    {
+        if (_closed) return;
+        _closed = true;
+        _retry.Stop();
+        _web.Close();
+    }
+
+    private void Fail()
+    {
+        if (_closed) return;
+        _failed();
+        Close();
     }
 
     private async void Start()
     {
         try
         {
-            var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", _folder, new CoreWebView2EnvironmentOptions());
+            var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", _folder, new CoreWebView2EnvironmentOptions { IsCustomCrashReportingEnabled = true }); // a crash report could carry a password: none goes to Microsoft
             // The files are in use until the last browser process is gone, a moment after the window.
             string folder = _folder;
-            environment.BrowserProcessExited += (_, _) => Forget(folder);
+            environment.BrowserProcessExited += (sender, _) => { s_ending.Remove(sender); Task.Run(() => Forget(folder)); };
             var options = environment.CreateCoreWebView2ControllerOptions();
             options.IsInPrivateModeEnabled = true;
             if (_closed) return;
+            s_ending.Add(environment);
             await _web.EnsureCoreWebView2Async(environment, options);
         }
-        catch (Exception error) when (error is System.Runtime.InteropServices.COMException or FileNotFoundException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception error) // whatever it is, BeepBar goes on without this window
         {
             Debug.WriteLine(error);
-            if (!_closed) Close();
+            Fail();
             return;
         }
         if (_closed || _web.CoreWebView2 is not { } core) return;
@@ -99,10 +126,14 @@ internal sealed partial class SignInWindow : Window
         core.NavigationStarting += (_, e) =>
         {
             e.Cancel = !Follow(e.Uri);
-            if (!e.Cancel) _waiting.Visibility = Visibility.Visible;
+            if (e.Cancel) return;
+            _navigation = e.NavigationId;
+            Wait();
         };
-        // An address for another program, such as the one with the token: Windows must not look for that program.
-        core.LaunchingExternalUriScheme += (_, e) => { e.Cancel = true; Follow(e.Uri); };
+        // An address for another program, from a frame too. The one with the token is a navigation of the page: it never gets here.
+        core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
+        core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+        core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) DispatcherQueue.TryEnqueue(Fail); };
         core.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
@@ -112,9 +143,16 @@ internal sealed partial class SignInWindow : Window
         core.DownloadStarting += (_, e) => (e.Cancel, e.Handled) = (true, true);
         core.NavigationCompleted += (_, e) =>
         {
-            if (e.IsSuccess || e.HttpStatusCode != 0) { _flow.Loaded(); _waiting.Visibility = Visibility.Collapsed; }
-            // A cancelled navigation is one of the steps above, not a failure: starting over would never end.
-            else if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled && _flow.Retry()) _retry.Start();
+            if (e.NavigationId != _navigation) return;
+            bool loaded = e.IsSuccess || e.HttpStatusCode != 0;
+            if (loaded) _flow.Loaded();
+            // The user stopped it, or it was a download: the page before it is still there, and starting over would lose it.
+            else if (e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted) && _flow.Retry()) { _retry.Start(); return; }
+            else if (e.WebErrorStatus == CoreWebView2WebErrorStatus.ConnectionAborted && !_focused) return; // nothing to go back to
+            _waiting.Visibility = Visibility.Collapsed;
+            if (_focused || !loaded) return;
+            _focused = true;
+            _web.Focus(FocusState.Programmatic);
         };
         Prepare?.Invoke(core);
         Load();
@@ -124,8 +162,15 @@ internal sealed partial class SignInWindow : Window
     {
         if (_closed || _web.CoreWebView2 is not { } core) return;
         _retry.Stop();
-        _waiting.Visibility = Visibility.Visible;
+        Wait();
         core.Navigate(_site.LoginUri);
+    }
+
+    private void Wait()
+    {
+        if (_waiting.Visibility == Visibility.Visible && _navigation != 0) return;
+        _waiting.Visibility = Visibility.Visible;
+        FrameworkElementAutomationPeer.FromElement(_words)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     /// <summary>True when the browser may go there.</summary>
@@ -141,10 +186,10 @@ internal sealed partial class SignInWindow : Window
         }
     }
 
-    /// <summary>Private mode writes no cookie or password; this takes the empty profile away too.</summary>
+    /// <summary>Private mode writes no cookie or password; this takes the empty profile away too. Not on the UI thread.</summary>
     public static void Forget(string folder)
     {
         try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Debug.WriteLine(error); } // the next sign-in tries again
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Debug.WriteLine(error); } // the next launch tries again
     }
 }

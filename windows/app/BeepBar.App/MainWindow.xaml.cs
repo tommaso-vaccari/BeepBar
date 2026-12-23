@@ -16,7 +16,7 @@ public sealed partial class MainWindow : Window
         Content = shell;
         shell.Attach(this);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
-        Place();
+        Place(this, 1328, 808);
         shell.Loaded += (_, _) =>
         {
             LimitSize(shell.XamlRoot.RasterizationScale);
@@ -25,13 +25,13 @@ public sealed partial class MainWindow : Window
         Activated += OnFirstActivated;
     }
 
-    /// <summary>The size of the boards, smaller on a small screen, in the middle of it.</summary>
-    private void Place()
+    /// <summary>That size, smaller on a small screen, in the middle of it.</summary>
+    internal static void Place(Window window, double wide, double high)
     {
-        double scale = GetDpiForWindow(WindowNative.GetWindowHandle(this)) / 96.0;
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        int width = (int)Math.Min(1328 * scale, area.Width * .95), height = (int)Math.Min(808 * scale, area.Height * .95);
-        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        int width = (int)Math.Min(wide * scale, area.Width * .95), height = (int)Math.Min(high * scale, area.Height * .95);
+        window.AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
     }
 
     /// <summary>In physical pixels, so again for each screen.</summary>

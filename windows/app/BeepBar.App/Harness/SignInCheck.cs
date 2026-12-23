@@ -18,10 +18,12 @@ internal static class SignInCheck
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var clock = Stopwatch.StartNew();
         int answers = 0;
-        var window = new SignInWindow(site, folder, text, Microsoft.UI.Xaml.ElementTheme.Default, address => { answers++; done.TrySetResult(address); })
+        bool isPrivate = false;
+        var window = new SignInWindow(site, folder, text, Microsoft.UI.Xaml.ElementTheme.Default, address => { answers++; done.TrySetResult(address); }, () => done.TrySetException(new InvalidOperationException("Sign-in: the browser does not start")))
         {
             Prepare = core =>
             {
+                isPrivate = core.Profile.IsInPrivateModeEnabled && Directory.Exists(folder);
                 core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
                 core.WebResourceRequested += (_, e) =>
                 {
@@ -46,6 +48,7 @@ internal static class SignInCheck
         var failures = new List<string>();
         if (await done.Task != Token || answers != 1) failures.Add("the engine gets the address as the site wrote it, once");
         if (!asked.Any(address => address.StartsWith(site.LoginUri, StringComparison.Ordinal))) failures.Add("it starts at the sign-in page");
+        if (!isPrivate) failures.Add("the browser is private, and works in the folder it was given");
         for (int i = 0; Directory.Exists(folder) && i < 100; i++) await Task.Delay(100);
         if (Directory.Exists(folder)) failures.Add("the browser's files are gone 10 s after the window");
         if (failures.Count > 0) throw new InvalidOperationException("Sign-in: " + string.Join("; ", failures));

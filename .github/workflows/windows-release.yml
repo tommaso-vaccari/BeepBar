@@ -207,7 +207,7 @@ jobs:
           latest() { gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName; }
           MAC_LATEST=$(latest)
           cat > notes.md <<EOF
-          BeepBar for Windows $VERSION: per-user installer for Windows 11 (x64 and arm64). Not code-signed. Built from commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG.md).
+          BeepBar for Windows $VERSION: per-user installer for Windows 11 (x64 and arm64). Not code-signed. Built from commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG-windows.md).
 
           Uninstalling keeps your settings and your sign-in. On a shared PC, sign out in BeepBar before uninstalling.
           EOF

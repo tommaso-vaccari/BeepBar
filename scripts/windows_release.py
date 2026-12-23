@@ -214,7 +214,7 @@ def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) 
     own DLL's architecture and offers the highest compatible version, whatever the order."""
     # WinSparkle shows release notes as HTML and has no Markdown format, so the feed links to the
     # changelog page instead (the macOS feed keeps its Markdown description; see ci.yml).
-    notes = f"https://github.com/{repository}/blob/main/CHANGELOG.md"
+    notes = f"https://github.com/{repository}/blob/main/CHANGELOG-windows.md"
     entries = []
     for item in items:
         arguments = ""

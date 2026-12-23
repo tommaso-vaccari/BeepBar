@@ -25,7 +25,7 @@ I limiti sono quelli della [decisione #440](https://github.com/tommaso-vaccari/B
 ./scripts/windows/measure.ps1 -Engine
 ```
 
-Lo script compila l’app ottimizzata con il Core Release, la avvia su dati usa e getta e scrive `report.md` e `results.json`. È una configurazione Debug con l’ottimizzazione accesa, la sola che accetta una cartella di dati diversa da quella dell’utente. Mediana di 7 avvii (3 per pagine e pannello); la CPU a riposo viene dai cicli del processo su 60 s (la #440 chiede 10 minuti: `-IdleSeconds 600`), senza account e quindi senza sync dovute, perché il tempo di CPU di Windows avanza a passi di 15,6 ms. Colonna PC: AMD Ryzen AI 7 350, 31 GB, Windows 11, alimentato, 23 dicembre 2026. Il workflow `Windows measurements` ripete tutto su un runner GitHub: più lento e rumoroso, serve a confrontarlo con sé stesso.
+Lo script compila l’app ottimizzata con il Core Release, la avvia su dati usa e getta e scrive `report.md` e `results.json`. È una configurazione Debug con l’ottimizzazione accesa, la sola che accetta una cartella di dati diversa da quella dell’utente. Mediana di 7 avvii (3 per pagine e pannello); la CPU a riposo viene dai cicli del processo, perché il tempo di CPU di Windows avanza a passi di 15,6 ms. Il riposo dura 60 s (la #440 chiede 10 minuti: `-IdleSeconds 600`), senza account e quindi senza sync dovute. Colonna PC: AMD Ryzen AI 7 350, 31 GB, Windows 11, alimentato, 23 dicembre 2026. Il workflow `Windows measurements` ripete tutto su un runner GitHub: più lento e rumoroso, serve a confrontarlo con sé stesso.
 
 | | Misura | Limite Windows | PC | Riferimento macOS |
 |---|---|---|---|---|

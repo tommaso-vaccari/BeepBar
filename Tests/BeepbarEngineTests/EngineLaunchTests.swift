@@ -310,6 +310,20 @@ import Testing
         if let error = engine.snapshot().courses.rootError { #expect(!RootOwnershipMessages.isUnavailable(error)) }
     }
 
+    @Test func syncNowAfterNamesThatCannotBeReadSaysSo() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let runner = FakeSyncRunner()
+        let (engine, recorder) = await start(install, runner: runner)
+        install.scopes.failScopeReads(with: GatedCourseScopes.Injected())
+        #expect(engine.submit(.refreshCourses) == .ok)
+        await helpers.until(engine, recorder) { !$0.courses.isLoading && $0.courses.loadError != nil }
+        await run(.startSync(.all), engine, recorder)
+        #expect(runner.requests.isEmpty)
+        #expect(engine.snapshot().sync.phase == .failed(.local(RootOwnershipMessages.unavailable(.databaseUnavailable))))
+    }
+
     // MARK: Unfinished work on a granted folder
 
     @Test func aFolderGrantedBlockedByARunOffersToAbandonItsModuleMoves() async throws {

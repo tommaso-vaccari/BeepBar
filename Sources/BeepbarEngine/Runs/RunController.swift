@@ -123,7 +123,14 @@ extension BeepbarEngine {
             // The same request validates the identity the folder is checked against (#581).
             if state.courses.freshness != .current || validatedIdentity == nil, state.account.state == .connected {
                 _ = try loadRunToken()
-                try await refreshCoursesForRun()
+                do {
+                    try await refreshCoursesForRun()
+                } catch where !(error is CancellationError) && !(error is WeBeepAPIError) && !(error is CredentialStoreError) {
+                    // The list could not be confirmed because the folder's names cannot be read: say that.
+                    guard courseRuntime.namesError != nil, case .unavailable(let reason) = rootAuthorization else { throw error }
+                    failedSync(operationID, error: nil, local: .failed(.local(RootOwnershipMessages.unavailable(reason))))
+                    return
+                }
                 try Task.checkCancellation()
                 guard isLive(operationID) else { return }
             }

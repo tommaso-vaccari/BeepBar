@@ -59,7 +59,7 @@ function Invoke-Msi([string]$Action, [string]$Target, [string]$Log, [string[]]$P
 # The hidden window BeepBar creates once the Core has loaded and passed the ABI check.
 function Find-HostWindow([int]$ProcessId) {
     $window = [IntPtr]::Zero
-    while (($window = [Smoke.Win32]::FindWindowEx([IntPtr]::Zero, $window, 'BeepBar.Host', $null)) -ne [IntPtr]::Zero) {
+    while (($window = [Smoke.Win32]::FindWindowEx([IntPtr]::Zero, $window, 'BeepBar.Host', [NullString]::Value)) -ne [IntPtr]::Zero) {
         $owner = 0u
         $null = [Smoke.Win32]::GetWindowThreadProcessId($window, [ref]$owner)
         if ($owner -eq $ProcessId) { return $window }
@@ -83,9 +83,9 @@ function Get-Entry([string]$Hive) {
 }
 
 function Check-Version([string]$Expected) {
-    $entries = Get-Entry HKCU
+    $entries = @(Get-Entry HKCU)
     Check ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq $Expected) "one per-user entry, version $Expected"
-    Check ((Get-Entry HKLM).Count -eq 0) 'nothing registered for the whole machine'
+    Check (@(Get-Entry HKLM).Count -eq 0) 'nothing registered for the whole machine'
 }
 
 # Every staged file is installed, byte for byte, and nothing else is.
@@ -96,7 +96,7 @@ function Check-Files {
     Check ($difference.Count -eq 0) 'installed files match the staged folder'
 }
 
-Check (-not (Test-Path $install) -and (Get-Entry HKCU).Count -eq 0) 'no BeepBar installed before the test'
+Check (-not (Test-Path $install) -and @(Get-Entry HKCU).Count -eq 0) 'no BeepBar installed before the test'
 
 # Stand-ins for the user's data and courses: nothing may touch them.
 $course = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BeepBar smoke course'
@@ -121,7 +121,7 @@ foreach ($module in 'BeepbarCore.dll', 'swiftCore.dll') {
     $loaded = $app.Modules | Where-Object ModuleName -eq $module | Select-Object -First 1
     Check ($loaded -and $loaded.FileName -eq (Join-Path $install $module)) "$module is loaded from the install folder"
 }
-$null = Wait-Until { (Get-ItemProperty $runKey).PSObject.Properties['BeepBar'] } 'the open-at-login item'
+$null = Wait-Until { (Get-Item $runKey).Property -contains 'BeepBar' } 'the open-at-login item'
 
 Write-Host "--- upgrade to $version over the running app, with RELAUNCH=1"
 Check ((Invoke-Msi /i $Msi 'upgrade' @('RELAUNCH=1')) -eq 0) 'upgrade exits 0 (3010 would mean files left for a reboot)'
@@ -145,8 +145,8 @@ Check ($relaunched.WaitForExit(30000)) 'the running instance was closed'
 if (Test-Path $install) { Get-ChildItem $install -Recurse -Force | ForEach-Object { Write-Host "  left: $($_.FullName)" } }
 Check (-not (Test-Path $install)) 'install folder removed'
 Check (-not (Test-Path $shortcut)) 'Start menu shortcut removed'
-Check ((Get-Entry HKCU).Count -eq 0) 'uninstall entry removed'
-Check (-not (Get-ItemProperty $runKey).PSObject.Properties['BeepBar']) 'open-at-login item removed'
+Check (@(Get-Entry HKCU).Count -eq 0) 'uninstall entry removed'
+Check ((Get-Item $runKey).Property -notcontains 'BeepBar') 'open-at-login item removed'
 Check (-not (Test-Path 'HKCU:\Software\BeepBar\Installer')) 'installer registry key removed'
 foreach ($file in $sentinels) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "kept $file" }
 

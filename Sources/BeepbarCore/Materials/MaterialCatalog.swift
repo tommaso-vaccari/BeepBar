@@ -48,7 +48,7 @@ public struct MaterialRow: Sendable, Equatable, Identifiable {
 public enum MaterialCatalog {
     /// Query parameters that make an address a credential or a signed, personal URL.
     private static let credentialParameters: Set<String> = [
-        "token", "wstoken", "access_token", "sig", "signature", "x-amz-signature", "x-goog-signature",
+        "token", "wstoken", "access_token", "privatetoken", "sesskey", "sig", "signature", "x-amz-signature", "x-goog-signature",
     ]
 
     /// The rows of several courses, ordered by course id and then as `rows(courseID:contents:)`.

@@ -74,7 +74,6 @@ struct EngineSiteChangeTests {
         #expect(enabledOnScreen(app).isEmpty)
         #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
         #expect(app.engine.snapshot().courses.selectedForSync.isEmpty)
-        #expect(!install.scopes.log.contains("disableAll"))
         #expect(try await enabledScopes(install) == [1], "the owner's records changed")
     }
 

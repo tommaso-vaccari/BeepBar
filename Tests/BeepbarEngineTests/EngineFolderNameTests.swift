@@ -87,6 +87,20 @@ struct EngineFolderNameTests {
         #expect(FileManager.default.fileExists(atPath: install.root.appendingPathComponent("Appunti/note.txt").path) == onDisk)
     }
 
+    @Test func aDismissedRenameErrorGoesAway() async throws {
+        let install = try await install()
+        defer { install.remove() }
+        let (engine, recorder) = await engines.launch(install)
+        await engines.refreshed(engine, recorder)
+        await rename(engine, recorder, to: "a/b")
+        #expect(engine.snapshot().courses.renameErrors[2] == CourseMessages.renameFailed)
+
+        #expect(engine.submit(.clearRenameError(id: 0)) == .invalidArgument)
+        #expect(engine.submit(.clearRenameError(id: 2)) == .ok)
+        await engines.until(engine, recorder) { $0.courses.renameErrors[2] == nil }
+        #expect(folder(engine) == "Appunti")
+    }
+
     @Test(arguments: ["", "   ", ".beepbar", " .BeepBar-backup "])
     func emptyAndReservedNamesAreInvalid(_ name: String) async throws {
         let install = try await install()

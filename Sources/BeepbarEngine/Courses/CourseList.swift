@@ -132,6 +132,11 @@ enum CourseMessages {
 }
 
 extension BeepbarEngine {
+    /// Why the last course refresh that started failed; nil when it succeeded, is running, or none
+    /// started. For a host that runs its own sync and needs the kind of failure, not only
+    /// `courses.loadError`'s text. A refused or dropped refresh leaves it as it was.
+    public var lastCourseRefreshError: (any Error)? { courseRuntime.lastRefreshError }
+
     var courseSite: MoodleSite { MoodleSite.site(id: state.settings.moodleSite) }
 
     var courseStamp: CourseStamp {
@@ -191,7 +196,9 @@ extension BeepbarEngine {
         let known = validatedIdentity.map { Int($0.owner.userID) }
         let stamp = courseStamp
         let api = factory(courseSite)
-        courseRuntime.refreshTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.refreshTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             let result: Result<(userID: Int, info: WeBeepSiteInfo?, courses: [RemoteCourseSummary]), any Error>
             do {
                 let info: WeBeepSiteInfo?
@@ -394,7 +401,9 @@ extension BeepbarEngine {
     func enqueueCourseListIO<Value: Sendable>(_ work: @escaping @Sendable (CourseListSnapshotStore) async -> Value) -> Task<Value, Never>? {
         guard let store = platform.courseListCache else { return nil }
         let previous = courseRuntime.listIO
-        let task = Task { () -> Value in
+        intake.beginWork()
+        let task = Task { [intake] () -> Value in
+            defer { intake.endWork() }
             await previous?.value
             return await work(store)
         }
@@ -429,8 +438,10 @@ extension BeepbarEngine {
 
     /// The account goes (sign-out, a new sign-in, the stored credential gone): the list and its saved
     /// copy go with it, and a refresh, restore or save still running for it is dropped. The caller
-    /// has already bumped the account epoch.
-    func forgetCourses() {
+    /// has already bumped the account epoch. `keepingSavedSyncResults` is a new sign-in to the same account:
+    /// the saved results stay. What is on screen always goes; `restoreSyncResult` shows a saved one again
+    /// once the folder is authorized for the account.
+    func forgetCourses(keepingSavedSyncResults: Bool = false) {
         stopCourseWatch()
         listVisibility.wantsRefresh = false
         listVisibility.replacementDue = false
@@ -453,7 +464,7 @@ extension BeepbarEngine {
         retireOrganize()
         closeModuleFolders()
         dropSyncResult()
-        clearSavedSyncResults()
+        if !keepingSavedSyncResults { clearSavedSyncResults() }
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log
         _ = enqueueCourseListIO { store in
@@ -480,7 +491,9 @@ extension BeepbarEngine {
     /// the commands behind it must be able to make the read stale.
     func readSavedCourseList() {
         let previous = courseRuntime.savedListTask
-        courseRuntime.savedListTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.savedListTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             await self?.restoreSavedCourseList()
         }
@@ -515,6 +528,7 @@ extension BeepbarEngine {
            let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID) {
             // Without the database the list would show folder names it does not have: nothing then,
             // and the next time the host asks it is read again.
+            await awaitScopeWrites()
             do {
                 if try await store.rootOwner(rootID: rootID) == owner { scopes = try await store.scopes(rootID: rootID) }
             } catch {

@@ -10,7 +10,7 @@ import Foundation
 enum MacPriorAccount {
     static func provider(
         applicationSupport: @escaping @Sendable () throws -> URL = {
-            try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            try InstalledData.applicationSupport()
         }
     ) -> @Sendable () -> PriorAccount? {
         {

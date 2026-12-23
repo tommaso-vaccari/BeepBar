@@ -16,7 +16,7 @@ public struct LessonInput: Sendable, Equatable {
     public var kind: String
     public var date: Date
     public var minutes: Int?
-    /// 0...1, the furthest point reached.
+    /// 0...1, the last position.
     public var fraction: Double
     public var isDone: Bool
     public var isNew: Bool

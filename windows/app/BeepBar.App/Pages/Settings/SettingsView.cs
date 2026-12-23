@@ -30,7 +30,7 @@ internal sealed partial class SettingsView : UserControl
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
         (_session, _text, _look) = (session, text, Look.Of(this));
-        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Account, "account_ea4b7f") })
+        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Account, "account_ea4b7f") })
         {
             var item = new SelectorBarItem { Text = text(key), Tag = tab };
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
@@ -54,7 +54,9 @@ internal sealed partial class SettingsView : UserControl
         var before = _shown;
         _shown = page;
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
-        if (!redraw && before is not null && before with { Options = page.Options } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        // The switches of the engine as well: what the user turned already shows it.
+        var turned = before?.Sync is { } was && page.Sync is { } now ? was with { Minutes = now.Minutes, DataSaver = now.DataSaver, Notifications = now.Notifications } : null;
+        if (!redraw && before is not null && before with { Options = page.Options, Sync = turned ?? before.Sync } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -67,6 +69,7 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Clear();
         (_rows, _follow) = (0, null);
         if (page.Tab == SettingsTab.General) General(page);
+        else if (page.Sync is { } sync) Sync(sync);
         else if (page.Account is { } account) Account(account);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
@@ -86,17 +89,9 @@ internal sealed partial class SettingsView : UserControl
     private void General(SettingsPage page)
     {
         Title("SettingsStartup");
-        var login = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = page.Options.Login == LoginItemStatus.Enabled, IsEnabled = page.Options.CanChangeLogin && !page.LoginNeedsWindows };
-        AutomationProperties.SetName(login, _text("open_beepbar_at_login_4b4c8a"));
-        AutomationProperties.SetAutomationId(login, "settings.toggle[0]");
-        AutomationProperties.SetHelpText(login, page.LoginDetail);
-        login.Toggled += (_, _) =>
-        {
-            bool isOn = _shown!.Options.Login == LoginItemStatus.Enabled;
-            if (login.IsOn == isOn) return;
-            _session.SetLogin(login.IsOn);
-            login.IsOn = _shown.Options.Login == LoginItemStatus.Enabled; // a refusal turns it back
-        };
+        var login = Toggle("open_beepbar_at_login_4b4c8a", "settings.toggle[0]", page.LoginDetail, page => page.Options.Login == LoginItemStatus.Enabled, _session.SetLogin);
+        login.IsEnabled = page.Options.CanChangeLogin && !page.LoginNeedsWindows;
+        login.Toggled += (_, _) => login.IsOn = _shown!.Options.Login == LoginItemStatus.Enabled; // a refusal turns it back
         Card("open_beepbar_at_login_4b4c8a", page.LoginDetail, page.LoginNeedsWindows ? Look.Line(12, Button("SettingsOpenWindows", "settings.login.windows", _session.OpenWindowsStartup), login) : login);
 
         Title("materials_folder_2802cb");
@@ -110,6 +105,36 @@ internal sealed partial class SettingsView : UserControl
         Card("courses_e69edf", null, Choice("courses_e69edf", "settings.segment[0]", page => page.Options.Panel.Grid ? 1 : 0, index => _session.SetPanel(_shown!.Options.Panel with { Grid = index == 1 }), "list_ead496", "grid_a1b9db"));
         Card("progress_bd7c8a", _text("bars_and_pie_use_the_course_colour_the_state_is_3fc3df"), Choice("progress_bd7c8a", "settings.segment[1]", page => (int)page.Options.Panel.Progress,
             index => _session.SetPanel(_shown!.Options.Panel with { Progress = (PanelProgress)index }), "histogram_07b86a", "pie_23fe3d", "hidden_6b2a16"));
+    }
+
+    // ----- Sync -----
+
+    private static readonly (int Minutes, string Key)[] Intervals = [(30, "every_30_minutes_404da0"), (60, "every_hour_788674"), (120, "every_2_hours_5db0cc"), (240, "every_4_hours_779f9c"), (480, "3_times_a_day_d7824c"), (0, "manual_only_b5b534")];
+
+    private void Sync(SettingsSync sync)
+    {
+        Title("when_c44b9c");
+        var often = new ComboBox { MinWidth = 180, ItemsSource = Intervals.Select(choice => _text(choice.Key)).ToArray(), SelectedIndex = Chosen(_shown!) };
+        AutomationProperties.SetName(often, _text("check_for_news_6ec3c3"));
+        AutomationProperties.SetHelpText(often, sync.LastSync);
+        AutomationProperties.SetAutomationId(often, "settings.sync.often");
+        often.SelectionChanged += (_, _) => { if (often.SelectedIndex is >= 0 and var index && index != Chosen(_shown!)) _session.SetMinutes(Intervals[index].Minutes); };
+        _follow += page => often.SelectedIndex = Chosen(page);
+        Card("check_for_news_6ec3c3", sync.LastSync, often);
+
+        string saver = _text("on_a_hotspot_or_metered_network_i_wait_for_wi_fi_04e28a");
+        Card("data_saver_4eb9c3", saver, Toggle("data_saver_4eb9c3", "settings.sync.saver", saver, page => page.Sync?.DataSaver == true, _session.SetDataSaver));
+
+        string about = _text(sync.NotificationsBlocked ? "SettingsNotificationsBlocked" : "new_materials_choices_to_make_expired_sign_in_pl_e01ee8");
+        var notify = Toggle("notifications_b12bb6", "settings.sync.notifications", about, page => page.Sync?.Notifications == true, _session.SetNotifications);
+        Card("notifications_b12bb6", about, sync.NotificationsBlocked ? Look.Line(12, Button("SettingsOpenWindows", "settings.sync.windows", _session.OpenWindowsNotifications), notify) : notify);
+
+        Title("courses_e69edf");
+        var refresh = Button("refresh_courses_2d6859", "settings.sync.refresh", _session.RefreshCourses);
+        refresh.IsEnabled = sync.CanRefresh;
+        Card("course_list_12b9de", sync.Courses, refresh);
+
+        static int Chosen(SettingsPage page) => Array.FindIndex(Intervals, choice => choice.Minutes == page.Sync?.Minutes);
     }
 
     // ----- Account -----
@@ -280,6 +305,17 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(button, id);
         button.Click += (_, _) => click();
         return button;
+    }
+
+    private ToggleSwitch Toggle(string name, string id, string detail, Func<SettingsPage, bool> isOn, Action<bool> set)
+    {
+        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = isOn(_shown!) };
+        AutomationProperties.SetName(toggle, _text(name));
+        AutomationProperties.SetAutomationId(toggle, id);
+        AutomationProperties.SetHelpText(toggle, detail);
+        toggle.Toggled += (_, _) => { if (toggle.IsOn != isOn(_shown!)) set(toggle.IsOn); };
+        _follow += page => toggle.IsOn = isOn(page);
+        return toggle;
     }
 
     private SelectorBar Choice(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, params string[] keys)

@@ -64,6 +64,7 @@ internal static partial class ParityHarness
         ["WinSettings"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
+        ["WinSettingsSync"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Sync),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
@@ -104,14 +105,14 @@ internal static partial class ParityHarness
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
         ShellView? view = null;
         var options = new SettingsOptions(LoginItemStatus.Enabled, true, new(), ShellTheme.System, palette);
-        var settings = new SettingsSession(() => context.Engine, context.Text, new SettingsHost
+        var settings = new SettingsSession(() => context.Engine, texts, new SettingsHost
         {
             Read = () => options,
             SetLogin = on => { options = options with { Login = on ? LoginItemStatus.Enabled : LoginItemStatus.NotRegistered }; return LoginItemChange.Done; },
             SetPanel = panel => options = options with { Panel = panel },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null),
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => false, OpenWindowsNotifications = () => { },
         }, @"C:\Users\studente");
         settings.Show(tab);
         view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };

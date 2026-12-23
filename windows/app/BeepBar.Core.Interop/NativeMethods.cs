@@ -37,6 +37,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_account_sign_out(nint engine);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_root_set(nint engine, string absolutePath);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_refresh(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_course_set_enabled(nint engine, long courseId, int enabled);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_course_rename_folder(nint engine, long courseId, string name);

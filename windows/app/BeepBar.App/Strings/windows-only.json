@@ -319,6 +319,11 @@
     "en": "Open Windows Settings",
     "comment": "Settings, General"
   },
+  "SettingsNotificationsBlocked": {
+    "it": "Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.",
+    "en": "Windows is blocking BeepBar's notifications. You can allow them in Windows Settings.",
+    "comment": "Settings, Sync, under Notifications when Windows does not show them"
+  },
   "SettingsFolderPick": {
     "it": "Usa questa cartella",
     "en": "Use this folder",

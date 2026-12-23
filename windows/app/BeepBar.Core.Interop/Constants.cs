@@ -22,6 +22,9 @@ public static class Model
 }
 
 /// <summary>Event ids passed to the observer.</summary>
+/// <summary>The settings the engine takes as a number; a switch is 0 or 1.</summary>
+public enum EngineSetting { AutoSync, AutoSyncMinutes, DataSaver, Notifications }
+
 public static class EngineEventKind
 {
     public const int SyncStatus = 1, Courses = 2, News = 3, Account = 4, Settings = 5, Notification = 6,

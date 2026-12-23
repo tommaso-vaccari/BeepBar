@@ -57,6 +57,8 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int AccountCompleteLogin(nint engine, string callbackUrl) { Signals.Add($"login {callbackUrl}"); return Status.Ok; }
     public int EngineNotificationsAck(nint engine, long upToId) { Signals.Add($"ack {upToId}"); return Status.Ok; }
     public int RootSet(nint engine, string absolutePath) { Signals.Add($"root {absolutePath}"); return Status.Ok; }
+    public int CourseRefresh(nint engine) { Signals.Add("refresh"); return Status.Ok; }
+    public int SettingsSet(nint engine, EngineSetting setting, int value) { Signals.Add($"{setting} {value}"); return Status.Ok; }
     public int AccountSignOut(nint engine) { Signals.Add("sign out"); return Status.Ok; }
     public int EngineSyncStart(nint engine, int scope, long courseId) { Signals.Add($"sync scope={scope} course={courseId}"); return Status.Ok; }
     public int EngineSyncCancel(nint engine) { Signals.Add("cancel"); return Status.Ok; }

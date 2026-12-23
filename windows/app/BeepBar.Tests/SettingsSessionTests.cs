@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using BeepBar.App;
 using BeepBar.Core.Interop;
@@ -16,10 +17,21 @@ public sealed class SettingsSessionTests : IDisposable
     private SettingsOptions _options = new(LoginItemStatus.NotRegistered, true, new(), ShellTheme.System, Palette.Politecnico);
     private LoginItemChange _change = LoginItemChange.Done;
     private Task<string?> _pick = Task.FromResult<string?>(@"D:\Corsi");
-    private readonly List<string> _roots = [];
+    private readonly List<string> _roots = [], _set = [];
+    private bool _blocked;
+    private int _setStatus = Status.Ok;
+    /// <summary>The keys themselves, with a place for what is put in.</summary>
+    private static readonly EngineText Keys = new(key => key switch
+    {
+        "LanguageTag" => "it-IT",
+        "last_sync_today_at_7f54b7" => "today {0}",
+        "last_sync_on_at_594099" => "on {0} at {1}",
+        "synced_not_turn_a_course_off_or_on_with_a_right_a21455" => "{0} on, {1} off",
+        _ => key,
+    }, CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
     private int _rootStatus = Status.Ok;
 
-    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { SetRoot = path => { _roots.Add(path); return _rootStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { SetRoot = path => { _roots.Add(path); return _rootStatus; }, Set = (setting, value) => { _set.Add($"{setting} {value}"); return _setStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> FixtureDocuments()
@@ -30,7 +42,7 @@ public sealed class SettingsSessionTests : IDisposable
 
     private SettingsSession Session(bool open = true)
     {
-        var session = new SettingsSession(() => _engine, key => key, new SettingsHost
+        var session = new SettingsSession(() => _engine, Keys, new SettingsHost
         {
             Read = () => _options,
             SetLogin = on =>
@@ -45,6 +57,8 @@ public sealed class SettingsSessionTests : IDisposable
             OpenWindowsStartup = () => { },
             SignIn = _signIns.Add,
             PickFolder = () => _pick,
+            NotificationsBlocked = () => _blocked,
+            OpenWindowsNotifications = () => { },
         }, @"C:\Users\studente");
         if (open) session.Open(_drawn.Add);
         return session;
@@ -164,6 +178,107 @@ public sealed class SettingsSessionTests : IDisposable
         Change(Model.Settings, "rootPath", null);
         session.Published(EngineEventKind.Settings);
         Assert.Equal((null, "beepbar_will_create_a_subfolder_for_each_enabled_09ef28"), (Shown.Folder, Shown.FolderDetail));
+    }
+
+    private SettingsSync ShownSync => Shown.Sync!;
+
+    [Fact]
+    public void The_sync_tab_shows_what_the_engine_keeps()
+    {
+        Change(Model.Settings, "autoSync", new JsonObject { ["enabled"] = true, ["intervalMinutes"] = 240 });
+        Change(Model.Settings, "dataSaver", true);
+        Change(Model.Settings, "notificationsEnabled", true);
+        var session = Session();
+        Assert.Null(Shown.Sync);
+        session.Show(SettingsTab.Sync);
+        Assert.Equal((240, true, true, false), (ShownSync.Minutes, ShownSync.DataSaver, ShownSync.Notifications, ShownSync.NotificationsBlocked));
+        Change(Model.Settings, "autoSync", new JsonObject { ["enabled"] = false, ["intervalMinutes"] = 240 });
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal(0, ShownSync.Minutes);
+    }
+
+    [Fact]
+    public void A_change_goes_to_the_engine_and_manual_keeps_the_interval()
+    {
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        session.SetMinutes(120);
+        session.SetMinutes(0);
+        session.SetDataSaver(true);
+        session.SetNotifications(false);
+        Assert.Equal(["AutoSyncMinutes 120", "AutoSync 1", "AutoSync 0", "DataSaver 1", "Notifications 0"], _set);
+    }
+
+    [Fact]
+    public void A_change_the_engine_refuses_is_drawn_back()
+    {
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        int drawn = _drawn.Count;
+        session.SetDataSaver(true);
+        Assert.Equal(drawn, _drawn.Count); // taken: SETTINGS will show it
+        _setStatus = Status.State;
+        session.SetDataSaver(true);
+        Assert.Equal(drawn + 1, _drawn.Count);
+        session.SetMinutes(120);
+        Assert.Equal(drawn + 2, _drawn.Count);
+        Assert.DoesNotContain("AutoSync 1", _set);
+    }
+
+    [Theory]
+    [InlineData(null, "not_synced_yet_a749df")]
+    [InlineData(0, "today ")]
+    [InlineData(3, "on ")]
+    public void The_last_sync_is_told_by_its_day(int? daysAgo, string text)
+    {
+        Change(Model.Tray, "lastSyncAt", daysAgo is { } days ? new ParityClock().GetUtcNow().AddDays(-days).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture) : null);
+        Session().Show(SettingsTab.Sync);
+        Assert.StartsWith(text, ShownSync.LastSync);
+    }
+
+    [Fact]
+    public void Notifications_that_Windows_does_not_show_say_so_only_when_they_are_on()
+    {
+        _blocked = true;
+        Change(Model.Settings, "notificationsEnabled", true);
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        Assert.True(ShownSync.NotificationsBlocked);
+        Change(Model.Settings, "notificationsEnabled", false);
+        session.Published(EngineEventKind.Settings);
+        Assert.False(ShownSync.NotificationsBlocked);
+    }
+
+    [Fact]
+    public void The_list_of_courses_waits_for_a_sync_and_is_not_drawn_at_every_step_of_it()
+    {
+        Change(Model.SyncStatus, "phase", "ready");
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        Assert.True(ShownSync.CanRefresh);
+        Assert.Matches("^[0-9]+ on, [0-9]+ off$", ShownSync.Courses);
+        Change(Model.SyncStatus, "phase", "syncing");
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal((false, "wait_for_sync_to_finish_before_refreshing_course_e2fa5a"), (ShownSync.CanRefresh, ShownSync.Courses));
+        int drawn = _drawn.Count;
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(drawn, _drawn.Count);
+        Change(Model.SyncStatus, "phase", "synced");
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.True(ShownSync.CanRefresh);
+    }
+
+    [Fact]
+    public void The_list_of_courses_needs_an_account_and_says_what_went_wrong()
+    {
+        Change(Model.SyncStatus, "phase", "ready");
+        Change(Model.Courses, "loadError", "Politecnico non risponde. Riprova.");
+        var session = Session();
+        session.Show(SettingsTab.Sync);
+        Assert.Equal((true, "Politecnico non risponde. Riprova."), (ShownSync.CanRefresh, ShownSync.Courses));
+        Change(Model.Account, "state", "notConnected");
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((false, "sign_in_under_account_to_refresh_courses_7f201d"), (ShownSync.CanRefresh, ShownSync.Courses));
     }
 
     [Fact]

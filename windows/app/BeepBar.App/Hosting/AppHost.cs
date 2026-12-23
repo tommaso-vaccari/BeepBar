@@ -120,12 +120,13 @@ internal sealed partial class AppHost
             _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
             _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
             _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
-            _settings = new SettingsSession(() => LiveEngine, _strings.GetString, new SettingsHost
+            _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
             {
                 Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
                 SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
                 OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
-                SignIn = SignIn, PickFolder = PickFolder,
+                SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = () => _notifications?.Blocked() == true,
+                OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();

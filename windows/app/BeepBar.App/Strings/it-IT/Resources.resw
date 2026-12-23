@@ -106,6 +106,7 @@
   <data name="SettingsLoginFailed" xml:space="preserve"><value>Non è stato possibile cambiare l’avvio al login.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginNotInstalled" xml:space="preserve"><value>Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginOffInWindows" xml:space="preserve"><value>È disattivata in Impostazioni di Windows, dove puoi riattivarla.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
+  <data name="SettingsNotificationsBlocked" xml:space="preserve"><value>Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.</value><comment>Settings, Sync, under Notifications when Windows does not show them</comment></data>
   <data name="SettingsOpenWindows" xml:space="preserve"><value>Apri Impostazioni di Windows</value><comment>Settings, General</comment></data>
   <data name="SettingsPaletteAurora" xml:space="preserve"><value>Pastelli lilla, pesca e menta</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPaletteClassica" xml:space="preserve"><value>Grafite sobrio, come Windows</value><comment>Settings, Appearance</comment></data>

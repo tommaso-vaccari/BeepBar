@@ -367,6 +367,15 @@ public sealed record SyncStatusSchedule(
     bool RetryPending,
     SyncStatusSchedulePause? Pause);
 
+public enum SyncStatusRecentRunsItemTrigger { Manual, Automatic }
+
+public enum SyncStatusRecentRunsItemOutcome { Completed, PendingChoicesUnreadable, Cancelled, ServiceFailure, LocalFailure, Unconfigured, CredentialUnavailable, PausedMidRun, DeferredWhileBusy }
+
+public sealed record SyncStatusRecentRunsItem(
+    string OperationId,
+    SyncStatusRecentRunsItemTrigger Trigger,
+    SyncStatusRecentRunsItemOutcome Outcome);
+
 public sealed record SyncStatusModel(
     int SchemaVersion,
     ulong Generation,
@@ -377,7 +386,8 @@ public sealed record SyncStatusModel(
     long ConflictCount,
     long ExcludedUpdateCount,
     DateTimeOffset? NextAutomaticRun,
-    SyncStatusSchedule Schedule) : IReadModel
+    SyncStatusSchedule Schedule,
+    SyncStatusRecentRunsItem[] RecentRuns) : IReadModel
 {
     public static int ModelId => Model.SyncStatus;
 }

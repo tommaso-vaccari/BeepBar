@@ -149,7 +149,8 @@
       "conflictCount": 0,
       "excludedUpdateCount": 0,
       "nextAutomaticRun": "2026-12-02T10:42:00Z",
-      "schedule": {"isWanted": true, "intervalSeconds": 3600, "retryPending": false, "pause": null}
+      "schedule": {"isWanted": true, "intervalSeconds": 3600, "retryPending": false, "pause": null},
+      "recentRuns": []
     },
     "account": {"schemaVersion": 1, "generation": 1, "state": "connected", "displayName": "Fabio Zorloni", "isAuthenticating": false, "feedback": null, "userId": 1},
     "courses": {

@@ -38,6 +38,7 @@ internal sealed partial class AppHost
     private Action? _recolourPanel;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
+    private CliServer? _cli;
     private MainWindow? _main;
     private SignInWindow? _signIn;
     private CrashReport? _crash;
@@ -351,7 +352,12 @@ internal sealed partial class AppHost
         _signIn?.Leave();
         _main?.AppWindow.Hide();
         if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
-        try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
+        try
+        {
+            if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync();
+            // After the engine: it has answered "cancelled" to every command, and these answers still go out.
+            if (_cli is not null) await _cli.DisposeAsync();
+        }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
         finally { _queue.TryEnqueue(Finish); } // never inside the click or the window event that asked to quit
     }
@@ -362,6 +368,7 @@ internal sealed partial class AppHost
         _ = _delivery?.StopAsync();
         _marker.End(); // first: Windows may end the process while the engine winds down
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
+        _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _queue.TryEnqueue(Finish); // the Restart Manager (an update) waits for the process to go
     }
 
@@ -410,6 +417,8 @@ internal sealed partial class AppHost
         var host = new EngineHost(engine, ui, TimeProvider.System);
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        // Null when the pipe's name is taken: BeepBar then runs without the CLI.
+        _cli = CliServer.Start(CliWire.PipeName(data), new CliEngine(host.Engine, ui), TimeProvider.System);
         host.TrayChanged += _tray.Update;
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);

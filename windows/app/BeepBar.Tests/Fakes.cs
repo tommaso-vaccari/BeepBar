@@ -62,6 +62,27 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int ChoiceResolve(nint engine, string choiceId, int option) { Signals.Add($"resolve {choiceId} option={option}"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
+    public int CliStatus = Status.Ok;
+    public readonly List<string> CliRequests = [];
+    private readonly List<(nint Callback, nint Context)> _commands = [];
+
+    public int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context)
+    {
+        CliRequests.Add(argumentsJson);
+        if (CliStatus == Status.Ok) _commands.Add(((nint)callback, context));
+        return CliStatus;
+    }
+
+    /// <summary>Simulates the Core answering the oldest command.</summary>
+    public void AnswerCli(int exitCode, string json)
+    {
+        var (callback, context) = _commands[0];
+        _commands.RemoveAt(0);
+        nint text = Marshal.StringToCoTaskMemUTF8(json);
+        try { ((delegate* unmanaged<nint, int, nint, void>)callback)(context, exitCode, text); }
+        finally { Marshal.FreeCoTaskMem(text); }
+    }
+
     public void EngineDestroy(nint engine)
     {
         Destroyed++;

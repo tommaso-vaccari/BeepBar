@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using BeepBar.App;
+using BeepBar.Core.Interop;
 using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
@@ -151,6 +152,29 @@ public sealed class CliTests
         Assert.Equal((2, "invalid_arguments"), (answer.ExitCode, Code(answer)));
         Assert.Empty(platform.Connection!.Out.ToArray());
         Assert.Equal(0, (await Run(platform, "\U0001F600 \uFFFD")).ExitCode);
+    }
+
+    [Fact]
+    public void TheAdapterCallsTheCoreOnTheUiThreadAndAnswersOnce()
+    {
+        var native = new FakeBeepbarNative();
+        var ui = new FakeDispatcher();
+        using var engine = Engine.Create(native, ui, TimeProvider.System, "{}", out _)!;
+        var answers = new List<CliAnswer>();
+        var adapter = new CliEngine(engine, ui);
+        void Take(int exitCode, string json) => answers.Add(new(exitCode, json));
+
+        Assert.True(adapter.Execute("""["courses"]""", Take));
+        Assert.Empty(native.CliRequests); // not from the pipe's thread
+        ui.Pump();
+        Assert.Equal(["""["courses"]"""], native.CliRequests);
+        native.AnswerCli(0, Courses);
+        Assert.Equal([new CliAnswer(0, Courses)], answers);
+
+        native.CliStatus = Status.State; // shut down: the Core calls nothing
+        Assert.True(adapter.Execute("[]", Take));
+        ui.Pump();
+        Assert.Equal((4, "cancelled"), (answers[1].ExitCode, Code(answers[1])));
     }
 
     [Fact]

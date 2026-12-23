@@ -86,6 +86,33 @@ public sealed unsafe class Engine : IDisposable
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);
 
+    /// <summary>
+    /// Runs one command of the agent CLI. On <see cref="Status.Ok"/>, <paramref name="completion"/> gets the exit code
+    /// and the JSON document exactly once, on a Core thread: it must not block or call the engine. Disposing the engine
+    /// completes the commands in flight as cancelled before it returns.
+    /// </summary>
+    public int ExecuteCli(string argumentsJson, Action<int, string> completion)
+    {
+        if (_disposed) return Status.State;
+        var context = GCHandle.Alloc(completion);
+        int status = _native.CliExecute(_handle.DangerousGetHandle(), argumentsJson, &OnCliAnswer, GCHandle.ToIntPtr(context));
+        if (status != Status.Ok) context.Free();
+        return status;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnCliAnswer(nint context, int exitCode, nint json)
+    {
+        try
+        {
+            var handle = GCHandle.FromIntPtr(context);
+            var completion = (Action<int, string>)handle.Target!;
+            handle.Free();
+            completion(exitCode, Marshal.PtrToStringUTF8(json) ?? "{}"); // the buffer is the Core's, valid only here
+        }
+        catch { /* an exception must not cross into native code */ }
+    }
+
     public int RequestShutdown() => _disposed ? Status.State : _native.EngineRequestShutdown(_handle.DangerousGetHandle());
 
     public void Dispose()

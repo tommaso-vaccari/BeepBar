@@ -35,6 +35,7 @@ In a Debug build, `BEEPBAR_TEST_APP_DATA_DIR=<absolute folder>` replaces `%LOCAL
 
 `beepbar-cli.exe` hands its arguments to the running BeepBar over a named pipe and prints the JSON answer; the grammar lives in the engine (`beepbar_cli_execute`). `CliWire` and `CliClient` are compiled into both programs, `CliServer` into the app.
 
+- `CliEngine` hands each command to the UI thread, which makes every engine call. On quit the engine answers `cancelled`, then the server gets 2 s to write the answers.
 - The pipe is per data folder, for the current user alone, never over the network. If the name is taken BeepBar runs without the CLI. The client checks that the server process runs as the same user before it sends anything.
 - With BeepBar closed, the client starts the `BeepBar.exe` beside it, only if the saved settings allow agents.
 - A link lost after sending is `outcome_unknown`; nothing is ever sent twice.

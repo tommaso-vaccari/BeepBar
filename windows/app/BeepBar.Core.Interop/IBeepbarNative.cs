@@ -16,6 +16,8 @@ public unsafe interface IBeepbarNative
     int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context);
     int EngineRead(nint engine, int model, long arg, out nint json);
     int EngineRequestShutdown(nint engine);
+    /// <summary>Ok means <paramref name="callback"/> is then called exactly once, on a Core thread (0.3).</summary>
+    int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context);
     int AccountCompleteLogin(nint engine, string callbackUrl);
     int AccountSignOut(nint engine);
     int EngineNotificationsAck(nint engine, long upToId);

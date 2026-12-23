@@ -144,6 +144,16 @@ public sealed class CliTests
     }
 
     [Fact]
+    public async Task HalfASurrogatePairIsAnArgumentError()
+    {
+        var platform = new Platform();
+        var answer = await Run(platform, "courses", "a\ud800");
+        Assert.Equal((2, "invalid_arguments"), (answer.ExitCode, Code(answer)));
+        Assert.Empty(platform.Connection!.Out.ToArray());
+        Assert.Equal(0, (await Run(platform, "\U0001F600 \uFFFD")).ExitCode);
+    }
+
+    [Fact]
     public void TheSavedChoiceIsReadWithoutTheEngine()
     {
         string folder = Directory.CreateTempSubdirectory().FullName;
@@ -170,7 +180,7 @@ public sealed class CliTests
     private static async Task<(CliAnswer? Answer, Duplex Stream)> Serve(FakeEngine engine, byte[] incoming)
     {
         var stream = new Duplex(incoming);
-        await CliExchange.ServeAsync(stream, engine, new FakeTimeProvider(), TimeSpan.FromSeconds(1), CancellationToken.None);
+        await CliExchange.ServeAsync(stream, engine, new FakeTimeProvider(), TimeSpan.FromSeconds(1), CancellationToken.None, CancellationToken.None);
         var sent = stream.Out.ToArray();
         return (sent.Length == 0 ? null : CliWire.ParseResponse(sent[4..]), stream);
     }
@@ -227,17 +237,68 @@ public sealed class CliTests
 
     [Fact]
     [SupportedOSPlatform("windows")]
+    public async Task AClientThatOpensAndLeavesDoesNotStopTheServer()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string name = "BeepBar.Cli.test." + Guid.NewGuid().ToString("N");
+        await using var server = CliServer.Start(name, new FakeEngine(), TimeProvider.System)!;
+        for (int i = 0; i < CliWire.MaxClients + 2; i++)
+        {
+            await using var gone = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await gone.ConnectAsync();
+        }
+        await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync();
+        await CliWire.WriteAsync(client, CliWire.Request(["courses"]), default);
+        Assert.Equal(new CliAnswer(0, Courses), CliWire.ParseResponse((await CliWire.ReadAsync(client, CliWire.MaxResponse, default))!));
+    }
+
+    /// <summary>What the engine answers while BeepBar quits still reaches the client.</summary>
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public async Task AnAnswerGivenWhileStoppingIsWritten()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string name = "BeepBar.Cli.test." + Guid.NewGuid().ToString("N");
+        var engine = new Held();
+        var server = CliServer.Start(name, engine, TimeProvider.System)!;
+        await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+        await client.ConnectAsync();
+        await CliWire.WriteAsync(client, CliWire.Request(["operations", "--wait"]), default);
+        var completion = await engine.Started.Task;
+        var stopped = server.DisposeAsync();
+        completion(4, Courses);
+        var answer = await CliWire.ReadAsync(client, CliWire.MaxResponse, default);
+        await stopped;
+        Assert.Equal(new CliAnswer(4, Courses), CliWire.ParseResponse(answer!));
+    }
+
+    private sealed class Held : ICliEngine
+    {
+        public TaskCompletionSource<Action<int, string>> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool Execute(string argumentsJson, Action<int, string> completion)
+        {
+            Started.SetResult(completion);
+            return true;
+        }
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
     public async Task StoppingLetsGoOfAClientWhoseCommandStillRuns()
     {
         if (!OperatingSystem.IsWindows()) return;
         string name = "BeepBar.Cli.test." + Guid.NewGuid().ToString("N");
         var started = new TaskCompletionSource();
-        var server = CliServer.Start(name, new Running(started), TimeProvider.System)!;
+        var time = new FakeTimeProvider();
+        var server = CliServer.Start(name, new Running(started), time)!;
         await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
         await client.ConnectAsync();
         await CliWire.WriteAsync(client, CliWire.Request(["operations", "--wait"]), default);
         await started.Task;
-        await server.DisposeAsync();
+        var stopped = server.DisposeAsync();
+        time.Advance(CliServer.DrainLimit);
+        await stopped;
         Assert.Null(await CliWire.ReadAsync(client, CliWire.MaxResponse, default));
     }
 

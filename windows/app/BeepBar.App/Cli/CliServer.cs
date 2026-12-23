@@ -27,16 +27,23 @@ internal sealed class CliServer : IAsyncDisposable
     /// <summary>A client that connects and does not send its request gives its place back after this.</summary>
     internal static readonly TimeSpan RequestLimit = TimeSpan.FromSeconds(10);
 
+    /// <summary>For the answers on their way when BeepBar quits.</summary>
+    internal static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(2);
+
     private readonly ICliEngine _engine;
     private readonly TimeProvider _time;
     private readonly string _name;
+    /// <summary>No new clients.</summary>
     private readonly CancellationTokenSource _stop = new();
+    /// <summary>The ones being served are let go.</summary>
+    private readonly CancellationTokenSource _drop;
     private readonly Task _accepting;
 
     private CliServer(ICliEngine engine, TimeProvider time, string name, NamedPipeServerStream first)
     {
         _engine = engine;
         _time = time;
+        _drop = new(Timeout.InfiniteTimeSpan, time);
         _name = name;
         _accepting = Task.Run(() => AcceptAsync(first));
     }
@@ -71,7 +78,18 @@ internal sealed class CliServer : IAsyncDisposable
             {
                 await places.WaitAsync(_stop.Token).ConfigureAwait(false);
                 next ??= Create(_name, first: false);
-                await next.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false);
+                try { await next.WaitForConnectionAsync(_stop.Token).ConfigureAwait(false); }
+                catch (IOException)
+                {
+                    // A client that connected and left before the wait: that instance is spent, the server is not.
+                    var spent = next;
+                    next = null;
+                    // Made before the old one goes, so the name is never free; unless every other instance is taken.
+                    if (places.CurrentCount > 0) next = Create(_name, first: false);
+                    await spent.DisposeAsync().ConfigureAwait(false);
+                    places.Release();
+                    continue;
+                }
                 var connected = next;
                 next = null;
                 clients.RemoveWhere(task => task.IsCompleted);
@@ -92,16 +110,22 @@ internal sealed class CliServer : IAsyncDisposable
         try
         {
             await using var _ = pipe.ConfigureAwait(false);
-            await CliExchange.ServeAsync(pipe, _engine, _time, RequestLimit, _stop.Token).ConfigureAwait(false);
+            await CliExchange.ServeAsync(pipe, _engine, _time, RequestLimit, _stop.Token, _drop.Token).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or OperationCanceledException or ObjectDisposedException) { } // the client went, or BeepBar is quitting
         finally { places.Release(); }
     }
 
+    /// <summary>
+    /// Stops listening, lets the commands already answered reach their clients, at most <see cref="DrainLimit"/>, and
+    /// drops the rest. Call it after the engine was asked to stop: it then answers <c>cancelled</c> to each command.
+    /// </summary>
     public async ValueTask DisposeAsync()
     {
         _stop.Cancel();
+        _drop.CancelAfter(DrainLimit);
         await _accepting.ConfigureAwait(false);
         _stop.Dispose();
+        _drop.Dispose();
     }
 }

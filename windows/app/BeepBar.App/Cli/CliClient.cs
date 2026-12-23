@@ -25,6 +25,9 @@ internal static class CliClient
 
     public static async Task<CliAnswer> RunAsync(ICliPlatform platform, IReadOnlyList<string> arguments, CancellationToken cancel = default)
     {
+        // Windows lets an argument hold half of a surrogate pair, which JSON cannot carry.
+        if (!arguments.All(IsText))
+            return CliWire.Failure(2, "invalid_arguments", "Comando o argomenti non validi.", "Invalid command or arguments.");
         var request = CliWire.Request(arguments);
         if (request.Length > CliWire.MaxRequest)
             return CliWire.Failure(2, "limit_exceeded", "Troppi argomenti.", "Too many arguments.");
@@ -54,6 +57,14 @@ internal static class CliClient
             "Collegamento con BeepBar perso dopo l’invio: l’esito non è noto. Controlla in BeepBar prima di ripetere il comando.",
             "The link to BeepBar was lost after sending: the outcome is unknown. Check in BeepBar before running the command again.");
     }
+
+    private static bool IsText(string argument)
+    {
+        try { _ = Strict.GetByteCount(argument); return true; }
+        catch (EncoderFallbackException) { return false; }
+    }
+
+    private static readonly UTF8Encoding Strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
     private static CliAnswer NotRunning() => CliWire.Failure(1, "app_not_running",
         "BeepBar non è in esecuzione e non è stato possibile avviarlo. Aprilo e riprova.", "BeepBar isn't running and couldn't be started. Open it and try again.");

@@ -15,6 +15,7 @@ public sealed class CourseSessionTests : IDisposable
     private readonly List<(string Path, bool Open)> _files = [];
     private readonly Engine _engine;
     private int _reads;
+    private bool _running;
 
     public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
@@ -25,12 +26,13 @@ public sealed class CourseSessionTests : IDisposable
         return new ParityFixtures(json).Documents("WinCourse");
     }
 
-    private CourseSession Session(string language = "it", long course = 101)
+    private CourseSession Session(string language = "it", long course = 101, bool running = true)
     {
+        _running = running;
         var texts = XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
             .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
         var builder = new CourseBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()), @"C:\Users\studente");
-        var session = new CourseSession(() => { _reads++; return _engine; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
+        var session = new CourseSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
         session.Open(course, _drawn.Add);
         return session;
     }
@@ -204,6 +206,91 @@ public sealed class CourseSessionTests : IDisposable
         Assert.Equal(["Lecture 01 - Introduction.pdf", "Problem set 7.pdf"], Shown.Excluded.Select(file => file.Name));
         session.OpenFile(Shown.Excluded[0]);
         Assert.Empty(_files);
+    }
+
+    [Fact]
+    public void An_excluded_file_has_no_date_or_size_and_says_where_the_edits_went()
+    {
+        Change(Model.Course, course =>
+        {
+            var file = course["files"]!.AsArray().First(file => (string)file!["id"]! == "excluded7")!;
+            (file["isLocallyModified"], file["updatedOnMoodle"]) = (true, true);
+        });
+        Session().ToggleExcluded();
+        Assert.All(Shown.Excluded, file => Assert.Equal(("", ""), (file.Time, file.Size)));
+        Assert.Equal(("Modifiche tue nel Cestino", "Aggiornato su WeBeep"), (Shown.Excluded[1].Badge, Shown.Excluded[1].Note));
+    }
+
+    [Fact]
+    public void A_file_whose_time_is_not_known_has_a_dash()
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "l5")!["modified"] = "0001-01-01T00:00:00Z");
+        Session();
+        Assert.Equal("—", Shown.Files.Single(row => row.Id == "l5").Time);
+    }
+
+    [Theory]
+    [InlineData("Slide/Thumbs.db")]
+    [InlineData("Slide/DESKTOP.INI")]
+    [InlineData("Slide/._Lecture.pdf")]
+    [InlineData("__MACOSX/Lecture.pdf")]
+    public void What_the_system_leaves_in_a_folder_is_not_a_file_of_the_course(string path)
+    {
+        Change(Model.Course, course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "l5")!["path"] = path);
+        Session();
+        Assert.Equal("13 file", Shown.FilesNote);
+        Assert.DoesNotContain(Shown.Files, row => row.Id == "l5" || row.Name == "__MACOSX");
+    }
+
+    [Fact]
+    public void Signing_in_is_offered_also_while_the_app_says_something_else()
+    {
+        Change(Model.Course, course => course["lessons"] = new JsonArray());
+        Change(Model.Home, home => home["cards"]![0]!["needsPlaySignIn"] = true);
+        Change(Model.Tray, tray => tray["shellState"] = "syncing");
+        Session();
+        Assert.Equal((true, "Accedi con Polimi per vedere le lezioni"), (Shown.NeedsSignIn, Shown.LessonsEmpty?.Title));
+    }
+
+    [Theory]
+    [InlineData("2026-12-01T17:20:00Z", "sincronizzati ieri 18:20")]
+    [InlineData("2026-12-02T09:42:00Z", "sincronizzati alle 10:42")]
+    public void The_footer_says_when_the_files_were_synced(string at, string expected)
+    {
+        Change(Model.Tray, tray => tray["lastSyncAt"] = at);
+        Session();
+        Assert.Equal($"14 file · {expected} · 2 esclusi", Shown.Footer);
+    }
+
+    [Fact]
+    public void A_week_starts_on_monday_here_and_not_in_Greenwich()
+    {
+        Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == "l101-15")!["date"] = "2026-11-01T23:30:00Z");
+        Session();
+        Assert.Equal(("Settimana del 2 nov", "3 da fare"), (Shown.Lessons[0].Title, Shown.Lessons[0].Amount));
+    }
+
+    [Theory]
+    [InlineData("it", "Laboratorio", "gio 29 ott · Laboratorio")]
+    [InlineData("en", "Laboratorio", "Thu 29 Oct · Lab")]
+    [InlineData("en", "Esercitazione", "Thu 29 Oct · Exercise")]
+    [InlineData("en", "Lecture", "Thu 29 Oct")]
+    [InlineData("en", "Seminar", "Thu 29 Oct · Seminar")]
+    public void The_kind_of_a_lesson_is_in_the_language_of_the_app(string language, string kind, string expected)
+    {
+        Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == "l101-15")!["kind"] = kind);
+        Session(language);
+        Assert.Equal(expected, Shown.Lessons[1].Detail);
+    }
+
+    [Fact]
+    public void A_page_opened_before_the_engine_fills_when_it_starts()
+    {
+        var session = Session(running: false);
+        Assert.Null(Assert.Single(_drawn));
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal("Numerical Analysis for Machine Learning", Shown.Cover.Title);
     }
 
     [Fact]

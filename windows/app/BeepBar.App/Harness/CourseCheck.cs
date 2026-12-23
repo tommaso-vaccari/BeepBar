@@ -17,6 +17,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
 
     public async Task RunAsync()
     {
+        ListViewItem FirstRow() => (ListViewItem)((CourseList)Find("course.materials.list")!).ContainerFromIndex(((ItemsStackPanel)((CourseList)Find("course.materials.list")!).ItemsPanelRoot).FirstVisibleIndex);
         string before = context.Documents[Course];
         await Later(); // the rows follow the page
         var (lessons, files) = ((CourseList)Find("course.lessons.list")!, (CourseList)Find("course.materials.list")!);
@@ -72,8 +73,16 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
 
         Change(course => course["files"] = new JsonArray([.. Enumerable.Range(0, 3000).Select(i => { var file = course["files"]![0]!.DeepClone(); (file["id"], file["name"], file["path"]) = ($"f{i}", $"{i:0000}.pdf", $"Slide/{i:0000}.pdf"); return file; })]));
         view.UpdateLayout();
+        files.SelectedItem = files.Items[1500];
+        files.ScrollIntoView(files.Items[1500], ScrollIntoViewAlignment.Leading);
+        view.UpdateLayout();
+        string top = Name(FirstRow());
+        Change(course => { foreach (int i in Enumerable.Range(0, 300)) { var file = course["files"]![0]!.DeepClone(); (file["id"], file["name"], file["path"]) = ($"a{i}", $"0000 {i}.pdf", $"Slide/0000 {i}.pdf"); course["files"]!.AsArray().Add(file); } });
+        view.UpdateLayout();
+        Expect(files.SelectedItem is not null && files.SelectedIndex == 1800, $"300 files more keep the selected one ({files.SelectedIndex})");
+        Expect(Name(FirstRow()) == top, $"and the place on screen («{top}», then «{Name(FirstRow())}»)");
         int made = Below(files).OfType<ListViewItem>().Count();
-        Expect(files.Items.Count == 3001 && made < 100, $"of 3001 rows only those on screen are made, not {made}");
+        Expect(files.Items.Count == 3301 && made < 100, $"of 3301 rows only those on screen are made, not {made}");
 
         var page = Below(view).OfType<CourseView>().Single();
         (page.Width, page.Height) = (600, 300); // what a small window at 200 % leaves

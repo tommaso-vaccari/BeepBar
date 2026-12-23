@@ -45,8 +45,11 @@
   <data name="CourseFilesUnread" xml:space="preserve"><value>The list of files is not available here yet.</value><comment>Course page, when the engine has not read the folder of the course</comment></data>
   <data name="CourseFolderClosed" xml:space="preserve"><value>closed folder</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
   <data name="CourseFolderOpen" xml:space="preserve"><value>open folder</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
+  <data name="CourseKindExercise" xml:space="preserve"><value>Exercise</value><comment>Course page, the kind of a lesson</comment></data>
+  <data name="CourseKindLab" xml:space="preserve"><value>Lab</value><comment>Course page, the kind of a lesson</comment></data>
   <data name="CourseSortedAscending" xml:space="preserve"><value>Sorted ascending</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>
   <data name="CourseSortedDescending" xml:space="preserve"><value>Sorted descending</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>
+  <data name="CourseSynced" xml:space="preserve"><value>synced {0}</value><comment>Course page, footer, when the sync was not today: yesterday 18:20</comment></data>
   <data name="CrashReportBody" xml:space="preserve"><value>Do you want to report the problem? A prefilled GitHub page opens: you read it and decide whether to send it. BeepBar sends nothing by itself.</value><comment>Offered once, at the first window after a crash</comment></data>
   <data name="CrashReportOpen" xml:space="preserve"><value>Open the report</value><comment>Opens the prefilled GitHub issue</comment></data>
   <data name="CrashReportSkip" xml:space="preserve"><value>Not now</value><comment>Closes the crash report offer</comment></data>

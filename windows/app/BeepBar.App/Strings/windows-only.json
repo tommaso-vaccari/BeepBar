@@ -249,6 +249,21 @@
     "en": "File range",
     "comment": "Shortcuts, selecting files with Shift"
   },
+  "CourseKindExercise": {
+    "it": "Esercitazione",
+    "en": "Exercise",
+    "comment": "Course page, the kind of a lesson"
+  },
+  "CourseKindLab": {
+    "it": "Laboratorio",
+    "en": "Lab",
+    "comment": "Course page, the kind of a lesson"
+  },
+  "CourseSynced": {
+    "it": "sincronizzati {0}",
+    "en": "synced {0}",
+    "comment": "Course page, footer, when the sync was not today: yesterday 18:20"
+  },
   "CourseFilesUnread": {
     "it": "L’elenco dei file non è ancora disponibile qui.",
     "en": "The list of files is not available here yet.",

@@ -86,7 +86,7 @@ internal sealed partial class CourseView : UserControl
         _lessonFilter.SelectionChanged += (bar, _) => { if (bar.SelectedItem?.Tag is LessonFilter filter && filter != _shown?.Choices.Lessons) _session.Show(filter); };
         _fileFilter.SelectionChanged += (bar, _) => { if (bar.SelectedItem?.Tag is FileFilter filter && filter != _shown?.Choices.Files) _session.Show(filter); };
 
-        // Nothing can be done with a lesson before the engine takes it from this app (#619).
+        // Nothing can be done with a lesson before the engine takes it from this app (#488).
         _lessonList = new CourseList("course.lessons.list", text("lessons_fd7e5a"), row => Lesson((CourseLessonRow)row)) { SelectionMode = ListViewSelectionMode.None };
         _fileList = new CourseList("course.materials.list", text("materials_c1d7e8"), row => row is Excluded title ? Title(title.Title, title.Note) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu };
         // As in Explorer: a click selects a file, a double click or Enter opens it. A folder opens and closes with one click.
@@ -116,7 +116,7 @@ internal sealed partial class CourseView : UserControl
         AutomationProperties.SetAutomationId(_problem, "course.problem");
         Content = _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
 
-        _scroll.SizeChanged += (_, _) => Arrange();
+        foreach (var part in new FrameworkElement[] { _scroll, _cover, _problem }) part.SizeChanged += (_, _) => Arrange();
         ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown, redraw: true); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) =>
@@ -146,7 +146,7 @@ internal sealed partial class CourseView : UserControl
         _page.Height = double.NaN;
         _page.MinHeight = 0;
         if (!wide) return;
-        double least = _cover.MinHeight + _problem.ActualHeight + Shortest * _scale + 2 * Gap;
+        double least = Math.Max(_cover.MinHeight, _cover.ActualHeight) + _problem.ActualHeight + Shortest * _scale + 2 * Gap;
         _page.Height = Math.Max(least, _scroll.ActualHeight - _page.Margin.Top - _page.Margin.Bottom);
     }
 
@@ -230,7 +230,7 @@ internal sealed partial class CourseView : UserControl
             var button = Look.Filled(Look.Line(8, Look.Dot(24, _look.CourseFill(cover.Hue), Look.Icon("\uF5B0", 9, white)), label), play, "course.cover.button[0]", white, _session.SignIn);
             (button.Height, button.Padding, button.MaxWidth) = (36 * _scale, new Thickness(8, 0, 14, 0), 320);
             ToolTipService.SetToolTip(button, play);
-            // Nothing plays before the engine has a command for it (#483); signing in works.
+            // Nothing plays before the engine has a command for it (#488, #490); signing in works.
             Look.Enable(button, page.NeedsSignIn);
             buttons.Children.Add(button);
         }
@@ -240,7 +240,7 @@ internal sealed partial class CourseView : UserControl
                 new SolidColorBrush(white.Color) { Opacity = .18 }, () => { });
             (button.Height, button.Padding) = (36 * _scale, new Thickness(14, 0, 14, 0));
             (button.BorderBrush, button.BorderThickness) = (new SolidColorBrush(white.Color) { Opacity = .35 }, new Thickness(1));
-            Look.Enable(button, false); // nor marks a lesson (#619)
+            Look.Enable(button, false); // nor marks a lesson (#488)
             buttons.Children.Add(button);
         }
         var row = Look.Row(Gap, null, words, buttons);
@@ -314,13 +314,13 @@ internal sealed partial class CourseView : UserControl
 
     // ----- Rows -----
 
-    private static List<CourseList.Row> LessonRows(CoursePage page)
+    private List<CourseList.Row> LessonRows(CoursePage page)
     {
         var rows = new List<CourseList.Row>(page.Lessons.Count);
         int weeks = 0;
         foreach (var row in page.Lessons)
         {
-            string name = Said(row.Title, row.Detail, row.Amount);
+            string name = Said(row.Title, row.IsDone ? _text("done_e41fd4") : null, row.InWatchlist ? _text("in_watchlist_7f5322") : null, row.Detail, row.Amount);
             rows.Add(row.Id is { } id ? new($"lesson {id}", $"course.lessons.row[{rows.Count - weeks}]", row, name) : new($"week {row.Title}", $"course.lessons.group[{weeks++}]", row, name, IsTitle: true));
         }
         return rows;
@@ -371,12 +371,12 @@ internal sealed partial class CourseView : UserControl
     {
         bool folder = file.Id is null, away = file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
         FrameworkElement icon = folder
-            ? Look.Line(8, Look.Icon(file.IsOpen ? "\uE70D" : "\uE76C", 9, _look.Brush("Secondary")), new FontIcon { Glyph = "\uE8D5", FontSize = 20, Foreground = _look.Brush("Warn"), IsTextScaleFactorEnabled = false })
+            ? Look.Line(8, Look.Icon(file.IsOpen ? "\uE70D" : "\uE76C", 9, _look.Brush("Secondary")), Look.Icon("\uE8D5", 20, _look.Brush("Warn")))
             : FileIcon.Of(_look, file.Name);
         var fresh = file.State == CourseMaterialState.New;
         var name = Look.Row(10, icon, _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label"),
-            file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), _look.Brush(fresh ? "NewInk" : "Secondary"))
-            : file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null);
+            Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), _look.Brush(fresh ? "NewInk" : "Secondary")) : null,
+                file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null));
         name.Margin = new Thickness((folder ? 6 : 10) + 20 * file.Depth, 0, 0, 0);
         var row = Columns(name, Right(file.Time), Right(file.Size));
         (row.MinHeight, row.Margin) = (FileHeight + 2, new Thickness(0, 0, 0, 0));
@@ -427,7 +427,9 @@ internal sealed partial class CourseView : UserControl
                 {
                     var text = new DataPackage();
                     text.SetText(path);
-                    Clipboard.SetContent(text);
+                    // Another program can hold the clipboard, and nothing catches an error in a click.
+                    try { Clipboard.SetContent(text); }
+                    catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); }
                 }),
             },
         };

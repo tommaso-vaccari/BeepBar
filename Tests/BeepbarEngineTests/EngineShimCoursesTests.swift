@@ -38,6 +38,17 @@ struct EngineShimCoursesTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// The path also carries spaces and a non-ASCII letter: altered on the way, it would name an unknown folder.
+    @Test func aFolderOfAnotherAccountShowsInRootError() async throws {
+        let (harness, engine, events) = try await signedIn()
+        let other = shimRoot + " di un'altra è"
+        harness.scopes.give(other, to: try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 999)))
+
+        try #require(beepbarRootSet(engine, other) == ok)
+        try await harness.until(engine, events, .courses) { $0["rootError"] as? String != nil }
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func invalidInput() async throws {
         let (harness, engine, _) = try await signedIn()
 

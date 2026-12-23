@@ -97,6 +97,15 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     /// Folders `createOwnedRoot` refuses when it requires an empty one.
     var nonEmptyPaths: Set<String> = []
 
+    /// Records `path` as the folder of another account.
+    func give(_ path: String, to owner: SyncRootOwner) {
+        lock.withLock {
+            let id = UUID()
+            roots[path] = id
+            owners[id] = owner
+        }
+    }
+
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
         lock.withLock {
             let id = roots[root.path] ?? UUID()

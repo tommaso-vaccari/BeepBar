@@ -998,8 +998,10 @@ extension BeepbarEngine {
         if signedIn {
             if await resolveOwnership() {
                 publish([.courses], rejection: nil)
-                await rootWasAuthorized()
+                refreshOpenMaterials()
             }
+            // Not `rootWasAuthorized`: it reads the choices at once, while the old account's resolution
+            // or run may still change them.
             await restoreChoicesAfterLogin()
         }
     }

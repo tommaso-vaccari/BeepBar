@@ -631,7 +631,7 @@ extension BeepbarEngine {
         } else if state.account.state == .expired {
             derived = .failed(.authenticationExpired)
         } else if state.account.state == .notConnected {
-            derived = .loginRequired
+            derived = credentialUnreadable ? .failed(.credentialUnavailable) : .loginRequired
         } else if state.settings.rootID == nil || state.settings.rootPath == nil {
             derived = .needsFolder
         } else {

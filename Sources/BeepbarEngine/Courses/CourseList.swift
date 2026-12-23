@@ -468,7 +468,7 @@ extension BeepbarEngine {
         guard platform.courseListCache != nil else { return }
         let now = platform.clock.now()
         _ = enqueueCourseListIO { store in _ = await store.removeIfExpired(now: now) }
-        if state.account.state == .notConnected {
+        if state.account.state == .notConnected, !credentialUnreadable {
             let epoch = Int(state.account.accountEpoch)
             _ = enqueueCourseListIO { store in try? await store.delete(retiringEpochsBelow: epoch) }
         }

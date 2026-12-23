@@ -115,10 +115,10 @@ While a file is excluded:
 | You put it back yourself from the Trash, at its place | At the next sync it is tracked again with the baseline it had, edits included; nothing is downloaded | The row leaves «Esclusi» |
 | Another file is at its place now | It is yours, untracked; the exclusion stays | — |
 | You turn the course off and on again | The exclusion stays | — |
-| You change university | Exclusions are deleted with that university's data | — |
+| You change university | Exclusions are deleted with that university's data (shared engine: they stay, see [Folder ownership](#folder-ownership)) | — |
 | An older version of BeepBar runs on the same folder | It ignores exclusions and downloads the file again; this version then sees the file tracked and drops the exclusion | "New" |
 
-Signing out, changing account or changing university forgets exclusions in every materials folder previously used, including folders that are no longer selected. Selecting one of those folders again never inherits the previous account's exclusions. If removing those exclusions or saving the accepted account fails, sync stops with a specific explanation and retries at the next sync; local files remain preserved.
+Signing out, changing account or changing university forgets exclusions in every materials folder previously used, including folders that are no longer selected. Selecting one of those folders again never inherits the previous account's exclusions. If removing those exclusions or saving the accepted account fails, sync stops with a specific explanation and retries at the next sync; local files remain preserved. This paragraph describes the current app; on the shared engine it is replaced by the exclusion rules under [Folder ownership](#folder-ownership).
 
 Opening Materials does not make a sync fail as busy: a sync started during the folder listing waits until that consistent listing finishes. After each sync only the Materials page still on screen refreshes its folder; leaving the page or closing the window stops these reads. Refreshing rows does not cancel a queued file action. Leaving the page cancels actions still waiting; an action that has already completed keeps its Annulla record until the account or folder changes or the app quits.
 
@@ -400,7 +400,11 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 | You choose a folder while signed out or offline | The folder is only remembered | It is checked at the next sign-in or refresh |
 | BeepBar restarts offline | With the same stored sign-in as the last confirmed one, the saved course list shows your folder names; otherwise default names. Sync, pending choices, recovery and changes wait for Moodle. The last sync result also shows only after that | Refresh the courses when online |
 
-Changing university leaves the folder's sync records as they were: courses are not turned off and exclusions are not forgotten in it (this replaces the corresponding rule in section 2.2 for the shared engine). An automatic sync is not scheduled for a folder that is closed to the current account. A confirmation is valid only for the folder and sign-in it was asked for. It still works if that same folder moved meanwhile, and it never applies to another folder put in its place.
+Changing university leaves the folder's sync records as they were: courses are not turned off in it. An automatic sync is not scheduled for a folder that is closed to the current account. A confirmation is valid only for the folder and sign-in it was asked for. It still works if that same folder moved meanwhile, and it never applies to another folder put in its place.
+
+**[Unreleased, #464]** On the shared engine, exclusions (section 2.2) belong to the folder and its owner. Signing out, changing account, changing university or a missing or unreadable stored sign-in never deletes them, and the engine does not record an accepted account (`materials-accepted-account-v1.json`) of its own. When the owner is confirmed again in that folder, the excluded files are still excluded. Another account is refused the folder, so it neither sees nor changes them, and they do not follow it to its own folder. Once the Mac app runs on the engine, this replaces two statements of section 2.2: the table row «You change university» and the paragraph beginning «Signing out, changing account or changing university forgets exclusions»; until then both describe the current app.
+
+Known limit: a folder recorded before owners existed that a different person confirms as theirs keeps the exclusions made in it earlier.
 
 ## Privacy and deletion
 

@@ -52,7 +52,7 @@ struct EngineCourseWatchTests {
         #expect(h.fakes.network.subscriptionCount == 0)
     }
 
-    @Test func aRetryThatFailsAgainWatchesAgainAndAConfirmedListEndsTheWatch() async throws {
+    @Test func aRetryThatFailsAgainKeepsTheWatchAndAConfirmedListEndsIt() async throws {
         let h = try await RunHarness.make(confirm: false)
         defer { h.remove() }
         await failing(h, .network(.offline))
@@ -62,7 +62,7 @@ struct EngineCourseWatchTests {
         await h.until { [api = h.install.api] _ in api.fetchCount > fetches }
         await h.until { !$0.courses.isLoading && $0.courses.loadError != nil }
         await h.fakes.network.waitForWatchers(1)
-        #expect(h.fakes.network.subscriptionCount == 2, "one watch per failure episode")
+        #expect(h.fakes.network.subscriptionCount == 1, "one watch per failure episode")
         h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]))
         h.fakes.network.update(reachable: true, metered: false)
         await h.until { $0.courses.freshness == .current }

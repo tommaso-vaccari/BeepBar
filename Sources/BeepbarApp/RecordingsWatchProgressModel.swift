@@ -34,7 +34,7 @@ import BeepbarCore
 @MainActor final class RecordingsWatchProgressModel: ObservableObject {
     /// Stored progress by identity. Absent: untouched.
     @Published private(set) var entries: [String: RecordingWatchEntry] = [:] { didSet { stateRevision &+= 1 } }
-    /// The furthest fraction seen by the playing session, in memory only, by identity. May be
+    /// The latest fraction seen by the playing session, in memory only, by identity. May be
     /// ahead of `entries` until the next checkpoint saves it.
     @Published private(set) var live: [String: Double] = [:]
     /// Identities whose tick or un-tick is being saved: the checkbox is disabled until then.
@@ -66,11 +66,10 @@ import BeepbarCore
         entries[RecordingsStudyState.identity(recording)] ?? .untouched
     }
 
-    /// What the progress bar shows, in 0...1: the stored furthest point, or the playing
-    /// session's when it is further.
+    /// What the progress bar shows, in 0...1: the playing session's position, else the stored one.
     func fraction(for recording: RecmanRecording) -> Double {
         let identity = RecordingsStudyState.identity(recording)
-        return max(entries[identity]?.furthest ?? 0, live[identity] ?? 0)
+        return RecordingWatchProgress.currentFraction(stored: entries[identity]?.furthest ?? 0, live: live[identity])
     }
 
     func isCompleted(_ recording: RecmanRecording) -> Bool { entry(for: recording).isCompleted }

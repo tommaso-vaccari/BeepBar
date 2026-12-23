@@ -1,6 +1,33 @@
 import Foundation
 import BeepbarCore
 
+/// The installed app's data: its Application Support folder and its preferences. A test process
+/// never gets them: a path or preference that was not injected fails at once instead of reaching the
+/// user's files. In the app nothing changes.
+enum InstalledData {
+    /// XCTest is loaded only by a test runner (Swift Testing suites share its bundle), never by the app.
+    static let isTestProcess = NSClassFromString("XCTestCase") != nil
+        || ["xctest", "swiftpm-testing-helper"].contains(ProcessInfo.processInfo.processName)
+
+    struct Refused: Error {}
+
+    /// `~/Library/Application Support`, to use `folder` in it: the only place the app resolves it.
+    /// A test process gets it only for a folder of its own, never for the installed app's.
+    static func applicationSupport(
+        for folder: String = FileTokenStore.applicationSupportDirectoryName,
+        create: Bool = false,
+        inTestProcess: Bool = isTestProcess,
+        system: (Bool) throws -> URL = { try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: $0) }
+    ) throws -> URL {
+        if inTestProcess {
+            // The volume is normally case-insensitive; a path or dot component could lead back.
+            guard !folder.isEmpty, folder != ".", folder != "..", !folder.contains("/"),
+                  folder.lowercased() != FileTokenStore.applicationSupportDirectoryName.lowercased() else { throw Refused() }
+        }
+        return try system(create)
+    }
+}
+
 /// File-backed storage for the revocable Moodle mobile token.
 enum FileTokenStore {
     /// BeepBar's folder in Application Support, holding the token and `sync.sqlite`.
@@ -116,7 +143,7 @@ enum FileTokenStore {
         if PreviewMode.isActive {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-credential-preview", isDirectory: true)
         }
-        return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return try InstalledData.applicationSupport(for: directoryName, create: true)
     }
 }
 

@@ -337,7 +337,8 @@ struct EngineNetworkTests {
         await h.fakes.network.waitForReads(1)
         await h.engine.changeWhileReading(change)
         read.open()
-        await h.until { $0.lastRejection == .state }
+        await drain(h)
+        try #require(h.snapshot.lastRejection == .state)
         #expect(h.runner.requests.isEmpty && !h.snapshot.sync.isActive)
         #expect(h.fakes.network.subscriptionCount == 0)
         // A permission that moved with the schedule unchanged leaves a retry for the host.

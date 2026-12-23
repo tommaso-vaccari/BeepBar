@@ -89,7 +89,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             meta.Add(left > 0 ? text.Format("to_watch_h_99a75e", left, counts.HoursLeft) : text["all_done_d146c4"]);
             meta.Add(text.Format("of_done_61f02f", done, counts.Total));
         }
-        if (source.Settings?.RootPath is { Length: > 0 } root && course.Folder.Length > 0) meta.Add(Short(Path.Combine(root, course.Folder)));
+        if (source.Settings?.RootPath is { Length: > 0 } root && course.Folder.Length > 0) meta.Add(Short(Path.Combine(root, course.Folder), home));
         CourseLesson? Named(string? id) => id is null ? null : model.Lessons.FirstOrDefault(lesson => lesson.Id == id);
         string? play = Named(model.TargetLessonId) is not { } target ? null
             : signedOut ? text["sign_in_with_polimi_to_play_9c3e49"]
@@ -107,7 +107,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
     private static string Key(CourseCountsStatus status) => PanelModelBuilder.Key(Enum.Parse<HomeCardsItemStatus>(status.ToString()));
 
     /// <summary>«Documents\Polimi\NAML»: inside the user's own folder its path says nothing.</summary>
-    private string Short(string path) => path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path[(home.Length + 1)..] : path;
+    internal static string Short(string path, string home) => path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path[(home.Length + 1)..] : path;
 
     // ----- Lessons -----
 

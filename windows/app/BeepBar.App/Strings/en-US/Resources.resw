@@ -45,6 +45,16 @@
   <data name="CourseFilesUnread" xml:space="preserve"><value>The list of files is not available here yet.</value><comment>Course page, when the engine has not read the folder of the course</comment></data>
   <data name="CourseFolderClosed" xml:space="preserve"><value>closed folder</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
   <data name="CourseFolderOpen" xml:space="preserve"><value>open folder</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
+  <data name="CourseHue0" xml:space="preserve"><value>Blue</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue1" xml:space="preserve"><value>Violet</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue2" xml:space="preserve"><value>Magenta</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue3" xml:space="preserve"><value>Raspberry</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue4" xml:space="preserve"><value>Orange</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue5" xml:space="preserve"><value>Mustard</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue6" xml:space="preserve"><value>Olive</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue7" xml:space="preserve"><value>Emerald</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue8" xml:space="preserve"><value>Lagoon</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
+  <data name="CourseHue9" xml:space="preserve"><value>Sky</value><comment>Name of a course colour, as in the Mac's CoursePalette</comment></data>
   <data name="CourseKindExercise" xml:space="preserve"><value>Exercise</value><comment>Course page, the kind of a lesson</comment></data>
   <data name="CourseKindLab" xml:space="preserve"><value>Lab</value><comment>Course page, the kind of a lesson</comment></data>
   <data name="CourseSortedAscending" xml:space="preserve"><value>Sorted ascending</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>

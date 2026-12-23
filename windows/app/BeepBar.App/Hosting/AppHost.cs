@@ -34,6 +34,7 @@ internal sealed partial class AppHost
     private HomeSession? _home;
     private NewsSession? _news;
     private CourseSession? _course;
+    private CourseMenuSession? _menus;
     private SettingsSession? _settings;
     private OrganizeSession? _organize;
     private ModuleFoldersSession? _modules;
@@ -138,7 +139,8 @@ internal sealed partial class AppHost
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
             _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
-            var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+            _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
+            var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _menus, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
             _organize.Start();
             _main = new MainWindow(view);
@@ -151,7 +153,7 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); _settings.Close(); _organize.Dismiss(); _modules.Close(); (_main, _shell, _home, _news, _course, _settings, _organize, _modules) = (null, null, null, null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); _settings.Close(); _organize.Dismiss(); _modules.Close(); (_main, _shell, _home, _news, _course, _settings, _organize, _modules, _menus) = (null, null, null, null, null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
@@ -461,6 +463,7 @@ internal sealed partial class AppHost
         host.Published += kind => _home?.Published(kind);
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
+        host.Published += kind => _menus?.Published(kind);
         host.Published += kind => _settings?.Published(kind);
         host.Published += kind => _organize?.Published(kind);
         host.Published += kind => _modules?.Published(kind);

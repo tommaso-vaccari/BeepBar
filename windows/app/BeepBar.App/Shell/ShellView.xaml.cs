@@ -54,10 +54,10 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
+    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
     {
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
-        (_organize, _modules) = (organize, modules);
+        (_organize, _modules, _menus) = (organize, modules, menus);
         InitializeComponent();
         ShowTheme(look.Theme);
 
@@ -82,9 +82,8 @@ internal sealed partial class ShellView : UserControl
         ToolTipService.SetToolTip(FolderButton, text("open_the_course_folder_04601e"));
         CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
-        CourseCommand("organize_folders_4e1909", "\uE8DE", course => _organize.Open(course, restore: false));
-        CourseCommand("OrganizeRestoreLayout", "\uE7A7", course => _organize.Open(course, restore: true));
-        CourseCommand("module_folders_c81e73", "\uE8B7", _modules.Open);
+        CourseMenu.Opening += (_, _) => { if (_page is { Kind: ShellPageKind.Course } page) FillCourseMenu(CourseMenu, page.CourseId, onPage: true); };
+        _courseMenu.Opening += (_, _) => { if (_courseMenu.Target is { Tag: ShellPage page }) FillCourseMenu(_courseMenu, page.CourseId, onPage: false); };
         organize.Changed += _ => DrawSheets();
         modules.Changed += _ => DrawSheets();
         Loaded += (_, _) => DrawSheets();
@@ -205,13 +204,6 @@ internal sealed partial class ShellView : UserControl
         for (int i = 0; i < buttons.Length; i++) AutomationProperties.SetAutomationId(buttons[i], $"page.commandBar.button[{i}]");
     }
 
-    private void CourseCommand(string key, string glyph, Action<long> click)
-    {
-        var item = new MenuFlyoutItem { Text = _text(key), Icon = new FontIcon { Glyph = glyph } };
-        item.Click += (_, _) => OnCourse(click);
-        CourseMenu.Items.Add(item);
-    }
-
     private void OnCourse(Action<long> click)
     {
         if (_page is { Kind: ShellPageKind.Course } page && !IsDialogOpen) click(page.CourseId);
@@ -265,14 +257,17 @@ internal sealed partial class ShellView : UserControl
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
             item.InfoBadge = new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill };
+            item.ContextFlyout = _courseMenu;
+            AddRevealKey(item, course.Id);
             Add(ShellPage.Course(course.Id), item);
         }
         if (model.Unsynced.Count > 0) Section("not_synced_2daa6c", 1);
         foreach (var course in model.Unsynced)
         {
-            // Turning a course on asks first (#483): until then the row only says that the course exists.
             var item = Item(ShellPage.Course(course.Id), new FontIcon { Glyph = "\uE753" }, course.Name);
-            item.IsEnabled = false;
+            item.Content = new TextBlock { Text = course.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTipService.SetToolTip(item, course.Name);
+            (item.SelectsOnInvoked, item.Foreground, item.ContextFlyout) = (false, look.Brush("Secondary"), _courseMenu); // it has no page: a click asks whether to turn it on
             Number(item);
             Navigation.MenuItems.Add(item);
         }
@@ -339,7 +334,9 @@ internal sealed partial class ShellView : UserControl
 
     private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer?.Tag is ShellPage page) _session.Go(page);
+        if (args.InvokedItemContainer?.Tag is not ShellPage page) return;
+        if (page.Kind == ShellPageKind.Course && _unsynced.Any(course => course.Id == page.CourseId)) AskToSync(page.CourseId);
+        else _session.Go(page);
     }
 
     private void OnBack(TitleBar sender, object args) => _session.Back();

@@ -518,5 +518,55 @@
     "it": "L'aggiornamento non è riuscito. Stai usando la versione precedente di BeepBar.",
     "en": "The update failed. You are still on the previous version of BeepBar.",
     "comment": "The installer of an update failed or was cancelled"
+  },
+  "CourseHue0": {
+    "it": "Blu",
+    "en": "Blue",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue1": {
+    "it": "Viola",
+    "en": "Violet",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue2": {
+    "it": "Magenta",
+    "en": "Magenta",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue3": {
+    "it": "Lampone",
+    "en": "Raspberry",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue4": {
+    "it": "Arancio",
+    "en": "Orange",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue5": {
+    "it": "Senape",
+    "en": "Mustard",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue6": {
+    "it": "Oliva",
+    "en": "Olive",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue7": {
+    "it": "Smeraldo",
+    "en": "Emerald",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue8": {
+    "it": "Laguna",
+    "en": "Lagoon",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue9": {
+    "it": "Cielo",
+    "en": "Sky",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
   }
 }

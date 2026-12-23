@@ -73,6 +73,12 @@ internal static partial class ParityHarness
         ["WinOrganize4Dark"] = Shell(dark: true, state: "WinOrganize4", page: ShellPage.Course(101), sheet: true),
         ["ModuleFolders"] = Shell(page: ShellPage.Course(101), sheet: true),
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
+        ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
+        ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
+        ["WinMenuFile"] = Shell(state: "WinCourse", page: ShellPage.Course(101), menu: (101, 720, 98)),
+        ["WinUnsync"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
+        ["WinUnsyncDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
+        ["RenameFolder"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.RenameFolder(101)),
         ["WinSettings"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
@@ -104,7 +110,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, SettingsTab tab = SettingsTab.General) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, Action<ShellView>? question = null) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -128,7 +134,8 @@ internal static partial class ParityHarness
         settings.Show(tab);
         var organize = new OrganizeSession(() => context.Engine, new OrganizeBuilder(texts), (_, _) => { });
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
-        view = new ShellView(session, home, news, course, settings, organize, modules, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
+        view = new ShellView(session, home, news, course, settings, organize, modules, menus, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -137,7 +144,15 @@ internal static partial class ParityHarness
             _ = view.ShowShortcutsAsync(shown.SetResult);
             return shown.Task;
         };
-        if (sheet) context.Ready = async () =>
+        if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
+        else if (question is not null) context.Ready = async () =>
+        {
+            var shown = new TaskCompletionSource();
+            view.SheetOpened = () => shown.TrySetResult();
+            question(view);
+            await shown.Task;
+        };
+        else if (sheet) context.Ready = async () =>
         {
             var shown = new TaskCompletionSource();
             view.SheetOpened = () => shown.TrySetResult();
@@ -156,6 +171,7 @@ internal static partial class ParityHarness
         };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+            : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
             : tab == SettingsTab.Account ? SignInCheck.RunAsync(context.Text)
             : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }).RunAsync()
@@ -165,6 +181,30 @@ internal static partial class ParityHarness
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;
     }, 1328, 808, dark, state);
+
+    /// <summary>A menu is a window of its own, which a capture does not have: here its picture is laid over the page, on a plain ground.</summary>
+    private static async Task ShowMenuAsync(ShellView view, (long Course, double X, double Y) menu, bool onPage)
+    {
+        var flyout = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
+        flyout.Opening += (_, _) => view.FillCourseMenu(flyout, menu.Course, onPage);
+        var shown = new TaskCompletionSource();
+        flyout.Opened += (_, _) => shown.TrySetResult();
+        flyout.ShowAt(view, new Windows.Foundation.Point(menu.X, menu.Y));
+        await shown.Task;
+        var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<MenuFlyoutPresenter>().Single();
+        var picture = new RenderTargetBitmap();
+        await picture.RenderAsync(presenter);
+        var look = Look.Of(view);
+        var over = new Border
+        {
+            Child = new Image { Source = picture, Width = presenter.ActualWidth, Height = presenter.ActualHeight }, Background = look.Brush("LayerSolid"), CornerRadius = Look.Radius,
+            BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(menu.X, menu.Y, 0, 0),
+        };
+        flyout.Hide();
+        Grid.SetRowSpan(over, 2);
+        ((Panel)view.Content).Children.Add(over);
+        view.UpdateLayout();
+    }
 
     private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
     {

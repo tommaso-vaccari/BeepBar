@@ -1047,6 +1047,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet {
             if activeOperationID != oldValue {
                 operationIdentityEpoch = activeOperationID == nil ? nil : courseListEpoch
+                operationAccountEpoch = engineAccountEpoch
             }
             if activeOperationID != nil { notificationGeneration += 1 }
             refreshMenuBarSnapshot()
@@ -1054,6 +1055,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     /// Identity captured when the run starts, before any credential or database await.
     private var operationIdentityEpoch: Int?
+    /// The engine's account when the run started. A failure of the run is reported against it, so it
+    /// cannot expire or sign out an account that signed in meanwhile.
+    private var operationAccountEpoch: UInt64 = 0
+    private var engineAccountEpoch: UInt64 { engineHost.engine.snapshot().account.accountEpoch }
     /// Survives operation finalization, so awaiting notification permission cannot resurrect an
     /// earlier result once a new run or account state has replaced it.
     private var notificationGeneration = 0
@@ -1628,6 +1633,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     var beforeActivityLookupForTesting: (@MainActor () async -> Void)?
 
     func setDisconnectedForTesting() {
+        // The engine too, which a test controller starts signed in.
+        let account = engineHost.engine.snapshot().account
+        if account.state != .notConnected { engineHost.submit(.credentialStorageFailed(.absent, epoch: account.accountEpoch)) }
         hasStoredCredential = false
         accountState = .notConnected
         setSyncState(.loginRequired)
@@ -1652,6 +1660,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Applies the outcome of the launch bootstrap or of a recovery retry. A blocked recovery keeps
     /// every root operation gated; otherwise the account and the persisted sync state are restored.
     private func applyBootstrap(_ result: BootstrapService.Result, launch: Bool = false) async {
+        let account = engineAccountEpoch
         await refreshPendingModuleMoves()
         await waitForOrganizeMove()
         // Before the blocked-recovery return: a launch without a credential deletes the saved
@@ -1709,7 +1718,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             await restorePersistedSyncState()
             configureBackgroundScheduler()
         case .unavailable(let error):
-            await handleCredentialStorageError(error)
+            await handleCredentialStorageError(error, account: account)
         }
     }
 
@@ -3565,7 +3574,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             } catch let error as CredentialStorageError {
                 guard let self, self.currentOperation(operationID) else { return }
                 self.recordRunEnd(operationID, .credentialUnavailable)
-                await self.handleCredentialStorageError(error)
+                await self.handleCredentialStorageError(error, account: self.operationAccountEpoch)
                 self.endOperation(operationID)
             } catch is RootOperationGateError {
                 self?.busySync(operationID)
@@ -3876,7 +3885,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func selectSite(_ site: MoodleSite) {
+        // The engine refuses a change while it holds an account, which the controller can miss (a launch
+        // with blocked recovery): refused here, before anything shown or saved is touched.
         guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut, site != selectedSite,
+              engineHost.engine.snapshot().account.state == .notConnected,
               engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else { return }
         resetCourseMaterials()
         clearSavedSyncResults()
@@ -3892,8 +3904,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // course happens to share an id on the new one.
         enabledCourseIDs = []
         operationDefaults.set([String](), forKey: Self.enabledCoursesKey)
+        queueScopeDisable()
         queueStatementCacheClear()
         configureBackgroundScheduler()
+    }
+
+    /// The database's selection goes too, ahead of any later sync: an automatic run reads it, and a
+    /// scope left enabled would take the files of the new site's course with the same id into the old
+    /// site's folder. Exclusions stay with the folder.
+    private func queueScopeDisable() {
+        guard let database, let rootID else { return }
+        let previousWrite = scopeWriteTask
+        scopeWriteTask = Task { await previousWrite?.value; try? await database.disableScopes(rootID: rootID) }
     }
 
     /// Orders cache invalidation after pending scope writes and before subsequent syncs.
@@ -3906,6 +3928,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @discardableResult func validateConnection() -> Task<Void, Never>? {
         guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
+        let account = engineAccountEpoch
         return Task { [weak self] in
             defer { self?.isVerifying = false }
             do {
@@ -3922,9 +3945,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
                 self.configureBackgroundScheduler()
             } catch let error as WeBeepAPIError {
-                _ = await self?.handleServiceFailure(error, automatic: false)
+                _ = await self?.handleServiceFailure(error, automatic: false, account: account)
             } catch let error as CredentialStorageError {
-                await self?.handleCredentialStorageError(error)
+                await self?.handleCredentialStorageError(error, account: account)
             } catch {
                 self?.setSyncState(.failed(.local(BilingualText("Non è stato possibile verificare la piattaforma. Riprova più tardi.", "The platform couldn't be verified. Try again later."))))
             }
@@ -3960,10 +3983,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     if self.courseListEpoch != epoch { self.loadCourses() }
                 }
             }
+            var account: UInt64 = 0
             do {
                 guard let self else { return }
                 await self.bootstrapTask?.value
                 try Task.checkCancellation()
+                account = self.engineAccountEpoch
                 let token = try await self.credentialVault.load()
                 try await self.refreshCourseList(token: token)
             } catch is CancellationError {
@@ -3974,7 +3999,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 guard let self, self.courseListEpoch == epoch else { return }
                 switch error {
                 case let error as WeBeepAPIError where error == .invalidToken:
-                    await self.expireCredential()
+                    await self.expireCredential(account: account)
                 case let error as WeBeepAPIError where error == .network(.timedOut):
                     self.courseLoadError = BilingualText("\(self.selectedSite.platformName) non risponde. Riprova.", "\(self.selectedSite.platformName) isn't responding. Try again.")
                     self.courseLoadFailedForConnection = true
@@ -3990,7 +4015,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                         self.stopWatchingForNetworkReturn()
                     }
                 case let error as CredentialStorageError:
-                    await self.handleCredentialStorageError(error)
+                    await self.handleCredentialStorageError(error, account: account)
                 default:
                     self.courseLoadError = BilingualText("Impossibile aggiornare i corsi. Riprova.", "Couldn't refresh courses. Try again.")
                     self.stopWatchingForNetworkReturn()
@@ -4320,8 +4345,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
             self.queueStatementCacheClear()
             // Only a sign-in that succeeded replaces the previous account's state. A saved result
             // stays for the same account; the course list saved for the previous sign-in does not,
-            // as the new token has its own fingerprint (#98).
-            if previousUserID != userID { self.clearSavedSyncResults() }
+            // as the new token has its own fingerprint (#98). With no account known here, as after a
+            // relaunch with an expired sign-in, the engine compares with what is on disk (#464).
+            var kept = previousUserID == userID
+            if previousUserID == nil { kept = await self.engineHost.engine.lastSignInKeptSavedResults }
+            if !kept { self.clearSavedSyncResults() }
             self.forgetCourseList()
             self.siteInfo = siteInfo
             // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
@@ -5050,7 +5078,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             } catch let error as CredentialStorageError {
                 guard let self, self.currentOperation(operationID) else { return }
                 self.recordRunEnd(operationID, .credentialUnavailable)
-                await self.handleCredentialStorageError(error)
+                await self.handleCredentialStorageError(error, account: self.operationAccountEpoch)
                 self.endOperation(operationID)
             } catch is RootOperationGateError {
                 self?.deferredAutomaticSync(operationID)
@@ -5547,7 +5575,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if let unreadableMove { BeepbarLog.sync.error("Interrupted move blocked by an unreadable path=\(unreadableMove.value, privacy: .private)") }
         let issue: AutomaticNotificationIssue?
         if let error {
-            issue = await handleServiceFailure(error, automatic: automatic)
+            issue = await handleServiceFailure(error, automatic: automatic, account: operationAccountEpoch)
         } else {
             if let unreadableMove { setSyncState(.failed(.local(Self.unreadableMoveMessage(unreadableMove)))) }
             else if pendingFolderRename {
@@ -5564,10 +5592,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    private func handleServiceFailure(_ error: WeBeepAPIError, automatic: Bool) async -> AutomaticNotificationIssue? {
+    private func handleServiceFailure(_ error: WeBeepAPIError, automatic: Bool, account: UInt64) async -> AutomaticNotificationIssue? {
         switch SyncServiceFailure(error) {
         case .authenticationExpired:
-            await expireCredential()
+            await expireCredential(account: account)
             return automatic ? .authenticationExpired : nil
         case .connectivity:
             // Ask the system to retry an automatic outage without changing manual failures (#269).
@@ -5583,15 +5611,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    private func expireCredential() async {
+    /// `account`: the engine's account epoch when the rejected request started.
+    private func expireCredential(account accountEpoch: UInt64) async {
         let epoch = courseListEpoch
-        let accountEpoch = engineHost.engine.snapshot().account.accountEpoch
         await credentialVault.invalidate()
-        guard courseListEpoch == epoch else { return }
-        // The engine refuses a report about an account that has been replaced since.
+        // The engine can hold a new sign-in before this controller has finished taking it over.
+        guard courseListEpoch == epoch, engineAccountEpoch == accountEpoch else { return }
         engineHost.submit(.expireCredential(epoch: accountEpoch))
         await engineHost.settle()
-        guard courseListEpoch == epoch else { return }
+        guard courseListEpoch == epoch, engineAccountEpoch == accountEpoch else { return }
         accountState = .expired
         // An expired sign-in is not fixed by the network coming back (#168).
         stopWatchingForNetworkReturn()
@@ -5600,17 +5628,23 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     #if DEBUG
-    func handleCredentialStorageErrorForTesting(_ error: CredentialStorageError) async {
-        await handleCredentialStorageError(error)
+    /// The engine's half of a sign-in only: what this controller sees between the engine taking a new
+    /// account and its own takeover.
+    @discardableResult func signInEngineOnlyForTesting(_ url: URL) async -> Bool { await engineHost.signIn(callbackURL: url) }
+    var isEngineConnectedForTesting: Bool { engineHost.engine.snapshot().account.state == .connected }
+
+    var engineAccountEpochForTesting: UInt64 { engineAccountEpoch }
+    /// `account`: the engine's account epoch when the failing request started; the current one without it.
+    func handleCredentialStorageErrorForTesting(_ error: CredentialStorageError, account: UInt64? = nil) async {
+        await handleCredentialStorageError(error, account: account ?? engineAccountEpoch)
     }
     #endif
 
-    private func handleCredentialStorageError(_ error: CredentialStorageError) async {
+    private func handleCredentialStorageError(_ error: CredentialStorageError, account accountEpoch: UInt64) async {
         let epoch = courseListEpoch
-        let accountEpoch = engineHost.engine.snapshot().account.accountEpoch
         await credentialVault.invalidate()
         await waitForOrganizeMove()
-        guard courseListEpoch == epoch else { return }
+        guard courseListEpoch == epoch, engineAccountEpoch == accountEpoch else { return }
         let reported: CredentialStoreError = switch error {
         case .absent: .absent
         case .corrupt: .corrupt
@@ -5618,7 +5652,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         engineHost.submit(.credentialStorageFailed(reported, epoch: accountEpoch))
         await engineHost.settle()
-        guard courseListEpoch == epoch else { return }
+        // A sign-in that finished before the engine ran the report makes it drop it, and stays.
+        guard courseListEpoch == epoch,
+              error == .write || engineHost.engine.snapshot().account.state == .notConnected else { return }
         switch error {
         case .absent, .corrupt:
             resetCourseMaterials()

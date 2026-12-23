@@ -131,7 +131,7 @@ struct CourseSelectionDuringRefreshTests {
         release.continuation.yield()
         await controller.waitForScopeWritesForTesting()
         #expect(await database.statementCacheCounters().cached == 0)
-        #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == true)
+        #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == false)
     }
 
     @Test @MainActor func refreshWaitsForPendingCourseSelectionWrite() async throws {

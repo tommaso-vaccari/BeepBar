@@ -267,10 +267,12 @@ internal static partial class ParityHarness
         page.Preview(course.Shown!.Files.First(file => file.Id == "l15"));
         var preview = page.Shown!;
         await preview.Loaded;
+        preview.Panel.UpdateLayout(); // on a slow machine the frame that lays it out, and makes the pages at the side, comes later
         var pages = new TaskCompletionSource();
         view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, pages.SetResult);
         await pages.Task;
         await preview.Thumbnails;
+        preview.Panel.UpdateLayout();
         var place = preview.Panel.TransformToVisual(null).TransformPoint(new(0, 0));
         await LayAsync(view, preview.Panel, place.X, place.Y);
         preview.Close();

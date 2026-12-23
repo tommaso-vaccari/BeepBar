@@ -470,6 +470,18 @@ int64_t beepbar_ntfs_size(void *handle) {
     return GetFileSizeEx(handle, &size) ? size.QuadPart : -1;
 }
 
+int32_t beepbar_ntfs_times(void *handle, int64_t *modified, int64_t *changed) {
+    FILE_BASIC_INFO info;
+    if (!GetFileInformationByHandleEx(handle, FileBasicInfo, &info, sizeof info)) {
+        return BEEPBAR_NTFS_IO;
+    }
+    /* Windows counts 100 ns intervals from 1601. */
+    const int64_t epoch = 116444736000000000LL;
+    *modified = (info.LastWriteTime.QuadPart - epoch) * 100;
+    *changed = (info.ChangeTime.QuadPart - epoch) * 100;
+    return 0;
+}
+
 int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length) {
     if (!valid_leaf(name, length)) {
         return BEEPBAR_NTFS_IO;

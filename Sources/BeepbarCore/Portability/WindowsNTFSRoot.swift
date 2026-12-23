@@ -21,8 +21,13 @@ final class WindowsNTFSRoot {
     }
 
     private let handle: UnsafeMutableRawPointer
+    /// The work done so far, and where tests stop or fail it: see the POSIX `FileStore`.
+    private(set) var counters = FileStoreCounters()
+    private let beforeReadChunk: (@Sendable (Bool, Int64) -> Void)?
+    private let syncDirectory: (@Sendable (Int32) throws -> Void)?
 
-    init(_ url: URL) throws {
+    init(_ url: URL, beforeReadChunk: (@Sendable (Bool, Int64) -> Void)? = nil,
+         syncDirectory: (@Sendable (Int32) throws -> Void)? = nil) throws {
         // As with the POSIX root initializer, the selected root itself must be a real
         // directory. The caller's already-selected absolute path can have parent aliases.
         guard url.isFileURL, let path = url.standardizedFileURL.withUnsafeFileSystemRepresentation({
@@ -35,6 +40,8 @@ final class WindowsNTFSRoot {
             throw FileStoreError.invalidRoot
         }
         self.handle = handle
+        self.beforeReadChunk = beforeReadChunk
+        self.syncDirectory = syncDirectory
     }
 
     /// Extended paths bypass the Win32 MAX_PATH limit before handle-relative traversal starts.
@@ -117,13 +124,18 @@ final class WindowsNTFSRoot {
                 let childRaw = raw + [name]
                 let described = try? withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), skipNonRegularPath: true,
                                                rawComponents: childRaw) {
-                    handle, entry -> (Entry, Int64) in (entry, entry.isDirectory ? 0 : beepbar_ntfs_size(handle))
+                    handle, entry -> (Entry, Int64, (modified: Int64, changed: Int64)?) in
+                    if entry.isDirectory { return (entry, 0, nil) }
+                    var modified: Int64 = 0, changed: Int64 = 0
+                    let timed = beepbar_ntfs_times(handle, &modified, &changed) == 0
+                    return (entry, beepbar_ntfs_size(handle), timed ? (modified, changed) : nil)
                 }
-                guard let (entry, size) = described ?? nil else { continue }
+                guard let (entry, size, times) = described ?? nil else { continue }
                 if entry.isDirectory {
                     if path.components.count < 64 { pending.append((path, childRaw)) }
                 } else if size >= 0 {
-                    found.append(LocalFileEntry(path: path, identity: entry.identity, size: size))
+                    found.append(LocalFileEntry(path: path, identity: entry.identity, size: size,
+                                                modified: times?.modified, changed: times?.changed))
                     if found.count >= limit { return found }
                 }
             }
@@ -179,6 +191,13 @@ final class WindowsNTFSRoot {
                       alias: true) { _, _ in true } ?? false
     }
 
+    /// A download goes to a folder it makes itself. Where a file or a reparse point holds the place
+    /// of that folder nothing is there yet: the install fails, for that file alone.
+    func downloadDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
+        try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), leafReparse: true,
+                      alias: true, nonRegular: false) { _, _ in true } ?? false
+    }
+
     /// Migration must not assume a differently named parent is the chosen directory.
     func migrationDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), ambiguousMigration: true) { _, _ in true } ?? false
@@ -189,7 +208,7 @@ final class WindowsNTFSRoot {
     func snapshot(at path: RelativePath, checksCancellation: Bool) throws -> FileSnapshot? {
         if checksCancellation { try Task.checkCancellation() }
         return try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS)) { handle, entry in
-            let contents = try Self.hashContents(handle, checksCancellation: checksCancellation)
+            let contents = try hashContents(handle, checksCancellation: checksCancellation)
             return FileSnapshot(device: entry.identity.device, inode: entry.identity.inode, sha256: contents.hash)
         }
     }
@@ -240,7 +259,7 @@ final class WindowsNTFSRoot {
     func finalize(_ stage: StageHandle) throws -> StagedArtifact {
         try withStage(stage, mode: Int32(BEEPBAR_NTFS_UPDATE_STAGE)) { handle in
             guard beepbar_ntfs_flush(handle) == 0 else { throw FileStoreError.ioFailure }
-            let contents = try Self.hashContents(handle, checksCancellation: true)
+            let contents = try hashContents(handle, checksCancellation: true)
             return StagedArtifact(name: stage.name, identity: stage.identity, stagePath: stage.relativePath,
                                   sha256: contents.hash, size: contents.size)
         }
@@ -273,12 +292,12 @@ final class WindowsNTFSRoot {
                 throw FileStoreError.localChanged
             }
             if !preservingCurrentContents {
-                let contents = try Self.hashContents(handle, checksCancellation: false)
+                let contents = try hashContents(handle, checksCancellation: false)
                 guard contents.hash == expected.sha256 else { throw FileStoreError.localChanged }
             }
             if try destinationHasTwin(destination, excluding: entry.identity.inode) { return false }
             do {
-                return try renameNew(handle, to: destination)
+                return try renameDurably(handle, to: destination)
             } catch {
                 // A rename that happened but could not be flushed goes back at once, so the
                 // journal and the disk agree; if it never happened, this changes nothing.
@@ -300,10 +319,17 @@ final class WindowsNTFSRoot {
             if try destinationHasTwin(destination, excluding: entry.identity.inode) { return false }
             // Flush the moved directory as POSIX fsyncs the parent: the coordinator commits its
             // journal right after, so the rename must be durable first (#334 review).
-            return try renameNew(handle, to: destination)
+            return try renameDurably(handle, to: destination)
         }
         guard let moved else { throw FileStoreError.ioFailure }
         guard moved else { throw FileStoreError.destinationExists }
+    }
+
+    /// `renameNew` for the user's files and folders, where tests can make the flush fail.
+    private func renameDurably(_ source: UnsafeMutableRawPointer, to destination: RelativePath) throws -> Bool {
+        guard try renameNew(source, to: destination) else { return false }
+        do { try syncDirectory?(-1) } catch { throw FileStoreError.mutationNotDurable }
+        return true
     }
 
     private func renameNew(_ source: UnsafeMutableRawPointer, to destination: RelativePath) throws -> Bool {
@@ -412,7 +438,7 @@ final class WindowsNTFSRoot {
             guard beepbar_ntfs_flush(source) == 0 else { throw FileStoreError.ioFailure }
             let result = try withEntry(at: destination, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { existing, entry -> InstallResult in
                 guard !entry.isDirectory else { throw FileStoreError.ioFailure }
-                let contents = try Self.hashContents(existing, checksCancellation: false)
+                let contents = try hashContents(existing, checksCancellation: false)
                 guard contents.hash == expectedSHA256 else { return .localChanged }
                 do {
                     guard try renameNew(existing, to: displacedPath) else { throw FileStoreError.ioFailure }
@@ -455,7 +481,7 @@ final class WindowsNTFSRoot {
             guard entry.identity.device == recovery.identity.device, entry.identity.inode == recovery.identity.inode else {
                 throw FileStoreError.invalidStage
             }
-            let contents = try Self.hashContents(handle, checksCancellation: false)
+            let contents = try hashContents(handle, checksCancellation: false)
             guard contents.hash == recovery.sha256 else { throw FileStoreError.localChanged }
             guard beepbar_ntfs_delete(handle) == 0 else { throw FileStoreError.ioFailure }
             return true
@@ -474,7 +500,7 @@ final class WindowsNTFSRoot {
                                        expectedSHA256: String, completedSHA256: String?) throws {
         guard let displacedPath = try? Self.displacedPath(for: stagePath) else { return }
         _ = try withEntry(at: displacedPath, leafMode: Int32(BEEPBAR_NTFS_MOVE_FILE)) { handle, _ in
-            let contents = try Self.hashContents(handle, checksCancellation: false)
+            let contents = try hashContents(handle, checksCancellation: false)
             guard contents.hash == expectedSHA256 else { throw FileStoreError.localChanged }
             if try renameNew(handle, to: destination) { return }
             // The name is taken. A missing stage and a file at the destination mean the second
@@ -539,7 +565,7 @@ final class WindowsNTFSRoot {
             guard !entry.isDirectory, entry.identity.device == expected.device, entry.identity.inode == expected.inode else {
                 throw FileStoreError.localChanged
             }
-            guard try Self.hashContents(handle, checksCancellation: true).hash == expected.sha256 else {
+            guard try hashContents(handle, checksCancellation: true).hash == expected.sha256 else {
                 throw FileStoreError.localChanged
             }
             let original = try Self.finalPath(of: handle)
@@ -636,7 +662,7 @@ final class WindowsNTFSRoot {
 
     func artifact(at path: RelativePath, name: String, checksCancellation: Bool) throws -> StagedArtifact? {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS)) { handle, entry in
-            let contents = try Self.hashContents(handle, checksCancellation: checksCancellation)
+            let contents = try hashContents(handle, checksCancellation: checksCancellation)
             return StagedArtifact(name: name, identity: FileIdentity(device: entry.identity.device, inode: entry.identity.inode),
                                   stagePath: path, sha256: contents.hash, size: contents.size)
         }
@@ -645,7 +671,7 @@ final class WindowsNTFSRoot {
     func copyArtifact(at path: RelativePath, expectedSHA256: String, to stage: StageHandle) throws -> StagedArtifact {
         guard let artifact = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_READ_CONTENTS), { source, _ in
             try withStage(stage, mode: Int32(BEEPBAR_NTFS_UPDATE_STAGE)) { destination in
-                let contents = try Self.hashContents(source, checksCancellation: true) {
+                let contents = try hashContents(source, checksCancellation: true) {
                     try Self.append($0, to: destination)
                 }
                 guard contents.hash == expectedSHA256 else { throw FileStoreError.invalidStage }
@@ -660,7 +686,7 @@ final class WindowsNTFSRoot {
     /// Check the hash and delete on the same handle, with concurrent writes excluded.
     func discardArtifact(at path: RelativePath, expectedSHA256: String) throws {
         let deleted = try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_DELETE_STAGE)) { handle, _ in
-            let contents = try Self.hashContents(handle, checksCancellation: false)
+            let contents = try hashContents(handle, checksCancellation: false)
             guard contents.hash == expectedSHA256 else { throw FileStoreError.localChanged }
             guard beepbar_ntfs_delete(handle) == 0 else { throw FileStoreError.ioFailure }
             return true
@@ -693,20 +719,24 @@ final class WindowsNTFSRoot {
         return result
     }
 
-    private static func hashContents(_ handle: UnsafeMutableRawPointer,
+    private func hashContents(_ handle: UnsafeMutableRawPointer,
                                      checksCancellation: Bool,
                                      consume: ((UnsafeRawBufferPointer) throws -> Void)? = nil) throws -> (hash: String, size: Int64) {
+        if checksCancellation { try Task.checkCancellation() }
+        counters.filesHashed += 1
         var buffer = [UInt8](repeating: 0, count: 1_048_576)
         var hash = SHA256()
         var size: Int64 = 0
         while true {
-            if checksCancellation { try Task.checkCancellation() }
             let count = buffer.withUnsafeMutableBytes { bytes in
                 beepbar_ntfs_read(handle, bytes.baseAddress, UInt32(bytes.count))
             }
             guard count >= 0 else { throw FileStoreError.ioFailure }
             if count == 0 { break }
+            beforeReadChunk?(checksCancellation, size)
+            if checksCancellation { try Task.checkCancellation() }
             size += Int64(count)
+            counters.bytesHashed += Int64(count)
             try buffer.withUnsafeBytes { bytes in
                 let chunk = UnsafeRawBufferPointer(start: bytes.baseAddress, count: Int(count))
                 hash.update(bufferPointer: chunk)
@@ -794,6 +824,7 @@ final class WindowsNTFSRoot {
                                    nonRegular: Result? = nil, denied: Result? = nil,
                                    rawComponents: [String]? = nil, reportSpelling: (([String]) -> Void)? = nil,
                                    _ body: (UnsafeMutableRawPointer, Entry) throws -> Result) throws -> Result? {
+        counters.pathLookups += 1
         var opened: [UnsafeMutableRawPointer] = []
         defer { for child in opened.reversed() { beepbar_ntfs_close(child) } }
 

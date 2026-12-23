@@ -6,6 +6,8 @@ import Foundation
 #if DEBUG
 import AppKit
 import SwiftUI
+import Combine
+import BeepbarEngine
 import BeepbarCore
 
 // The new shell's screenshot harness (issue #337), debug builds only. Literal sample data, the
@@ -568,7 +570,7 @@ import BeepbarCore
             move("Slide/Lecture 24 - Graph neural networks.pdf", "\(nn)/Lecture 24 - Graph neural networks.pdf"),
             move("Esercitazioni/Lab 07 - Autodiff.ipynb", "\(nn)/Lab 07 - Autodiff.ipynb"),
         ], unmoved: ["Esami/Exam 2025-06-16.pdf", "Esami/Exam rules 2025.pdf", "I tuoi file/Appunti L15.md", "I tuoi file/Homework 3.ipynb"],
-           trackedCount: 14, waitingCount: 0, keptEditedCount: 0, datesDoNotSeparateWeeks: false, source: nil)
+           trackedCount: 14, waitingCount: 0, keptEditedCount: 0, datesDoNotSeparateWeeks: false)
         let organizeStep = OrganizeStep(rawValue: min(3, max(0, step - 1))) ?? .choose
         return CourseOrganizeFlow(previewCourseID: 101, abbreviation: "NAML", folderName: "NAML", service: PreviewOrganizeService(),
                                   step: organizeStep, current: organizeStep == .done ? .module : .webeep, target: .module,
@@ -691,9 +693,9 @@ enum PreviewClock {
 #if DEBUG
 /// The harness's Organize service: answers nothing and moves nothing.
 @MainActor final class PreviewOrganizeService: CourseOrganizeService {
-    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? { nil }
-    func organizeOpen(courseID: Int64) async throws -> OrganizeContext { throw CancellationError() }
-    func organizePreview(courseID: Int64, context: OrganizeContext, layout: CourseLayout, moveEditedFiles: Bool) async throws -> OrganizePlan { throw CancellationError() }
-    func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws { throw CancellationError() }
+    var organizeSheet: OrganizeSnapshot? { nil }
+    var organizeSheets: AnyPublisher<OrganizeSnapshot?, Never> { Empty().eraseToAnyPublisher() }
+    func submitFolders(_ command: EngineCommand) -> EngineStatus { .state }
+    func settleFolders() async {}
 }
 #endif

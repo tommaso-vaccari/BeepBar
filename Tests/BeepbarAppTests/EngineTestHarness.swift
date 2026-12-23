@@ -90,3 +90,9 @@ final class ManualEngineClock: EngineClock {
         try Task.checkCancellation()
     }
 }
+
+/// The text the module folder sheet shows for an error.
+func engineModuleFolderMessage(_ error: any Error) -> String { BeepbarEngine.moduleFoldersMessage(error).text }
+
+/// The message «Organizza le cartelle» shows for an error.
+func engineOrganizeMessage(_ error: any Error, applying: Bool) -> BilingualText? { OrganizeCopy.message(for: error, applying: applying) }

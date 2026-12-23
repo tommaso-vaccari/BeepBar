@@ -15,6 +15,16 @@ public func beepbarCourseSetListVisible(_ engine: UnsafeMutableRawPointer?, _ vi
     submit(to: engine) { boolean(visible).map { .setCourseListVisible($0) } }
 }
 
+@_cdecl("beepbar_course_set_color")
+public func beepbarCourseSetColor(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ hueIndex: Int32) -> Int32 {
+    submit(.setCourseColor(id: courseID, hue: Int(hueIndex)), to: engine)
+}
+
+@_cdecl("beepbar_course_reset_colors")
+public func beepbarCourseResetColors(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.resetCourseColors, to: engine)
+}
+
 private func change(
     _ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?, _ change: () -> MaterialChange?
 ) -> Int32 {

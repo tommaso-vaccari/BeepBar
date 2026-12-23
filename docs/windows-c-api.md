@@ -204,6 +204,8 @@ Any command can also return:
 | `beepbar_course_set_enabled(e, course_id, enabled)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` | `COURSES` |
 | `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
 | `beepbar_course_set_list_visible(e, visible)` | yes | — | `COURSES`, if the saved list is shown or a refresh starts |
+| `beepbar_course_set_color(e, course_id, hue_index)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`; `INVALID_ARGUMENT` outside 0 to 9 | `COURSES` |
+| `beepbar_course_reset_colors(e)` | yes | `NOT_SIGNED_IN` | `COURSES` |
 | `beepbar_course_show_files(e, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (no usable folder) | `COURSES` |
 | `beepbar_file_rename(e, course_id, file_id, name, extension_confirmed)` | yes | as `show_files`, `BUSY` (another file action) | `COURSES` |
 | `beepbar_file_move(e, course_id, file_id, folder)` | yes | as `file_rename` | `COURSES` |

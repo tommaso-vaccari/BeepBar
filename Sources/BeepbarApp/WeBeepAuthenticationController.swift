@@ -3751,7 +3751,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     private nonisolated static let busyFolderMessage = BilingualText(
-        "La cartella è in uso. Riprova tra poco.", "The folder is in use. Try again shortly.")
+        "Un'altra operazione è in corso sulla cartella. Riprova tra poco.", "Another operation is running on the folder. Try again shortly.")
 
 #if DEBUG
     /// `--ui-preview` only: a few seconds of fake progress so the sync UI (progress line,
@@ -4051,9 +4051,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func selectSite(_ site: MoodleSite) {
         // The engine refuses a change while it holds an account, which the controller can miss (a launch
         // with blocked recovery): refused here, before anything shown or saved is touched.
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut, site != selectedSite,
-              engineHost.engine.snapshot().account.state == .notConnected,
-              engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut, site != selectedSite else { return }
+        guard engineHost.engine.snapshot().account.state == .notConnected,
+              engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else {
+            // The picker goes back to the old university: say why.
+            authenticationFeedback = Self.busyFolderMessage
+            return
+        }
+        authenticationFeedback = nil
         resetCourseMaterials()
         clearSavedSyncResults()
         selectedSite = site

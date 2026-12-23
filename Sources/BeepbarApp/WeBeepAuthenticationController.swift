@@ -888,40 +888,38 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The main window came on screen: a question that waited for it is asked now.
     func mainWindowShown() { rootDialog?.windowShown() }
 
-    // Pure and independently testable: whether onboarding should show depends only on these two
-    // inputs. An existing root always wins, regardless of the persisted flag — this is what makes
-    // an update to an already-set-up install never retrigger onboarding, even before this feature
-    // existed to ever set the flag in the first place.
     nonisolated static func resolveNeedsOnboarding(existingRootURL: URL?, onboardingAlreadyCompleted: Bool) -> Bool {
-        existingRootURL == nil && !onboardingAlreadyCompleted
+        AppPreferences.resolveNeedsOnboarding(existingRootURL: existingRootURL, onboardingAlreadyCompleted: onboardingAlreadyCompleted)
     }
-
-    /// A stored choice always wins. Without one, installs set up before the setting existed stay
-    /// Italian (the only language they ever had) instead of flipping to the system language on
-    /// update; a fresh install starts in English, changeable in onboarding (#346).
     nonisolated static func resolveLanguage(stored: String?, needsOnboarding: Bool) -> AppLanguage {
-        if let stored, let language = AppLanguage(rawValue: stored) { return language }
-        return needsOnboarding ? OnboardingModel.initialLanguage(stored: stored) : .italian
+        AppPreferences.resolveLanguage(stored: stored, needsOnboarding: needsOnboarding)
     }
+    nonisolated static func markOnboardingCompletedAtLaunch(in defaults: UserDefaults) { AppPreferences.markOnboardingCompletedAtLaunch(in: defaults) }
+    nonisolated static func persistLaunchPreferences(language: AppLanguage, automaticInterval: Int, in defaults: UserDefaults) {
+        AppPreferences.persistLaunchPreferences(language: language, automaticInterval: automaticInterval, in: defaults)
+    }
+    nonisolated static func storedDataSaverEnabled(in defaults: UserDefaults) -> Bool { AppPreferences.storedDataSaverEnabled(in: defaults) }
+    nonisolated static func storedNotificationsEnabled(in defaults: UserDefaults) -> Bool { AppPreferences.storedNotificationsEnabled(in: defaults) }
+    nonisolated static func installedDatabaseDirectory(applicationSupport: URL) -> URL { AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport) }
 
     override init() {
         credentialVault = CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
         fileOpener = WorkspaceFileOpener()
         // A preview shares the installed app's identity: its engine works on throwaway folders and
         // never on the installed app's files or token.
-        let previewing = Self.isUIPreview || Self.isUIPreviewOnboarding
+        let previewing = AppPreferences.isUIPreview || AppPreferences.isUIPreviewOnboarding
         let applicationSupport = previewing
             ? FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-\(UUID().uuidString)", isDirectory: true)
             // Refused only in a test process, which never builds this controller.
             : try! InstalledData.applicationSupport()
         let database = LazySyncDatabase(url: Self.installedDatabaseDirectory(applicationSupport: applicationSupport).appendingPathComponent("sync.sqlite"))
         let gate = RootOperationGate()
-        var dependencies = EngineHost.Dependencies(defaults: Self.defaults, applicationSupport: applicationSupport)
+        var dependencies = EngineHost.Dependencies(defaults: AppPreferences.defaults, applicationSupport: applicationSupport)
         dependencies.gate = gate
         dependencies.database = database
         // Resolved once here (a path lookup, no file is touched): the store calls it off the main
         // actor, where the preview flags can't be read.
-        let courseListFolder = Self.courseListDirectory()
+        let courseListFolder = AppPreferences.courseListDirectory()
         let courseListStore = CourseListSnapshotStore {
             guard let courseListFolder else { throw CocoaError(.fileNoSuchFile) }
             return courseListFolder
@@ -946,9 +944,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         hasStoredCredential = false
         // A preview build shares the installed app's bundle identifier, and macOS keeps the
         // notification permission per bundle: a preview must never prompt or post for real.
-        notificationCoordinator = SyncNotificationCoordinator(defaults: Self.defaults, center: previewing ? InertNotificationCenter(authorization: .allowed) : SystemNotificationCenter())
+        notificationCoordinator = SyncNotificationCoordinator(defaults: AppPreferences.defaults, center: previewing ? InertNotificationCenter(authorization: .allowed) : SystemNotificationCenter())
         notificationsEnabled = settings.notificationsEnabled
-        rootURL = Self.storedRootURL()
+        rootURL = AppPreferences.storedRootURL()
         needsOnboarding = settings.needsOnboarding
         language = settings.language
         AppLanguage.current = settings.language
@@ -958,7 +956,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         automaticSyncInterval = settings.automaticSyncInterval
         dataSaverEnabled = settings.dataSaverEnabled
         automaticSyncEnvironment = .system
-        rootID = Self.storedRootID()
+        rootID = AppPreferences.storedRootID()
         rootAuthorization = settings.rootAuthorization
         rootMessage = settings.rootMessage
         rootError = settings.rootError
@@ -974,7 +972,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")
 #if DEBUG
-        if Self.isUIPreviewOnboarding {
+        if AppPreferences.isUIPreviewOnboarding {
             // Fall through to the real bootstrap flow below (with the isolated preview
             // database/defaults) instead of returning early, so "Scegli cartella…" in the
             // onboarding UI exercises the actual chooseRoot() codepath, not a mock.
@@ -983,7 +981,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             hasStoredCredential = false
             accountState = .notConnected
         }
-        if Self.isUIPreview {
+        if AppPreferences.isUIPreview {
             needsOnboarding = false
             // The new shell's harness (issue #337): the prototype's five courses plus two not synced.
             if ProcessInfo.processInfo.arguments.contains("--shell-preview") {
@@ -1087,8 +1085,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         hasStoredCredential = true
         let isolatedDefaults = defaults ?? Self.throwawayDefaults()
         testDefaults = isolatedDefaults
-        if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: Self.selectedSiteKey) == nil {
-            isolatedDefaults.set(site.id, forKey: Self.selectedSiteKey)
+        if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: AppPreferences.selectedSiteKey) == nil {
+            isolatedDefaults.set(site.id, forKey: AppPreferences.selectedSiteKey)
         }
         // The engine reads the folder and the selection once, at construction: what this controller is
         // told below is stored as a signed-in 4.0.x stores it. A value already there is a relaunch's.
@@ -1127,7 +1125,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         operationGate = gate
 #endif
         notificationCoordinator = SyncNotificationCoordinator(defaults: isolatedDefaults, center: notificationCenter)
-        notificationsEnabled = Self.storedNotificationsEnabled(in: isolatedDefaults)
+        notificationsEnabled = AppPreferences.storedNotificationsEnabled(in: isolatedDefaults)
         rootURL = testRootURL
         needsOnboarding = false
         // Only this controller's `language`, never `AppLanguage.current` (process-global, shared
@@ -1137,7 +1135,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         automaticSyncEnabled = false
         automaticSyncInterval = 28_800
         registersBackgroundActivity = false
-        dataSaverEnabled = Self.storedDataSaverEnabled(in: isolatedDefaults)
+        dataSaverEnabled = AppPreferences.storedDataSaverEnabled(in: isolatedDefaults)
         self.automaticSyncEnvironment = automaticSyncEnvironment
         self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
         self.database = database
@@ -1334,7 +1332,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func reloadPendingChoicesForTesting() async { await reloadChoiceRecords()?.value }
     func lastSuccessfulTimestampForTesting() -> Double {
         guard let rootID else { return 0 }
-        return operationDefaults.double(forKey: Self.lastSuccessfulReconciliationKey + rootID.uuidString)
+        return operationDefaults.double(forKey: AppPreferences.lastSuccessfulReconciliationKey + rootID.uuidString)
     }
 
 #endif
@@ -1355,7 +1353,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         case .present:
             hasStoredCredential = true
             // Written by the engine.
-            accountState = operationDefaults.bool(forKey: Self.credentialExpiredKey) ? .expired : .connected
+            accountState = operationDefaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
             publishSyncState(engineHost.engine.snapshot().sync.phase)
             // What the engine already holds sends no change: choices and their rows.
             applyChoices(engineHost.engine.snapshot().choices)
@@ -1445,7 +1443,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     var recordingsOwnerUserID: Int? {
 #if DEBUG
         // A preview validates no account: a fixed id lets the switch and the session work.
-        if Self.isUIPreview { return 1 }
+        if AppPreferences.isUIPreview { return 1 }
 #endif
         return siteInfo?.userID
     }
@@ -1474,7 +1472,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if let recordingsCopyForTesting { copy = recordingsCopyForTesting }
 #endif
 #if DEBUG
-        if Self.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
+        if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
             makeBrowser = { WatchlistPreviewBrowser() }
             store = RecordingsSessionStore { FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-watchlist-preview-session", isDirectory: true) }
         }
@@ -1515,7 +1513,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // explains it. Called on the main actor, never for a window Play.
         controller.onMenuPlayNeedsPage = { [weak self] key in self?.showRecordingsCourse(for: key) }
 #if DEBUG
-        if Self.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
+        if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
             if let key = RecmanCourseKey(courseCode: WatchlistPreviewBrowser.showcaseCourseCode, academicYear: 2026) {
                 RecordingsController.previewUnseenIDs = WatchlistPreviewBrowser.unseen(for: key)
                 RecordingsController.previewProgress = WatchlistPreviewBrowser.progress(for: key)
@@ -1935,7 +1933,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         menuPanelLayout = operationDefaults.string(forKey: Self.menuPanelLayoutKey).flatMap(MenuPanelLayout.init(rawValue:)) ?? .list
         menuPanelProgressStyle = operationDefaults.string(forKey: Self.menuPanelProgressKey).flatMap(MenuPanelProgressStyle.init(rawValue:)) ?? .histogram
 #if DEBUG
-        if Self.isUIPreview {
+        if AppPreferences.isUIPreview {
             let arguments = ProcessInfo.processInfo.arguments
             if let value = arguments.first(where: { $0.hasPrefix("--panel-layout=") })?.split(separator: "=").last.flatMap({ MenuPanelLayout(rawValue: String($0)) }) { menuPanelLayout = value }
             if let value = arguments.first(where: { $0.hasPrefix("--panel-progress=") })?.split(separator: "=").last.flatMap({ MenuPanelProgressStyle(rawValue: String($0)) }) { menuPanelProgressStyle = value }
@@ -2277,7 +2275,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // A list on its way (signed in, or the launch bootstrap still deciding) and none confirmed
         // on screen: the loading state shows from the first frame. Signed out or expired, nothing
         // loads, so nothing flashes.
-        if !Self.isUIPreview, courseListFreshness != .current, hasBootstrapped ? (hasStoredCredential && accountState == .connected) : true {
+        if !AppPreferences.isUIPreview, courseListFreshness != .current, hasBootstrapped ? (hasStoredCredential && accountState == .connected) : true {
             isPreparingCourseList = true
         }
         isWindowOpen = true
@@ -2286,7 +2284,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             guard let self else { return }
             await self.bootstrapTask?.value
             // Closed while the bootstrap ran: no request for a window nobody sees (quiet at rest).
-            guard self.windowGeneration == generation, !Self.isUIPreview else { return }
+            guard self.windowGeneration == generation, !AppPreferences.isUIPreview else { return }
             await self.showCourseList(generation: generation)
         }
         if refreshPendingChoices { refreshConflicts() }
@@ -2438,7 +2436,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard engineHost.submit(.updateSettings(changes)) == .ok else { return }
         let wasEnabled = automaticSyncEnabled
         automaticSyncEnabled = enabled
-        if let interval { automaticSyncInterval = Self.validatedAutomaticInterval(interval) }
+        if let interval { automaticSyncInterval = AppPreferences.validatedAutomaticInterval(interval) }
         // Through the helper, not the coordinator directly: it also refreshes the Settings footer.
         if enabled && !wasEnabled { Task { await requestNotificationPermissionIfNeeded() } }
         configureBackgroundScheduler()
@@ -2687,12 +2685,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         NSAccessibility.post(element: app, notification: .announcementRequested, userInfo: [.announcement: problem.message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
 
-    /// "Risparmio dati" at launch: the stored choice, off when never set, so every existing user
-    /// keeps automatic sync downloading on any network until they turn it on.
-    nonisolated static func storedDataSaverEnabled(in defaults: UserDefaults) -> Bool {
-        defaults.bool(forKey: dataSaverKey)
-    }
-
     /// The "Risparmio dati" switch. Takes effect from the next automatic run: a run already going
     /// keeps the limits it started with. Turning it off drops a pause on screen at once, since
     /// nothing holds automatic sync back any more; the scheduler retries the deferred run.
@@ -2700,11 +2692,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard engineHost.submit(.updateSettings([.dataSaver(enabled)])) == .ok else { return }
         dataSaverEnabled = enabled
         if !enabled { dataSaverPause = nil }
-    }
-
-    /// What the switch shows at launch: the stored choice, on when never set.
-    nonisolated static func storedNotificationsEnabled(in defaults: UserDefaults) -> Bool {
-        NotificationPolicy.isEnabled(storedValue: defaults.object(forKey: NotificationPolicy.enabledKey))
     }
 
     /// The "Notifiche" switch. Turning it on asks macOS for permission if it never asked; turning it
@@ -2743,7 +2730,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setAutomaticSyncInterval(_ seconds: Int) {
         guard !isSyncActive, engineHost.submit(.updateSettings([.autoSyncInterval(seconds)])) == .ok else { return }
-        automaticSyncInterval = Self.validatedAutomaticInterval(seconds)
+        automaticSyncInterval = AppPreferences.validatedAutomaticInterval(seconds)
         configureBackgroundScheduler()
     }
 
@@ -2782,7 +2769,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     private func startManualSync(requestNotificationPermission: Bool, onlyCourseID: Int64? = nil) {
 #if DEBUG
-        if Self.isUIPreview {
+        if AppPreferences.isUIPreview {
             courses = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
             simulatePreviewSync()
             return
@@ -2834,7 +2821,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func cancelSynchronization() {
 #if DEBUG
-        if Self.isUIPreview { previewSyncTask?.cancel(); return }
+        if AppPreferences.isUIPreview { previewSyncTask?.cancel(); return }
 #endif
         guard activeOperationID != nil else { return }
         engineHost.submit(.cancelSync)
@@ -3061,7 +3048,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     @discardableResult func validateConnection() -> Task<Void, Never>? {
-        guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
+        guard !AppPreferences.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
         let account = engineAccountEpoch
         return Task { [weak self] in
@@ -3093,7 +3080,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func loadCourses() {
-        guard !Self.isUIPreview else { return }
+        guard !AppPreferences.isUIPreview else { return }
         guard !recoveryBlocked else { isPreparingCourseList = false; return }
         guard accountState == .connected, hasStoredCredential, !isSigningOut else { isPreparingCourseList = false; return }
         // A load already running answers this request too.
@@ -3134,7 +3121,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// (#98, PR #138). The engine does it at launch; this is for a sync that runs much later, so the
     /// age limit holds for a user who never opens the window.
     private func pruneExpiredCourseList() {
-        guard !Self.isUIPreview else { return }
+        guard !AppPreferences.isUIPreview else { return }
         let task = Task.detached(priority: .utility) { [courseListStore] in
             if await courseListStore.removeIfExpired() {
                 BeepbarLog.lifecycle.notice("Saved course list removed reason=expired")
@@ -3168,91 +3155,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    private nonisolated static let onboardingCompletedKey = "io.github.tvaccari.beepbar.onboarding-completed.v1"
-    private static let rootKey = "io.github.tvaccari.beepbar.root-path.v1"
-    private static let rootIDKey = "io.github.tvaccari.beepbar.root-id.v1"
-    private nonisolated static let autoSyncIntervalKey = "io.github.tvaccari.beepbar.auto-sync-interval.v1"
-    private nonisolated static let dataSaverKey = "io.github.tvaccari.beepbar.data-saver.v1"
-    private static let lastSuccessfulReconciliationKey = "io.github.tvaccari.beepbar.last-successful-reconciliation.v1."
-    private static let credentialExpiredKey = "io.github.tvaccari.beepbar.credential-expired.v1"
-    private static let selectedSiteKey = "io.github.tvaccari.beepbar.moodle-site.v1"
-    private nonisolated static let languageKey = "io.github.tvaccari.beepbar.language.v1"
-    private static var isUIPreview: Bool {
-#if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--ui-preview")
-#else
-        false
-#endif
-    }
-
-    private static var isUIPreviewOnboarding: Bool {
-#if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--ui-preview-onboarding")
-#else
-        false
-#endif
-    }
-
-    /// Every persisted setting goes through this instead of `Self.defaults` directly:
-    /// the raw `--ui-preview`/`--ui-preview-onboarding` binaries share the real app's bundle
-    /// identifier (they're unsigned executables built from the same target), so writing straight
-    /// to `.standard` during manual preview testing would silently overwrite the real installed
-    /// app's settings (sync root, credentials-expired flag, etc). Preview runs get their own
-    /// separate suite, wiped at launch except for the watchlist demo, which keeps choices
-    /// so manual testing can verify restoration after relaunch.
-    private static let defaults: UserDefaults = {
-        guard isUIPreview || isUIPreviewOnboarding else {
-            precondition(!InstalledData.isTestProcess, "A test must inject its own preferences")
-            return .standard
-        }
-        let watchlistPreview = isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview")
-        let suiteName = watchlistPreview ? "io.github.tvaccari.beepbar.preview.watchlist" : "io.github.tvaccari.beepbar.preview"
-        let store = UserDefaults(suiteName: suiteName) ?? .standard
-        if !watchlistPreview, let domain = store.persistentDomain(forName: suiteName) {
-            for key in domain.keys { store.removeObject(forKey: key) }
-        }
-        return store
-    }()
-
     private var operationDefaults: UserDefaults {
 #if DEBUG
         if let testDefaults { return testDefaults }
 #endif
-        return Self.defaults
-    }
-
-    /// The launch write of the onboarding flag when a sync folder exists: only if it is not
-    /// already true (#277). Takes `defaults` so a test counts the writes.
-    nonisolated static func markOnboardingCompletedAtLaunch(in defaults: UserDefaults) {
-        if !defaults.bool(forKey: onboardingCompletedKey) { defaults.set(true, forKey: onboardingCompletedKey) }
-    }
-
-    /// The two preferences every launch resolves (language, automatic-sync interval), written back
-    /// only when the stored value differs: a launch that changes nothing writes nothing (#277,
-    /// principle 4). They are still written when absent or invalid, so the first launch, a stored
-    /// interval that fell outside `automaticIntervals` and a language resolved from the system all
-    /// persist exactly as before. Takes `defaults` so a test counts the writes.
-    nonisolated static func persistLaunchPreferences(language: AppLanguage, automaticInterval: Int, in defaults: UserDefaults) {
-        if defaults.string(forKey: languageKey) != language.rawValue {
-            defaults.set(language.rawValue, forKey: languageKey)
-        }
-        if defaults.object(forKey: autoSyncIntervalKey) as? Int != automaticInterval {
-            defaults.set(automaticInterval, forKey: autoSyncIntervalKey)
-        }
-    }
-
-    private static let automaticIntervals: Set<Int> = [1_800, 3_600, 7_200, 14_400, 28_800]
-
-    private static func validatedAutomaticInterval(_ value: Int?) -> Int {
-        guard let value, automaticIntervals.contains(value) else { return 28_800 }
-        return value
-    }
-
-    private static func storedRootURL() -> URL? {
-        guard let path = Self.defaults.string(forKey: rootKey), !path.isEmpty else { return nil }
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        var isDirectory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) && isDirectory.boolValue ? url : nil
+        return AppPreferences.defaults
     }
 
     /// `polimiCookies` are the Polimi cookies the sign-in window's store held when the token
@@ -3318,29 +3225,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
             self.configureBackgroundScheduler()
             self.loadCourses()
         }
-    }
-
-    private static func storedRootID() -> UUID? {
-        Self.defaults.string(forKey: rootIDKey).flatMap(UUID.init(uuidString:))
-    }
-
-    /// Where the saved course list lives (#98): next to `sync.sqlite` for the installed app, and in
-    /// a throwaway folder for the `--ui-preview` builds, which share the installed app's identity
-    /// and must never read or replace its file. `nil` when Application Support can't be found:
-    /// then nothing is saved or restored and the window simply waits for the network, as before.
-    private static func courseListDirectory() -> URL? {
-        guard !isUIPreview, !isUIPreviewOnboarding else {
-            return FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-course-list", isDirectory: true)
-        }
-        // Through `installedDatabaseDirectory(applicationSupport:)`, which `ProductNameTests` pins (#56).
-        return try? installedDatabaseDirectory(applicationSupport: InstalledData.applicationSupport())
-    }
-
-    /// Where an installed BeepBar keeps `sync.sqlite`: the same Application Support folder as the
-    /// token, under a name that must never change with the product's spelling (see
-    /// `FileTokenStore.applicationSupportDirectoryName`).
-    nonisolated static func installedDatabaseDirectory(applicationSupport: URL) -> URL {
-        applicationSupport.appendingPathComponent(FileTokenStore.applicationSupportDirectoryName, isDirectory: true)
     }
 
     func folder(for course: RemoteCourseSummary) -> String {

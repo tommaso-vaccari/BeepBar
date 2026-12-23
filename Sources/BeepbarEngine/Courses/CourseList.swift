@@ -69,6 +69,8 @@ struct CourseRuntime {
     var rootTask: Task<Void, Never>?
     /// The last `.loadSavedCourses`.
     var savedListTask: Task<Void, Never>?
+    /// Test seam: called when the shutdown starts waiting for what was already accepted.
+    var onShutdownWait: (@Sendable () -> Void)?
     var renameTask: Task<Void, Never>?
     /// The refresh in flight, so a run (#457) can wait for the list it needs.
     var refreshTask: Task<Void, Never>?
@@ -79,6 +81,8 @@ struct CourseRuntime {
     var beforeScopeRestore: (@Sendable () -> Void)?
     /// A root is being adopted and its records restored: course changes wait (`.busy`).
     var adoptingRoot = false
+    /// Why the folder's saved names could not be read at the last attempt to open it.
+    var namesError: (any Error)?
     /// The network-return watch of a course list that failed for the connection (#168).
     var watch: Task<Void, Never>?
     /// Scope writes run one after another through this task, so a just-ticked course's scope is in
@@ -222,6 +226,8 @@ extension BeepbarEngine {
             }
             let selection: Bool
             do {
+                // A list is not confirmed over folder names that exist and cannot be read.
+                if rootAuthorization.isUnavailable, let error = courseRuntime.namesError { throw error }
                 selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
             } catch {
                 guard serial == courseRuntime.refreshSerial, isCurrent(stamp) else { return }
@@ -289,11 +295,14 @@ extension BeepbarEngine {
     /// changed (generated names only), refreshes stored names, creates the records of a root that has
     /// none, and narrows the selection. Returns whether the selection setting changed. Folders reach
     /// `courseRuntime.folders` only if `stamp` still holds afterwards.
-    func restoreScopes(for courses: [RemoteCourseSummary], stamp: CourseStamp) async throws -> Bool {
+    func restoreScopes(
+        for courses: [RemoteCourseSummary], stamp: CourseStamp, root: (id: UUID, path: String)? = nil
+    ) async throws -> Bool {
         courseRuntime.beforeScopeRestore?()
         await courseRuntime.scopeWriteTask?.value
         guard isCurrent(stamp) else { return false }
-        guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else { return false }
+        // `root` is the folder `openRoot` is about to grant.
+        guard let store = platform.courseScopes, let (rootID, rootPath) = root ?? authorizedRoot else { return false }
         let scopes = try await store.scopes(rootID: rootID)
         guard isCurrent(stamp) else { return false }
         // Unfinished local work: the records are only read until recovery has settled it.
@@ -485,7 +494,9 @@ extension BeepbarEngine {
         let summaries = snapshot.summaries
         let defaults = CourseFolders.defaultFolders(for: summaries, saved: saved)
         for course in summaries {
-            courseRuntime.folders[course.id] = saved[course.id] ?? defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
+            // A folder opened meanwhile has already put its names there.
+            courseRuntime.folders[course.id] = saved[course.id] ?? courseRuntime.folders[course.id]
+                ?? defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
         }
         courseRuntime.list = CourseFolders.orderedForDisplay(summaries, enabledCourseIDs: state.settings.enabledCourses)
         state.courses.freshness = .saved(snapshot.savedAt)
@@ -499,5 +510,6 @@ extension BeepbarEngine {
 }
 
 extension BeepbarEngine {
+    func setOnShutdownWait(_ tap: (@Sendable () -> Void)?) { courseRuntime.onShutdownWait = tap }
     func setBeforeScopeRestore(_ tap: (@Sendable () -> Void)?) { courseRuntime.beforeScopeRestore = tap }
 }

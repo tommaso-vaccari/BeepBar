@@ -127,6 +127,17 @@ extension BeepbarEngine {
                 try Task.checkCancellation()
                 guard isLive(operationID) else { return }
             }
+            // The folder first: opening it can change the folder names and the selection.
+            if await resolveOwnership() {
+                refreshOpenMaterials()
+                publish([.courses], rejection: nil)
+            }
+            try Task.checkCancellation()
+            guard isLive(operationID) else { return }
+            if case .unavailable(let reason) = rootAuthorization {
+                failedSync(operationID, error: nil, local: .failed(.local(RootOwnershipMessages.unavailable(reason))))
+                return
+            }
             let confirmed = state.courses.selectedForSync
             var only: Int64?
             if case .course(let id) = scope { only = id }
@@ -135,9 +146,6 @@ extension BeepbarEngine {
                 conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }
-            _ = await resolveOwnership()
-            try Task.checkCancellation()
-            guard isLive(operationID) else { return }
             guard state.settings.rootPath != nil, let runner = platform.syncRunner?(courseSite) else {
                 conclude(operationID, outcome: .unconfigured, phase: .needsFolder)
                 return

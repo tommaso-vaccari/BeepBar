@@ -16,6 +16,25 @@ public enum RootAuthorization: Sendable, Equatable {
     /// 4.0.x recorded another account for this folder's records. Not confirmable.
     case conflictingEvidence
     case unusable
+    /// The configured folder could not be opened or recovered: nothing on it is granted or written.
+    /// `.retryRecovery`, a refresh or a run tries again.
+    case unavailable(RootUnavailableReason)
+
+    /// A run is accepted: it checks the folder itself, and says why it cannot use it.
+    var mayBeUsable: Bool {
+        switch self {
+        case .authorized, .unverified, .unavailable: true
+        case .noRoot, .needsConfirmation, .differentOwner, .conflictingEvidence, .unusable: false
+        }
+    }
+
+    var isUnavailable: Bool { if case .unavailable = self { true } else { false } }
+}
+
+public enum RootUnavailableReason: Sendable, Equatable {
+    case folderNotReachable
+    case recoveryFailed
+    case databaseUnavailable
 }
 
 public enum RootConfirmationReason: Sendable, Equatable {
@@ -134,8 +153,34 @@ enum RootOwnershipMessages {
                 "Questa cartella è collegata a un altro account. Accedi con quello originale o scegli un'altra cartella.",
                 "This folder is linked to another account. Sign in with the original one or choose another folder.")
         case .unusable: CourseMessages.rootUnusable
+        case .unavailable(let reason): unavailable(reason)
         }
     }
+
+    static func unavailable(_ reason: RootUnavailableReason) -> BilingualText {
+        switch reason {
+        case .folderNotReachable:
+            BilingualText(
+                "La cartella non è raggiungibile. Ricollega il disco o controlla i permessi e riprova, oppure scegli un'altra cartella.",
+                "The folder can't be reached. Reconnect the drive or check its permissions and retry, or choose another folder.")
+        case .recoveryFailed:
+            BilingualText(
+                "Il recupero di questa cartella non è riuscito. I tuoi file restano conservati: premi «Riprova recupero».",
+                "Recovering this folder didn't work. Your files are preserved: press “Retry recovery”.")
+        case .databaseUnavailable:
+            BilingualText(
+                "Il database locale di BeepBar non è accessibile. I tuoi file restano conservati: riprova o riavvia BeepBar.",
+                "BeepBar's local database can't be opened. Your files are preserved: retry or restart BeepBar.")
+        }
+    }
+
+    static func isUnavailable(_ message: BilingualText) -> Bool {
+        [RootUnavailableReason.folderNotReachable, .recoveryFailed, .databaseUnavailable].contains { unavailable($0) == message }
+    }
+
+    static let unfinishedFolder = BilingualText(
+        "Questa cartella ha un'operazione rimasta a metà che non si può completare ora, quindi non è stata scelta. I tuoi file restano conservati.",
+        "This folder has an unfinished operation that can't be completed now, so it wasn't chosen. Your files are preserved.")
 }
 
 extension BeepbarEngine {
@@ -200,13 +245,14 @@ extension BeepbarEngine {
         return .unverified
     }
 
-    /// Authorized, or not yet checked: a run validates first and then decides.
-    var rootMayBeUsable: Bool { rootAuthorization == .authorized || rootAuthorization == .unverified }
+    /// A run validates the folder first and then decides.
+    var rootMayBeUsable: Bool { rootAuthorization.mayBeUsable }
 
     var rootAllowsSchedule: Bool {
         switch rootAuthorization {
         case .authorized: return true
-        case .unverified:
+        // Not checked, or not openable now: the launch's schedule stays, and each run tries again.
+        case .unverified, .unavailable:
             guard let launch = ownership.scheduledAtLaunch else { return false }
             return state.account.accountEpoch == 0 && launch.path == state.settings.rootPath && launch.siteID == courseSite.id
         default: return false
@@ -225,13 +271,81 @@ extension BeepbarEngine {
             message: RootOwnershipMessages.message(authorization))
     }
 
-    func grantRoot(id: UUID, path: String, identity: ValidatedIdentity) {
+    /// The only way a grant is made. The folder's saved names are in memory first, and the records
+    /// reconciled when a list Moodle confirmed is on screen, so nothing computes a target, writes a
+    /// scope or renames on names the folder does not have. When they cannot be read nothing is
+    /// granted. Runs in `rootTask`. The caller publishes and checks that the account still holds.
+    @discardableResult
+    func openRoot(id: UUID, path: String, identity: ValidatedIdentity) async -> Bool {
+        guard let store = platform.courseScopes else { return false }
+        let stamp = courseStamp
+        func isLive() -> Bool {
+            isCurrent(stamp) && validatedIdentity == identity && state.settings.rootID == id && state.settings.rootPath == path
+        }
+        var selectionChanged = false
+        var reconciled = false
+        do {
+            // Again when a list was confirmed while the records were being read.
+            repeat {
+                if state.courses.freshness == .current, !courseRuntime.list.isEmpty {
+                    let list = courseRuntime.list
+                    do {
+                        selectionChanged = try await restoreScopes(for: list, stamp: stamp, root: (id, path))
+                    } catch is PendingCourseFolderRenameError {
+                        guard isLive() else { return false }
+                        // Blocked: read only from here on.
+                        state.courses.recoveryBlocked = true
+                        // Recovery publishes the names again before it lifts the block.
+                        _ = try? await restoreScopes(for: list, stamp: stamp, root: (id, path))
+                    }
+                    reconciled = true
+                } else {
+                    let scopes = try await store.scopes(rootID: id)
+                    guard isLive() else { return false }
+                    courseRuntime.folders.merge(
+                        scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }) { _, new in new }
+                }
+                guard isLive() else { return false }
+            } while !reconciled && state.courses.freshness == .current && !courseRuntime.list.isEmpty
+        } catch {
+            guard isLive() else { return false }
+            platform.log.log(.error, "folder names not restored errorType=\(String(reflecting: type(of: error)))")
+            courseRuntime.namesError = error
+            rootUnavailable(Self.unavailableReason(error, path: path, otherwise: .databaseUnavailable))
+            return false
+        }
         ownership.grant = (id, path, identity.owner, identity.accountEpoch)
         ownership.verdict = nil
         ownership.pending = nil
-        if state.courses.rootError == CourseMessages.rootUnusable { state.courses.rootError = nil }
+        if let error = state.courses.rootError,
+           error == CourseMessages.rootUnusable || RootOwnershipMessages.isUnavailable(error) { state.courses.rootError = nil }
+        if case .failed(.local(let message)) = state.sync.phase, RootOwnershipMessages.isUnavailable(message) {
+            state.sync.phase = .readyUnchecked
+        }
         // Bound: the recorded owner decides from now on.
         if ownership.legacy?.rootID == id.uuidString { retireLegacyRecord(keepEvidence: false) }
+        rebuildCourseSnapshot()
+        refreshModuleMoves()
+        if selectionChanged { publish([.settings], rejection: nil) }
+        return true
+    }
+
+    static func unavailableReason(_ error: any Error, path: String, otherwise: RootUnavailableReason) -> RootUnavailableReason {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue,
+              FileManager.default.isReadableFile(atPath: path) else { return .folderNotReachable }
+        if case SyncDatabaseError.open = error { return .databaseUnavailable }
+        return otherwise
+    }
+
+    /// The configured folder could not be opened. Not a verdict on its owner: nothing is granted, and
+    /// the next refresh, run or retry tries again. The names on screen stay.
+    func rootUnavailable(_ reason: RootUnavailableReason) {
+        guard let identity = validatedIdentity, let path = state.settings.rootPath else { return }
+        ownership.grant = nil
+        ownership.verdict = (.unavailable(reason), path, identity)
+        state.courses.rootError = RootOwnershipMessages.unavailable(reason)
+        publish([.courses], rejection: nil)
     }
 
     /// A blocked answer about the configured folder, held until the identity or the folder changes.
@@ -281,15 +395,16 @@ extension BeepbarEngine {
     }
 
     private func resolveConfiguredRoot() async {
-        guard !state.isShutDown, let identity = validatedIdentity, let store = platform.courseScopes,
-              let path = state.settings.rootPath, rootAuthorization == .unverified else { return }
+        courseRuntime.namesError = nil
+        guard !state.isShutDown, !intake.isClosing, let identity = validatedIdentity, let store = platform.courseScopes,
+              let path = state.settings.rootPath, rootAuthorization == .unverified || rootAuthorization.isUnavailable else { return }
         guard let rootID = state.settings.rootID else {
             // Picked while no identity was validated: adopted now.
             guard let access = platform.rootAccess else { return }
             let serial = courseRuntime.rootSerial
             guard let root = try? await access.resolve(pickedPath: path) else {
                 guard serial == courseRuntime.rootSerial, validatedIdentity == identity else { return }
-                return ownershipUnknown()
+                return rootUnavailable(.folderNotReachable)
             }
             await adopt(root, serial: serial, confirmation: nil)
             return
@@ -324,7 +439,7 @@ extension BeepbarEngine {
         } catch {
             guard isLive() else { return }
             platform.log.log(.error, "root owner not read errorType=\(String(reflecting: type(of: error)))")
-            return ownershipUnknown()
+            return rootUnavailable(Self.unavailableReason(error, path: path, otherwise: .databaseUnavailable))
         }
     }
 
@@ -338,13 +453,6 @@ extension BeepbarEngine {
             folder: FileStore.directoryIdentity(atPath: root?.path ?? path))
     }
 
-    /// The folder could not be asked about (a busy database, a drive not there yet). Not a verdict:
-    /// nothing is granted, and the next refresh or run asks again.
-    private func ownershipUnknown() {
-        state.courses.rootError = CourseMessages.rootUnusable
-        publish([.courses], rejection: nil)
-    }
-
     /// Recovers the folder, once per launch, before it is granted: nothing can run, rename or write
     /// on it earlier. Unresolved work grants it already blocked, in the same actor turn, so retry and
     /// abandon can reach it. A recovery that could not run grants nothing.
@@ -352,20 +460,21 @@ extension BeepbarEngine {
         rootID: UUID, path: String, identity: ValidatedIdentity, store: any CourseScopeStore, isLive: () -> Bool
     ) async {
         if !ownership.recoveredRoots.contains(rootID) {
+            guard !intake.isClosing else { return }
             let resolved: Bool
             do {
                 resolved = try await store.recoverRoot(rootID: rootID, rootPath: path)
             } catch {
                 guard isLive() else { return }
                 platform.log.log(.error, "launch recovery failed errorType=\(String(reflecting: type(of: error)))")
-                return ownershipUnknown()
+                return rootUnavailable(Self.unavailableReason(error, path: path, otherwise: .recoveryFailed))
             }
             // Signed out or another folder meanwhile: recovery asks again for whoever comes next.
             guard isLive() else { return }
             ownership.recoveredRoots.insert(rootID)
             if !resolved { state.courses.recoveryBlocked = true }
         }
-        grantRoot(id: rootID, path: path, identity: identity)
+        await openRoot(id: rootID, path: path, identity: identity)
     }
 
     /// What waited for the folder: its pending moves and its saved result and choices.

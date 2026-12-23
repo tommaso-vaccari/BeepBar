@@ -859,7 +859,7 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.sync.schedule.isWanted)
         install.scopes.failOwnershipReads(true)
         await app.signIn("B", user: 2)
-        #expect(app.snapshot.root.state == .unverified)
+        #expect(app.snapshot.root.state == .unavailable(.databaseUnavailable))
         #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
     }
 

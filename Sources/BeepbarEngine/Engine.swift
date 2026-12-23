@@ -273,6 +273,9 @@ final class CommandIntake: @unchecked Sendable {
         return .ok
     }
 
+    /// A shutdown was requested: no recovery starts from here on.
+    var isClosing: Bool { lock.withLock { isClosed } }
+
     func ran() {
         lock.lock()
         pending -= 1
@@ -340,7 +343,7 @@ final class ObserverBox: @unchecked Sendable {
 public actor BeepbarEngine {
     let platform: EnginePlatform
     private let box: SnapshotBox
-    private let intake: CommandIntake
+    let intake: CommandIntake
     /// The network-return watch (#458), cancelled by shutdown and by `deinit` without the actor.
     let watchBox = RunTaskBox()
     /// The course-list network-return watch (#168), same rules.
@@ -475,7 +478,9 @@ public actor BeepbarEngine {
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
-            guard current.courses.recoveryBlocked else { return .state }
+            var unopened = false
+            if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
+            guard current.courses.recoveryBlocked || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy else { return .busy }
         case .completeLogin:
@@ -576,7 +581,7 @@ public actor BeepbarEngine {
                 return .notFound
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil,
-                  current.root.state == .authorized || current.root.state == .unverified else { return .state }
+                  current.root.state.mayBeUsable else { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
@@ -825,6 +830,7 @@ public actor BeepbarEngine {
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
             runtime.task?.cancel()
+            courseRuntime.onShutdownWait?()
             await runtime.task?.value
             // A run superseded earlier may still be unwinding with the folder's lease.
             await awaitRetiredRun()

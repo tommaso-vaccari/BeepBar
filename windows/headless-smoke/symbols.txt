@@ -5,6 +5,8 @@ beepbar_choice_resolve
 beepbar_course_refresh
 beepbar_course_rename_folder
 beepbar_course_set_enabled
+beepbar_course_set_list_visible
+beepbar_course_show_files
 beepbar_engine_create
 beepbar_engine_destroy
 beepbar_engine_notifications_ack
@@ -13,6 +15,11 @@ beepbar_engine_request_shutdown
 beepbar_engine_set_observer
 beepbar_engine_sync_cancel
 beepbar_engine_sync_start
+beepbar_file_download_again
+beepbar_file_move
+beepbar_file_rename
+beepbar_file_trash
+beepbar_file_undo
 beepbar_host_set_network
 beepbar_host_set_power
 beepbar_host_tick

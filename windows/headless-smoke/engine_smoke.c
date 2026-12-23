@@ -58,6 +58,8 @@ static void *const exported[] = {
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
     (void *)beepbar_course_refresh, (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
+    (void *)beepbar_course_set_list_visible, (void *)beepbar_course_show_files, (void *)beepbar_file_rename,
+    (void *)beepbar_file_move, (void *)beepbar_file_trash, (void *)beepbar_file_download_again, (void *)beepbar_file_undo,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
     (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
@@ -158,6 +160,18 @@ int main(int argc, char **argv) {
     CHECK(beepbar_course_set_enabled(engine, 1, 2) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_course_set_enabled(engine, 1, 1) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_course_rename_folder(engine, 1, "..") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_course_set_list_visible(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+
+    /* Files: supported here (the store is wired), and refused without an account. No page to leave is OK. */
+    CHECK(beepbar_course_show_files(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_course_show_files(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_course_show_files(engine, 0) == BEEPBAR_OK);
+    CHECK(beepbar_file_rename(engine, 1, "id", "a.pdf", 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_file_rename(engine, 1, "id", "a.pdf", 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_file_move(engine, 1, "id", NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_file_trash(engine, 1, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_file_download_again(engine, 1, "id") == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_file_undo(engine) == BEEPBAR_E_NOT_SIGNED_IN);
 
     /* Sync runs: none can start without an account, and cancelling nothing is OK. */
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_OK && json != NULL);

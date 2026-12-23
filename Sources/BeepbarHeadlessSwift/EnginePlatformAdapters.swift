@@ -33,7 +33,8 @@ extension EngineEnvironment {
             syncRunner: {
                 services.runner(
                     apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
-            })
+            },
+            materials: services.materials())
     }
 }
 

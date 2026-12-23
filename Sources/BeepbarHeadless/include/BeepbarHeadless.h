@@ -161,6 +161,25 @@ int32_t beepbar_course_refresh(beepbar_engine_t engine);
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);
 /* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
+/* visible: 0 or 1. While the list is on screen the engine refreshes an old or failed one by itself. */
+int32_t beepbar_course_set_list_visible(beepbar_engine_t engine, int32_t visible);
+
+/* The files of a course. All async: COURSE(id) has the files, and in "materials" the running action, why the
+   last one failed and what can be undone. E_NOT_SIGNED_IN, or E_STATE without a usable sync folder. */
+/* The page of this course is on screen: its files are read now and after every sync. 0: no page is. */
+int32_t beepbar_course_show_files(beepbar_engine_t engine, int64_t course_id);
+/* file_id: an id of COURSE.files. An action waits for a sync to end; E_BUSY while another one runs. */
+/* A name that changes the extension gives materials.problem.kind "confirmExtension": ask, then send it again
+   with extension_confirmed 1. A name that cannot be used is reported there too. */
+int32_t beepbar_file_rename(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *name, int32_t extension_confirmed);
+/* folder: relative to the course, "/" separated; "" is the course folder itself. */
+int32_t beepbar_file_move(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *folder);
+/* To the Recycle Bin. A synced file is then left out of the next syncs. */
+int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const char *file_id);
+/* A file left out ("excluded") comes back with the next sync; E_STATE for any other. */
+int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);
+/* Takes back the last action of this session; E_STATE when there is none. */
+int32_t beepbar_file_undo(beepbar_engine_t engine);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */

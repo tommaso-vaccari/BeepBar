@@ -29,13 +29,17 @@ $core = swift build -c release --show-bin-path @swiftFlags
 $platform = $Arch -eq 'arm64' ? 'ARM64' : 'x64'
 dotnet publish windows/app/BeepBar.App -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) -o $payload
 
-$runtime = $env:PATH -split ';' | Where-Object { $_ -and (Test-Path (Join-Path $_ 'swiftCore.dll')) } | Select-Object -First 1
-if (-not $runtime) { throw 'swiftCore.dll not found on PATH' }
+# env.ps1 put both on PATH. Not $env:VCPKG_ROOT: the VS developer shell points it at its own vcpkg.
+$dlls = 'swiftCore.dll', 'sqlite3.dll' | ForEach-Object {
+    $name = $_
+    $folder = $env:PATH -split ';' | Where-Object { $_ -and (Test-Path (Join-Path $_ $name)) } | Select-Object -First 1
+    if (-not $folder) { throw "$name not found on PATH" }
+    $folder
+}
 $redist = Get-ChildItem (Join-Path $env:VCToolsRedistDir $Arch) -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
 if (-not $redist) { throw "MSVC runtime redist folder not found under $env:VCToolsRedistDir" }
-$sqlite = Join-Path $env:VCPKG_ROOT "installed\$Arch-windows\bin"
 python scripts/windows_release.py stage --arch $Arch --app-dir $payload --build-dir $core `
-    --search $runtime --search $sqlite --vc-redist $redist.FullName
+    --search $dlls[0] --search $dlls[1] --vc-redist $redist.FullName
 
 Get-ChildItem $payload -Recurse -Filter *.pdb | Remove-Item
 Copy-Item LICENSE (Join-Path $payload 'LICENSE.txt')

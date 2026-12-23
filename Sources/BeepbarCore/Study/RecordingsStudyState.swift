@@ -43,7 +43,7 @@ public struct RecordingsStudyState: Codable, Equatable, Sendable {
     public func visibleBookmarks(query: String) -> [Bookmark] {
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return bookmarks.filter {
-            (needle.isEmpty || $0.courseName.localizedStandardContains(needle) || RecordingsPresentation.matches($0.recording, query: needle))
+            (needle.isEmpty || $0.courseName.localizedStandardContains(needle) || RecmanPresentation.matches($0.recording, query: needle))
         }.sorted {
             if $0.recording.recordedAt != $1.recording.recordedAt { return $0.recording.recordedAt > $1.recording.recordedAt }
             return $0.id < $1.id

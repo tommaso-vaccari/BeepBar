@@ -1,6 +1,12 @@
 import Foundation
 
-/// The JavaScript `RecmanWebSession` runs in Polimi's pages. Each script only reads the page or
+/// The JavaScript run in Polimi's pages, the same source on every platform: `RecmanWebSession`
+/// runs it in the Mac app, the engine's `RecmanSession` hands it to a `ScriptedPage`.
+///
+/// They are Swift constants and not a resource file, so there is no file to find next to the
+/// Windows DLL, nothing to package, and no editable script that would run in a signed-in page.
+///
+/// Each script only reads the page or
 /// presses one of its own controls, and reports in plain values (a status word or a JSON string);
 /// every decision about what the values mean lives in Core (`PolimiPage`, `RecmanArchiveListing`),
 /// where it is tested without a browser.
@@ -10,10 +16,10 @@ import Foundation
 /// table, so the selectors follow its layout as observed on the live archive; the fixtures in
 /// `RecmanScriptsTests` copy that layout, and `scripts/recman-probe.sh` checks it against the real
 /// site.
-enum RecmanScripts {
+public enum RecmanScripts {
     /// What kind of page this is, as JSON for `PolimiPageFacts.decode`. "Asks for credentials"
     /// counts only visible fields, because Polimi's self-submitting pages carry hidden ones.
-    static let pageFacts = #"""
+    public static let pageFacts = #"""
     (() => {
       const visible = e => !!(e.offsetWidth || e.offsetHeight || e.getClientRects().length);
       return JSON.stringify({
@@ -29,7 +35,7 @@ enum RecmanScripts {
     /// can't narrow the next search. "clean" when there was nothing to clear (no navigation),
     /// "submitted" when the filter form was sent (a page load follows), "missing" if the form
     /// has filled filters but no button to apply the change.
-    static let clearColumnFilters = #"""
+    public static let clearColumnFilters = #"""
     (() => {
       const fields = Array.from(document.querySelectorAll('[name^="search_transfers__CAMPO_"]'));
       if (!fields.some(f => f.value && f.value.trim())) return 'clean';
@@ -46,7 +52,7 @@ enum RecmanScripts {
     /// source. Every other filter is emptied first: a date range or a kind left over from an
     /// earlier search would silently shorten the list. "submitted" (a page load follows),
     /// "missingForm", or "missingYear" when the archive doesn't offer that academic year.
-    static let search = #"""
+    public static let search = #"""
     const aa = document.querySelector('select[name="aa"]');
     const course = document.querySelector('input[name="contesto"]');
     const submit = document.querySelector('[name="EVN_SEARCH"]');
@@ -67,7 +73,7 @@ enum RecmanScripts {
     /// no preview link is still reported (with an empty link), so it fails the page in Core instead
     /// of vanishing here. `searchedCode`/`searchedYear` are what the form holds after the search,
     /// which is how Core tells this search's results from a page the archive started over on.
-    static let resultsPage = #"""
+    public static let resultsPage = #"""
     (() => {
       const clean = t => (t || '').trim().replace(/\s+/g, ' ');
       const previewOf = r => Array.from(r.querySelectorAll('a[href]')).map(a => a.href).find(h => h.includes('evn_preview_link') && h.includes('transfer_id=')) || '';
@@ -94,7 +100,7 @@ enum RecmanScripts {
     /// no page load for `RecmanWebSession` to wait for: every course with more than one page of
     /// recordings sat for the whole load timeout and then failed as "Polimi isn't responding"
     /// (live check of 2026-10-06). Loading the address gets the same page as a real load.
-    static let nextPage = #"""
+    public static let nextPage = #"""
     (() => {
       const next = Array.from(document.querySelectorAll('a[href]')).find(a => (a.innerText || '').trim().replace(/\s+/g, ' ').toLowerCase() === 'prossima' && !a.classList.contains('disabled') && a.getAttribute('aria-disabled') !== 'true');
       if (!next) return 'missing';
@@ -109,7 +115,7 @@ enum RecmanScripts {
     /// there is no "100" link because that is the size already shown (Recman prints the current
     /// size as plain text). "prossima" still reads whatever doesn't fit. The link is loaded, not
     /// clicked, for the reason `nextPage` gives.
-    static let hundredPerPage = #"""
+    public static let hundredPerPage = #"""
     (() => {
       const clean = t => (t || '').trim().replace(/\s+/g, ' ');
       const enabled = a => !a.classList.contains('disabled') && a.getAttribute('aria-disabled') !== 'true';
@@ -124,7 +130,7 @@ enum RecmanScripts {
 
     /// The Webex player a preview page links or embeds, or "" when there is none. The address is
     /// still checked by `RecmanURLPolicy.playbackURL` before anything opens it.
-    static let playbackLink = #"""
+    public static let playbackLink = #"""
     (() => {
       const links = Array.from(document.querySelectorAll('a[href], iframe[src]')).map(e => e.href || e.src || '');
       return links.find(h => h.startsWith('https://politecnicomilano.webex.com/')) || '';

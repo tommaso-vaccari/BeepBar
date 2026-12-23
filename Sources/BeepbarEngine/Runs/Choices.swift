@@ -247,6 +247,7 @@ extension BeepbarEngine {
 
     func beginRecovery(abandoning: Bool) -> CourseOutcome {
         guard let runner = platform.syncRunner?(courseSite) else { return .rejected(.unsupported) }
+        if !abandoning, rootAuthorization.isUnavailable { return beginOpeningRoot() }
         guard state.courses.recoveryBlocked, !abandoning || state.choices.hasPendingModuleMoves else { return .rejected(.state) }
         guard !state.sync.isActive, !state.courses.isLoading, state.courses.renamingCourseID == nil, !courseRuntime.adoptingRoot,
               choiceRuntime.task == nil else { return .rejected(.busy) }
@@ -263,11 +264,38 @@ extension BeepbarEngine {
         return CourseOutcome(extra: [.syncStatus])
     }
 
+    /// `.retryRecovery` on a folder that could not be opened: tries to open it again.
+    private func beginOpeningRoot() -> CourseOutcome {
+        guard !state.sync.isActive, !state.courses.isLoading, state.courses.renamingCourseID == nil, !courseRuntime.adoptingRoot,
+              choiceRuntime.task == nil else { return .rejected(.busy) }
+        choiceRuntime.serial += 1
+        let serial = choiceRuntime.serial
+        let stamp = courseStamp
+        state.choices.isRecovering = true
+        state.choices.feedback = nil
+        choiceRuntime.task = Task { [weak self] in await self?.runOpeningRoot(serial: serial, stamp: stamp) }
+        return CourseOutcome(extra: [.syncStatus])
+    }
+
+    private func runOpeningRoot(serial: UInt64, stamp: CourseStamp) async {
+        defer { choiceRuntime.task = nil }
+        let opened = await resolveOwnership()
+        guard choiceIsLive(serial, stamp) else { return }
+        state.choices.isRecovering = false
+        publish([.courses, .syncStatus], rejection: nil)
+        if opened { await rootWasAuthorized() }
+    }
+
     private func runRecovery(serial: UInt64, stamp: CourseStamp, runner: any SyncRunner, rootID: UUID, rootPath: String, abandoning: Bool) async {
         defer { choiceRuntime.task = nil }
         // Drain captured old folder writes before recovery (#183): while blocked no new selection or rename starts.
         await awaitScopeWrites()
         guard choiceIsLive(serial, stamp) else { return }
+        // No recovery starts once a quit was asked for.
+        guard !intake.isClosing else {
+            state.choices.isRecovering = false
+            return
+        }
         do {
             if abandoning {
                 try await runner.abandonPendingModuleMoves(rootID: rootID, rootPath: rootPath)

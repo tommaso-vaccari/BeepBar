@@ -19,6 +19,8 @@ import BeepbarEngine
         let database: SyncDatabase
         let rootID: UUID
         let storeFolder: URL
+        /// Shared by the launches of one installation, as a relaunch finds it.
+        let defaultsSuite = WeBeepAuthenticationController.throwawayDefaultsSuite()
 
         static func make() async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appending(path: "SavedCourseListTests-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -49,7 +51,7 @@ import BeepbarEngine
             WeBeepAuthenticationController(
                 testRootURL: root, database: database, rootID: rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
-                credentialVault: vault, deleteCredential: {},
+                credentialVault: vault, deleteCredential: {}, defaults: UserDefaults(suiteName: defaultsSuite),
                 courseListStore: store()
             )
         }
@@ -78,7 +80,10 @@ import BeepbarEngine
             try CourseListSnapshotCodec.decode(Data(contentsOf: file), expecting: identity(token: token), now: Date())
         }
 
-        func remove() { try? FileManager.default.removeItem(at: root) }
+        func remove() {
+            try? FileManager.default.removeItem(at: root)
+            removeTestDefaults(defaultsSuite)
+        }
     }
 
     /// What the window shows each time `courseListFreshness` changes.
@@ -739,7 +744,7 @@ import BeepbarEngine
         try await install.save([course(1, "Analisi")], token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
 
-        let controller = install.launch(token: token)
+        let controller = install.launch(vault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }))
         await controller.applyBootstrapWithoutCredentialForTesting()
         await controller.waitForCourseListWriteForTesting()
         #expect(!controller.hasStoredCredential)
@@ -757,7 +762,8 @@ import BeepbarEngine
         try await install.save([course(1, "Analisi")], token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
 
-        let controller = install.launch(token: token)
+        let error: CredentialStorageError = corrupt ? .corrupt : .absent
+        let controller = install.launch(vault: CredentialVault(read: { _ in throw error }, write: { _ in }))
         await controller.applyBootstrapWithoutCredentialForTesting(recoveryBlocked: true, corrupt: corrupt)
         await controller.waitForCourseListWriteForTesting()
         #expect(controller.recoveryBlocked)
@@ -945,6 +951,7 @@ import BeepbarEngine
         let before = try await install.database.scopes(rootID: install.rootID)
 
         let controller = install.launch(token: token)
+        await controller.applyBootstrapWithCredentialForTesting()
         await controller.restoreSavedCourseListForTesting()
         #expect(controller.isShowingSavedCourseList)
         #expect(controller.courses.map(\.displayName).contains("Analisi matematica"))

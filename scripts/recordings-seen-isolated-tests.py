@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
     app.mkdir(parents=True)
     for name in (
         "RecordingsController.swift", "RecordingsSessionStore.swift", "RecordingsStudyState.swift",
-        "RecmanWebSession.swift", "RecmanScripts.swift", "WebexStreamResolver.swift",
+        "RecmanWebSession.swift", "WebexURLSessionTransport.swift",
         "RecordingPlayerController.swift", "RecordingPlayerControls.swift", "RecordingNowPlaying.swift",
         "PlayerZoom.swift", "RecordingsWatchProgressModel.swift",
         # The player and the controller drive enhanced audio.

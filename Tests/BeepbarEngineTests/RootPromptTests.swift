@@ -58,9 +58,12 @@ struct RootPromptTests {
         }
     }
 
-    /// The name on screen would be another person's.
-    @Test func aQuestionForAnotherAccountIsNotShown() {
-        #expect(prompt(.noRoot, question(userID: 8)) == nil)
+    /// The token was replaced behind the engine: the question stays, without a name that is not its own.
+    @Test func aQuestionForAnotherAccountDoesNotUseTheNameOnScreen() throws {
+        let asked = question(userID: 8)
+        let prompt = try #require(prompt(.noRoot, asked))
+        #expect(prompt.confirmation == asked)
+        #expect(prompt.message.italian.contains("del tuo account") && !prompt.message.italian.contains("Ada Prova"))
     }
 
     @Test func aRelaunchThatDoesNotKnowTheIdYetStillAsks() {
@@ -72,6 +75,8 @@ struct RootPromptTests {
             let prompt = try #require(prompt(state))
             #expect(prompt.confirmation == nil)
             #expect(prompt.actions == [.chooseAnotherFolder, .signInWithOriginalAccount])
+            #expect(prompt.message.italian.hasSuffix("I file già presenti restano."))
+            #expect(prompt.message.english.hasSuffix("The files already there stay."))
             #expect(!prompt.message.italian.contains("Ada Prova") && !prompt.message.english.contains("Ada Prova"))
         }
         #expect(prompt(.differentOwner) == prompt(.conflictingEvidence))
@@ -83,7 +88,7 @@ struct RootPromptTests {
             case .noRoot, .unverified, .authorized: #expect(prompt(state) == nil)
             default:
                 let prompt = try #require(prompt(state))
-                #expect(prompt.actions.contains(.chooseAnotherFolder))
+                #expect(prompt.actions.contains(.chooseAnotherFolder) || prompt.actions == [.chooseFolder])
                 #expect(prompt.menuLine != nil)
             }
         }
@@ -108,6 +113,19 @@ struct RootPromptTests {
         #expect(prompt.opensByItself(declined: question(userID: 8)))
         #expect(prompt.opensByItself(declined: question(siteID: "unimi")))
         #expect(try #require(self.prompt(.unusable)).opensByItself(declined: nil) == false)
+    }
+
+    /// Only picking it again brings a withdrawn question back.
+    @Test func aWithdrawnQuestionSaysToPickTheFolderAgain() throws {
+        let prompt = try #require(prompt(.needsConfirmation(.unownedRecords)))
+        #expect(prompt.confirmation == nil && prompt.actions == [.chooseFolder])
+        #expect(prompt.message.italian == "Scegli di nuovo «Vecchia» per confermarla, oppure usa un'altra cartella.")
+        #expect(prompt.message.english == "Choose “Vecchia” again to confirm it, or use another folder.")
+    }
+
+    @Test func theApprovedButtons() {
+        #expect(RootPrompt.Action.confirm(question()).title == BilingualText("Usa questa cartella", "Use this folder"))
+        #expect(RootPrompt.Action.chooseAnotherFolder.title.italian == "Scegli un'altra cartella…")
     }
 
     @Test func aVolumeRootIsNamedByItsPath() throws {

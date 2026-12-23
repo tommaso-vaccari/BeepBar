@@ -139,6 +139,21 @@ struct EngineRootOwnershipTests {
         #expect(try await install.database.rootOwner(id: install.rootID) == Self.owner)
     }
 
+    /// Picking another folder withdraws the question; what the prompt then says to do brings it back (#621).
+    @Test func pickingTheFolderAgainBringsAWithdrawnQuestionBack() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        let path = try #require(app.snapshot.root.path)
+        let refused = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        await app.choose(refused)
+        #expect(app.snapshot.root.confirmation == nil)
+        #expect(RootPrompt(app.snapshot)?.actions == [.chooseFolder])
+        await app.choose(URL(fileURLWithPath: path, isDirectory: true))
+        #expect(RootPrompt(app.snapshot)?.confirmation != nil)
+    }
+
     @Test func aLaterSignInNeverBindsByItself() async throws {
         let install = try await Install.make(owned: false)
         defer { install.remove() }

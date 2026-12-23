@@ -6,18 +6,25 @@ import Foundation
 ///
 /// Built from a snapshot, so it is never older than the state it describes. The texts can contain the
 /// account name and the folder name: never log them.
+///
+/// It does not cover `courses.rootError`: a folder just picked that could not be used, or a confirmation
+/// that failed. A host must show that next to its folder control, because the folder in use (and so this
+/// prompt) can be unchanged.
 public struct RootPrompt: Sendable, Equatable {
     public enum Action: Sendable, Equatable {
         /// Send `.confirmRootOwnership` with this value, unchanged. The engine refuses it when the account
         /// or the folder changed meanwhile; the host then shows the prompt of the new snapshot.
         case confirm(RootConfirmation)
         case chooseAnotherFolder
+        /// The same folder picker, where picking the same folder again is one of the answers.
+        case chooseFolder
         case signInWithOriginalAccount
 
         public var title: BilingualText {
             switch self {
             case .confirm: BilingualText("Usa questa cartella", "Use this folder")
             case .chooseAnotherFolder: BilingualText("Scegli un'altra cartella…", "Choose another folder…")
+            case .chooseFolder: BilingualText("Scegli la cartella…", "Choose the folder…")
             case .signInWithOriginalAccount: BilingualText("Accedi con l'account originale", "Sign in with the original account")
             }
         }
@@ -48,11 +55,11 @@ public struct RootPrompt: Sendable, Equatable {
         case .authorized, .unverified: false
         }
         if let confirmation = root.confirmation {
-            // The question names the account on screen, so it must be the one that would become the owner.
-            // The id is unknown (`nil`) after a relaunch with a stored sign-in: the question still stands.
-            if let userID = account.userID, Int64(userID) != confirmation.userID { return nil }
+            // Name only the account that would become the owner. The id is unknown (`nil`) after a relaunch
+            // with a stored sign-in; the engine publishes no name it does not know to be current.
+            let isOther = account.userID.map { Int64($0) != confirmation.userID } ?? false
             title = BilingualText("Vuoi usare questa cartella con il tuo account?", "Use this folder with your account?")
-            message = Self.question(confirmation, name: account.displayName)
+            message = Self.question(confirmation, name: isOther ? nil : account.displayName)
             actions = [.confirm(confirmation), .chooseAnotherFolder]
             menuLine = blocked ? BilingualText("Conferma la cartella per sincronizzare", "Confirm the folder to sync") : nil
             return
@@ -60,12 +67,14 @@ public struct RootPrompt: Sendable, Equatable {
         switch root.state {
         case .noRoot, .unverified, .authorized: return nil
         case .needsConfirmation:
-            // Nothing to confirm right now (the question was withdrawn): the engine asks again at the next check.
+            let name = root.path.map(Self.folderName)
+            // The question was withdrawn when another folder was picked. A refresh does not bring it back;
+            // picking this folder again does.
             title = BilingualText("Questa cartella va confermata", "This folder needs to be confirmed")
             message = BilingualText(
-                "Aggiorna i corsi quando sei online per confermarla, oppure scegli un'altra cartella.",
-                "Refresh the courses when online to confirm it, or choose another folder.")
-            actions = [.chooseAnotherFolder]
+                "\(name.map { "Scegli di nuovo «\($0)»" } ?? "Sceglila di nuovo") per confermarla, oppure usa un'altra cartella.",
+                "Choose \(name.map { "“\($0)”" } ?? "it") again to confirm it, or use another folder.")
+            actions = [.chooseFolder]
         case .differentOwner, .conflictingEvidence:
             // Never says whose it is.
             title = BilingualText("Questa cartella è collegata a un altro account", "This folder is linked to another account")
@@ -82,8 +91,8 @@ public struct RootPrompt: Sendable, Equatable {
     }
 
     /// Whether a host may show the question without being asked. `declined` is the question the student
-    /// cancelled last in this launch; the host forgets it when the student picks a folder. The menu and the
-    /// folder page open the prompt in any case.
+    /// cancelled last in this launch; the host forgets it when the student picks a folder. The folder page
+    /// opens the prompt in any case, and so does the menu when there is a `menuLine`.
     public func opensByItself(declined: RootConfirmation?) -> Bool {
         guard let confirmation else { return false }
         guard let declined else { return true }
@@ -108,9 +117,5 @@ public struct RootPrompt: Sendable, Equatable {
         }
     }
 
-    /// The folder's own name; the whole path for a volume root, which has none.
-    private static func folderName(_ path: String) -> String {
-        let name = URL(fileURLWithPath: path).lastPathComponent
-        return name.isEmpty || name == "/" ? path : name
-    }
+    private static func folderName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
 }

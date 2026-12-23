@@ -33,6 +33,27 @@ struct SyncDatabaseTests {
         #expect(try await database.weekStarts(rootID: rootID) == ["new": "2025-10-06"])
     }
 
+    /// A change of university turns the courses off and leaves the exclusions with the folder.
+    @Test func disablingScopesKeepsExclusionsAndOtherRoots() async throws {
+        let folder = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = try SyncDatabase(url: folder.appendingPathComponent("state.sqlite"))
+        let roots = [UUID(), UUID()]
+        for (index, root) in roots.enumerated() {
+            try await database.registerRoot(id: root, canonicalPath: folder.path + "/root-\(index)")
+            try await database.upsertScope(SyncScope(rootID: root, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+            try await database.beginExclusion(rootID: root, ExcludedItem(remoteID: "excluded", courseID: 1, moduleID: 10,
+                relativePath: try RelativePath("Course/file.pdf"), baseSHA256: "base", remoteRevision: "v1", placement: nil,
+                userPlacement: nil, localSHA256: "base", isLocallyModified: false, identity: DirectoryIdentity(device: 1, inode: 2),
+                trashLocation: nil, latestRemoteRevision: "v1", remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing))
+            try await database.completeExclusion(rootID: root, remoteID: "excluded", at: nil, trashLocation: nil)
+        }
+        try await database.disableScopes(rootID: roots[0])
+        #expect(try await database.scope(rootID: roots[0], courseID: 1)?.enabled == false)
+        #expect(try await database.scope(rootID: roots[1], courseID: 1)?.enabled == true)
+        #expect(try await database.excludedItems(rootID: roots[0]).map(\.remoteID) == ["excluded"])
+    }
+
     /// Account retirement forgets exclusions for all roots (including a pending Trash), while
     /// retaining registered roots, scopes, unrelated baselines and bytes for later adoption.
     @Test func forgetAllExclusionsRetiresEveryRootOnly() async throws {

@@ -177,6 +177,7 @@
       "credentialExpired": false,
       "enabledCourseIds": [101, 102, 103, 104]
     },
+    "pendingChoices": {"schemaVersion": 1, "generation": 1, "count": 0, "items": []},
     "course:101": {
       "schemaVersion": 1,
       "generation": 1,
@@ -401,6 +402,27 @@
   "boards": {
     "SelfTest": {"tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5}},
     "WinTray": {},
+    "WinNews": {
+      "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3},
+      "syncStatus": {"phase": "conflicts", "conflictCount": 3},
+      "news": { "counts": {"all": 9, "lessons": 3, "files": 6, "toResolve": 3}, "items": [
+        {"id": "n1", "courseId": 101, "kind": "added", "title": "Lecture 24 - Graph neural networks.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-02T08:58:00Z"},
+        {"id": "n2", "courseId": 101, "kind": "added", "title": "Problem set 9.pdf", "folder": "Problem set", "detail": "Problem set", "date": "2026-12-02T09:41:00Z"},
+        {"id": "n3", "courseId": 102, "kind": "added", "title": "Lab 08 - MPI collectives.pdf", "folder": "Laboratori", "detail": "Laboratori", "date": "2026-12-02T08:30:00Z"},
+        {"id": "n4", "courseId": 104, "kind": "added", "title": "Lecture 16 - Navier-Stokes.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-02T07:12:00Z"},
+        {"id": "n5", "courseId": 101, "kind": "lesson", "title": "Graph neural networks", "folder": "", "detail": "Lezione 24", "date": "2026-12-01T13:15:00Z"},
+        {"id": "n6", "courseId": 101, "kind": "moved", "title": "Lecture 15 - Gradient descent.pdf", "folder": "Slide", "detail": "Slide", "date": "2026-12-01T16:05:00Z"},
+        {"id": "n7", "courseId": 101, "kind": "added", "title": "Lab 07 - Autodiff.ipynb", "folder": "Esercitazioni", "detail": "Esercitazioni", "date": "2026-12-01T17:20:00Z"},
+        {"id": "n8", "courseId": 101, "kind": "updated", "title": "Exam 2025-06-16.pdf", "folder": "Esami", "detail": "Esami", "date": "2026-12-01T16:05:00Z"},
+        {"id": "n9", "courseId": 102, "kind": "lesson", "title": "Testing and CI", "folder": "", "detail": "Lezione 20", "date": "2026-12-01T09:15:00Z"},
+        {"id": "n10", "courseId": 104, "kind": "lesson", "title": "Navier–Stokes", "folder": "", "detail": "Lezione 16", "date": "2026-12-01T07:15:00Z"}
+      ] },
+      "pendingChoices": { "count": 3, "items": [
+        {"id": "conflict-00000000-0000-0000-0000-000000000101", "kind": "conflict", "courseId": 101, "path": "NAML/I tuoi file/Homework 3.ipynb", "name": "Homework 3.ipynb", "directory": "NAML/I tuoi file", "detectedAt": "2026-12-02T09:32:00Z", "isLocallyModified": true, "options": ["keepLocal", "useRemote"]},
+        {"id": "change-00000000-0000-0000-0000-000000000102", "kind": "remoteRemoved", "courseId": 101, "path": "NAML/Esami/Exam rules 2025.pdf", "name": "Exam rules 2025.pdf", "directory": "NAML/Esami", "detectedAt": "2026-12-02T09:32:00Z", "isLocallyModified": false, "options": ["keep", "trash"]},
+        {"id": "change-00000000-0000-0000-0000-000000000103", "kind": "remoteMoved", "courseId": 102, "path": "AMSC/Slide/Lecture 08 - Stencils.pdf", "name": "Lecture 08 - Stencils.pdf", "directory": "AMSC/Slide", "detectedAt": "2026-12-02T09:32:00Z", "isLocallyModified": true, "options": ["moveMine", "leaveHere"]}
+      ] }
+    },
     "WinShortcuts": {
       "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3}, "syncStatus": {"phase": "conflicts", "conflictCount": 3},
       "news": {"counts": {"all": 9, "lessons": 4, "files": 5, "toResolve": 3}}

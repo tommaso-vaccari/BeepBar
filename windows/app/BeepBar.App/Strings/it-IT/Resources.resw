@@ -72,6 +72,15 @@
   <data name="KeyEnter" xml:space="preserve"><value>Invio</value><comment>Key cap</comment></data>
   <data name="KeyShift" xml:space="preserve"><value>Maiusc</value><comment>Key cap</comment></data>
   <data name="LanguageTag" xml:space="preserve"><value>it-IT</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
+  <data name="NewsBusy" xml:space="preserve"><value>BeepBar sta finendo un’altra operazione. Riprova tra poco.</value><comment>What's New, a choice made while the engine is busy</comment></data>
+  <data name="NewsConflict" xml:space="preserve"><value>L’hai modificato sul PC e su {0} è arrivata una nuova versione.</value><comment>{0=platform} What's New, pending choice (the Mac says Mac)</comment></data>
+  <data name="NewsFilter" xml:space="preserve"><value>Filtra le novità</value><comment>What's New, name of the filter button for Narrator</comment></data>
+  <data name="NewsKeepDetail" xml:space="preserve"><value>Resta sul PC come file tuo</value><comment>What's New, under «Tieni» (the Mac says Mac)</comment></data>
+  <data name="NewsKeepMineDetail" xml:space="preserve"><value>La copia sul PC resta com’è</value><comment>What's New, under «Mantieni la mia» (the Mac says Mac)</comment></data>
+  <data name="NewsLastSync" xml:space="preserve"><value>Ultima sincronizzazione: {0}</value><comment>{0=when} What's New, above the list; the Mac pair is interpolated and cannot be converted</comment></data>
+  <data name="NewsMoved" xml:space="preserve"><value>Su {0} ora è in un’altra cartella. L’hai modificato, quindi è rimasto qui.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
+  <data name="NewsRemoved" xml:space="preserve"><value>Rimosso</value><comment>What's New, status of a file that left the platform</comment></data>
+  <data name="NewsReuploaded" xml:space="preserve"><value>Su {0} è stato ricaricato in un’altra cartella. La tua copia è modificata. Prima di spostarla nel Cestino o sostituire quella nuova, BeepBar verifica che il download sia disponibile.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>

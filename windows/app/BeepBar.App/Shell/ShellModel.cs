@@ -48,7 +48,8 @@ internal sealed class ShellModelBuilder(EngineText text)
             model.ToWatch == 0 ? null : text.Plural("1_lesson_to_watch_b498f1", "lessons_to_watch_b3e20a", model.ToWatch),
             model.NewFiles == 0 ? null : text.Files(model.NewFiles))),
         ShellPageKind.Watchlist => (text["watchlist_c24fbf"], ""),
-        ShellPageKind.News => (text["what_s_new_4e976d"], ""),
+        ShellPageKind.News => (text["what_s_new_4e976d"], EngineText.Join(
+            model.News == 0 ? null : text.Format("since_the_last_sync_3bfdfd", model.News), model.ToResolve == 0 ? null : text.Format("to_resolve_ab4342", model.ToResolve))),
         ShellPageKind.Settings => (text["settings_456822"], ""),
         _ => model.Courses.FirstOrDefault(course => course.Id == page.CourseId) is { } open ? (open.ShortName, open.Name) : ("", ""),
     };

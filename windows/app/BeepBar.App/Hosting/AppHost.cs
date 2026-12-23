@@ -28,6 +28,7 @@ internal sealed partial class AppHost
     private readonly EngineText _texts;
     private ShellPreferences _look;
     private ShellSession? _shell;
+    private NewsSession? _news;
     private FrameworkElement? _panelRoot;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
@@ -100,11 +101,12 @@ internal sealed partial class AppHost
         if (_main is null)
         {
             _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-            var view = new ShellView(_shell, _strings.GetString, Perform, _look.Theme, SetTheme);
+            _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer);
+            var view = new ShellView(_shell, _news, _strings.GetString, Perform, _look.Theme, SetTheme);
             _shell.Open();
             _main = new MainWindow(view);
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); (_main, _shell) = (null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _shell.Close(); _news.Close(); (_main, _shell, _news) = (null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
@@ -145,7 +147,11 @@ internal sealed partial class AppHost
             case PanelCommand.OpenFolder: OpenFolder(); return true;
             case PanelCommand.Quit: Quit(); return true;
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
-            case PanelCommand.OpenNews or PanelCommand.Resolve: OpenWindow(new(ShellPageKind.News)); return true;
+            case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
+            case PanelCommand.Resolve:
+                OpenWindow(new(ShellPageKind.News));
+                _news?.Show(NewsTab.Resolve);
+                return true;
             case PanelCommand.OpenCourse or PanelCommand.OpenCourseFiles: OpenWindow(ShellPage.Course(action.CourseId)); return true;
             case PanelCommand.OpenApp: OpenWindow(); return true;
             // The Core has no command for these yet: BeepBar opens where the user can go on.
@@ -182,15 +188,23 @@ internal sealed partial class AppHost
         catch (JsonException error) { Debug.WriteLine(error); }
         if (settings?.RootPath is not { Length: > 0 } root) { OpenWindow(); return; }
         // Off the UI thread: a folder on a network drive that is away takes seconds to answer.
-        bool opened = await Task.Run(() =>
-        {
-            if (!Directory.Exists(root)) return false;
-            string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-            try { Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { root } })?.Dispose(); }
-            catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy
-            return true;
-        });
+        bool opened = await Task.Run(() => Directory.Exists(root) && Explore($"\"{Path.TrimEndingDirectorySeparator(root)}\""));
         if (!opened && !_quitting) OpenWindow(); // while quitting it would start BeepBar again
+    }
+
+    /// <summary>A file marked in its folder, or the courses folder when the file is gone.</summary>
+    private async void ShowInExplorer(string file)
+    {
+        // A name cannot contain a quote, so the path cannot end the argument.
+        if (!await Task.Run(() => File.Exists(file) && Explore($"/select,\"{file}\""))) OpenFolder();
+    }
+
+    private static bool Explore(string arguments)
+    {
+        string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        try { Process.Start(new ProcessStartInfo(explorer, arguments))?.Dispose(); }
+        catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy
+        return true;
     }
 
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
@@ -261,12 +275,14 @@ internal sealed partial class AppHost
         host.TrayChanged += _tray.Update;
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
+        host.Published += kind => _news?.Published(kind);
         host.ReadTray();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {
             _panel.Published(EngineEventKind.Settings);
             _shell?.EngineStarted();
+            _news?.EngineStarted();
         });
         return host;
     }

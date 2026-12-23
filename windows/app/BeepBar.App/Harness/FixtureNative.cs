@@ -6,6 +6,9 @@ namespace BeepBar.App;
 /// <summary>An engine that never changes: it answers reads from a board's documents, accepts every command and only ever reports that it stopped.</summary>
 internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long Argument), string> documents) : IBeepbarNative
 {
+    /// <summary>What a choice does to the documents, for a check that clicks one.</summary>
+    public Func<string, int, int>? Resolve { get; init; }
+
     private delegate* unmanaged<nint, int, ulong, void> _observer;
     private nint _context;
 
@@ -51,6 +54,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
 
     public int EngineSyncStart(nint engine, int scope, long courseId) => Status.Ok;
     public int EngineSyncCancel(nint engine) => Status.Ok;
+    public int ChoiceResolve(nint engine, string choiceId, int option) => Resolve?.Invoke(choiceId, option) ?? Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

@@ -1,0 +1,308 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using BeepBar.App;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.Tests;
+
+/// <summary>The page «Novità»: what it lists, and that a file is only touched by the option the user clicked.</summary>
+public sealed class NewsSessionTests : IDisposable
+{
+    private static Dictionary<string, string> Texts(string language) =>
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
+            .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
+
+    private readonly Dictionary<(int Model, long Argument), string> _documents = Documents();
+    private readonly List<NewsPage> _drawn = [];
+    private readonly List<ShellPage> _went = [];
+    private readonly List<string> _revealed = [];
+    private readonly List<(string Id, int Option)> _resolved = [];
+    private readonly Engine _engine;
+    private int _answer = Status.Ok;
+    private bool _running = true;
+
+    public NewsSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
+    {
+        Resolve = (id, option) => { _resolved.Add((id, option)); return _answer; },
+    }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+
+    public void Dispose() => _engine.Dispose();
+
+    private static Dictionary<(int, long), string> Documents()
+    {
+        using var json = typeof(NewsSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
+        return new ParityFixtures(json).Documents("WinNews");
+    }
+
+    private NewsSession Session(string language = "it")
+    {
+        var texts = Texts(language);
+        var builder = new NewsBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
+        var session = new NewsSession(() => _running ? _engine : null, builder, _went.Add, _revealed.Add);
+        session.Open(_drawn.Add);
+        return session;
+    }
+
+    private NewsPage Shown => _drawn[^1];
+    private IEnumerable<NewsRow> Rows => Shown.Lines.OfType<NewsRow>();
+
+    /// <summary>Changes one model as the engine would, and says so.</summary>
+    private void Publish(NewsSession session, int model, int kind, Action<JsonObject> change)
+    {
+        var document = JsonNode.Parse(_documents[(model, 0)])!.AsObject();
+        change(document);
+        _documents[(model, 0)] = document.ToJsonString();
+        session.Published(kind);
+    }
+
+    [Fact]
+    public void The_list_is_grouped_by_day_as_on_the_board()
+    {
+        Session();
+        Assert.Equal(["Oggi 4", "Ieri 6"], Shown.Lines.OfType<NewsDay>().Select(day => $"{day.Title} {day.Count}"));
+        Assert.Equal(
+        [
+            "NAML | Lecture 24 - Graph neural networks.pdf | Slide | Nuovo | oggi 09:58",
+            "NAML | Problem set 9.pdf | Problem set | Nuovo | oggi 10:41",
+            "AMSC | Lab 08 - MPI collectives.pdf | Laboratori | Nuovo | oggi 09:30",
+            "NMPDE | Lecture 16 - Navier-Stokes.pdf | Slide | Nuovo | oggi 08:12",
+            "NAML | Lezione 24 · Graph neural networks | mar 1 dic | Lezione nuova | ieri",
+            "NAML | Lecture 15 - Gradient descent.pdf | Slide | Spostato | ieri 17:05",
+            "NAML | Lab 07 - Autodiff.ipynb | Esercitazioni | Nuovo | ieri 18:20",
+            "NAML | Exam 2025-06-16.pdf | Esami | Aggiornato | ieri 17:05",
+            "AMSC | Lezione 20 · Testing and CI | mar 1 dic | Lezione nuova | ieri",
+            "NMPDE | Lezione 16 · Navier–Stokes | mar 1 dic | Lezione nuova | ieri",
+        ], Rows.Select(row => $"{row.Course} | {row.Title} | {row.Detail} | {row.Status} | {row.Time}"));
+        Assert.Equal((3, 6, 3), (Shown.Lessons, Shown.Files, Shown.ToResolve));
+        Assert.Equal("Ultima sincronizzazione: oggi alle 10:42", Shown.LastSync);
+    }
+
+    [Fact]
+    public void An_older_day_has_its_date()
+    {
+        var session = Session();
+        Publish(session, Model.News, EngineEventKind.News, news =>
+        {
+            foreach (var item in news["items"]!.AsArray()) item!["date"] = "2026-11-28T08:00:00Z";
+        });
+        Assert.Equal("28 nov 2026", Assert.Single(Shown.Lines.OfType<NewsDay>()).Title);
+        Assert.Equal("28 nov 09:00", Rows.First().Time);
+        Assert.Equal("28 nov 2026", Rows.First(row => row.IsLesson).Time);
+    }
+
+    [Fact]
+    public void A_file_that_failed_says_where_and_why()
+    {
+        var session = Session();
+        Publish(session, Model.News, EngineEventKind.News, news =>
+        {
+            var item = news["items"]![0]!;
+            (item["kind"], item["detail"]) = ("failed", "Download non riuscito");
+        });
+        Assert.Equal(("Slide · Download non riuscito", NewsTone.Warning, "Non aggiornato"), (Rows.First().Detail, Rows.First().Tone, Rows.First().Status));
+    }
+
+    [Theory]
+    [InlineData(nameof(NewsTab.All), 3, 10)]
+    [InlineData(nameof(NewsTab.Lessons), 0, 3)]
+    [InlineData(nameof(NewsTab.Files), 0, 7)]
+    [InlineData(nameof(NewsTab.Resolve), 3, 0)]
+    public void A_tab_shows_its_own(string tab, int cards, int rows)
+    {
+        Session().Show(Enum.Parse<NewsTab>(tab));
+        Assert.Equal((tab, cards, rows), (Shown.Tab.ToString(), Shown.Cards.Count, Rows.Count()));
+        Assert.Null(Shown.Empty);
+        Assert.Equal(3, Shown.ToResolve); // the count stays whatever is open
+    }
+
+    [Theory]
+    [InlineData(nameof(NewsFilter.New), 8)] // a new lesson is new, as on the Mac
+    [InlineData(nameof(NewsFilter.Updated), 1)]
+    [InlineData(nameof(NewsFilter.Problems), 0)]
+    public void A_filter_never_hides_a_choice(string filter, int rows)
+    {
+        Session().SetFilter(Enum.Parse<NewsFilter>(filter));
+        Assert.Equal((3, rows), (Shown.Cards.Count, Rows.Count()));
+        Assert.Equal(rows == 0 ? "Niente in “Problemi”" : null, Shown.Empty?.Title);
+    }
+
+    [Fact]
+    public void An_empty_page_says_why()
+    {
+        var session = Session();
+        session.Show(NewsTab.Files);
+        Publish(session, Model.News, EngineEventKind.News, news => news["items"] = new JsonArray());
+        Assert.Equal("Nessun corso con nuovi materiali", Shown.Empty?.Title);
+        session.Show(NewsTab.Lessons);
+        Assert.Equal("Nessuna lezione nuova", Shown.Empty?.Title);
+        session.Show(NewsTab.All);
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["lastSyncAt"] = null);
+        Assert.Equal(("Nessuna sincronizzazione recente", ""), (Shown.Empty?.Title, Shown.LastSync));
+        session.Show(NewsTab.Resolve);
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => (choices["count"], choices["items"]) = (0, new JsonArray()));
+        Assert.Equal("Nessun file da risolvere.", Shown.Empty?.Title);
+    }
+
+    [Fact]
+    public void A_card_says_what_happened_and_what_each_option_does()
+    {
+        Session();
+        Assert.Equal(
+        [
+            "Homework 3.ipynb (NAML · I tuoi file, 1) L’hai modificato sul PC e su WeBeep è arrivata una nuova versione. [Rilevato 10:32]",
+            "Exam rules 2025.pdf (NAML · Esami, 1) Non è più su WeBeep. []",
+            "Lecture 08 - Stencils.pdf (AMSC · Slide, 0) Su WeBeep ora è in un’altra cartella. L’hai modificato, quindi è rimasto qui. []",
+        ], Shown.Cards.Select(card => $"{card.Name} ({card.Place}, {card.Hue}) {card.Message} [{card.Detected}]"));
+        Assert.Equal(
+        [
+            "Mantieni la mia: La copia sul PC resta com’è", "Usa la versione remota: Sostituisce la copia locale",
+            "Tieni: Resta sul PC come file tuo", "Sposta nel Cestino: Si può recuperare dal Cestino",
+            "Sposta la mia versione: Con le tue modifiche; se il nome è preso, con un numero", "Lascia qui: Gli aggiornamenti arriveranno qui",
+        ], Shown.Cards.SelectMany(card => card.Options).Select(option => $"{option.Title}: {option.Subtitle}"));
+    }
+
+    [Fact]
+    public void The_Trash_of_a_reuploaded_file_takes_the_old_copy()
+    {
+        var session = Session();
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices =>
+        {
+            var item = choices["items"]![1]!;
+            (item["kind"], item["options"]) = ("remoteReuploaded", new JsonArray("replaceNewCopy", "keepBoth", "trash"));
+        });
+        Assert.Equal(
+        [
+            "Sostituisci la copia nuova con la mia versione: La copia nuova va nel Cestino",
+            "Tieni entrambe: La tua resta com’è, fuori dalla sincronizzazione",
+            "Sposta la mia nel Cestino: Resta la copia nuova",
+        ], Shown.Cards[1].Options.Select(option => $"{option.Title}: {option.Subtitle}"));
+    }
+
+    [Fact]
+    public void Another_university_has_Moodle()
+    {
+        var session = Session();
+        Publish(session, Model.Settings, EngineEventKind.Settings, settings => settings["moodleSite"] = "unipd-stem");
+        Assert.Equal("Non è più su Moodle.", Shown.Cards[1].Message);
+    }
+
+    [Fact]
+    public void Only_the_clicked_option_reaches_the_engine()
+    {
+        var session = Session();
+        var (first, last) = (Shown.Cards[0], Shown.Cards[2]);
+        foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
+        session.Show(NewsTab.Resolve);
+        Assert.Empty(_resolved);
+        session.Resolve(first, 1);
+        session.Resolve(last, 0);
+        Assert.Equal([(first.Id, 1), (last.Id, 0)], _resolved);
+        Assert.Null(Shown.Problem);
+        Assert.Equal(3, Shown.Cards.Count); // a card goes when the engine says that it is settled, not before
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => choices["items"]!.AsArray().RemoveAt(0));
+        Assert.Equal(["Exam rules 2025.pdf", "Lecture 08 - Stencils.pdf"], Shown.Cards.Select(card => card.Name));
+    }
+
+    [Fact]
+    public void A_choice_the_engine_refuses_says_so_until_the_next_one()
+    {
+        var session = Session();
+        _answer = Status.Busy;
+        session.Resolve(Shown.Cards[0], 0);
+        Assert.Equal("BeepBar sta finendo un’altra operazione. Riprova tra poco.", Shown.Problem);
+        _answer = Status.State;
+        session.Resolve(Shown.Cards[0], 0);
+        Assert.Equal("Impossibile completare la scelta. Nessun file è stato sovrascritto o cancellato definitivamente.", Shown.Problem);
+        _answer = Status.Ok;
+        session.Resolve(Shown.Cards[0], 0);
+        Assert.Null(Shown.Problem);
+    }
+
+    [Fact]
+    public void A_choice_that_is_already_settled_only_leaves_the_page()
+    {
+        var session = Session();
+        var card = Shown.Cards[0];
+        var document = JsonNode.Parse(_documents[(Model.PendingChoices, 0)])!;
+        document["items"]!.AsArray().RemoveAt(0);
+        _documents[(Model.PendingChoices, 0)] = document.ToJsonString();
+        _answer = Status.NotFound;
+        session.Resolve(card, 0);
+        Assert.Equal((2, null), (Shown.Cards.Count, Shown.Problem));
+    }
+
+    [Fact]
+    public void Choices_wait_while_a_sync_runs_and_its_progress_draws_nothing()
+    {
+        var session = Session();
+        Assert.False(Shown.Locked);
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => (tray["shellState"], tray["canStop"]) = ("syncing", true));
+        Assert.True(Shown.Locked);
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Empty(_resolved);
+        int drawn = _drawn.Count;
+        for (int i = 1; i <= 9; i++) Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["progress"] = i / 10.0);
+        Assert.Equal(drawn, _drawn.Count);
+    }
+
+    [Fact]
+    public void A_row_opens_its_course_only_while_the_window_lists_it()
+    {
+        var session = Session();
+        session.OpenCourse(Rows.First(row => row.Course == "AMSC"));
+        Assert.Equal([ShellPage.Course(102)], _went);
+        Publish(session, Model.Courses, EngineEventKind.Courses, courses => courses["courses"]!.AsArray().Single(course => (long)course!["id"]! == 102)!["isEnabled"] = false);
+        session.OpenCourse(Rows.First(row => row.CourseId == 102));
+        Assert.Single(_went);
+    }
+
+    [Fact]
+    public void A_card_shows_its_file_and_nothing_outside_the_courses_folder()
+    {
+        var session = Session();
+        Publish(session, Model.Settings, EngineEventKind.Settings, settings => settings["rootPath"] = @"C:\Corsi");
+        session.Reveal(Shown.Cards[0]);
+        Assert.Equal([@"C:\Corsi\NAML\I tuoi file\Homework 3.ipynb"], _revealed);
+        session.Reveal(Shown.Cards[0] with { Path = "../Altro/x.pdf" });
+        session.Reveal(Shown.Cards[0] with { Path = "C:/Windows/x.pdf" });
+        Assert.Single(_revealed);
+    }
+
+    [Fact]
+    public void A_closed_page_reads_nothing_and_opens_on_everything()
+    {
+        var session = Session();
+        session.Show(NewsTab.Resolve);
+        session.SetFilter(NewsFilter.New);
+        session.Close();
+        int drawn = _drawn.Count;
+        session.Published(EngineEventKind.News);
+        Assert.Equal(drawn, _drawn.Count);
+        session.Open(_drawn.Add);
+        Assert.Equal((NewsTab.All, NewsFilter.All), (Shown.Tab, Shown.Filter));
+    }
+
+    [Fact]
+    public void Without_an_engine_the_page_is_empty_and_a_click_is_harmless()
+    {
+        _running = false;
+        var session = Session();
+        Assert.True(Shown.Locked);
+        Assert.Equal("Nessuna sincronizzazione recente", Shown.Empty?.Title);
+        session.Resolve(new NewsCard("x", "x", "x", "", null, "", null, []), 0);
+        Assert.Empty(_resolved);
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal(3, Shown.Cards.Count);
+    }
+
+    [Fact]
+    public void In_English_too()
+    {
+        Session("en");
+        Assert.Equal("You edited it on your PC and a new version arrived on WeBeep.", Shown.Cards[0].Message);
+        Assert.Equal("Last sync: today at 10:42", Shown.LastSync);
+        Assert.Equal("Tue 1 Dec", Rows.ElementAt(4).Detail);
+    }
+}

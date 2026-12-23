@@ -221,6 +221,16 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
+    public void News_says_how_much_there_is()
+    {
+        var session = Session();
+        session.Go(new(ShellPageKind.News));
+        Assert.Equal(("Novità", "9 dall’ultima sincronizzazione · 3 da risolvere"), (Shown.Title, Shown.Subtitle));
+        Publish(session, Model.Tray, EngineEventKind.PendingChoices, tray => tray["pendingChoices"] = 0);
+        Assert.Equal("9 dall’ultima sincronizzazione", Shown.Subtitle);
+    }
+
+    [Fact]
     public void There_is_no_way_back_when_it_leads_nowhere()
     {
         var session = Session();

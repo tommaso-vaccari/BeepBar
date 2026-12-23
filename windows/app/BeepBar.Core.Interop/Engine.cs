@@ -73,6 +73,9 @@ public sealed unsafe class Engine : IDisposable
     public int SyncAll() => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 0, 0);
     /// <summary>Asks the running sync to stop. What it already downloaded stays.</summary>
     public int CancelSync() => _disposed ? Status.State : _native.EngineSyncCancel(_handle.DangerousGetHandle());
+    /// <summary>Carries out one of the options of a pending choice. The only call that can overwrite or move a file the user edited.</summary>
+    /// <param name="option">The index into the <c>options</c> of that choice in PENDING_CHOICES.</param>
+    public int ResolveChoice(string choiceId, int option) => _disposed ? Status.State : _native.ChoiceResolve(_handle.DangerousGetHandle(), choiceId, option);
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

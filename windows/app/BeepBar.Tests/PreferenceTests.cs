@@ -1,0 +1,40 @@
+using BeepBar.App;
+using Xunit;
+
+namespace BeepBar.Tests;
+
+public sealed class PreferenceTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "beepbar-" + Guid.NewGuid().ToString("N"));
+    private string File => Path.Combine(_folder, "new", "look.json");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder)) Directory.Delete(_folder, true);
+    }
+
+    [Fact]
+    public void ChoiceIsThereAtTheNextStart()
+    {
+        new ShellPreferences(ShellTheme.Dark).Save(File);
+        Assert.Equal(ShellTheme.Dark, ShellPreferences.Load(File).Theme);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{ broken")]
+    [InlineData("""{"Theme":9}""")]
+    [InlineData("""{"Theme":"Dark"}""")]
+    public void AnUnreadableFileMeansTheDefault(string? text)
+    {
+        if (text is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+            System.IO.File.WriteAllText(File, text);
+        }
+        Assert.Equal(ShellTheme.System, ShellPreferences.Load(File).Theme);
+        Assert.Equal(new PanelPreferences(), PanelPreferences.Load(File));
+    }
+}

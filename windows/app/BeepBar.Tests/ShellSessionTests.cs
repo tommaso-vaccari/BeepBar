@@ -1,0 +1,187 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using BeepBar.App;
+using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
+
+namespace BeepBar.Tests;
+
+/// <summary>What the main window shows around its pages, and where clicks lead, without a window.</summary>
+public sealed class ShellSessionTests : IDisposable
+{
+    private static readonly Dictionary<string, string> Italian =
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Resources.it.resw")).Root!.Elements("data")
+            .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
+
+    private readonly Dictionary<(int Model, long Argument), string> _documents = Documents("WinShortcuts");
+    private readonly List<ShellContent> _shown = [];
+    private readonly Engine _engine;
+    private int _reads;
+
+    public ShellSessionTests() => _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+
+    public void Dispose() => _engine.Dispose();
+
+    private static Dictionary<(int, long), string> Documents(string board)
+    {
+        using var json = typeof(ShellSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
+        return new ParityFixtures(json).Documents(board);
+    }
+
+    private ShellSession Session(bool engine = true)
+    {
+        var builder = new ShellModelBuilder(new EngineText(key => Italian[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
+        var session = new ShellSession(() => { _reads++; return engine ? _engine : null; }, builder);
+        session.Changed += _shown.Add;
+        session.Open();
+        return session;
+    }
+
+    private ShellContent Shown => _shown[^1];
+
+    /// <summary>Changes one model as the engine would, and says so.</summary>
+    private void Publish(ShellSession session, int model, int kind, Action<JsonObject> change)
+    {
+        var document = JsonNode.Parse(_documents[(model, 0)])!.AsObject();
+        change(document);
+        _documents[(model, 0)] = document.ToJsonString();
+        session.Published(kind);
+    }
+
+    [Fact]
+    public void The_navigation_lists_the_courses_with_what_is_new()
+    {
+        Session();
+        Assert.Equal(["NAML 4", "AMSC 2", "PC 0", "NMPDE 2"], Shown.Model.Courses.Select(course => $"{course.ShortName} {course.New}"));
+        Assert.Equal(["Fisica Tecnica", "Economia e organizzazione aziendale"], Shown.Model.Unsynced.Select(course => course.Name));
+        Assert.Equal((9, 3), (Shown.Model.News, Shown.Model.ToResolve));
+        Assert.Equal(("Fabio Zorloni", "FZ"), (Shown.Model.AccountName, Shown.Model.Initials));
+    }
+
+    [Theory]
+    [InlineData("WinTray", "Ok", "Aggiornato alle 10:42", false, true)]
+    [InlineData("WinTraySyncing", "Syncing", "Sincronizzazione…", true, true)]
+    [InlineData("WinTrayPending", "Warning", "Aggiornato alle 10:42", false, true)]
+    [InlineData("WinTrayPolimi", "Ok", "Aggiornato alle 10:42", false, true)]
+    [InlineData("WinTrayWebeep", "Warning", "Accesso a WeBeep scaduto", false, true)]
+    [InlineData("WinTrayOffline", "Paused", "Offline · riprovo", false, true)]
+    [InlineData("WinTraySaver", "Paused", "In pausa · Risparmio dati", false, true)]
+    [InlineData("WinTrayIncomplete", "Warning", "Incompleta · riprovo alle 11:42", false, true)]
+    [InlineData("WinTrayNoFolder", "Warning", "Manca la cartella", false, false)]
+    [InlineData("WinTrayNoRec", "Ok", "Aggiornato alle 10:42", false, true)]
+    public void The_sync_line_is_the_Macs(string board, string tone, string line, bool stop, bool enabled)
+    {
+        foreach (var (key, json) in Documents(board)) _documents[key] = json;
+        Session();
+        var sync = Shown.Model.Sync;
+        Assert.Equal((tone, line, stop, enabled), (sync.Tone.ToString(), sync.Line, sync.ShowsStop, sync.ButtonEnabled));
+    }
+
+    [Fact]
+    public void A_sync_that_is_stopping_cannot_be_stopped_again()
+    {
+        var session = Session();
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => (tray["icon"], tray["shellState"], tray["canStop"]) = ("cancelling", "syncing", true));
+        Assert.Equal((true, false), (Shown.Model.Sync.ShowsStop, Shown.Model.Sync.ButtonEnabled));
+    }
+
+    [Fact]
+    public void Each_page_has_its_title()
+    {
+        var session = Session();
+        Assert.Equal(("Home", "mercoledì 2 dicembre · 27 lezioni da guardare · 5 file nuovi"), (Shown.Title, Shown.Subtitle));
+        session.Go(ShellPage.Course(102));
+        Assert.Equal(("AMSC", "Advanced Methods for Scientific Computing"), (Shown.Title, Shown.Subtitle));
+        session.Go(new(ShellPageKind.News));
+        Assert.Equal("Novità", Shown.Title);
+        session.Go(new(ShellPageKind.Settings));
+        Assert.Equal(("Impostazioni", true), (Shown.Title, Shown.CanGoBack));
+        session.Back();
+        Assert.Equal("Novità", Shown.Title);
+    }
+
+    [Fact]
+    public void Home_counts_one_lesson_and_one_file_in_the_singular_and_leaves_out_zeros()
+    {
+        var session = Session();
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => (tray["toWatchTotal"], tray["newFilesTotal"]) = (1, 1));
+        Assert.Equal("mercoledì 2 dicembre · 1 lezione da guardare · 1 file nuovo", Shown.Subtitle);
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => (tray["toWatchTotal"], tray["newFilesTotal"]) = (0, 0));
+        Assert.Equal("mercoledì 2 dicembre", Shown.Subtitle);
+    }
+
+    [Fact]
+    public void A_course_that_stops_syncing_while_open_gives_way_to_Home()
+    {
+        var session = Session();
+        session.Go(ShellPage.Course(101));
+        Publish(session, Model.Courses, EngineEventKind.Courses, courses => courses["courses"]![0]!["isEnabled"] = false);
+        Assert.Equal((ShellPage.Home, "Home"), (Shown.Page, Shown.Title));
+        Assert.Equal(["AMSC", "PC", "NMPDE"], Shown.Model.Courses.Select(course => course.ShortName));
+    }
+
+    [Fact]
+    public void The_watchlist_belongs_to_Polimi()
+    {
+        var session = Session();
+        Assert.True(Shown.Model.HasWatchlist);
+        session.Go(new(ShellPageKind.Watchlist));
+        Publish(session, Model.Settings, EngineEventKind.Settings, settings => settings["moodleSite"] = "unipd-stem");
+        Assert.Equal((false, ShellPage.Home), (Shown.Model.HasWatchlist, Shown.Page));
+    }
+
+    [Fact]
+    public void The_digits_4_to_9_open_the_courses_in_order()
+    {
+        var session = Session();
+        session.OpenCourse(1);
+        Assert.Equal(ShellPage.Course(102), Shown.Page);
+        session.OpenCourse(4); // only four courses
+        Assert.Equal(ShellPage.Course(102), Shown.Page);
+    }
+
+    [Theory]
+    [InlineData("naml", "NAML")]
+    [InlineData(" METHODS ", "AMSC,NMPDE")]
+    [InlineData("fisica", "")] // not synced: it has no page
+    [InlineData("", "")]
+    public void Search_finds_courses_by_name(string query, string found) =>
+        Assert.Equal(found, string.Join(',', Opened().Search(query).Select(course => course.ShortName)));
+
+    private ShellSession Opened() => Session();
+
+    [Fact]
+    public void Progress_reads_only_the_sync_state()
+    {
+        var session = Session();
+        _reads = 0;
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(1, _reads);
+        session.Published(EngineEventKind.Notification);
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal(1, _reads);
+        session.Close();
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal(1, _reads);
+    }
+
+    [Fact]
+    public void Without_an_engine_the_window_still_opens()
+    {
+        Session(engine: false);
+        Assert.Equal(("Home", "mercoledì 2 dicembre"), (Shown.Title, Shown.Subtitle));
+        Assert.Equal((PanelTone.None, "", false), (Shown.Model.Sync.Tone, Shown.Model.Sync.Line, Shown.Model.Sync.ButtonEnabled));
+        Assert.Equal(("Non connesso", ""), (Shown.Model.AccountName, Shown.Model.Initials));
+        Assert.Empty(Shown.Model.Courses);
+    }
+
+    [Fact]
+    public void Every_shortcut_in_the_sheet_has_a_text_in_both_languages()
+    {
+        var groups = ShellShortcuts.Groups(key => Italian[key]);
+        Assert.Equal([9, 8, 9], groups.Select(group => group.Rows.Count));
+        Assert.Contains(groups[0].Rows, row => row.Label == "Sincronizza ora" && row.Keys.SequenceEqual(["Ctrl", "R"]));
+        Assert.All(groups.SelectMany(group => group.Rows), row => Assert.NotEmpty(row.Keys));
+    }
+}

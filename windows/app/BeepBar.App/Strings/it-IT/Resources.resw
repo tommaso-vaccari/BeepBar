@@ -68,6 +68,9 @@
   <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsUnset" xml:space="preserve"><value>Non configurato</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsYes" xml:space="preserve"><value>Sì</value><comment>Settings preview with live Core values</comment></data>
+  <data name="KeyDelete" xml:space="preserve"><value>Canc</value><comment>Key cap</comment></data>
+  <data name="KeyEnter" xml:space="preserve"><value>Invio</value><comment>Key cap</comment></data>
+  <data name="KeyShift" xml:space="preserve"><value>Maiusc</value><comment>Key cap</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>
@@ -76,6 +79,15 @@
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Collega le registrazioni di prova</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?</value><comment>Windows device wording for first run</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value><comment>Settings preview with live Core values</comment></data>
+  <data name="ShellFileRange" xml:space="preserve"><value>Intervallo di file</value><comment>Shortcuts, selecting files with Shift</comment></data>
+  <data name="ShellGoTo" xml:space="preserve"><value>Vai a</value><comment>View menu</comment></data>
+  <data name="ShellNoCourse" xml:space="preserve"><value>Nessun corso trovato</value><comment>Main window, search</comment></data>
+  <data name="ShellPageMissing" xml:space="preserve"><value>Questa pagina non è ancora pronta.</value><comment>Main window, until the page is built (#481-#486)</comment></data>
+  <data name="ShellShowInExplorer" xml:space="preserve"><value>Mostra in Esplora file</value><comment>Shortcuts (the Mac says Finder)</comment></data>
+  <data name="ShellStop" xml:space="preserve"><value>Ferma</value><comment>Main window, stops the running sync</comment></data>
+  <data name="ShellTheme" xml:space="preserve"><value>Tema dell'app</value><comment>View menu</comment></data>
+  <data name="ShellThemeSystem" xml:space="preserve"><value>Usa l'impostazione di sistema</value><comment>View menu</comment></data>
+  <data name="ShellView" xml:space="preserve"><value>Visualizza</value><comment>Main window, the button of the view menu</comment></data>
   <data name="TrayFileProgress" xml:space="preserve"><value>{0} di {1} file</value><comment>{0=files done, 1=files in total} Tray panel while syncing; the Mac pair is interpolated and cannot be converted</comment></data>
   <data name="TrayFolderMoved" xml:space="preserve"><value>spostata in Esplora file?</value><comment>Tray panel, the courses folder is missing (the Mac says Finder)</comment></data>
   <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} di {1} file · {2}</value><comment>{0=files done, 1=files in total, 2=current file} Tray panel preview</comment></data>

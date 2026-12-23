@@ -17,9 +17,6 @@ import Foundation
 /// C signature of `beepbar_engine_observer_t`: (context, event id, generation).
 public typealias EngineObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UInt64) -> Void
 
-// The `@_spi(Testing) public` declarations below are the seams of `EngineShimTests`: on Windows the tests link this
-// module statically but import it as a DLL, so only dllexported (public) symbols avoid lld warning LNK4217.
-
 /// Event ids. Append-only; they match the header.
 enum EngineEventID {
     static let syncStatus: Int32 = 1
@@ -40,7 +37,7 @@ enum EngineEventID {
 /// - `tagLock` guards `callbackThread`, the thread that is currently inside the callback. A `beepbar_*`
 ///   call from that thread is a reentrant call: it returns E_STATE before it touches `observerLock`,
 ///   so it cannot deadlock on the lock the callback already holds.
-@_spi(Testing) public final class EngineObserverGate: @unchecked Sendable {
+final class EngineObserverGate: @unchecked Sendable {
     private let observerLock = NSLock()
     private let tagLock = NSLock()
     private var callback: EngineObserverCallback?
@@ -48,7 +45,7 @@ enum EngineEventID {
     private var callbackThread: UInt64?
 
     /// Called on the engine's serial delivery context, one event at a time, in generation order.
-    public func deliver(_ event: EngineEvent, _ generation: UInt64) {
+    func deliver(_ event: EngineEvent, _ generation: UInt64) {
         guard let code = Self.eventID(event) else { return }
         observerLock.lock()
         defer { observerLock.unlock() }
@@ -110,9 +107,9 @@ func currentThreadToken() -> UInt64 {
 }
 
 /// One engine behind one C handle. Retained with `Unmanaged` from create until destroy.
-@_spi(Testing) public final class EngineHandle: @unchecked Sendable {
-    public let engine: BeepbarEngine
-    public let gate: EngineObserverGate
+final class EngineHandle: @unchecked Sendable {
+    let engine: BeepbarEngine
+    let gate: EngineObserverGate
     /// Encodes once per snapshot generation (#461).
     let readModels = ReadModelCache()
     private let lock = NSLock()
@@ -140,8 +137,8 @@ func currentThreadToken() -> UInt64 {
 /// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
 /// After destroy the slot stays claimed until the old engine is really gone (`LeasedSettingsFile`), so two
 /// engines never write the same data directory.
-@_spi(Testing) public final class EngineSlot: @unchecked Sendable {
-    public static let shared = EngineSlot()
+final class EngineSlot: @unchecked Sendable {
+    static let shared = EngineSlot()
     private let lock = NSLock()
     private var live = false
     private var waiters: [@Sendable () -> Void] = []
@@ -164,7 +161,7 @@ func currentThreadToken() -> UInt64 {
     }
 
     /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.
-    public func whenFree(_ body: @escaping @Sendable () -> Void) {
+    func whenFree(_ body: @escaping @Sendable () -> Void) {
         lock.lock()
         if live {
             waiters.append(body)
@@ -271,7 +268,7 @@ enum EngineFactory {
 }
 
 /// Returns the handle behind an opaque engine pointer, or nil for NULL.
-@_spi(Testing) public func engineHandle(_ pointer: UnsafeMutableRawPointer?) -> EngineHandle? {
+func engineHandle(_ pointer: UnsafeMutableRawPointer?) -> EngineHandle? {
     guard let pointer else { return nil }
     return Unmanaged<EngineHandle>.fromOpaque(pointer).takeUnretainedValue()
 }

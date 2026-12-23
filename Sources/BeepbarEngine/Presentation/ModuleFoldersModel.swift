@@ -12,7 +12,7 @@ extension ReadModels {
                 ("canChange", .bool(s.moduleChangeRefusal { _ in true } == nil)), ("problem", .string(sheet.problem?.text(for: language))),
                 ("modules", .array(sheet.rows.map { row in
                     .object([
-                        ("moduleId", .int(row.moduleID)), ("name", .string(row.name)), ("type", .string(row.moduleType)),
+                        ("moduleId", .int(row.moduleID)), ("name", .string(row.placeholder?.text(for: language) ?? row.name)), ("type", .string(row.moduleType)),
                         ("detail", .string(moduleDetail(row).text(for: language))), ("folder", .string(row.localFolder)), ("isAvailable", .bool(row.isAvailable)),
                     ])
                 })),

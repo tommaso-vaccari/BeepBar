@@ -203,8 +203,8 @@ int32_t beepbar_file_undo(beepbar_engine_t engine);
 /* restore 1: straight to the plan back to Moodle's layout, if the course has another one. Opening a course
    replaces the sheet of another. */
 int32_t beepbar_organize_open(beepbar_engine_t engine, int64_t course_id, int32_t restore);
-/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled because
-   the course could not be read); a newer request replaces the older. After a move, preview the
+/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled: the
+   course is still being read, or could not be); a newer request replaces the older. After a move, preview the
    sheet's "previous" layout to undo it. */
 int32_t beepbar_organize_preview(beepbar_engine_t engine, int32_t layout, int32_t move_edited_files);
 /* From the plan back to the choice; E_STATE from any other step. */
@@ -215,7 +215,7 @@ int32_t beepbar_organize_close(beepbar_engine_t engine);
 
 /* The folder of each module of a course. All async: MODULE_FOLDERS has the sheet, one at a time. Nothing
    moves before beepbar_module_folders_apply. _preview, _apply and _delete_rule are E_BUSY while the sheet
-   is loading or working. */
+   is loading or working, and E_NOT_FOUND once the course is gone from the list. */
 int32_t beepbar_module_folders_open(beepbar_engine_t engine, int64_t course_id);
 /* Plans a folder, relative to the course's; NULL goes back to Moodle's layout. */
 int32_t beepbar_module_folders_preview(beepbar_engine_t engine, int64_t module_id, const char *folder);

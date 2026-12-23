@@ -232,6 +232,24 @@ extension EngineShimOrganizeTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// The engine has nothing to publish for a course that is gone, so the call itself has to say no.
+    @Test func aCourseThatLeftTheListTakesNoChange() async throws {
+        let store = FakeCourseFolders()
+        let (harness, engine, events) = try await signedIn(store)
+        #expect(beepbarModuleFoldersOpen(engine, 1) == ok)
+        _ = try await rulesSettled(harness, engine, events)
+        harness.api.answer("fake", .success([remoteCourse(2, "Fisica")]))
+        #expect(beepbarCourseRefresh(engine) == ok)
+        try await harness.until(engine, events, .courses) { ($0["courses"] as? [[String: Any]])?.map { $0["id"] as? Int } == [2] }
+        #expect(sheet(harness.read(engine, .moduleFolders))?["canChange"] as? Bool == false)
+        #expect(beepbarModuleFoldersPreview(engine, 110, "slide") == notFound)
+        #expect(beepbarModuleFoldersDeleteRule(engine, 90) == notFound)
+        #expect(beepbarModuleFoldersClose(engine) == ok)
+        try await harness.until(engine, events, .moduleFolders) { $0["sheet"] is NSNull }
+        #expect(store.rules.count == 2)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func badModuleArgumentsAreRefusedBeforeAnything() async throws {
         let (harness, engine, events) = try await signedIn(FakeCourseFolders())
         #expect(beepbarModuleFoldersOpen(engine, 0) == invalid)

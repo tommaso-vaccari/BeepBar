@@ -31,6 +31,14 @@
         "detail": "1 file tracciati · lab",
         "folder": "lab",
         "isAvailable": false
+      },
+      {
+        "moduleId": 112,
+        "name": "Modulo senza nome · ID 112",
+        "type": "url",
+        "detail": "0 file esposti · 0 tracciati",
+        "folder": null,
+        "isAvailable": true
       }
     ],
     "plan": {

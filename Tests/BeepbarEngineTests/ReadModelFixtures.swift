@@ -179,6 +179,7 @@ enum Fx {
                 ModulePathRuleRow(moduleID: 110, name: "Slides", moduleType: "folder", exposedFileCount: 12, trackedFileCount: 10, localFolder: nil, isAvailable: true),
                 ModulePathRuleRow(moduleID: 111, name: "Esercizi", moduleType: "resource", exposedFileCount: 1, trackedFileCount: 1, localFolder: "materiali/esercizi", isAvailable: true),
                 ModulePathRuleRow(moduleID: 90, name: "Laboratorio 2025", moduleType: "", exposedFileCount: 0, trackedFileCount: 1, localFolder: "lab", isAvailable: false),
+                ModulePathRuleRow(moduleID: 112, name: "", placeholder: BilingualText("Modulo senza nome · ID 112", "Untitled module · ID 112"), moduleType: "url", exposedFileCount: 0, trackedFileCount: 0, localFolder: nil, isAvailable: true),
             ]
             edit(&sheet)
             s.moduleFolders = sheet

@@ -21,6 +21,7 @@ extension EngineSnapshot {
     /// a host could wait for.
     func moduleChangeRefusal(where matches: (ModulePathRuleRow) -> Bool) -> EngineStatus? {
         guard let sheet = moduleFolders else { return .state }
+        guard courses.courses.contains(where: { $0.id == sheet.courseID }) else { return .notFound }
         if let refusal = courseFilesRefusal { return refusal }
         guard !sheet.isLoading, !sheet.isWorking else { return .busy }
         return sheet.rows.contains(where: matches) ? nil : .notFound
@@ -125,7 +126,9 @@ extension BeepbarEngine {
         guard let sheet = state.moduleFolders, let owner = moduleFoldersRuntime.owner else { return .rejected(.state) }
         // The course's folder was renamed under the sheet: its plan and rows are for the old one.
         guard moduleOwnerIsCurrent else {
-            return openModuleFolders(sheet.courseID, keeping: sheet.plan == nil ? nil : ModulePathMigrationError.planChanged.bilingualMessage)
+            let outcome = openModuleFolders(sheet.courseID, keeping: sheet.plan == nil ? nil : ModulePathMigrationError.planChanged.bilingualMessage)
+            if outcome.rejection != nil { closeModuleFolders() }
+            return outcome
         }
         state.moduleFolders?.isWorking = true
         state.moduleFolders?.problem = nil

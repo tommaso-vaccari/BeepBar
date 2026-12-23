@@ -81,6 +81,7 @@ internal sealed partial class AppHost
 
         _hostWindow.CloseRequested += Quit;
         _hostWindow.SessionEnding += EndSession;
+        _hostWindow.Resumed += Updater.Resumed;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);

@@ -438,5 +438,25 @@
     "it": "Rimosso",
     "en": "Removed",
     "comment": "What's New, status of a file that left the platform"
+  },
+  "SettingsSignOutDetail": {
+    "it": "Il token salvato viene eliminato da questo PC. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul PC.",
+    "en": "The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.",
+    "comment": "The Mac's sign-out confirmation, with PC instead of Mac"
+  },
+  "SignInRuntimeTitle": {
+    "it": "Per accedere serve WebView2",
+    "en": "Signing in needs WebView2",
+    "comment": "Sign-in, the WebView2 runtime is missing"
+  },
+  "SignInRuntimeBody": {
+    "it": "BeepBar mostra la pagina di accesso con Microsoft Edge WebView2, che manca su questo PC. Installalo dal sito di Microsoft, poi riprova.",
+    "en": "BeepBar shows the sign-in page with Microsoft Edge WebView2, which is missing on this PC. Install it from Microsoft's site, then try again.",
+    "comment": "Sign-in, the WebView2 runtime is missing"
+  },
+  "SignInRuntimeGet": {
+    "it": "Scarica WebView2",
+    "en": "Get WebView2",
+    "comment": "Sign-in, button that opens Microsoft's download page"
   }
 }

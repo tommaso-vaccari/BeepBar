@@ -77,7 +77,7 @@ internal sealed class ShellModelBuilder(EngineText text)
     }
 
     /// <summary>«FZ»: the first letters of the first and the last name.</summary>
-    private static string Initials(string? name)
+    internal static string Initials(string? name)
     {
         string[] words = name?.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries) ?? [];
         if (words.Length == 0) return "";

@@ -5,7 +5,7 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-internal enum SettingsTab { General, Look }
+internal enum SettingsTab { General, Look, Account }
 
 /// <summary>What this computer keeps by itself, without the engine.</summary>
 internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette);
@@ -20,11 +20,15 @@ internal sealed class SettingsHost
     public required Action<Palette> SetPalette { get; init; }
     public required Action ShowFolder { get; init; }
     public required Action OpenWindowsStartup { get; init; }
+    public required Action<MoodleSite> SignIn { get; init; }
 }
+
+/// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
+internal sealed record SettingsAccount(string Platform, string Name, string Detail, AccountState State, bool IsBusy, string? SignIn, bool CanSignOut);
 
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string LoginDetail, bool LoginNeedsWindows);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -35,7 +39,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     private SettingsPage? _shown;
     public SettingsTab Tab { get; private set; }
     private string? _root;
-    private bool _loginFailed;
+    private MoodleSite _site = MoodleSite.With(null);
+    private bool _loginFailed, _signOutHeld;
 
     /// <summary>This window has the keyboard.</summary>
     public bool IsActive { get; private set; } = true;
@@ -55,7 +60,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
     public void Published(int kind)
     {
-        if (_draw is null || kind is not (EngineEventKind.Settings or EngineEventKind.Account)) return;
+        if (_draw is null || kind is not (EngineEventKind.Settings or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
+        if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         ReadRoot();
         Refresh();
     }
@@ -71,7 +77,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed) = (tab, false);
+        (Tab, _loginFailed, _signOutHeld) = (tab, false, false);
         Refresh();
     }
 
@@ -85,6 +91,20 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     public void SetTheme(ShellTheme theme) => Do(() => host.SetTheme(theme));
     public void SetPalette(Palette palette) => Do(() => host.SetPalette(palette));
     public void ShowFolder() => host.ShowFolder();
+    /// <summary>From the panel too, before the page has read anything.</summary>
+    public void SignIn()
+    {
+        ReadRoot();
+        host.SignIn(_site);
+    }
+
+    /// <summary>The user said yes. The engine publishes the account when it is done.</summary>
+    public void SignOut()
+    {
+        _signOutHeld = engine()?.SignOut() == Status.Busy;
+        Refresh();
+    }
+
     public void OpenWindowsStartup() => host.OpenWindowsStartup();
 
     private void Do(Action change)
@@ -100,16 +120,35 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, text(detail), needsWindows);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null);
         if (page == _shown) return;
         _draw(_shown = page);
+    }
+
+    private SettingsAccount ReadAccount()
+    {
+        AccountModel? account = null;
+        try { engine()?.Read(0, out account); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        var state = account?.State ?? AccountState.NotConnected;
+        bool busy = account?.IsAuthenticating == true;
+        string detail = busy ? text("signing_in_d218b2")
+            : _signOutHeld ? text("wait_for_sync_to_finish_before_signing_out_b8e75b")
+            : state == AccountState.Connected ? text("connected_726f71")
+            : account?.Feedback is { Length: > 0 } feedback ? feedback
+            : text(state == AccountState.Expired ? "sign_in_expired_dd5e20" : "no_account_connected_2b935b");
+        string name = state == AccountState.NotConnected ? _site.Name : account?.DisplayName is { Length: > 0 } user ? user : _site.Platform;
+        string? signIn = state switch { AccountState.Connected => null, AccountState.Expired => text("sign_in_again_3f7896"), _ => text("sign_in_30c4f4") };
+        return new(_site.Platform, name, detail, state, busy, signIn, state != AccountState.NotConnected);
     }
 
     private string Short(string path) => path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ? path[(home.Length + 1)..] : path;
 
     private void ReadRoot()
     {
-        try { _root = engine()?.Read<SettingsModel>(0, out var model) == Status.Ok ? model?.RootPath : null; }
-        catch (JsonException error) { Debug.WriteLine(error); _root = null; }
+        SettingsModel? model = null;
+        try { engine()?.Read(0, out model); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        (_root, _site) = (model?.RootPath, MoodleSite.With(model?.MoodleSite));
     }
 }

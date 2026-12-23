@@ -340,6 +340,8 @@ extension BeepbarEngine {
         if ownership.legacy?.rootID == id.uuidString { retireLegacyRecord(keepEvidence: false) }
         rebuildCourseSnapshot()
         refreshModuleMoves()
+        // Granted: a command can work on the folder from here.
+        settleRootChange()
         if selectionChanged { publish([.settings], rejection: nil) }
         return true
     }
@@ -359,6 +361,7 @@ extension BeepbarEngine {
         ownership.grant = nil
         ownership.verdict = (.unavailable(reason), path, identity)
         state.courses.rootError = RootOwnershipMessages.unavailable(reason)
+        settleRootChange()
         publish([.courses], rejection: nil)
     }
 
@@ -379,6 +382,7 @@ extension BeepbarEngine {
         } else {
             state.courses.rootError = RootOwnershipMessages.message(blocked)
         }
+        settleRootChange()
         publish([.courses], rejection: nil)
     }
 
@@ -391,6 +395,7 @@ extension BeepbarEngine {
             generation: ownership.confirmationSerial)
         ownership.pending = (confirmation, identity, folder)
         if path == state.settings.rootPath { setVerdict(.needsConfirmation(reason)) }
+        settleRootChange()
         publish([.courses], rejection: nil)
     }
 

@@ -237,6 +237,7 @@ struct HomeObservedState: Equatable {
     let materialsIdentity: UUID
     let undoDepth: Int
     let latestUndo: CourseMaterialsUndo?
+    let materialsReady: Bool
     let materialsBusy: Bool
     let syncedAt: Date?
     let enabledCourses: Set<Int64>
@@ -312,7 +313,7 @@ struct HomeObservedState: Equatable {
                     hasStoredCredential: authentication.hasStoredCredential, dataSaverPause: authentication.visibleDataSaverPause,
                     interruptedMove: authentication.recoveryBlocked && authentication.hasPendingModuleMoves,
                     materialsIdentity: authentication.courseMaterialsIdentity, undoDepth: authentication.materialsUndoDepth,
-                    latestUndo: authentication.latestMaterialsUndo, materialsBusy: authentication.courseMaterialsBusy,
+                    latestUndo: authentication.latestMaterialsUndo, materialsReady: authentication.canLoadCourseMaterials, materialsBusy: authentication.courseMaterialsBusy,
                     syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs,
                     folderMessage: authentication.rootMessage)
             })
@@ -383,6 +384,7 @@ private struct HomeContent: View {
         let identity: UUID
         let syncedAt: Date?
         let courses: Set<Int64>
+        let ready: Bool
     }
     private struct Inputs: Equatable {
         let materialsIdentity: UUID
@@ -511,7 +513,7 @@ private struct HomeContent: View {
                       title: tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"),
                       message: tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."),
                       confirmTitle: tr("Cambia estensione", "Change extension")) { renameFile(confirmed: true) }
-        .task(id: MaterialsReadKey(identity: observed.materialsIdentity, syncedAt: observed.syncedAt, courses: observed.enabledCourses)) {
+        .task(id: MaterialsReadKey(identity: observed.materialsIdentity, syncedAt: observed.syncedAt, courses: observed.enabledCourses, ready: observed.materialsReady)) {
 #if DEBUG
             guard HomeSample.active == nil else { return }
 #endif
@@ -535,7 +537,7 @@ private struct HomeContent: View {
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
             if showsFileUndo, let record = authentication.latestMaterialsUndo {
-                UndoBanner(text: record.message, wraps: true) { undoFile(record) }
+                UndoBanner(text: record.message.text, wraps: true) { undoFile(record) }
                     .id(fileUndoID).padding(.bottom, ComponentMetrics.homeGap * 2)
                     .disabled(authentication.courseMaterialsBusy)
             } else if let mark = marks.bannerMark, mark.id != dismissedMarkID {

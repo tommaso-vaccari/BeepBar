@@ -112,7 +112,7 @@ struct CourseMaterialsScreen: View {
             }
         }
         .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: contentSource != nil)
-        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)") {
+        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)-\(authentication.canLoadCourseMaterials)") {
             guard source == nil else { return }
             #if DEBUG
             guard sampleState == nil else { return }
@@ -427,7 +427,7 @@ struct CourseMaterialsContent: View {
         var overlays: [ComponentMaterialsOverlay] = []
         if let record = source.undo, !toastSuppressed {
             overlays.append(.init(kind: .trash, content: { _ in
-                AnyView(UndoBanner(text: record.message, icon: undoIcon(record), wraps: true,
+                AnyView(UndoBanner(text: record.message.text, icon: undoIcon(record), wraps: true,
                     undo: { mutate(.undo(record)) }).id(toastID).disabled(source.busy))
             }))
         }

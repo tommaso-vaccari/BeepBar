@@ -100,7 +100,6 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     func upsertScope(_ scope: SyncScope) async throws { lock.withLock { rows[scope.rootID, default: [:]][scope.courseID] = scope } }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}
     func hasPendingFolderRename(rootID: UUID) async -> Bool { false }
-    func disableAllScopes(rootID: UUID) async throws { lock.withLock { rows[rootID] = nil } }
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { root }
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         lock.withLock {

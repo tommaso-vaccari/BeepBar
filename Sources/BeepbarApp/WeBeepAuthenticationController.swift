@@ -1337,6 +1337,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: Self.selectedSiteKey) == nil {
             isolatedDefaults.set(site.id, forKey: Self.selectedSiteKey)
         }
+        // The engine reads the folder and the selection once, at construction: what this controller is
+        // told below is stored as a signed-in 4.0.x stores it. A value already there is a relaunch's.
+        func seed(_ value: Any, _ key: String) {
+            if isolatedDefaults.object(forKey: key) == nil { isolatedDefaults.set(value, forKey: key) }
+        }
+        if let rootID {
+            seed(testRootURL.path, EngineSettings.Key.rootPath)
+            seed(rootID.uuidString, EngineSettings.Key.rootID)
+        }
+        seed(["1"], EngineSettings.Key.enabledCourses)
         let gate = RootOperationGate()
         var dependencies = EngineHost.Dependencies(
             defaults: isolatedDefaults,
@@ -1395,6 +1405,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Waits until the settings already chosen are stored.
     func settleEngineForTesting() async { await engineHost.settle() }
+
+    var engineHostForTesting: EngineHost { engineHost }
 
     var apiHostForTesting: String { apiClient.policy.host }
 

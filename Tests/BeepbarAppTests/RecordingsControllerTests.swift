@@ -430,25 +430,28 @@ import SwiftUI
 
 /// Settings that record every write, to prove that a visit with nothing new writes nothing.
 class CountingDefaults: UserDefaults, @unchecked Sendable {
-    private(set) var writes: [String] = []
+    /// The engine reads and writes its settings off the main actor, as the real `UserDefaults` allows.
+    let lock = NSRecursiveLock()
+    private var written: [String] = []
+    var writes: [String] { lock.withLock { written } }
 
     static func throwaway() -> CountingDefaults {
         CountingDefaults(suiteName: WeBeepAuthenticationController.throwawayDefaultsSuite())!
     }
 
     override func set(_ value: Any?, forKey defaultName: String) {
-        writes.append(defaultName)
+        recordWrite(defaultName)
         super.set(value, forKey: defaultName)
     }
 
     override func removeObject(forKey defaultName: String) {
-        writes.append(defaultName)
+        recordWrite(defaultName)
         super.removeObject(forKey: defaultName)
     }
 
-    func recordWrite(_ key: String) { writes.append(key) }
+    func recordWrite(_ key: String) { lock.withLock { written.append(key) } }
 
-    func resetWrites() { writes = [] }
+    func resetWrites() { lock.withLock { written = [] } }
 }
 
 /// Controller tests share settings across reconstructed controllers without involving cfprefsd.
@@ -461,21 +464,21 @@ final class MemoryCountingDefaults: CountingDefaults, @unchecked Sendable {
     }
 
     override func set(_ value: Any?, forKey key: String) {
-        values[key] = value
+        lock.withLock { values[key] = value }
         recordWrite(key)
     }
     override func removeObject(forKey key: String) {
-        values.removeValue(forKey: key)
+        lock.withLock { _ = values.removeValue(forKey: key) }
         recordWrite(key)
     }
-    override func object(forKey key: String) -> Any? { values[key] }
-    override func dictionaryRepresentation() -> [String: Any] { values }
-    override func string(forKey key: String) -> String? { values[key] as? String }
-    override func stringArray(forKey key: String) -> [String]? { values[key] as? [String] }
-    override func data(forKey key: String) -> Data? { values[key] as? Data }
-    override func bool(forKey key: String) -> Bool { (values[key] as? NSNumber)?.boolValue ?? false }
-    override func integer(forKey key: String) -> Int { (values[key] as? NSNumber)?.intValue ?? 0 }
-    override func double(forKey key: String) -> Double { (values[key] as? NSNumber)?.doubleValue ?? 0 }
+    override func object(forKey key: String) -> Any? { lock.withLock { values[key] } }
+    override func dictionaryRepresentation() -> [String: Any] { lock.withLock { values } }
+    override func string(forKey key: String) -> String? { object(forKey: key) as? String }
+    override func stringArray(forKey key: String) -> [String]? { object(forKey: key) as? [String] }
+    override func data(forKey key: String) -> Data? { object(forKey: key) as? Data }
+    override func bool(forKey key: String) -> Bool { (object(forKey: key) as? NSNumber)?.boolValue ?? false }
+    override func integer(forKey key: String) -> Int { (object(forKey: key) as? NSNumber)?.intValue ?? 0 }
+    override func double(forKey key: String) -> Double { (object(forKey: key) as? NSNumber)?.doubleValue ?? 0 }
 }
 
 /// Guards controller fixtures against accidentally going back to asynchronous disk preferences.

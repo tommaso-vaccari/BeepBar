@@ -18,16 +18,15 @@ let package = Package(
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"], linkerSettings: [.linkedLibrary("crypt32")]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift", "CWinFilesystem"]),
-        // Still excluded; each needs a Windows FileStore API (#509) unless noted:
+        // Still excluded; each needs a Windows FileStore API (#509):
         //  - FileStore test hooks (`counters`, `hashCount`, `beforeMove`/`syncDirectory`/`hardLink` init, `meansNoHardLinks`):
         //    CourseFolderRenamerTests, DirectoryTraversalProfileTests, ExistingRegularFilesSafetyTests,
         //    FileHashCancellationTests, FileStoreTests, InstallHashReuseTests, SyncCoordinatorEndToEndTests,
-        //    TrashWithoutHardLinksTests, WorkCountersTests (also POSIX fsync/linkat/utimensat/geteuid fixtures);
-        //  - RemoteDownloaderTests: BSD-socket loopback fixture and POSIX file calls need a Winsock port (#510).
+        //    TrashWithoutHardLinksTests, WorkCountersTests (also POSIX fsync/linkat/utimensat/geteuid fixtures).
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
             "CourseFolderRenamerTests.swift", "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift",
             "FileHashCancellationTests.swift", "FileStoreTests.swift", "InstallHashReuseTests.swift",
-            "RemoteDownloaderTests.swift", "SyncCoordinatorEndToEndTests.swift", "TrashWithoutHardLinksTests.swift",
+            "SyncCoordinatorEndToEndTests.swift", "TrashWithoutHardLinksTests.swift",
             "WorkCountersTests.swift",
         ]),
     ]

@@ -48,7 +48,7 @@ public sealed class SettingsSessionTests : IDisposable
     public void The_folder_is_short_and_follows_the_engine()
     {
         var session = Session();
-        Assert.Equal(@"Documenti\Polimi", Shown.Folder);
+        Assert.Equal((@"Documenti\Polimi", @"C:\Users\studente\Documenti\Polimi"), (Shown.Folder, Shown.FolderPath));
         var settings = JsonNode.Parse(_documents[(Model.Settings, 0)])!;
         settings["rootPath"] = null;
         _documents[(Model.Settings, 0)] = settings.ToJsonString();
@@ -81,6 +81,10 @@ public sealed class SettingsSessionTests : IDisposable
         session.SetLogin(false);
         Assert.Equal((LoginItemStatus.Enabled, "SettingsLoginFailed"), (Shown.Options.Login, Shown.LoginDetail));
 
+        // The user went to see why, and came back.
+        session.Activated(true);
+        Assert.Equal("SettingsLoginDetail", Shown.LoginDetail);
+
         // Turned off in Windows while the page was open.
         _change = LoginItemChange.Done;
         session.SetLogin(true);
@@ -91,6 +95,15 @@ public sealed class SettingsSessionTests : IDisposable
         _options = _options with { Login = LoginItemStatus.NotRegistered, CanChangeLogin = false };
         session.Activated(true);
         Assert.Equal("SettingsLoginNotInstalled", Shown.LoginDetail);
+    }
+
+    [Fact]
+    public void A_theme_chosen_in_the_menu_shows_here()
+    {
+        var session = Session();
+        _options = _options with { Theme = ShellTheme.Dark };
+        session.Refresh();
+        Assert.Equal(ShellTheme.Dark, Shown.Options.Theme);
     }
 
     [Fact]

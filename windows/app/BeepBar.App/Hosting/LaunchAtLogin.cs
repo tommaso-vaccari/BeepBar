@@ -45,11 +45,20 @@ internal sealed class LaunchAtLogin(RegistryKey user, string executable, string 
     {
         get
         {
-            using var run = user.OpenSubKey(RunKey);
-            if (!string.Equals(run?.GetValue(ItemName) as string, _command, StringComparison.OrdinalIgnoreCase)) return LoginItemStatus.NotRegistered;
-            using var approved = user.OpenSubKey(ApprovedKey);
-            return approved?.GetValue(ItemName) is byte[] { Length: > 0 } state && (state[0] & 1) == 1
-                ? LoginItemStatus.DisabledInWindows : LoginItemStatus.Enabled;
+            try
+            {
+                using var run = user.OpenSubKey(RunKey);
+                if (!string.Equals(run?.GetValue(ItemName) as string, _command, StringComparison.OrdinalIgnoreCase)) return LoginItemStatus.NotRegistered;
+                using var approved = user.OpenSubKey(ApprovedKey);
+                return approved?.GetValue(ItemName) is byte[] { Length: > 0 } state && (state[0] & 1) == 1
+                    ? LoginItemStatus.DisabledInWindows : LoginItemStatus.Enabled;
+            }
+            // A policy can deny it, and the settings read this each time their window comes to the front.
+            catch (Exception error) when (IsRegistryFailure(error))
+            {
+                Debug.WriteLine(error);
+                return LoginItemStatus.NotRegistered;
+            }
         }
     }
 

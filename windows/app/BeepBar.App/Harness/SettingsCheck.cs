@@ -15,10 +15,12 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
     {
         var (start, tab) = (options(), session.Tab);
         session.Show(SettingsTab.General);
-        var login = (ToggleSwitch)Find("settings.toggle[0]")!;
-        login.IsOn = false;
-        Expect(options().Login == LoginItemStatus.NotRegistered && !login.IsOn, "the switch turns opening at login off");
-        login.IsOn = true;
+        Login().Focus(FocusState.Keyboard);
+        Login().IsOn = false; // each change makes the switch again
+        Expect(options().Login == LoginItemStatus.NotRegistered && !Login().IsOn, "the switch turns opening at login off");
+        Expect(Login().FocusState == FocusState.Keyboard, "and keeps the keyboard");
+        Login().IsOn = true;
+        Expect(options().Login == LoginItemStatus.Enabled && Login().IsOn, "and on again");
         var progress = (SelectorBar)Find("settings.segment[1]")!;
         progress.SelectedItem = progress.Items[1];
         Expect(options().Panel.Progress == PanelProgress.Pie, "the progress of the panel is chosen here");
@@ -29,13 +31,17 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
 
         session.Show(SettingsTab.Look);
         await Later();
-        var (ink, mica) = (Ink(), Colour("BbMicaBrush"));
+        var (ink, mica, picture) = (Ink(), Colour("BbMicaBrush"), Picture());
+        var themes = (GridView)Find("settings.theme")!;
+        themes.SelectedIndex = -1;
+        Expect(themes.SelectedIndex == (int)options().Theme, "one theme is always chosen");
         var tile = (GridViewItem)Find("settings.palette[2]")!;
         tile.Focus(FocusState.Keyboard);
         ((GridView)Find("settings.palette")!).SelectedIndex = 2;
         await Later();
         Expect(options().Palette == Palette.Carta && Colour("BbMicaBrush") != mica, "a palette is used at once");
         Expect(Ink() != ink, $"and the page is drawn with it ({ink}, then {Ink()})");
+        Expect(Picture() != picture, "the pictures of the themes too");
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is GridViewItem now && AutomationProperties.GetAutomationId(now) == "settings.palette[2]", "the keyboard stays on the palette");
         Expect(((GridView)Find("settings.palette")!).SelectedIndex == 2, "which is the chosen one");
         ((GridView)Find("settings.theme")!).SelectedIndex = 2;
@@ -77,6 +83,8 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         if (_failures.Count > 0) throw new InvalidOperationException("The settings do not do this:\n" + string.Join('\n', _failures));
     }
 
+    private ToggleSwitch Login() => (ToggleSwitch)Find("settings.toggle[0]")!;
+    private Windows.UI.Color Picture() => ((SolidColorBrush)Look.Below(Find("settings.theme[1]")!).OfType<Border>().First(border => border.Child is Canvas).Background).Color;
     private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(Find("settings.row[0]")!).OfType<TextBlock>().First().Foreground).Color;
     private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
 

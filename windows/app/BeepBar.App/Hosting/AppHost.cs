@@ -33,6 +33,7 @@ internal sealed partial class AppHost
     private CourseSession? _course;
     private SettingsSession? _settings;
     private FrameworkElement? _panelRoot;
+    private Action? _recolourPanel;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
@@ -154,6 +155,7 @@ internal sealed partial class AppHost
         var panel = new TrayPanel(_panel, _strings.GetString, _look.Theme.ToElementTheme());
         panel.Redrawn += tray.Resize;
         tray.PanelOpening += panel.Opening;
+        _recolourPanel = panel.Recolour;
         return _panelRoot = panel.Root;
     }
 
@@ -198,6 +200,7 @@ internal sealed partial class AppHost
         _look.Save(LookFile);
         (_main?.Content as ShellView)?.ShowTheme(theme);
         if (_panelRoot is { } panel) panel.RequestedTheme = theme.ToElementTheme();
+        _settings?.Refresh(); // the View menu changes it too
     }
 
     private void SetPalette(Palette palette)
@@ -209,6 +212,7 @@ internal sealed partial class AppHost
         if (_panelRoot is not { } panel) return;
         panel.RequestedTheme = panel.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
         panel.RequestedTheme = _look.Theme.ToElementTheme();
+        _recolourPanel?.Invoke();
     }
 
     private void SetLayout(HomeLayout layout)

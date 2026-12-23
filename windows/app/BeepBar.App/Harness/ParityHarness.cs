@@ -113,7 +113,7 @@ internal static partial class ParityHarness
             ShowFolder = () => { }, OpenWindowsStartup = () => { },
         }, @"C:\Users\studente");
         settings.Show(tab);
-        view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>

@@ -105,7 +105,6 @@
   <data name="SettingsLoginOffInWindows" xml:space="preserve"><value>È disattivata in Impostazioni di Windows, dove puoi riattivarla.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsOpenWindows" xml:space="preserve"><value>Apri Impostazioni di Windows</value><comment>Settings, General</comment></data>
   <data name="SettingsPaletteAurora" xml:space="preserve"><value>Pastelli lilla, pesca e menta</value><comment>Settings, Appearance</comment></data>
-  <data name="SettingsPaletteCarta" xml:space="preserve"><value>Avorio caldo e terracotta</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPaletteClassica" xml:space="preserve"><value>Grafite sobrio, come Windows</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPaletteDefault" xml:space="preserve"><value>predefinita</value><comment>Settings, Appearance, beside the default palette</comment></data>
   <data name="SettingsPaletteNebbia" xml:space="preserve"><value>Ardesia fredda, quieta e tecnica</value><comment>Settings, Appearance</comment></data>

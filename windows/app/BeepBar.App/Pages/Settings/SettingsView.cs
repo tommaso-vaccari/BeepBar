@@ -68,7 +68,11 @@ internal sealed partial class SettingsView : UserControl
         else Appearance(page);
         if (string.IsNullOrEmpty(id)) return;
         UpdateLayout();
-        Look.Below(_body).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == id)?.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
+        var controls = Look.Below(_body).OfType<Control>().Where(control => control.IsEnabled).ToLookup(AutomationProperties.GetAutomationId);
+        // Opening at login has two controls, and only one of them can be used.
+        bool login = id is "settings.toggle[0]" or "settings.login.windows";
+        var next = controls[id].Concat(login ? controls["settings.toggle[0]"].Concat(controls["settings.login.windows"]) : []).FirstOrDefault() ?? (Control)_tabs.SelectedItem;
+        next.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
     }
 
     // ----- General -----
@@ -79,6 +83,7 @@ internal sealed partial class SettingsView : UserControl
         var login = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = page.Options.Login == LoginItemStatus.Enabled, IsEnabled = page.Options.CanChangeLogin && !page.LoginNeedsWindows };
         AutomationProperties.SetName(login, _text("open_beepbar_at_login_4b4c8a"));
         AutomationProperties.SetAutomationId(login, "settings.toggle[0]");
+        AutomationProperties.SetHelpText(login, page.LoginDetail);
         login.Toggled += (_, _) =>
         {
             bool isOn = _shown!.Options.Login == LoginItemStatus.Enabled;
@@ -90,7 +95,7 @@ internal sealed partial class SettingsView : UserControl
 
         Title("materials_folder_2802cb");
         var folder = Card(null, page.Folder is null ? null : _text("SettingsFolderDetail"), page.Folder is null ? null : Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), page.Folder ?? _text("no_folder_chosen_2e61c6"));
-        ToolTipService.SetToolTip(folder, page.Folder);
+        ToolTipService.SetToolTip(folder, page.FolderPath);
 
         Title("SettingsPanel");
         Card("courses_e69edf", null, Choice("courses_e69edf", "settings.segment[0]", page => page.Options.Panel.Grid ? 1 : 0, index => _session.SetPanel(_shown!.Options.Panel with { Grid = index == 1 }), "list_ead496", "grid_a1b9db"));
@@ -116,7 +121,7 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(Tiles("palette_d22892", "settings.palette", page => (int)page.Options.Palette, index => _session.SetPalette((Palette)index), _palettes.Select(entry =>
         {
             // The names are the same in every language, but for one.
-            string name = entry.Key == Palette.Classica ? _text("classic_c4f52c") : entry.Key.ToString(), detail = _text($"SettingsPalette{entry.Key}");
+            string name = entry.Key == Palette.Classica ? _text("classic_c4f52c") : entry.Key.ToString(), detail = _text(entry.Key == Palette.Carta ? "warm_ivory_and_terracotta_9aaf1b" : $"SettingsPalette{entry.Key}");
             var title = Look.Line(8, _look.Text(name, "BodyStrong"), entry.Key == default ? _look.Text(_text("SettingsPaletteDefault"), "Caption", "Secondary") : null);
             var words = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4), Children = { title, _look.Text(detail, "Caption", "Secondary") } };
             return ($"{name}, {detail}", (FrameworkElement)new StackPanel { Width = PictureWidth, Children = { Picture(entry.Value, ShellTheme.System, PictureWidth, PictureHeight), words } });
@@ -185,7 +190,12 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetName(grid, _text(name));
         AutomationProperties.SetAutomationId(grid, id);
         grid.SelectedIndex = chosen(_shown!);
-        grid.SelectionChanged += (_, _) => { if (grid.SelectedIndex >= 0 && grid.SelectedIndex != chosen(_shown!)) choose(grid.SelectedIndex); };
+        grid.SelectionChanged += (_, _) =>
+        {
+            // Ctrl and a click take the selection away, and one of them is always in use.
+            if (grid.SelectedIndex < 0) grid.SelectedIndex = chosen(_shown!);
+            else if (grid.SelectedIndex != chosen(_shown!)) choose(grid.SelectedIndex);
+        };
         _follow += page => grid.SelectedIndex = chosen(page);
         return grid;
     }

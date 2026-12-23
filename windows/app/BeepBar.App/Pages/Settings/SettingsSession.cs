@@ -22,9 +22,9 @@ internal sealed class SettingsHost
     public required Action OpenWindowsStartup { get; init; }
 }
 
-/// <param name="Folder">The courses folder, null when none is chosen.</param>
+/// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string LoginDetail, bool LoginNeedsWindows);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string LoginDetail, bool LoginNeedsWindows);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -64,12 +64,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     public void Activated(bool active)
     {
         IsActive = active;
-        if (active) Refresh();
+        if (!active) return;
+        _loginFailed = false;
+        Refresh();
     }
 
     public void Show(SettingsTab tab)
     {
-        Tab = tab;
+        (Tab, _loginFailed) = (tab, false);
         Refresh();
     }
 
@@ -91,13 +93,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         Refresh();
     }
 
-    private void Refresh()
+    /// <summary>One of the options changed, here or in a menu.</summary>
+    public void Refresh()
     {
         if (_draw is null) return;
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, text(detail), needsWindows);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, text(detail), needsWindows);
         if (page == _shown) return;
         _draw(_shown = page);
     }

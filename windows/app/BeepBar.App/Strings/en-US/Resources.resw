@@ -105,7 +105,6 @@
   <data name="SettingsLoginOffInWindows" xml:space="preserve"><value>It’s turned off in Windows Settings, where you can turn it back on.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsOpenWindows" xml:space="preserve"><value>Open Windows Settings</value><comment>Settings, General</comment></data>
   <data name="SettingsPaletteAurora" xml:space="preserve"><value>Lilac, peach and mint pastels</value><comment>Settings, Appearance</comment></data>
-  <data name="SettingsPaletteCarta" xml:space="preserve"><value>Warm ivory and terracotta</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPaletteClassica" xml:space="preserve"><value>Sober graphite, like Windows</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPaletteDefault" xml:space="preserve"><value>default</value><comment>Settings, Appearance, beside the default palette</comment></data>
   <data name="SettingsPaletteNebbia" xml:space="preserve"><value>Cool slate, quiet and technical</value><comment>Settings, Appearance</comment></data>

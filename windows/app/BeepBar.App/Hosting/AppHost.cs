@@ -82,6 +82,7 @@ internal sealed partial class AppHost
 
         _hostWindow.CloseRequested += Quit;
         _hostWindow.SessionEnding += EndSession;
+        _hostWindow.Resumed += Updater.Resumed;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
         _look = ShellPreferences.Load(LookFile);

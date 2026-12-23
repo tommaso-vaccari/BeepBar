@@ -85,13 +85,19 @@ final class ScriptedRun: @unchecked Sendable {
     private let lock = NSLock()
     private var acknowledgements: [CheckedContinuation<Void, Never>] = []
     private var isOver = false
+    private var sink: (@Sendable (SyncProgress) async -> Void)?
     private let steps = AsyncStream.makeStream(of: Step.self)
 
     init(request: SyncRunRequest) { self.request = request }
 
-    /// Returns once the engine's progress callback has returned, or at once if the run is over. The engine
-    /// throttles progress, so only what it lets through reaches the snapshot.
+    /// Returns once the engine's progress callback has returned. The engine throttles progress, so only
+    /// what it lets through reaches the snapshot. Once the run is over this calls the callback the run
+    /// was given, as a task of that run still unwinding would.
     func report(_ progress: SyncProgress) async {
+        if let late = lock.withLock({ isOver ? sink : nil }) {
+            await late(progress)
+            return
+        }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let over = lock.withLock { () -> Bool in
                 if isOver { return true }
@@ -106,7 +112,8 @@ final class ScriptedRun: @unchecked Sendable {
     func finish(_ result: SyncProgress = ScriptedSyncRunner.progress()) { steps.continuation.yield(.end(.success(result))) }
     func fail(_ error: any Error) { steps.continuation.yield(.end(.failure(error))) }
 
-    fileprivate func drive(_ progress: @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    fileprivate func drive(_ progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+        lock.withLock { sink = progress }
         defer {
             let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
                 isOver = true

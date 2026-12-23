@@ -140,3 +140,36 @@ final class ScriptedNetwork: NetworkStatus {
     var subscriptionCount: Int { state.withLock { $0.subscriptions } }
     var readCount: Int { state.withLock { $0.reads } }
 }
+
+/// A signed-in installation over a real folder and database whose runs the test scripts: the courses
+/// are loaded, so «Sincronizza ora» reaches `runner`.
+@MainActor struct ScriptedRunFixture {
+    let controller: WeBeepAuthenticationController
+    let runner: ScriptedSyncRunner
+    let root: URL
+    let database: SyncDatabase
+    let rootID: UUID
+    let account: FakeAccount
+
+    static func make(
+        courses: [(id: Int64, name: String)] = [(1, "Course")], runner: ScriptedSyncRunner = ScriptedSyncRunner(),
+        clock: any EngineClock = SystemEngineClock(), defaults: UserDefaults? = nil,
+        notificationCenter: NotificationCenterClient = InertNotificationCenter(),
+        network: (any NetworkStatus)? = nil, power: (any PowerStatus)? = nil
+    ) async throws -> ScriptedRunFixture {
+        let root = FileManager.default.temporaryDirectory.appending(path: "beepbar-run-\(UUID().uuidString)", directoryHint: .isDirectory).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        let account = FakeAccount(courses: courses)
+        let controller = WeBeepAuthenticationController(
+            testRootURL: root, database: database, rootID: rootID, notificationCenter: notificationCenter,
+            apiClient: account.client, downloader: account.downloader, credentialVault: account.vault,
+            defaults: defaults, network: network, clock: clock, syncRunner: runner, power: power)
+        await controller.loadEngineCoursesForTesting()
+        return ScriptedRunFixture(controller: controller, runner: runner, root: root, database: database, rootID: rootID, account: account)
+    }
+
+    func remove() { try? FileManager.default.removeItem(at: root) }
+}

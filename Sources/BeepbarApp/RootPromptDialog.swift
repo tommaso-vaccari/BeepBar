@@ -82,6 +82,8 @@ import BeepbarEngine
         sync()
     }
 
+    /// Call when the main window is ordered in, deminiaturized, or the app is unhidden: a question,
+    /// or a sheet that had to be closed while its window was out of sight, is offered then.
     func windowShown() {
         guard visibleWindow != nil else { return }
         presenter.windowShown(latest())
@@ -92,7 +94,7 @@ import BeepbarEngine
     func open() {
         presenter.open(latest())
         activate()
-        sync()
+        sync(asked: true)
         guard let shown else { return }
         (shown.parent ?? shown.alert.window).makeKeyAndOrderFront(nil)
     }
@@ -111,13 +113,26 @@ import BeepbarEngine
         return window
     }
 
-    private func sync() {
+    /// A replacement stays what it replaces unless the student asked for it: a standalone alert
+    /// stays standalone, and a sheet never turns into an alert nobody asked for.
+    private func sync(asked: Bool = false) {
         guard shown?.id != presenter.dialog?.id else { return }
+        let replaced = shown
         dismiss()
-        if let dialog = presenter.dialog { show(dialog) }
+        guard let dialog = presenter.dialog else { return }
+        var parent = visibleWindow
+        if let replaced, !asked {
+            if replaced.parent == nil {
+                parent = nil
+            } else if parent == nil {
+                presenter.postpone()
+                return
+            }
+        }
+        show(dialog, on: parent)
     }
 
-    private func show(_ dialog: RootPromptPresenter.Dialog) {
+    private func show(_ dialog: RootPromptPresenter.Dialog, on parent: NSWindow?) {
         let language = language()
         let alert = NSAlert()
         alert.messageText = dialog.prompt.title.text(for: language)
@@ -137,7 +152,6 @@ import BeepbarEngine
         }
         // A sheet would otherwise refuse Quit, logout and Sparkle's relaunch.
         alert.window.preventsApplicationTerminationWhenModal = false
-        let parent = visibleWindow
         shown = Shown(id: dialog.id, alert: alert, actions: dialog.prompt.actions, parent: parent)
         if let parent {
             NotificationCenter.default.addObserver(self, selector: #selector(parentWillClose(_:)),
@@ -153,13 +167,13 @@ import BeepbarEngine
         screen.hide(shown.alert.window, shown.parent)
     }
 
-    @objc nonisolated private func pressed(_ sender: Any?) {
-        let button = (sender as AnyObject?).map(ObjectIdentifier.init)
-        Task { @MainActor [weak self] in self?.answer(button) }
+    /// The task holds the button, so a later dialog's button cannot take its identity.
+    @objc nonisolated private func pressed(_ sender: NSButton) {
+        Task { @MainActor [weak self] in self?.answer(sender) }
     }
 
-    private func answer(_ button: ObjectIdentifier?) {
-        guard let shown, let index = shown.alert.buttons.firstIndex(where: { ObjectIdentifier($0) == button }) else { return }
+    private func answer(_ button: NSButton) {
+        guard let shown, let index = shown.alert.buttons.firstIndex(where: { $0 === button }) else { return }
         // The button after the last action is Cancel.
         let action = shown.actions.indices.contains(index) ? shown.actions[index] : nil
         let send = presenter.answer(shown.id, action, latest: latest(), windowVisible: visibleWindow != nil)

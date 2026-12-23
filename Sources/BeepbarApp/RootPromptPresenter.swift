@@ -20,6 +20,8 @@ nonisolated struct RootPromptPresenter {
     /// The prompt of the last change seen. Only a change opens a dialog, so a snapshot published for
     /// an unrelated reason never brings one back.
     private var seen: RootPrompt?
+    /// A sheet was taken down unanswered because its window went out of sight.
+    private var postponed = false
     private var lastID: UInt64 = 0
 
     /// The snapshot changed. An open dialog follows it; otherwise a new question opens by itself,
@@ -27,6 +29,7 @@ nonisolated struct RootPromptPresenter {
     mutating func refresh(_ latest: RootPrompt?, windowVisible: Bool) {
         let changed = latest != seen
         seen = latest
+        if latest == nil { postponed = false }
         if let dialog {
             if latest != dialog.prompt { self.dialog = latest.map { make($0, askedFor: false) } }
         } else if changed, windowVisible {
@@ -37,7 +40,19 @@ nonisolated struct RootPromptPresenter {
     /// The main window came on screen.
     mutating func windowShown(_ latest: RootPrompt?) {
         refresh(latest, windowVisible: true)
-        if dialog == nil { openByItself(latest) }
+        guard dialog == nil else { return }
+        // A postponed notice was on screen already, so it comes back although none opens by itself.
+        if postponed, let latest, latest.confirmation == nil {
+            dialog = make(latest, askedFor: false)
+        } else {
+            openByItself(latest)
+        }
+    }
+
+    /// The dialog cannot stay where it was. Not an answer: the next `windowShown` offers it again.
+    mutating func postpone() {
+        dialog = nil
+        postponed = true
     }
 
     /// The student asked, from the menu or the folder page. A declined question opens too.
@@ -83,6 +98,7 @@ nonisolated struct RootPromptPresenter {
 
     private mutating func make(_ prompt: RootPrompt, askedFor: Bool) -> Dialog {
         lastID += 1
+        postponed = false
         return Dialog(id: lastID, prompt: prompt, askedFor: askedFor)
     }
 }

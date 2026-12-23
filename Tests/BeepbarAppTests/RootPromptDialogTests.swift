@@ -9,9 +9,12 @@ extension ProbeHostedUI {
     /// The real `NSAlert` of the folder prompt (#621), never put on screen: a sheet or an alert that
     /// closes stops the main run loop, which ends a test process early, without a failure.
     @Suite @MainActor struct RootPromptDialogTests {
-        /// Reports itself visible without being ordered in.
+        /// Reports itself on screen without being ordered in.
         private final class VisibleWindow: NSWindow {
-            override var isVisible: Bool { true }
+            var hidden = false
+            var minimized = false
+            override var isVisible: Bool { !hidden }
+            override var isMiniaturized: Bool { minimized }
         }
 
         /// What the host would hold, and what the dialog did to the screen.
@@ -84,6 +87,44 @@ extension ProbeHostedUI {
             dialog.open()
             try await press(1)
             #expect(host.sent == ["folder", "signIn"])
+
+            // The newest state is read at the press, delivered or not.
+            host.current = RootPromptPresenterTests.question()
+            dialog.open()
+            alert = try #require(dialog.alertForTesting)
+            host.current = RootPromptPresenterTests.question(generation: 2)
+            host.confirmed = []
+            try await press(0)
+            #expect(host.confirmed.isEmpty)
+            #expect(try #require(dialog.alertForTesting) !== alert)
+
+            // A standalone alert stays standalone when replaced, main window or not.
+            host.hasWindow = true
+            host.current = RootPromptPresenterTests.question(generation: 3)
+            dialog.refresh()
+            alert = try #require(dialog.alertForTesting)
+            #expect(host.onScreen == [ObjectIdentifier(alert.window): false])
+            try await press(2)
+
+            // A sheet whose window went out of sight is not replaced by an alert nobody asked for.
+            for (state, outOfSight) in [
+                (RootPromptPresenterTests.question(path: "/Users/test/Uno"), \VisibleWindow.minimized),
+                (RootPromptPresenterTests.question(path: "/Users/test/Due"), \VisibleWindow.hidden),
+            ] {
+                host.current = state
+                dialog.refresh()
+                #expect(host.onScreen.values.elementsEqual([true]))
+                window[keyPath: outOfSight] = true
+                host.current = RootPromptPresenterTests.notice()
+                dialog.refresh()
+                #expect(dialog.alertForTesting == nil && host.onScreen.isEmpty)
+                #expect(dialog.menuLine != nil)
+                window[keyPath: outOfSight] = false
+                dialog.windowShown()
+                #expect(dialog.alertForTesting?.messageText == host.current?.title.italian)
+                #expect(host.onScreen.values.elementsEqual([true]))
+                try await press(2)
+            }
 
             // A window closed under its sheet takes the dialog with it.
             host.hasWindow = true

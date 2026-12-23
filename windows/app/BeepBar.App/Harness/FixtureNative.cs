@@ -59,6 +59,8 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int CourseRefresh(nint engine) => RefreshCourses?.Invoke() ?? Status.Ok;
     public Func<EngineSetting, int, int>? Set { get; init; }
     public int SettingsSet(nint engine, EngineSetting setting, int value) => Set?.Invoke(setting, value) ?? Status.Ok;
+    public Func<string, int>? SetSite { get; init; }
+    public int SettingsSetMoodleSite(nint engine, string site) => SetSite?.Invoke(site) ?? Status.Ok;
     public int EngineNotificationsAck(nint engine, long upToId) => Status.Ok;
     public Func<int>? SignOut { get; set; }
     public int AccountSignOut(nint engine) => SignOut?.Invoke() ?? Status.Ok;

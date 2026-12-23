@@ -493,5 +493,20 @@
     "it": "L'aggiornamento non è riuscito. Stai usando la versione precedente di BeepBar.",
     "en": "The update failed. You are still on the previous version of BeepBar.",
     "comment": "The installer of an update failed or was cancelled"
+  },
+  "OnboardingFolderHasFiles": {
+    "it": "Questa cartella contiene già dei file. Scegline una vuota, o creane una nuova dalla finestra di scelta.",
+    "en": "This folder already has files in it. Choose an empty one, or create a new one from the picker.",
+    "comment": "First run: the engine does not take a folder with files that are not its own (#621)"
+  },
+  "OnboardingGuideTray": {
+    "it": "Nativo e leggero: vive nell'area di notifica, senza appesantire il PC.",
+    "en": "Native and lightweight: it lives in the notification area without slowing down your PC.",
+    "comment": "How BeepBar works; the Mac says menu bar"
+  },
+  "OnboardingGuideConflict": {
+    "it": "Se un file cambia sia sul tuo PC sia su {0}, lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.",
+    "en": "If a file changes both on your PC and on {0}, you'll find it in What's New, under To resolve: you decide which version to keep.",
+    "comment": "{0=WeBeep or Moodle} How BeepBar works; the Mac says Mac"
   }
 }

@@ -40,6 +40,8 @@ internal sealed partial class AppHost
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
+    private OnboardingWindow? _setup;
+    private OnboardingSession? _onboarding;
     private SignInWindow? _signIn;
     private CrashReport? _crash;
     private bool _quitting;
@@ -121,6 +123,14 @@ internal sealed partial class AppHost
         Program.Launches.Handled();
         // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
         if (_quitting) { _relaunch = true; return; }
+        if (_setup is not null) { Front(_setup); return; } // whatever was asked for comes after it
+        if (_main is null && !_look.IsSetUp)
+        {
+            // Only the engine knows whether this is the first run. Once it is over, nothing waits here.
+            if (!_engine.IsCompleted) { OpenWhenReady(page); return; }
+            if (OnboardingSession.IsNeeded(LiveEngine)) { OpenOnboarding(); return; }
+            if (LiveEngine is not null) EndOnboarding();
+        }
         if (_main is null)
         {
             _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
@@ -151,10 +161,65 @@ internal sealed partial class AppHost
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
-        if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
-        _main.Activate();
-        SetForegroundWindow(WindowNative.GetWindowHandle(_main));
+        Front(_main);
     }
+
+    private static void Front(Window window)
+    {
+        if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        window.Activate();
+        SetForegroundWindow(WindowNative.GetWindowHandle(window));
+    }
+
+    private async void OpenWhenReady(ShellPage? page)
+    {
+        await Task.WhenAny(_engine);
+        _queue.TryEnqueue(() => { if (!_quitting) OpenWindow(page); });
+    }
+
+    // ----- First run -----
+
+    private void OpenOnboarding()
+    {
+        _onboarding = new OnboardingSession(() => LiveEngine, (key, values) => values.Length == 0 ? _strings.GetString(key) : _texts.Format(key, values), new OnboardingHost
+        {
+            PickFolder = PickFolder, HasFiles = HasFiles, SignIn = SignIn,
+            // Not inside the click of a button that goes away with its window.
+            Done = () => _queue.TryEnqueue(() =>
+            {
+                if (_quitting) return;
+                EndOnboarding();
+                var setup = _setup;
+                _setup = null;
+                OpenWindow(); // first, or closing the last window would end BeepBar
+                setup?.Close();
+            }),
+        }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        _setup = new OnboardingWindow(new OnboardingView(_onboarding, _strings.GetString) { RequestedTheme = _look.Theme.ToElementTheme() });
+        _setup.Closed += (_, _) =>
+        {
+            _onboarding?.Close();
+            bool isOver = _setup is null;
+            (_setup, _onboarding) = (null, null);
+            if (isOver) return;
+            // As with the main window: without an icon in the notification area nothing would be left to click.
+            if (_tray.IsVisible) ReleaseMemory(); else Quit();
+        };
+        Front(_setup);
+    }
+
+    private void EndOnboarding()
+    {
+        _look = _look with { IsSetUp = true };
+        _look.Save(LookFile);
+    }
+
+    /// <summary>Off the UI thread: the folder may be on a drive that is slow to answer.</summary>
+    private static Task<bool> HasFiles(string folder) => Task.Run(() =>
+    {
+        try { return Directory.EnumerateFileSystemEntries(folder).Any(entry => Path.GetFileName(entry) is not "desktop.ini"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } // the engine says what is wrong with it
+    });
 
     /// <summary>
     /// WinUI stays loaded once a window has been shown: about 80 MB for an app that shows nothing (B2 allows 60). Windows
@@ -266,14 +331,23 @@ internal sealed partial class AppHost
         if (_signIn is not null) { _signIn.Activate(); return; }
         if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
         _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
-            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) _settings?.SignInFailed(); }, () => _settings?.SignInFailed());
+            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) SignInFailed(); }, SignInFailed);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();
     }
 
+    private void SignInFailed()
+    {
+        _settings?.SignInFailed();
+        _onboarding?.SignInFailed();
+    }
+
+    /// <summary>The window the user is in: never both.</summary>
+    private Window? Current => (Window?)_setup ?? _main;
+
     private async Task OfferRuntime()
     {
-        if (_main?.Content is not FrameworkElement content) return;
+        if (Current?.Content is not FrameworkElement content) return;
         if (!content.IsLoaded) // the panel has just opened the window
         {
             var loaded = new TaskCompletionSource();
@@ -287,7 +361,7 @@ internal sealed partial class AppHost
             PrimaryButtonText = _strings.GetString("SignInRuntimeGet"), CloseButtonText = _strings.GetString("cancel_60cfce"),
         };
         try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Windows.System.Launcher.LaunchUriAsync(new Uri(SignInWindow.RuntimeDownload)); }
-        catch (COMException error) { Debug.WriteLine(error); _settings?.SignInFailed(); } // another dialog is open
+        catch (COMException error) { Debug.WriteLine(error); SignInFailed(); } // another dialog is open
     }
 
     private void SetTheme(ShellTheme theme)
@@ -319,7 +393,7 @@ internal sealed partial class AppHost
 
     private async Task<string?> PickFolder()
     {
-        if (_quitting || _main is not { } window) return null; // the panel can still be clicked while it closes
+        if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
         var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
         return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
     }
@@ -383,7 +457,7 @@ internal sealed partial class AppHost
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
-        _main?.AppWindow.Hide();
+        Current?.AppWindow.Hide();
         if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
@@ -458,6 +532,7 @@ internal sealed partial class AppHost
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _settings?.Published(kind);
+        host.Published += kind => _onboarding?.Published(kind);
         host.ReadTray();
         _delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
         engine.EventReceived += e => { if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync(); };

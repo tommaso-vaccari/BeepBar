@@ -9,11 +9,12 @@ internal enum HomeLayout { Column, Strip, Rows, Grid }
 internal enum Palette { Politecnico, Classica, Carta, Nebbia, Nitido, Aurora }
 
 /// <summary>How the app looks on this computer.</summary>
-internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico)
+/// <param name="IsSetUp">The first run is over: a window can open before the engine has said so.</param>
+internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false)
 {
     /// <summary>A value that this version does not know falls back alone, and the others stay.</summary>
     public static ShellPreferences Load(string path) => PreferenceFile.Load<ShellPreferences>(path) is { } saved
-        ? new(Known(saved.Theme), Known(saved.Home), Known(saved.Palette)) : new();
+        ? new(Known(saved.Theme), Known(saved.Home), Known(saved.Palette), saved.IsSetUp) : new();
 
     private static T Known<T>(T value) where T : struct, Enum => Enum.IsDefined(value) ? value : default;
 

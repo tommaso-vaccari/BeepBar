@@ -21,6 +21,7 @@ public unsafe interface IBeepbarNative
     int RootSet(nint engine, string absolutePath);
     int CourseRefresh(nint engine);
     int SettingsSet(nint engine, EngineSetting setting, int value);
+    int SettingsSetMoodleSite(nint engine, string site);
     int EngineNotificationsAck(nint engine, long upToId);
     int EngineSyncStart(nint engine, int scope, long courseId);
     int EngineSyncCancel(nint engine);

@@ -82,30 +82,32 @@ internal sealed partial class ShellView : UserControl
         };
     }
 
+    public void Attach(Window window) => Attach(window, this, Bar);
+
     /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
-    public void Attach(Window window)
+    internal static void Attach(Window window, FrameworkElement view, TitleBar bar)
     {
         window.ExtendsContentIntoTitleBar = true;
-        window.SetTitleBar(Bar);
+        window.SetTitleBar(bar);
         window.SystemBackdrop = new MicaBackdrop();
-        ActualThemeChanged += (_, _) => ColourSystemButtons();
+        view.ActualThemeChanged += (_, _) => ColourSystemButtons();
         ColourSystemButtons();
-        Loaded += (_, _) =>
+        view.Loaded += (_, _) =>
         {
             FitSystemButtons();
-            XamlRoot.Changed += (_, _) => FitSystemButtons();
+            view.XamlRoot.Changed += (_, _) => FitSystemButtons();
         };
 
         // Windows App SDK 2.7.2: the TitleBar control takes the width of the system buttons in physical pixels, so at 150%
         // it leaves half as much again beside them.
         void FitSystemButtons()
         {
-            if (VisualTreeHelper.GetChild(Bar, 0) is Grid { ColumnDefinitions: [.., var last] })
-                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale);
+            if (VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
+                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / view.XamlRoot.RasterizationScale);
         }
 
         // Windows draws them for its own theme, not for the one chosen in the app.
-        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = view.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
     }
 
     public void ShowTheme(ShellTheme theme)

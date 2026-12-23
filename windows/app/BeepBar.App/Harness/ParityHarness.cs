@@ -68,6 +68,11 @@ internal static partial class ParityHarness
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
+        ["WinOnboarding1"] = Onboarding(1),
+        ["WinOnboarding2"] = Onboarding(2),
+        ["WinOnboarding3"] = Onboarding(3),
+        ["WinOnboardingDark"] = Onboarding(1, dark: true),
+        ["WinOnboardingRefused"] = Onboarding(2, refused: true),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
         ["WinTray"] = Panel(),
@@ -143,6 +148,27 @@ internal static partial class ParityHarness
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;
     }, 1328, 808, dark, state);
+
+    private static Page Onboarding(int step, bool dark = false, bool refused = false) => new(context =>
+    {
+        var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
+        var check = new OnboardingCheck(context);
+        var session = new OnboardingSession(() => context.Engine, (key, values) => values.Length == 0 ? context.Text(key) : texts.Format(key, values), check.Host, @"C:\Users\studente");
+        var view = new OnboardingView(session, context.Text);
+        context.Attach = view.Attach;
+        context.Check = () => check.RunAsync(view, session);
+        context.Ready = async () =>
+        {
+            view.Slides = false;
+            check.Restore(session, isConnected: step == 3);
+            while (view.Step < step) session.Next();
+            while (view.Step > step) session.Back();
+            if (refused) await check.RefuseAsync(session);
+            await OnboardingCheck.Later();
+        };
+        ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
+        return view;
+    }, OnboardingView.Wide, OnboardingView.High, dark, "WinHome");
 
     private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
     {

@@ -37,8 +37,10 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
         EngineSetting.AutoSyncMinutes => NativeMethods.beepbar_settings_set_auto_sync_interval(engine, value),
         EngineSetting.DataSaver => NativeMethods.beepbar_settings_set_data_saver(engine, value),
         EngineSetting.Notifications => NativeMethods.beepbar_settings_set_notifications_enabled(engine, value),
+        EngineSetting.OnboardingCompleted => NativeMethods.beepbar_settings_set_onboarding_completed(engine, value),
         _ => Status.InvalidArgument,
     });
+    public int SettingsSetMoodleSite(nint engine, string site) => Guard(() => NativeMethods.beepbar_settings_set_moodle_site(engine, site));
     public int EngineNotificationsAck(nint engine, long upToId) => Guard(() => NativeMethods.beepbar_engine_notifications_ack(engine, upToId));
     public int EngineSyncStart(nint engine, int scope, long courseId) => Guard(() => NativeMethods.beepbar_engine_sync_start(engine, scope, courseId));
     public int EngineSyncCancel(nint engine) => Guard(() => NativeMethods.beepbar_engine_sync_cancel(engine));

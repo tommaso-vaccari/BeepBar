@@ -79,6 +79,8 @@ public sealed unsafe class Engine : IDisposable
     public int RefreshCourses() => _disposed ? Status.State : _native.CourseRefresh(_handle.DangerousGetHandle());
     /// <summary>SETTINGS shows the new value.</summary>
     public int Set(EngineSetting setting, int value) => _disposed ? Status.State : _native.SettingsSet(_handle.DangerousGetHandle(), setting, value);
+    /// <summary>The Moodle site to sign in to. The engine refuses it while an account is connected.</summary>
+    public int SetMoodleSite(string site) => _disposed ? Status.State : _native.SettingsSetMoodleSite(_handle.DangerousGetHandle(), site);
     /// <summary>Every pending notification up to this id has been handed to Windows. The engine drops them.</summary>
     public int AcknowledgeNotifications(long upToId) => _disposed ? Status.State : _native.EngineNotificationsAck(_handle.DangerousGetHandle(), upToId);
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>

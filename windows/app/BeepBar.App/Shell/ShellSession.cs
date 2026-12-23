@@ -40,7 +40,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
             case EngineEventKind.RunEnded: _source = _source with { News = Read<NewsModel>() }; break; // the engine has no event for the news a run brings
             case EngineEventKind.Courses: _source = _source with { Courses = Read<CoursesModel>() }; break;
             case EngineEventKind.News: _source = _source with { News = Read<NewsModel>() }; break;
-            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>() }; break;
+            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>(), Courses = Read<CoursesModel>(), News = Read<NewsModel>() }; break; // signing out forgets the courses and publishes the account alone
             case EngineEventKind.Settings: _source = _source with { Settings = Read<SettingsModel>() }; break;
             default: return;
         }

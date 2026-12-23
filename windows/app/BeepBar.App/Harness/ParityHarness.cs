@@ -38,6 +38,13 @@ internal static partial class ParityHarness
     private static readonly Dictionary<string, Page> Pages = new(StringComparer.Ordinal)
     {
         ["SelfTest"] = new(SelfTestPage.Build, 400, 300),
+        ["WinHome"] = Shell(),
+        ["WinHomeDark"] = Shell(dark: true, state: "WinHome"),
+        ["WinHomeNoNew"] = Shell(),
+        ["WinHomeStriscia"] = Shell(state: "WinHome", layout: HomeLayout.Strip),
+        ["WinHomeStrisciaDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Strip),
+        ["WinHomeRighe"] = Shell(state: "WinHome", layout: HomeLayout.Rows),
+        ["WinHomeGriglia"] = Shell(state: "WinHome", layout: HomeLayout.Grid),
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
         ["WinShortcuts"] = Shell(shortcuts: true),
@@ -65,12 +72,13 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column) => new(context =>
     {
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
+        var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
         var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
-        var view = new ShellView(session, news, context.Text, _ => { }, dark ? ShellTheme.Dark : ShellTheme.Light, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var view = new ShellView(session, home, news, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -80,7 +88,8 @@ internal static partial class ParityHarness
             return opened.Task;
         };
         context.Attach = view.Attach;
-        context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
+        context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+            : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;

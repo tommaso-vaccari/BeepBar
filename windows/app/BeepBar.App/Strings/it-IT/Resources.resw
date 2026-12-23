@@ -47,6 +47,8 @@
   <data name="CrashReportSkip" xml:space="preserve"><value>Non ora</value><comment>Closes the crash report offer</comment></data>
   <data name="CrashReportTitle" xml:space="preserve"><value>BeepBar si è chiusa all’improvviso</value><comment>Offered once, at the first window after a crash</comment></data>
   <data name="EngineStartFailed" xml:space="preserve"><value>BeepBar non può aprire i suoi dati (codice {0}). Controlla lo spazio su disco e riprova.</value><comment>{0=Core status code} The engine refused to start</comment></data>
+  <data name="HomeLayoutRows" xml:space="preserve"><value>Righe</value><comment>View menu, layout of the courses on Home: the lesson to resume and a list</comment></data>
+  <data name="HomeLayoutStrip" xml:space="preserve"><value>Striscia</value><comment>View menu, layout of the courses on Home: a row of covers</comment></data>
   <data name="HybridSettingsAutomatic" xml:space="preserve"><value>Sincronizzazione automatica</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsComplete" xml:space="preserve"><value>Completata</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsCourses" xml:space="preserve"><value>Corsi abilitati</value><comment>Settings preview with live Core values</comment></data>

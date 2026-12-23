@@ -219,6 +219,16 @@
     "en": "Use system setting",
     "comment": "View menu"
   },
+  "HomeLayoutStrip": {
+    "it": "Striscia",
+    "en": "Strip",
+    "comment": "View menu, layout of the courses on Home: a row of covers"
+  },
+  "HomeLayoutRows": {
+    "it": "Righe",
+    "en": "Rows",
+    "comment": "View menu, layout of the courses on Home: the lesson to resume and a list"
+  },
   "ShellGoTo": {
     "it": "Vai a",
     "en": "Go to",

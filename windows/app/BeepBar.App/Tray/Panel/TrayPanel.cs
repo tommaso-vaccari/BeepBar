@@ -377,16 +377,7 @@ internal sealed class TrayPanel
     private Button CourseTile(PanelCourse course, int index, bool open, PanelProgress progress)
     {
         var art = new Grid { Children = { Tile(course.Hue, 28) } };
-        if (course.Updates > 0)
-        {
-            var count = _look.Text(course.Updates > 99 ? "99+" : $"{course.Updates}", "CaptionStrong");
-            count.Foreground = _look.OnFill;
-            var badge = Look.Dot(20, _look.Brush("New"), count);
-            (badge.Width, badge.MinWidth, badge.Padding) = (double.NaN, 20, new Thickness(3, 0, 3, 0)); // two digits make it wider
-            (badge.BorderBrush, badge.BorderThickness) = (_look.Brush("LayerSolid"), new Thickness(1.5));
-            (badge.HorizontalAlignment, badge.VerticalAlignment, badge.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Top, new Thickness(0, -6, -6, 0));
-            art.Children.Add(badge);
-        }
+        if (course.Updates > 0) art.Children.Add(_look.CountBadge(course.Updates));
         var meta = Look.Row(5, course.Status is { } state ? Look.Dot(6, _look.Brush(Tone(state))) : null, _look.Text(course.Meta, "Caption", "Secondary"), null);
         var tile = new StackPanel { Spacing = 7, Children = { Look.Row(8, art, _look.Text(course.Title, "BodyStrong"), null), meta } };
         if (Progress(course, progress, tile: true) is { } graph) tile.Children.Add(graph);
@@ -507,7 +498,7 @@ internal sealed class TrayPanel
         return string.Join(", ", new[] { label, course.StatusText, course.ProgressLabel }.Where(part => part.Length > 0));
     }
 
-    private static string Tone(BeepBar.Core.Interop.Contract.HomeCardsItemStatus status) => status switch
+    internal static string Tone(BeepBar.Core.Interop.Contract.HomeCardsItemStatus status) => status switch
     {
         BeepBar.Core.Interop.Contract.HomeCardsItemStatus.Behind => "Bad",
         BeepBar.Core.Interop.Contract.HomeCardsItemStatus.ABitBehind => "Warn",

@@ -1,0 +1,344 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+
+namespace BeepBar.App;
+
+/// <summary>The page «Home» (#481): the courses in one of four layouts (HomeView.Courses.cs), what is left to watch and the new files.</summary>
+internal sealed partial class HomeView : UserControl
+{
+    private const double Gap = 12, HeaderHeight = 54, RowHeight = 48;
+    /// <summary>Below it the panes are one under the other and the page scrolls.</summary>
+    private const double SideBySide = 720;
+    /// <summary>Below it the panes would show less than two rows.</summary>
+    private const double Shortest = 480;
+
+    private sealed class Pane
+    {
+        public readonly TextBlock Title = new(), Note = new();
+        public readonly ContentControl Trailing = new() { IsTabStop = false, VerticalAlignment = VerticalAlignment.Center };
+        public readonly ScrollViewer Scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        public readonly Border Root;
+
+        /// <param name="index">Its place on the boards.</param>
+        public Pane(int index)
+        {
+            Title.Style = (Style)Application.Current.Resources["BbSubtitleTextStyle"];
+            Note.Style = (Style)Application.Current.Resources["BbCaptionTextStyle"];
+            Note.TextTrimming = TextTrimming.CharacterEllipsis;
+            AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
+            var header = Look.Row(10, Title, Note, Trailing);
+            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 19, 0));
+            var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, Scroll } };
+            Grid.SetRow(Scroll, 1);
+            Root = new Border { Child = grid, CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
+            AutomationProperties.SetAutomationId(Root, $"home.pane[{index}]");
+            AutomationProperties.SetAutomationId(header, $"home.pane.header[{index}]");
+            AutomationProperties.SetAutomationId(Title, $"home.pane.title[{index}]");
+        }
+
+        public void Color(Look look)
+        {
+            (Root.Background, Root.BorderBrush) = (look.Brush("Surface"), look.Brush("Hairline"));
+            (Title.Foreground, Note.Foreground) = (look.Brush("Label"), look.Brush("Secondary"));
+        }
+    }
+
+    private readonly HomeSession _session;
+    private readonly Func<string, string> _text;
+    private readonly Pane _courses = new(0), _lessons = new(1), _files = new(2);
+    private readonly StackPanel _notices = new() { Spacing = 8 };
+    private readonly Grid _panes = new() { ColumnSpacing = Gap, RowSpacing = Gap };
+    private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
+    private readonly ScrollViewer _scroll;
+    private HomeLayout _layout;
+    private Look _look;
+    /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
+    private double _scale = 1;
+    private HomePage? _shown;
+
+    public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout)
+    {
+        (_session, _text, _layout, _look) = (session, text, layout, Look.Of(this));
+        _courses.Title.Text = text("your_courses_29b1b1");
+        _lessons.Title.Text = text("to_watch_771669");
+        _lessons.Note.Text = text("newest_first_f13590");
+        foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
+        AutomationProperties.SetAutomationId(_page, "home");
+        _page.Children.Add(_notices);
+        _page.Children.Add(_panes);
+        Grid.SetRow(_panes, 1);
+        Content = _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+
+        _scroll.SizeChanged += (_, _) => Arrange();
+        _notices.SizeChanged += (_, _) => Arrange();
+        _courses.Scroll.SizeChanged += (_, _) => FitCourses();
+        ActualThemeChanged += (_, _) => { if (_shown is { } shown) Draw(shown, redraw: true); };
+        // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
+        Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
+    }
+
+    public void SetLayout(HomeLayout layout)
+    {
+        if (_layout == layout) return;
+        _layout = layout;
+        if (_shown is not { } shown) return;
+        DrawCourses(shown);
+        Arrange();
+    }
+
+    // ----- Where the panes are -----
+
+    private void Arrange()
+    {
+        if (_shown is not { } shown || _scroll.ActualWidth == 0) return;
+        bool wide = _scroll.ActualWidth >= SideBySide, strip = _layout == HomeLayout.Strip;
+        var (columns, rows) = (_panes.ColumnDefinitions, _panes.RowDefinitions);
+        columns.Clear();
+        rows.Clear();
+        _lessons.Root.Visibility = shown.ShowsLessons ? Visibility.Visible : Visibility.Collapsed;
+        if (!wide)
+        {
+            for (int i = 0; i < 3; i++) rows.Add(new RowDefinition { Height = GridLength.Auto });
+            Place(_courses, 0, 0);
+            Place(_lessons, 1, 0);
+            Place(_files, shown.ShowsLessons ? 2 : 1, 0);
+        }
+        else if (strip)
+        {
+            columns.Add(new ColumnDefinition());
+            columns.Add(new ColumnDefinition());
+            rows.Add(new RowDefinition { Height = GridLength.Auto });
+            rows.Add(new RowDefinition());
+            Place(_courses, 0, 0, columns: 2);
+            Place(_lessons, 1, 0);
+            Place(_files, 1, shown.ShowsLessons ? 1 : 0, columns: shown.ShowsLessons ? 1 : 2);
+        }
+        else
+        {
+            columns.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+            columns.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+            rows.Add(new RowDefinition { Height = new GridLength(1.2, GridUnitType.Star) });
+            rows.Add(new RowDefinition());
+            Place(_courses, 0, 0, rows: 2);
+            Place(_lessons, 0, 1);
+            Place(_files, shown.ShowsLessons ? 1 : 0, 1, rows: shown.ShowsLessons ? 1 : 2);
+        }
+        // As tall as the window, so that each pane scrolls by itself.
+        _page.Height = wide ? Math.Max(Shortest + _notices.ActualHeight, _scroll.ActualHeight - _page.Margin.Top - _page.Margin.Bottom) : double.NaN;
+        FitCourses();
+
+        static void Place(Pane pane, int row, int column, int rows = 1, int columns = 1)
+        {
+            Grid.SetRow(pane.Root, row);
+            Grid.SetColumn(pane.Root, column);
+            Grid.SetRowSpan(pane.Root, rows);
+            Grid.SetColumnSpan(pane.Root, columns);
+        }
+    }
+
+    // ----- Drawing. A pane that says the same stays as it is. -----
+
+    private void Draw(HomePage page, bool redraw)
+    {
+        var focused = Focused();
+        var state = focused?.FocusState ?? FocusState.Unfocused;
+        redraw |= _shown is null;
+        var before = _shown;
+        _shown = page;
+        if (redraw)
+        {
+            _look = Look.Of(this);
+            _scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+            foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
+        }
+        if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
+        if (redraw || !before!.Cards.Equals(page.Cards) || before.Hero != page.Hero || before.CoursesEmpty != page.CoursesEmpty) DrawCourses(page);
+        _courses.Note.Text = page.CoursesNote;
+        if (redraw || !before!.Lessons.Equals(page.Lessons) || before.LessonsEmpty != page.LessonsEmpty || before.MoreLessons != page.MoreLessons) DrawLessons(page);
+        if (redraw || !before!.Files.Equals(page.Files) || !before.OtherFiles.Equals(page.OtherFiles) || before.ToResolve != page.ToResolve
+            || before.FilesEmpty != page.FilesEmpty || before.HasNewFiles != page.HasNewFiles) DrawFiles(page);
+        (_files.Title.Text, _files.Note.Text) = (page.FilesTitle, page.FilesNote);
+        Arrange();
+        if (focused is not null) KeepFocus(focused, state);
+    }
+
+    private void DrawNotices(HomePage page)
+    {
+        _notices.Children.Clear();
+        for (int i = 0; i < page.Notices.Count; i++)
+        {
+            var notice = page.Notices[i];
+            var bar = new InfoBar { Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Title = notice.Title, Message = notice.Detail };
+            AutomationProperties.SetAutomationId(bar, $"home.notice[{i}]");
+            if (notice.Action is { } action)
+            {
+                bar.ActionButton = new Button { Content = action };
+                AutomationProperties.SetAutomationId(bar.ActionButton, $"home.notice.action[{i}]");
+                AutomationProperties.SetName(bar.ActionButton, $"{action}: {notice.Title}");
+                bar.ActionButton.Click += (_, _) => _session.Act(notice);
+            }
+            _notices.Children.Add(bar);
+        }
+        _notices.Margin = new Thickness(0, 0, 0, page.Notices.Count > 0 ? Gap : 0);
+    }
+
+    private void DrawLessons(HomePage page)
+    {
+        var rows = Rows();
+        if (page.LessonsEmpty is { } empty) rows.Children.Add(Note(empty));
+        for (int i = 0; i < page.Lessons.Count; i++) rows.Children.Add(Lesson(page.Lessons[i], i));
+        if (page.MoreLessons is { } more)
+        {
+            var text = _look.Text(more, "Caption", "Secondary");
+            text.Margin = new Thickness(10, 8, 10, 6);
+            rows.Children.Add(text);
+        }
+        _lessons.Scroll.Content = rows;
+    }
+
+    private Button Lesson(HomeLessonRow lesson, int index)
+    {
+        // The Core has no command to mark a lesson yet (#619): the box shows the state and does not take a click.
+        var box = new Border
+        {
+            Width = 20, Height = 20, CornerRadius = Look.SmallRadius, BorderBrush = _look.Brush("Tertiary"), BorderThickness = new Thickness(1), Margin = new Thickness(4, 0, 6, 0),
+            Opacity = lesson.HasCheckbox ? 1 : 0, VerticalAlignment = VerticalAlignment.Center,
+        };
+        var button = Row(Look.Row(Gap, Look.Line(Gap, box, _look.CoursePill(lesson.Course, lesson.Hue)),
+            new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
+            _look.Text(lesson.Amount, "Caption", "Secondary")),
+            Said(lesson.CourseName, lesson.Title, lesson.Detail, lesson.Amount), $"home.toWatch.row[{index}]", () => _session.OpenCourse(lesson.CourseId));
+        button.Tag = $"lesson {lesson.Id}";
+        ToolTipService.SetToolTip(button, lesson.Title);
+        AutomationProperties.SetHelpText(button, _text("open_the_course_in_beepbar_37023a"));
+        return button;
+    }
+
+    private void DrawFiles(HomePage page)
+    {
+        var link = _look.Plain(Coloured(_look.Text(_text("all_updates_6495e6"), "CaptionStrong"), _look.Brush("NewInk")), _text("what_s_new_4e976d"), "home.newFiles.all", _session.OpenNews);
+        link.Padding = new Thickness(6, 4, 6, 4);
+        (_files.Trailing.Content, _files.Trailing.Margin) = (page.HasNewFiles ? link : null, new Thickness(0, 0, -6, 0));
+
+        var rows = Rows();
+        if (page.ToResolve is { } waiting)
+        {
+            var banner = _look.Plain(Look.Row(8, Look.Dot(8, _look.Brush("Warn")),
+                Look.Line(4, _look.Text(waiting, "CaptionStrong"), _look.Text(_text("choose_what_to_keep_2ffa54"), "Caption", "Secondary")), Chevron()),
+                $"{waiting}, {_text("choose_what_to_keep_bccf54")}", "home.newFiles.banner", _session.OpenNews);
+            (banner.Background, banner.MinHeight, banner.Padding, banner.Margin) = (_look.Brush("Fill"), 36, new Thickness(12, 0, 12, 0), new Thickness(0, 0, 0, 4));
+            rows.Children.Add(Stretch(banner));
+        }
+        if (page.FilesEmpty is { } empty) rows.Children.Add(Note(empty));
+        for (int i = 0; i < page.Files.Count; i++) rows.Children.Add(File(page.Files[i], $"home.newFiles.row[{i}]"));
+        if (page.OtherFiles.Count > 0)
+        {
+            var title = _look.Text(_text("other_recent_files_bc8762"), "CaptionStrong", "Secondary");
+            title.Margin = new Thickness(10, 10, 10, 4);
+            AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level3);
+            rows.Children.Add(title);
+            for (int i = 0; i < page.OtherFiles.Count; i++) rows.Children.Add(File(page.OtherFiles[i], $"home.otherFiles.row[{i}]"));
+        }
+        _files.Scroll.Content = rows;
+    }
+
+    private Button File(HomeFileRow file, string id)
+    {
+        string fresh = _text("new_373317");
+        var button = Row(Look.Row(10, FileIcon.Of(_look, file.Name),
+            new StackPanel { Children = { _look.Text(file.Name, "BodyStrong"), Look.Row(6, Look.Dot(8, _look.Course(file.Hue)), _look.Text(file.Place, "Caption", "Secondary"), null) } },
+            Look.Line(10, file.IsNew ? _look.Pill(fresh, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null, _look.Text(file.Time, "Caption", "Secondary"))),
+            Said(file.Name, file.Place, file.Time), id, () => _session.OpenFile(file));
+        AutomationProperties.SetItemStatus(button, file.IsNew ? fresh : "");
+        button.Tag = $"file {file.Id}";
+        ToolTipService.SetToolTip(button, file.Name);
+        button.ContextFlyout = new MenuFlyout
+        {
+            Items =
+            {
+                Item("open_50fe3c", () => _session.OpenFile(file)),
+                Item("ShellShowInExplorer", () => _session.Reveal(file)),
+                Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(file.CourseId)),
+            },
+        };
+        return button;
+    }
+
+    // ----- Parts -----
+
+    private static StackPanel Rows() => new() { Spacing = 2, Padding = new Thickness(9, 0, 9, 9) };
+
+    private Button Row(FrameworkElement content, string name, string id, Action click)
+    {
+        var button = _look.Plain(content, name, id, click);
+        (button.MinHeight, button.Padding) = (RowHeight, new Thickness(8, 0, 10, 0));
+        return Stretch(button);
+    }
+
+    private TextBlock Note(string text)
+    {
+        var note = _look.Text(text, "Caption", "Secondary");
+        (note.TextWrapping, note.TextTrimming, note.Margin) = (TextWrapping.Wrap, TextTrimming.None, new Thickness(10, 8, 10, 12));
+        return note;
+    }
+
+    private MenuFlyoutItem Item(string key, Action click)
+    {
+        var item = new MenuFlyoutItem { Text = _text(key) };
+        item.Click += (_, _) => click();
+        return item;
+    }
+
+    private FontIcon Chevron() => Look.Icon("\uE76C", 10, _look.Brush("Secondary"));
+    private static string Said(params string?[] parts) => string.Join(", ", parts.Where(part => !string.IsNullOrEmpty(part)));
+
+    private static TextBlock Coloured(TextBlock text, Brush ink)
+    {
+        text.Foreground = ink;
+        return text;
+    }
+
+    private static Button Stretch(Button button)
+    {
+        (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
+        return button;
+    }
+
+    // ----- The keyboard stays where it was when what it was on is drawn again -----
+
+    private Control? Focused() => XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is Control control && IsInside(control) ? control : null;
+
+    private bool IsInside(DependencyObject? element)
+    {
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+            if (ReferenceEquals(element, this)) return true;
+        return false;
+    }
+
+    private void KeepFocus(Control focused, FocusState state)
+    {
+        UpdateLayout();
+        if (IsInside(focused) || !_session.IsActive) return; // or the focus would bring the window with it
+        // WinUI has already moved it to whatever came next.
+        string id = AutomationProperties.GetAutomationId(focused);
+        // The same lesson, file or course, wherever it is now: Enter must not open another one. Else the same place.
+        var again = (focused.Tag is string item ? Find(this, control => control.Tag is string tag && tag == item) : null)
+            ?? Find(this, control => AutomationProperties.GetAutomationId(control) == id) ?? Find(this, control => AutomationProperties.GetAutomationId(control) == "home.course.open[0]");
+        again?.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
+
+        static Control? Find(DependencyObject parent, Predicate<Control> wanted)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                if (child is Control control && wanted(control)) return control;
+                if (Find(child, wanted) is { } found) return found;
+            }
+            return null;
+        }
+    }
+}

@@ -402,6 +402,92 @@
   "boards": {
     "SelfTest": {"tray": {"icon": "syncing", "shellState": "syncing", "canStop": true, "progress": 0.5}},
     "WinTray": {},
+    "WinHome": {
+      "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3},
+      "syncStatus": {"phase": "conflicts", "conflictCount": 3},
+      "home": {
+        "toResolve": 3, "moreLessons": 19,
+        "lessonRows": [
+          {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 96, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null},
+          {"id": "l102-20", "courseId": 102, "number": 20, "title": "Testing and CI", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null},
+          {"id": "l104-16", "courseId": 104, "number": 16, "title": "Navier–Stokes", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l103-22", "courseId": 103, "number": 22, "title": "Multi-GPU", "kind": "Lezione", "date": "2026-11-27T08:15:00Z", "minutes": 92, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l101-23", "courseId": 101, "number": 23, "title": "Training in practice", "kind": "Lezione", "date": "2026-11-26T08:15:00Z", "minutes": 95, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null},
+          {"id": "l104-15", "courseId": 104, "number": 15, "title": "The inf-sup condition", "kind": "Lezione", "date": "2026-11-26T08:15:00Z", "minutes": 103, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l102-19", "courseId": 102, "number": 19, "title": "Python bindings", "kind": "Lezione", "date": "2026-11-25T08:15:00Z", "minutes": 103, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l103-21", "courseId": 103, "number": 21, "title": "CUDA streams", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null}
+        ],
+        "fileRows": [
+          {"courseId": 101, "file": {"id": "f1", "path": "Problem set/Problem set 9.pdf", "name": "Problem set 9.pdf", "folder": "Problem set", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T09:41:00Z", "bytes": 2400000, "state": "new", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 101, "file": {"id": "f2", "path": "Slide/Lecture 24 - Graph neural networks.pdf", "name": "Lecture 24 - Graph neural networks.pdf", "folder": "Slide", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T08:58:00Z", "bytes": 2400000, "state": "new", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 102, "file": {"id": "f3", "path": "Laboratori/Lab 08 - MPI collectives.pdf", "name": "Lab 08 - MPI collectives.pdf", "folder": "Laboratori", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T08:30:00Z", "bytes": 2400000, "state": "new", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 104, "file": {"id": "f4", "path": "Slide/Lecture 16 - Navier-Stokes.pdf", "name": "Lecture 16 - Navier-Stokes.pdf", "folder": "Slide", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T07:12:00Z", "bytes": 2400000, "state": "new", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 101, "file": {"id": "f5", "path": "Esercitazioni/Lab 07 - Autodiff.ipynb", "name": "Lab 07 - Autodiff.ipynb", "folder": "Esercitazioni", "extension": "ipynb", "iconKey": "notebook", "modified": "2026-12-01T17:20:00Z", "bytes": 2400000, "state": "new", "updatedOnMoodle": true, "isLocallyModified": false}}
+        ]
+      },
+      "course:101": {"lessons": [
+        {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and variants", "kind": "Lezione", "date": "2026-11-05T08:15:00Z", "minutes": 94, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": 0.62},
+        {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 96, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}
+      ]},
+      "course:102": {"lessons": [
+        {"id": "l102-17", "courseId": 102, "number": 17, "title": "MPI collective operations", "kind": "Lezione", "date": "2026-11-19T08:15:00Z", "minutes": 110, "fraction": 0.38, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": 0.38},
+        {"id": "l102-20", "courseId": 102, "number": 20, "title": "Testing and CI", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}
+      ]},
+      "course:103": {"lessons": [
+        {"id": "l103-21", "courseId": 103, "number": 21, "title": "CUDA streams", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+        {"id": "l103-22", "courseId": 103, "number": 22, "title": "Multi-GPU", "kind": "Lezione", "date": "2026-11-27T08:15:00Z", "minutes": 92, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null}
+      ]},
+      "course:104": {"lessons": [
+        {"id": "l104-5", "courseId": 104, "number": 5, "title": "Finite elements in 1D", "kind": "Lezione", "date": "2026-10-15T08:15:00Z", "minutes": 102, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+        {"id": "l104-16", "courseId": 104, "number": 16, "title": "Navier–Stokes", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null}
+      ]}
+    },
+    "WinHomeNoNew": {
+      "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3, "newFilesTotal": 0},
+      "syncStatus": {"phase": "conflicts", "conflictCount": 3},
+      "home": {
+        "toResolve": 3, "moreLessons": 19, "newFilesTotal": 0,
+        "cards": [
+          {"courseId": 101, "shortName": "NAML", "name": "Numerical Analysis for Machine Learning", "hueIndex": 1, "total": 24, "toWatch": 10, "hoursLeft": 15, "newLessons": 1, "newFiles": 0, "status": "aBitBehind", "nextLessonId": "l101-15", "markTargetLessonId": "l101-24", "hasLessons": true, "lastFileName": "Lecture 24 - Graph neural networks.pdf", "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0.62, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}], "lessonsState": "loaded", "isPending": false, "needsPlaySignIn": false, "playAction": "play"},
+          {"courseId": 102, "shortName": "AMSC", "name": "Advanced Methods for Scientific Computing", "hueIndex": 0, "total": 20, "toWatch": 5, "hoursLeft": 8, "newLessons": 1, "newFiles": 0, "status": "aBitBehind", "nextLessonId": "l102-17", "markTargetLessonId": "l102-20", "hasLessons": true, "lastFileName": null, "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0.38, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}], "lessonsState": "loaded", "isPending": false, "needsPlaySignIn": false, "playAction": "play"},
+          {"courseId": 103, "shortName": "PC", "name": "Parallel Computing", "hueIndex": 8, "total": 22, "toWatch": 2, "hoursLeft": 3, "newLessons": 0, "newFiles": 0, "status": "almostCaughtUp", "nextLessonId": "l103-21", "markTargetLessonId": "l103-22", "hasLessons": true, "lastFileName": null, "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}], "lessonsState": "loaded", "isPending": false, "needsPlaySignIn": false, "playAction": "play"},
+          {"courseId": 104, "shortName": "NMPDE", "name": "Numerical Methods for PDEs", "hueIndex": 2, "total": 16, "toWatch": 10, "hoursLeft": 17, "newLessons": 1, "newFiles": 0, "status": "behind", "nextLessonId": "l104-5", "markTargetLessonId": "l104-16", "hasLessons": true, "lastFileName": null, "histogram": [{"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 1, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": false}, {"watched": 0, "isNew": true}], "lessonsState": "loaded", "isPending": false, "needsPlaySignIn": false, "playAction": "play"}
+        ],
+        "lessonRows": [
+          {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 96, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null},
+          {"id": "l102-20", "courseId": 102, "number": 20, "title": "Testing and CI", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null},
+          {"id": "l104-16", "courseId": 104, "number": 16, "title": "Navier–Stokes", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l103-22", "courseId": 103, "number": 22, "title": "Multi-GPU", "kind": "Lezione", "date": "2026-11-27T08:15:00Z", "minutes": 92, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l101-23", "courseId": 101, "number": 23, "title": "Training in practice", "kind": "Lezione", "date": "2026-11-26T08:15:00Z", "minutes": 95, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null},
+          {"id": "l104-15", "courseId": 104, "number": 15, "title": "The inf-sup condition", "kind": "Lezione", "date": "2026-11-26T08:15:00Z", "minutes": 103, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l102-19", "courseId": 102, "number": 19, "title": "Python bindings", "kind": "Lezione", "date": "2026-11-25T08:15:00Z", "minutes": 103, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+          {"id": "l103-21", "courseId": 103, "number": 21, "title": "CUDA streams", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null}
+        ],
+        "fileRows": [
+          {"courseId": 101, "file": {"id": "f1", "path": "Problem set/Problem set 9.pdf", "name": "Problem set 9.pdf", "folder": "Problem set", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T09:41:00Z", "bytes": 2400000, "state": "synced", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 101, "file": {"id": "f2", "path": "Slide/Lecture 24 - Graph neural networks.pdf", "name": "Lecture 24 - Graph neural networks.pdf", "folder": "Slide", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T08:58:00Z", "bytes": 2400000, "state": "synced", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 102, "file": {"id": "f3", "path": "Laboratori/Lab 08 - MPI collectives.pdf", "name": "Lab 08 - MPI collectives.pdf", "folder": "Laboratori", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T08:30:00Z", "bytes": 2400000, "state": "synced", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 104, "file": {"id": "f4", "path": "Slide/Lecture 16 - Navier-Stokes.pdf", "name": "Lecture 16 - Navier-Stokes.pdf", "folder": "Slide", "extension": "pdf", "iconKey": "pdf", "modified": "2026-12-02T07:12:00Z", "bytes": 2400000, "state": "synced", "updatedOnMoodle": true, "isLocallyModified": false}},
+          {"courseId": 101, "file": {"id": "f5", "path": "Esercitazioni/Lab 07 - Autodiff.ipynb", "name": "Lab 07 - Autodiff.ipynb", "folder": "Esercitazioni", "extension": "ipynb", "iconKey": "notebook", "modified": "2026-12-01T17:20:00Z", "bytes": 2400000, "state": "synced", "updatedOnMoodle": true, "isLocallyModified": false}}
+        ]
+      },
+      "course:101": {"lessons": [
+        {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and variants", "kind": "Lezione", "date": "2026-11-05T08:15:00Z", "minutes": 94, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": 0.62},
+        {"id": "l101-24", "courseId": 101, "number": 24, "title": "Graph neural networks", "kind": "Lezione", "date": "2026-12-01T08:15:00Z", "minutes": 96, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}
+      ]},
+      "course:102": {"lessons": [
+        {"id": "l102-17", "courseId": 102, "number": 17, "title": "MPI collective operations", "kind": "Lezione", "date": "2026-11-19T08:15:00Z", "minutes": 110, "fraction": 0.38, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": 0.38},
+        {"id": "l102-20", "courseId": 102, "number": 20, "title": "Testing and CI", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}
+      ]},
+      "course:103": {"lessons": [
+        {"id": "l103-21", "courseId": 103, "number": 21, "title": "CUDA streams", "kind": "Lezione", "date": "2026-11-24T08:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+        {"id": "l103-22", "courseId": 103, "number": 22, "title": "Multi-GPU", "kind": "Lezione", "date": "2026-11-27T08:15:00Z", "minutes": 92, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null}
+      ]},
+      "course:104": {"lessons": [
+        {"id": "l104-5", "courseId": 104, "number": 5, "title": "Finite elements in 1D", "kind": "Lezione", "date": "2026-10-15T08:15:00Z", "minutes": 102, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
+        {"id": "l104-16", "courseId": 104, "number": 16, "title": "Navier–Stokes", "kind": "Lezione", "date": "2026-11-30T08:15:00Z", "minutes": 104, "fraction": 0, "isDone": false, "isNew": true, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null}
+      ]}
+    },
     "WinNews": {
       "tray": {"icon": "needsYou", "shellState": "pending", "pendingChoices": 3},
       "syncStatus": {"phase": "conflicts", "conflictCount": 3},

@@ -1950,9 +1950,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// The controller's recovery succeeded: the engine lifts its own block and catches up.
     private func engineRecovered() async {
-        guard engineHost.submit(.retryRecovery) == .ok else { return }
-        await engineHost.settle()
-        guard courseLoadError != nil || courseListFreshness != .current else { return }
+        if engineHost.submit(.retryRecovery) == .ok {
+            await engineHost.settle()
+            guard courseLoadError != nil || courseListFreshness != .current else { return }
+        }
+        // An engine that was not blocked holds the folder names of before the recovery: it reads
+        // them again, or a later switch would write an old name back (#183).
         _ = await engineHost.refreshCourses()
         applyCourseState()
     }

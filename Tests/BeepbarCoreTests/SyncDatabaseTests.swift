@@ -311,6 +311,16 @@ struct SyncDatabaseTests {
     /// NORMAL (1), which can drop committed rows on a kernel panic or power cut. Checked on a new
     /// database, after a write, and on a database an older release left in WAL mode without the
     /// setting: the pragma is per connection, so existing users get it as soon as they update.
+    /// The unflushed mode is for test suites only; whatever is not asked for it stays durable.
+    @Test func storesAreDurableUnlessBuiltOtherwise() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "state.sqlite")
+        #expect(try await SyncDatabase(url: url).durabilitySettings().synchronous == 2)
+        #expect(try await SyncDatabase(url: url, durability: .unflushed).durabilitySettings().synchronous == 0)
+        #expect(await CourseListSnapshotStore { root }.durability == .durable)
+    }
+
     @Test func everyConnectionSyncsTheLogOnEachCommit() async throws {
         let root = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }

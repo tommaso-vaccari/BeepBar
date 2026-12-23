@@ -42,8 +42,6 @@ internal sealed partial class AppHost
     private bool _quitting;
     private bool _relaunch;
     private bool _finished;
-    private readonly UpdateInstall _update;
-    private ContentDialog? _updateQuestion;
     private string? _installer;
 
     public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
@@ -91,13 +89,11 @@ internal sealed partial class AppHost
         _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
-        _update = new UpdateInstall(() => _engine is { IsCompletedSuccessfully: true, Result.SyncRunning: true }, AskAboutUpdate,
-            () => _updateQuestion?.Hide(), installer => { _installer = installer; Quit(); });
         _engine = StartEngineAsync();
         if (!background) OpenWindow();
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
-        Updater.Start(Version, installer => _queue.TryEnqueue(() => { if (!_quitting) _update.Downloaded(installer); }));
+        Updater.Start(Version, installer => _queue.TryEnqueue(() => Install(installer)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -226,39 +222,15 @@ internal sealed partial class AppHost
         _signIn.Activate();
     }
 
-    /// <summary>A sync runs and an update is ready: it installs when the run ends, unless the user decides otherwise.</summary>
-    private async void AskAboutUpdate()
-    {
-        OpenWindow();
-        if (_main?.Content is not FrameworkElement content) return;
-        await Loaded(content);
-        var dialog = new ContentDialog
-        {
-            XamlRoot = content.XamlRoot, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Close,
-            Title = _strings.GetString("UpdateWaitingTitle"), Content = _strings.GetString("UpdateWaitingBody"),
-            PrimaryButtonText = _strings.GetString("UpdateStopSync"), CloseButtonText = _strings.GetString("UpdatePostpone"),
-        };
-        // Events, not the result: Hide() when the sync ends gives the same result as "Postpone".
-        dialog.PrimaryButtonClick += (_, _) => LiveEngine?.CancelSync();
-        dialog.CloseButtonClick += (_, _) => _update.Postpone();
-        _updateQuestion = dialog;
-        try { await dialog.ShowAsync(); }
-        catch (COMException error) { Debug.WriteLine(error); } // another dialog is open: the update still waits for the sync
-        finally { _updateQuestion = null; }
-    }
-
-    private static async Task Loaded(FrameworkElement content)
-    {
-        if (content.IsLoaded) return;
-        var loaded = new TaskCompletionSource();
-        content.Loaded += (_, _) => loaded.TrySetResult();
-        await loaded.Task;
-    }
-
     private async Task OfferRuntime()
     {
         if (_main?.Content is not FrameworkElement content) return;
-        await Loaded(content); // the panel may have just opened the window
+        if (!content.IsLoaded) // the panel has just opened the window
+        {
+            var loaded = new TaskCompletionSource();
+            content.Loaded += (_, _) => loaded.TrySetResult();
+            await loaded.Task;
+        }
         var dialog = new ContentDialog
         {
             XamlRoot = content.XamlRoot, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Primary,
@@ -333,6 +305,17 @@ internal sealed partial class AppHost
         try { Process.Start(program)?.Dispose(); }
         catch (Win32Exception error) { Debug.WriteLine(error); return false; } // blocked by a policy, or no app for this file
         return true;
+    }
+
+    /// <summary>
+    /// The user chose to install a downloaded update: quit, then install. As on the Mac, a running sync is cancelled and
+    /// given the drain limit to stop; the journal recovers a run that needed longer.
+    /// </summary>
+    private void Install(string installer)
+    {
+        if (_quitting) return;
+        _installer = installer;
+        Quit();
     }
 
     /// <summary>Like the Mac's menu quit: the window goes at once, the engine winds down, then the process ends.</summary>
@@ -416,7 +399,6 @@ internal sealed partial class AppHost
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _settings?.Published(kind);
-        host.Published += _ => _update.SyncChanged();
         host.ReadTray();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>

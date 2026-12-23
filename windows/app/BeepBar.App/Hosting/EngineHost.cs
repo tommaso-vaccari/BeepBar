@@ -24,8 +24,6 @@ internal sealed class EngineHost
     private Task? _shutdown;
 
     public Engine Engine { get; }
-    /// <summary>A run is under way: quitting now would cut it short.</summary>
-    public bool SyncRunning { get; private set; }
     public event Action<TrayModel?>? TrayChanged;
     /// <summary>The engine published something: the <see cref="EngineEventKind"/>, for what an open window or panel reads itself.</summary>
     public event Action<int>? Published;
@@ -106,7 +104,6 @@ internal sealed class EngineHost
     private void ReadSchedule()
     {
         var status = Read<SyncStatusModel>();
-        SyncRunning = status?.Phase is SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling;
         _timer.Update(status?.NextAutomaticRun, status?.Schedule);
     }
 

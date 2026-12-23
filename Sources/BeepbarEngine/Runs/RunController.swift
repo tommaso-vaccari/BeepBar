@@ -360,11 +360,7 @@ extension BeepbarEngine {
         }
         // An older all-clear must not cover this run's failures (#412).
         if interruptedRestore, lacksResult, (summary?.failures ?? 0) == 0 {
-            intake.beginWork()
-            choiceRuntime.reload = Task { [weak self, intake] in
-                defer { intake.endWork() }
-                await self?.restoreSyncResult()
-            }
+            restoreInBackground { await $0.restoreSyncResult() }
         } else if pendingChoiceCount == nil, outcome != .pendingChoicesUnreadable {
             // A completed run read the choices itself; one that could not read them has just tried.
             reloadChoicesAfterRun()

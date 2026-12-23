@@ -176,6 +176,24 @@ struct EngineChoicesTests {
         #expect(h.phase == .readyUnchecked)
     }
 
+    /// The saved result's read was discarded by the resolution (#697 review): ending it restores.
+    @Test func resolvingTheLastConflictWhileReadyRestoresTheSavedResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2, conflicts: 1) }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        await h.engine.dropShownResultForTesting()
+        #expect(h.phase == .readyUnchecked)
+
+        #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
+        await h.until { $0.choices.resolvingID == nil && $0.sync.phase != .readyUnchecked }
+        guard case .synced(let restored) = h.phase else {
+            Issue.record("Resolution did not restore the result: \(h.phase)")
+            return
+        }
+        #expect(restored.added == 2)
+    }
+
     @Test func anOldPendingReadCannotReplaceTheResultOfANewerRun() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -740,4 +758,9 @@ private extension BeepbarEngine {
         resetAccount()
         publish([.account], rejection: nil)
     }
+}
+
+extension BeepbarEngine {
+    /// The state a discarded restore leaves: choices listed, no result on screen.
+    fileprivate func dropShownResultForTesting() { state.sync.phase = .readyUnchecked }
 }

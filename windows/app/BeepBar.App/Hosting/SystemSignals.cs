@@ -23,11 +23,18 @@ internal sealed class SystemSignals : IDisposable
         _power = power;
         Task.Run(() =>
         {
-            NetworkInformation.NetworkStatusChanged += OnNetworkChanged;
-            PowerManager.EnergySaverStatusChanged += OnPowerChanged;
-            OnPowerChanged(null, null!);
-            OnNetworkChanged(null!); // last: the first report lets a due sync start
+            Try(() => PowerManager.EnergySaverStatusChanged += OnPowerChanged);
+            Try(() => OnPowerChanged(null, null!));
+            // Last, and whatever became of the power state: the first network report lets a due sync start.
+            Try(() => NetworkInformation.NetworkStatusChanged += OnNetworkChanged);
+            OnNetworkChanged(null!);
         });
+    }
+
+    private static void Try(Action action)
+    {
+        try { action(); }
+        catch (Exception error) { Debug.WriteLine(error); } // without its service Windows refuses; the engine keeps its default
     }
 
     private void OnNetworkChanged(object sender)

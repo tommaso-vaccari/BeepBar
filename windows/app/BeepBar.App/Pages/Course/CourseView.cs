@@ -181,9 +181,9 @@ internal sealed partial class CourseView : UserControl
         if (redraw || !before!.Lessons.Equals(page.Lessons)) _lessonList.Show(LessonRows(page), redraw, _session.IsActive);
         if (redraw || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded)) _fileList.Show(FileRows(page), redraw, _session.IsActive);
         if (redraw || before!.LessonsLoading != page.LessonsLoading || before.LessonsEmpty != page.LessonsEmpty || before.NeedsSignIn != page.NeedsSignIn)
-            _lessons.State.Content = page.LessonsLoading ? Skeleton(LessonHeight) : page.LessonsEmpty is { } empty ? Empty(empty.Title, empty.Sentence, page.NeedsSignIn) : null;
+            _lessons.State.Content = page.LessonsLoading ? Skeleton(LessonHeight) : page.LessonsEmpty is { } empty ? Empty(empty.Title, empty.Sentence, page.NeedsSignIn ? ("sign_in_with_polimi_569c1c", "course.lessons.signIn", _session.SignIn) : null) : null;
         if (redraw || before!.FilesLoading != page.FilesLoading || before.FilesEmpty != page.FilesEmpty || before.Excluded.Count != page.Excluded.Count)
-            _files.State.Content = page.FilesLoading ? Skeleton(FileHeight) : page.FilesEmpty is { } none && page.Excluded.Count == 0 ? Empty(none, null, false) : null;
+            _files.State.Content = page.FilesLoading ? Skeleton(FileHeight) : page.FilesEmpty is { } none && page.Excluded.Count == 0 ? Empty(none, null, page.OffersFolder ? ("open_folder_b4b8f7", "course.materials.openFolder", _session.OpenFolder) : null) : null;
         // Without content it would still be over the list and take its clicks.
         foreach (var pane in new[] { _lessons, _files }) pane.State.Visibility = pane.State.Content is null ? Visibility.Collapsed : Visibility.Visible;
         if (redraw || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending) DrawColumns(page.Choices);
@@ -429,7 +429,7 @@ internal sealed partial class CourseView : UserControl
 
     // ----- Instead of rows -----
 
-    private StackPanel Empty(string title, string? sentence, bool signIn)
+    private StackPanel Empty(string title, string? sentence, (string Text, string Id, Action Click)? action)
     {
         var heading = _look.Text(title, "BodyStrong");
         var words = new StackPanel { Spacing = 6, MaxWidth = 340, Padding = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { heading } };
@@ -440,11 +440,11 @@ internal sealed partial class CourseView : UserControl
             (text.TextWrapping, text.TextAlignment, text.TextTrimming) = (TextWrapping.Wrap, TextAlignment.Center, TextTrimming.None);
             words.Children.Add(text);
         }
-        if (signIn)
+        if (action is { } offered)
         {
-            var button = new Button { Content = _text("sign_in_with_polimi_569c1c"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
-            button.Click += (_, _) => _session.SignIn();
-            AutomationProperties.SetAutomationId(button, "course.lessons.signIn");
+            var button = new Button { Content = _text(offered.Text), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
+            button.Click += (_, _) => offered.Click();
+            AutomationProperties.SetAutomationId(button, offered.Id);
             words.Children.Add(button);
         }
         return words;

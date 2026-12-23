@@ -179,14 +179,20 @@ public sealed class CourseSessionTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_that_was_not_read_is_loading_and_an_empty_one_says_so()
+    public void A_folder_is_loading_only_while_the_engine_reads_it_and_an_empty_one_says_so()
     {
-        Change(Model.Course, course => (course["files"], course["materials"]!["isLoaded"]) = (new JsonArray(), false));
+        Change(Model.Course, course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["isLoading"]) = (new JsonArray(), false, true));
         Session();
         Assert.Equal((true, "", null), (Shown.FilesLoading, Shown.Footer, Shown.FilesEmpty));
+        // Nothing asked the engine to read it: a page that waits would wait for ever.
+        Change(Model.Course, course => course["materials"]!["isLoading"] = false);
+        var session = Session();
+        Assert.Equal((false, "L’elenco dei file non è ancora disponibile qui.", true, "", ""), (Shown.FilesLoading, Shown.FilesEmpty, Shown.OffersFolder, Shown.FilesNote, Shown.Footer));
+        session.OpenFolder();
+        Assert.Equal([(@"C:\Users\studente\Documenti\Polimi\NAML", false)], _files);
         Change(Model.Course, course => course["materials"]!["isLoaded"] = true);
         Session();
-        Assert.Equal((false, "Nessun materiale in questo corso."), (Shown.FilesLoading, Shown.FilesEmpty));
+        Assert.Equal((false, "Nessun materiale in questo corso.", false), (Shown.FilesLoading, Shown.FilesEmpty, Shown.OffersFolder));
     }
 
     [Fact]

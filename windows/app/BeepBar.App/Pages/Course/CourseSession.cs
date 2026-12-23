@@ -87,6 +87,11 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public void OpenFile(CourseFileRow file) => Show(file, CourseFiles.Opens(file.Path));
     public void Reveal(CourseFileRow file) => Show(file, false);
 
+    public void OpenFolder()
+    {
+        if (CourseFiles.Find(_source.Settings?.RootPath, _source.Course?.Course.Folder, "") is { } folder) show(Path.TrimEndingDirectorySeparator(folder), false);
+    }
+
     /// <summary>The full path of a file, null for one that is not in the folder of the course.</summary>
     public string? Find(CourseFileRow file) =>
         file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed ? null : CourseFiles.Find(_source.Settings?.RootPath, _source.Course?.Course.Folder, file.Path);

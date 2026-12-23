@@ -249,6 +249,11 @@
     "en": "File range",
     "comment": "Shortcuts, selecting files with Shift"
   },
+  "CourseFilesUnread": {
+    "it": "L’elenco dei file non è ancora disponibile qui.",
+    "en": "The list of files is not available here yet.",
+    "comment": "Course page, when the engine has not read the folder of the course"
+  },
   "CourseSortedAscending": {
     "it": "Ordine crescente",
     "en": "Sorted ascending",

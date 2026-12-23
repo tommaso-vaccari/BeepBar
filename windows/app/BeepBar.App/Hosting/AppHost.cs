@@ -214,7 +214,7 @@ internal sealed partial class AppHost
     private async void ShowInExplorer(string file)
     {
         // A name cannot contain a quote, so the path cannot end the argument.
-        if (!await Task.Run(() => File.Exists(file) && Explore($"/select,\"{file}\""))) OpenFolder();
+        if (!await Task.Run(() => File.Exists(file) ? Explore($"/select,\"{file}\"") : Directory.Exists(file) && Explore($"\"{file}\""))) OpenFolder();
     }
 
     /// <summary>A file in the user's own app for it, or marked in its folder when there is none.</summary>

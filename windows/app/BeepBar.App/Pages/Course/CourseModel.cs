@@ -29,10 +29,11 @@ internal sealed record CourseFileRow(string? Id, string Path, string Name, int D
 /// <param name="Sentence">What to do, under what is missing.</param>
 internal sealed record CourseEmpty(string Title, string? Sentence);
 
+/// <param name="OffersFolder">The engine did not list the files, which are in their folder all the same.</param>
 /// <summary>The page of a course in one language: the Mac's CourseScreen on the engine's read models.</summary>
 internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
     bool ShowsLessons, string LessonsNote, bool LessonsLoading, Values<CourseLessonRow> Lessons, CourseEmpty? LessonsEmpty, bool NeedsSignIn,
-    string FilesNote, bool FilesLoading, Values<CourseFileRow> Files, string? FilesEmpty, string Footer, string? ExcludedLink, Values<CourseFileRow> Excluded, string? Problem)
+    string FilesNote, bool FilesLoading, Values<CourseFileRow> Files, string? FilesEmpty, bool OffersFolder, string Footer, string? ExcludedLink, Values<CourseFileRow> Excluded, string? Problem)
 {
     internal sealed record Source(CourseModel? Course, HomeModel? Home, TrayModel? Tray, SettingsModel? Settings);
 }
@@ -55,21 +56,21 @@ internal sealed class CourseBuilder(EngineText text, string home)
             FileFilter.Mine => file.State is CourseMaterialState.Modified or CourseMaterialState.Personal,
             _ => true,
         }).ToArray();
-        // An engine that has not read the folder yet has no files: nothing to say about them.
-        bool loading = files.Length == 0 && excluded.Length == 0 && !model.Materials.IsLoaded;
+        // An engine that has not read the folder has no files: nothing to count.
+        bool unread = model.Files.Length == 0 && !model.Materials.IsLoaded, loading = unread && model.Materials.IsLoading;
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
         string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
         return new CoursePage(choices, Cover(model, source, signedOut),
             HomeBuilder.ShowsLessons(source.Home, source.Tray, source.Settings) || model.Lessons.Length > 0, LessonCount(model.Counts),
             model.Lessons.Length == 0 && state == HomeCardsItemLessonsState.Loading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, state, signedOut), signedOut,
-            loading ? "" : count, loading, new(Rows(shown, choices)),
-            loading || shown.Length > 0 ? null : text[choices.Files switch
+            unread ? "" : count, loading, new(Rows(shown, choices)),
+            loading || shown.Length > 0 ? null : unread ? text["CourseFilesUnread"] : text[choices.Files switch
             {
                 FileFilter.New => "no_new_files_94188f",
                 FileFilter.Mine => "no_personal_files_or_files_edited_by_you_a66a0b",
                 _ => "no_materials_in_this_course_e66a9b",
-            }],
-            loading ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.Format("synced_at_e1b3f4", text.Time(at)) : null, link), link,
+            }], unread && !loading,
+            unread ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.Format("synced_at_e1b3f4", text.Time(at)) : null, link), link,
             new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), model.Materials.Problem?.Text);
     }
 

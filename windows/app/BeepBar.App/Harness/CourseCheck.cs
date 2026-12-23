@@ -65,6 +65,10 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         Expect(Find("course.materials.excluded.title") is ListViewItem { IsEnabled: false }, "the excluded files are under their title");
         session.ToggleExcluded();
 
+        Change(course => (course["files"], course["materials"]!["isLoaded"]) = (new JsonArray(), false));
+        Expect(Find("course.materials.openFolder") is Button && files.Items.Count == 0, "files that the engine did not list are in their folder");
+        context.Documents[Course] = before;
+
         Change(course => course["files"] = new JsonArray([.. Enumerable.Range(0, 3000).Select(i => { var file = course["files"]![0]!.DeepClone(); (file["id"], file["name"], file["path"]) = ($"f{i}", $"{i:0000}.pdf", $"Slide/{i:0000}.pdf"); return file; })]));
         view.UpdateLayout();
         int made = Below(files).OfType<ListViewItem>().Count();

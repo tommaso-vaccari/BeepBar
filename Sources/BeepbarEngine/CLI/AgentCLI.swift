@@ -178,6 +178,8 @@ public actor AgentCLI {
     var enrolments: [Enrolment] = []
     /// When a confirmation was asked, over the last hour, whatever the account.
     var confirmationsAsked: [Date] = []
+    /// Set by `shutdown()`. Checked right before anything that outlives its command is started.
+    private(set) var isShutDown = false
     private var isRequesting = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -185,8 +187,10 @@ public actor AgentCLI {
         self.dependencies = dependencies
     }
 
-    /// The engine is going: downloads stop and pending dialogs are cancelled.
+    /// The engine is going: downloads stop and pending dialogs are cancelled. For good: a command
+    /// still on the actor, or one that arrives later, starts nothing.
     package func shutdown() {
+        isShutDown = true
         dropOperations()
         dropEnrolments()
     }
@@ -201,6 +205,7 @@ public actor AgentCLI {
         let context = dependencies.context()
         var session: Session?
         do {
+            guard !isShutDown else { throw AgentCLIError.cancelled }
             let command = try AgentCLICommand(arguments)
             guard context.isAllowed else { throw AgentCLIError.agentAccessDisabled }
             // Where the app cannot ask the user (#602) no enrolment is possible, whatever the account.
@@ -281,6 +286,7 @@ public actor AgentCLI {
         if !refresh, let hit: (Value, Date) = cached(key, in: session) { return hit }
         try Task.checkCancellation()
         try requireCurrent(session)
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         try throttle.record(at: dependencies.now())
         let value = try await load(session.api, session.token)
         try requireCurrent(session)

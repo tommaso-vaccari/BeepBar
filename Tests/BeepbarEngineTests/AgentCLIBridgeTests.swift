@@ -114,3 +114,77 @@ struct AgentCLIBridgeTests {
         #expect(fakes.settings.value(EngineSettings.Key.agentAccess) == nil)
     }
 }
+
+/// Holds a request until the test lets it go.
+private struct Hold: Sendable {
+    private let entered = AsyncStream.makeStream(of: Void.self)
+    private let released = AsyncStream.makeStream(of: Void.self)
+
+    func wait() async {
+        entered.continuation.yield()
+        var iterator = released.stream.makeAsyncIterator()
+        await iterator.next()
+    }
+    func reached() async {
+        var iterator = entered.stream.makeAsyncIterator()
+        await iterator.next()
+    }
+    func open() { released.continuation.yield() }
+}
+
+/// A world whose course 1 has one file and whose listing is held.
+private func planningWorld() -> (World, Hold, [String]) {
+    let world = World()
+    world.moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: [pageFile("a.pdf")])
+    let hold = Hold()
+    world.moodle.holdContents = { await hold.wait() }
+    let id = MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:a.pdf")
+    return (world, hold, ["download", id])
+}
+
+extension AgentCLIBridgeTests {
+    /// Nobody cancels this command's task: only the CLI having shut down keeps it from downloading.
+    @Test func aCommandStillPlanningAtShutdownStartsNoDownload() async throws {
+        let (world, hold, download) = planningWorld()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let cli = world.makeCLI()
+        let running = Task { await cli.execute(download) }
+        await hold.reached()
+        await cli.shutdown()
+        hold.open()
+        #expect(try cliCode(await running.value) == "cancelled")
+        #expect(world.downloads.isEmpty)
+        #expect(await cli.operations.isEmpty)
+    }
+
+    @Test func closingDuringADownloadsPlanningFreesTheSlot() async throws {
+        let (world, hold, download) = planningWorld()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let slot = EngineSlot()
+        #expect(slot.claim())
+        world.lease = EngineSlotLease(slot)
+        var target: AgentCLIBridge? = bridge(world.makeCLI())
+        let replies = Replies()
+        #expect(try #require(target).execute(try json(download)) { replies.add(Reply(exitCode: $0, json: $1)) })
+        await hold.reached()
+        let tasks = try #require(target).close(wait: true)
+        #expect(replies.received.map(\.code) == ["cancelled"])
+        #expect(slot.isHeld)
+        target = nil
+        hold.open()
+        for task in tasks { await task.value }
+        await withCheckedContinuation { continuation in slot.whenFree { continuation.resume() } }
+        #expect(world.downloads.isEmpty)
+        #expect(replies.received.count == 1)
+    }
+
+    @Test func nothingStartsAfterShutdown() async throws {
+        let (world, cli, _) = try await waitingWorld()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let pending = try #require(await cli.pendingEnrolment())
+        await cli.shutdown()
+        #expect(try cliCode(await cli.execute(["courses", "enrol", "3"])) == "cancelled")
+        #expect(await cli.confirmEnrolment(pending.id, key: nil) == nil)
+        #expect(await cli.pendingEnrolment() == nil)
+    }
+}

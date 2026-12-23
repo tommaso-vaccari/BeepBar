@@ -1,0 +1,177 @@
+import AppKit
+import BeepbarCore
+import BeepbarEngine
+
+/// The native dialog for a `RootPrompt` (#621): a sheet on the main window when it is visible,
+/// otherwise an alert of its own. Not connected yet (slice S2 of #464).
+///
+/// Never `runModal` and no completion handler: the buttons target this object, so no modal loop can
+/// hold the main actor and no AppKit callback enters it without a hop (issue #30).
+@MainActor final class RootPromptDialog: NSObject {
+    /// What an answer sends. Each runs on the main actor, after the dialog has closed.
+    struct Actions {
+        /// Send `.confirmRootOwnership` with this value, unchanged.
+        var confirm: @MainActor (RootConfirmation) -> Void
+        var chooseFolder: @MainActor () -> Void
+        var signInWithOriginalAccount: @MainActor () -> Void
+        /// An action `RootPrompt` gained after this dialog was written.
+        var other: @MainActor (RootPrompt.Action) -> Void
+    }
+
+    private struct Shown {
+        let id: UInt64
+        let alert: NSAlert
+        let actions: [RootPrompt.Action]
+        /// `nil` for an alert of its own.
+        let parent: NSWindow?
+    }
+
+    private let latest: @MainActor () -> RootPrompt?
+    private let mainWindow: @MainActor () -> NSWindow?
+    private let actions: Actions
+    private let language: @MainActor () -> AppLanguage
+    private let activate: @MainActor () -> Void
+    private let animation: NSWindow.AnimationBehavior
+    private var presenter = RootPromptPresenter()
+    private var shown: Shown?
+
+    /// `latest` reads the newest snapshot (`RootPrompt(snapshot)`); it is read again at each answer.
+    init(
+        latest: @escaping @MainActor () -> RootPrompt?,
+        mainWindow: @escaping @MainActor () -> NSWindow?,
+        actions: Actions,
+        language: @escaping @MainActor () -> AppLanguage = { AppLanguage.current },
+        activate: @escaping @MainActor () -> Void = { NSApp.activate() },
+        animation: NSWindow.AnimationBehavior = .default
+    ) {
+        self.latest = latest
+        self.mainWindow = mainWindow
+        self.actions = actions
+        self.language = language
+        self.activate = activate
+        self.animation = animation
+        super.init()
+    }
+
+    /// The menu's line, for `MenuBarSnapshot`; `nil` while the folder in use works.
+    var menuLine: String? { latest()?.menuLine?.text(for: language()) }
+
+    /// The snapshot's root or account changed.
+    func refresh() {
+        presenter.refresh(latest(), windowVisible: visibleWindow != nil)
+        sync()
+    }
+
+    func windowShown() {
+        guard visibleWindow != nil else { return }
+        presenter.windowShown(latest())
+        sync()
+    }
+
+    /// The menu line or the folder page: shows the prompt, or brings the open one forward.
+    func open() {
+        presenter.open(latest())
+        activate()
+        sync()
+        guard let shown else { return }
+        (shown.parent ?? shown.alert.window).makeKeyAndOrderFront(nil)
+    }
+
+    /// Call before sending `.setRoot`, from wherever the student picked the folder.
+    func folderPicked() {
+        presenter.folderPicked()
+    }
+
+#if DEBUG
+    var alertForTesting: NSAlert? { shown?.alert }
+#endif
+
+    private var visibleWindow: NSWindow? {
+        guard let window = mainWindow(), window.isVisible, !window.isMiniaturized else { return nil }
+        return window
+    }
+
+    private func sync() {
+        guard shown?.id != presenter.dialog?.id else { return }
+        dismiss()
+        if let dialog = presenter.dialog { show(dialog) }
+    }
+
+    private func show(_ dialog: RootPromptPresenter.Dialog) {
+        let language = language()
+        let alert = NSAlert()
+        alert.messageText = dialog.prompt.title.text(for: language)
+        alert.informativeText = dialog.prompt.message.text(for: language)
+        for action in dialog.prompt.actions { alert.addButton(withTitle: action.title.text(for: language)) }
+        alert.addButton(withTitle: BilingualText("Annulla", "Cancel").text(for: language))
+        // `layout` first: it assigns the default key equivalents that are replaced below.
+        alert.layout()
+        for (index, button) in alert.buttons.enumerated() {
+            button.target = self
+            button.action = #selector(pressed(_:))
+            if index == dialog.prompt.actions.count {
+                button.keyEquivalent = "\u{1b}"
+            } else {
+                button.keyEquivalent = index == 0 && dialog.askedFor ? "\r" : ""
+            }
+        }
+        // Tests pass `.none`: the animation stops the main run loop, which ends a test process.
+        alert.window.animationBehavior = animation
+        // A sheet would otherwise refuse Quit, logout and Sparkle's relaunch.
+        alert.window.preventsApplicationTerminationWhenModal = false
+        let parent = visibleWindow
+        shown = Shown(id: dialog.id, alert: alert, actions: dialog.prompt.actions, parent: parent)
+        if let parent {
+            NotificationCenter.default.addObserver(self, selector: #selector(parentWillClose(_:)),
+                                                   name: NSWindow.willCloseNotification, object: parent)
+            parent.beginSheet(alert.window)
+        } else {
+            alert.window.center()
+            alert.window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private func dismiss() {
+        guard let shown else { return }
+        self.shown = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        shown.parent?.endSheet(shown.alert.window)
+        shown.alert.window.orderOut(nil)
+    }
+
+    @objc nonisolated private func pressed(_ sender: Any?) {
+        let button = (sender as AnyObject?).map(ObjectIdentifier.init)
+        Task { @MainActor [weak self] in self?.answer(button) }
+    }
+
+    private func answer(_ button: ObjectIdentifier?) {
+        guard let shown, let index = shown.alert.buttons.firstIndex(where: { ObjectIdentifier($0) == button }) else { return }
+        // The button after the last action is Cancel.
+        let action = shown.actions.indices.contains(index) ? shown.actions[index] : nil
+        let send = presenter.answer(shown.id, action, latest: latest(), windowVisible: visibleWindow != nil)
+        sync()
+        if let send { perform(send) }
+    }
+
+    /// Not an exhaustive switch: `RootPrompt` may gain actions.
+    private func perform(_ action: RootPrompt.Action) {
+        if case .confirm(let confirmation) = action {
+            actions.confirm(confirmation)
+        } else if action == .chooseAnotherFolder || action == .chooseFolder {
+            actions.chooseFolder()
+        } else if action == .signInWithOriginalAccount {
+            actions.signInWithOriginalAccount()
+        } else {
+            actions.other(action)
+        }
+    }
+
+    @objc nonisolated private func parentWillClose(_ notification: Notification) {
+        let window = (notification.object as AnyObject?).map(ObjectIdentifier.init)
+        Task { @MainActor [weak self] in
+            guard let self, let shown = self.shown, let parent = shown.parent, ObjectIdentifier(parent) == window else { return }
+            self.presenter.closed(shown.id)
+            self.sync()
+        }
+    }
+}

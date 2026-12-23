@@ -488,6 +488,8 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         new.accountFullName = "Nome Finto"
         new.rootID = Upgrade402Fixture.rootID
         new.rootURL = url
+        new.rootAuthorization = .authorized
+        new.rootMessage = text
         new.rootPrompt = prompt
         new.rootError = text
         new.recoveryBlocked = true
@@ -499,15 +501,16 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         new.courseLoadError = text
         new.courseRenameErrors = [1: text]
         new.renamingCourseID = 1
+        new.courseHues = [1: 3]
 
         #expect(prompt != nil)
         #expect(new.changes(from: old) == [
             .language(.english), .selectedSite(site), .needsOnboarding(true), .automaticSyncEnabled(true),
             .automaticSyncInterval(1_800), .dataSaverEnabled(true), .notificationsEnabled(false), .hasStoredCredential(true),
             .accountState(.connected), .credentialUnavailable(true), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
-            .rootID(Upgrade402Fixture.rootID), .rootURL(url), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
+            .root(id: Upgrade402Fixture.rootID, url: url, authorization: .authorized), .rootMessage(text), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
             .enabledCourseIDs([1]), .courseFolders([1: "a"]), .courses([course]), .courseListFreshness(.current),
-            .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1),
+            .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1), .courseHues([1: 3]),
         ])
         #expect(new.changes(from: new).isEmpty)
     }

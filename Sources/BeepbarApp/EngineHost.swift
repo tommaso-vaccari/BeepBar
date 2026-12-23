@@ -32,6 +32,8 @@ import Foundation
         /// `nil`: `sync.sqlite` in `applicationSupport`. The controller passes its own, so both
         /// sides work on one connection.
         var database: LazySyncDatabase?
+        /// `nil`: the saved course list beside the database.
+        var courseListCache: CourseListSnapshotStore?
     }
 
     /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
@@ -137,6 +139,19 @@ import Foundation
         await wait { $0.waitsCompleted >= target }
     }
 
+    /// Asks for the course list and returns once no request is in flight, with `viewState` showing
+    /// how it ended. One already in flight is joined. Anything but `.ok` means nothing was asked;
+    /// `.ok` can still be a refusal of the engine's actor, which `viewState` shows as a list that is
+    /// not current.
+    @discardableResult
+    func refreshCourses() async -> EngineStatus {
+        let status = submit(.refreshCourses)
+        guard status == .ok else { return status }
+        await settle()
+        await wait { !$0.courses.isLoading }
+        return .ok
+    }
+
     /// Submits a sign-in and returns once it is over: `true` if this very attempt signed in.
     func signIn(callbackURL: URL) async -> Bool {
         guard submit(.completeLogin(callbackURL: callbackURL, cookies: [])) == .ok else { return false }
@@ -231,7 +246,7 @@ import Foundation
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
             credentials: dependencies.credentials ?? FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
             log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
-            courseListCache: CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
+            courseListCache: dependencies.courseListCache ?? CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
             syncRunner: { site in
                 let api = clients.api(site)
                 return services.runner(apiClient: api, downloader: downloader(api), linkedContent: linkedContent)
@@ -241,25 +256,31 @@ import Foundation
     }
 }
 
-/// A value the app assigns as soon as it asks the engine to change it. To mirror another one (the
-/// course selection, the folder) add its case here, with the commands that change it: `EngineHost`
+/// A value the app assigns as soon as it asks the engine to change it. To mirror another one add
+/// its case here, with the commands that change it: `EngineHost`
 /// then withholds the engine's older value until it has run them.
 private enum MirroredValue: CaseIterable {
     case language, selectedSite, needsOnboarding, automaticSyncEnabled, automaticSyncInterval, dataSaverEnabled, notificationsEnabled
+    case enabledCourseIDs, renamingCourseID, courseRenameErrors
 
     static func changed(by command: EngineCommand) -> [MirroredValue] {
         switch command {
         case .setLanguage: [.language]
-        case .updateSettings(let changes): changes.compactMap { change in
+        case .setCourseEnabled: [.enabledCourseIDs]
+        case .renameCourseFolder: [.renamingCourseID, .courseRenameErrors]
+        case .clearRenameError: [.courseRenameErrors]
+        case .updateSettings(let changes): changes.flatMap { change -> [MirroredValue] in
             switch change {
-            case .language: .language
-            case .moodleSite: .selectedSite
-            case .onboardingCompleted: .needsOnboarding
-            case .autoSync: .automaticSyncEnabled
-            case .autoSyncInterval: .automaticSyncInterval
-            case .dataSaver: .dataSaverEnabled
-            case .notificationsEnabled: .notificationsEnabled
-            case .rootPath, .rootID, .enabledCourses, .credentialExpired: nil
+            case .language: [.language]
+            // Course ids are one university's: the selection goes with it.
+            case .moodleSite: [.selectedSite, .enabledCourseIDs]
+            case .onboardingCompleted: [.needsOnboarding]
+            case .autoSync: [.automaticSyncEnabled]
+            case .autoSyncInterval: [.automaticSyncInterval]
+            case .dataSaver: [.dataSaverEnabled]
+            case .notificationsEnabled: [.notificationsEnabled]
+            case .enabledCourses: [.enabledCourseIDs]
+            case .rootPath, .rootID, .credentialExpired: []
             }
         }
         default: []
@@ -275,6 +296,9 @@ private enum MirroredValue: CaseIterable {
         case .automaticSyncInterval: self = .automaticSyncInterval
         case .dataSaverEnabled: self = .dataSaverEnabled
         case .notificationsEnabled: self = .notificationsEnabled
+        case .enabledCourseIDs: self = .enabledCourseIDs
+        case .renamingCourseID: self = .renamingCourseID
+        case .courseRenameErrors: self = .courseRenameErrors
         default: return nil
         }
     }
@@ -288,6 +312,9 @@ private enum MirroredValue: CaseIterable {
         case .automaticSyncInterval: .automaticSyncInterval(state.automaticSyncInterval)
         case .dataSaverEnabled: .dataSaverEnabled(state.dataSaverEnabled)
         case .notificationsEnabled: .notificationsEnabled(state.notificationsEnabled)
+        case .enabledCourseIDs: .enabledCourseIDs(state.enabledCourseIDs)
+        case .renamingCourseID: .renamingCourseID(state.renamingCourseID)
+        case .courseRenameErrors: .courseRenameErrors(state.courseRenameErrors)
         }
     }
 }

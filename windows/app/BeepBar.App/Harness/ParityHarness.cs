@@ -45,6 +45,16 @@ internal static partial class ParityHarness
         ["WinHomeStrisciaDark"] = Shell(dark: true, state: "WinHome", layout: HomeLayout.Strip),
         ["WinHomeRighe"] = Shell(state: "WinHome", layout: HomeLayout.Rows),
         ["WinHomeGriglia"] = Shell(state: "WinHome", layout: HomeLayout.Grid),
+        ["WinCarta_Home"] = Shell(state: "WinHome", palette: Palette.Carta),
+        ["WinCarta_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Carta),
+        ["WinNebbia_Home"] = Shell(state: "WinHome", palette: Palette.Nebbia),
+        ["WinNebbia_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Nebbia),
+        ["WinNitido_Home"] = Shell(state: "WinHome", palette: Palette.Nitido),
+        ["WinNitido_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Nitido),
+        ["WinAurora_Home"] = Shell(state: "WinHome", palette: Palette.Aurora),
+        ["WinAurora_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Aurora),
+        ["WinClassica_Home"] = Shell(state: "WinHome", palette: Palette.Classica),
+        ["WinClassica_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Classica),
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
         ["WinShortcuts"] = Shell(shortcuts: true),
@@ -72,8 +82,9 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default) => new(context =>
     {
+        Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
         var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });

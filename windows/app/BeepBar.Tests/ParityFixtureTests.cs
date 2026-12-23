@@ -23,11 +23,14 @@ public class ParityFixtureTests
         var fixtures = Shipped();
         Assert.NotEmpty(fixtures.Boards);
         foreach (string board in fixtures.Boards)
-            foreach (var (model, json) in fixtures.Documents(board))
+            foreach (var ((model, _), json) in fixtures.Documents(board))
                 _ = model switch
                 {
                     Model.Home => (object)ContractJson.Parse<HomeModel>(json),
                     Model.Tray => ContractJson.Parse<TrayModel>(json),
+                    Model.SyncStatus => ContractJson.Parse<SyncStatusModel>(json),
+                    Model.Settings => ContractJson.Parse<SettingsModel>(json),
+                    Model.Course => ContractJson.Parse<CourseModel>(json),
                     _ => throw new InvalidOperationException($"Check model {model} here."),
                 };
     }
@@ -36,8 +39,8 @@ public class ParityFixtureTests
     public void A_board_replaces_only_the_members_it_names()
     {
         var fixtures = From("""{"base":{"tray":{"icon":"idle","progress":null}},"boards":{"A":{"tray":{"progress":0.5}},"B":{}}}""");
-        Assert.Equal("""{"icon":"idle","progress":0.5}""", fixtures.Documents("A")[Model.Tray]);
-        Assert.Equal("""{"icon":"idle","progress":null}""", fixtures.Documents("B")[Model.Tray]);
+        Assert.Equal("""{"icon":"idle","progress":0.5}""", fixtures.Documents("A")[(Model.Tray, 0)]);
+        Assert.Equal("""{"icon":"idle","progress":null}""", fixtures.Documents("B")[(Model.Tray, 0)]);
     }
 
     [Fact]
@@ -55,6 +58,9 @@ public class ParityFixtureTests
         Assert.Equal(Status.Ok, status);
         Assert.Equal(Status.Ok, engine.Read<TrayModel>(0, out var tray));
         Assert.Equal(0.5, tray!.Progress);
+        Assert.Equal(Status.Ok, engine.Read<CourseModel>(102, out var course));
+        Assert.Equal(102, course!.Course.Id);
+        Assert.Equal(Status.NotFound, engine.Read<CourseModel>(999, out _));
         Assert.Equal(Status.NotFound, engine.Read<NewsModel>(0, out _));
     }
 

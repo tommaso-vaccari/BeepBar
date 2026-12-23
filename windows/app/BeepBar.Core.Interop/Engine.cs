@@ -71,6 +71,8 @@ public sealed unsafe class Engine : IDisposable
 
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>
     public int SyncAll() => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 0, 0);
+    /// <summary>Asks the running sync to stop. What it already downloaded stays.</summary>
+    public int CancelSync() => _disposed ? Status.State : _native.EngineSyncCancel(_handle.DangerousGetHandle());
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

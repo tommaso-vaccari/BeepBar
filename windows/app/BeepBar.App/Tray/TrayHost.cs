@@ -15,10 +15,9 @@ using WinRT.Interop;
 
 namespace BeepBar.App;
 
-/// <summary>The notification area icon, its short menu and the window that hosts the panel (#479 brings the content). UI thread only.</summary>
+/// <summary>The notification area icon, its short menu and the window that hosts the panel. UI thread only.</summary>
 internal sealed partial class TrayHost : IDisposable
 {
-    private const double PanelWidth = 404; // win.css .pnl
     private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
     private readonly NativeTrayIcon _icon;
     private readonly DispatcherQueueTimer _retry;
@@ -34,6 +33,7 @@ internal sealed partial class TrayHost : IDisposable
     private TaskbarEdge _taskbar;
     private bool _closing;
     private bool _preparing;
+    private bool _placing;
     private bool _disposed;
 
     /// <summary>False while Windows has not accepted the icon, as early during sign-in.</summary>
@@ -41,6 +41,8 @@ internal sealed partial class TrayHost : IDisposable
     public bool IsPanelOpen => _panel?.AppWindow.IsVisible == true;
     /// <summary>The panel exists and is not shown: its memory is not needed now.</summary>
     public event Action? PanelIdle;
+    /// <summary>The panel is about to show, or was dismissed: its content follows the engine only in between.</summary>
+    public event Action? PanelOpening, PanelClosed;
 
     public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit)
     {
@@ -91,6 +93,9 @@ internal sealed partial class TrayHost : IDisposable
         {
             if (_disposed || _panel is not null) return;
             _panel = CreatePanel();
+            // Drawn once now, so that the click finds everything but the latest changes made.
+            PanelOpening?.Invoke();
+            PanelClosed?.Invoke();
             PanelIdle?.Invoke();
         });
     }
@@ -106,6 +111,7 @@ internal sealed partial class TrayHost : IDisposable
     {
         var panel = _panel ??= CreatePanel();
         _closing = false;
+        PanelOpening?.Invoke();
         _clicks.Shown();
         // Read once: the overflow area closes, and its icon goes, when the panel takes the focus.
         PointInt32 anchor = _icon.Anchor();
@@ -130,6 +136,7 @@ internal sealed partial class TrayHost : IDisposable
         if (!IsPanelOpen || _closing) return;
         _closing = true;
         _clicks.Dismissed();
+        PanelClosed?.Invoke();
         var panel = _panel!;
         Animate((FrameworkElement)panel.Content, opening: false, () =>
         {
@@ -140,10 +147,22 @@ internal sealed partial class TrayHost : IDisposable
         });
     }
 
+    /// <summary>The content of the open panel changed its height.</summary>
+    public void Resize()
+    {
+        if (_placing || !IsPanelOpen) return;
+        _placing = _queue.TryEnqueue(() =>
+        {
+            _placing = false;
+            if (!_disposed && IsPanelOpen && !_closing) Place(_panel!);
+        });
+    }
+
     private Window CreatePanel()
     {
         var window = new Window { Title = "BeepBar", Content = _content(this), SystemBackdrop = new DesktopAcrylicBackdrop() };
-        var presenter = OverlappedPresenter.CreateForToolWindow();
+        // Not CreateForToolWindow: it keeps a 3 pixel frame, light on the dark panel and taken from the content.
+        var presenter = OverlappedPresenter.CreateForContextMenu();
         presenter.SetBorderAndTitleBar(false, false);
         presenter.IsResizable = presenter.IsMaximizable = presenter.IsMinimizable = false;
         presenter.IsAlwaysOnTop = true;
@@ -183,9 +202,9 @@ internal sealed partial class TrayHost : IDisposable
         uint dpi = GetDpiForWindow(WindowNative.GetWindowHandle(window));
         double scale = dpi == 0 ? 1 : dpi / 96.0;
         var content = (FrameworkElement)window.Content;
-        content.Measure(new Windows.Foundation.Size(PanelWidth, display.WorkArea.Height / scale));
+        content.Measure(new Windows.Foundation.Size(TrayPanel.Width, display.WorkArea.Height / scale));
         (PixelRect bounds, _edge) = FlyoutPlacement.Place(icon, Pixels(display.WorkArea), Pixels(display.OuterBounds),
-            PanelWidth, content.DesiredSize.Height, scale, _taskbar);
+            TrayPanel.Width, content.DesiredSize.Height, scale, _taskbar);
         window.AppWindow.MoveAndResize(new RectInt32(bounds.X, bounds.Y, bounds.Width, bounds.Height));
     }
 

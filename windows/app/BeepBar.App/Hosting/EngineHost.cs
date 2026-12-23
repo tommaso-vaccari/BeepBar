@@ -25,6 +25,8 @@ internal sealed class EngineHost
 
     public Engine Engine { get; }
     public event Action<TrayModel?>? TrayChanged;
+    /// <summary>The engine published something: the <see cref="EngineEventKind"/>, for what an open window or panel reads itself.</summary>
+    public event Action<int>? Published;
 
     public EngineHost(Engine engine, IUiDispatcher ui, TimeProvider time, TimeSpan? drainLimit = null)
     {
@@ -92,7 +94,9 @@ internal sealed class EngineHost
     private void OnEvent(EngineEvent e)
     {
         if (e.Kind is EngineEventKind.SyncStatus or EngineEventKind.RunEnded) ReadSchedule();
-        if (e.Kind != EngineEventKind.Notification) ReadTray();
+        if (e.Kind == EngineEventKind.Notification) return;
+        ReadTray();
+        Published?.Invoke(e.Kind);
     }
 
     private void ReadSchedule()

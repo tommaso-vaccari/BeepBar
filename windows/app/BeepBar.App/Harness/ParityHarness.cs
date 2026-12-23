@@ -1,14 +1,22 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using WinRT.Interop;
 
 namespace BeepBar.App;
 
 /// <summary>What a page gets from the app, here with a fixed state: the engine, the time and the texts.</summary>
-internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<string, string> Text);
+internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<string, string> Text, Dictionary<(int Model, long Argument), string> Documents)
+{
+    /// <summary>What --check-preview does with the page before the capture.</summary>
+    public Func<Task>? Check { get; set; }
+}
 
 /// <summary>
 /// "--parity BOARD --snapshot FILE.png" for the pages of the real app (#477): the engine is a fixture, everything above
@@ -17,12 +25,50 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
 /// </summary>
 internal static partial class ParityHarness
 {
-    private sealed record Page(Func<ParityContext, FrameworkElement> Build, double Width, double Height, bool Dark = false);
+    /// <param name="State">The board in Fixtures.json; its own when null.</param>
+    /// <param name="Fits">The page chooses its height, up to <paramref name="Height"/>.</param>
+    private sealed record Page(Func<ParityContext, FrameworkElement> Build, double Width, double Height, bool Dark = false, string? State = null, bool Fits = false);
 
     private static readonly Dictionary<string, Page> Pages = new(StringComparer.Ordinal)
     {
         ["SelfTest"] = new(SelfTestPage.Build, 400, 300),
+        ["WinTray"] = Panel(),
+        ["WinTrayDark"] = Panel(dark: true, state: "WinTray"),
+        ["WinTrayExpanded"] = Panel(state: "WinTray", expanded: 102),
+        ["WinTrayExpandedDark"] = Panel(dark: true, state: "WinTray", expanded: 104),
+        ["WinTrayGrid"] = Panel(state: "WinTray", grid: true),
+        ["WinTrayGridDark"] = Panel(dark: true, state: "WinTray", grid: true),
+        ["WinTrayGridOpen"] = Panel(state: "WinTray", grid: true, expanded: 102),
+        ["WinTrayPie"] = Panel(state: "WinTray", progress: PanelProgress.Pie),
+        ["WinTrayHidden"] = Panel(state: "WinTray", progress: PanelProgress.Hidden),
+        ["WinTraySyncing"] = Panel(),
+        ["WinTrayPending"] = Panel(),
+        ["WinTrayPolimi"] = Panel(),
+        ["WinTrayWebeep"] = Panel(dark: true),
+        ["WinTrayOffline"] = Panel(),
+        ["WinTraySaver"] = Panel(dark: true),
+        ["WinTrayIncomplete"] = Panel(),
+        ["WinTrayNoFolder"] = Panel(),
+        ["WinTrayNoRec"] = Panel(),
+        ["WinTrayCaughtUp"] = Panel(dark: true),
+        ["WinTray3"] = Panel(dark: true),
+        ["WinTray5"] = Panel(),
     };
+
+    private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
+    {
+        PanelContent? shown = null;
+        var session = new PanelSession(() => context.Engine, new PanelModelBuilder(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time),
+            () => new PanelPreferences(grid, progress), _ => { }, _ => true, () => { });
+        session.Changed += content => shown = content;
+        var panel = new TrayPanel(session, context.Text);
+        context.Check = () => new PanelCheck(panel, session, context.Documents).RunAsync();
+        session.Open();
+        if (expanded is { } id) session.Toggle(shown!.Model.Courses.Single(course => course.Id == id));
+        // The panel lets the desktop through, which a capture does not have.
+        var solid = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbLayerSolidBrush"];
+        return new Border { Background = solid, Child = panel.Root };
+    }, TrayPanel.Width, 800, dark, state, Fits: true);
 
     public static bool TryLaunch(out Window? window)
     {
@@ -55,22 +101,44 @@ internal static partial class ParityHarness
 
     private static Window Show(string board, Page page, string snapshot)
     {
-        using var json = typeof(ParityHarness).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
-        var native = new FixtureNative(new ParityFixtures(json).Documents(board));
+        var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
-        var engine = Engine.Create(native, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
-        var content = page.Build(new ParityContext(engine, clock, HomePreview.ItalianTexts()));
+        var engine = Engine.Create(new FixtureNative(documents), new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        var context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
+        var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;
-        (content.Width, content.Height) = (page.Width, page.Height);
+        content.Width = page.Width;
+        if (!page.Fits) content.Height = page.Height;
         content.HorizontalAlignment = HorizontalAlignment.Left;
         content.VerticalAlignment = VerticalAlignment.Top;
 
         var window = new Window { Content = content };
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
         window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(page.Width * scale), (int)Math.Ceiling(page.Height * scale)));
-        HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true);
+        HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, async () =>
+        {
+            if (Environment.GetCommandLineArgs().Contains("--check-preview") && context.Check is { } check) await check();
+            await ImagesAsync(content);
+        });
         window.Activate();
         return window;
+    }
+
+    /// <summary>Pictures are decoded in the background and would be missing from a capture made as soon as the page is laid out.</summary>
+    private static async Task ImagesAsync(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is Image { Source: BitmapImage { PixelWidth: 0 } picture })
+            {
+                var decoded = new TaskCompletionSource();
+                picture.ImageOpened += (_, _) => decoded.TrySetResult();
+                picture.ImageFailed += (_, e) => decoded.TrySetException(new InvalidOperationException(e.ErrorMessage));
+                if (picture.PixelWidth == 0) await decoded.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            await ImagesAsync(child);
+        }
     }
 
     [LibraryImport("user32.dll")]

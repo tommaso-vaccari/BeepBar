@@ -3,9 +3,21 @@ using BeepBar.Core.Interop;
 
 namespace BeepBar.App;
 
-/// <summary>An engine that never changes: it answers reads from a board's documents, accepts every command and raises no event.</summary>
-internal sealed unsafe class FixtureNative(IReadOnlyDictionary<int, string> documents) : IBeepbarNative
+/// <summary>An engine that never changes: it answers reads from a board's documents, accepts every command and only ever reports that it stopped.</summary>
+internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long Argument), string> documents) : IBeepbarNative
 {
+    private delegate* unmanaged<nint, int, ulong, void> _observer;
+    private nint _context;
+
+    /// <summary>The engine of a board in Fixtures.json.</summary>
+    public static FixtureNative Of(string board) => new(Documents(board));
+
+    public static Dictionary<(int Model, long Argument), string> Documents(string board)
+    {
+        using var json = typeof(FixtureNative).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
+        return new ParityFixtures(json).Documents(board);
+    }
+
     public uint AbiVersion() => AbiCheck.Expected;
 
     public nint EngineCreate(string configJson, out int status)
@@ -17,16 +29,28 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<int, string> docu
     public int EngineRead(nint engine, int model, long arg, out nint json)
     {
         json = 0;
-        if (!documents.TryGetValue(model, out string? document)) return Status.NotFound;
+        if (!documents.TryGetValue((model, arg), out string? document)) return Status.NotFound;
         json = Marshal.StringToCoTaskMemUTF8(document);
         return Status.Ok;
     }
 
     public void StringFree(nint buffer) => Marshal.FreeCoTaskMem(buffer);
 
-    public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context) => Status.Ok;
-    public int EngineRequestShutdown(nint engine) => Status.Ok;
+    public int EngineSetObserver(nint engine, delegate* unmanaged<nint, int, ulong, void> callback, nint context)
+    {
+        _observer = callback;
+        _context = context;
+        return Status.Ok;
+    }
+
+    public int EngineRequestShutdown(nint engine)
+    {
+        if (_observer != null) _observer(_context, EngineEventKind.ShutdownReady, 1);
+        return Status.Ok;
+    }
+
     public int EngineSyncStart(nint engine, int scope, long courseId) => Status.Ok;
+    public int EngineSyncCancel(nint engine) => Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

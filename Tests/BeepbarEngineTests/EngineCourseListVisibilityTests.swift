@@ -453,6 +453,51 @@ struct EngineCourseListVisibilityTests {
         #expect(shownEvents.subtracting(["status"]) == askedEvents && askedEvents.contains("courses"))
     }
 
+    // MARK: folder changes and shutdown
+
+    /// 4.0.x: a folder whose records cannot be read is asked about with a new list, visible or not.
+    @Test func aFolderChangeMayAskForTheListWhileItIsHidden() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await apply(h, .refreshCourses)
+        h.install.scopes.failScopeReads()
+        await choose(h, other)
+        await h.until { !$0.courses.isLoading }
+        #expect(fetches(h) == 2)
+    }
+
+    @Test func aFolderChangeDuringARefreshOfARecentListMakesItAgain() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await show(h)
+        await holding(h, .refreshCourses)
+        await choose(h, other)
+        #expect(h.snapshot.courses.isLoading)
+        await release(h)
+        #expect(fetches(h) == 3)
+    }
+
+    @Test func aFolderChangeWithNothingInFlightAsksNothing() async throws {
+        let (h, other) = try await makeWithFolders()
+        defer { h.remove() }
+        await show(h)
+        await choose(h, other)
+        await h.engine.awaitScopeWrites()
+        #expect(!h.snapshot.courses.isLoading && fetches(h) == 1)
+    }
+
+    @Test func nothingIsAskedForDuringShutdown() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        h.install.fakes.clock.advance(by: 301)
+        let run = await startRun(h)
+        await applied(h, .setCourseListVisible(true))
+        h.engine.requestShutdown()
+        run.open()
+        await h.until { $0.isShutDown }
+        #expect(fetches(h) == 1 && !h.snapshot.courses.isLoading)
+    }
+
     // MARK: a folder rename or an Organize move in progress
 
     private func folderOfCourse1(_ h: RunHarness) -> String? { h.snapshot.courses.courses.first { $0.id == 1 }?.folder }

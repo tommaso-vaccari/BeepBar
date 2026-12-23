@@ -95,7 +95,7 @@ internal sealed class HomeBuilder(EngineText text)
         && tray?.ShellState switch
         {
             TrayShellState.Norec => false,
-            null or TrayShellState.Ok or TrayShellState.Polimi => true,
+            null or TrayShellState.Ok or TrayShellState.Caughtup or TrayShellState.Polimi => true,
             _ => home is null || home.LessonRows.Length > 0 || home.Cards.Any(card => card.HasLessons || card.IsPending),
         };
 

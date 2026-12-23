@@ -385,6 +385,15 @@ public sealed class NewsSessionTests : IDisposable
     }
 
     [Fact]
+    public void Signing_out_takes_the_news_away()
+    {
+        var session = Session();
+        Change(Model.News, news => news["items"] = new JsonArray());
+        session.Published(EngineEventKind.Account); // the only event the engine sends for it
+        Assert.Empty(Rows);
+    }
+
+    [Fact]
     public void A_row_opens_its_course_only_while_the_window_lists_it()
     {
         var session = Session();

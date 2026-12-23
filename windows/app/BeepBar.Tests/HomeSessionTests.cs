@@ -224,6 +224,22 @@ public sealed class HomeSessionTests : IDisposable
         Assert.False(Shown.ShowsLessons);
     }
 
+    [Theory]
+    [InlineData("ok")]
+    [InlineData("caughtup")]
+    [InlineData("polimi")]
+    public void With_recordings_on_the_list_is_there_before_the_first_lesson(string state)
+    {
+        Change(Model.Tray, tray => tray["shellState"] = state);
+        Change(Model.Home, home =>
+        {
+            (home["lessonRows"], home["moreLessons"]) = (new JsonArray(), 0);
+            foreach (var card in home["cards"]!.AsArray()) card!["hasLessons"] = false;
+        });
+        Session();
+        Assert.True(Shown.ShowsLessons);
+    }
+
     [Fact]
     public void What_is_left_is_rounded_as_on_the_mac()
     {

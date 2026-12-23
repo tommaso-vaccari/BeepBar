@@ -57,6 +57,8 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
                 _source = _source with { Courses = Read<CoursesModel>() };
                 if (_problem == Busy) _problem = null;
                 break;
+            // Signing out forgets the news and publishes the account alone.
+            case EngineEventKind.Account: ReadAll(); break;
             case EngineEventKind.Settings: ReadAll(); break; // in another language the engine writes other texts
             default: return;
         }

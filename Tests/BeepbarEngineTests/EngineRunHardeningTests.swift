@@ -412,9 +412,10 @@ struct EngineRunHardeningTests {
         try #require(h.savedSummary == saved, "the same account's result was cleared")
         #expect(h.install.fakes.settings.value(h.timeKey) != nil)
         await h.until { $0.sync.phase == .synced(saved) }
-        // And once more while connected: it stays on screen.
+        // And once more while connected: it is shown again once the folder is this account's again.
         await signIn(h, token: "NEWER", user: 1)
-        #expect(h.snapshot.sync.phase == .synced(saved) && h.savedSummary == saved)
+        await h.until { $0.sync.phase == .synced(saved) }
+        #expect(h.savedSummary == saved)
     }
 
     @Test func signingInAsAnotherUserNeverKeepsOrShowsTheLastResult() async throws {
@@ -436,8 +437,8 @@ struct EngineRunHardeningTests {
         #expect(h.savedSummary == saved)
     }
 
-    /// The token was replaced behind the engine and validated as someone else: the ids this session
-    /// holds disagree, so no sign-in passes for the same account.
+    /// The token was replaced behind the engine and validated as B after A had signed in: the sign-in's id
+    /// still says A, so A signing in again is not taken for the same account.
     @Test func aTokenReplacedBehindTheEngineMakesTheNextSignInClearTheResult() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -452,6 +453,91 @@ struct EngineRunHardeningTests {
         await h.until { !$0.courses.isLoading }
         await signIn(h, token: "A-AGAIN", user: 1)
         #expect(h.savedSummary == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+    }
+
+    /// With no sign-in in this launch, a token replaced behind the engine leaves every id saying B, so B's
+    /// sign-in passes for the same account and keeps the saved keys. A's result must still leave the
+    /// screen, and the keys are shown only to the folder's owner.
+    @Test func aResultKeptPastAReplacedTokenIsShownOnlyToTheFolderOwner() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2) }
+        await h.runToEnd(ends: 1)
+        let saved = try #require(h.savedSummary)
+        try h.install.fakes.credentials.save("B")
+        h.install.api.answer("B", userID: 2, .success([remoteCourse(3, "Chimica")]))
+        await h.run(.refreshCourses)
+        await h.until { !$0.courses.isLoading }
+        await signIn(h, token: "B", user: 2)
+        await h.until { $0.root.state == .differentOwner }
+        // Commands run in order: the sign-in's folder work has nothing left to publish.
+        await h.run(.wait(until: .distantPast))
+        #expect(h.snapshot.sync.phase.summary == nil, "B sees A's result")
+        #expect(h.savedSummary == saved)
+
+        // The next launches over the same folder.
+        let asB = try await launchAndRefresh(h)
+        #expect(asB.root.state == .differentOwner && asB.sync.phase.summary == nil)
+        try h.install.fakes.credentials.save(RunHarness.token)
+        let asA = try await launchAndRefresh(h)
+        #expect(asA.root.state == .authorized && asA.sync.phase == .synced(saved))
+    }
+
+    /// Another engine over the same installation, once it has refreshed and everything that follows ran.
+    private func launchAndRefresh(_ h: RunHarness) async throws -> EngineSnapshot {
+        var platform = h.install.platform()
+        let runner = h.runner
+        platform.syncRunner = { _ in runner }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
+        _ = engine.submit(.refreshCourses)
+        await EngineCoursesTests().until(engine, recorder) { $0.courses.freshness == .current }
+        await engine.courseRuntime.refreshTask?.value
+        await engine.settleCourseListIO()
+        return engine.snapshot()
+    }
+
+    /// A run that left a conflict, on screen as `.conflicts` with its item.
+    private func ranWithAConflict() async throws -> RunHarness {
+        let h = try await RunHarness.make()
+        h.runner.setChoices([EngineChoicesTests.conflict(EngineChoicesTests.conflictA)])
+        h.runner.script { _, _ in FakeSyncRunner.progress(conflicts: 1) }
+        await h.runToEnd(ends: 1)
+        guard case .conflicts(1, _) = h.phase else {
+            Issue.record("no conflict on screen: \(h.phase)")
+            return h
+        }
+        return h
+    }
+
+    private func showsConflicts(_ phase: EngineSyncState) -> Bool {
+        if case .conflicts = phase { true } else { false }
+    }
+
+    @Test func aSameAccountSignInShowsNoConflictCountBeforeItsItemsAreRead() async throws {
+        let h = try await ranWithAConflict()
+        defer { h.remove() }
+        let gate = PlainGate()
+        h.runner.holdPendingChoices(gate)
+        await signIn(h, token: "NEW", user: 1)
+        for await _ in h.runner.pendingHeld { break }  // the sign-in's read is waiting
+        #expect(h.snapshot.choices.items.isEmpty)
+        #expect(!showsConflicts(h.phase), "a count with no items: \(h.phase)")
+        gate.open()
+        await h.until { showsConflicts($0.sync.phase) && $0.choices.items.count == 1 }
+    }
+
+    @Test func aSameAccountSignInThatCannotOpenTheFolderShowsNoConflictCount() async throws {
+        let h = try await ranWithAConflict()
+        defer { h.remove() }
+        h.install.scopes.failScopeReads()
+        await signIn(h, token: "NEW", user: 1)
+        await h.until { $0.root.state.isUnavailable }
+        await h.run(.wait(until: .distantPast))
+        #expect(h.snapshot.choices.items.isEmpty)
+        #expect(!showsConflicts(h.phase), "a count with no items: \(h.phase)")
     }
 
     /// Nothing validated in this session before the sign-in: unknown counts as another account (4.0.x).

@@ -1101,7 +1101,7 @@ extension BeepbarEngine {
                 recordIdentity(userID: info.userID, token: token)
                 accountInfo = info
                 state.signIn.succeeded = attempt
-                forgetCourses(keepingSyncResults: sameAccount)
+                forgetCourses(keepingSavedSyncResults: sameAccount)
                 // 4.0.x `completeLogin` loads the list: due now if it is on screen (`startDueCourseRefresh`).
                 listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
@@ -1129,8 +1129,10 @@ extension BeepbarEngine {
     }
 
     /// Whether `userID` on the current site is the account this session already knows, expired or not:
-    /// then a sign-in keeps the last sync result (4.0.x `completeLogin`). Every id held must agree (a
-    /// token replaced behind the engine leaves them apart), and knowing none counts as another account.
+    /// then a sign-in keeps the saved sync results (4.0.x `completeLogin`). Every id held must agree, and
+    /// knowing none counts as another account. Not proof of who saved them: a token replaced behind the
+    /// engine leaves the ids apart only if a sign-in set `account.userID` before; with none, all of them
+    /// name the new user. So nothing is shown on this answer alone (`forgetCourses`, `restoreSyncResult`).
     private func isSignedInAccount(_ userID: Int) -> Bool {
         if let owner = ownership.identity?.owner, owner.siteID != courseSite.id { return false }
         let known = [state.account.userID, ownership.identity.map { Int($0.owner.userID) }, accountInfo?.userID].compactMap { $0 }

@@ -433,9 +433,10 @@ extension BeepbarEngine {
 
     /// The account goes (sign-out, a new sign-in, the stored credential gone): the list and its saved
     /// copy go with it, and a refresh, restore or save still running for it is dropped. The caller
-    /// has already bumped the account epoch. `keepingSyncResults` is a new sign-in to the same account:
-    /// its last sync result, saved and on screen, is still its own.
-    func forgetCourses(keepingSyncResults: Bool = false) {
+    /// has already bumped the account epoch. `keepingSavedSyncResults` is a new sign-in to the same account:
+    /// the saved results stay. What is on screen always goes; `restoreSyncResult` shows a saved one again
+    /// once the folder is authorized for the account.
+    func forgetCourses(keepingSavedSyncResults: Bool = false) {
         stopCourseWatch()
         listVisibility.wantsRefresh = false
         listVisibility.replacementDue = false
@@ -457,10 +458,8 @@ extension BeepbarEngine {
         purgeChoices()
         retireOrganize()
         closeModuleFolders()
-        if !keepingSyncResults {
-            dropSyncResult()
-            clearSavedSyncResults()
-        }
+        dropSyncResult()
+        if !keepingSavedSyncResults { clearSavedSyncResults() }
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log
         _ = enqueueCourseListIO { store in

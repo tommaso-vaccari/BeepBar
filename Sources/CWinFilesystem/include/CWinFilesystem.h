@@ -56,6 +56,10 @@ enum {
 /* The root and each opened ancestor deny delete sharing while borrowed. */
 void *beepbar_ntfs_open_root(const uint16_t *path);
 void beepbar_ntfs_close(void *handle);
+
+/* Whether the materials can live in the folder at `path`, links followed. */
+enum { BEEPBAR_ROOT_SUPPORTED = 0, BEEPBAR_ROOT_NOT_NTFS = 1, BEEPBAR_ROOT_CLOUD = 2, BEEPBAR_ROOT_UNKNOWN = 3 };
+int32_t beepbar_root_support(const uint16_t *path);
 int32_t beepbar_ntfs_handle_identity(void *handle, beepbar_ntfs_identity *identity);
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
                                int32_t mode,

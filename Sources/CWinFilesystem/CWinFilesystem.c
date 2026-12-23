@@ -83,6 +83,34 @@ void *beepbar_ntfs_open_root(const uint16_t *path) {
     return root;
 }
 
+typedef HRESULT (WINAPI *sync_root_info_fn)(HANDLE, int, PVOID, DWORD, PDWORD);
+
+int32_t beepbar_root_support(const uint16_t *path) {
+    HANDLE folder = CreateFileW((LPCWSTR)path, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (folder == INVALID_HANDLE_VALUE) {
+        return BEEPBAR_ROOT_UNKNOWN;
+    }
+    int32_t support = BEEPBAR_ROOT_UNKNOWN;
+    WCHAR filesystem[16];
+    if (GetVolumeInformationByHandleW(folder, NULL, 0, NULL, NULL, NULL, filesystem, 16)) {
+        support = wcscmp(filesystem, L"NTFS") == 0 ? BEEPBAR_ROOT_SUPPORTED : BEEPBAR_ROOT_NOT_NTFS;
+    }
+    // The cloud files API is loaded only here: the process has no other use for it.
+    HMODULE cloud = support == BEEPBAR_ROOT_SUPPORTED ? LoadLibraryExW(L"cldapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32) : NULL;
+    if (cloud) {
+        sync_root_info_fn info = (sync_root_info_fn)(void *)GetProcAddress(cloud, "CfGetSyncRootInfoByHandle");
+        LONGLONG file_id; // CF_SYNC_ROOT_BASIC_INFO
+        DWORD length = 0;
+        if (info && SUCCEEDED(info(folder, 0 /* CF_SYNC_ROOT_INFO_BASIC */, &file_id, sizeof(file_id), &length))) {
+            support = BEEPBAR_ROOT_CLOUD;
+        }
+        FreeLibrary(cloud);
+    }
+    CloseHandle(folder);
+    return support;
+}
+
 void beepbar_ntfs_close(void *handle) {
     CloseHandle(handle);
 }

@@ -299,7 +299,11 @@ extension BeepbarEngine {
     private func rootFailed(serial: UInt64, error: (any Error)?) {
         guard isNewestRoot(serial) else { return }
         if !(error is CancellationError) {
-            state.courses.rootError = error is RootOperationGateError ? SyncCopy.folderBusy : CourseMessages.rootUnusable
+            state.courses.rootError = switch error {
+            case let refusal as RootRefusal: refusal.message
+            case is RootOperationGateError: SyncCopy.folderBusy
+            default: CourseMessages.rootUnusable
+            }
         }
         settleRootChange()
         publish([.courses], rejection: nil)

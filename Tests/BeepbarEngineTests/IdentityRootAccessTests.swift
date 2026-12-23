@@ -16,4 +16,18 @@ struct IdentityRootAccessTests {
         #expect(try await IdentityRootAccess().resolve(pickedPath: "/tmp/x").path == "/tmp/x")
 #endif
     }
+
+#if os(Windows)
+    @Test func aFolderOnNTFSIsAcceptedAndAMissingOneIsLeftToTheEngine() {
+        #expect(RootRefusal.of(path: FileManager.default.temporaryDirectory.path) == nil)
+        #expect(RootRefusal.of(path: "Z:\\missing\\folder") == nil)
+    }
+
+    @Test(arguments: RootRefusal.allCases)
+    func aRefusedFolderIsNotResolved(_ refusal: RootRefusal) async {
+        await #expect(throws: refusal) {
+            try await IdentityRootAccess(refusal: { $0 == "E:\\Corsi" ? refusal : nil }).resolve(pickedPath: "E:/Corsi/")
+        }
+    }
+#endif
 }

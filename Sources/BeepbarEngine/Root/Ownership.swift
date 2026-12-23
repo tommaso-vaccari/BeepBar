@@ -332,7 +332,8 @@ extension BeepbarEngine {
         ownership.verdict = nil
         ownership.pending = nil
         if let error = state.courses.rootError,
-           error == CourseMessages.rootUnusable || RootOwnershipMessages.isUnavailable(error) { state.courses.rootError = nil }
+           error == CourseMessages.rootUnusable || RootRefusal.allCases.contains(where: { $0.message == error })
+            || RootOwnershipMessages.isUnavailable(error) { state.courses.rootError = nil }
         if case .failed(.local(let message)) = state.sync.phase, RootOwnershipMessages.isUnavailable(message) {
             state.sync.phase = .readyUnchecked
         }

@@ -62,6 +62,7 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
     private var map: [String: AccessibleRoot] = [:]
     private var picked: [String] = []
     private var held: Set<String> = []
+    private var refused: [String: RootRefusal] = [:]
     private var released: Set<String> = []
     private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
     /// Holds `resolve` for `path` until `release(path)`.
@@ -75,6 +76,7 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
     }
     var pickedPaths: [String] { lock.withLock { picked } }
     func map(_ path: String, to root: AccessibleRoot) { lock.withLock { map[path] = root } }
+    func refuse(_ path: String, as refusal: RootRefusal) { lock.withLock { refused[path] = refusal } }
     func resolve(pickedPath: String) async throws -> AccessibleRoot {
         lock.withLock { picked.append(pickedPath) }
         if lock.withLock({ held.contains(pickedPath) }) {
@@ -87,6 +89,7 @@ final class FakeRootAccess: RootAccess, @unchecked Sendable {
                 if already { continuation.resume() }
             }
         }
+        if let refusal = lock.withLock({ refused[pickedPath] }) { throw refusal }
         return lock.withLock { map[pickedPath] ?? AccessibleRoot(path: pickedPath) }
     }
 }

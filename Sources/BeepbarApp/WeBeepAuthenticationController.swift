@@ -877,33 +877,33 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var database: SyncDatabase? {
         didSet { resetCourseMaterials() }
     }
-    /// A snapshot only; views never query the filesystem or database while drawing (#348).
+    /// The engine's listings, mapped as they change; views never query the filesystem or database while
+    /// drawing (#348).
     @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
         didSet { courseMaterialsRevision &+= 1 }
     }
     /// Counts every publication of `courseMaterialsFiles` (and, when a mutation starts, the moment
     /// listings may be about to change). It is the "listing revision" for caches derived from the
-    /// listings (Home's move destinations) and lets Home's batched read detect that a newer
-    /// publication landed while it was reading. Not published: it moves with the listings.
+    /// listings (Home's move destinations). Not published: it moves with the listings.
     private(set) var courseMaterialsRevision = 0
     /// The active read, distinct from a missing cache entry or a completed empty listing.
     @Published private(set) var courseMaterialsLoadingCourseID: Int64?
     @Published private(set) var courseMaterialsIdentity = UUID()
     @Published private(set) var courseMaterialsProblem: CourseMaterialsFailure?
     @Published private(set) var courseMaterialsBusy = false
-    @Published private var materialsHistory: [(record: CourseMaterialsUndo, course: Int64?)] = []
-    var latestMaterialsUndo: CourseMaterialsUndo? { materialsHistory.last?.record }
-    var materialsUndoDepth: Int { materialsHistory.count }
-    #if DEBUG
-    var courseMaterialsUndo: [CourseMaterialsUndo] { materialsHistory.map(\.record) }
-    #endif
+    @Published private(set) var latestMaterialsUndo: CourseMaterialsUndo?
+    @Published private(set) var materialsUndoDepth = 0
     @Published private(set) var courseMaterialsUpdates: [ExcludedUpdate] = []
-    private var courseMaterialsRepository: CourseMaterialsRepository?
-    private var courseMaterialsWorker: Task<CourseMaterialsUndo?, Error>?
-    private var courseMaterialsRead: Task<[Int64: [CourseMaterialsFile]], Error>?
-    private var courseMaterialsReadID = UUID()
+    /// The engine's listings as already mapped above, so only what changed is mapped again.
+    private var mirroredMaterials: MaterialsSnapshot?
+    private var courseMaterialsResolver: CourseMaterialsResolver?
     private var courseMaterialsCourseID: Int64?
-    private var courseMaterialsReadFailed = false
+
+    /// «Organizza le cartelle», as the engine has it; `nil` while no sheet is open there.
+    @Published private(set) var organizeSheet: OrganizeSnapshot?
+    /// The sheet of the module folders, as the engine has it.
+    @Published private(set) var moduleFolders: ModuleFoldersSnapshot?
+    @Published private var foldersMoving = false
 
     /// Created on first use (the window, a sign-out), so a launch with the window closed doesn't
     /// read anything for a feature that may be off.
@@ -1028,6 +1028,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
         }
     }
+    /// The synthetic Trash of a test; `nil` in the app.
+    private var materialsFileStore: FileStore?
     private var scheduledConfiguration: BackgroundScheduleConfiguration?
     /// Bumped on every real rebuild of the scheduler. Tells an automatic run whether the schedule
     /// that started it still exists: comparing configurations can't, since turning automatic sync
@@ -1035,17 +1037,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var schedulerGeneration = 0
     private var schedulerRegistrationGeneration = 0
 #if DEBUG
-    private var materialsFileStoreForTesting: FileStore?
-    /// Suspension seams after real work, before the epoch/cancellation publication guard.
-    var beforeMaterialsPublicationForTesting: (@MainActor () async -> Void)?
-    var beforeMaterialsReadPublicationForTesting: (@MainActor () async -> Void)?
-    /// Injects a synthetic Trash so action tests never access the user's Trash.
-    func setMaterialsFileStoreForTesting(_ store: FileStore) {
-        resetCourseMaterials()
-        materialsFileStoreForTesting = store
-    }
-    func makeMaterialsRepositoryForTesting() -> CourseMaterialsRepository? { materialsRepository() }
-
     func setMaterialsAccountForTesting(_ userID: Int) {
         siteInfo = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL, availableFunctions: [])
     }
@@ -1100,7 +1091,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
             refreshMenuBarSnapshot()
         // Only the block: who lifts it is whoever recovered (`rootChanged`, `recoverAndReload`).
         case .recoveryBlocked(true):
-            if !recoveryBlocked { recoveryBlocked = true; setSyncState(.recoveryBlocked) }
+            if !recoveryBlocked {
+                recoveryBlocked = true
+                setSyncState(.recoveryBlocked)
+                // A module move left unfinished: Settings offers its recovery.
+                Task { [weak self] in await self?.refreshPendingModuleMoves() }
+            }
+        case .isMovingFolders(let value):
+            // A finished move may have moved an open conflict (#367).
+            if foldersMoving, !value { refreshConflicts() }
+            foldersMoving = value
+        case .materials(let value): applyMaterials(value)
+        case .organize(let value): organizeSheet = value
+        case .moduleFolders(let value): moduleFolders = value
         case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
         case .courseFolders: applyCourseFolders()
         case .courses(let value): applyCourses(value)
@@ -1479,7 +1482,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// needs another university from the first moment (Recordings exist only for Polimi).
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil) {
+    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil) {
         // The token file only for a test that redirected the store; otherwise it stays in memory,
         // as the engine reads the store at construction.
         let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
@@ -1533,6 +1536,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         dependencies.downloader = { downloader ?? RemoteDownloader(policy: $0.policy) }
         dependencies.courseListCache = self.courseListStore
         dependencies.clock = clock
+        dependencies.materialsFileStore = materialsFileStore
         if let network { dependencies.network = network }
         let engineHost = EngineHost(dependencies)
         self.engineHost = engineHost
@@ -1558,6 +1562,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         super.init()
         rootAuthorization = engineHost.viewState.rootAuthorization
         rootPrompt = engineHost.viewState.rootPrompt
+        self.materialsFileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         accountState = .connected
         loadMenuPanelPreferences()
@@ -1787,11 +1792,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func waitForRecoveryForTesting() async { await recoveryRetryTask?.value }
 
     func setRootIDForTesting(_ id: UUID) { rootID = id }
-
-    /// Observes the actual preview/apply descriptor factory without opening the installed root.
-    func setOrganizeStoreFactoryForTesting(_ factory: @escaping @Sendable (URL) throws -> FileStore) {
-        organizeStoreFactory = factory
-    }
 
     /// Takes the folder lease as `operation`, as a running sync holds it.
     func acquireOperationGateForTesting(_ operation: RootOperation) async throws -> Lease {
@@ -2218,30 +2218,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         configureBackgroundScheduler()
         // Whether or not it was on in this launch: a session saved in an earlier one goes too.
         recordings.turnOff()
-    }
-
-    /// Italian text for an error raised while organizing module folders. Errors that already carry
-    /// a description keep it; the rest would otherwise surface as a generic English system string.
-    nonisolated static func moduleFolderErrorMessage(_ error: Error) -> String {
-        switch error {
-        case let error as ModulePathMigrationError: return error.errorDescription ?? tr("Operazione non riuscita. Riprova.", "Operation failed. Try again.")
-        case is RootOperationGateError: return tr("Un'altra operazione è in corso sulla cartella. Riprova tra poco.", "Another operation is running on the folder. Try again shortly.")
-        case let error as WeBeepAPIError:
-            switch SyncServiceFailure(error) {
-            case .authenticationExpired: return AppFailure.authenticationExpired.detail
-            case .connectivity: return tr("Connessione assente. Riprova quando sei online.", "No connection. Try again when you're online.")
-            case .serviceUnavailable: return AppFailure.serviceUnavailable.detail
-            case .incompatibleResponse: return AppFailure.incompatibleResponse.detail
-            }
-        case is CredentialStorageError: return AppFailure.credentialUnavailable.detail
-        // Preview and apply settle interrupted Moodle moves first; an unreadable one blocks
-        // "Organizza cartelle" until fixed, so the sheet names the path as a sync does (#184).
-        case let error as RemoteMoveRecoveryError: return unreadableMoveMessage(error.path).text
-        // An unfinished course-folder rename blocks "Organizza cartelle" until a relaunch (#183).
-        case is PendingCourseFolderRenameError: return pendingFolderRenameMessage.text
-        case is FileStoreError: return tr("Impossibile accedere ai file del corso. Controlla la cartella e riprova.", "Couldn't access the course files. Check the folder and try again.")
-        default: return tr("Operazione non riuscita. Riprova.", "Operation failed. Try again.")
-        }
     }
 
     var menuBarTitle: String {
@@ -3231,17 +3207,39 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// already in progress finish under the lease (#348). Only memory is cleared: Undo, listings
     /// and pending actions must not reach the next account, while the exclusions in the database
     /// stay with the folder.
+    /// The account or the folder is another one. The engine drops its own listings and Undo by itself;
+    /// this drops what was mapped from them.
     private func resetCourseMaterials() {
         courseMaterialsIdentity = UUID()
-        courseMaterialsWorker?.cancel(); courseMaterialsWorker = nil
-        courseMaterialsRead?.cancel(); courseMaterialsRead = nil
-        courseMaterialsReadID = UUID()
-        courseMaterialsRepository = nil
+        courseMaterialsResolver = nil
         courseMaterialsCourseID = nil
         courseMaterialsLoadingCourseID = nil
-        courseMaterialsFiles = [:]; materialsHistory = []; courseMaterialsUpdates = []
+        mirroredMaterials = nil
+        courseMaterialsFiles = [:]; latestMaterialsUndo = nil; materialsUndoDepth = 0; courseMaterialsUpdates = []
         homeMaterialsReadMarker = nil
-        courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
+        courseMaterialsProblem = nil; courseMaterialsBusy = false
+    }
+
+    private func applyMaterials(_ materials: MaterialsSnapshot) {
+        let old = mirroredMaterials
+        guard materials != old else { return }
+        mirroredMaterials = materials
+        if materials.isBusy != old?.isBusy, courseMaterialsBusy != materials.isBusy { courseMaterialsBusy = materials.isBusy }
+        if materials.problem != old?.problem { courseMaterialsProblem = materials.problem.map(CourseMaterialsFailure.init) }
+        if materials.loadingCourseID != old?.loadingCourseID { courseMaterialsLoadingCourseID = materials.loadingCourseID }
+        if materials.lastUndo != old?.lastUndo { latestMaterialsUndo = materials.lastUndo }
+        if materials.undoDepth != old?.undoDepth { materialsUndoDepth = materials.undoDepth }
+        let oldFiles = old?.files ?? [:]
+        guard materials.files != oldFiles else { return }
+        var files = courseMaterialsFiles
+        for (id, listing) in materials.files where oldFiles[id] != listing { files[id] = listing.map { CourseMaterialsFile($0) } }
+        if files != courseMaterialsFiles { courseMaterialsFiles = files }
+        // The engine drops the listing of a course whose files moved while its page was not on screen.
+        // The old one stays shown until it has been read again.
+        let dropped = oldFiles.keys.filter { materials.files[$0] == nil }
+        if !dropped.isEmpty, canLoadCourseMaterials {
+            engineHost.submit(.listMaterials(courseIDs: materials.listingCourseIDs.union(dropped).sorted()))
+        }
     }
 
     /// What Home's batched read last completed for, so the next appearance can skip when nothing
@@ -3253,77 +3251,48 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     private(set) var homeMaterialsReadMarker: HomeMaterialsReadMarker?
     #if DEBUG
-    /// Course listings Home's batched read actually performed (a skipped read adds none).
+    /// Course listings Home's batched read actually asked for (a skipped read adds none).
     private(set) var homeMaterialsCourseReadsForTesting = 0
-    var beforeHomeMaterialsPublicationForTesting: (@MainActor () async -> Void)?
     #endif
 
-    /// Home's read of every enabled course's materials: sequential, cancellable local reads whose
-    /// result is published once (one `courseMaterialsFiles` change, not one per course), and
-    /// skipped when the identity, the last sync, the enabled courses and the loaded listings are
-    /// all what the previous complete read saw.
-    ///
-    /// Guarantees, as for `refreshCourseMaterials`: a result from another identity is dropped; a
-    /// cancelled read publishes nothing; and the batch never overwrites a newer listing. If any
-    /// other path published (a course page read, a mutation's refresh) or began a mutation while
-    /// the batch was reading, it only fills courses that have no listing yet and does not record
-    /// itself as complete, so the next appearance reads again. It does not touch
-    /// `courseMaterialsCourseID`, the loading placeholder or the course page's single read slot.
+    /// Home's read of every enabled course's materials, published once, and skipped when the
+    /// identity, the last sync, the enabled courses and the loaded listings are all what the
+    /// previous complete read saw. The engine never lets it replace a newer listing.
     func refreshHomeCourseMaterials() async {
-        guard let repository = materialsRepository(), !Task.isCancelled else { return }
+        guard canLoadCourseMaterials, !Task.isCancelled else { return }
         let identity = courseMaterialsIdentity
         let courses = enabledCourseIDs
         let marker = HomeMaterialsReadMarker(identity: identity, syncedAt: lastSyncSummary?.completedAt, courses: courses)
         if marker == homeMaterialsReadMarker, courses.allSatisfy({ courseMaterialsFiles[$0] != nil }) { return }
-        let startRevision = courseMaterialsRevision
-        var read: [Int64: [CourseMaterialsFile]] = [:]
-        for id in courses.sorted() {
-            guard !Task.isCancelled, courseMaterialsIdentity == identity else { return }
-            do {
-                #if DEBUG
-                homeMaterialsCourseReadsForTesting += 1
-                #endif
-                let listing = try await repository.listing(courseID: id)
-                // A course without a stored scope is a successful, genuinely empty read.
-                read[id] = listing[id] ?? []
-            } catch { return }  // cancelled or failed: publish nothing, the next appearance retries
-        }
+        let batch = engineHost.viewState.materials.batchRevision
+        guard engineHost.submit(.listMaterials(courseIDs: courses.sorted())) == .ok else { return }
         #if DEBUG
-        await beforeHomeMaterialsPublicationForTesting?()
+        homeMaterialsCourseReadsForTesting += courses.count
         #endif
+        await engineHost.finishMaterialsReads()
         guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
-        let current = courseMaterialsRevision == startRevision && !courseMaterialsBusy
-        var merged = courseMaterialsFiles
-        for (id, files) in read where current || merged[id] == nil { merged[id] = files }
-        if merged != courseMaterialsFiles { courseMaterialsFiles = merged }
-        if current { homeMaterialsReadMarker = marker }
+        applyMaterials(engineHost.viewState.materials)
+        if engineHost.viewState.materials.batchRevision != batch { homeMaterialsReadMarker = marker }
     }
 
     /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
     var canLoadCourseMaterials: Bool {
         hasStoredCredential && accountState != .notConnected && !recoveryBlocked
-            && rootID != nil && rootURL != nil && database != nil
+            && rootAuthorization == .authorized && database != nil
     }
 
-    /// Creates exactly one actions owner for this identity, sharing SyncCoordinator's gate.
-    private func materialsRepository() -> CourseMaterialsRepository? {
-        guard hasStoredCredential, accountState != .notConnected, !recoveryBlocked,
-              let rootID, let rootURL, let database else { return nil }
-        if let courseMaterialsRepository { return courseMaterialsRepository }
-        #if DEBUG
-        let store = materialsFileStoreForTesting
-        #else
-        let store: FileStore? = nil
-        #endif
-        let repository = CourseMaterialsRepository(rootID: rootID, rootURL: rootURL,
-            database: database, gate: operationGate, fileStore: store)
-        courseMaterialsRepository = repository
-        return repository
+    /// Looks up, read-only, what a click on a listed file opens.
+    private func materialsResolver() -> CourseMaterialsResolver? {
+        guard canLoadCourseMaterials, let rootID, let rootURL, let database else { return nil }
+        if let courseMaterialsResolver { return courseMaterialsResolver }
+        let resolver = CourseMaterialsResolver(rootID: rootID, rootURL: rootURL, database: database, fileStore: materialsFileStore)
+        courseMaterialsResolver = resolver
+        return resolver
     }
 
     /// The page receives closures bound to this root/account epoch, never a mutable root path.
     func courseMaterialsSource(courseID: Int64) -> CourseMaterialsSource? {
-        guard let repository = materialsRepository() else { return nil }
+        guard let resolver = materialsResolver() else { return nil }
         let identity = courseMaterialsIdentity
         // The course's own colour (the sidebar's resolved hue, the one every screen reads), so the
         // file and folder glyphs are tinted like the course instead of always the first hue.
@@ -3331,146 +3300,95 @@ enum MaterialsRunEnd: Equatable, Sendable {
         return CourseMaterialsSource(files: courseMaterialsFiles[courseID] ?? [], hueIndex: hue, identity: identity,
             resolve: { [weak self] file in
                 guard self?.courseMaterialsIdentity == identity else { return .missing }
-                let result = await repository.resolve(file)
+                let result = await resolver.resolve(file)
                 guard self?.courseMaterialsIdentity == identity else { return .missing }
                 return result
             }, mutate: { [weak self] command in
                 await self?.performCourseMaterials(command, identity: identity, courseID: courseID)
             }, busy: courseMaterialsBusy, failure: courseMaterialsProblem,
-            undo: materialsHistory.last?.record, undoDepth: materialsHistory.count,
+            undo: latestMaterialsUndo, undoDepth: materialsUndoDepth,
             excludedUpdates: courseMaterialsUpdates.filter { $0.courseID == courseID })
     }
 
-    /// Refresh on entry, after every action and after sync. A late older read cannot overwrite a
-    /// newer one; cancellation from a disappearing page also cancels a gate wait.
+    /// The page of a course appeared, or asks to read its files again.
     func refreshCourseMaterials(courseID: Int64? = nil) async {
-        guard let requestedCourse = courseID ?? courseMaterialsCourseID ?? enabledCourseIDs.sorted().first,
-              let repository = materialsRepository(), !Task.isCancelled else { return }
-        courseMaterialsCourseID = requestedCourse
+        guard let course = courseID ?? courseMaterialsCourseID ?? enabledCourseIDs.sorted().first,
+              canLoadCourseMaterials, !Task.isCancelled else { return }
+        courseMaterialsCourseID = course
         let identity = courseMaterialsIdentity
-        let readID = UUID()
-        courseMaterialsRead?.cancel()
-        courseMaterialsReadID = readID
-        courseMaterialsLoadingCourseID = requestedCourse
-        let read = Task { try await repository.listing(courseID: requestedCourse) }
-        courseMaterialsRead = read
-        defer {
-            if courseMaterialsReadID == readID {
-                courseMaterialsRead = nil
-                courseMaterialsLoadingCourseID = nil
-            }
+        courseMaterialsLoadingCourseID = course
+        guard engineHost.submit(.showMaterials(courseID: course)) == .ok else {
+            courseMaterialsLoadingCourseID = nil
+            return
         }
-        do {
-            let files = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
-            #if DEBUG
-            await beforeMaterialsReadPublicationForTesting?()
-            #endif
-            guard courseMaterialsIdentity == identity, courseMaterialsReadID == readID, !Task.isCancelled else { return }
-            // A course without a stored scope is still a successful, genuinely empty read.
-            // Preserve that distinction so the page cannot remain in its initial loading state.
-            var completed = files
-            completed[requestedCourse] = files[requestedCourse] ?? []
-            // Home presents recent materials across courses. Preserve the other account-scoped
-            // listings while refreshing one; resetCourseMaterials clears them on identity change.
-            courseMaterialsFiles.merge(completed, uniquingKeysWith: { _, refreshed in refreshed })
-            if courseMaterialsReadFailed { courseMaterialsProblem = nil; courseMaterialsReadFailed = false }
-        } catch is CancellationError { }
-        catch {
-            guard courseMaterialsIdentity == identity, courseMaterialsReadID == readID, !Task.isCancelled else { return }
-            courseMaterialsProblem = CourseMaterialsFailure(error)
-            courseMaterialsReadFailed = true
-        }
+        await engineHost.finishMaterialsReads()
+        guard courseMaterialsIdentity == identity, courseMaterialsCourseID == course, !Task.isCancelled else { return }
+        applyMaterials(engineHost.viewState.materials)
+        courseMaterialsLoadingCourseID = mirroredMaterials?.loadingCourseID
     }
 
-    /// Only the page on screen subscribes to post-sync folder reads. Invalidate an in-flight
-    /// read too, so its completion cannot restore the subscription after disappearance.
+    /// Only the page on screen is read again after a sync. Leaving it cancels an action still
+    /// waiting for the folder.
     func courseMaterialsPageDisappeared(courseID: Int64? = nil) {
         guard courseID == nil || courseMaterialsCourseID == courseID else { return }
         courseMaterialsCourseID = nil
         courseMaterialsLoadingCourseID = nil
-        courseMaterialsRead?.cancel(); courseMaterialsRead = nil
-        courseMaterialsReadID = UUID()
+        engineHost.submit(.showMaterials(courseID: nil))
     }
 
     private func requestCourseMaterialsRefresh() {
         // Refresh a known listing only; background sync never scans a page nobody opened.
-        guard !isTerminating, courseMaterialsRepository != nil, let courseID = courseMaterialsCourseID else { return }
-        let identity = courseMaterialsIdentity
-        Task { [weak self] in
-            guard let self, !self.isTerminating, self.courseMaterialsIdentity == identity,
-                  self.courseMaterialsCourseID == courseID else { return }
-            await self.refreshCourseMaterials(courseID: courseID)
-        }
+        guard !isTerminating, canLoadCourseMaterials, let courseID = courseMaterialsCourseID else { return }
+        engineHost.submit(.showMaterials(courseID: courseID))
     }
 
-    /// One visible action at a time; the Core owns the wait and every point-of-action check.
-    /// Cancellation is forwarded to the worker rather than merely hiding its eventual result.
+    /// One visible action at a time; the engine owns the wait, every point-of-action check and Undo.
+    /// Cancellation is forwarded to the engine rather than merely hiding its eventual result.
     func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
-        guard courseMaterialsIdentity == identity, !courseMaterialsBusy, !Task.isCancelled,
-              let repository = materialsRepository() else { return }
-        var affectedCourse = courseID ?? courseMaterialsCourseID
-        if case .undo(let record) = command {
-            guard let last = materialsHistory.last, last.record == record else { return }
-            affectedCourse = last.course ?? affectedCourse
+        guard courseMaterialsIdentity == identity, !courseMaterialsBusy, !Task.isCancelled, canLoadCourseMaterials else { return }
+        func change(_ file: CourseMaterialsFile, _ change: MaterialChange) -> EngineCommand? {
+            let owner = courseID ?? courseMaterialsFiles.first { $0.value.contains { $0.id == file.id } }?.key
+            return owner.map { .changeMaterial(courseID: $0, id: file.id, change) }
         }
-        courseMaterialsBusy = true; courseMaterialsProblem = nil; courseMaterialsReadFailed = false
-        // Listings are about to change: a Home batch read that started before this must not
-        // overwrite what the mutation's refresh publishes (see `refreshHomeCourseMaterials`).
+        let request: EngineCommand?
+        switch command {
+        case .rename(let file, let name, let confirmed): request = change(file, .rename(name, extensionConfirmed: confirmed))
+        case .move(let file, let folder):
+            // The engine takes a folder of the file's own course.
+            request = folder.components.first == file.rootPath?.components.first
+                ? change(file, .move(toFolder: folder.components.dropFirst().joined(separator: "/"))) : nil
+        case .trash(let file): request = change(file, .trash)
+        case .downloadAgain(let id):
+            let owner = courseID ?? courseMaterialsFiles.first { $0.value.contains { $0.id == id } }?.key
+            request = owner.map { .changeMaterial(courseID: $0, id: id, .downloadAgain) }
+        case .undo(let record):
+            guard record == latestMaterialsUndo else { return }
+            request = .undoMaterialChange
+        }
+        courseMaterialsProblem = nil
+        let status = request.map { engineHost.submit($0) } ?? .notFound
+        guard status == .ok else {
+            if status == .notFound { courseMaterialsProblem = .local(.changed) }
+            else if status != .busy { courseMaterialsProblem = .unavailable }
+            return
+        }
+        courseMaterialsBusy = true
+        // Listings are about to change.
         courseMaterialsRevision &+= 1
-        if courseMaterialsLoadingCourseID == affectedCourse {
-            courseMaterialsRead?.cancel()
-            courseMaterialsReadID = UUID()
-            courseMaterialsRead = nil
-            courseMaterialsLoadingCourseID = nil
+        let done = Task { [engineHost] in await engineHost.finishMaterialsAction() }
+        await withTaskCancellationHandler { await done.value } onCancel: {
+            Task { @MainActor [engineHost] in engineHost.submit(.cancelMaterialChange) }
         }
-        let worker = Task { try await repository.perform(command) }
-        courseMaterialsWorker = worker
-        defer {
-            if courseMaterialsIdentity == identity {
-                courseMaterialsWorker = nil; courseMaterialsBusy = false
-                // A move, Undo or recovery may have moved an open conflict (#367), even if
-                // leaving the page cancelled publication. Refresh Activity for this identity.
-                refreshConflicts()
-            }
-        }
-        do {
-            let undo = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
-            #if DEBUG
-            await beforeMaterialsPublicationForTesting?()
-            #endif
-            // Core has committed. Page cancellation must not discard the only Undo record;
-            // account/root retirement still rejects results belonging to another identity.
-            guard courseMaterialsIdentity == identity else { return }
-            if case .undo = command { _ = materialsHistory.popLast() }
-            if let undo { materialsHistory.append((undo, affectedCourse)) }
-            if case .downloadAgain(let id) = command {
-                materialsHistory.removeAll { entry in
-                    if case .trash(let trash) = entry.record { return trash.remoteID == id }
-                    return false
-                }
-            }
-        } catch is CancellationError { return }
-        catch {
-            guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
-            courseMaterialsProblem = CourseMaterialsFailure(error)
-        }
-        guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
-        // Even a refused action may have settled a recovery journal before failing.
-        guard let affectedCourse else { return }
-        if affectedCourse == courseMaterialsCourseID {
-            await refreshCourseMaterials(courseID: affectedCourse)
-        } else {
-            do {
-                let listing = try await repository.listing(courseID: affectedCourse)
-                guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
-                courseMaterialsFiles[affectedCourse] = listing[affectedCourse] ?? []
-                if courseMaterialsReadFailed { courseMaterialsProblem = nil; courseMaterialsReadFailed = false }
-            } catch {
-                guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
-                courseMaterialsProblem = CourseMaterialsFailure(error)
-                courseMaterialsReadFailed = true
-            }
-        }
+        guard courseMaterialsIdentity == identity else { return }
+        applyMaterials(engineHost.viewState.materials)
+        // A course that is not on screen is read again by the request `applyMaterials` just made.
+        await engineHost.finishMaterialsReads()
+        guard courseMaterialsIdentity == identity else { return }
+        applyMaterials(engineHost.viewState.materials)
+        courseMaterialsBusy = mirroredMaterials?.isBusy == true
+        courseMaterialsProblem = mirroredMaterials?.problem.map { CourseMaterialsFailure($0) }
+        // A move, Undo or recovery may have moved an open conflict (#367). Refresh Activity.
+        refreshConflicts()
     }
 
     /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").
@@ -4369,193 +4287,26 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseFolders[course.id] ?? defaultFolder(for: course)
     }
 
-    func modulePathRules(for course: RemoteCourseSummary) async throws -> [ModulePathRuleRow] {
-        await bootstrapTask?.value
-        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        let token = try await credentialVault.load()
-        let contents = try await apiClient.fetchContents(courseID: course.id, token: token)
-        let migrator = ModulePathMigrator(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
-        return try await migrator.ruleRows(courseID: course.id, contents: contents)
-    }
+    /// Asked of the engine for the module folders and «Organizza le cartelle» sheets.
+    @discardableResult
+    func submitFolders(_ command: EngineCommand) -> EngineStatus { engineHost.submit(command) }
 
-    func previewModulePath(for course: RemoteCourseSummary, moduleID: Int64, action: ModuleMoveAction, proposedFolder: String?) async throws -> ModuleMovePreview {
-        await bootstrapTask?.value
-        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        let token = try await credentialVault.load()
-        let contents = try await apiClient.fetchContents(courseID: course.id, token: token)
-        let migrator = ModulePathMigrator(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
-        return try await migrator.preview(courseID: course.id, moduleID: moduleID, courseFolder: folder(for: course), action: action, folder: proposedFolder, contents: contents)
-    }
-
-    func applyModulePath(_ preview: ModuleMovePreview, for course: RemoteCourseSummary) async throws {
-        await bootstrapTask?.value
-        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        let token = try await credentialVault.load()
-        let migrator = ModulePathMigrator(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
-        do {
-            try await migrator.apply(preview, courseFolder: folder(for: course), token: token)
-        } catch {
-            if (try? await database.hasPendingModuleMoves(rootID: rootID)) == true {
-                hasPendingModuleMoves = true
-                recoveryBlocked = true
-                setSyncState(.recoveryBlocked)
-            }
-            throw error
-        }
+    func settleFolders() async {
+        await engineHost.settle()
+        organizeSheet = engineHost.viewState.organize
+        moduleFolders = engineHost.viewState.moduleFolders
     }
 
     // MARK: Organize folders (slice 3g, issue #344)
 
-    /// Identity-changing user actions refuse admission just as during sync. This flag is
-    /// reserved on the main actor in the same turn as the last identity check, and held until
-    /// Core finishes journal recovery, including its failure path. Never clear it on sign-out.
-    /// Read by Settings so the account and folder controls are disabled rather than enabled
-    /// and silently ignored while a move holds the reservation.
-    var organizeMoveInProgress: Bool { organizeAdmissionID != nil }
-    /// Identifies the admitted apply so a rejected concurrent caller cannot release its reservation.
-    /// Published so the controls that read `organizeMoveInProgress` follow its transitions.
-    @Published private(set) var organizeAdmissionID: UUID?
-    private var organizeMoveWaiters: [CheckedContinuation<Void, Never>] = []
+    /// A journaled move is going: signing in or out, changing the site or the folder wait or are refused.
+    /// The engine's own answer counts too, as the mirror of it is one turn behind.
+    var organizeMoveInProgress: Bool { foldersMoving || engineHost.engine.snapshot().isMovingFolders }
 
     /// Background identity cleanup waits asynchronously; it must not interrupt a journaled move.
     private func waitForOrganizeMove() async {
-        while organizeMoveInProgress {
-            await withCheckedContinuation { organizeMoveWaiters.append($0) }
-        }
-    }
-
-    /// Releases the identity reservation only after Core has finished or left a recoverable journal.
-    private func finishOrganizeMove() {
-        organizeAdmissionID = nil
-        let waiters = organizeMoveWaiters
-        organizeMoveWaiters.removeAll()
-        for waiter in waiters { waiter.resume() }
-    }
-
-#if DEBUG
-    /// Deterministic suspension boundaries around journal admission, with no disk or actor blocking.
-    var organizeBeforeJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
-    var organizeAfterJournalAdmissionForTesting: (@MainActor () async throws -> Void)?
-    var organizeMoveWaiterCountForTesting: Int { organizeMoveWaiters.count }
-    var organizeAfterJournalForTesting: (@MainActor () async throws -> Void)?
-#endif
-
-    /// Captured before detached construction; never opens a descriptor on the caller's actor.
-    private var organizeStoreFactory: @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
-
-    /// Who an «Organizza le cartelle» result belongs to: the sync folder, the site and account
-    /// signed in, the course and its folder. The flow captures it when it starts and compares it
-    /// with the current one before showing results and admitting mutations. The generation also
-    /// rejects leaving and returning to the same account, site or root while a preview is open.
-    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
-        guard let course = courses.first(where: { $0.id == courseID }) else { return nil }
-        return OrganizeIdentity(rootID: rootID, siteID: selectedSite.id, accountID: siteInfo?.userID, courseID: courseID, courseFolder: folder(for: course), generation: terminalIdentityGeneration)
-    }
-
-    /// The layout the course has on disk now, as `CourseLayoutOrganizer` last committed it
-    /// (`sync_scopes.layout`, scoped to this sync folder). A course without a scope yet follows
-    /// WeBeep, as the Core's default.
-    func courseLayout(courseID: Int64) async -> CourseLayout {
-        await bootstrapTask?.value
-        guard let database, let rootID else { return .webeep }
-        return ((try? await database.scope(rootID: rootID, courseID: courseID))?.layout) ?? .webeep
-    }
-
-    /// Rechecks the preview's admission identity after suspension and under the mutation gate.
-    func validateOrganizeIdentity(_ identity: OrganizeIdentity) throws {
-        try Task.checkCancellation()
-        guard !recoveryBlocked else { throw ModulePathMigrationError.pendingRecovery }
-        guard !isAuthenticating, !isVerifying else { throw ModulePathMigrationError.planChanged }
-        guard organizeIdentity(courseID: identity.courseID) == identity else {
-            throw ModulePathMigrationError.planChanged
-        }
-    }
-
-    /// Reads fresh Moodle contents for opening the sheet and rebuilding a changed preview.
-    func organizeContents(courseID: Int64) async throws -> RemoteCourseContents {
-        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
-        await bootstrapTask?.value
-        try validateOrganizeIdentity(identity)
-        let token = try await credentialVault.load()
-        try validateOrganizeIdentity(identity)
-        let contents = try await apiClient.fetchContents(courseID: courseID, token: token)
-        try validateOrganizeIdentity(identity)
-        return contents
-    }
-
-    /// Descriptor opening belongs off the main actor as well as the organizer's later work.
-    /// Captured inputs prevent detached construction from consulting a newer account or root.
-    nonisolated static func makeCourseOrganizer(rootID: UUID, rootURL: URL, database: SyncDatabase,
-        gate: RootOperationGate, apiClient: WeBeepAPIClient,
-        makeStore: @escaping @Sendable (URL) throws -> FileStore = { try FileStore(root: $0) }
-    ) async throws -> CourseLayoutOrganizer {
-        try await Task.detached {
-            CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try makeStore(rootURL), gate: gate, apiClient: apiClient)
-        }.value
-    }
-
-    /// Computes a preview using the sync's gate; no descriptor is opened on the main actor.
-    func previewCourseLayout(courseID: Int64, to layout: CourseLayout, contents: RemoteCourseContents, moveEditedFiles: Bool) async throws -> CourseLayoutPreview {
-        guard let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
-        await bootstrapTask?.value
-        try validateOrganizeIdentity(identity)
-        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
-        try validateOrganizeIdentity(identity)
-        let preview = try await organizer.preview(courseID: courseID, courseFolder: identity.courseFolder, to: layout, contents: contents, moveEditedFiles: moveEditedFiles,
-            validate: { [weak self] in
-                guard let self else { throw CancellationError() }
-                try await self.validateOrganizeIdentity(identity)
-            })
-        try validateOrganizeIdentity(identity)
-        return preview
-    }
-
-    /// Applies only the identity confirmed by the sheet. Checks repeat after credential loading,
-    /// construction, gate admission and remote revalidation, before the Core writes its journal.
-    func applyCourseLayout(_ preview: CourseLayoutPreview, identity: OrganizeIdentity, progress: (@Sendable (Int, Int) -> Void)? = nil) async throws {
-        guard identity.courseID == preview.courseID, identity.rootID == preview.rootID else { throw ModulePathMigrationError.planChanged }
-        await bootstrapTask?.value
-        try validateOrganizeIdentity(identity)
-        guard let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        let token = try await credentialVault.load()
-        try validateOrganizeIdentity(identity)
-        let organizer = try await Self.makeCourseOrganizer(rootID: rootID, rootURL: rootURL, database: database, gate: operationGate, apiClient: apiClient, makeStore: organizeStoreFactory)
-        try validateOrganizeIdentity(identity)
-        // Only this apply can acquire admission: other applies are still behind the root gate.
-        // Its defer must not release another operation's reservation if it fails validation.
-        let admissionID = UUID()
-        defer {
-            if organizeAdmissionID == admissionID {
-                finishOrganizeMove()
-            }
-        }
-        try await organizer.apply(preview, courseFolder: identity.courseFolder, token: token,
-            validate: { [weak self] in
-                guard let self else { throw CancellationError() }
-                try await self.validateOrganizeIdentity(identity)
-            }, journal: { [self] move in
-                try await self.journalOrganizeMove(move, identity: identity, admissionID: admissionID, database: database)
-            }, progress: progress)
-    }
-
-    /// Last validation and reservation share a main-actor turn with sign-out/site/root/login
-    /// admission (#344). SQLite and recovery remain off the main actor; identity writers are
-    /// refused or suspended until the caller releases the reservation after Core returns.
-    private func journalOrganizeMove(_ move: PendingLayoutMove, identity: OrganizeIdentity, admissionID: UUID, database: SyncDatabase) async throws {
-#if DEBUG
-        try await organizeBeforeJournalAdmissionForTesting?()
-#endif
-        try validateOrganizeIdentity(identity)
-        guard !organizeMoveInProgress else { throw ModulePathMigrationError.planChanged }
-        organizeAdmissionID = admissionID
-#if DEBUG
-        try await organizeAfterJournalAdmissionForTesting?()
-#endif
-        try await database.beginLayoutMove(move)
-#if DEBUG
-        try await organizeAfterJournalForTesting?()
-#endif
+        guard organizeMoveInProgress else { return }
+        await engineHost.finishFolderMove()
     }
 
     // MARK: Course colours (slice 3g, the course menu's «Colore»)
@@ -4598,10 +4349,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// The colour every course of `courseIDs` shows (chosen, else its automatic one), for Settings ›
-    /// Aspetto's per-course list. Reading may record the automatic colour of a course seen for the first time.
+    /// Aspetto's per-course list. The engine resolves and records the automatic ones.
     func resolvedCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
-        guard let scope = courseColorScope else { return [:] }
-        return CourseColorStore(defaults: operationDefaults).resolve(courseIDs: courseIDs, in: scope)
+        let hues = engineHost.viewState.courseHues
+        let chosen = chosenCourseHues(for: courseIDs)
+        return Dictionary(courseIDs.compactMap { id in (hues[id] ?? chosen[id]).map { (id, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
     /// «Ripristina i colori della palette»: every selected course goes back to its automatic colour.
@@ -4615,23 +4367,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Organize waits for the sync's lease on the very same instance (issue #344).
     var operationGateForTesting: RootOperationGate { operationGate }
 #endif
-
-    func deleteUnavailableModuleRule(for course: RemoteCourseSummary, moduleID: Int64) async throws {
-        await bootstrapTask?.value
-        guard !recoveryBlocked, let rootURL, let rootID, let database else { throw ModulePathMigrationError.pendingRecovery }
-        let token = try await credentialVault.load()
-        let migrator = ModulePathMigrator(rootID: rootID, database: database, fileStore: try FileStore(root: rootURL), gate: operationGate, apiClient: apiClient)
-        do {
-            try await migrator.deleteUnavailableRule(courseID: course.id, moduleID: moduleID, token: token)
-        } catch {
-            if (try? await database.hasPendingModuleMoves(rootID: rootID)) == true {
-                hasPendingModuleMoves = true
-                recoveryBlocked = true
-                setSyncState(.recoveryBlocked)
-            }
-            throw error
-        }
-    }
 
     private func defaultFolder(for course: RemoteCourseSummary) -> String {
         defaultCourseFolders[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)

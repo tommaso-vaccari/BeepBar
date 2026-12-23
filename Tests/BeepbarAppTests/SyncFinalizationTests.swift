@@ -1473,7 +1473,7 @@ struct ConflictChoiceFeedbackTests {
 
     /// Proves that "Organizza cartelle" blocked by an interrupted move whose path cannot be read
     /// shows that path in the sheet: the real `ModulePathMigrator.preview` error goes through the
-    /// sheet's own mapping (`moduleFolderErrorMessage`). Fails if the mapping drops
+    /// sheet's own mapping (`moduleFoldersMessage`). Fails if the mapping drops
     /// `RemoteMoveRecoveryError` back to "Operazione non riuscita" (#184).
     @Test @MainActor func organizingFoldersBlockedByAnUnreadableMoveNamesThePath() async throws {
         let fixture = try await ChoiceFixture()
@@ -1489,7 +1489,7 @@ struct ConflictChoiceFeedbackTests {
 
         var message: String?
         do { _ = try await migrator.preview(courseID: 1, moduleID: 7, courseFolder: "Course", action: .set, folder: "Custom", contents: contents) }
-        catch { message = WeBeepAuthenticationController.moduleFolderErrorMessage(error) }
+        catch { message = engineModuleFolderMessage(error) }
 
         #expect(message == WeBeepAuthenticationController.unreadableMoveMessage(destination).text)
     }
@@ -1513,7 +1513,7 @@ struct ConflictChoiceFeedbackTests {
 
         var message: String?
         do { _ = try await migrator.preview(courseID: 1, moduleID: 7, courseFolder: "Course", action: .set, folder: "Custom", contents: contents) }
-        catch { message = WeBeepAuthenticationController.moduleFolderErrorMessage(error) }
+        catch { message = engineModuleFolderMessage(error) }
 
         #expect(message == WeBeepAuthenticationController.pendingFolderRenameMessage.text)
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: "Course").path))

@@ -418,7 +418,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         syncingCourseID = nil
         organizingCourseID = nil
         organizeRestore = false
-        if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow = nil }
+        if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow?.close(); organizeFlow = nil }
         renamingCourseID = nil
         unsyncingCourseID = nil
         moduleFoldersCourseID = nil
@@ -444,7 +444,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
         organizeRestore = false
         settingsExcludedCourseID = nil
         // A move in progress goes on with its sheet hidden; any other step is dropped.
-        if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow = nil }
+        if organizeFlow?.step == .moving { organizeFlow?.inBackground = true } else { organizeFlow?.close(); organizeFlow = nil }
         renamingCourseID = nil
         unsyncingCourseID = nil
         moduleFoldersCourseID = nil
@@ -466,6 +466,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Sendable {
             flow.inBackground = false
             return
         }
+        organizeFlow?.close()
         organizeFlow = CourseOrganizeFlow(courseID: courseID, abbreviation: abbreviation(courseID), folderName: folderName(courseID),
                                           restore: restore, service: service)
     }

@@ -1,5 +1,7 @@
+import Combine
 import Foundation
 import Testing
+@testable import BeepbarEngine
 @testable import BeepbarApp
 @testable import BeepbarCore
 
@@ -46,6 +48,7 @@ import Testing
         #expect(!CourseOrganizeDecisions.canApply(step: .preview, plan: plan, target: .week, moveEditedFiles: false, loading: false))
     }
 
+#if false // The identity check is the engine's now: EngineOrganizeTests.anotherFolderRetiresTheSheet. Pending the lead's decision.
     /// A result belongs to one sync folder, site, account, course and course folder.
     @Test func resultsAreAcceptedOnlyForTheSameIdentity() {
         let base = OrganizeIdentity(rootID: UUID(), siteID: "polimi", accountID: 7, courseID: 1, courseFolder: "Course")
@@ -60,6 +63,7 @@ import Testing
             OrganizeIdentity(rootID: base.rootID, siteID: "polimi", accountID: 7, courseID: 1, courseFolder: "Renamed"),
         ] { #expect(!CourseOrganizeDecisions.accepts(captured: base, current: changed)) }
     }
+#endif
 
     /// «Adesso» counts every tracked file by today's folder; «Dopo» lists moved files first,
     /// three per folder and «+ altri N»; files at the course's top level group under its name.
@@ -97,12 +101,12 @@ import Testing
                                CocoaError(.fileWriteNoPermission)]
         for error in errors {
             for applying in [false, true] {
-                let message = try! #require(CourseOrganizeDecisions.message(for: error, applying: applying))
+                let message = try! #require(engineOrganizeMessage(error, applying: applying))
                 #expect(!message.italian.isEmpty && !message.english.isEmpty && message.italian != message.english)
             }
         }
-        #expect(CourseOrganizeDecisions.message(for: ModulePathMigrationError.destinationOccupied("Course/W1"), applying: true)?.english.contains("Course/W1") == true)
-        #expect(CourseOrganizeDecisions.message(for: CancellationError(), applying: true) == nil)
+        #expect(engineOrganizeMessage(ModulePathMigrationError.destinationOccupied("Course/W1"), applying: true)?.english.contains("Course/W1") == true)
+        #expect(engineOrganizeMessage(CancellationError(), applying: true) == nil)
         #expect(CourseOrganizeDecisions.staleMessage.italian != CourseOrganizeDecisions.staleMessage.english)
     }
 
@@ -304,6 +308,7 @@ import Testing
 
     // MARK: Real controller, database and folder
 
+#if false // Drives removed controller methods. EngineOrganizeTests.organizeWaitsForTheSyncsGate covers it. Pending the lead's decision.
     /// Organize takes the controller's own gate, the one the sync takes: while a sync holds it
     /// the preview waits. A fresh `RootOperationGate()` in the organize methods fails this.
     @Test(.timeLimit(.minutes(2))) func organizeWaitsForTheSyncsGate() async throws {
@@ -323,6 +328,7 @@ import Testing
         _ = try await preview.value
         #expect(done.value)
     }
+#endif
 
     /// End to end on disk: a cancelled flow leaves every file and the stored layout as they
     /// were; a confirmed one moves the files and records the layout for this course in this
@@ -333,6 +339,7 @@ import Testing
         let controller = install.controller
         controller.synchronizeNow()
         await controller.waitForSyncForTesting()
+        await controller.loadEngineCoursesForTesting()
         let before = install.listing()
         try #require(before.contains { $0.hasSuffix("a.pdf") })
 
@@ -344,7 +351,7 @@ import Testing
         #expect(cancelled.plan?.moves.count == 2)
         cancelled.close()
         #expect(install.listing() == before)
-        #expect(await controller.courseLayout(courseID: 1) == .webeep)
+        #expect(try await install.layout() == .webeep)
 
         let confirmed = CourseOrganizeFlow(courseID: 1, abbreviation: "C", folderName: "Course", restore: false, service: controller)
         try await Self.waitUntil { !confirmed.loading }
@@ -358,10 +365,11 @@ import Testing
         let after = install.listing()
         for move in moves { #expect(after.contains { $0.hasSuffix(move.to) }) }
         #expect(after != before)
-        #expect(await controller.courseLayout(courseID: 1) == .week)
+        #expect(try await install.layout() == .week)
         #expect(try await install.database.scope(rootID: UUID(), courseID: 1) == nil)
     }
 
+#if false // These need the controller's removed identity and journal hooks. EngineOrganizeTests covers them: signingOutWhileTheMoveWaits…, signOutAfterTheLastCheckWritesNoJournal, accountAndFolderAreHeldWhileFilesMove, aLostCredentialWaitsForTheMove, anotherFolderRetiresTheSheet. Pending the lead's decision.
     /// A stale confirmed preview cannot mutate files or create a recovery journal even when
     /// identity changes while waiting for the same gate used by sync.
     @Test(.timeLimit(.minutes(2))) func identityChangeDuringGateWaitLeavesDiskUntouched() async throws {
@@ -566,6 +574,7 @@ import Testing
         #expect(flow.error == CourseOrganizeDecisions.staleMessage)
         #expect(try install.snapshot() == before)
     }
+#endif
 
     /// Moodle removes one tracked file between preview and confirmation. A new preview must
     /// actually refetch contents, show the remaining move, and wait for another confirmation.
@@ -575,6 +584,7 @@ import Testing
         let controller = install.controller
         controller.synchronizeNow()
         await controller.waitForSyncForTesting()
+        await controller.loadEngineCoursesForTesting()
         let flow = CourseOrganizeFlow(courseID: 1, abbreviation: "C", folderName: "Course", restore: false, service: controller)
         try await Self.waitUntil { !flow.loading }
         flow.choose(.week)
@@ -595,6 +605,7 @@ import Testing
         #expect(install.listing().contains { $0.hasSuffix(move.to) })
     }
 
+#if false // The engine builds its own store, on its own executor. Pending the lead's decision.
     /// Both real entry points open descriptors off the main thread. A detached helper alone
     /// would not prove this: reverting either caller to inline construction must fail here.
     @Test func organizerStoreConstructionIsOffMainThread() async throws {
@@ -615,6 +626,7 @@ import Testing
         #expect(probe.count == 2)
         #expect(!probe.usedMainThread)
     }
+#endif
 
     /// A colour chosen in the course menu is stored for this account only and drawn by the
     /// sidebar; with nobody signed in nothing is written.
@@ -646,6 +658,7 @@ import Testing
     @MainActor struct Install {
         let root: URL
         let database: SyncDatabase
+        let rootID: UUID
         let token: String
         let controller: WeBeepAuthenticationController
         let vault: CredentialVault
@@ -668,7 +681,7 @@ import Testing
                 defaults: MemoryCountingDefaults.isolated())
             controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: "C", displayName: "Course", isVisible: true, startDate: nil, endDate: nil)])
             controller.setCourseFoldersForTesting([1: "Course"])
-            return Install(root: sync, database: database, token: token, controller: controller, vault: vault)
+            return Install(root: sync, database: database, rootID: rootID, token: token, controller: controller, vault: vault)
         }
 
         /// Every file under the sync folder, relative to it, sorted (BeepBar's own hidden
@@ -690,6 +703,11 @@ import Testing
             })
         }
 
+        /// The layout recorded for the course.
+        func layout() async throws -> CourseLayout? {
+            try await database.scope(rootID: rootID, courseID: 1)?.layout
+        }
+
         func remove() {
             MoodleRecordingProtocol.revoke(token: token)
             try? FileManager.default.removeItem(at: root.deletingLastPathComponent())
@@ -705,6 +723,7 @@ private final class Flag: @unchecked Sendable {
     var value: Bool { lock.withLock { raised } }
 }
 
+#if false // Used by the wrapped tests above.
 /// Records actual store construction across the detached preview/apply tasks.
 private final class StoreConstructionProbe: @unchecked Sendable {
     private let lock = NSLock()
@@ -727,8 +746,9 @@ private final class CredentialReadHold: @unchecked Sendable {
         _ = release.wait(timeout: .now() + 10)
     }
 }
+#endif
 
-/// A service whose every answer is released by the test, in the order it chooses.
+/// The engine's sheet, played by the test: every answer is released by it, in the order it chooses.
 @MainActor private final class FakeOrganizeService: CourseOrganizeService {
     var rootID: UUID? = UUID()
     var accountID: Int? = 7
@@ -738,57 +758,126 @@ private final class CredentialReadHold: @unchecked Sendable {
     var identityGeneration = 0
     var previewRequests: [(layout: CourseLayout, moveEdited: Bool)] = []
     var previewWasCancelled = false
-    private var open: CheckedContinuation<OrganizeContext, Error>?
-    private var preview: CheckedContinuation<OrganizePlan, Error>?
-    private var applying: (plan: OrganizePlan, continuation: CheckedContinuation<Void, Error>)?
 
-    func organizeIdentity(courseID: Int64) -> OrganizeIdentity? {
-        OrganizeIdentity(rootID: rootID, siteID: "polimi", accountID: accountID, courseID: courseID, courseFolder: "Course", generation: identityGeneration)
+    private let sheets = CurrentValueSubject<OrganizeSnapshot?, Never>(nil)
+    private var openedIdentity = ""
+    private var restore = false
+    private var opening = false
+    private var previewing = false
+    private var applying: OrganizePlan?
+    private var shownPlan: OrganizePlan?
+
+    private var identity: String { "\(rootID?.uuidString ?? "") \(accountID ?? 0) \(identityGeneration)" }
+
+    var organizeSheet: OrganizeSnapshot? { sheets.value }
+    var organizeSheets: AnyPublisher<OrganizeSnapshot?, Never> { sheets.eraseToAnyPublisher() }
+    func settleFolders() async {}
+
+    func submitFolders(_ command: EngineCommand) -> EngineStatus {
+        switch command {
+        case .openOrganize(let courseID, let restore):
+            openedIdentity = identity
+            self.restore = restore
+            opening = true
+            sheets.value = OrganizeSnapshot(courseID: courseID)
+        case .previewOrganize(let layout, let moveEditedFiles):
+            previewRequests.append((layout, moveEditedFiles))
+            previewing = true
+            update { $0.step = .preview; $0.target = layout; $0.moveEditedFiles = moveEditedFiles; $0.plan = nil; $0.problem = nil; $0.isLoading = true }
+        case .applyOrganize:
+            guard identity == openedIdentity, let shownPlan else { return .state }
+            applyCalls += 1
+            do { try onApply?() } catch { Issue.record(error) }
+            applying = shownPlan
+            update { $0.step = .moving; $0.movedFiles = 0; $0.problem = nil; $0.isLoading = true }
+        case .backOrganize:
+            update { $0.step = .choose; $0.plan = nil; $0.isLoading = false }
+        case .closeOrganize:
+            if previewing { previewWasCancelled = true }
+            sheets.value = nil
+        default:
+            return .state
+        }
+        return .ok
     }
 
-    func organizeOpen(courseID: Int64) async throws -> OrganizeContext {
-        try await withCheckedThrowingContinuation { open = $0 }
+    private func update(_ change: (inout OrganizeSnapshot) -> Void) {
+        guard var sheet = sheets.value else { return }
+        change(&sheet)
+        sheets.value = sheet
     }
 
-    func organizePreview(courseID: Int64, context: OrganizeContext, layout: CourseLayout, moveEditedFiles: Bool) async throws -> OrganizePlan {
-        previewRequests.append((layout, moveEditedFiles))
-        let plan = try await withCheckedThrowingContinuation { preview = $0 }
-        if Task.isCancelled { previewWasCancelled = true }
-        return plan
-    }
-
-    func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws {
-        applyCalls += 1
-        try onApply?()
-        try await withCheckedThrowingContinuation { applying = (plan, $0) }
+    /// An answer for another account or folder never reaches the sheet: the engine retires it.
+    private func answer(_ change: (inout OrganizeSnapshot) -> Void) async {
+        if identity == openedIdentity { update(change) } else { sheets.value = nil }
+        await drainMainQueue()
     }
 
     func answerOpen(current: CourseLayout, modules: [String]) async {
-        await waitFor { self.open != nil }
-        open?.resume(returning: OrganizeContext(current: current, moduleNames: modules, contents: nil))
-        open = nil
-        await drainMainQueue()
+        await waitFor { self.organizeSheet != nil }
+        guard opening else { return await answer { $0.moduleNames = modules } }
+        opening = false
+        let restoring = restore && current != .webeep
+        if restoring {
+            previewRequests.append((.webeep, true))
+            previewing = true
+        }
+        await answer {
+            $0.current = current
+            $0.moduleNames = modules
+            $0.target = current != .webeep ? .webeep : modules.isEmpty ? .week : .module
+            if restoring { $0.step = .preview } else { $0.isLoading = false }
+        }
     }
 
     func answerPreview(_ plan: OrganizePlan) async {
-        await waitFor { self.preview != nil }
-        preview?.resume(returning: plan)
-        preview = nil
-        await drainMainQueue()
+        await waitFor { self.previewing }
+        previewing = false
+        shownPlan = plan
+        await answer { $0.plan = Self.preview(plan); $0.planID += 1; $0.isLoading = false }
     }
 
     func finishApply() async {
         await waitFor { self.applying != nil }
-        if let applying { applied.append(applying.plan); applying.continuation.resume() }
+        guard let plan = applying else { return }
         applying = nil
-        await drainMainQueue()
+        applied.append(plan)
+        await answer {
+            $0.previous = $0.current
+            $0.current = plan.layout
+            $0.movedFiles = plan.moves.count
+            $0.plan = nil
+            $0.step = .done
+            $0.isLoading = false
+        }
     }
 
-    func failApply(_ error: Error) async {
+    /// Core's refusal to move: a changed plan is made again, any other keeps the plan to retry.
+    func failApply(_ error: ModulePathMigrationError) async {
         await waitFor { self.applying != nil }
-        applying?.continuation.resume(throwing: error)
         applying = nil
-        await drainMainQueue()
+        var replans = false
+        if case .planChanged = error {
+            replans = true
+            previewing = true
+            previewRequests.append(previewRequests[previewRequests.count - 1])
+        }
+        await answer {
+            $0.step = .preview
+            $0.problem = engineOrganizeMessage(error, applying: true)
+            $0.isLoading = replans
+            if replans { $0.plan = nil }
+        }
+    }
+
+    private static func preview(_ plan: OrganizePlan) -> CourseLayoutPreview {
+        let path = { (value: String) in try! RelativePath("Course/" + value) }
+        return CourseLayoutPreview(
+            rootID: UUID(), courseID: 1, layout: plan.layout, moveEditedFiles: plan.moveEditedFiles,
+            files: plan.moves.map { .init(remoteID: $0.from, oldPath: path($0.from), newPath: path($0.to), isEdited: false) },
+            trackedCount: plan.trackedCount, waitingForAChoice: [], keptEdited: [], datesDoNotSeparateWeeks: false,
+            unmoved: plan.unmoved.map(path), move: PendingLayoutMove(rootID: UUID(), courseID: 1, layout: plan.layout, files: []),
+            weekFolders: [:], fingerprint: "")
     }
 
     private func waitFor(_ condition: () -> Bool) async {

@@ -27,6 +27,8 @@ import Foundation
         var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
         /// What a run found linked in the courses (Recordings).
         var linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+        /// Replaces the default file store of the course file actions, e.g. with a fake Trash.
+        var materialsFileStore: FileStore?
         /// `nil`: the token file in `applicationSupport`.
         var credentials: (any CredentialStore)?
         /// `nil`: `sync.sqlite` in `applicationSupport`. The controller passes its own, so both
@@ -47,6 +49,10 @@ import Foundation
         /// All of the sync state the mapping reads.
         let credentialUnavailable: Bool
         let signIn: SignInSnapshot
+        /// Unchanged listings share their storage, so comparing them costs nothing.
+        let materials: MaterialsSnapshot
+        let organize: OrganizeSnapshot?
+        let moduleFolders: ModuleFoldersSnapshot?
 
         init(_ snapshot: EngineSnapshot) {
             language = snapshot.language
@@ -56,6 +62,9 @@ import Foundation
             root = snapshot.root
             credentialUnavailable = snapshot.sync.phase == .failed(.credentialUnavailable)
             signIn = snapshot.signIn
+            materials = snapshot.materials
+            organize = snapshot.organize
+            moduleFolders = snapshot.moduleFolders
         }
     }
 
@@ -138,6 +147,23 @@ import Foundation
         guard submit(.wait(until: .distantPast)) == .ok else { return }
         let target = waitsRequested
         await wait { $0.waitsCompleted >= target }
+    }
+
+    /// Returns once the course files asked for have been read.
+    func finishMaterialsReads() async {
+        await settle()
+        await wait { $0.materials.loadingCourseID == nil && $0.materials.listingCourseIDs.isEmpty }
+    }
+
+    /// Returns once the file action is over and the listing it asked for again has been read.
+    func finishMaterialsAction() async {
+        await settle()
+        await wait { !$0.materials.isBusy && $0.materials.loadingCourseID == nil }
+    }
+
+    /// Returns once no journaled folder move is going.
+    func finishFolderMove() async {
+        await wait { !$0.isMovingFolders }
     }
 
     /// Asks for the course list and returns once no request is in flight, with `viewState` showing
@@ -275,7 +301,7 @@ import Foundation
                 let api = clients.api(site)
                 return services.runner(apiClient: api, downloader: downloader(api), linkedContent: linkedContent)
             },
-            materials: services.materials(), courseFolders: { services.folders(apiClient: clients.api($0)) },
+            materials: services.materials(fileStore: dependencies.materialsFileStore), courseFolders: { services.folders(apiClient: clients.api($0)) },
             priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }))
     }
 }

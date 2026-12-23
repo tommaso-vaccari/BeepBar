@@ -57,9 +57,9 @@ struct SyncCopyTests {
     }
 
     @Test func moduleFolderErrorsAreShownInItalian() {
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(RootOperationGateError.busy(.syncing(UUID()))) == "Un'altra operazione è in corso sulla cartella. Riprova tra poco.")
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(ModulePathMigrationError.planChanged) == ModulePathMigrationError.planChanged.errorDescription)
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(WeBeepAPIError.network(.offline)) == "Connessione assente. Riprova quando sei online.")
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(SyncDatabaseError.execution) == "Operazione non riuscita. Riprova.")
+        #expect(engineModuleFolderMessage(RootOperationGateError.busy(.syncing(UUID()))) == "Un'altra operazione è in corso sulla cartella. Riprova tra poco.")
+        #expect(engineModuleFolderMessage(ModulePathMigrationError.planChanged) == ModulePathMigrationError.planChanged.errorDescription)
+        #expect(engineModuleFolderMessage(WeBeepAPIError.network(.offline)) == "Connessione assente. Riprova quando sei online.")
+        #expect(engineModuleFolderMessage(SyncDatabaseError.execution) == "Operazione non riuscita. Riprova.")
     }
 }

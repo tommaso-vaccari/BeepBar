@@ -62,6 +62,13 @@ struct EngineViewState: Equatable {
     /// The palette index of each listed course: the student's choice, else the automatic one.
     var courseHues: [Int64: Int]
 
+    // MARK: Files of a course
+
+    var materials: MaterialsSnapshot
+    var organize: OrganizeSnapshot?
+    var moduleFolders: ModuleFoldersSnapshot?
+    var isMovingFolders: Bool
+
     /// `needsOnboardingAtLaunch` is decided once per launch (`resolveNeedsOnboarding`): choosing a
     /// folder during onboarding does not end it, completing it does.
     init(_ snapshot: EngineSnapshot, needsOnboardingAtLaunch: Bool) {
@@ -112,6 +119,11 @@ struct EngineViewState: Equatable {
         courseRenameErrors = list.renameErrors
         renamingCourseID = list.renamingCourseID
         courseHues = Dictionary(list.courses.map { ($0.id, $0.hueIndex) }, uniquingKeysWith: { first, _ in first })
+
+        materials = snapshot.materials
+        organize = snapshot.organize
+        moduleFolders = snapshot.moduleFolders
+        isMovingFolders = snapshot.isMovingFolders
     }
 
     /// One change for each field that differs from `old`, so assigning them publishes nothing that
@@ -155,6 +167,11 @@ struct EngineViewState: Equatable {
         add(\.courseRenameErrors, EngineViewChange.courseRenameErrors)
         add(\.renamingCourseID, EngineViewChange.renamingCourseID)
         add(\.courseHues, EngineViewChange.courseHues)
+        add(\.isMovingFolders, EngineViewChange.isMovingFolders)
+        // Last: what they read (the folder, the account) is assigned by then.
+        add(\.materials, EngineViewChange.materials)
+        add(\.organize, EngineViewChange.organize)
+        add(\.moduleFolders, EngineViewChange.moduleFolders)
         return changes
     }
 }
@@ -192,4 +209,8 @@ enum EngineViewChange: Equatable {
     case courseRenameErrors([Int64: BilingualText])
     case renamingCourseID(Int64?)
     case courseHues([Int64: Int])
+    case isMovingFolders(Bool)
+    case materials(MaterialsSnapshot)
+    case organize(OrganizeSnapshot?)
+    case moduleFolders(ModuleFoldersSnapshot?)
 }

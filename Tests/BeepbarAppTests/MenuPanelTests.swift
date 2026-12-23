@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import os
+import BeepbarEngine
 import Testing
 import BeepbarCore
 @testable import BeepbarApp

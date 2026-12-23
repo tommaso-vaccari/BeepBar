@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import SwiftUI
+import BeepbarEngine
 import Testing
 @testable import BeepbarCore
 @testable import BeepbarApp

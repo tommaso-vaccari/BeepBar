@@ -52,6 +52,7 @@ jobs:
               - 'scripts/**'
               # Not in the Mac app: a change to these alone must not publish a macOS release.
               - '!scripts/windows/**'
+              - '!scripts/ci-local.ps1'
               - '!scripts/windows_release.py'
               - '!scripts/test_windows_release.py'
               - 'Package.swift'

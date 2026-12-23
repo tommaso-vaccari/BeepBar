@@ -37,6 +37,8 @@ import Foundation
         let account: AccountSnapshot
         let courses: CoursesSnapshot
         let root: RootSnapshot
+        /// All of the sync state the mapping reads.
+        let credentialUnavailable: Bool
 
         init(_ snapshot: EngineSnapshot) {
             language = snapshot.language
@@ -44,6 +46,7 @@ import Foundation
             account = snapshot.account
             courses = snapshot.courses
             root = snapshot.root
+            credentialUnavailable = snapshot.sync.phase == .failed(.credentialUnavailable)
         }
     }
 

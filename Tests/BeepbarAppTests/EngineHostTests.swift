@@ -224,6 +224,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(!state.notificationsEnabled)
         #expect(state.enabledCourseIDs == Upgrade402Fixture.enabledCourseIDs)
         #expect(state.rootID == Upgrade402Fixture.rootID)
+        #expect(!state.credentialUnavailable)
         // The saved list is read only when the window opens.
         #expect(state.courses.isEmpty)
         #expect(state.courseListFreshness == .unknown)
@@ -239,6 +240,28 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
             #expect(state.hasStoredCredential)
         }
         await harness.remove()
+    }
+
+    /// As 4.0.x: the account shows as not connected and the sync state says why.
+    @Test func anUnreadableCredentialIsNotShownAsSignedOutAlone() async throws {
+        // A directory where the token file should be exists and cannot be read.
+        let (harness, before) = try Harness.make(.signedIn) { install in
+            try? FileManager.default.removeItem(at: install.tokenFile)
+            try? FileManager.default.createDirectory(at: install.tokenFile, withIntermediateDirectories: false)
+        }
+        #expect(harness.host.viewState.accountState == .notConnected)
+        #expect(!harness.host.viewState.hasStoredCredential)
+        #expect(harness.host.viewState.credentialUnavailable)
+
+        _ = harness.host.submit(.updateSettings([.dataSaver(false)]))
+        await harness.wait { !$0.dataSaverEnabled }
+        #expect(harness.host.viewState.credentialUnavailable, "a later publish hid the problem")
+
+        await ended(harness.host.stop())
+        let after = try harness.install.contents()
+        #expect(after.files == before.files)
+        #expect(Set(after.preferences.keys) == Set(before.preferences.keys))
+        harness.install.remove()
     }
 
     @Test func offlineTheSavedListIsShownAndKept() async throws {
@@ -317,6 +340,11 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(changes == [.dataSaverEnabled(false)])
 
         changes = []
+        next.sync.phase = .failed(.credentialUnavailable)
+        harness.host.apply(next)
+        #expect(changes == [.credentialUnavailable(true)])
+
+        changes = []
         // Read by the mapping, published by nothing.
         next.account.accountEpoch += 1
         harness.host.apply(next)
@@ -357,6 +385,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         new.notificationsEnabled = false
         new.hasStoredCredential = true
         new.accountState = .connected
+        new.credentialUnavailable = true
         new.isAuthenticating = true
         new.authenticationFeedback = text
         new.accountFullName = "Nome Finto"
@@ -378,7 +407,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(new.changes(from: old) == [
             .language(.english), .selectedSite(site), .needsOnboarding(true), .automaticSyncEnabled(true),
             .automaticSyncInterval(1_800), .dataSaverEnabled(true), .notificationsEnabled(false), .hasStoredCredential(true),
-            .accountState(.connected), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
+            .accountState(.connected), .credentialUnavailable(true), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
             .rootID(Upgrade402Fixture.rootID), .rootURL(url), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
             .enabledCourseIDs([1]), .courseFolders([1: "a"]), .courses([course]), .courseListFreshness(.current),
             .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1),

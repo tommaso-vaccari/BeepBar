@@ -21,6 +21,9 @@ struct EngineViewState: Equatable {
 
     var hasStoredCredential: Bool
     var accountState: AccountState
+    /// The stored token could not be read or saved: 4.0.x shows that as the sync failure it sets, not
+    /// as a signed-out account.
+    var credentialUnavailable: Bool
     /// A token is being validated. The controller's `isAuthenticating` is also true while the sign-in
     /// window is open, which only the host knows.
     var isAuthenticating: Bool
@@ -70,6 +73,7 @@ struct EngineViewState: Equatable {
         case .connected: .connected
         case .expired: .expired
         }
+        credentialUnavailable = snapshot.sync.phase == .failed(.credentialUnavailable)
         isAuthenticating = account.isAuthenticating
         authenticationFeedback = account.feedback
         accountFullName = account.displayName
@@ -112,6 +116,7 @@ struct EngineViewState: Equatable {
         add(\.notificationsEnabled, EngineViewChange.notificationsEnabled)
         add(\.hasStoredCredential, EngineViewChange.hasStoredCredential)
         add(\.accountState, EngineViewChange.accountState)
+        add(\.credentialUnavailable, EngineViewChange.credentialUnavailable)
         add(\.isAuthenticating, EngineViewChange.isAuthenticating)
         add(\.authenticationFeedback, EngineViewChange.authenticationFeedback)
         add(\.accountFullName, EngineViewChange.accountFullName)
@@ -144,6 +149,7 @@ enum EngineViewChange: Equatable {
     case notificationsEnabled(Bool)
     case hasStoredCredential(Bool)
     case accountState(AccountState)
+    case credentialUnavailable(Bool)
     case isAuthenticating(Bool)
     case authenticationFeedback(BilingualText?)
     case accountFullName(String?)

@@ -1,7 +1,6 @@
 import Foundation
 import BeepbarCore
 
-/// File-backed storage for the revocable Moodle mobile token.
 /// The installed app's data: its Application Support folder and its preferences. A test process
 /// never gets them: a path or preference that was not injected fails at once instead of reaching the
 /// user's files. In the app nothing changes.
@@ -29,6 +28,7 @@ enum InstalledData {
     }
 }
 
+/// File-backed storage for the revocable Moodle mobile token.
 enum FileTokenStore {
     /// BeepBar's folder in Application Support, holding the token and `sync.sqlite`.
     /// It keeps the old `Beepbar` spelling on purpose even though the product name is now

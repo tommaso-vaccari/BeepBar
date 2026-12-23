@@ -31,7 +31,8 @@ import Testing
             .appending(path: "../../Sources/BeepbarApp").standardizedFileURL
         var users: [String] = []
         for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil) where file.pathExtension == "swift" {
-            let count = try String(contentsOf: file, encoding: .utf8).components(separatedBy: ".applicationSupportDirectory").count - 1
+            // Not `applicationSupportDirectoryName`, the folder's own name.
+            let count = try String(contentsOf: file, encoding: .utf8).matches(of: /\.applicationSupportDirectory\b/).count
             users += Array(repeating: file.lastPathComponent, count: count)
         }
         #expect(users == ["CredentialStorage.swift"])

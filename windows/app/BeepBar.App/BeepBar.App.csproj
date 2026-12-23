@@ -19,6 +19,9 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
     <PublishTrimmed>false</PublishTrimmed>
+    <!-- Updates (#475). The key is SUPublicEDKey of App/Info.plist (checked by a test). A test build overrides both. -->
+    <BeepBarUpdateFeed Condition="'$(BeepBarUpdateFeed)' == ''">https://github.com/tommaso-vaccari/BeepBar/releases/download/windows-feed/appcast-windows.xml</BeepBarUpdateFeed>
+    <BeepBarUpdateKey Condition="'$(BeepBarUpdateKey)' == ''">MuhLUDcKP0PlrwcTowmYFg4oouSn9FVcfs2L19x0X7E=</BeepBarUpdateKey>
     <!-- Hosting/Program.cs is the entry point: single instance before XAML loads. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <DefineConstants Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_STANDALONE_PREVIEW</DefineConstants>
@@ -32,7 +35,12 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
+    <PackageReference Include="WinSparkle" />
     <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BeepBarUpdateFeed" Value="$(BeepBarUpdateFeed)" />
+    <AssemblyMetadata Include="BeepBarUpdateKey" Value="$(BeepBarUpdateKey)" />
   </ItemGroup>
   <Target Name="ValidateStandalonePreview" BeforeTargets="PrepareForBuild" Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' != 'Debug'">
     <Error Text="The standalone Home preview requires a Debug build." />

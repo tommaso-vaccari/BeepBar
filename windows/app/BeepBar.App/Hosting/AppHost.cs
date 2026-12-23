@@ -42,6 +42,9 @@ internal sealed partial class AppHost
     private bool _quitting;
     private bool _relaunch;
     private bool _finished;
+    private readonly UpdateInstall _update;
+    private ContentDialog? _updateQuestion;
+    private string? _installer;
 
     public LaunchAtLogin LaunchAtLogin { get; } = new(Registry.CurrentUser, Environment.ProcessPath!,
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
@@ -88,8 +91,16 @@ internal sealed partial class AppHost
         _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
+        _update = new UpdateInstall(() => _engine is { IsCompletedSuccessfully: true, Result.SyncRunning: true }, AskAboutUpdate,
+            () => _updateQuestion?.Hide(), installer => { _installer = installer; Quit(); });
         _engine = StartEngineAsync();
         if (!background) OpenWindow();
+#if !DEBUG
+        // As on the Mac, a development build never updates itself.
+        Updater.Start(Version, installer => _queue.TryEnqueue(() => { if (!_quitting) _update.Downloaded(installer); }));
+#endif
+        if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
+            _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
         Task.Run(() => SignInWindow.Forget(BrowserFolder)); // what a crash or a quit left
@@ -215,15 +226,39 @@ internal sealed partial class AppHost
         _signIn.Activate();
     }
 
+    /// <summary>A sync runs and an update is ready: it installs when the run ends, unless the user decides otherwise.</summary>
+    private async void AskAboutUpdate()
+    {
+        OpenWindow();
+        if (_main?.Content is not FrameworkElement content) return;
+        await Loaded(content);
+        var dialog = new ContentDialog
+        {
+            XamlRoot = content.XamlRoot, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Close,
+            Title = _strings.GetString("UpdateWaitingTitle"), Content = _strings.GetString("UpdateWaitingBody"),
+            PrimaryButtonText = _strings.GetString("UpdateStopSync"), CloseButtonText = _strings.GetString("UpdatePostpone"),
+        };
+        // Events, not the result: Hide() when the sync ends gives the same result as "Postpone".
+        dialog.PrimaryButtonClick += (_, _) => LiveEngine?.CancelSync();
+        dialog.CloseButtonClick += (_, _) => _update.Postpone();
+        _updateQuestion = dialog;
+        try { await dialog.ShowAsync(); }
+        catch (COMException error) { Debug.WriteLine(error); } // another dialog is open: the update still waits for the sync
+        finally { _updateQuestion = null; }
+    }
+
+    private static async Task Loaded(FrameworkElement content)
+    {
+        if (content.IsLoaded) return;
+        var loaded = new TaskCompletionSource();
+        content.Loaded += (_, _) => loaded.TrySetResult();
+        await loaded.Task;
+    }
+
     private async Task OfferRuntime()
     {
         if (_main?.Content is not FrameworkElement content) return;
-        if (!content.IsLoaded) // the panel has just opened the window
-        {
-            var loaded = new TaskCompletionSource();
-            content.Loaded += (_, _) => loaded.TrySetResult();
-            await loaded.Task;
-        }
+        await Loaded(content); // the panel may have just opened the window
         var dialog = new ContentDialog
         {
             XamlRoot = content.XamlRoot, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Primary,
@@ -305,13 +340,14 @@ internal sealed partial class AppHost
     {
         if (_quitting) return;
         _quitting = true;
+        bool hadWindow = _main?.AppWindow.IsVisible == true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
         _main?.AppWindow.Hide();
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
-        finally { _queue.TryEnqueue(Finish); } // never inside the click or the window event that asked to quit
+        finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
     }
 
     private void EndSession()
@@ -319,10 +355,11 @@ internal sealed partial class AppHost
         _quitting = true;
         _marker.End(); // first: Windows may end the process while the engine winds down
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
-        _queue.TryEnqueue(Finish); // the Restart Manager (an update) waits for the process to go
+        _installer = null; // the session ends: nothing is installed or started
+        _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
     }
 
-    private void Finish()
+    private void Finish(bool hadWindow)
     {
         if (_finished) return;
         _finished = true;
@@ -331,8 +368,14 @@ internal sealed partial class AppHost
         _tray.Dispose(); // before its window
         _hostWindow.Dispose();
         _marker.End();
-        static void Relaunch() => Process.Start(Environment.ProcessPath!)?.Dispose();
-        if (Program.Launches.Close(Relaunch) || _relaunch) Relaunch();
+        Updater.Stop();
+        static void Relaunch(string arguments = "") => Process.Start(Environment.ProcessPath!, arguments)?.Dispose();
+        if (_installer is { } installer)
+        {
+            // The helper starts BeepBar again; a launch from here on starts its own process, which the installer closes.
+            if (!UpdateHelper.Start(installer, background: !hadWindow && !_relaunch)) Relaunch(UpdateHelper.FailedArgument);
+        }
+        else if (Program.Launches.Close(() => Relaunch()) || _relaunch) Relaunch();
         Application.Current.Exit();
     }
 
@@ -373,6 +416,7 @@ internal sealed partial class AppHost
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _settings?.Published(kind);
+        host.Published += _ => _update.SyncChanged();
         host.ReadTray();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>

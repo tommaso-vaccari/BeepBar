@@ -1,0 +1,48 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace BeepBar.App;
+
+/// <summary>The part of WinSparkle 0.9 (winsparkle.h) BeepBar uses.</summary>
+internal static unsafe partial class WinSparkle
+{
+    private const string Library = "WinSparkle.dll";
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_appcast_url", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetAppcastUrl(string url);
+
+    /// <returns>1 when the key is well formed.</returns>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_eddsa_public_key", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int SetPublicKey(string base64);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_app_details", StringMarshalling = StringMarshalling.Utf16)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetAppDetails(string company, string name, string version);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_lang", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetLanguage(string iso);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_automatic_check_for_updates")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetAutomaticChecks(int enabled);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_update_check_interval")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetCheckInterval(int seconds);
+
+    /// <summary>Called on a WinSparkle thread with the downloaded file, after its signature was verified. 1: the app installs it.</summary>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_user_run_installer_callback")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetRunInstallerCallback(delegate* unmanaged[Cdecl]<char*, int> callback);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_init")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Init();
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_cleanup")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Cleanup();
+}

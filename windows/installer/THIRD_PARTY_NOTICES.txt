@@ -17,3 +17,7 @@ Microsoft Edge WebView2 Runtime bootstrapper (inside the installer, run only whe
 WiX Toolset custom actions (inside the installer)
   Copyright (c) .NET Foundation and contributors. Microsoft Reciprocal License:
   https://github.com/wixtoolset/wix/blob/main/LICENSE.TXT
+
+WinSparkle
+  Copyright (c) 2009-2026 Vaclav Slavik. MIT License:
+  https://github.com/vslavik/winsparkle/blob/master/COPYING

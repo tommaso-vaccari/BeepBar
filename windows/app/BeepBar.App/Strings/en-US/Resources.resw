@@ -132,6 +132,11 @@
   <data name="TrayFolderMoved" xml:space="preserve"><value>moved in File Explorer?</value><comment>Tray panel, the courses folder is missing (the Mac says Finder)</comment></data>
   <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} of {1} files · {2}</value><comment>{0=files done, 1=files in total, 2=current file} Tray panel preview</comment></data>
   <data name="TraySyncing" xml:space="preserve"><value>BeepBar · syncing, {0}%</value><comment>{0=percent} Notification area icon tooltip; the Mac pair is interpolated and cannot be converted</comment></data>
+  <data name="UpdateFailed" xml:space="preserve"><value>The update failed. You are still on the previous version of BeepBar.</value><comment>The installer of an update failed or was cancelled</comment></data>
+  <data name="UpdatePostpone" xml:space="preserve"><value>Postpone</value><comment>Button of the same dialog</comment></data>
+  <data name="UpdateStopSync" xml:space="preserve"><value>Stop sync and update</value><comment>Button of the same dialog</comment></data>
+  <data name="UpdateWaitingBody" xml:space="preserve"><value>BeepBar will update when the current sync finishes.</value><comment>Text of the same dialog</comment></data>
+  <data name="UpdateWaitingTitle" xml:space="preserve"><value>Update ready</value><comment>An update was downloaded while a sync runs</comment></data>
   <data name="a_bit_behind_159a25" xml:space="preserve"><value>A bit behind</value><comment>Mac: Sources/BeepbarApp/ProgressStatus.swift</comment></data>
   <data name="a_course_folder_rename_was_left_unfinished_choos_f0de92" xml:space="preserve"><value>A course folder rename was left unfinished. Choose “Retry recovery” from the menu to complete it: until then, syncing and renaming are paused. Your files are preserved.</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift, Sources/BeepbarEngine/Courses/CourseList.swift</comment></data>
   <data name="a_download_is_already_running_2f2bc0" xml:space="preserve"><value>A download is already running.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>

@@ -463,5 +463,30 @@
     "it": "Scarica WebView2",
     "en": "Get WebView2",
     "comment": "Sign-in, button that opens Microsoft's download page"
+  },
+  "UpdateWaitingTitle": {
+    "it": "Aggiornamento pronto",
+    "en": "Update ready",
+    "comment": "An update was downloaded while a sync runs"
+  },
+  "UpdateWaitingBody": {
+    "it": "BeepBar si aggiornerà al termine della sincronizzazione in corso.",
+    "en": "BeepBar will update when the current sync finishes.",
+    "comment": "Text of the same dialog"
+  },
+  "UpdateStopSync": {
+    "it": "Interrompi e aggiorna",
+    "en": "Stop sync and update",
+    "comment": "Button of the same dialog"
+  },
+  "UpdatePostpone": {
+    "it": "Rimanda",
+    "en": "Postpone",
+    "comment": "Button of the same dialog"
+  },
+  "UpdateFailed": {
+    "it": "L'aggiornamento non è riuscito. Stai usando la versione precedente di BeepBar.",
+    "en": "The update failed. You are still on the previous version of BeepBar.",
+    "comment": "The installer of an update failed or was cancelled"
   }
 }

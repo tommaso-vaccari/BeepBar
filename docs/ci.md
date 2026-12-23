@@ -80,5 +80,5 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 
 Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
 
-`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag or manually.
+`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`; the PR run builds and smoke-tests both MSIs), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag or manually.
 

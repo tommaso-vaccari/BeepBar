@@ -1,19 +1,17 @@
 #!/usr/bin/env python3
-"""Windows release tooling: package the Core DLL, sign it, write the WinSparkle appcast.
+"""Windows release tooling: stage the Core next to the app, sign the MSI, write the WinSparkle appcast.
 
 Used by `.github/workflows/windows-release.yml`; tested by `scripts/test_windows_release.py`.
 
 Subcommands:
 
-- `package` (Windows only): copies `BeepbarCore.dll`, its import library, the C header and every
-  DLL it needs at run time into one zip, so a consumer runs with nothing installed but Windows.
-  Dependencies are found by reading the PE import tables, recursively. A DLL found in one of the
-  given build/runtime folders is bundled; one that only Windows provides is left out; anything
-  else fails the build rather than ship a bundle that cannot load on a clean machine. The MSVC
+- `stage` (Windows only): copies `BeepbarCore.dll` and every DLL it needs at run time into a published
+  app folder, for the installer. Dependencies are found by reading the PE import tables, recursively. A DLL
+  found in one of the given build/runtime folders is bundled; one that only Windows provides is left out;
+  anything else fails the build rather than ship an app that cannot load on a clean machine. The MSVC
   runtime is copied app-local from the Visual Studio redist folder (Microsoft allows this for
   `vcruntime140*`/`msvcp140*`), never from `System32`, so the arm64 bundle cannot pick up an x64
   copy. Every bundled DLL must match the requested machine type.
-- `stage` (Windows only): copies the same DLLs into a published app folder, for the installer.
 - `appcast`: signs each archive with the Sparkle EdDSA key and writes `appcast-windows.xml`.
 
 Signing reuses the macOS Sparkle key (secret `SPARKLE_PRIVATE_KEY`, the base64 private key
@@ -36,7 +34,6 @@ import re
 import shutil
 import struct
 import sys
-import zipfile
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -49,8 +46,8 @@ NOT_ON_CLEAN_WINDOWS = re.compile(r"^(vcruntime140(_\d+)?d|msvcp140(_\w+)?d|conc
 # API sets are resolved by the Windows loader, never real files to ship.
 API_SET = re.compile(r"^(api|ext)-ms-", re.I)
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
-# Swift on Windows supports Windows 10 and later.
-MINIMUM_WINDOWS = "10.0"
+# Windows 11 22H2, the app's TargetPlatformMinVersion. WinSparkle compares the build since 0.8.2.
+MINIMUM_WINDOWS = "10.0.22621"
 
 
 class PEError(Exception):
@@ -146,34 +143,10 @@ def resolve(root: Path, search: list[Path], system: Path, redist: Path | None, a
     return bundle
 
 
-def package(args: argparse.Namespace) -> None:
-    repo = Path(__file__).resolve().parents[1]
-    build = Path(args.build_dir)
-    dll = build / "BeepbarCore.dll"
-    lib = build / "BeepbarCore.lib"
-    for required in (dll, lib):
-        if not required.is_file():
-            raise SystemExit(f"missing {required}")
-    redist = Path(args.vc_redist) if args.vc_redist else None
-    bundle = resolve(dll, [build, *map(Path, args.search)], Path(args.system_dir), redist, args.arch)
-    top = f"BeepbarCore-windows-{args.arch}"
-    out = Path(args.output)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(bundle.values(), key=lambda p: p.name.lower()):
-            archive.write(path, f"{top}/bin/{path.name}")
-        archive.write(lib, f"{top}/lib/BeepbarCore.lib")
-        archive.write(repo / "Sources/BeepbarHeadless/include/BeepbarHeadless.h", f"{top}/include/BeepbarHeadless.h")
-        archive.write(repo / "docs/windows-c-api.md", f"{top}/docs/windows-c-api.md")
-        archive.write(repo / "LICENSE", f"{top}/LICENSE")
-        archive.write(repo / "windows/release/THIRD_PARTY_NOTICES.txt", f"{top}/THIRD_PARTY_NOTICES.txt")
-    print(f"{out}: {', '.join(sorted(p.name for p in bundle.values()))}")
-
-
 def stage_runtime(app: Path, build: Path, search: list[Path], system: Path, redist: Path, arch: str) -> list[str]:
     """Copies next to the app everything `BeepbarCore.dll` needs, plus the MSVC runtime any other image
     in the folder imports, so the installed folder runs with nothing but Windows. Returns the names added."""
-    # The Core: the same strict walk as `package`.
+    # The Core: every import must be bundled or part of Windows.
     wanted = resolve(build / "BeepbarCore.dll", [build, *search], system, redist, arch)
     # The app's own images (.NET, Windows App SDK) load optional Windows DLLs, so only their MSVC runtime
     # imports are followed: the loader would otherwise find those in a build runner's System32 and nowhere else.
@@ -236,12 +209,12 @@ def verify(public: str, path: Path, signature: str) -> None:
     Ed25519PublicKey.from_public_bytes(base64.b64decode(public)).verify(base64.b64decode(signature), path.read_bytes())
 
 
-def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) -> str:
+def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str, minimum_windows: str = MINIMUM_WINDOWS) -> str:
     """One <item> per architecture: WinSparkle keeps only items whose `sparkle:os` matches its
     own DLL's architecture and offers the highest compatible version, whatever the order."""
     # WinSparkle shows release notes as HTML and has no Markdown format, so the feed links to the
     # changelog page instead (the macOS feed keeps its Markdown description; see ci.yml).
-    notes = f"https://github.com/{repository}/blob/main/CHANGELOG.md"
+    notes = f"https://github.com/{repository}/blob/main/CHANGELOG-windows.md"
     entries = []
     for item in items:
         arguments = ""
@@ -252,7 +225,7 @@ def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str) 
       <pubDate>{pubdate}</pubDate>
       <sparkle:version>{escape(version)}</sparkle:version>
       <sparkle:shortVersionString>{escape(version)}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>{MINIMUM_WINDOWS}</sparkle:minimumSystemVersion>
+      <sparkle:minimumSystemVersion>{escape(minimum_windows)}</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>{escape(notes)}</sparkle:releaseNotesLink>
       <enclosure url={quoteattr(item['url'])} sparkle:os="windows-{item['arch']}" sparkle:version="{escape(version)}" sparkle:edSignature="{item['signature']}" length="{item['length']}" type="application/octet-stream"{arguments}/>
     </item>""")
@@ -292,27 +265,19 @@ def appcast(args: argparse.Namespace) -> None:
         verify(public, path, signature)
         items.append({
             "arch": arch, "signature": signature, "length": path.stat().st_size,
-            "url": f"https://github.com/{args.repository}/releases/download/{args.tag}/{path.name}",
+            "url": f"{args.download_base or f'https://github.com/{args.repository}/releases/download/{args.tag}'}/{path.name}",
             "installer_arguments": args.installer_arguments,
         })
     if len({item["arch"] for item in items}) != len(items):
         raise SystemExit("one archive per architecture")
     pubdate = email.utils.formatdate(usegmt=True).replace("GMT", "+0000")
-    Path(args.output).write_text(appcast_xml(args.version, items, args.repository, pubdate), encoding="utf-8")
+    Path(args.output).write_text(appcast_xml(args.version, items, args.repository, pubdate, args.minimum_windows), encoding="utf-8")
     print(f"{args.output}: {len(items)} item(s), public key {public}")
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
-    p = commands.add_parser("package", help="bundle BeepbarCore.dll and its runtime into a zip")
-    p.add_argument("--arch", choices=sorted(MACHINES), required=True)
-    p.add_argument("--build-dir", required=True, help="the `swift build --show-bin-path` folder")
-    p.add_argument("--search", action="append", default=[], help="folder with DLLs to bundle (repeatable)")
-    p.add_argument("--vc-redist", help="the Microsoft.VC*.CRT folder for --arch")
-    p.add_argument("--system-dir", default=os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32"))
-    p.add_argument("--output", required=True)
-    p.set_defaults(run=package)
     s = commands.add_parser("stage", help="copy the Core and its runtime into a published app folder")
     s.add_argument("--arch", choices=sorted(MACHINES), required=True)
     s.add_argument("--app-dir", required=True, help="the `dotnet publish` folder")
@@ -329,6 +294,8 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--key-env", help="environment variable holding the Sparkle private key; omit for an ephemeral key")
     a.add_argument("--info-plist", default=str(Path(__file__).resolve().parents[1] / "App/Info.plist"))
     a.add_argument("--installer-arguments", help="sparkle:installerArguments, once the enclosure is an installer")
+    a.add_argument("--download-base", help="URL the archives are served from, for the update test's local feed")
+    a.add_argument("--minimum-windows", default=MINIMUM_WINDOWS, help="lower only for the update test, whose runner is Windows Server 2022")
     a.add_argument("--output", required=True)
     a.set_defaults(run=appcast)
     args = parser.parse_args(argv)

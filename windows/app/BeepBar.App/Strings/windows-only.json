@@ -478,5 +478,10 @@
     "it": "Scarica WebView2",
     "en": "Get WebView2",
     "comment": "Sign-in, button that opens Microsoft's download page"
+  },
+  "UpdateFailed": {
+    "it": "L'aggiornamento non è riuscito. Stai usando la versione precedente di BeepBar.",
+    "en": "The update failed. You are still on the previous version of BeepBar.",
+    "comment": "The installer of an update failed or was cancelled"
   }
 }

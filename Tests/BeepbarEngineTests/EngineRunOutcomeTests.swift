@@ -51,13 +51,14 @@ struct EngineRunOutcomeTests {
     @Test func aRejectedTokenExpiresTheAccount() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
+        let before = h.snapshot.generation
         await failing(WeBeepAPIError.invalidToken, harness: h)
         #expect(h.phase == .failed(.authenticationExpired))
         #expect(h.snapshot.account.state == .expired)
         #expect(h.snapshot.settings.credentialExpired)
         #expect(h.install.fakes.settings.value(EngineSettings.Key.credentialExpired) == .bool(true))
         #expect(h.snapshot.sync.recentRuns.first?.outcome == .serviceFailure(.authenticationExpired))
-        await h.recorder.waitForGeneration(h.snapshot.generation)
+        await h.recorder.wait(for: .account, generation: before + 1)
         #expect(h.recorder.recorded.map(\.event).contains(.account))
     }
 

@@ -17,7 +17,7 @@ extension EngineCoursesTests {
     /// Was `changingSiteClearsPreparedStatementsAfterPendingScopeWrites` (the statement cache is the
     /// database layer's): a scope write pending at the change lands first, then every scope ends
     /// disabled, so the new site's course with the same id is not enabled.
-    @Test func changingTheSiteDisablesEveryScopeAfterPendingWrites() async throws {
+    @Test func changingTheSiteLeavesTheOldFoldersRecordsAlone() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
@@ -37,17 +37,17 @@ extension EngineCoursesTests {
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings([]))
         install.scopes.releaseUpsert()
         await engine.awaitScopeWrites()
-        #expect(install.scopes.log.filter { $0.hasPrefix("upsert") || $0 == "disableAll" } == ["upsert:2:true", "upsert-done:2", "disableAll"])
+        #expect(install.scopes.log.filter { $0.hasPrefix("upsert") || $0 == "disableAll" } == ["upsert:2:true", "upsert-done:2"])
         let scopes = try await install.database.scopes(rootID: install.rootID)
-        #expect(scopes.count == 2 && scopes.allSatisfy { !$0.enabled }, "a scope stayed enabled: \(scopes.map(\.enabled))")
+        #expect(scopes.count == 2 && scopes.allSatisfy(\.enabled), "the old site's records changed: \(scopes.map(\.enabled))")
 
-        // Back to the default site by nil is a change too: the reset runs again.
+        // Back to the default site by nil is a change too: the reset runs again, still on settings only.
         let back = engine.snapshot().generation
         #expect(engine.submit(.updateSettings([.moodleSite(nil)])) == .ok)
         await until(engine, recorder) { $0.generation > back }
         await engine.awaitScopeWrites()
         #expect(engine.snapshot().settings.moodleSite == nil)
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.count == 2, "nil was not treated as a site change")
+        #expect(!install.scopes.log.contains("disableAll"))
     }
 
     // MARK: command surface
@@ -178,6 +178,8 @@ extension EngineCoursesTests {
         defer { install.remove() }
         let (engine, recorder) = await launch(install, withAccess: true)
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-missing-\(UUID().uuidString)")
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
         _ = engine.submit(.setRoot(missing.path))
         await until(engine, recorder) { $0.courses.rootError != nil }
         #expect(engine.snapshot().settings.rootPath == install.root.path)
@@ -219,6 +221,8 @@ extension EngineCoursesTests {
         defer { try? FileManager.default.removeItem(at: resolved) }
         install.access.map(install.root.path, to: AccessibleRoot(path: resolved.path, legacyPath: install.root.path))
         let (engine, recorder) = await launch(install, withAccess: true)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
         _ = engine.submit(.setRoot(install.root.path))
         await until(engine, recorder) { $0.settings.rootPath == resolved.path }
         #expect(engine.snapshot().settings.rootID == install.rootID, "a second root was created for the same folder")
@@ -288,6 +292,8 @@ extension EngineCoursesTests {
         #expect(!engine.snapshot().isShutDown)
         install.scopes.releaseUpsert()
         await until(engine, recorder) { $0.isShutDown }
+        // The snapshot says shut down before the event is delivered.
+        await recorder.wait(for: .shutdownReady, generation: 1)
         #expect(recorder.recorded.last?.event == .shutdownReady)
         #expect(install.scopes.log.contains("upsert-done:2"), "shutdown was announced before the write finished")
         #expect(try await install.database.scope(rootID: install.rootID, courseID: 2)?.enabled == true)

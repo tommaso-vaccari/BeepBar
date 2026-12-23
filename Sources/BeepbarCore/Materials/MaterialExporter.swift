@@ -82,6 +82,9 @@ public struct MaterialExportReport: Sendable, Equatable {
     public let results: [MaterialExportResult]
     /// Bytes the run set out to download (dry run: would download).
     public let bytesToDownload: Int64
+    /// Upper bound of what the network carried: the size of every file that arrived, installed or
+    /// not, and of every transfer cut short. Files never started or refused outright count nothing.
+    public let transferredBytes: Int64
     /// Dry run only: the limit a real run would refuse this request for.
     public let exceededLimit: MaterialExportLimit?
     /// `false` when the de-duplication record could not be written: the files are there, but a
@@ -192,6 +195,7 @@ public actor MaterialExporter {
         }
 
         var manifestSaved = true
+        var transferred: Int64 = 0
         if !dryRun, !pending.isEmpty {
             do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true) }
             catch { throw MaterialExportError.folderUnavailable }
@@ -206,14 +210,14 @@ public actor MaterialExporter {
             manifestSaved = await Self.run(
                 pending, of: files, into: opened, at: target, with: downloader, token: token, access: access,
                 width: max(limits.concurrentDownloads, 1), beforeInstall: beforeInstall, mark: mark,
-                manifest: &manifest, results: &results)
+                manifest: &manifest, results: &results, transferred: &transferred)
         }
 
         // Only cancellation leaves a file without a result: it was never started.
         let settled = files.indices.map {
             results[$0] ?? MaterialExportResult(identity: files[$0].identity, status: .cancelled, path: nil, size: files[$0].size)
         }
-        return MaterialExportReport(folder: target, results: settled, bytesToDownload: bytes,
+        return MaterialExportReport(folder: target, results: settled, bytesToDownload: bytes, transferredBytes: transferred,
                                     exceededLimit: exceeded, manifestSaved: manifestSaved)
     }
 
@@ -223,7 +227,7 @@ public actor MaterialExporter {
         _ pending: [(index: Int, path: RelativePath)], of files: [MaterialExportFile], into store: FileStore,
         at folder: URL, with downloader: RemoteDownloader, token: String, access: NetworkAccess, width: Int,
         beforeInstall: (@Sendable (RelativePath) throws -> Void)?, mark: @Sendable (URL) throws -> Void,
-        manifest: inout ExportManifest, results: inout [MaterialExportResult?]
+        manifest: inout ExportManifest, results: inout [MaterialExportResult?], transferred: inout Int64
     ) async -> Bool {
         var manifestSaved = true
         await withTaskGroup(of: (Int, Result<StagedArtifact, any Error>).self) { group in
@@ -246,6 +250,7 @@ public actor MaterialExporter {
             while let (position, outcome) = await group.next() {
                 let (index, preferred) = pending[position]
                 let file = files[index]
+                if Self.reachedTheNetwork(outcome) { transferred += max(file.size, 0) }
                 if case .success(let artifact) = outcome, !Task.isCancelled {
                     // On the stage, so the file never exists under its name without the mark.
                     try? mark(folder.appendingPathComponent(artifact.stagePath.value))
@@ -261,6 +266,15 @@ public actor MaterialExporter {
             }
         }
         return manifestSaved
+    }
+
+    private static func reachedTheNetwork(_ outcome: Result<StagedArtifact, any Error>) -> Bool {
+        guard case .failure(let error) = outcome else { return true }
+        switch error as? RemoteDownloadError {
+        case .missingURL, .invalidSize, .unsafeURL, .unsupportedFile, .tooLarge, .transport: return false
+        // A dropped connection, a wrong body, a full disk, a cancellation: bytes may have arrived.
+        case .network, .invalidResponse, .unexpectedRedirect, nil: return true
+        }
     }
 
     /// Installs one finished download, or discards its stage.

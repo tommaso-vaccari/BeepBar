@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using BeepBar.Core.Interop;
 using Microsoft.UI.Xaml;
@@ -49,15 +50,60 @@ internal sealed class NewsCheck(FrameworkElement view, ShellSession shell, NewsS
         session.Published(EngineEventKind.PendingChoices);
         Expect(Find("news.card[2]") is null && ReferenceEquals(Find("news.card[0]"), first), "only the settled card goes");
         var focus = FocusManager.GetFocusedElement(view.XamlRoot) as DependencyObject;
-        Expect(focus is Button && Below(Find("news.card[1]")!).Contains(focus), "the next card has the keyboard");
+        Expect(ReferenceEquals(focus, Find("news.card[1]")), "the next card has the keyboard, and not one of its options");
 
         context.Resolve = (_, _) => Status.Busy;
-        ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement((Button)focus!).GetPattern(PatternInterface.Invoke)).Invoke();
+        ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(Below(Find("news.card[1]")!).OfType<Button>().First()).GetPattern(PatternInterface.Invoke)).Invoke();
         var refused = new TaskCompletionSource();
         view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, refused.SetResult);
         await refused.Task;
         view.UpdateLayout();
         Expect(Below(view).OfType<InfoBar>().Any(bar => bar.IsOpen && bar.Message.Length > 0), "a refusal is said");
+
+        choices["items"] = new JsonArray();
+        context.Documents[(Model.PendingChoices, 0)] = choices.ToJsonString();
+        ((UIElement)Find("news.card[1]")!).Focus(FocusState.Keyboard);
+        session.Published(EngineEventKind.PendingChoices);
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), tabs.SelectedItem), "after the last card the tabs have the keyboard");
+
+        session.Show(NewsTab.Files);
+        var lines = Below(Find("news.list")!).OfType<ItemsRepeater>().Single();
+        view.UpdateLayout();
+        int made = VisualTreeHelper.GetChildrenCount(lines);
+        for (int i = 0; i < 10; i++)
+        {
+            session.SetFilter(i % 2 == 0 ? NewsFilter.New : NewsFilter.All);
+            view.UpdateLayout();
+        }
+        Expect(VisualTreeHelper.GetChildrenCount(lines) <= made + 1, $"the list uses its lines again: {made} lines became {VisualTreeHelper.GetChildrenCount(lines)}");
+        ((UIElement)Find("news.list.row[1]")!).Focus(FocusState.Keyboard);
+        string? title = AutomationProperties.GetName(FocusManager.GetFocusedElement(view.XamlRoot) as DependencyObject);
+        session.SetFilter(NewsFilter.New);
+        Expect(FocusManager.GetFocusedElement(view.XamlRoot) is Button { Tag: NewsRow } row && AutomationProperties.GetName(row) == title, "a row that is still listed keeps the keyboard");
+
+        var many = JsonNode.Parse(before)!;
+        many["items"] = new JsonArray([.. Enumerable.Range(0, 200).Select(i =>
+        {
+            var item = many["items"]![0]!.DeepClone();
+            item["id"] = $"many-{i}";
+            return item;
+        })]);
+        context.Documents[(Model.PendingChoices, 0)] = many.ToJsonString();
+        session.Published(EngineEventKind.PendingChoices);
+        long started = Stopwatch.GetTimestamp();
+        session.Show(NewsTab.Resolve);
+        view.UpdateLayout();
+        Debug.WriteLine($"200 choices drawn in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms");
+        var cards = (Grid)VisualTreeHelper.GetParent(Find("news.card[0]")!);
+        int drawn = cards.Children.Count;
+        Expect(drawn < 60, $"only the cards near the screen are made, not {drawn}");
+        var scroll = Below(view).OfType<ScrollViewer>().First(viewer => Below(viewer).Contains(cards));
+        var scrolled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); // no layout inside the event
+        scroll.ViewChanged += (_, e) => { if (!e.IsIntermediate) scrolled.TrySetResult(); };
+        scroll.ChangeView(null, scroll.ScrollableHeight, null, disableAnimation: true);
+        await scrolled.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        view.UpdateLayout();
+        Expect(cards.Children.Count > drawn, "scrolling makes the next cards");
 
         context.Resolve = null;
         context.Documents[(Model.PendingChoices, 0)] = before;

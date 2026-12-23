@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using BeepBar.App;
 using BeepBar.Core.Interop;
+using Microsoft.Extensions.Time.Testing;
 
 namespace BeepBar.Tests;
 
@@ -19,12 +20,15 @@ public sealed class NewsSessionTests : IDisposable
     private readonly List<string> _revealed = [];
     private readonly List<(string Id, int Option)> _resolved = [];
     private readonly Engine _engine;
-    private int _answer = Status.Ok;
+    private readonly FakeTimeProvider _time = new();
+    private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
+    private int _answer = Status.Ok, _reads;
+    private Action? _settledMeanwhile;
     private bool _running = true;
 
     public NewsSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
-        Resolve = (id, option) => { _resolved.Add((id, option)); return _answer; },
+        Resolve = (id, option) => { _resolved.Add((id, option)); _settledMeanwhile?.Invoke(); return _answer; },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
 
     public void Dispose() => _engine.Dispose();
@@ -39,21 +43,34 @@ public sealed class NewsSessionTests : IDisposable
     {
         var texts = Texts(language);
         var builder = new NewsBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
-        var session = new NewsSession(() => _running ? _engine : null, builder, _went.Add, _revealed.Add);
+        var session = new NewsSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, _revealed.Add, _time, DoubleClick);
         session.Open(_drawn.Add);
+        _time.Advance(DoubleClick);
         return session;
     }
 
     private NewsPage Shown => _drawn[^1];
     private IEnumerable<NewsRow> Rows => Shown.Lines.OfType<NewsRow>();
 
+    /// <summary>A click of its own, not the second one of a double click.</summary>
+    private void Click(NewsSession session, NewsCard card, int option)
+    {
+        _time.Advance(DoubleClick);
+        session.Resolve(card, option);
+    }
+
     /// <summary>Changes one model as the engine would, and says so.</summary>
     private void Publish(NewsSession session, int model, int kind, Action<JsonObject> change)
+    {
+        Change(model, change);
+        session.Published(kind);
+    }
+
+    private void Change(int model, Action<JsonObject> change)
     {
         var document = JsonNode.Parse(_documents[(model, 0)])!.AsObject();
         change(document);
         _documents[(model, 0)] = document.ToJsonString();
-        session.Published(kind);
     }
 
     [Fact]
@@ -195,8 +212,8 @@ public sealed class NewsSessionTests : IDisposable
         foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
         session.Show(NewsTab.Resolve);
         Assert.Empty(_resolved);
-        session.Resolve(first, 1);
-        session.Resolve(last, 0);
+        Click(session, first, 1);
+        Click(session, last, 0);
         Assert.Equal([(first.Id, 1), (last.Id, 0)], _resolved);
         Assert.Null(Shown.Problem);
         Assert.Equal(3, Shown.Cards.Count); // a card goes when the engine says that it is settled, not before
@@ -209,13 +226,13 @@ public sealed class NewsSessionTests : IDisposable
     {
         var session = Session();
         _answer = Status.Busy;
-        session.Resolve(Shown.Cards[0], 0);
+        Click(session, Shown.Cards[0], 0);
         Assert.Equal("BeepBar sta finendo un’altra operazione. Riprova tra poco.", Shown.Problem);
         _answer = Status.State;
-        session.Resolve(Shown.Cards[0], 0);
+        Click(session, Shown.Cards[0], 0);
         Assert.Equal("Impossibile completare la scelta. Nessun file è stato sovrascritto o cancellato definitivamente.", Shown.Problem);
         _answer = Status.Ok;
-        session.Resolve(Shown.Cards[0], 0);
+        Click(session, Shown.Cards[0], 0);
         Assert.Null(Shown.Problem);
     }
 
@@ -224,12 +241,99 @@ public sealed class NewsSessionTests : IDisposable
     {
         var session = Session();
         var card = Shown.Cards[0];
-        var document = JsonNode.Parse(_documents[(Model.PendingChoices, 0)])!;
-        document["items"]!.AsArray().RemoveAt(0);
-        _documents[(Model.PendingChoices, 0)] = document.ToJsonString();
-        _answer = Status.NotFound;
+        Change(Model.PendingChoices, choices => choices["items"]!.AsArray().RemoveAt(0));
         session.Resolve(card, 0);
+        Assert.Empty(_resolved);
         Assert.Equal((2, null), (Shown.Cards.Count, Shown.Problem));
+
+        // Settled between the last look and the command.
+        _answer = Status.NotFound;
+        _settledMeanwhile = () => Change(Model.PendingChoices, choices => choices["items"]!.AsArray().RemoveAt(0));
+        Click(session, Shown.Cards[0], 0);
+        Assert.Equal((1, null), (Shown.Cards.Count, Shown.Problem));
+    }
+
+    [Fact]
+    public void The_second_click_of_a_double_click_never_reaches_the_card_that_takes_its_place()
+    {
+        var session = Session();
+        var first = Shown.Cards[0];
+        session.Resolve(first, 1);
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => choices["items"]!.AsArray().RemoveAt(0));
+        // The engine can take its time: what counts is when the cards moved, and the last click before that.
+        for (int i = 0; i < 3; i++)
+        {
+            _time.Advance(DoubleClick - TimeSpan.FromMilliseconds(1));
+            session.Resolve(Shown.Cards[0], 1);
+        }
+        Assert.Equal([(first.Id, 1)], _resolved);
+        Click(session, Shown.Cards[0], 1);
+        Assert.Equal(2, _resolved.Count);
+    }
+
+    [Fact]
+    public void Nor_does_it_reach_the_option_that_a_message_pushes_under_the_pointer()
+    {
+        var session = Session();
+        _answer = Status.Busy;
+        session.Resolve(Shown.Cards[0], 0);
+        _time.Advance(DoubleClick - TimeSpan.FromMilliseconds(1));
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Single(_resolved);
+
+        _time.Advance(DoubleClick); // the message goes, so the cards move again
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, _ => { });
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Single(_resolved);
+    }
+
+    [Fact]
+    public void Busy_is_no_longer_said_once_the_other_choice_is_settled()
+    {
+        var session = Session();
+        _answer = Status.Busy;
+        session.Resolve(Shown.Cards[1], 0);
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => choices["items"]!.AsArray().RemoveAt(0));
+        Assert.Null(Shown.Problem);
+        _answer = Status.State;
+        Click(session, Shown.Cards[0], 0);
+        session.Published(EngineEventKind.PendingChoices);
+        Assert.NotNull(Shown.Problem); // that one is about the choice, which is still there
+    }
+
+    [Fact]
+    public void A_file_that_changed_after_the_card_was_drawn_is_shown_again_first()
+    {
+        var session = Session();
+        var card = Shown.Cards[1];
+        Change(Model.PendingChoices, choices => choices["items"]![1]!["isLocallyModified"] = true);
+        session.Resolve(card, 1);
+        Assert.Empty(_resolved);
+        Assert.Contains("L’hai modificato", Shown.Cards[1].Message);
+        Click(session, Shown.Cards[1], 1);
+        Assert.Equal([(card.Id, 1)], _resolved);
+    }
+
+    [Fact]
+    public void Choices_that_cannot_be_read_are_not_no_choices()
+    {
+        var session = Session();
+        _documents[(Model.PendingChoices, 0)] = "{";
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Empty(_resolved);
+        session.Published(EngineEventKind.PendingChoices);
+        session.Show(NewsTab.Resolve);
+        Assert.Equal("Impossibile leggere le scelte in sospeso. Riprova.", Shown.Problem);
+        Assert.Equal((3, null), (Shown.ToResolve, Shown.Empty));
+    }
+
+    [Fact]
+    public void Another_language_reads_what_the_engine_wrote_again()
+    {
+        var session = Session();
+        Change(Model.News, news => news["items"]![0]!["title"] = "New.pdf");
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal("New.pdf", Rows.First().Title);
     }
 
     [Fact]
@@ -267,6 +371,9 @@ public sealed class NewsSessionTests : IDisposable
         session.Reveal(Shown.Cards[0] with { Path = "../Altro/x.pdf" });
         session.Reveal(Shown.Cards[0] with { Path = "C:/Windows/x.pdf" });
         Assert.Single(_revealed);
+        Publish(session, Model.Settings, EngineEventKind.Settings, settings => settings["rootPath"] = @"D:\");
+        session.Reveal(Shown.Cards[0]);
+        Assert.Equal(@"D:\NAML\I tuoi file\Homework 3.ipynb", _revealed[^1]);
     }
 
     [Fact]
@@ -275,10 +382,15 @@ public sealed class NewsSessionTests : IDisposable
         var session = Session();
         session.Show(NewsTab.Resolve);
         session.SetFilter(NewsFilter.New);
+        var card = Shown.Cards[0];
         session.Close();
         int drawn = _drawn.Count;
-        session.Published(EngineEventKind.News);
-        Assert.Equal(drawn, _drawn.Count);
+        _reads = 0;
+        foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
+        session.EngineStarted();
+        Assert.Equal((drawn, 0), (_drawn.Count, _reads));
+        Click(session, card, 0);
+        Assert.Empty(_resolved);
         session.Open(_drawn.Add);
         Assert.Equal((NewsTab.All, NewsFilter.All), (Shown.Tab, Shown.Filter));
     }

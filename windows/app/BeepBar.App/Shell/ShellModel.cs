@@ -61,7 +61,7 @@ internal sealed class ShellModelBuilder(EngineText text)
         bool stopping = tray.Icon == TrayIcon.Cancelling;
         if (stopping || tray.CanStop || tray.ShellState == TrayShellState.Syncing)
             return new ShellSync(PanelTone.Syncing, text["syncing_bfe8ff"], true, tray.CanStop && !stopping);
-        string updated = tray.LastSyncAt is { } at ? text.Format("updated_at_bb14b1", text.Time(at)) : text["not_synced_yet_a749df"];
+        string updated = tray.LastSyncAt is { } at ? text.IsToday(at) ? text.Format("updated_at_bb14b1", text.Time(at)) : text.Format("updated_e40ca5", text.When(at)) : text["not_synced_yet_a749df"];
         var (tone, line) = tray.ShellState switch
         {
             TrayShellState.Pending => (PanelTone.Warning, updated),

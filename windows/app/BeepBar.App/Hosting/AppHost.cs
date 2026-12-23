@@ -101,10 +101,11 @@ internal sealed partial class AppHost
         if (_main is null)
         {
             _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-            _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer);
+            _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
             var view = new ShellView(_shell, _news, _strings.GetString, Perform, _look.Theme, SetTheme);
             _shell.Open();
             _main = new MainWindow(view);
+            _main.Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) _news?.Activated(); };
             // Without an icon in the notification area nothing would be left to click.
             _main.Closed += (_, _) => { _shell.Close(); _news.Close(); (_main, _shell, _news) = (null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;

@@ -45,15 +45,17 @@ internal sealed class NewsBuilder(EngineText text)
         var (news, choices, courses, settings, tray) = source;
         var known = (courses?.Courses ?? []).ToDictionary(course => course.Id);
         string platform = settings?.MoodleSite is null or "polimi" ? "WeBeep" : "Moodle"; // MoodleSite.platformName
+        bool unread = choices is null && tray?.PendingChoices > 0;
+        if (unread) problem ??= "couldn_t_read_pending_choices_try_again_cfb935";
         NewsCard[] cards = tab is NewsTab.All or NewsTab.Resolve ? [.. (choices?.Items ?? []).Select(item => Card(item, known, platform))] : [];
         var items = news?.Items ?? [];
         NewsLine[] lines = [.. items.Where(item => IsIn(tab, item.Kind) && Passes(filter, item.Kind)).GroupBy(item => text.Local(item.Date).Date)
             .SelectMany(day => day.Select(item => (NewsLine)Row(item, known)).Prepend(new NewsDay(text.Day(day.First().Date), day.Count())))];
-        return new NewsPage(tab, filter, news?.Counts.Lessons ?? 0, news?.Counts.Files ?? 0, choices?.Count ?? 0,
+        return new NewsPage(tab, filter, news?.Counts.Lessons ?? 0, news?.Counts.Files ?? 0, choices?.Count ?? tray?.PendingChoices ?? 0,
             tray?.LastSyncAt is { } at ? text.Format("NewsLastSync", text.At(at)) : "",
             cards, IsLocked(tray), problem is null ? null : text[problem],
             tab == NewsTab.Resolve && cards.Length > 0 ? $"{text["the_remote_version_is_kept_separately_no_local_f_2b3c4e"]} {text["beepbar_never_moves_a_file_you_edited_or_deletes_120c40"]}" : null,
-            lines, lines.Length > 0 || tab == NewsTab.Resolve && cards.Length > 0 ? null : Empty(tab, filter, items, tray?.LastSyncAt is not null));
+            lines, lines.Length > 0 || tab == NewsTab.Resolve && (cards.Length > 0 || unread) ? null : Empty(tab, filter, items, tray?.LastSyncAt is not null));
     }
 
     /// <summary>While a sync runs the engine answers every choice with «busy».</summary>

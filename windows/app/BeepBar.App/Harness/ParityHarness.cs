@@ -69,7 +69,7 @@ internal static partial class ParityHarness
     {
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
-        var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { });
+        var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
         var view = new ShellView(session, news, context.Text, _ => { }, dark ? ShellTheme.Dark : ShellTheme.Light, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);

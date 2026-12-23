@@ -61,6 +61,16 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(("Fabio Zorloni", "FZ"), (Shown.Model.AccountName, Shown.Model.Initials));
     }
 
+    [Fact]
+    public void A_sync_of_another_day_has_no_time_of_today()
+    {
+        var tray = JsonNode.Parse(_documents[(Model.Tray, 0)])!;
+        tray["lastSyncAt"] = "2026-11-30T09:42:00Z";
+        _documents[(Model.Tray, 0)] = tray.ToJsonString();
+        Session();
+        Assert.Equal("Aggiornato 30 nov 10:42", Shown.Model.Sync.Line);
+    }
+
     [Theory]
     [InlineData("WinTray", "Ok", "Aggiornato alle 10:42", false, true)]
     [InlineData("WinTraySyncing", "Syncing", "Sincronizzazione…", true, true)]

@@ -13,6 +13,8 @@ internal sealed partial class NewsView : UserControl
     private const double Gap = 12;
     /// <summary>The Mac's NewsMetrics.minimumCardWidth: below it the options are hard to read.</summary>
     private const double MinimumCard = 240;
+    /// <summary>A card costs about 1.5 ms, and a course that was emptied leaves one for each of its files: made as the user gets there.</summary>
+    private const int Batch = 24;
 
     private sealed record Line(NewsLine Content, int Row);
 
@@ -31,6 +33,7 @@ internal sealed partial class NewsView : UserControl
     private readonly ScrollViewer _scroll;
     private Look _look;
     private NewsPage? _page;
+    private int _made = Batch;
 
     public NewsView(NewsSession session, Func<string, string> text)
     {
@@ -50,7 +53,6 @@ internal sealed partial class NewsView : UserControl
         _tabs.SelectionChanged += (bar, _) => { if (bar.SelectedItem?.Tag is NewsTab tab && tab != _page?.Tab) _session.Show(tab); };
 
         AutomationProperties.SetAutomationId(_filter, "news.kind");
-        AutomationProperties.SetName(_filter, text("NewsFilter"));
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight };
         foreach (var filter in Enum.GetValues<NewsFilter>())
         {
@@ -74,7 +76,9 @@ internal sealed partial class NewsView : UserControl
         Grid.SetRow(_scroll, 1);
         Content = page;
 
-        _cards.SizeChanged += (_, _) => Arrange();
+        _cards.SizeChanged += (_, _) => { Arrange(); MakeMore(); };
+        _scroll.SizeChanged += (_, _) => MakeMore();
+        _scroll.ViewChanged += (_, _) => MakeMore();
         header.SizeChanged += (_, e) => _lastSync.Visibility = e.NewSize.Width < 720 ? Visibility.Collapsed : Visibility.Visible; // the command bar has it too
         ActualThemeChanged += (_, _) => { if (_page is { } shown) Draw(shown, redraw: true); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
@@ -82,6 +86,28 @@ internal sealed partial class NewsView : UserControl
     }
 
     private void Draw(NewsPage page, bool redraw)
+    {
+        var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as UIElement;
+        if (focused is null || !IsInside(focused, this)) { DrawPage(page, redraw); return; }
+        var (state, card, row) = (focused.FocusState, _cards.Children.ToList().FindIndex(view => IsInside(focused, view)), (focused as FrameworkElement)?.Tag as NewsRow);
+        DrawPage(page, redraw);
+        UpdateLayout();
+        if (IsInside(focused, this)) return;
+        // What had the focus is gone. The keyboard goes on from the same place, never on an option: the key may still be down.
+        int line = row is null ? -1 : page.Lines.ToList().FindIndex(other => other is NewsRow same && same.Id == row.Id);
+        var next = card >= 0 && _cards.Children.Count > 0 ? _cards.Children[Math.Min(card, _cards.Children.Count - 1)]
+            : line >= 0 && _lines.TryGetElement(line) is ContentControl { Content: Button button } ? button : (UIElement)_tabs.SelectedItem;
+        next.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
+    }
+
+    private static bool IsInside(DependencyObject? element, UIElement parent)
+    {
+        for (; element is not null; element = VisualTreeHelper.GetParent(element))
+            if (ReferenceEquals(element, parent)) return true;
+        return false;
+    }
+
+    private void DrawPage(NewsPage page, bool redraw)
     {
         redraw |= _page is null;
         var before = _page;
@@ -102,10 +128,12 @@ internal sealed partial class NewsView : UserControl
         Count(NewsTab.Resolve, page.ToResolve);
         if (redraw || before!.LastSync != page.LastSync) _lastSync.Content = _look.Text(page.LastSync, "Caption", "Secondary");
         _filter.Content = _text(NewsBuilder.Key(page.Filter));
+        AutomationProperties.SetName(_filter, $"{_text("NewsFilter")}: {_filter.Content}");
         foreach (var item in ((MenuFlyout)_filter.Flyout).Items.OfType<RadioMenuFlyoutItem>()) item.IsChecked = item.Tag is NewsFilter filter && filter == page.Filter;
 
         (_problem.Message, _problem.IsOpen) = (page.Problem ?? "", page.Problem is not null);
         _problem.Visibility = page.Problem is null ? Visibility.Collapsed : Visibility.Visible; // or the page keeps its spacing
+        if (before?.Tab != page.Tab) _made = Batch;
         DrawCards(page);
         if (redraw || before!.Note != page.Note) _note.Content = Wrapped(page.Note ?? "", "Caption", "Secondary");
         _note.Visibility = page.Note is null ? Visibility.Collapsed : Visibility.Visible;
@@ -133,20 +161,28 @@ internal sealed partial class NewsView : UserControl
 
     // Cards. One that is still there stays the same control: rebuilding it would lose the focus and a click that is under way.
 
+    /// <summary>The next cards, once their place is less than a screen away. They only move what is below them.</summary>
+    private void MakeMore()
+    {
+        if (_page is not { } page || _made >= page.Cards.Count) return;
+        if (_cards.TransformToVisual(_scroll).TransformPoint(new(0, _cards.ActualHeight)).Y > _scroll.ViewportHeight * 2) return;
+        _made += Batch;
+        DrawCards(page);
+    }
+
     private void DrawCards(NewsPage page)
     {
-        var wanted = page.Cards.ToDictionary(card => card.Id);
-        int focused = -1;
+        NewsCard[] cards = [.. page.Cards.Take(_made)];
+        var wanted = cards.ToDictionary(card => card.Id);
         foreach (var (id, (card, view)) in _shownCards.ToArray())
         {
             if (wanted.TryGetValue(id, out var same) && same == card) continue;
-            if (HasFocus(view)) focused = _cards.Children.IndexOf(view);
             _cards.Children.Remove(view);
             _shownCards.Remove(id);
         }
-        for (int i = 0; i < page.Cards.Count; i++)
+        for (int i = 0; i < cards.Length; i++)
         {
-            var card = page.Cards[i];
+            var card = cards[i];
             if (!_shownCards.TryGetValue(card.Id, out var shown)) shown = _shownCards[card.Id] = (card, Card(card));
             AutomationProperties.SetAutomationId(shown.View, $"news.card[{i}]");
             int at = _cards.Children.IndexOf(shown.View);
@@ -156,20 +192,8 @@ internal sealed partial class NewsView : UserControl
         }
         foreach (var (_, view) in _shownCards.Values)
             foreach (var option in Options(view)) Look.Enable(option, !page.Locked);
-        _cards.Visibility = page.Cards.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _cards.Visibility = cards.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Arrange();
-        // The settled card had the focus: the next one gets it, or the keyboard starts again from the title bar.
-        if (focused < 0) return;
-        if (_cards.Children.Count == 0) _tabs.Focus(FocusState.Programmatic);
-        else Options((Border)_cards.Children[Math.Min(focused, _cards.Children.Count - 1)]).FirstOrDefault()?.Focus(FocusState.Programmatic);
-    }
-
-    private bool HasFocus(Border card)
-    {
-        if (XamlRoot is null) return false;
-        for (var element = FocusManager.GetFocusedElement(XamlRoot) as DependencyObject; element is not null; element = VisualTreeHelper.GetParent(element))
-            if (ReferenceEquals(element, card)) return true;
-        return false;
     }
 
     private static IEnumerable<Button> Options(Border card) => ((StackPanel)card.Child).Children.OfType<Button>();
@@ -216,7 +240,7 @@ internal sealed partial class NewsView : UserControl
         var view = new Border
         {
             Child = content, Padding = new Thickness(15), CornerRadius = Look.Radius, Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"),
-            BorderThickness = new Thickness(1), ContextFlyout = new MenuFlyout { Items = { show } },
+            BorderThickness = new Thickness(1), IsTabStop = true, UseSystemFocusVisuals = true, ContextFlyout = new MenuFlyout { Items = { show } },
         };
         AutomationProperties.SetName(view, $"{card.Name}. {card.Message}");
         return view;
@@ -234,13 +258,23 @@ internal sealed partial class NewsView : UserControl
     /// <summary>Makes the lines that are on screen, however many there are.</summary>
     private sealed partial class LineFactory(NewsView view) : IElementFactory
     {
-        public UIElement GetElement(ElementFactoryGetArgs args) => ((Line)args.Data) switch
-        {
-            { Content: NewsDay day } => view.Day(day),
-            var line => view.Row((NewsRow)line.Content, line.Row),
-        };
+        // The repeater keeps an element that it gives back among its children, so each has to be used again.
+        private readonly Stack<ContentControl> _free = [];
 
-        public void RecycleElement(ElementFactoryRecycleArgs args) { }
+        public UIElement GetElement(ElementFactoryGetArgs args)
+        {
+            if (!_free.TryPop(out var place)) place = new ContentControl { IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var line = (Line)args.Data;
+            place.Content = line.Content is NewsDay day ? view.Day(day) : view.Row((NewsRow)line.Content, line.Row);
+            return place;
+        }
+
+        public void RecycleElement(ElementFactoryRecycleArgs args)
+        {
+            var place = (ContentControl)args.Element;
+            place.Content = null;
+            _free.Push(place);
+        }
     }
 
     private Grid Day(NewsDay day)
@@ -267,6 +301,7 @@ internal sealed partial class NewsView : UserControl
                 new StackPanel { Children = { _look.Text(row.Title, "Body"), _look.Text(row.Detail, "Caption", "Secondary") } },
                 Look.Line(Gap, Pill(row.Status, _look.Brush(fill), _look.Brush(ink)), _look.Text(row.Time, "Caption", "Secondary"))),
             string.Join(", ", new[] { row.CourseName, row.Title, row.Detail, row.Time }.Where(part => !string.IsNullOrEmpty(part))), $"news.list.row[{index}]", () => _session.OpenCourse(row));
+        button.Tag = row;
         AutomationProperties.SetItemStatus(button, row.Status);
         AutomationProperties.SetHelpText(button, row.Opens ? _text("show_in_course_bb8231") : "");
         ToolTipService.SetToolTip(button, row.Detail.Length > 0 ? $"{row.Title}\n{row.Detail}" : row.Title);

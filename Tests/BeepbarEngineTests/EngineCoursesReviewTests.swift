@@ -186,7 +186,7 @@ extension EngineCoursesTests {
         #expect(engine.snapshot().courses.rootError == nil)
     }
 
-    /// A folder the platform refuses says why, and the next one that is adopted takes the reason away.
+    /// A folder the platform refuses says why, and the one in use stays.
     @Test(arguments: RootRefusal.allCases)
     func aRefusedFolderSaysWhy(_ refusal: RootRefusal) async throws {
         let install = try await Install.make()
@@ -199,8 +199,6 @@ extension EngineCoursesTests {
         _ = engine.submit(.setRoot(picked))
         await until(engine, recorder) { $0.courses.rootError == refusal.message }
         #expect(engine.snapshot().settings.rootPath == install.root.path)
-        _ = engine.submit(.setRoot(install.root.path))
-        await until(engine, recorder) { $0.courses.rootError == nil }
     }
 
     /// A newer `.setRoot` wins over an older one still resolving: the older never reaches the settings.

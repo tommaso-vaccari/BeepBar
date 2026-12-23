@@ -29,12 +29,12 @@ public enum RootRefusal: Error, Sendable, CaseIterable {
         switch self {
         case .notNTFS:
             BilingualText(
-                "Il disco di questa cartella non è in formato NTFS. Scegli una cartella sul disco del computer.",
-                "This folder's drive isn't formatted as NTFS. Choose a folder on the computer's own drive.")
+                "Il disco di questa cartella non è in formato NTFS. Scegli una cartella su un disco NTFS, come C:.",
+                "This folder's drive isn't formatted as NTFS. Choose a folder on an NTFS drive, such as C:.")
         case .cloud:
             BilingualText(
-                "Questa cartella è sincronizzata da OneDrive o da un altro servizio cloud. Scegline una fuori da lì.",
-                "This folder is synced by OneDrive or another cloud service. Choose one outside it.")
+                "Questa cartella è sincronizzata da OneDrive o da un altro servizio cloud. Scegli una cartella che non sia sincronizzata.",
+                "This folder is synced by OneDrive or another cloud service. Choose a folder that isn't synced.")
         }
     }
 

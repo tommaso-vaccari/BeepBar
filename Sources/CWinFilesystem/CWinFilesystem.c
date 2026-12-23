@@ -102,6 +102,7 @@ int32_t beepbar_root_support(const uint16_t *path) {
         sync_root_info_fn info = (sync_root_info_fn)(void *)GetProcAddress(cloud, "CfGetSyncRootInfoByHandle");
         LONGLONG file_id; // CF_SYNC_ROOT_BASIC_INFO
         DWORD length = 0;
+        // Any error counts as "not cloud": a folder is refused only when that is certain.
         if (info && SUCCEEDED(info(folder, 0 /* CF_SYNC_ROOT_INFO_BASIC */, &file_id, sizeof(file_id), &length))) {
             support = BEEPBAR_ROOT_CLOUD;
         }

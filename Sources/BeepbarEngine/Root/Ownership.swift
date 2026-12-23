@@ -332,8 +332,7 @@ extension BeepbarEngine {
         ownership.verdict = nil
         ownership.pending = nil
         if let error = state.courses.rootError,
-           error == CourseMessages.rootUnusable || RootRefusal.allCases.contains(where: { $0.message == error })
-            || RootOwnershipMessages.isUnavailable(error) { state.courses.rootError = nil }
+           error == CourseMessages.rootUnusable || RootOwnershipMessages.isUnavailable(error) { state.courses.rootError = nil }
         if case .failed(.local(let message)) = state.sync.phase, RootOwnershipMessages.isUnavailable(message) {
             state.sync.phase = .readyUnchecked
         }
@@ -424,9 +423,11 @@ extension BeepbarEngine {
             // Picked while no identity was validated: adopted now.
             guard let access = platform.rootAccess else { return }
             let serial = courseRuntime.rootSerial
-            guard let root = try? await access.resolve(pickedPath: path) else {
+            let root: AccessibleRoot
+            do { root = try await access.resolve(pickedPath: path) } catch {
                 guard serial == courseRuntime.rootSerial, validatedIdentity == identity else { return }
-                return rootUnavailable(.folderNotReachable)
+                // Refused for what it is: trying again cannot help, another folder can.
+                return error is RootRefusal ? refuseRoot(.unusable, path: path) : rootUnavailable(.folderNotReachable)
             }
             await adopt(root, serial: serial, confirmation: nil)
             return

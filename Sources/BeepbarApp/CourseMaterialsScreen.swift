@@ -107,6 +107,14 @@ struct CourseMaterialsScreen: View {
                             CourseListSkeleton(kind: .materials)
                                 .padding(.horizontal, -ComponentMetrics.header.horizontal)
                                 .transition(.opacity)
+                        } else if let message = authentication.rootMessage {
+                            // A folder BeepBar cannot use is never shown as a course without files.
+                            Text(message.text)
+                                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if authentication.rootPrompt != nil {
+                                ComponentButton(title: tr("Mostra", "Show")) { authentication.openFolderPrompt() }
+                            }
                         } else if let problem = authentication.courseMaterialsProblem {
                             ComponentTableFooter(text: problem.message)
                         }

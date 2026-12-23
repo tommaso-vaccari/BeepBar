@@ -91,7 +91,9 @@ extension BeepbarEngine {
         state.sync.phase = .checking
         // Taken now: retired before it starts, this run would find itself there and wait for itself forever.
         let retired = runtime.retiredTask
-        let task = Task { [weak self] in
+        intake.beginWork()
+        let task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             guard let self else { return }
             await self.runManual(operationID, scope: scope, stamp: stamp, after: retired)
         }
@@ -358,7 +360,7 @@ extension BeepbarEngine {
         }
         // An older all-clear must not cover this run's failures (#412).
         if interruptedRestore, lacksResult, (summary?.failures ?? 0) == 0 {
-            choiceRuntime.reload = Task { [weak self] in await self?.restoreSyncResult() }
+            restoreInBackground { await $0.restoreSyncResult() }
         } else if pendingChoiceCount == nil, outcome != .pendingChoicesUnreadable {
             // A completed run read the choices itself; one that could not read them has just tried.
             reloadChoicesAfterRun()

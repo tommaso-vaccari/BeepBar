@@ -27,7 +27,7 @@ struct RecordingsSessionStore: Sendable {
         if PreviewMode.isActive {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-recordings-preview", isDirectory: true)
         }
-        return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return try InstalledData.applicationSupport(for: FileTokenStore.directoryName, create: true)
             .appendingPathComponent(FileTokenStore.directoryName, isDirectory: true)
     }
 

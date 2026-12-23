@@ -15,9 +15,10 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
     private static readonly (int, long) Course = (Model.Course, 101);
     private readonly List<string> _failures = [];
 
-    public Task RunAsync()
+    public async Task RunAsync()
     {
         string before = context.Documents[Course];
+        await Later(); // the rows follow the page
         var (lessons, files) = ((CourseList)Find("course.lessons.list")!, (CourseList)Find("course.materials.list")!);
         Expect(Find("course.lessons.row[0]") is ListViewItem && Find("course.materials.row[0]") is ListViewItem, "both lists have rows");
         foreach (var (id, height, says) in new[] { ("course.lessons.row[0]", 48, "36 min rimasti"), ("course.lessons.group[0]", 30, "1 da fare"), ("course.materials.row[1]", 36, "1,8 MB") })
@@ -89,7 +90,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
 
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
-        var (open, times) = (ShellPage.Course(101), new List<double>());
+        var (open, times, rest) = (ShellPage.Course(101), new List<double>(), new List<double>());
         for (int i = 0; i < 5; i++)
         {
             shell.Go(new(ShellPageKind.Settings));
@@ -98,12 +99,22 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             shell.Go(open);
             view.UpdateLayout();
             times.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+            await Later(); // the page asked for its rows before this
+            started = Stopwatch.GetTimestamp();
+            Expect(Find("course.lessons.row[0]") is not null && Find("course.materials.row[0]") is not null, "the rows follow the page");
+            rest.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
         }
-        Console.Error.WriteLine($"Course: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms");
+        Console.Error.WriteLine($"Course: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms, rows in {string.Join(", ", rest.Select(time => time.ToString("0")))} ms");
         if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
-        return Task.CompletedTask;
 
         object Row(int index) => session.Shown!.Files[index];
+    }
+
+    private Task Later()
+    {
+        var done = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, done.SetResult);
+        return done.Task;
     }
 
     private object? Focused() => FocusManager.GetFocusedElement(view.XamlRoot);

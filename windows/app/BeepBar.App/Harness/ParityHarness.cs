@@ -104,7 +104,15 @@ internal static partial class ParityHarness
             _ = view.ShowShortcutsAsync(shown.SetResult);
             return shown.Task;
         };
-        if (excluded) context.Ready = () => { course.ToggleExcluded(); return Task.CompletedTask; };
+        if (page?.Kind == ShellPageKind.Course && !shortcuts) context.Ready = async () =>
+        {
+            if (excluded) course.ToggleExcluded();
+            // The rows follow the page, and a capture made in the same moment would not have them.
+            var rows = new TaskCompletionSource();
+            view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, rows.SetResult);
+            await rows.Task;
+            view.UpdateLayout();
+        };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()

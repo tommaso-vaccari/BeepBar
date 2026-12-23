@@ -76,7 +76,7 @@ internal sealed partial class CourseView : UserControl
     private double _scale = 1;
     private long _hue;
     private CoursePage? _shown;
-    private bool _opened;
+    private bool _opened, _filled;
 
     public CourseView(CourseSession session, long course, Func<string, string> text)
     {
@@ -178,8 +178,13 @@ internal sealed partial class CourseView : UserControl
         _files.Note.Text = page.FilesNote;
         Select(_lessonFilter, page.Choices.Lessons);
         Select(_fileFilter, page.Choices.Files);
-        if (redraw || !before!.Lessons.Equals(page.Lessons)) _lessonList.Show(LessonRows(page), redraw, _session.IsActive);
-        if (redraw || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded)) _fileList.Show(FileRows(page), redraw, _session.IsActive);
+        if (_filled)
+        {
+            if (redraw || !before!.Lessons.Equals(page.Lessons)) _lessonList.Show(LessonRows(page), redraw, _session.IsActive);
+            if (redraw || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded)) _fileList.Show(FileRows(page), redraw, _session.IsActive);
+        }
+        // The rows take as long as the rest of the page: the click shows the page first (B6, #440) and they follow.
+        else if (before is null) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Fill);
         if (redraw || before!.LessonsLoading != page.LessonsLoading || before.LessonsEmpty != page.LessonsEmpty || before.NeedsSignIn != page.NeedsSignIn)
             _lessons.State.Content = page.LessonsLoading ? Skeleton(LessonHeight) : page.LessonsEmpty is { } empty ? Empty(empty.Title, empty.Sentence, page.NeedsSignIn ? ("sign_in_with_polimi_569c1c", "course.lessons.signIn", _session.SignIn) : null) : null;
         if (redraw || before!.FilesLoading != page.FilesLoading || before.FilesEmpty != page.FilesEmpty || before.Excluded.Count != page.Excluded.Count)
@@ -189,6 +194,14 @@ internal sealed partial class CourseView : UserControl
         if (redraw || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending) DrawColumns(page.Choices);
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);
         Arrange();
+    }
+
+    private void Fill()
+    {
+        if (_filled || _shown is not { } page) return;
+        _filled = true;
+        _lessonList.Show(LessonRows(page), redraw: false, keepFocus: false);
+        _fileList.Show(FileRows(page), redraw: false, keepFocus: false);
     }
 
     private void DrawCover(CoursePage page)

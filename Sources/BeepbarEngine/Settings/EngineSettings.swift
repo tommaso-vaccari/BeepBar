@@ -33,6 +33,9 @@ public struct EngineSettings: Sendable, Equatable {
         public static let dataSaver = prefix + "data-saver.v1"
         public static let credentialExpired = prefix + "credential-expired.v1"
         public static let moodleSite = prefix + "moodle-site.v1"
+        /// Root ownership (#581): the configuration found at the upgrade, and the last validated sign-in.
+        public static let legacyRootRecord = prefix + "legacy-root-record.v1"
+        public static let verifiedIdentity = prefix + "verified-identity.v1"
         public static let language = prefix + "language.v1"
         /// Same string as `NotificationPolicy.enabledKey` (a test pins them together).
         public static let notificationsEnabled = prefix + "notifications-enabled.v1"

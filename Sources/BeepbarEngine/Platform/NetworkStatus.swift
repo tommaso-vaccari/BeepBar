@@ -4,7 +4,8 @@ public protocol NetworkStatus: Sendable {
     var isReachable: Bool { get }
     /// Metered connection or data saver: the engine skips optional transfers.
     var isMetered: Bool { get }
-    /// Yields whenever reachability or the metered flag may have changed; the engine re-reads both.
+    /// Yields whenever reachability, the metered flag or the constraint may have changed; the engine
+    /// re-reads them. Yielding the current path on subscription also shows it a change made just before.
     func changes() -> AsyncStream<Void>
     /// What limits the connection, as 4.0.x tells it apart (`NetworkPathConditions`): the Mac adapter (#464)
     /// maps `NWPath.isExpensive` to `.hotspot` and `isConstrained` to `.lowDataMode` (hotspot first when

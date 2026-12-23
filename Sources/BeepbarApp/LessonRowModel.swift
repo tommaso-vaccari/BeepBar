@@ -221,7 +221,7 @@ struct RecordingRow: Equatable {
 
     /// The checkbox's binding: reads the committed value only (`WatchRow.isOn`, no optimistic
     /// flip) and forwards exactly the value the student asked for.
-    static func doneBinding(watch: RecordingsPresentation.WatchRow, setDone: @escaping (Bool) -> Void) -> Binding<Bool> {
+    @MainActor static func doneBinding(watch: RecordingsPresentation.WatchRow, setDone: @escaping @MainActor (Bool) -> Void) -> Binding<Bool> {
         Binding(get: { watch.isOn }, set: { setDone($0) })
     }
 

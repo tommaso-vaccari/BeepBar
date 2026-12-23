@@ -12,10 +12,14 @@ public sealed class EngineHostTests
     private readonly FakeDispatcher _ui = new();
     private readonly FakeTimeProvider _time = new(Start);
 
-    private EngineHost NewHost(TimeSpan? limit = null)
+    private EngineHost NewHost(TimeSpan? limit = null, bool network = true)
     {
         var engine = Engine.Create(_native, _ui, _time, "{}", out int status) ?? throw new Xunit.Sdk.XunitException($"create failed {status}");
-        return new EngineHost(engine, _ui, _time, limit);
+        var host = new EngineHost(engine, _ui, _time, limit);
+        if (!network) return host;
+        host.SetNetwork(true, false);
+        _native.Signals.Clear();
+        return host;
     }
 
     /// <summary>What the engine would publish; <paramref name="next"/> is minutes from <see cref="Start"/>.</summary>
@@ -49,6 +53,22 @@ public sealed class EngineHostTests
         Assert.Equal(0, _native.Ticks);
         Advance(1);
         Assert.Equal(1, _native.Ticks);
+    }
+
+    [Fact]
+    public void A_run_already_due_waits_for_the_first_network_report()
+    {
+        // The engine would take an unknown network for one without limits, also with Data Saver on.
+        Schedule(wanted: true, next: -5);
+        var host = NewHost(network: false);
+        host.Resumed();
+        Advance(0);
+        Publish(wanted: true, next: -5);
+        Advance(0);
+        Assert.Empty(_native.Signals);
+        host.SetNetwork(true, true);
+        Advance(0);
+        Assert.Equal(["network reachable=True metered=True", "tick"], _native.Signals);
     }
 
     [Fact]
@@ -95,6 +115,7 @@ public sealed class EngineHostTests
         var asleep = new SleepingTimeProvider(_time);
         var engine = Engine.Create(_native, _ui, asleep, "{}", out _)!;
         var host = new EngineHost(engine, _ui, asleep);
+        host.SetNetwork(true, false);
         asleep.Sleep(TimeSpan.FromHours(8));
         _ui.Pump();
         Assert.Equal(0, _native.Ticks);
@@ -219,7 +240,7 @@ public sealed class EngineHostTests
     public void Network_and_power_reach_the_engine_only_when_they_change()
     {
         Schedule(wanted: false);
-        var host = NewHost();
+        var host = NewHost(network: false);
         host.SetNetwork(true, false);
         host.SetNetwork(true, false);
         host.SetNetwork(true, true);

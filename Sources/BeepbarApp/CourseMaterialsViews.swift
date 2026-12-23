@@ -21,7 +21,7 @@ enum MaterialsViewMode: String, CaseIterable {
         }
     }
 
-    var glyph: PanelSVGGlyph {
+    @MainActor var glyph: PanelSVGGlyph {
         let size: CGFloat = 16
         switch self {
         case .icons: return PanelSVGGlyph.grid(size: size)
@@ -302,8 +302,8 @@ struct MaterialsIconsView: View {
     let path: String
     /// Written back so Up/Down can move by a row of tiles.
     @Binding var columns: Int
-    private static let tileWidth: CGFloat = 108
-    private static let gap: CGFloat = 4
+    private nonisolated static let tileWidth: CGFloat = 108
+    private nonisolated static let gap: CGFloat = 4
 
     var body: some View {
         let children = ctx.model.children(of: path)

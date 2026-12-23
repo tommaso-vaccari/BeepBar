@@ -18,9 +18,9 @@ struct EngineShimFilesTests {
     private static let excluded = MaterialInput(id: "gone", path: "Old.pdf", modified: Date(timeIntervalSince1970: 0), bytes: 0, state: .excluded)
 
     /// Signed in, with a folder and course 1's page open over a scripted store.
-    private func open() async throws -> (ShimHarness, UnsafeMutableRawPointer, EventRecorder, FakeMaterialsStore) {
+    private func open(files: [MaterialInput] = [row, excluded]) async throws -> (ShimHarness, UnsafeMutableRawPointer, EventRecorder, FakeMaterialsStore) {
         let harness = ShimHarness(token: "fake")
-        let store = FakeMaterialsStore(files: [Self.row, Self.excluded], undo: EngineMaterialsTests.renamed)
+        let store = FakeMaterialsStore(files: files, undo: EngineMaterialsTests.renamed)
         harness.materials = store
         harness.api.answer("fake", .success([remoteCourse(1, "Analisi")]))
         let engine = try harness.create()
@@ -37,11 +37,15 @@ struct EngineShimFilesTests {
 
     private func status(_ document: [String: Any]) -> [String: Any]? { document["materials"] as? [String: Any] }
 
-    /// An action's end reads the open page again. That read is the only sign of the end that cannot be early:
-    /// the store can be called before the busy state is published.
+    /// Returns once the action numbered `actions` has ended and the open page was read again. The count is
+    /// sampled before the document: a document read earlier than the count could still be from before the action.
     private func settled(_ harness: ShimHarness, _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, actions: Int, in store: FakeMaterialsStore) async throws {
-        try await harness.until(engine, events, .course, arg: 1) {
-            store.listings == actions + 1 && status($0)?["isBusy"] as? Bool == false && status($0)?["isLoading"] as? Bool == false
+        while true {
+            let listings = store.listings
+            let document = try #require(harness.read(engine, .course, arg: 1))
+            if listings == actions + 1, status(document)?["isBusy"] as? Bool == false, status(document)?["isLoading"] as? Bool == false { return }
+            if store.listings == listings { await events.waitForGeneration(UInt64(try #require(document["generation"] as? Int)) + 1) }
+            try Task.checkCancellation()
         }
     }
 
@@ -56,6 +60,14 @@ struct EngineShimFilesTests {
         try #require(beepbarFileTrash(engine, 1, "remote") == ok)
         try await harness.until(engine, events, .course, arg: 1) { status($0)?["undo"] is [String: Any] && status($0)?["isBusy"] as? Bool == false }
         #expect(store.listings == 1)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// The list includes the student's own files, so a course can have thousands: its page must stay readable.
+    @Test func aCourseWithThousandsOfFilesIsReadable() async throws {
+        let files = (0..<6_000).map { MaterialInput(id: "local:Analisi/Esercizi/\($0).pdf", path: "Esercizi/\($0).pdf", modified: Date(timeIntervalSince1970: 0), bytes: 1, state: .personal) }
+        let (harness, engine, _, _) = try await open(files: files)
+        #expect((harness.read(engine, .course, arg: 1)?["files"] as? [Any])?.count == files.count)
         await harness.destroyAndWaitForRelease(engine)
     }
 

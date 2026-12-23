@@ -74,7 +74,7 @@ internal sealed partial class OnboardingView : UserControl
     private void Draw(OnboardingPage page)
     {
         int before = _shown?.Step ?? page.Step;
-        string? problem = Problem(page);
+        string? problem = Problem(page), old = _shown is { } was ? Problem(was) : null;
         bool isNews = _shown is { } last && (problem, page.Folder, page.AccountDetail) != (Problem(last), last.Folder, last.AccountDetail) && page.Step == last.Step && page.Step > 1;
         // The control in use is made again: the keyboard stays on it.
         var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as Control;
@@ -119,7 +119,7 @@ internal sealed partial class OnboardingView : UserControl
             _scroll.ChangeView(null, 0, null, disableAnimation: true);
             Say($"{title.Text}. {message.Text}");
         }
-        else if (isNews) Say(problem ?? (page.Step == 2 ? page.Folder ?? "" : page.AccountDetail));
+        else if (isNews) Say(problem is not null && problem != old ? problem : page.Step == 2 ? page.Folder ?? "" : page.AccountDetail);
         if (string.IsNullOrEmpty(id)) return;
         UpdateLayout();
         var controls = Look.Below(this).OfType<Control>().Where(control => control.IsEnabled && control.IsTabStop).ToLookup(AutomationProperties.GetAutomationId);

@@ -76,7 +76,7 @@ struct OnboardingPresentation<Recordings: View>: View {
     var folderDisplayPath: String? = nil
     var changeStep: (OnboardingModel.Step) -> Void = { _ in }
     var chooseUniversity: (MoodleUniversity) -> Void = { _ in }
-    var chooseSite: (String) -> Void = { _ in }
+    var chooseSite: @MainActor (String) -> Void = { _ in }
     var chooseRoot: () -> Void = {}
     var signIn: () -> Void = {}
     var complete: () -> Void = {}

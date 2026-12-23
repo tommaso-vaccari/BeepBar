@@ -17,7 +17,7 @@ extension EngineCoursesTests {
     /// Was `changingSiteClearsPreparedStatementsAfterPendingScopeWrites` (the statement cache is the
     /// database layer's): a scope write pending at the change lands first, then every scope ends
     /// disabled, so the new site's course with the same id is not enabled.
-    @Test func changingTheSiteLeavesTheOldFoldersRecordsAlone() async throws {
+    @Test func changingTheSiteTurnsTheFoldersCoursesOff() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
@@ -39,7 +39,9 @@ extension EngineCoursesTests {
         await engine.awaitScopeWrites()
         #expect(install.scopes.log.filter { $0.hasPrefix("upsert") } == ["upsert:2:true", "upsert-done:2"])
         let scopes = try await install.database.scopes(rootID: install.rootID)
-        #expect(scopes.count == 2 && scopes.allSatisfy(\.enabled), "the old site's records changed: \(scopes.map(\.enabled))")
+        // The selection written before the change is turned off with the rest, not after it.
+        #expect(scopes.count == 2 && !scopes.contains(where: \.enabled), "a selection outlived the change: \(scopes.map(\.enabled))")
+        #expect(scopes.allSatisfy { !$0.localFolder.isEmpty })
 
         // Back to the default site by nil is a change too: the reset runs again, still on settings only.
         let back = engine.snapshot().generation

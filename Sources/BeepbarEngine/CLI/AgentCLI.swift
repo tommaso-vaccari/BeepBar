@@ -238,21 +238,33 @@ public actor AgentCLI {
         }
     }
 
+    /// The host forwards each `.account` event of the engine here, so that a sign-out or another account
+    /// stops the download in transfer at once instead of at the next file or command (#662). Events that
+    /// leave the account and site as they were change nothing.
+    package func accountChanged() {
+        // Before the first command there is nothing to stop.
+        if scope != nil { move(to: scope(of: dependencies.context())) }
+    }
+
     // MARK: Session
 
     func scope(of context: AgentCLIContext) -> Scope {
         Scope(siteID: context.siteID, accountEpoch: context.accountEpoch)
     }
 
+    /// Nothing asked for another account or site stays: what was cached, downloading or waiting for the user.
+    private func move(to next: Scope) {
+        guard scope != next else { return }
+        scope = next
+        cache = [:]
+        api = nil
+        dropOperations()
+        dropEnrolments()
+    }
+
     private func open(_ context: AgentCLIContext) throws -> Session {
         let next = scope(of: context)
-        if scope != next {
-            scope = next
-            cache = [:]
-            api = nil
-            dropOperations()
-            dropEnrolments()
-        }
+        move(to: next)
         guard context.account == .connected else {
             cache = [:]
             throw AgentCLIError.signInExpired

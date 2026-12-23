@@ -52,6 +52,7 @@ struct LeasedCourseScopes: CourseScopeStore {
     }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await store.value.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await store.value.upsertScope(scope) }
+    func disableScopes(rootID: UUID) async throws { try await store.value.disableScopes(rootID: rootID) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
         try await store.value.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
@@ -163,6 +164,17 @@ package struct EngineCreateError: Error {
 
 /// Builds engines for the C ABI. Parsing `config_json` and the production environment are in the shim.
 package enum EngineFactory {
+    /// The engine's one observer under the C ABI: every event goes to the host's, and `.account`
+    /// also says that the account may have changed.
+    package static func forwarding(
+        to gate: EngineObserverGate, accountChanged: @escaping @Sendable () -> Void
+    ) -> @Sendable (EngineEvent, UInt64) -> Void {
+        { event, generation in
+            if event == .account { accountChanged() }
+            gate.deliver(event, generation)
+        }
+    }
+
     /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
     /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
     package static func make(
@@ -174,13 +186,16 @@ package enum EngineFactory {
         guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
         let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
         let gate = EngineObserverGate()
-        engine.setObserver { event, generation in gate.deliver(event, generation) }
         // It holds the leased settings, so the slot stays claimed while a command still runs.
         let cli = AgentCLI(
             engine: engine, database: environment.database,
             downloadsFolder: downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true),
             logFile: logFile)
+        // Weak: the CLI holds the leased settings, which must not live as long as the engine's observer.
+        engine.setObserver(forwarding(to: gate) { [weak cli] in Task { await cli?.accountChanged() } })
         let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }
-        return .success(EngineHandle(engine: engine, gate: gate, cli: bridge))
+        return .success(EngineHandle(
+            engine: engine, gate: gate, cli: bridge,
+            hostNetwork: environment.network as? HostNetworkStatus, hostPower: environment.power as? HostPowerStatus))
     }
 }

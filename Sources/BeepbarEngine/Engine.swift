@@ -122,6 +122,13 @@ public enum EngineCommand: Sendable, Equatable {
     /// Gives up the module moves recovery cannot finish, then recovers again (4.0.x `abandonPendingModuleMoves`).
     /// `.state` unless the folder is blocked with such moves pending.
     case abandonPendingMoves
+    /// Asks Moodle about the stored token again, without a new sign-in (4.0.x `validateConnection`). The
+    /// outcome is `account.credentialCheck`: accepted, the account is connected again; rejected, expired;
+    /// another user's token is taken over as a new sign-in would. An answer that arrives after a sign-out
+    /// or a sign-in is dropped. `.notSignedIn` without an account, `.busy` during a sign-in, a check or a move.
+    case verifyCredential
+    /// Dismisses the error of the course's last folder rename or selection save.
+    case clearRenameError(id: Int64)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -274,6 +281,10 @@ final class CommandIntake: @unchecked Sendable {
     private var inFlight: (@Sendable () -> Void)?
     /// Accepted and not yet run; what an engine released too early drops (see `BeepbarEngine`).
     private var pending = 0
+    /// Tasks still going that the actor started apart from a command (`beginWork`).
+    private var working = 0
+    /// Whether anything was accepted or going when `close()` closed the intake.
+    private var pendingAtClose = false
 
     init(_ continuation: AsyncStream<QueuedCommand>.Continuation) { self.continuation = continuation }
 
@@ -303,15 +314,26 @@ final class CommandIntake: @unchecked Sendable {
         lock.unlock()
     }
 
+    /// Every unstructured task the actor starts that may write, or lead to a write, is counted from
+    /// before it exists until its body returns. A task started by a counted one begins before that
+    /// one ends, so the count never reaches zero between them.
+    func beginWork() { lock.withLock { working += 1 } }
+
+    func endWork() { lock.withLock { working -= 1 } }
+
     /// Stops new work, cancels the running wait and queues the shutdown command behind everything
-    /// already accepted. `false` when it was already closed.
-    func close() -> Bool {
+    /// already accepted. A second call changes nothing and repeats the first one's answers.
+    @discardableResult
+    func close() -> (closed: Bool, wasPending: Bool) {
         lock.lock()
         guard !isClosed else {
+            let wasPending = pendingAtClose
             lock.unlock()
-            return false
+            return (false, wasPending)
         }
         isClosed = true
+        let wasPending = pending > 0 || working > 0
+        pendingAtClose = wasPending
         continuation.yield(QueuedCommand(command: .shutdown))
         pending += 1
         continuation.finish()
@@ -319,7 +341,7 @@ final class CommandIntake: @unchecked Sendable {
         lock.unlock()
         // Outside the lock: a clock's or a network's cancellation handler may call back into the engine.
         running?()
-        return true
+        return (true, wasPending)
     }
 
     /// How to cancel what the command being run is waiting for.
@@ -378,8 +400,13 @@ public actor BeepbarEngine {
     var state: EngineSnapshot
     /// Bumped by every accepted `.completeLogin`; a validation that finishes under an older value is discarded.
     private var loginSerial: UInt64 = 0
+    /// Bumped by every started `.verifyCredential` and by what overtakes it: a sign-in or an account reset.
+    var verifySerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
+    /// Whether the last successful sign-in kept the saved sync results, for a host that holds its own
+    /// copy of them: only the engine knows who they belong to after a relaunch.
+    public private(set) var lastSignInKeptSavedResults = false
     /// The latest validation answer; what of it is published is decided at `publish`.
     var accountInfo: WeBeepSiteInfo? { didSet { accountDisplayName = accountInfo?.displayName } }
     /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
@@ -471,7 +498,9 @@ public actor BeepbarEngine {
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
-        launchBox.set(Task { [weak self] in
+        intake.beginWork()
+        launchBox.set(Task { [weak self, intake] in
+            defer { intake.endWork() }
             await self?.launchCourses()
             await self?.restoreSyncResult()
         })
@@ -498,6 +527,10 @@ public actor BeepbarEngine {
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
+            // As on the Mac, the university is not changed under a run or a folder change.
+            if changes.contains(where: { if case .moodleSite = $0 { true } else { false } }) {
+                guard !box.read().sync.isActive, !rootChange.isPending else { return .busy }
+            }
         case .resolveChoice(let id, let option):
             guard platform.syncRunner != nil else { return .unsupported }
             guard option >= 0 else { return .invalidArgument }
@@ -524,6 +557,13 @@ public actor BeepbarEngine {
             guard !current.sync.isActive, !current.isMovingFolders else { return .busy }
         case .expireCredential, .credentialStorageFailed:
             break
+        case .verifyCredential:
+            guard platform.accountValidator != nil else { return .unsupported }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard !current.account.isAuthenticating, current.account.credentialCheck != .running, !current.isMovingFolders else { return .busy }
+        case .clearRenameError(let id):
+            guard id > 0 else { return .invalidArgument }
         case .loadSavedCourses:
             guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
@@ -628,7 +668,7 @@ public actor BeepbarEngine {
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
             runBox.cancelForShutdown()
-            return intake.close() ? .ok : .state
+            return intake.close().closed ? .ok : .state
         }
         switch command {
         case .setRoot, .confirmRootOwnership:
@@ -653,13 +693,20 @@ public actor BeepbarEngine {
     }
 
     /// Stops new work, cancels a running wait and ends with a `.shutdownReady` event. Idempotent.
-    public nonisolated func requestShutdown() {
+    ///
+    /// Returns whether anything was pending when the intake closed: an accepted command not finished,
+    /// or a task it left going (a run, a sign-in, a course list load, a rename, a write of the folder's
+    /// records or of the saved list). `false` means nothing of the engine's is writing or about to, so
+    /// a host that is quitting need not wait for `.shutdownReady`. A store that buffers its writes
+    /// (`JSONSettingsStore`) is still the host's to flush. Takes one short lock; never waits.
+    @discardableResult
+    public nonisolated func requestShutdown() -> Bool {
         watchBox.cancelForShutdown()
         courseWatchBox.cancelForShutdown()
         // A running run is cancelled now, not when the shutdown command reaches it (4.0.x
         // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
         runBox.cancelForShutdown()
-        _ = intake.close()
+        return intake.close().wasPending
     }
 
     private func execute(_ command: EngineCommand, retryOf: UInt64?) async {
@@ -695,12 +742,13 @@ public actor BeepbarEngine {
             // A double optional: `.moodleSite(nil)` names the default site and is not "no site".
             var newSite: String?? = nil
             for case .moodleSite(let v) in changes { newSite = .some(v) }
-            let changesSite = newSite.map { MoodleSite.site(id: $0).id != MoodleSite.site(id: state.settings.moodleSite).id } ?? false
+            let previousSite = MoodleSite.site(id: state.settings.moodleSite).id
+            let changesSite = newSite.map { MoodleSite.site(id: $0).id != previousSite } ?? false
             if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
                 rejection = .state
             } else if updateSettings(changes) {
                 event = .settings
-                if changesSite { extra = siteChanged() }
+                if changesSite { extra = siteChanged(from: previousSite) }
             }
         case .wait(let deadline):
             let clock = platform.clock
@@ -771,6 +819,14 @@ public actor BeepbarEngine {
                 loseAccount()
                 event = .account
             }
+        case .verifyCredential:
+            let outcome = beginVerification()
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .account
+        case .clearRenameError(let id):
+            state.courses.renameErrors[id] = nil
+            event = .courses
         case .loadSavedCourses:
             readSavedCourseList()
         case .refreshCourses:
@@ -1035,12 +1091,16 @@ extension BeepbarEngine {
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
         let serial = loginSerial
+        verifySerial += 1
+        state.account.credentialCheck = nil
         let attempt = state.signIn.attempts
         state.account.isAuthenticating = true
         state.account.feedback = nil
         // The validation suspends this task, not the actor: later commands, including a newer
         // login, run meanwhile. `finishLogin` re-enters the actor and checks `serial`.
-        Task { [weak self] in
+        intake.beginWork()
+        Task { [weak self, intake] in
+            defer { intake.endWork() }
             let result: Result<WeBeepSiteInfo, any Error>
             do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
             await self?.finishLogin(serial: serial, attempt: attempt, token: token, cookies: cookies, result: result)
@@ -1058,6 +1118,8 @@ extension BeepbarEngine {
         switch result {
         case .success(let info):
             do {
+                // Asked before the stored token and the identity below are replaced.
+                let sameAccount = isSignedInAccount(info.userID)
                 try platform.credentials.save(token)
                 // The launch could not record what was stored; this sign-in must not pass for it.
                 if credentialUnreadable {
@@ -1065,6 +1127,7 @@ extension BeepbarEngine {
                     state.sync.phase = .readyUnchecked
                     ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil)
                 }
+                lastSignInKeptSavedResults = sameAccount
                 // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
                 if (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
@@ -1073,7 +1136,7 @@ extension BeepbarEngine {
                 recordIdentity(userID: info.userID, token: token)
                 accountInfo = info
                 state.signIn.succeeded = attempt
-                forgetCourses()
+                forgetCourses(keepingSavedSyncResults: sameAccount)
                 // 4.0.x `completeLogin` loads the list: due now if it is on screen (`startDueCourseRefresh`).
                 listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
@@ -1100,8 +1163,37 @@ extension BeepbarEngine {
         }
     }
 
+    /// Whether `userID` on the current site is the account this session already knows, expired or not:
+    /// then a sign-in keeps the saved sync results (4.0.x `completeLogin`). Every id held must agree. With
+    /// none held, as after a relaunch, the one on disk decides, and nothing there counts as another
+    /// account. Not proof of who saved them: a token replaced behind the
+    /// engine leaves the ids apart only if a sign-in set `account.userID` before; with none, all of them
+    /// name the new user. So nothing is shown on this answer alone (`forgetCourses`, `restoreSyncResult`).
+    private func isSignedInAccount(_ userID: Int) -> Bool {
+        if let owner = ownership.identity?.owner, owner.siteID != courseSite.id { return false }
+        let known = [state.account.userID, ownership.identity.map { Int($0.owner.userID) }, accountInfo?.userID].compactMap { $0 }
+        if known.isEmpty { return storedAccountUserID() == userID }
+        return known.allSatisfy { $0 == userID }
+    }
+
+    /// The account of this site the data on disk belongs to: the last validation of this version, if the
+    /// stored token is still the validated one, else what 4.0.x last accepted. 4.0.x stores another
+    /// token after a rollback; a missing one says nothing about which of the two records is newer.
+    private func storedAccountUserID() -> Int? {
+        let site = courseSite.id
+        if let record = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity) {
+            guard record.version == 1, let token = try? platform.credentials.load() else { return nil }
+            if record.fingerprint == CourseListSnapshot.credentialFingerprint(token: token, siteID: site) {
+                return record.siteID == site ? Int(record.userID) : nil
+            }
+        }
+        guard let prior = platform.priorAccount?(), prior.siteID == site else { return nil }
+        return Int(prior.accountID)
+    }
+
     /// Forgets the account (not a running sign-in) and starts a new epoch.
     func resetAccount() {
+        verifySerial += 1
         state.account = AccountSnapshot(
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
             accountEpoch: state.account.accountEpoch + 1)
@@ -1160,6 +1252,8 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"
+        case .verifyCredential: "verifyCredential"
+        case .clearRenameError: "clearRenameError"
         case .shutdown: "shutdown"
         }
     }

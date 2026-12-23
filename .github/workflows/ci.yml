@@ -33,6 +33,7 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          predicate-quantifier: some-with-excludes # a pattern with `!` excludes; the default would match everything else
           filters: |
             macos:
               - 'Sources/**'
@@ -49,6 +50,10 @@ jobs:
               - 'Tests/**'
               - 'Beepbar.xcodeproj/**'
               - 'scripts/**'
+              # Not in the Mac app: a change to these alone must not publish a macOS release.
+              - '!scripts/windows/**'
+              - '!scripts/windows_release.py'
+              - '!scripts/test_windows_release.py'
               - 'Package.swift'
               - 'Package.resolved'
               - 'CHANGELOG.md'

@@ -164,6 +164,14 @@ struct EngineCoursesTests {
         }
         #expect(courses.loadError != nil && !courses.isLoading)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
+        let error = await engine.lastCourseRefreshError
+        guard case .network(.offline)? = error as? WeBeepAPIError else {
+            Issue.record("a host cannot tell the connection failed: \(String(describing: error))")
+            return
+        }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        await refreshed(engine, recorder)
+        #expect(await engine.lastCourseRefreshError == nil, "an old failure outlived the refresh that worked")
     }
 
     /// Was `anotherSignInNeverSeesTheSavedList`.

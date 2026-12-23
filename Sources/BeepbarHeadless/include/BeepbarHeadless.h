@@ -144,7 +144,10 @@ void beepbar_engine_destroy(beepbar_engine_t engine);
 /* Commands. Each returns a status code; asynchronous ones return OK meaning "accepted" and
    report the outcome through read models. Any int32_t function called from inside the
    observer returns E_STATE and changes nothing. */
+/* callback_url: the URL the sign-in page redirected to (moodlemobile://token=...). Not a URL:
+   E_INVALID_ARGUMENT. A URL without a usable token is accepted and reported in ACCOUNT.feedback. */
 int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *callback_url);
+/* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);

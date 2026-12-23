@@ -135,8 +135,15 @@ int main(int argc, char **argv) {
     beepbar_string_free(json);
     beepbar_string_free(NULL);
 
+    /* Account: nothing stored, so the model says so and signing out changes nothing. */
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_ACCOUNT, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"state\":\"notConnected\"") != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_account_complete_login(engine, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_account_sign_out(engine) == BEEPBAR_OK);
+
     /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_E_UNSUPPORTED);
     CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_UNSUPPORTED);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */

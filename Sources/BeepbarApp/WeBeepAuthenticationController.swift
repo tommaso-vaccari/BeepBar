@@ -966,6 +966,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// displayed summary or the sync folder changes: remote ids repeat across syncs, and a file
     /// downloaded again must not inherit the previous run's warning.
     @Published private(set) var activityItemProblems: [String: ActivityItemProblem] = [:]
+    private var isSigningOut = false
     private let operationGate: RootOperationGate
     /// Owns settings, the account and the stored token (#464). Never ask it for a snapshot from an
     /// AppKit menu callback.
@@ -1122,7 +1123,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var beforeRestoredSummaryPublicationForTesting: (@MainActor () async -> Void)?
     private var beforePendingChoicesForTesting: (@MainActor () async -> Void)?
     private var courseLoadTaskForTesting: Task<Void, Never>?
-    private var deleteCredentialForTesting: (() throws -> Void)?
     private var testDefaults: UserDefaults?
     /// Off in every test controller, so a test can turn automatic sync on, as users have it,
     /// without registering a real background activity on the Mac running the tests.
@@ -1321,10 +1321,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
                 write: { token in memory.withLock { $0 = token } })
         }
-        let store = credentials ?? VaultCredentialStore(vault: vault, remove: deleteCredential ?? {
-            // Only a folder a test redirected: never the real token.
-            if FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName { try FileTokenStore.delete() }
-        })
+        // No default ever touches a file: a test that needs a deletion passes it.
+        let store = credentials ?? VaultCredentialStore(vault: vault, remove: deleteCredential ?? {})
         let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
         recordingsStoreForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         // Without a store of its own a test controller saves nothing anywhere: no folder is left
@@ -1400,6 +1398,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appending(path: "defaults").path
     }
+
+    /// Waits until the settings already chosen are stored.
+    func settleEngineForTesting() async { await engineHost.settle() }
 
     var apiHostForTesting: String { apiClient.policy.host }
 
@@ -1987,26 +1988,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Forgets the stored token so another account, or another university, can be connected.
     /// The sync folder, its files and the course selection stay as they are; the Recordings
     /// feature is turned off and its Polimi session deleted, and so is the saved course list.
-    func signOut(removeFile: (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }) {
-        guard hasStoredCredential, !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses else { return }
-        do {
-#if DEBUG
-            if let deleteCredentialForTesting {
-                try deleteCredentialForTesting()
-            } else {
-                try FileTokenStore.delete(removeFile: removeFile)
-            }
-#else
-            try FileTokenStore.delete(removeFile: removeFile)
-#endif
-        } catch {
+    func signOut() async {
+        guard hasStoredCredential, !isSyncActive, !organizeMoveInProgress, !isAuthenticating, !isVerifying, !isLoadingCourses, !isSigningOut else { return }
+        // Until the engine answers, nothing that uses the token may start.
+        isSigningOut = true
+        defer { isSigningOut = false }
+        guard engineHost.submit(.signOut) == .ok else { return }
+        await engineHost.settle()
+        guard engineHost.viewState.accountState == .notConnected else {
             setSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
             return
         }
         resetCourseMaterials(forgetExclusions: true)
         queueStatementCacheClear()
-        Task { await credentialVault.invalidate() }
-        Self.defaults.removeObject(forKey: Self.credentialExpiredKey)
+        await credentialVault.invalidate()
         notificationCoordinator.clearFailure()
         siteInfo = nil
         clearSavedSyncResults()
@@ -3030,10 +3025,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func setLanguage(_ newLanguage: AppLanguage) {
-        guard newLanguage != language else { return }
+        guard newLanguage != language, engineHost.submit(.setLanguage(newLanguage.rawValue)) == .ok else { return }
         AppLanguage.current = newLanguage
         language = newLanguage
-        Self.defaults.set(newLanguage.rawValue, forKey: Self.languageKey)
         // The menu is drawn from a snapshot, so it has to be rebuilt in the new language too.
         refreshMenuBarSnapshot()
         // Inline rename errors come from Core already resolved; they're transient, so drop them
@@ -3042,8 +3036,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func completeOnboarding() {
+        guard engineHost.submit(.updateSettings([.onboardingCompleted(true)])) == .ok else { return }
         needsOnboarding = false
-        Self.defaults.set(true, forKey: Self.onboardingCompletedKey)
     }
 
     func isCourseEnabled(_ course: RemoteCourseSummary) -> Bool {
@@ -3076,13 +3070,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setAutomaticSync(enabled: Bool, interval: Int? = nil) {
         guard !isSyncActive else { return }
+        let changes: [SettingsChange] = [.autoSync(enabled)] + (interval.map { [.autoSyncInterval($0)] } ?? [])
+        guard engineHost.submit(.updateSettings(changes)) == .ok else { return }
         let wasEnabled = automaticSyncEnabled
         automaticSyncEnabled = enabled
-        operationDefaults.set(enabled, forKey: Self.autoSyncKey)
-        if let interval {
-            automaticSyncInterval = Self.validatedAutomaticInterval(interval)
-            operationDefaults.set(automaticSyncInterval, forKey: Self.autoSyncIntervalKey)
-        }
+        if let interval { automaticSyncInterval = Self.validatedAutomaticInterval(interval) }
         // Through the helper, not the coordinator directly: it also refreshes the Settings footer.
         if enabled && !wasEnabled { Task { await requestNotificationPermissionIfNeeded() } }
         configureBackgroundScheduler()
@@ -3458,8 +3450,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// keeps the limits it started with. Turning it off drops a pause on screen at once, since
     /// nothing holds automatic sync back any more; the scheduler retries the deferred run.
     func setDataSaver(enabled: Bool) {
+        guard engineHost.submit(.updateSettings([.dataSaver(enabled)])) == .ok else { return }
         dataSaverEnabled = enabled
-        operationDefaults.set(enabled, forKey: Self.dataSaverKey)
         if !enabled { dataSaverPause = nil }
     }
 
@@ -3471,8 +3463,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The "Notifiche" switch. Turning it on asks macOS for permission if it never asked; turning it
     /// off stops every notification before it reaches macOS, and never prompts (#64).
     func setNotifications(enabled: Bool) async {
+        guard engineHost.submit(.updateSettings([.notificationsEnabled(enabled)])) == .ok else { return }
         notificationsEnabled = enabled
-        operationDefaults.set(enabled, forKey: NotificationPolicy.enabledKey)
+        // The coordinator reads the stored preference.
+        await engineHost.settle()
         guard enabled else {
             // Forgotten, not kept: permission may change while off (no reads then), and a stale
             // "blocked" would flash under the switch when it is turned back on.
@@ -3500,7 +3494,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         notificationAuthorization = authorization
     }
 
-    func setAutomaticSyncInterval(_ seconds: Int) { guard !isSyncActive else { return }; automaticSyncInterval = Self.validatedAutomaticInterval(seconds); operationDefaults.set(automaticSyncInterval, forKey: Self.autoSyncIntervalKey); configureBackgroundScheduler() }
+    func setAutomaticSyncInterval(_ seconds: Int) {
+        guard !isSyncActive, engineHost.submit(.updateSettings([.autoSyncInterval(seconds)])) == .ok else { return }
+        automaticSyncInterval = Self.validatedAutomaticInterval(seconds)
+        configureBackgroundScheduler()
+    }
 
     func renameFolder(for course: RemoteCourseSummary, to newFolder: String) {
         guard let rootURL, let rootID, let database, !recoveryBlocked, !isSyncActive, !isLoadingCourses, renamingCourseID == nil, !isShowingSavedCourseList else { return }
@@ -3563,7 +3561,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
 #endif
         guard !recoveryBlocked else { setSyncState(.recoveryBlocked); return }
-        guard activeOperationID == nil, !isLoadingCourses else { return }
+        guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
         let operationID = UUID()
         let launchGeneration = !hasBootstrapped && syncState == .starting ? notificationGeneration : nil
         stateBeforeSync = syncState
@@ -3928,7 +3926,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func startLogin() {
-        guard !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
+        guard !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut else { return }
         authenticationFeedback = nil
         isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
 #if DEBUG
@@ -3944,11 +3942,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func selectSite(_ site: MoodleSite) {
-        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, site != selectedSite else { return }
+        guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut, site != selectedSite,
+              engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else { return }
         resetCourseMaterials(forgetExclusions: true)
         clearSavedSyncResults()
         selectedSite = site
-        operationDefaults.set(site.id, forKey: Self.selectedSiteKey)
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
         downloader = RemoteDownloader(policy: site.serverPolicy)
         siteInfo = nil
@@ -3960,10 +3958,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // course happens to share an id on the new one.
         enabledCourseIDs = []
         operationDefaults.set([String](), forKey: Self.enabledCoursesKey)
-        if let database, let rootID {
-            let previousWrite = scopeWriteTask
-            scopeWriteTask = Task { await previousWrite?.value; try? await database.disableAllScopes(rootID: rootID) }
-        }
         queueStatementCacheClear()
         configureBackgroundScheduler()
     }
@@ -3976,7 +3970,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     @discardableResult func validateConnection() -> Task<Void, Never>? {
-        guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress else { return nil }
+        guard !Self.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
         return Task { [weak self] in
             defer { self?.isVerifying = false }
@@ -4004,7 +3998,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func loadCourses() {
         guard !Self.isUIPreview else { return }
         guard !recoveryBlocked else { isPreparingCourseList = false; return }
-        guard accountState == .connected, hasStoredCredential else { isPreparingCourseList = false; return }
+        guard accountState == .connected, hasStoredCredential, !isSigningOut else { isPreparingCourseList = false; return }
         // A load already running answers this request too.
         guard !isLoadingCourses else { isPreparingCourseList = false; return }
         guard !isSyncActive else {
@@ -5024,7 +5018,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 return .finished
             }
         }
-        let decision = AutomaticSyncPolicy.decision(lowPowerMode: lowPowerMode, busy: activeOperationID != nil || isLoadingCourses, configured: isAutomaticSyncConfigured, dataSaverEnabled: dataSaverEnabled, network: network)
+        let decision = AutomaticSyncPolicy.decision(lowPowerMode: lowPowerMode, busy: activeOperationID != nil || isLoadingCourses || isSigningOut, configured: isAutomaticSyncConfigured, dataSaverEnabled: dataSaverEnabled, network: network)
         switch decision {
         case .deferForLowPowerMode:
             BeepbarLog.sync.notice("Automatic synchronization deferred reason=low-power")

@@ -318,6 +318,23 @@ struct EngineOrganizeTests {
         #expect(h.snapshot.account.state == .notConnected)
     }
 
+    /// The list may rename course folders: it is not loaded while files are moving.
+    @Test func showingTheCourseListWaitsForTheMove() async throws {
+        let s = try await Synced.make()
+        defer { s.remove() }
+        await s.open()
+        _ = try await s.plan()
+        let h = s.h
+        h.install.fakes.clock.advance(by: 301)
+        let fetches = h.install.api.fetchCount
+        s.folders.set { $0.afterAdmission = {
+            #expect(await s.runApart(.setCourseListVisible(true)) == .ok)
+            #expect(!h.snapshot.courses.isLoading && h.install.api.fetchCount == fetches)
+        } }
+        try await s.apply()
+        await h.until { !$0.courses.isLoading && h.install.api.fetchCount == fetches + 1 }
+    }
+
     /// The stored token turns out to be gone while files move: the account goes only when they have all moved.
     @Test func aLostCredentialWaitsForTheMove() async throws {
         let s = try await Synced.make()

@@ -1,7 +1,9 @@
 import Foundation
 
 /// The host's course list on screen (#464): 4.0.x `refreshOnWindowOpen`, `loadCourses`, `endOperation`
-/// and `windowClosed`. Nothing here runs while the list is not visible. A host derives 4.0.x
+/// and `windowClosed`. Nothing here runs while the list is not visible, with two exceptions for a folder
+/// change, as in 4.0.x: a dropped `.refreshCourses` is made again, and a new folder that needs a list
+/// confirmed by Moodle (the saved one on screen, or records that cannot be read) asks for it. A host derives 4.0.x
 /// `isPreparingCourseList` as: visible, connected, not recovery blocked, not loading, list not
 /// `.current`, and a sync active.
 struct CourseListVisibility {
@@ -42,8 +44,12 @@ extension BeepbarEngine {
         listVisibility.replacementDue = true
     }
 
-    /// Called by `publish`: holds a due refresh while a sync or a folder adoption is going (#98), then
-    /// starts it unless the list still answers for itself. Returns the events of a refresh it started.
+    /// A list loaded across a rename or an Organize move would write the course records it read before
+    /// it, old folder name included: the engine's own refreshes wait for them.
+    var isChangingCourseFolders: Bool { state.courses.renamingCourseID != nil || state.isMovingFolders }
+
+    /// Called by `publish`: holds a due refresh while a sync or a folder adoption is going (#98) or course
+    /// folders are changing, then starts it unless the list still answers for itself. Returns what changed.
     func startDueCourseRefresh() -> [EngineEvent] {
         if !state.courses.isLoading, !listVisibility.replacementDue { listVisibility.askedByHost = false }
         guard listVisibility.visible || listVisibility.replacementDue, !state.isShutDown, !intake.isShuttingDown else { return [] }
@@ -52,6 +58,7 @@ extension BeepbarEngine {
             if courseRuntime.watch != nil { listVisibility.wantsRefresh = true }
             return []
         }
+        guard !isChangingCourseFolders else { return [] }
         let replacement = listVisibility.replacementDue
         guard replacement || listVisibility.wantsRefresh else { return [] }
         listVisibility.replacementDue = false
@@ -61,7 +68,8 @@ extension BeepbarEngine {
               !state.courses.recoveryBlocked || listVisibility.askedByHost,
               replacement || courseListIsDue else { return [] }
         let outcome = beginRefresh()
-        return outcome.rejection == nil ? [.courses] : outcome.extra
+        // An unreadable credential takes the account with it: the list on screen goes too.
+        return outcome.rejection == nil || !outcome.extra.isEmpty ? [.courses] + outcome.extra : []
     }
 
     private var courseListIsDue: Bool {

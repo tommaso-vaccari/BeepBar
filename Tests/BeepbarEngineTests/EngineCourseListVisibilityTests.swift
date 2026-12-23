@@ -427,4 +427,83 @@ struct EngineCourseListVisibilityTests {
         #expect(h.snapshot.account.state == .notConnected && h.snapshot.courses.courses.isEmpty)
         #expect(h.snapshot.courses.freshness == .unknown && !h.snapshot.courses.isLoading)
     }
+
+    // MARK: a credential that cannot be read
+
+    /// What a host sees when `command` finds the credential unreadable.
+    private func losingTheAccount(_ command: EngineCommand) async throws -> (EngineSnapshot, Set<String>) {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        h.install.fakes.clock.advance(by: 301)
+        h.install.fakes.credentials.failLoads(with: .corrupt)
+        let before = h.snapshot.generation
+        #expect(h.engine.submit(command) == .ok)
+        await h.until { $0.generation > before }
+        let events = h.tap.all.filter { $0.generation == before + 1 }.map { "\($0.event)" }
+        return (h.snapshot, Set(events))
+    }
+
+    @Test func anUnreadableCredentialFoundByShowingTheListShowsAsForARefresh() async throws {
+        let (shown, shownEvents) = try await losingTheAccount(.setCourseListVisible(true))
+        let (asked, askedEvents) = try await losingTheAccount(.refreshCourses)
+        #expect(shown.account.state == .notConnected && asked.account.state == .notConnected)
+        #expect(shown.root.state == asked.root.state && shown.root.state != .authorized)
+        #expect(shown.courses.courses.isEmpty && shown.courses.freshness == asked.courses.freshness)
+        // `.status` is only the visibility command's own answer.
+        #expect(shownEvents.subtracting(["status"]) == askedEvents && askedEvents.contains("courses"))
+    }
+
+    // MARK: a folder rename or an Organize move in progress
+
+    private func folderOfCourse1(_ h: RunHarness) -> String? { h.snapshot.courses.courses.first { $0.id == 1 }?.folder }
+
+    /// A list loaded across a rename would put the old name back, on screen and in the folder's records.
+    @Test func showingTheListDuringARenameKeepsTheNewName() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        await applied(h, .renameCourseFolder(id: 1, name: "Mia"))
+        await h.until { $0.courses.renamingCourseID == nil }
+        h.install.fakes.clock.advance(by: 301)
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi Due"), remoteCourse(2, "Fisica")]))
+        let gate = PlainGate()
+        h.install.scopes.holdNextRename(gate)
+        await applied(h, .renameCourseFolder(id: 1, name: "Nuovo"))
+        h.install.scopes.holdNextUpserts(1)
+        await applied(h, .setCourseListVisible(true))
+        // Whatever was started reaches its write before the rename goes on.
+        if h.snapshot.courses.isLoading {
+            for await message in h.install.scopes.started where message == "upsert:1" { break }
+        }
+        gate.open()
+        await h.until { $0.courses.renamingCourseID == nil }
+        h.install.scopes.releaseUpsert()
+        await h.until { !$0.courses.isLoading && $0.courses.freshness == .current }
+        await h.engine.awaitScopeWrites()
+        #expect(folderOfCourse1(h) == "Nuovo")
+        #expect(try await h.install.database.scope(rootID: h.install.rootID, courseID: 1)?.localFolder == "Nuovo")
+        #expect(fetches(h) == 2)
+    }
+
+    @Test func theWatchsRetryWaitsForARename() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        offline(h)
+        h.install.fakes.network.update(reachable: false, constraint: .none)
+        h.install.fakes.clock.advance(by: 301)
+        await show(h)
+        await h.install.fakes.network.waitForWatchers(1)
+        let gate = PlainGate()
+        h.install.scopes.holdNextRename(gate)
+        await applied(h, .renameCourseFolder(id: 1, name: "Nuovo"))
+        online(h)
+        let before = fetches(h)
+        let pulls = h.install.fakes.network.pullCount
+        h.install.fakes.network.update(reachable: true, constraint: .none)
+        await h.install.fakes.network.waitForPulls(pulls + 1)
+        await apply(h, .acknowledgeNotifications(upToID: 0))
+        #expect(fetches(h) == before && !h.snapshot.courses.isLoading)
+        gate.open()
+        await h.until { !$0.courses.isLoading && $0.courses.loadError == nil && $0.courses.renamingCourseID == nil }
+        #expect(fetches(h) == before + 1 && folderOfCourse1(h) == "Nuovo")
+    }
 }

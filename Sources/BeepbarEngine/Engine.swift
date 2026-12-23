@@ -45,7 +45,8 @@ public enum EngineCommand: Sendable, Equatable {
     case refreshCourses
     /// Whether the host is showing the course list; not visible until told. While visible the engine
     /// refreshes a list older than five minutes or in error (after the running sync, if any) and watches
-    /// for the network after a connection failure.
+    /// for the network after a connection failure. A folder change may ask for the list while hidden
+    /// (`CourseListVisibility`).
     case setCourseListVisible(Bool)
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
@@ -737,6 +738,12 @@ public actor BeepbarEngine {
                 event = .account
             }
         case .refreshCourses:
+            // The watch's own request waits for the folders (`startDueCourseRefresh`).
+            if retryOf != nil, isChangingCourseFolders {
+                listVisibility.wantsRefresh = true
+                event = .courses
+                break
+            }
             let outcome = beginRefresh()
             // Asked by the user: a new attempt, and if it fails for the connection a new episode.
             if retryOf == nil, outcome.rejection == nil {
@@ -910,6 +917,8 @@ public actor BeepbarEngine {
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
         for event in startDueCourseRefresh() where !events.contains(event) { events.append(event) }
+        // Starting it can lose the account.
+        state.root = rootSnapshot
         reconcileIdlePhase()
         reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.

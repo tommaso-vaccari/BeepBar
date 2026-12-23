@@ -97,6 +97,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var holdScopes = false
     private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
+    private var renameGate: PlainGate?
     private var failScopes: (any Error)?
     private var failOwnership = false
     private var ownerWrite: (@Sendable () async -> Void)?
@@ -142,6 +143,9 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     func failScopeReads(with error: any Error = Injected()) { lock.withLock { failScopes = error } }
     /// Holds the next `count` upserts until `releaseUpsert`.
     func holdNextUpserts(_ count: Int) { lock.withLock { holdUpserts = count } }
+
+    /// Holds the next rename, before the store does it, until `gate` opens.
+    func holdNextRename(_ gate: PlainGate) { lock.withLock { renameGate = gate } }
 
     func releaseScopeReads() {
         let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
@@ -216,7 +220,13 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
-        lock.withLock { events.append("rename") }
+        let gate = lock.withLock { () -> PlainGate? in
+            events.append("rename")
+            defer { renameGate = nil }
+            return renameGate
+        }
+        startedContinuation.yield("rename")
+        await gate?.wait()
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
 

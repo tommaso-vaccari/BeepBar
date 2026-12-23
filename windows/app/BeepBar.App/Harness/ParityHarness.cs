@@ -63,6 +63,7 @@ internal static partial class ParityHarness
         ["WinLoading"] = Shell(page: ShellPage.Course(101)),
         ["WinSettings"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
+        ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
@@ -110,7 +111,7 @@ internal static partial class ParityHarness
             SetPanel = panel => options = options with { Panel = panel },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { },
         }, @"C:\Users\studente");
         settings.Show(tab);
         view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
@@ -133,6 +134,7 @@ internal static partial class ParityHarness
         };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+            : tab == SettingsTab.Account ? SignInCheck.RunAsync(context.Text)
             : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();

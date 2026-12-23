@@ -111,6 +111,8 @@
   <data name="SettingsPaletteNitido" xml:space="preserve"><value>Clean neutrals, high contrast</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPalettePolitecnico" xml:space="preserve"><value>University blue and Lombard sky</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPanel" xml:space="preserve"><value>Notification area panel</value><comment>Settings, General</comment></data>
+  <data name="SettingsSignInFailed" xml:space="preserve"><value>Sign-in failed. Try again.</value><comment>Settings, account: the browser did not start or the Core refused its answer</comment></data>
+  <data name="SettingsSignOutDetail" xml:space="preserve"><value>The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value><comment>Settings preview with live Core values</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Light, dark or like the rest of Windows. The pictures use the colours of the palette chosen below.</value><comment>Settings, Appearance</comment></data>
@@ -123,6 +125,9 @@
   <data name="ShellTheme" xml:space="preserve"><value>App theme</value><comment>View menu</comment></data>
   <data name="ShellThemeSystem" xml:space="preserve"><value>Use system setting</value><comment>View menu</comment></data>
   <data name="ShellView" xml:space="preserve"><value>View</value><comment>Main window, the button of the view menu</comment></data>
+  <data name="SignInRuntimeBody" xml:space="preserve"><value>BeepBar shows the sign-in page with Microsoft Edge WebView2, which is missing on this PC. Install it from Microsoft's site, then try again.</value><comment>Sign-in, the WebView2 runtime is missing</comment></data>
+  <data name="SignInRuntimeGet" xml:space="preserve"><value>Get WebView2</value><comment>Sign-in, button that opens Microsoft's download page</comment></data>
+  <data name="SignInRuntimeTitle" xml:space="preserve"><value>Signing in needs WebView2</value><comment>Sign-in, the WebView2 runtime is missing</comment></data>
   <data name="TrayFileProgress" xml:space="preserve"><value>{0} of {1} files</value><comment>{0=files done, 1=files in total} Tray panel while syncing; the Mac pair is interpolated and cannot be converted</comment></data>
   <data name="TrayFolderMoved" xml:space="preserve"><value>moved in File Explorer?</value><comment>Tray panel, the courses folder is missing (the Mac says Finder)</comment></data>
   <data name="TrayPreviewFileProgress" xml:space="preserve"><value>{0} of {1} files · {2}</value><comment>{0=files done, 1=files in total, 2=current file} Tray panel preview</comment></data>

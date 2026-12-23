@@ -69,6 +69,10 @@ public sealed unsafe class Engine : IDisposable
     /// </summary>
     public Task ShutdownReady => _shutdownReady.Task;
 
+    /// <summary>Hands over the address the sign-in ended on. It carries the token: it goes nowhere else, logs included. The outcome is in ACCOUNT.</summary>
+    public int CompleteLogin(string callbackUrl) => _disposed ? Status.State : _native.AccountCompleteLogin(_handle.DangerousGetHandle(), callbackUrl);
+    /// <summary>Forgets the token. E_BUSY while a sync runs.</summary>
+    public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>
     public int SyncAll() => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 0, 0);
     /// <summary>Asks the running sync to stop. What it already downloaded stays.</summary>

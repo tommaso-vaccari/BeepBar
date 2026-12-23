@@ -37,6 +37,7 @@ internal sealed partial class AppHost
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private MainWindow? _main;
+    private SignInWindow? _signIn;
     private CrashReport? _crash;
     private bool _quitting;
     private bool _relaunch;
@@ -57,6 +58,7 @@ internal sealed partial class AppHost
         }
     }
 
+    private static string BrowserFolder => Path.Combine(DataDirectory, "WebView2");
     private static string LookFile => Path.Combine(DataDirectory, "look.json");
     private static string Version => typeof(AppHost).Assembly.GetName().Version!.ToString(3);
 
@@ -90,6 +92,7 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
+        Task.Run(() => SignInWindow.Forget(BrowserFolder)); // what a crash or a quit left
     }
 
     public static bool IsBackground(string? arguments) => arguments?.Contains(LaunchAtLogin.BackgroundArgument, StringComparison.Ordinal) == true;
@@ -114,6 +117,7 @@ internal sealed partial class AppHost
                 Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
                 SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
                 OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
+                SignIn = SignIn,
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
@@ -178,7 +182,12 @@ internal sealed partial class AppHost
             case PanelCommand.OpenApp: OpenWindow(); return true;
             // The Core has no command for these yet: BeepBar opens where the user can go on.
             case PanelCommand.Play or PanelCommand.MarkDone: OpenWindow(ShellPage.Course(action.CourseId)); return false;
-            case PanelCommand.SignInWeBeep or PanelCommand.SignInPolimi or PanelCommand.ChooseFolder: OpenWindow(new(ShellPageKind.Settings)); return false;
+            case PanelCommand.SignInWeBeep:
+                OpenWindow(new(ShellPageKind.Settings));
+                _settings?.Show(SettingsTab.Account);
+                _settings?.SignIn();
+                return true;
+            case PanelCommand.SignInPolimi or PanelCommand.ChooseFolder: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
         }
     }
@@ -192,6 +201,37 @@ internal sealed partial class AppHost
             case ShellCommand.Stop: LiveEngine?.CancelSync(); break;
             case ShellCommand.OpenFolder: OpenFolder(); break;
         }
+    }
+
+    /// <summary>One sign-in at a time. The engine takes the address with the token, and publishes the account.</summary>
+    private async void SignIn(MoodleSite site)
+    {
+        if (_quitting || LiveEngine is null) return;
+        if (_signIn is not null) { _signIn.Activate(); return; }
+        if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
+        _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
+            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) _settings?.SignInFailed(); }, () => _settings?.SignInFailed());
+        _signIn.Closed += (_, _) => _signIn = null;
+        _signIn.Activate();
+    }
+
+    private async Task OfferRuntime()
+    {
+        if (_main?.Content is not FrameworkElement content) return;
+        if (!content.IsLoaded) // the panel has just opened the window
+        {
+            var loaded = new TaskCompletionSource();
+            content.Loaded += (_, _) => loaded.TrySetResult();
+            await loaded.Task;
+        }
+        var dialog = new ContentDialog
+        {
+            XamlRoot = content.XamlRoot, RequestedTheme = content.ActualTheme, DefaultButton = ContentDialogButton.Primary,
+            Title = _strings.GetString("SignInRuntimeTitle"), Content = _strings.GetString("SignInRuntimeBody"),
+            PrimaryButtonText = _strings.GetString("SignInRuntimeGet"), CloseButtonText = _strings.GetString("cancel_60cfce"),
+        };
+        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Windows.System.Launcher.LaunchUriAsync(new Uri(SignInWindow.RuntimeDownload)); }
+        catch (COMException error) { Debug.WriteLine(error); _settings?.SignInFailed(); } // another dialog is open
     }
 
     private void SetTheme(ShellTheme theme)
@@ -267,6 +307,7 @@ internal sealed partial class AppHost
         _quitting = true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
+        _signIn?.Leave();
         _main?.AppWindow.Hide();
         try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }

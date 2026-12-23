@@ -1,3 +1,4 @@
+using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -28,7 +29,7 @@ internal sealed partial class SettingsView : UserControl
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
         (_session, _text, _look) = (session, text, Look.Of(this));
-        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2") })
+        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Account, "account_ea4b7f") })
         {
             var item = new SelectorBarItem { Text = text(key), Tag = tab };
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
@@ -65,6 +66,7 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Clear();
         (_rows, _follow) = (0, null);
         if (page.Tab == SettingsTab.General) General(page);
+        else if (page.Account is { } account) Account(account);
         else Appearance(page);
         if (string.IsNullOrEmpty(id)) return;
         UpdateLayout();
@@ -101,6 +103,42 @@ internal sealed partial class SettingsView : UserControl
         Card("courses_e69edf", null, Choice("courses_e69edf", "settings.segment[0]", page => page.Options.Panel.Grid ? 1 : 0, index => _session.SetPanel(_shown!.Options.Panel with { Grid = index == 1 }), "list_ead496", "grid_a1b9db"));
         Card("progress_bd7c8a", _text("bars_and_pie_use_the_course_colour_the_state_is_3fc3df"), Choice("progress_bd7c8a", "settings.segment[1]", page => (int)page.Options.Panel.Progress,
             index => _session.SetPanel(_shown!.Options.Panel with { Progress = (PanelProgress)index }), "histogram_07b86a", "pie_23fe3d", "hidden_6b2a16"));
+    }
+
+    // ----- Account -----
+
+    private void Account(SettingsAccount account)
+    {
+        Title(null, string.Format(_text("materials_b71c50"), account.Platform));
+        var signOut = account.CanSignOut ? Button("sign_out_362571", "settings.account.signOut", ConfirmSignOut) : null;
+        Button? signIn = null;
+        if (account.SignIn is { } label)
+        {
+            signIn = new Button { Content = label, Style = (Style)Application.Current.Resources["AccentButtonStyle"], IsEnabled = !account.IsBusy };
+            AutomationProperties.SetAutomationId(signIn, "settings.account.signIn");
+            signIn.Click += (_, _) => _session.SignIn();
+        }
+        if (signOut is not null) signOut.IsEnabled = !account.IsBusy;
+        var busy = account.IsBusy ? new ProgressRing { Width = 20, Height = 20, MinWidth = 0, MinHeight = 0 } : null;
+        var dot = Look.Dot(8, _look.Brush(account.State switch { AccountState.Connected => "Ok", AccountState.Expired => "Warn", _ => "Tertiary" }));
+        var picture = new PersonPicture { Width = 40, Height = 40, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
+        AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
+        Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot);
+    }
+
+    private async void ConfirmSignOut()
+    {
+        if (_shown?.Account is not { } account) return;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
+            Title = string.Format(_text("sign_out_of_the_account_7ab7f0"), account.Platform),
+            Content = new TextBlock { Text = _text("SettingsSignOutDetail"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = _text("sign_out_a08d90"), CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Close,
+        };
+        AutomationProperties.SetAutomationId(dialog, "settings.account.confirm");
+        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) _session.SignOut(); }
+        catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); } // another dialog is open
     }
 
     // ----- Appearance -----
@@ -202,26 +240,26 @@ internal sealed partial class SettingsView : UserControl
 
     // ----- Parts -----
 
-    private void Title(string key)
+    private void Title(string? key, string? name = null)
     {
-        var title = _look.Text(_text(key), "BodyStrongLarge");
+        var title = _look.Text(name ?? _text(key!), "BodyStrongLarge");
         title.Margin = new Thickness(0, _body.Children.Count == 0 ? 8 : 24, 0, 8);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         _body.Children.Add(title);
     }
 
-    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null)
+    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null)
     {
         var words = new StackPanel { Children = { _look.Text(name ?? _text(key!), "Body") } };
         if (detail is not null)
         {
             var text = _look.Text(detail, "Caption", "Secondary");
             text.TextWrapping = TextWrapping.Wrap;
-            words.Children.Add(text);
+            words.Children.Add(dot is null ? text : Look.Row(8, dot, text, null));
         }
         var card = new Border
         {
-            Child = Look.Row(16, null, words, control), MinHeight = RowHeight, Padding = new Thickness(18, 10, 18, 10), CornerRadius = Look.SmallRadius,
+            Child = Look.Row(16, leading, words, control), MinHeight = RowHeight, Padding = new Thickness(18, 10, 18, 10), CornerRadius = Look.SmallRadius,
             Background = _look.Brush("Surface"), BorderBrush = _look.Brush("Hairline"), BorderThickness = new Thickness(1),
         };
         AutomationProperties.SetAutomationId(card, $"settings.row[{_rows++}]");

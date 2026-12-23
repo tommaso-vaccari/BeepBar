@@ -42,6 +42,7 @@ WinPlayer
 WinQuickLook
 WinQuickLookDark
 WinSettings
+WinSettingsAccount
 WinSettingsAspetto
 WinSettingsAspettoCarta
 WinSettingsAspettoDark

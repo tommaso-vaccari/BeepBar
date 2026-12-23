@@ -100,11 +100,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     // those computed properties depend on anything else, add a matching
     // `didSet { refreshMenuBarSnapshot() }` to that property too, or the menu bar will silently
     // go stale instead of crashing loudly.
-    private(set) nonisolated(unsafe) var menuBarSnapshot = MenuBarSnapshot(title: "", detail: "", actionTitle: "", openTitle: "", quitTitle: "", recordingsTitle: "", recordingLines: [])
+    nonisolated(unsafe) var menuBarSnapshot = MenuBarSnapshot(title: "", detail: "", actionTitle: "", openTitle: "", quitTitle: "", recordingsTitle: "", recordingLines: [])
     /// Main-actor push; AppKit callbacks read only the snapshot and hop for actions.
     var onMenuBarIconChange: (@MainActor (MenuBarIconState) -> Void)?
-    private var lastMenuBarIcon: MenuBarIconState?
-    private var lastMenuBarIconLabel: String?
     /// Pushes a new panel snapshot while the panel is open (`isMenuPanelShown`), so it redraws in
     /// place; nothing is pushed while it is closed (quiet at rest). Set by `MenuPanelController`'s
     /// owner on the main actor.
@@ -119,29 +117,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     @Published private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram {
         didSet { if menuPanelProgressStyle != oldValue { refreshMenuBarSnapshot() } }
     }
-    /// Account- and root-scoped timing survives `.failed`, whose `lastSyncSummary` is nil (#347).
-    private var panelLastSuccess: Date?
-    private var panelNextAttempt: Date? {
-        didSet { if panelNextAttempt != oldValue { refreshMenuBarSnapshot() } }
-    }
-    /// Session expiry pushed by the existing Recordings lifecycle (#347).
-    private var panelPolimiExpiration: Date? {
-        didSet { if panelPolimiExpiration != oldValue { refreshMenuBarSnapshot() } }
-    }
-    /// The lecture «In aula» ticked, until panel close or an accepted reversal (#347).
-    private var menuPanelUndo: MenuPanelUndo? {
-        didSet { if menuPanelUndo != oldValue { refreshMenuBarSnapshot() } }
-    }
-    /// The Recordings controller's switch and Polimi session as its publishers last sent them
-    /// (`makeRecordings`); `nil` until the controller exists, when the saved switch stands in.
-    private var panelRecordingsEnabled: Bool? {
-        didSet { if panelRecordingsEnabled != oldValue { refreshMenuBarSnapshot() } }
-    }
-    private var panelRecordingsNeedsSignIn = false {
-        didSet { if panelRecordingsNeedsSignIn != oldValue { refreshMenuBarSnapshot() } }
-    }
     private var recordingsPanelSubscriptions: [AnyCancellable] = []
-    private var panelManualLessons = ManualWebexLessons()
     nonisolated static let menuPanelLayoutKey = "io.github.tvaccari.beepbar.menu-panel-layout.v1"
     nonisolated static let menuPanelProgressKey = "io.github.tvaccari.beepbar.menu-panel-progress.v1"
 #if DEBUG
@@ -236,7 +212,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet {
             // Update on state transitions, never on a panel open (#347).
             if let summary = lastSyncSummary, summary.failures == 0 {
-                panelLastSuccess = summary.completedAt
+                menu.lastSuccess = summary.completedAt
             }
             refreshMenuBarSnapshot()
         }
@@ -252,8 +228,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 resetCourseMaterials()
                 // A never-synced folder must not inherit the previous folder's success or retry
                 // while its persisted state is restored, or in later failed states (#347).
-                panelLastSuccess = nil
-                panelNextAttempt = nil
+                menu.lastSuccess = nil
+                menu.nextAttempt = nil
             }
             refreshMenuBarSnapshot()
         }
@@ -347,7 +323,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             resetCourseMaterials()
             if oldValue != nil {
                 terminal.forgetRuns()
-                clearPanelIdentity()
+                menu.clearIdentity()
             }
             // A recordings follow-up belongs to the account it started for (its owner namespace
             // and keys): another account, or none, stops it and publishes nothing.
@@ -382,7 +358,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             if recordingsOn, recordingsStorage == nil,
                let data = operationDefaults.data(forKey: RecordingsController.manualLessonsKey(owner: userID)),
                let linked = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) {
-                updatePanelManualLessons(linked)
+                menu.updateManualLessons(linked)
             }
             watchSummaries = recordingsOn ? RecordingsController.storedWatchSummaries(in: operationDefaults, owner: userID) ?? [:] : [:]
         }
@@ -420,7 +396,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Test seams for the sidebar tests: set what the page reads, as a commit or a rename would.
     func setWatchSummariesForTesting(_ summaries: [RecmanCourseKey: CourseWatchSummary]) { watchSummaries = summaries }
     /// The panel harness's watched shares per course (the board's NAML «38%»).
-    var watchedPercentForTesting: [Int64: Int] = [:] { didSet { panelCoursesRevision += 1 } }
+    var watchedPercentForTesting: [Int64: Int] = [:] { didSet { menu.coursesChanged() } }
     /// First launch has no stored credential. The shared shell sample sets one, which makes the
     /// onboarding's site choice read as busy (dimmed, disabled), so the onboarding harness clears it.
     func clearStoredCredentialForPreview() { hasStoredCredential = false; accountState = .notConnected }
@@ -510,6 +486,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var followUpActivityHold: Duration = .seconds(120)
     private lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomaticSync() ?? .finished }
     private lazy var terminal = TerminalService(host: self)
+    private lazy var menu = MenuBarPresenter(host: self)
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -571,7 +548,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     private var engineAccountEpoch: UInt64 { engineHost.engine.snapshot().account.accountEpoch }
     /// The state before the run on screen: the icon shows success only for a new result.
-    private var stateBeforeSync: AppSyncState?
+    var stateBeforeSync: AppSyncState?
     private let automaticSyncEnvironment: AutomaticSyncEnvironment
     var rootID: UUID? {
         didSet {
@@ -749,7 +726,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         siteInfo = nil
         hasStoredCredential = false
         accountState = .notConnected
-        clearPanelIdentity()
+        menu.clearIdentity()
         retireAccount()
         publishSyncState(.loginRequired)
         configureBackgroundScheduler()
@@ -1176,9 +1153,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// The Recordings switch and Polimi session as the controller's publishers would send them.
     func setMenuPanelRecordingsForTesting(enabled: Bool, needsSignIn: Bool = false, expiration: Date? = nil) {
-        panelPolimiExpiration = expiration
-        panelRecordingsEnabled = enabled
-        panelRecordingsNeedsSignIn = needsSignIn
+        menu.polimiExpiration = expiration
+        menu.recordingsEnabled = enabled
+        menu.recordingsNeedsSignIn = needsSignIn
     }
 
     /// The panel's layout and progress style without touching the saved preference.
@@ -1305,7 +1282,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // with a credential: no sync may run to enforce the age limit.
         if Self.credentialIsGone(credential) {
             resetCourseMaterials()
-            clearPanelIdentity(); retireAccount()
+            menu.clearIdentity(); retireAccount()
         } else { pruneExpiredCourseList() }
         switch credential {
         case .present:
@@ -1458,12 +1435,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Combine delivers on the setter's thread: the controller is `@MainActor`.
         recordingsPanelSubscriptions = [
             controller.$storedManualLessons.dropFirst().sink { [weak self] value in
-                self?.updatePanelManualLessons(value)
+                self?.menu.updateManualLessons(value)
             },
-            controller.$isEnabled.sink { [weak self] value in self?.panelRecordingsEnabled = value },
-            controller.$sessionExpiration.sink { [weak self] value in self?.panelPolimiExpiration = value },
+            controller.$isEnabled.sink { [weak self] value in self?.menu.recordingsEnabled = value },
+            controller.$sessionExpiration.sink { [weak self] value in self?.menu.polimiExpiration = value },
             controller.$access.sink { [weak self] value in
-                self?.panelRecordingsNeedsSignIn = if case .needsSignIn = value { true } else { false }
+                self?.menu.recordingsNeedsSignIn = if case .needsSignIn = value { true } else { false }
             },
         ]
         // A menu Play that failed with no Recordings page on screen (session lapsed, lecture
@@ -1565,7 +1542,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         await credentialVault.invalidate()
         notificationCoordinator.clearFailure()
         siteInfo = nil
-        clearPanelIdentity()
+        menu.clearIdentity()
         retireAccount()
         courseLoadError = nil
         hasStoredCredential = false
@@ -1574,10 +1551,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         configureBackgroundScheduler()
         // Whether or not it was on in this launch: a session saved in an earlier one goes too.
         recordings.turnOff()
-    }
-
-    var menuBarTitle: String {
-        visibleDataSaverPause?.title ?? syncState.title
     }
 
     /// The "Risparmio dati" pause when it is what the window and the menu should show.
@@ -1589,288 +1562,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         SchedulePauseCopy.stands(in: syncState, isActive: syncActive) ? pause : nil
     }
 
-    var menuBarActionTitle: String {
-        switch menuBarAction {
-        case .cancelSync: tr("Annulla sincronizzazione", "Cancel sync")
-        case .openConflicts: tr("Apri conflitti", "Open conflicts")
-        case .signIn: accountState == .expired ? tr("Accedi di nuovo", "Sign in again") : tr("Accedi", "Sign in")
-        case .retryCredentialStorage: tr("Riprova", "Retry")
-        case .retryRecovery: tr("Riprova recupero", "Retry recovery")
-        case .openSettings: tr("Apri Impostazioni", "Open Settings")
-        case .synchronize: tr("Sincronizza ora", "Sync now")
-        }
-    }
-
-    private func refreshMenuBarSnapshot() {
-        // `language` mirrors `AppLanguage.current` (both set in `init` and `setLanguage`); reading
-        // the property lets a test check an English menu without switching the process-global
-        // language.
-        let recordings = Self.recordingMenuSection(recordingMenuLines, language: language)
-        menuBarSnapshot = MenuBarSnapshot(
-            title: menuBarTitle,
-            detail: menuBarDetail,
-            actionTitle: menuBarActionTitle,
-            openTitle: tr("Apri BeepBar", "Open BeepBar"),
-            quitTitle: tr("Esci da BeepBar", "Quit BeepBar"),
-            recordingsTitle: recordings.title,
-            recordingLines: recordings.lines
-        )
-        // The panel and the icon (wave 4, issue #347). The cards are built only while the panel
-        // is open (and at its opening, `refreshMenuPanel`): a closed panel costs one state
-        // resolution per refresh, nothing proportional to the courses (quiet at rest).
-        let inputs = menuPanelInputs(includeCourses: isMenuPanelShown)
-        menuBarSnapshot.iconState = MenuBarIconState.from(syncState, pause: visibleDataSaverPause,
-            progress: progressStore.progress,
-            pendingChoices: PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count) > 0,
-            recordingsSignInExpired: (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)) && panelRecordingsNeedsSignIn)
-        // A restored earlier success (cancel, deferred run, folder replacement) must not pop.
-        // stateBeforeSync is captured before publishing the running state; activeOperationID's
-        // existing didSet refreshes again when the operation ends.
-        if case .synced = syncState, activeOperationID != nil, syncState != stateBeforeSync {
-            menuBarSnapshot.iconSyncSucceeded = true
-        }
-        else { menuBarSnapshot.iconSyncSucceeded = false }
-        if isMenuPanelShown || lastMenuPanel == nil {
-            let panel = makeMenuPanelSnapshot(inputs)
-            lastMenuPanel = panel
-            if isMenuPanelShown, panel != lastPushedMenuPanel {
-                lastPushedMenuPanel = panel
-                onMenuPanelChange?(panel)
-            }
-        }
-        menuBarSnapshot.panel = lastMenuPanel ?? .empty
-        let icon = menuBarSnapshot.iconState
-        let label = icon.accessibilityText
-        if lastMenuBarIcon != icon || lastMenuBarIconLabel != label {
-            lastMenuBarIcon = icon
-            lastMenuBarIconLabel = label
-            onMenuBarIconChange?(icon)
-        }
-    }
-
     // MARK: Menu bar panel (wave 4, issue #347)
 
-    /// The last panel built (`menuBarSnapshot.panel` keeps it across refreshes made while the
-    /// panel is closed) and the last one pushed to the open panel, so an identical publication is
-    /// never pushed twice (AGENTS.md principle 4).
-    private var panelCoursesRevision = 0
-    private struct PanelCoursesInputs: Equatable {
-        let revision: Int
-        let summary: SyncSummaryIdentity?
-        let recordings: Bool
-        let colors: Int
-        let language: String
-        let includeManual: Bool
-    }
-    private struct PanelCourses {
-        let courses: [MenuPanelCourseInput]
-        let lessonsToWatch: Int?
-        let failedCourse: String?
-    }
-    private struct PanelCardsInputs: Equatable {
-        let courses: PanelCoursesInputs
-        let state: ShellSyncState
-        let layout: MenuPanelLayout
-        let progress: MenuPanelProgressStyle
-        let undo: Int64?
-        let includesCourses: Bool
-    }
-    private let panelCourseCache = DerivedValueCache<PanelCoursesInputs, PanelCourses>()
-    private let panelCardCache = DerivedValueCache<PanelCardsInputs, (cards: [MenuPanelCard], detail: String)>()
-    private func panelCoursesKey(includeManual: Bool = true) -> PanelCoursesInputs {
-        .init(revision: panelCoursesRevision, summary: lastSyncSummary.map(SyncSummaryIdentity.init),
-            recordings: menuPanelRecordingsOn, colors: courseColorRevision, language: BeepbarStyle.locale.identifier, includeManual: includeManual)
-    }
-
-    /// Progress changes only the panel header; course cards retain their arrays and formatted text.
-    private func makeMenuPanelSnapshot(_ inputs: MenuPanelInputs) -> MenuPanelSnapshot {
-        let projection = panelCardCache.value(for: .init(courses: panelCoursesKey(), state: inputs.state, layout: inputs.layout,
-            progress: inputs.progressStyle, undo: inputs.undoCourseID, includesCourses: !inputs.courses.isEmpty)) { _ in
-            (inputs.courses.map { MenuPanelModel.card($0, inputs: inputs) },
-             MenuPanelModel.sectionDetail(state: inputs.state, courses: inputs.courses))
-        }
-        return MenuPanelModel.make(inputs, cachedCards: projection.cards, cachedDetail: projection.detail)
-    }
-
-    private func updatePanelManualLessons(_ lessons: ManualWebexLessons) {
-        guard panelManualLessons != lessons else { return }
-        panelManualLessons = lessons
-        panelCoursesRevision &+= 1
-        if isMenuPanelShown { refreshMenuBarSnapshot() }
-    }
 #if DEBUG
-    func setPanelManualLessonsForTesting(_ lessons: ManualWebexLessons) { updatePanelManualLessons(lessons) }
+    func setPanelManualLessonsForTesting(_ lessons: ManualWebexLessons) { menu.updateManualLessons(lessons) }
 #endif
-
-    private var lastMenuPanel: MenuPanelSnapshot?
-    private var lastPushedMenuPanel: MenuPanelSnapshot?
-
-    /// Whether Recordings is on for the panel: Polimi only, then the controller's switch as its
-    /// publisher last sent it, else the saved switch (which never creates the controller).
-    private var menuPanelRecordingsOn: Bool {
-        selectedSite.university == .polimi
-            && (panelRecordingsEnabled ?? recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
-    }
-
-    /// Reads the controller into the panel's plain inputs. Memory only: no network, disk or
-    /// database access (the summaries are the Recordings controller's last push). The course
-    /// list is the sidebar's (`ShellSidebarModel.groups`), so names, order and hues match.
-    func menuPanelInputs(includeCourses: Bool = true, now: Date = PreviewClock.now) -> MenuPanelInputs {
-        let summary = lastSyncSummary
-        let recordingsOn = menuPanelRecordingsOn
-        let source = courses.isEmpty ? lastRunCourses : courses
-        let data = panelCourseCache.value(for: panelCoursesKey(includeManual: includeCourses)) { _ in
-            makePanelCourses(source: source, summary: summary, recordingsOn: recordingsOn, includeManual: includeCourses)
-        }
-        let lessonsToWatch = data.lessonsToWatch
-        let pending = PendingChoicesSection.count(conflicts: conflicts.count, remoteChanges: remoteChanges.count)
-        var state = ShellSyncState.resolve(.init(
-            syncState: syncState,
-            isSyncActive: isSyncActive,
-            dataSaverPaused: visibleDataSaverPause != nil,
-            pendingChoices: pending,
-            recordingsEnabled: recordingsOn,
-            polimiSignInNeeded: recordingsOn && panelRecordingsNeedsSignIn,
-            lessonsToWatch: lessonsToWatch
-        ))
-#if DEBUG
-        if let menuPanelStateOverride { state = menuPanelStateOverride }
-#endif
-        let progress = progressStore.progress
-        let fraction: Double? = state == .syncing && progress.total > 0 ? Double(progress.completed) / Double(progress.total) : nil
-        let time = { (date: Date) in AccountPresentation.syncTimeText(date, now: now, calendar: .current, locale: BeepbarStyle.locale) }
-        let retry = panelNextAttempt.map { max($0, now) }
-        var lastSync = panelLastSuccess.map(time)
-#if DEBUG
-        if menuPanelStateOverride != nil, lastSync == nil { lastSync = "10:42" }
-#endif
-        var presentation = ShellSyncPresentation.make(state, .init(
-            lastSync: lastSync,
-            newFiles: summary?.added ?? 0,
-            pendingChoices: pending,
-            progress: state == .syncing ? Self.progressDetail(progress) : nil,
-            retryAt: retry.map(time),
-            failedCourse: data.failedCourse,
-            folder: rootURL.map(CoursesTableModel.displayPath(of:))
-        ))
-        // The panel draws the subtitle, not `line`, which carries this text in the shared
-        // presentation. A new root must visibly say it has never been synced (#347).
-        if case .readyUnchecked = syncState, lastSync == nil, state == .ok || state == .norec {
-            presentation.subtitle = tr("Non ancora sincronizzato", "Not synced yet")
-        }
-        // A failure has no summary, but must not erase this root's last success or scheduled retry.
-        // Keep this panel copy local: the shared toolbar presentation keeps its own layout (#347).
-        if case .failed = syncState {
-            var detail = presentation.subtitle
-            if state != .webeep, let lastSync {
-                detail += tr(" · ultimo aggiornamento: \(lastSync)", " · last updated: \(lastSync)")
-            }
-            if state != .incomplete, state != .offline, let retry {
-                detail += tr(" · riprovo alle \(time(retry))", " · retrying at \(time(retry))")
-            }
-            presentation.subtitle = detail
-        }
-        var inputs = MenuPanelInputs(
-            state: state, presentation: presentation, syncFraction: fraction,
-            menuAction: menuBarAction, menuActionTitle: menuBarActionTitle,
-            canSynchronize: canSynchronize, hasRoot: rootURL != nil,
-            layout: menuPanelLayout, progressStyle: menuPanelProgressStyle,
-            undoCourseID: menuPanelUndo?.courseID,
-            polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
-        // #621: a student who only uses the menu bar is told that sync is waiting on the folder.
-        if let rootPrompt, let line = rootPrompt.menuLine {
-            inputs.folderBanner = MenuPanelBanner(title: line.text(for: language), subtitle: rootPrompt.title.text(for: language),
-                                                  button: tr("Apri BeepBar", "Open BeepBar"), action: .folderPrompt)
-        }
-        guard includeCourses else { return inputs }
-        inputs.courses = data.courses
-        return inputs
-    }
-
-    /// Enrollment parsing, summaries and latest-file lookups run once when those inputs change.
-    private func makePanelCourses(source: [RemoteCourseSummary], summary: SyncCompletionSummary?, recordingsOn: Bool, includeManual: Bool) -> PanelCourses {
-        // Lessons linked on a course page (`WeBeepLinkedRecordings`) count only for a course
-        // whose archive summary (the saved one at launch, with no page opened) has no recordings.
-        let manual = recordingsOn && includeManual ? panelManualLessons.applyingVisibility { courseID in
-            let key = source.first { $0.id == courseID }.flatMap(RecmanCourseKey.init(course:))
-            return .init(hasKey: key != nil, recordings: nil, isLoading: false, hasProblem: false, storedTotal: key.flatMap { watchSummaries[$0]?.total })
-        }.summaries() : [:]
-        let enabled = source.filter { enabledCourseIDs.contains($0.id) }
-        // Lessons left to watch, only when every synced course's summary is known: a partial
-        // count would let the state claim «tutto visto» too early (`caughtup`).
-        var lessonsToWatch: Int?
-        if recordingsOn {
-            let eligible = enabled.filter { RecmanCourseKey(course: $0) != nil || manual[$0.id] != nil }
-            let known = eligible.compactMap { course -> CourseWatchSummary? in
-                let key = RecmanCourseKey(course: course)
-                let archive = key.flatMap { watchSummaries[$0] }
-                if key != nil && archive == nil { return nil }
-                if let linked = manual[course.id] { return archive?.including(linked) ?? linked }
-                return archive
-            }
-            if !eligible.isEmpty, known.count == eligible.count {
-                lessonsToWatch = known.reduce(0) { $0 + max(0, $1.total - $1.done) }
-            }
-        }
-        let perCourse = Dictionary((summary?.perCourse ?? []).map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
-        let links = ShellSidebarModel.groups(courses: source.map { (id: $0.id, name: $0.displayName) }, enabledIDs: enabledCourseIDs, chosen: chosenCourseHues(for: source.map(\.id))).synced
-        let byID = Dictionary(source.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let owner = recordingsOwnerUserID
-        let courseInputs = links.map { link -> MenuPanelCourseInput in
-            let key = recordingsOn ? byID[link.id].flatMap(RecmanCourseKey.init(course:)) : nil
-            let archive = key.flatMap { watchSummaries[$0] }
-            let watch = manual[link.id].map { archive?.including($0) ?? $0 } ?? archive
-            var target: RecordingMenuTarget?
-            if let key, let owner, let next = watch?.next, RecordingsController.validatedNext(next, for: key) {
-                target = RecordingMenuTarget(owner: owner, courseID: link.id, key: key)
-            }
-            let counts = perCourse[link.id]
-            return MenuPanelCourseInput(
-                id: link.id, abbreviation: link.abbreviation, name: link.name, hueIndex: link.hueIndex,
-                key: key, summary: watch, playTarget: target,
-                canMarkAttended: archive.map { $0.done < $0.total } ?? false,
-                archiveUnknown: key != nil && archive == nil,
-                nextTitle: watch?.next.map(RecordingsPresentation.title),
-                nextRecordingID: watch?.next?.id,
-                nextMinutes: watch?.next.flatMap { RecmanRecording.minutes(inDuration: $0.duration) },
-                nextWatchedPercent: watchedPercent(of: watch?.next, courseID: link.id),
-                newFiles: counts?.added ?? 0,
-                latestFileName: counts?.items.last(where: { $0.kind == .added })?.name)
-        }
-        return PanelCourses(courses: courseInputs, lessonsToWatch: lessonsToWatch,
-            failedCourse: MenuPanelModel.failedCourse(summary, abbreviations: Dictionary(links.map { ($0.id, $0.abbreviation) }, uniquingKeysWith: { first, _ in first }), enabledIDs: enabledCourseIDs))
-    }
-
-    /// The watched share of a course's next lecture from the entries the recordings model already
-    /// committed in memory (no read, no write), as a whole percent in 1...99. Nil when the model has
-    /// not loaded that listing yet: the card then shows the length, as before.
-    private func watchedPercent(of next: RecmanRecording?, courseID: Int64) -> Int? {
-        #if DEBUG
-        if let demo = watchedPercentForTesting[courseID] { return demo }
-        #endif
-        guard let next, let entry = recordingsStorage?.watchProgress.entries[RecordingsStudyState.identity(next)], !entry.isCompleted else { return nil }
-        let percent = Int((entry.furthest * 100).rounded())
-        return (1...99).contains(percent) ? percent : nil
-    }
-
-    /// None of the previous identity's timing, session or Undo may reach the next panel (#347).
-    private func clearPanelIdentity() {
-        updatePanelManualLessons(ManualWebexLessons())
-        panelLastSuccess = nil
-        panelNextAttempt = nil
-        panelPolimiExpiration = nil
-        menuPanelUndo = nil
-    }
-
-    /// The panel is opening: rebuild it from memory so «alle 10:42» and «riprovo alle» are
-    /// current. `MenuPanelController.show` sets `isMenuPanelShown` right after; the build here
-    /// includes the cards whatever that flag says.
-    func refreshMenuPanel() {
-        let panel = makeMenuPanelSnapshot(menuPanelInputs())
-        lastMenuPanel = panel
-        lastPushedMenuPanel = panel
-        menuBarSnapshot.panel = panel
-    }
 
     /// The layout switch: saved at once (a small preference write on the student's own click).
     func setMenuPanelLayout(_ layout: MenuPanelLayout) {
@@ -1899,11 +1595,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #endif
     }
 
-    /// The panel closed: «Annulla» is offered only while the panel that showed the tick is open.
-    func clearMenuPanelUndo() {
-        menuPanelUndo = nil
-    }
-
     /// The panel's banner button, each to the place that settles it: the choices to make, a
     /// WeBeep or Polimi sign-in, the folder in Settings.
     func performMenuPanelBanner(_ action: ShellSyncPresentation.Action) {
@@ -1921,43 +1612,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    /// «In aula»: ticks the course's latest lecture not done yet, through the same `setDone`
-    /// path as the window's checkbox, and keeps it for «Annulla». Returns `false` when it can't
-    /// (listing not loaded, nothing editable): the caller opens the course page instead.
-    func markAttendedFromMenuPanel(courseID: Int64, key: RecmanCourseKey) -> Bool {
-        guard menuPanelRecordingsOn, let controller = recordingsStorage, controller.canEditProgress,
-              let recordings = controller.listing(for: key)?.recordings else { return false }
-        let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
-        guard let lecture = MenuPanelModel.attendedLecture(recordings, row: values.row(for:)) else { return false }
-        guard controller.setDone(lecture, true) else { return false }
-        menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
-        return true
-    }
-
-    /// The hero's «Fatta»: ticks that specific lecture through the same `setDone` path and keeps it
-    /// for «Annulla». `false` when it can't (listing not loaded, already done, not editable).
-    func markRecordingDoneFromMenuPanel(courseID: Int64, key: RecmanCourseKey, recordingID: String) -> Bool {
-        guard menuPanelRecordingsOn, let controller = recordingsStorage, controller.canEditProgress,
-              let recordings = controller.listing(for: key)?.recordings else { return false }
-        let values = RecordingsPresentation.WatchValues(controller.watchProgress, canEdit: controller.canEditProgress)
-        guard let lecture = MenuPanelModel.recording(withID: recordingID, in: recordings, row: values.row(for:)) else { return false }
-        guard controller.setDone(lecture, true) else { return false }
-        menuPanelUndo = MenuPanelUndo(courseID: courseID, recording: lecture)
-        return true
-    }
-
-    /// «Annulla»: un-ticks the lecture «In aula» ticked, when it is still that course's.
-    func undoAttendedFromMenuPanel(courseID: Int64) {
-        guard let undo = menuPanelUndo, undo.courseID == courseID else { return }
-        guard let controller = recordingsStorage else { return }
-        let reversal = controller.undoDoneAfterPendingSave(undo.recording)
-        Task { @MainActor [weak self] in
-            let accepted = await reversal.value
-            // A refused reversal remains retryable; never clear a newer mark (#347).
-            if accepted, self?.menuPanelUndo == undo { self?.menuPanelUndo = nil }
-        }
-    }
-
     /// The most recordings lines the menu shows: past ten courses the menu would outgrow its
     /// purpose (a glance), and the window has them all.
     nonisolated static let maxRecordingMenuLines = 10
@@ -1968,7 +1622,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// nothing when no summary is known (every launch without Recordings), since the pure builder
     /// returns before any course.
     private func recordingMenuInputsChanged() {
-        panelCoursesRevision &+= 1
+        menu.coursesChanged()
         courseArtwork.configure(scope: .init(site: selectedSite.id, account: siteInfo?.userID),
             courses: courses.isEmpty ? lastRunCourses : courses, enabled: enabledCourseIDs,
             loader: { [weak self] url in
@@ -2122,25 +1776,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
-    /// One short line for the status menu; the full sentences live in the window.
-    private var menuBarDetail: String {
-        if let pause = visibleDataSaverPause { return pause.compactDetail }
-        return switch syncState {
-        case .starting: tr("Preparazione…", "Preparing…")
-        case .loginRequired: tr("Collega il tuo account", "Connect your account")
-        case .needsFolder: tr("Scegli la cartella dei materiali", "Choose the materials folder")
-        case .readyUnchecked: tr("Nessun controllo eseguito", "Not checked yet")
-        case .checking: tr("Verifica delle novità…", "Checking for new materials…")
-        case .syncing: Self.progressDetail(progressStore.progress) ?? tr("In corso…", "In progress…")
-        case .cancelling: tr("Attendi…", "Please wait…")
-        case .synced(let summary): summary.compactDetail
-        case .conflicts: tr("Scegli quale versione tenere", "Choose which version to keep")
-        case .partial: tr("Alcuni materiali non aggiornati", "Some materials not updated")
-        case .failed(let failure): failure.compactDetail
-        case .recoveryBlocked: tr("Recupero locale non completato", "Local recovery not completed")
-        }
-    }
-
     nonisolated static func progressDetail(_ progress: SyncProgress) -> String? {
         guard progress.total > 0 else { return nil }
         let files = tr("\(progress.completed) di \(progress.total) file", "\(progress.completed) of \(englishCount(progress.total, "file", "files"))")
@@ -2148,24 +1783,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let received = transfer.received.formatted(.byteCount(style: .file).locale(BeepbarStyle.locale))
         let total = transfer.total.formatted(.byteCount(style: .file).locale(BeepbarStyle.locale))
         return tr("\(files) · download \(received) di \(total)", "\(files) · downloading \(received) of \(total)")
-    }
-
-    private var menuBarAction: MenuBarAction {
-        let account: MenuBarAccountCondition
-        if case .failed(.credentialUnavailable) = syncState {
-            account = .credentialUnavailable
-        } else if accountState != .connected || !hasStoredCredential {
-            account = .loginRequired
-        } else {
-            account = .connected
-        }
-        return MenuBarActionPolicy.action(
-            syncActive: isSyncActive,
-            recoveryBlocked: recoveryBlocked,
-            hasConflicts: !conflicts.isEmpty,
-            account: account,
-            hasRoot: rootURL != nil
-        )
     }
 
     /// Whether a sync is running; picks "Annulla" over "Sincronizza ora" in the window.
@@ -2981,7 +2598,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         authenticationFeedback = nil
         resetCourseMaterials()
-        clearPanelIdentity()
+        menu.clearIdentity()
         selectedSite = site
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
         siteInfo = nil
@@ -3111,7 +2728,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    private var operationDefaults: UserDefaults {
+    var operationDefaults: UserDefaults {
 #if DEBUG
         if let testDefaults { return testDefaults }
 #endif
@@ -3155,7 +2772,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // relaunch with an expired sign-in, the engine compares with what is on disk (#464).
             var kept = previousUserID == userID
             if previousUserID == nil { kept = await self.engineHost.engine.lastSignInKeptSavedResults }
-            if !kept { self.clearPanelIdentity() }
+            if !kept { self.menu.clearIdentity() }
             self.retireAccount(keepingList: true)
             self.siteInfo = siteInfo
             // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
@@ -3381,8 +2998,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         let pause = sync.schedule.pause.map(Self.dataSaverPause)
         if pause != dataSaverPause { dataSaverPause = pause }
-        if panelNextAttempt != sync.nextAutomaticRun {
-            panelNextAttempt = sync.nextAutomaticRun
+        if menu.nextAttempt != sync.nextAutomaticRun {
+            menu.nextAttempt = sync.nextAutomaticRun
             refreshMenuBarSnapshot()
         }
         if sync.schedule != old.schedule { configureBackgroundScheduler() }
@@ -3802,4 +3419,22 @@ extension WeBeepAuthenticationController: TerminalHost {
         let identity = CourseListSnapshot.Identity(siteID: site.id, rootID: rootID, token: token)
         return SavedCourseListRead(snapshot: await courseListStore.readOnlySnapshot(expecting: identity))
     }
+}
+
+extension WeBeepAuthenticationController: MenuBarSource {
+    private func refreshMenuBarSnapshot() { menu.refresh() }
+    var menuBarTitle: String { menu.menuBarTitle }
+    var menuBarActionTitle: String { menu.menuBarActionTitle }
+    private var menuBarAction: MenuBarAction { menu.menuBarAction }
+    private var menuPanelRecordingsOn: Bool { menu.menuPanelRecordingsOn }
+    func menuPanelInputs(includeCourses: Bool = true, now: Date = PreviewClock.now) -> MenuPanelInputs {
+        menu.menuPanelInputs(includeCourses: includeCourses, now: now)
+    }
+    func refreshMenuPanel() { menu.refreshMenuPanel() }
+    func clearMenuPanelUndo() { menu.clearMenuPanelUndo() }
+    func markAttendedFromMenuPanel(courseID: Int64, key: RecmanCourseKey) -> Bool { menu.markAttendedFromMenuPanel(courseID: courseID, key: key) }
+    func markRecordingDoneFromMenuPanel(courseID: Int64, key: RecmanCourseKey, recordingID: String) -> Bool {
+        menu.markRecordingDoneFromMenuPanel(courseID: courseID, key: key, recordingID: recordingID)
+    }
+    func undoAttendedFromMenuPanel(courseID: Int64) { menu.undoAttendedFromMenuPanel(courseID: courseID) }
 }

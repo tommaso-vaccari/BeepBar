@@ -75,6 +75,7 @@ internal sealed partial class AppHost
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         _look = ShellPreferences.Load(LookFile);
+        Look.Use(_look.Palette);
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide);

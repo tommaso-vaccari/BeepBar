@@ -31,6 +31,13 @@ internal sealed class Look
         _palette = IsDark ? (ResourceDictionary)palette.ThemeDictionaries["Dark"] : _light;
     }
 
+    /// <summary>Before the first screen is made: what is on screen keeps the colours it was drawn with.</summary>
+    public static void Use(Palette palette)
+    {
+        if (palette == default) return; // App.xaml has it
+        Application.Current.Resources.MergedDictionaries[^1] = new ResourceDictionary { Source = new Uri($"ms-appx:///Theme/Palette.{palette}.xaml") };
+    }
+
     public static Look Of(FrameworkElement element) => new(element.ActualTheme);
 
     public static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];

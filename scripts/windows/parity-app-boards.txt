@@ -1,4 +1,10 @@
 # Boards the app can show with --parity. The only list: CI and capture-home-parity.ps1 read it.
+WinAurora_Home
+WinAurora_HomeDark
+WinCarta_Home
+WinCarta_HomeDark
+WinClassica_Home
+WinClassica_HomeDark
 WinCourse
 WinCourseCtx
 WinCourseDark
@@ -18,8 +24,12 @@ WinHomeStriscia
 WinHomeStrisciaDark
 WinLecture
 WinLectureDark
+WinNebbia_Home
+WinNebbia_HomeDark
 WinNews
 WinNewsDark
+WinNitido_Home
+WinNitido_HomeDark
 WinOnboarding1
 WinOnboarding2
 WinOnboarding3

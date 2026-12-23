@@ -202,6 +202,15 @@ struct Upgrade402Fixture {
         var schema: Set<String>
         /// Table → its rows, sorted.
         var rows: [String: [String]]
+
+        /// This 4.0.2 install once the current version has opened its database: one new table for
+        /// folder owners (#581), empty until an account is validated. Nothing else may differ.
+        var afterOpening: Contents {
+            var opened = self
+            opened.schema.insert("CREATE TABLE root_owners (root_id TEXT PRIMARY KEY REFERENCES roots(id) ON DELETE CASCADE, site_id TEXT NOT NULL CHECK(length(site_id) > 0), user_id INTEGER NOT NULL CHECK(user_id > 0))")
+            opened.rows["root_owners"] = []
+            return opened
+        }
     }
 
     func contents() throws -> Contents {

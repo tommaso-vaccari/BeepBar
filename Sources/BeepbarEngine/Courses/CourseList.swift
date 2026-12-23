@@ -67,6 +67,8 @@ struct CourseRuntime {
     var renameSerial: UInt64 = 0
     var restoreAttemptEpoch: UInt64?
     var rootTask: Task<Void, Never>?
+    /// The running adoption was asked by a command and still counts in `rootChange`.
+    var holdsRootChange = false
     /// The last `.loadSavedCourses`.
     var savedListTask: Task<Void, Never>?
     /// Test seam: called when the shutdown starts waiting for what was already accepted.

@@ -142,6 +142,33 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 }
 
+/// Root changes accepted by `submit` and not yet settled. While there is one, nothing that works on the
+/// sync folder starts: it would run on the old folder, and the change would be discarded under it.
+/// Each accepted `.setRoot` or `.confirmRootOwnership` releases exactly once, before the publish that
+/// shows its outcome. A folder that never resolves (a hung drive) keeps it pending until the restart.
+final class RootChangeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var isPending: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return count > 0
+    }
+
+    func begin() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
+
+    func end() {
+        lock.lock()
+        count -= 1
+        lock.unlock()
+    }
+}
+
 // MARK: `.setRoot`
 
 extension BeepbarEngine {
@@ -149,8 +176,8 @@ extension BeepbarEngine {
     /// and adopts it for the validated identity (`adopt`). A newer `.setRoot` supersedes an older one
     /// still running (`rootSerial`). Refused (`.busy`) while a run is active, as 4.0.x `chooseRoot` does.
     func beginSetRoot(_ path: String) -> CourseOutcome {
-        guard platform.rootAccess != nil, platform.courseScopes != nil else { return .rejected(.unsupported) }
-        guard !isFolderBusy else { return .rejected(.busy) }
+        guard platform.rootAccess != nil, platform.courseScopes != nil else { return rejectRootChange(.unsupported) }
+        guard !isFolderBusy else { return rejectRootChange(.busy) }
         ownership.pending = nil
         state.courses.rootError = nil
         enqueueAdoption(path: path, confirmation: nil)
@@ -160,14 +187,32 @@ extension BeepbarEngine {
     /// `.confirmRootOwnership`: the student said the folder is theirs. Only the confirmation currently
     /// published is accepted, so one for an older identity or folder does nothing.
     func beginConfirmRootOwnership(_ confirmation: RootConfirmation) -> CourseOutcome {
-        guard platform.rootAccess != nil, platform.courseScopes != nil else { return .rejected(.unsupported) }
-        guard currentConfirmation == confirmation else { return .rejected(.state) }
-        guard !isFolderBusy else { return .rejected(.busy) }
+        guard platform.rootAccess != nil, platform.courseScopes != nil else { return rejectRootChange(.unsupported) }
+        guard currentConfirmation == confirmation else { return rejectRootChange(.state) }
+        guard !isFolderBusy else { return rejectRootChange(.busy) }
         // The question stays until the folder is adopted, so a failed confirmation can be repeated.
         state.courses.rootError = nil
         enqueueAdoption(path: confirmation.path, confirmation: confirmation)
         return CourseOutcome(extra: [.courses])
     }
+
+    /// An accepted root change the actor refuses. A busy one says why: `submit` already answered `.ok`.
+    private func rejectRootChange(_ status: EngineStatus) -> CourseOutcome {
+        rootChange.end()
+        if status == .busy { state.courses.rootError = SyncCopy.folderBusy }
+        return .rejected(status)
+    }
+
+    /// The adoption in progress stops counting as pending. Called before each publish of its outcome, and
+    /// once more when its task ends, for the ways out that publish nothing. A no-op for an adoption that
+    /// no command asked for (`resolveOwnership`): adoptions run one at a time.
+    func settleRootChange() {
+        guard courseRuntime.holdsRootChange else { return }
+        courseRuntime.holdsRootChange = false
+        rootChange.end()
+    }
+
+    private func holdRootChange() { courseRuntime.holdsRootChange = true }
 
     private var isFolderBusy: Bool {
         state.courses.renamingCourseID != nil || state.sync.isActive || choiceRuntime.task != nil || state.isMovingFolders
@@ -181,9 +226,11 @@ extension BeepbarEngine {
         let previous = courseRuntime.rootTask
         courseRuntime.rootTask = Task { [weak self] in
             await previous?.value
+            await self?.holdRootChange()
             let result: Result<AccessibleRoot, any Error>
             do { result = .success(try await access.resolve(pickedPath: path)) } catch { result = .failure(error) }
             await self?.finishResolveRoot(serial: serial, result: result, confirmation: confirmation)
+            await self?.settleRootChange()
         }
     }
 
@@ -244,6 +291,7 @@ extension BeepbarEngine {
         guard path != current, state.sync.isActive || choiceRuntime.task != nil || state.isMovingFolders else { return false }
         platform.log.log(.info, "root change discarded: a folder operation is active")
         state.courses.rootError = SyncCopy.folderBusy
+        settleRootChange()
         publish([.courses], rejection: nil)
         return true
     }
@@ -253,6 +301,7 @@ extension BeepbarEngine {
         if !(error is CancellationError) {
             state.courses.rootError = error is RootOperationGateError ? SyncCopy.folderBusy : CourseMessages.rootUnusable
         }
+        settleRootChange()
         publish([.courses], rejection: nil)
     }
 
@@ -320,6 +369,7 @@ extension BeepbarEngine {
                     || (state.settings.rootID == nil && shown(root.path) == state.settings.rootPath)
                 guard configured else {
                     state.courses.rootError = RootOwnershipMessages.unfinishedFolder
+                    settleRootChange()
                     return publish([.courses], rejection: nil)
                 }
                 (id, blocked) = (unresolved.rootID, true)
@@ -346,6 +396,7 @@ extension BeepbarEngine {
         // Choosing the folder already configured, also under an earlier spelling, changes nothing.
         guard root.path != state.settings.rootPath,
               root.legacyPath == nil || root.legacyPath != state.settings.rootPath else {
+            settleRootChange()
             publish([.status], rejection: nil)
             return
         }
@@ -364,9 +415,11 @@ extension BeepbarEngine {
                 if blocked { state.courses.recoveryBlocked = true }
                 if authorizedRoot != nil {
                     refreshModuleMoves()
+                    settleRootChange()
                     return publish(events, rejection: nil)
                 }
                 let opened = await openRoot(id: id, path: path, identity: identity)
+                settleRootChange()
                 publish(events, rejection: nil)
                 if opened, !unnamed { await rootWasAuthorized() }
                 return
@@ -417,6 +470,7 @@ extension BeepbarEngine {
             let opened = await openRoot(id: owned.id, path: path, identity: owned.identity)
             courseRuntime.adoptingRoot = false
             guard isCurrent(adopted) else {
+                settleRootChange()
                 publish(events, rejection: nil)
                 return
             }
@@ -434,6 +488,7 @@ extension BeepbarEngine {
         rebuildCourseSnapshot()
         refreshOpenMaterials()
         if refreshAfter { events.append(contentsOf: beginRefresh().extra) }
+        settleRootChange()
         publish(events, rejection: nil)
         // The new folder's own saved result, if it has one.
         await restoreSyncResult()

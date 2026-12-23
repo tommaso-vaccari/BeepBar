@@ -145,6 +145,13 @@ package final class EngineSlot: @unchecked Sendable {
         for body in ready { body() }
     }
 
+    /// Test seam: reads without claiming.
+    package var isHeld: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return live
+    }
+
     /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.
     package func whenFree(_ body: @escaping @Sendable () -> Void) {
         lock.lock()

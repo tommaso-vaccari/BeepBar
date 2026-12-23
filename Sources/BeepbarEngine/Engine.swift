@@ -396,6 +396,7 @@ public actor BeepbarEngine {
     var moduleFoldersRuntime = ModuleFoldersRuntime()
     var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
+    let rootChange = RootChangeBox()
     private let statusCoalescer = StatusCoalescer()
     private let notificationCoalescer = StatusCoalescer()
     let launchBox = LaunchBox()
@@ -505,7 +506,7 @@ public actor BeepbarEngine {
             guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
             guard option < choice.options.count else { return .invalidArgument }
             guard !current.courses.recoveryBlocked else { return .state }
-            guard !current.sync.isActive, !current.choices.isBusy else { return .busy }
+            guard !current.sync.isActive, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
@@ -513,7 +514,7 @@ public actor BeepbarEngine {
             if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
             guard current.courses.recoveryBlocked || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
-            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy else { return .busy }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .completeLogin:
             guard platform.accountValidator != nil else { return .unsupported }
             guard !box.read().isMovingFolders else { return .busy }
@@ -614,7 +615,7 @@ public actor BeepbarEngine {
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil,
                   current.root.state.mayBeUsable else { return .state }
-            guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy else { return .busy }
+            guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
         case .hostTick:
@@ -629,7 +630,16 @@ public actor BeepbarEngine {
             runBox.cancelForShutdown()
             return intake.close() ? .ok : .state
         }
-        return intake.enqueue(command)
+        switch command {
+        case .setRoot, .confirmRootOwnership:
+            // Counted before it is queued, so nothing submitted after it can start on the old folder.
+            rootChange.begin()
+            let status = intake.enqueue(command)
+            if status != .ok { rootChange.end() }
+            return status
+        default:
+            return intake.enqueue(command)
+        }
     }
 
     /// Lock, copy, return. Never awaits and never waits for running work.

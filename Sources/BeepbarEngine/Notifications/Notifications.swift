@@ -292,7 +292,8 @@ extension BeepbarEngine {
         // Another site or folder than the one it was reported for: nothing to record, the item just goes.
         guard item.siteID == courseSite.id, let rootID = item.rootID, rootID == state.settings.rootID,
               state.account.state != .notConnected else { return .recorded }
-        guard let runner = platform.syncRunner?(courseSite) else { return .failed }
+        // Kept until the folder has been checked again.
+        guard authorizedRoot?.id == rootID, let runner = platform.syncRunner?(courseSite) else { return .failed }
         let stamp = courseStamp
         do {
             try await runner.acknowledgeExcludedUpdates(item.excluded, rootID: rootID)

@@ -33,6 +33,9 @@ public struct EngineSettings: Sendable, Equatable {
         public static let dataSaver = prefix + "data-saver.v1"
         public static let credentialExpired = prefix + "credential-expired.v1"
         public static let moodleSite = prefix + "moodle-site.v1"
+        /// Root ownership (#581): the configuration found at the upgrade, and the last validated sign-in.
+        public static let legacyRootRecord = prefix + "legacy-root-record.v1"
+        public static let verifiedIdentity = prefix + "verified-identity.v1"
         public static let language = prefix + "language.v1"
         /// Same string as `NotificationPolicy.enabledKey` (a test pins them together).
         public static let notificationsEnabled = prefix + "notifications-enabled.v1"
@@ -41,6 +44,8 @@ public struct EngineSettings: Sendable, Equatable {
         public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
         /// Additive: the folders (root ids) that have a saved result, so retiring an account clears them all.
         public static let savedResultRoots = prefix + "saved-result-roots.v1"
+        /// Per account and site: `<prefix><site id>.<user id>` (4.0.x `CourseColorStore`).
+        public static let courseColorsPrefix = prefix + "course-colors.v1."
         /// Additive (#458): the pending notifications and the highest id ever assigned (one `.data` JSON document).
         public static let notificationQueue = prefix + "notification-queue.v1"
         /// 4.0.x `SyncNotificationCoordinator.prefix`: the deduplication records are `<prefix>.active.<condition>`

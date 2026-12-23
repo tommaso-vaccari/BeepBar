@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 import Testing
 
-@_spi(Testing) import BeepbarHeadlessSwift
+import BeepbarHeadlessSwift
 
 /// The account commands and model through the C functions (#463).
 @Suite(.timeLimit(.minutes(1)))

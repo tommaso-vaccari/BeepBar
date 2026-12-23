@@ -3,12 +3,11 @@ import BeepbarEngine
 import Foundation
 import Testing
 
-@_spi(Testing) import BeepbarHeadlessSwift
-
 /// The engine slot stays claimed while anything can still write the data directory (#463). One test per
 /// writer: hold its write on a gate, drop every other reference, the slot is busy; open the gate, it frees.
 /// Each test has its own slot, so nothing here touches the process's one.
-@Suite(.timeLimit(.minutes(1)))
+// Serialized: two tests block a cooperative-pool thread on a semaphore, and both at once can deadlock a small machine.
+@Suite(.serialized, .timeLimit(.minutes(1)))
 struct EngineLeaseTests {
     @Test func aPendingScopeWriteHoldsTheSlot() async throws {
         let scopes = GatedCourseScopes(MemoryCourseScopes())

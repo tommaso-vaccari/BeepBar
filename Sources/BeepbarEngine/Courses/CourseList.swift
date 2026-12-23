@@ -19,6 +19,8 @@ public struct CourseSnapshot: Sendable, Equatable {
     public let startDate: Date?
     public let endDate: Date?
     public let imageURL: URL?
+    /// 0-9: the colour the student chose, else the automatic one (Colors.swift). Each UI maps it to its palette.
+    public internal(set) var hueIndex = 0
 }
 
 /// The `COURSES` read model.
@@ -75,7 +77,6 @@ struct CourseRuntime {
     var beforeScopeRestore: (@Sendable () -> Void)?
     /// A root is being adopted and its records restored: course changes wait (`.busy`).
     var adoptingRoot = false
-    var userID: Int?
     /// The network-return watch of a course list that failed for the connection (#168).
     var watch: Task<Void, Never>?
     /// Scope writes run one after another through this task, so a just-ticked course's scope is in
@@ -100,6 +101,7 @@ struct CourseStamp: Equatable {
     var account: UInt64
     var root: UInt64
     var site: String
+    var authorization: UInt64
 }
 
 enum CourseMessages {
@@ -125,7 +127,9 @@ extension BeepbarEngine {
     var courseSite: MoodleSite { MoodleSite.site(id: state.settings.moodleSite) }
 
     var courseStamp: CourseStamp {
-        CourseStamp(account: state.account.accountEpoch, root: state.courses.rootEpoch, site: courseSite.id)
+        CourseStamp(
+            account: state.account.accountEpoch, root: state.courses.rootEpoch, site: courseSite.id,
+            authorization: ownership.generation)
     }
 
     func isCurrent(_ stamp: CourseStamp) -> Bool { !state.isShutDown && stamp == courseStamp }
@@ -135,12 +139,13 @@ extension BeepbarEngine {
         let runtime = courseRuntime
         let defaults = CourseFolders.defaultFolders(for: runtime.list, saved: runtime.folders)
         let enabled = state.settings.enabledCourses
+        let hues = courseHues(for: runtime.list.map(\.id))
         state.courses.courses = runtime.list.map {
             CourseSnapshot(
                 id: $0.id, shortName: $0.shortName, displayName: $0.displayName,
                 folder: runtime.folders[$0.id] ?? defaults[$0.id] ?? LocalPathPolicy.defaultCourseFolder($0.displayName),
                 isEnabled: enabled.contains($0.id), isVisible: $0.isVisible, startDate: $0.startDate, endDate: $0.endDate,
-                imageURL: $0.imageURL)
+                imageURL: $0.imageURL, hueIndex: hues[$0.id] ?? 0)
         }
     }
 
@@ -163,7 +168,7 @@ extension BeepbarEngine {
             // As `.credentialStorageFailed`: anything but a failed write forgets the account.
             var outcome = CourseOutcome.rejected(.notSignedIn)
             if (error as? CredentialStoreError) != .write {
-                resetAccount()
+                loseAccount()
                 outcome.extra = [.account]
             }
             return outcome
@@ -173,9 +178,11 @@ extension BeepbarEngine {
         courseRuntime.lastRefreshError = nil
         courseRuntime.refreshSerial += 1
         let serial = courseRuntime.refreshSerial
+        // A changed token never reuses the old id.
+        if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
+        let known = validatedIdentity.map { Int($0.owner.userID) }
         let stamp = courseStamp
         let api = factory(courseSite)
-        let known = state.account.userID ?? courseRuntime.userID
         courseRuntime.refreshTask = Task { [weak self] in
             let result: Result<(userID: Int, courses: [RemoteCourseSummary]), any Error>
             do {
@@ -202,14 +209,20 @@ extension BeepbarEngine {
         // One watch per failure episode: any outcome ends it, a new connection failure starts it again.
         stopCourseWatch()
         var events: [EngineEvent] = []
+        var folderAuthorized = false
         switch result {
         case .success(let fetched):
-            courseRuntime.userID = fetched.userID
+            recordIdentity(userID: fetched.userID, token: token)
+            folderAuthorized = await resolveOwnership()
+            guard serial == courseRuntime.refreshSerial, isCurrent(stamp) else {
+                platform.log.log(.info, "stale course refresh discarded")
+                return
+            }
             let selection: Bool
             do {
                 selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
             } catch {
-                guard isLive() else { return }
+                guard serial == courseRuntime.refreshSerial, isCurrent(stamp) else { return }
                 if error is PendingCourseFolderRenameError {
                     state.courses.recoveryBlocked = true
                     refreshModuleMoves()
@@ -220,7 +233,7 @@ extension BeepbarEngine {
                 publish([.courses], rejection: nil)
                 return
             }
-            guard isLive() else {
+            guard serial == courseRuntime.refreshSerial, isCurrent(stamp) else {
                 platform.log.log(.info, "stale course refresh discarded")
                 return
             }
@@ -267,6 +280,7 @@ extension BeepbarEngine {
         }
         events.append(.courses)
         publish(events, rejection: nil)
+        if folderAuthorized { await rootWasAuthorized() }
     }
 
     /// Reconciles a confirmed list with the root's records: renames folders of courses whose name
@@ -277,7 +291,7 @@ extension BeepbarEngine {
         courseRuntime.beforeScopeRestore?()
         await courseRuntime.scopeWriteTask?.value
         guard isCurrent(stamp) else { return false }
-        guard let store = platform.courseScopes, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return false }
+        guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else { return false }
         let scopes = try await store.scopes(rootID: rootID)
         guard isCurrent(stamp) else { return false }
         let remoteIDs = Set(courses.map(\.id))
@@ -383,7 +397,7 @@ extension BeepbarEngine {
         stopCourseWatch()
         courseRuntime.refreshSerial += 1
         courseRuntime.list = []
-        courseRuntime.userID = nil
+        courseRuntime.folders = [:]
         state.courses.courses = []
         state.courses.freshness = .unknown
         state.courses.isLoading = false
@@ -395,6 +409,8 @@ extension BeepbarEngine {
         runtime.excludedStamp = nil
         // The old account's conflicts and changes are not the new account's.
         purgeChoices()
+        retireOrganize()
+        closeModuleFolders()
         dropSyncResult()
         clearSavedSyncResults()
         let epoch = Int(state.account.accountEpoch)
@@ -442,7 +458,13 @@ extension BeepbarEngine {
             return
         }
         var scopes: [SyncScope] = []
-        if let store = platform.courseScopes {
+        // The folder's records are read only when this very sign-in was validated as its owner before
+        // (#581); otherwise the list shows default folder names.
+        if let store = platform.courseScopes,
+           let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity),
+           verified.siteID == stamp.site, verified.fingerprint == identity.credential,
+           let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID),
+           (try? await store.rootOwner(rootID: rootID)) == owner {
             // Without the database's folders the list would show names it does not have: nothing then.
             guard let read = try? await store.scopes(rootID: rootID) else { return }
             scopes = read

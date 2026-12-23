@@ -35,7 +35,9 @@ struct RunHarness {
     static func make(
         token: String? = RunHarness.token, bothEnabled: Bool = false, confirm: Bool = true, withAccess: Bool = false, seed: Bool = true,
         prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil,
-        realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil
+        realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil,
+        materials: ((EngineCoursesTests.Install) -> any MaterialsStore)? = nil,
+        folders: ((EngineCoursesTests.Install) -> any CourseFolderStore)? = nil
     ) async throws -> RunHarness {
         let install = try await EngineCoursesTests.Install.make(token: token, seed: seed)
         if bothEnabled {
@@ -48,6 +50,8 @@ struct RunHarness {
         var platform = install.platform(withAccess: withAccess)
         let used: any SyncRunner = realRunner?(install) ?? runner
         platform.syncRunner = { _ in used }
+        platform.materials = materials?(install)
+        if let store = folders?(install) { platform.courseFolders = { _ in store } }
         let tap = TapLog()
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform, eventTap: { tap.add($0, $1, $2) })
         let harness = RunHarness(install: install, runner: runner, engine: engine, tap: tap)
@@ -440,7 +444,7 @@ struct EngineRunsTests {
 
     @Test func aSavedResultIsShownAtLaunchWithItsLaterTime() async throws {
         let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
-        let h = try await RunHarness.make(confirm: false) { install in
+        let h = try await RunHarness.make { install in
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 200), in: install.fakes.settings, root: install.rootID)
         }
@@ -458,8 +462,19 @@ struct EngineRunsTests {
         runner.setPending(.success(PendingChoiceCounts(conflicts: 2, remoteChanges: 1)))
         var platform = install.platform()
         platform.syncRunner = { _ in runner }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
         await engine.settleLaunch()
+        // Nothing is read from the folder before its owner is validated (#581).
+        #expect(engine.snapshot().sync.phase != .conflicts(2, saved))
+        _ = engine.submit(.refreshCourses)
+        while true {
+            let current = engine.snapshot()
+            if current.sync.phase == .conflicts(2, saved) || Task.isCancelled { break }
+            await recorder.waitForGeneration(current.generation + 1)
+        }
         #expect(engine.snapshot().sync.phase == .conflicts(2, saved))
     }
 }

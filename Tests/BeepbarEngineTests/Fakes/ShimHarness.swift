@@ -3,7 +3,7 @@ import BeepbarCore
 import Foundation
 import Testing
 
-@_spi(Testing) import BeepbarHeadlessSwift
+import BeepbarHeadlessSwift
 
 /// A C ABI engine over fakes, on any platform: what `beepbar_engine_create` does on Windows, with its own slot.
 final class ShimHarness: @unchecked Sendable {
@@ -85,6 +85,9 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     private let lock = NSLock()
     private var roots: [String: UUID] = [:]
     private var rows: [UUID: [Int64: SyncScope]] = [:]
+    private var owners: [UUID: SyncRootOwner] = [:]
+    /// Folders `createOwnedRoot` refuses when it requires an empty one.
+    var nonEmptyPaths: Set<String> = []
 
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
         lock.withLock {
@@ -98,6 +101,38 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}
     func hasPendingFolderRename(rootID: UUID) async -> Bool { false }
     func disableAllScopes(rootID: UUID) async throws { lock.withLock { rows[rootID] = nil } }
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { root }
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        lock.withLock {
+            guard let id = roots[root.path] ?? root.legacyPath.flatMap({ roots[$0] }) else { return .unregistered }
+            guard let recorded = owners[id] else { return .unowned(id) }
+            return recorded == owner ? .owned(id) : .differentOwner(id)
+        }
+    }
+    func rootID(rootPath: String) async throws -> UUID? { lock.withLock { roots[rootPath] } }
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { lock.withLock { owners[rootID] } }
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID? {
+        guard await stillValid() else { return nil }
+        return lock.withLock { () -> UUID? in
+            guard roots[root.path] == nil, root.legacyPath.flatMap({ roots[$0] }) == nil,
+                  !(requireEmpty && nonEmptyPaths.contains(root.path)) else { return nil }
+            let id = UUID()
+            roots[root.path] = id
+            owners[id] = owner
+            return id
+        }
+    }
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        guard await stillValid() else { return nil }
+        return lock.withLock {
+            guard roots.values.contains(id) else { return .unregistered }
+            if let recorded = owners[id] { return recorded == owner ? .owned(id) : .differentOwner(id) }
+            owners[id] = owner
+            return .owned(id)
+        }
+    }
 }
 
 /// `resolve` waits on `gate`, and says when it got there.

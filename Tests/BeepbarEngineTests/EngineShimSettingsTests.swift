@@ -71,6 +71,18 @@ struct EngineShimSettingsTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    @Test func theSiteWaitsForAPendingRootChange() async throws {
+        let (harness, engine, events) = try await make()
+        harness.access.hold(shimRoot)
+
+        try #require(beepbarRootSet(engine, shimRoot) == ok)
+        #expect(beepbarSettingsSetMoodleSite(engine, "unipd-law") == EngineStatus.busy.rawValue)
+        harness.access.release(shimRoot)
+        try await harness.until(engine, events, .settings) { $0["rootPath"] as? String == shimRoot }
+        #expect(beepbarSettingsSetMoodleSite(engine, "unipd-law") == ok)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func afterShutdownEverySetterIsRefused() async throws {
         let (harness, engine, _) = try await make()
         try #require(beepbarEngineRequestShutdown(engine) == ok)

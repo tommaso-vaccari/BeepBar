@@ -188,7 +188,8 @@ int32_t beepbar_settings_set_auto_sync_enabled(beepbar_engine_t engine, int32_t 
 int32_t beepbar_settings_set_auto_sync_interval(beepbar_engine_t engine, int32_t minutes);
 int32_t beepbar_settings_set_data_saver(beepbar_engine_t engine, int32_t enabled);
 int32_t beepbar_settings_set_notifications_enabled(beepbar_engine_t engine, int32_t enabled);
-/* MoodleSite.id ("polimi", "unipd-stem", ...); E_STATE while an account is stored. */
+/* MoodleSite.id ("polimi", "unipd-stem", ...). E_STATE while an account is stored; E_BUSY while a sync
+   runs or a root change is pending. */
 int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *site);
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
 

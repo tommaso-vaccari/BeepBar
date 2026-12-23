@@ -439,7 +439,7 @@ struct EngineCourseListVisibilityTests {
         let before = h.snapshot.generation
         #expect(h.engine.submit(command) == .ok)
         await h.until { $0.generation > before }
-        let events = h.tap.all.filter { $0.generation == before + 1 }.map { "\($0.event)" }
+        let events = await h.events().filter { $0.generation == before + 1 }.map { "\($0.event)" }
         return (h.snapshot, Set(events))
     }
 

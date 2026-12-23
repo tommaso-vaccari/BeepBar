@@ -41,6 +41,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func scopes(rootID: UUID) async throws -> [SyncScope] { try await lazyDatabase.database().scopes(rootID: rootID) }
+    public func disableScopes(rootID: UUID) async throws { try await lazyDatabase.database().disableScopes(rootID: rootID) }
 
     public func upsertScope(_ scope: SyncScope) async throws { try await lazyDatabase.database().upsertScope(scope) }
 

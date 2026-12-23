@@ -52,6 +52,7 @@ struct LeasedCourseScopes: CourseScopeStore {
     }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await store.value.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await store.value.upsertScope(scope) }
+    func disableScopes(rootID: UUID) async throws { try await store.value.disableScopes(rootID: rootID) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
         try await store.value.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }

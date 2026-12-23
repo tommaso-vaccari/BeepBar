@@ -1154,15 +1154,13 @@ public actor SyncDatabase {
         } catch { try? execute("ROLLBACK"); throw error }
     }
 
-    /// Sign-out, university or account change: the exclusions go with the rest of that
-    /// account's data (§2.2).
+    /// Forgets the root's exclusions (§2.2). The app keeps them with their folder and no longer calls
+    /// this; `disableAllScopes` does.
     ///
     /// Only effective exclusions (`excluded`) go. A `trashing` row is the journal of a move to
-    /// the Trash: this runs without the root's lease (`disableAllScopes` from the app), so that
-    /// move may be in flight, and deleting its row would make its final step fail with the file
-    /// already in the Trash and its baseline kept. The row is settled by its own action or by
-    /// `ExclusionJournal` recovery; the account retirement that goes with a change of university
-    /// (`forgetAllExclusions`, run under the lease) then removes what it left (review of #362).
+    /// the Trash: this takes no lease on the root, so that move may be in flight, and deleting its
+    /// row would make its final step fail with the file already in the Trash and its baseline kept.
+    /// The row is settled by its own action or by `ExclusionJournal` recovery (review of #362).
     public func forgetExclusions(rootID: UUID) throws {
         try withStatement("DELETE FROM excluded_items WHERE root_id = ? AND phase = 'excluded'") { statement in
             try bind(rootID.uuidString, to: statement, index: 1)
@@ -1413,9 +1411,11 @@ public actor SyncDatabase {
     /// Retire an account across every registered root, including folders no longer selected.
     /// A single statement is atomic; baselines, user files and other recovery journals are untouched.
     ///
+    /// The app keeps exclusions with their folder and no longer calls this.
+    ///
     /// Unlike `forgetExclusions`, `trashing` rows go too. The caller must hold the root's lease
-    /// (the app runs it inside `RootOperationGate.withLeaseWhenFree`), so no move to the Trash is
-    /// in flight and such a row is a crash's leftover. Dropping it keeps its baseline: the file
+    /// (`RootOperationGate.withLeaseWhenFree`), so no move to the Trash is in flight and such a row
+    /// is a crash's leftover. Dropping it keeps its baseline: the file
     /// is downloaded again if it went to the Trash, and nothing is lost; keeping it would let
     /// recovery complete the retired account's exclusion for whoever signs in next.
     public func forgetAllExclusions() throws {
@@ -1574,18 +1574,21 @@ public actor SyncDatabase {
         }
     }
 
-    /// Turns every course of the root off, keeping folders and directory identities. Used when the
-    /// account moves to another Moodle site: course ids are only unique within one site, so the old
-    /// site's selection must never be read as a selection of the new site's courses. The files
-    /// moved to the Trash go with that site's data too (sync rules §2.2): their ids are the old
-    /// site's.
+    /// Turns every course of the root off, keeping folders, directory identities and exclusions. Used
+    /// when the account moves to another Moodle site: course ids are only unique within one site, so
+    /// the old site's selection must never be read as a selection of the new site's courses.
+    public func disableScopes(rootID: UUID) throws {
+        try withStatement("UPDATE sync_scopes SET enabled = 0 WHERE root_id = ?") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            try stepDone(statement)
+        }
+    }
+
+    /// `disableScopes` that forgets the root's exclusions too. The app keeps them and no longer calls this.
     public func disableAllScopes(rootID: UUID) throws {
         try execute("BEGIN IMMEDIATE")
         do {
-            try withStatement("UPDATE sync_scopes SET enabled = 0 WHERE root_id = ?") { statement in
-                try bind(rootID.uuidString, to: statement, index: 1)
-                try stepDone(statement)
-            }
+            try disableScopes(rootID: rootID)
             try forgetExclusions(rootID: rootID)
             try execute("COMMIT")
         } catch { try? execute("ROLLBACK"); throw error }

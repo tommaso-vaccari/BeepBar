@@ -11,6 +11,8 @@ namespace BeepBar.App;
 /// </summary>
 internal sealed class ParityFixtures
 {
+    /// <summary>A board can start from another one instead of the base state.</summary>
+    private const string Like = "like";
     private readonly JsonObject _base;
     private readonly JsonObject _boards;
 
@@ -26,11 +28,12 @@ internal sealed class ParityFixtures
     public Dictionary<(int Model, long Argument), string> Documents(string board)
     {
         var changes = (_boards[board] ?? throw new ArgumentException($"No fixture for the board {board}.")).AsObject();
-        if (changes.FirstOrDefault(change => !_base.ContainsKey(change.Key)).Key is { } unknown)
+        if (changes.FirstOrDefault(change => change.Key != Like && !_base.ContainsKey(change.Key)).Key is { } unknown)
             throw new JsonException($"{board} changes the model {unknown}, which the base state does not have.");
+        var start = changes[Like] is { } other ? Documents((string)other!) : null;
         return _base.ToDictionary(model => Key(model.Key), model =>
         {
-            var document = model.Value!.DeepClone().AsObject();
+            var document = (start is null ? model.Value!.DeepClone() : JsonNode.Parse(start[Key(model.Key)])!).AsObject();
             if (changes[model.Key] is JsonObject changed)
                 foreach (var (member, value) in changed) document[member] = value?.DeepClone();
             return document.ToJsonString();

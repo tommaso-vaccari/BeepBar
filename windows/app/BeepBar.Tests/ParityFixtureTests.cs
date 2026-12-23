@@ -51,6 +51,13 @@ public class ParityFixtureTests
     }
 
     [Fact]
+    public void A_board_can_start_from_another_one()
+    {
+        var fixtures = From("""{"base":{"tray":{"icon":"idle"},"home":{"a":1}},"boards":{"A":{"tray":{"icon":"busy"}},"B":{"like":"A","home":{"a":2}}}}""");
+        Assert.Equal(("""{"icon":"busy"}""", """{"a":2}"""), (fixtures.Documents("B")[(Model.Tray, 0)], fixtures.Documents("B")[(Model.Home, 0)]));
+    }
+
+    [Fact]
     public void An_unknown_board_or_model_fails()
     {
         Assert.Throws<ArgumentException>(() => Shipped().Documents("Nope"));

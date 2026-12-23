@@ -171,3 +171,6 @@ skipped Sources/BeepbarCore/Sync/WeekLayout.swift 99907f880d
 skipped Sources/BeepbarEngine/Notifications/Notifications.swift 0b312b67d9
 skipped Sources/BeepbarEngine/Notifications/Notifications.swift 201b498080
 skipped Sources/BeepbarEngine/Notifications/Notifications.swift d059a1bbdc
+skipped Sources/BeepbarEngine/Presentation/RootPrompt.swift 4af4c5cb68
+skipped Sources/BeepbarEngine/Presentation/RootPrompt.swift 7233adecf7
+skipped Sources/BeepbarEngine/Presentation/RootPrompt.swift cd5720b416

@@ -1,0 +1,150 @@
+@testable import BeepbarCore  // the downloader's transport seam, `MaterialCatalog.shortID`
+@testable import BeepbarEngine
+import Foundation
+import Testing
+
+private func materialID(_ name: String) -> String {
+    MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:\(name)")
+}
+
+/// A world whose course 1 has these page files.
+private func makeWorld(_ names: [String], size: Int64 = 10) -> World {
+    let world = World()
+    world.moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: names.map { pageFile($0, size: size) })
+    return world
+}
+
+private func items(_ response: AgentCLIResponse) throws -> [[String: Any]] {
+    try #require(try cliObject(response)["items"] as? [[String: Any]])
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct AgentCLIDownloadTests {
+    @Test func downloadsIntoItsOwnFolderAndLogsWithoutSecrets() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let cli = world.makeCLI()
+        let response = await cli.execute(["download", materialID("a.pdf"), materialID("b.pdf"), "--wait"])
+        #expect(response.exitCode == 0)
+        #expect(try cliObject(response)["state"] as? String == "done")
+        let paths = try items(response).compactMap { $0["path"] as? String }
+        #expect(paths.count == 2)
+        #expect(paths.allSatisfy { $0.contains("polimi") && $0.contains("Course 1") && $0.contains("Esami") })
+        #expect(paths.allSatisfy { FileManager.default.fileExists(atPath: $0) })
+        let log = try String(contentsOf: world.logFile, encoding: .utf8)
+        #expect(log.contains("download_finished") && log.contains(materialID("a.pdf")))
+        #expect(!log.contains("secret-token") && !log.contains("pluginfile") && !log.contains("Esami"))
+        let permissions = try FileManager.default.attributesOfItem(atPath: world.logFile.path)[.posixPermissions] as? Int
+#if !os(Windows)
+        #expect(permissions == 0o600)
+#endif
+        // The same file again is found where it already is.
+        let again = await cli.execute(["download", materialID("a.pdf"), "--wait"])
+        #expect(try items(again).first?["status"] as? String == "already_present")
+        #expect(world.downloads.count == 2)
+    }
+
+    @Test func dryRunChangesNothing() async throws {
+        let world = makeWorld(["a.pdf"])
+        let response = await world.makeCLI().execute(["download", materialID("a.pdf"), "--dry-run"])
+        #expect(try cliObject(response)["dryRun"] as? Bool == true)
+        #expect(try cliObject(response)["bytes"] as? Int == 10)
+        #expect(try items(response).first?["status"] as? String == "planned")
+        #expect(world.downloads.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: world.exports.appendingPathComponent("files").path))
+    }
+
+    @Test func unknownIDsAndOtherCoursesStopTheRequest() async throws {
+        let world = makeWorld(["a.pdf"])
+        let cli = world.makeCLI()
+        #expect(try cliCode(await cli.execute(["download", "m:1:5:0000000000000000", "--wait"])) == "not_found")
+        #expect(try cliCode(await cli.execute(["download", "m:9:5:0000000000000000"])) == "not_enrolled")
+        #expect(world.downloads.isEmpty)
+    }
+
+    @Test func aSignOutStopsTheExportBeforeTheNextFile() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf", "c.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.duringDownload = { world.context.account = .notConnected }
+        let cli = world.makeCLI()
+        let response = await cli.execute(["download", materialID("a.pdf"), materialID("b.pdf"), materialID("c.pdf"), "--wait"])
+        #expect(try cliCode(response) == "state_changed")
+        #expect(world.downloads.count == 1)
+        let files = world.exports.appendingPathComponent("files")
+        let left = FileManager.default.enumerator(atPath: files.path)?.compactMap { $0 as? String }.filter { $0.hasSuffix(".pdf") }
+        #expect(left == [])
+    }
+
+    @Test func theDownloadFolderStaysOutOfTheSyncFolder() async throws {
+        let world = makeWorld(["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        try FileManager.default.createDirectory(at: world.exports, withIntermediateDirectories: true)
+        world.context.configuredRootPath = world.exports.path
+        let response = await world.makeCLI().execute(["download", materialID("a.pdf")])
+        #expect(try cliCode(response) == "destination_refused")
+        #expect(world.downloads.isEmpty)
+    }
+
+    @Test func theDaysBytesAreBounded() async throws {
+        let world = makeWorld(["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let cli = world.makeCLI()
+        _ = await cli.execute(["download", materialID("a.pdf"), "--wait"])
+        let recorded = try #require(world.usageRecords)
+        #expect(String(decoding: recorded, as: UTF8.self).contains("10"))
+        // Fill the day, then ask for a file that is not there yet.
+        world.usageRecords = Data(#"[{"at":0,"bytes":5368709120}]"#.utf8)
+        try FileManager.default.removeItem(at: world.exports.appendingPathComponent("files"))
+        #expect(try cliCode(await cli.execute(["download", materialID("a.pdf")])) == "limit_exceeded")
+        world.advance(86_401)
+        #expect(await cli.execute(["download", materialID("a.pdf"), "--wait"]).exitCode == 0)
+    }
+
+    @Test func aFileTooBigForAnOperationIsRefused() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf"], size: 600_000_000)
+        let response = await world.makeCLI().execute(["download", materialID("a.pdf"), materialID("b.pdf")])
+        #expect(try cliCode(response) == "limit_exceeded")
+        #expect(world.downloads.isEmpty)
+    }
+
+    @Test func aSyncedUnchangedFileIsNotDownloadedAndTheDatabaseIsNotWritten() async throws {
+        let world = makeWorld(["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let folder = world.exports.appendingPathComponent("root", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("0123456789".utf8).write(to: folder.appendingPathComponent("a.pdf"))
+        let database = try SyncDatabase(url: world.exports.appendingPathComponent("sync.sqlite"))
+        try await database.migrate()
+        let rootID = UUID()
+        try await database.registerRoot(id: rootID, canonicalPath: folder.path)
+        let remoteID = "1:5:/:a.pdf"
+        let hash = "84d89877f0d4041efb6bf91a16f0248f2fd573e6af05c19f96bedb9f882f7882"
+        try await database.upsertBaseline(rootID: rootID, baseline: Baseline(
+            remoteID: remoteID, relativePath: try RelativePath("a.pdf"), sha256: hash, remoteRevision: "r"))
+        world.context.root = AgentCLIRoot(id: rootID, path: folder.path)
+        world.context.configuredRootPath = folder.path
+        world.synced = try await database.baselines(rootID: rootID)
+        world.registered = try await database.registeredRootPaths()
+        let before = try await database.baselines(rootID: rootID)
+
+        let response = await world.makeCLI().execute(["download", materialID("a.pdf"), "--wait"])
+
+        #expect(try items(response).first?["status"] as? String == "already_present")
+        #expect(try items(response).first?["path"] as? String == folder.appendingPathComponent("a.pdf").path)
+        #expect(world.downloads.isEmpty)
+        #expect(try await database.baselines(rootID: rootID) == before)
+    }
+
+    @Test func operationsAreListedAndForgottenWithTheAccount() async throws {
+        let world = makeWorld(["a.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let cli = world.makeCLI()
+        let first = try cliObject(await cli.execute(["download", materialID("a.pdf"), "--wait"]))
+        let id = try #require(first["operationId"] as? String)
+        #expect(try items(await cli.execute(["operations"])).compactMap { $0["operationId"] as? String } == [id])
+        #expect(await cli.execute(["operations", id, "--wait"]).exitCode == 0)
+        world.context.accountEpoch = 2
+        _ = await cli.execute(["materials", "--course", "1"])
+        #expect(try cliCode(await cli.execute(["operations", id])) == "not_found")
+    }
+}

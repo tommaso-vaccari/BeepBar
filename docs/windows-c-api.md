@@ -118,7 +118,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5) only, and `beepbar_string_free`. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account commands and model `ACCOUNT` (8). Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -134,7 +134,7 @@ Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #
 
 *Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
 
-`destroy` does not wait for engine work, so the old engine can outlive it for a moment. Until it is released, `create` returns `NULL` with `E_BUSY`; the host retries.
+`destroy` does not wait for engine work, so the old engine, or work it started, can outlive it for a moment. Until nothing of it can write the data directory any more (settings, course scopes, saved course list, a running sync), `create` returns `NULL` with `E_BUSY`; the host retries.
 
 ### `config_json`, schemaVersion 1
 
@@ -198,7 +198,7 @@ Any command can also return:
 |---|---|---|---|
 | `beepbar_engine_request_shutdown(e)` | yes | — | `SHUTDOWN_READY` |
 | `beepbar_account_complete_login(e, callback_url)` | yes | — | `ACCOUNT` |
-| `beepbar_account_sign_out(e)` | yes | — | `ACCOUNT` |
+| `beepbar_account_sign_out(e)` | yes | `BUSY` (a sync is running) | `ACCOUNT` |
 | `beepbar_root_set(e, absolute_path)` | yes | `BUSY` | `SETTINGS` |
 | `beepbar_course_set_enabled(e, course_id, enabled)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` | `COURSES` |
 | `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
@@ -213,6 +213,7 @@ Any command can also return:
 
 Argument rules:
 
+- `complete_login` `callback_url` is the URL the sign-in page redirected to. A string that is not a URL is `E_INVALID_ARGUMENT`; a URL without a usable token is accepted and reported in `ACCOUNT.feedback`. The session cookies for recordings are not passed yet.
 - Boolean parameters are `int32_t`, 0 or 1. Any other value is `E_INVALID_ARGUMENT`.
 - `scope` is `BEEPBAR_SCOPE_ALL` (0, with `course_id` 0) or `BEEPBAR_SCOPE_COURSE` (1, with `course_id > 0`).
 - `rename_folder` `name` is one relative component. No separators, not `.` or `..`, not a reserved Windows name. Otherwise `E_INVALID_ARGUMENT`.
@@ -318,7 +319,7 @@ Read models contain no platform values: no colours, no SF Symbol or Fluent glyph
 Summary of the final shapes (all follow the encoding convention above):
 
 - **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`.
-- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable).
+- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable). `displayName` is `null` in this version: the engine does not keep the name yet. `userId` is `null` after a relaunch until Moodle answers.
 - **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*resolved: owner decision on #441, 2026-12-19: the 12 engine phases are exported; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate) and `schedule {isWanted, intervalSeconds, retryPending, pause}` (`pause` is null or `{kind: hotspot|lowDataMode|metered, title, compactDetail, detail}` with the localized words of the Data Saver pause).
 - **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `pause` (as in `SYNC_STATUS.schedule.pause`), `nextLesson`, `courses[]`.
 - **NOTIFICATIONS:** `lastId` (the highest id ever assigned; an ack above it is invalid) and `items[] {id, kind, title, body, actionIds, destination, createdAt}` (pending items only, ascending `id`; `title` and `body` in the engine language; `destination` is `conflicts|activity|home|recordings`). The engine keeps no last-acknowledged watermark, and its internal acknowledgement bookkeeping (excluded updates, site and folder ids) is not exported.

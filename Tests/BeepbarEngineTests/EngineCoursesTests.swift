@@ -363,7 +363,8 @@ struct EngineCoursesTests {
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { if install.api.fetchCount == 2 { break } }
-        #expect(engine.snapshot().courses.isLoading)
+        // The request can start before the snapshot that says so is published.
+        await until(engine, recorder) { $0.courses.isLoading }
         let generation = engine.snapshot().generation
         _ = engine.submit(.setCourseEnabled(id: 1, enabled: false))
         await recorder.waitForGeneration(generation + 1)

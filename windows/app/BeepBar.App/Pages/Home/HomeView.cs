@@ -202,7 +202,7 @@ internal sealed partial class HomeView : UserControl
 
     private Button Lesson(HomeLessonRow lesson, int index)
     {
-        // The Core has no command to mark a lesson yet (#619): the box shows the state and does not take a click.
+        // The Core has no command to mark a lesson yet (#488): the box shows the state and does not take a click.
         var box = new Border
         {
             Width = 20, Height = 20, CornerRadius = Look.SmallRadius, BorderBrush = _look.Brush("Tertiary"), BorderThickness = new Thickness(1), Margin = new Thickness(4, 0, 6, 0),

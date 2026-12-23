@@ -30,6 +30,7 @@ internal sealed partial class AppHost
     private ShellSession? _shell;
     private HomeSession? _home;
     private NewsSession? _news;
+    private CourseSession? _course;
     private FrameworkElement? _panelRoot;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
@@ -105,7 +106,8 @@ internal sealed partial class AppHost
             _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
             _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
             _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
-            var view = new ShellView(_shell, _home, _news, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+            _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
+            var view = new ShellView(_shell, _home, _news, _course, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
             _main = new MainWindow(view);
             _main.Activated += (_, e) =>
@@ -113,9 +115,10 @@ internal sealed partial class AppHost
                 bool active = e.WindowActivationState != WindowActivationState.Deactivated;
                 _news?.Activated(active);
                 _home?.Activated(active);
+                _course?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); (_main, _shell, _home, _news) = (null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); (_main, _shell, _home, _news, _course) = (null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
@@ -211,7 +214,7 @@ internal sealed partial class AppHost
     private async void ShowInExplorer(string file)
     {
         // A name cannot contain a quote, so the path cannot end the argument.
-        if (!await Task.Run(() => File.Exists(file) && Explore($"/select,\"{file}\""))) OpenFolder();
+        if (!await Task.Run(() => File.Exists(file) ? Explore($"/select,\"{file}\"") : Directory.Exists(file) && Explore($"\"{file}\""))) OpenFolder();
     }
 
     /// <summary>A file in the user's own app for it, or marked in its folder when there is none.</summary>
@@ -304,6 +307,7 @@ internal sealed partial class AppHost
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
         host.Published += kind => _news?.Published(kind);
+        host.Published += kind => _course?.Published(kind);
         host.ReadTray();
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
@@ -312,6 +316,7 @@ internal sealed partial class AppHost
             _shell?.EngineStarted();
             _home?.EngineStarted();
             _news?.EngineStarted();
+            _course?.EngineStarted();
         });
         return host;
     }

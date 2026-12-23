@@ -249,6 +249,46 @@
     "en": "File range",
     "comment": "Shortcuts, selecting files with Shift"
   },
+  "CourseKindExercise": {
+    "it": "Esercitazione",
+    "en": "Exercise",
+    "comment": "Course page, the kind of a lesson"
+  },
+  "CourseKindLab": {
+    "it": "Laboratorio",
+    "en": "Lab",
+    "comment": "Course page, the kind of a lesson"
+  },
+  "CourseSynced": {
+    "it": "sincronizzati {0}",
+    "en": "synced {0}",
+    "comment": "Course page, footer, when the sync was not today: yesterday 18:20"
+  },
+  "CourseFilesUnread": {
+    "it": "L’elenco dei file non è ancora disponibile qui.",
+    "en": "The list of files is not available here yet.",
+    "comment": "Course page, when the engine has not read the folder of the course"
+  },
+  "CourseSortedAscending": {
+    "it": "Ordine crescente",
+    "en": "Sorted ascending",
+    "comment": "Course page, the column that sorts the files, for a screen reader"
+  },
+  "CourseSortedDescending": {
+    "it": "Ordine decrescente",
+    "en": "Sorted descending",
+    "comment": "Course page, the column that sorts the files, for a screen reader"
+  },
+  "CourseFolderOpen": {
+    "it": "cartella aperta",
+    "en": "open folder",
+    "comment": "Course page, a folder of the files, for a screen reader"
+  },
+  "CourseFolderClosed": {
+    "it": "cartella chiusa",
+    "en": "closed folder",
+    "comment": "Course page, a folder of the files, for a screen reader"
+  },
   "ShellPageMissing": {
     "it": "Questa pagina non è ancora pronta.",
     "en": "This page is not ready yet.",

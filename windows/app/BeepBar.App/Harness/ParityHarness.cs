@@ -57,6 +57,10 @@ internal static partial class ParityHarness
         ["WinClassica_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Classica),
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
+        ["WinCourse"] = Shell(page: ShellPage.Course(101)),
+        ["WinCourseDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101)),
+        ["WinCourseExcluded"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), excluded: true),
+        ["WinLoading"] = Shell(page: ShellPage.Course(101)),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
         ["WinTray"] = Panel(),
@@ -82,24 +86,36 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
         var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
         var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
-        var view = new ShellView(session, home, news, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var opened = new List<(string, bool)>();
+        var course = new CourseSession(() => context.Engine, new CourseBuilder(texts, @"C:\Users\studente"), session.Go, (file, open) => opened.Add((file, open)));
+        var view = new ShellView(session, home, news, course, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), _ => { }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
         {
-            var opened = new TaskCompletionSource();
-            _ = view.ShowShortcutsAsync(opened.SetResult);
-            return opened.Task;
+            var shown = new TaskCompletionSource();
+            _ = view.ShowShortcutsAsync(shown.SetResult);
+            return shown.Task;
+        };
+        if (page?.Kind == ShellPageKind.Course && !shortcuts) context.Ready = async () =>
+        {
+            if (excluded) course.ToggleExcluded();
+            // The rows follow the page, and a capture made in the same moment would not have them.
+            var rows = new TaskCompletionSource();
+            view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, rows.SetResult);
+            await rows.Task;
+            view.UpdateLayout();
         };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+            : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];

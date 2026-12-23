@@ -1,0 +1,161 @@
+using System.Collections.ObjectModel;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.System;
+
+namespace BeepBar.App;
+
+/// <summary>
+/// A long list whose rows are drawn in code: WinUI makes only the rows on screen, and gives the selection, the keyboard and
+/// the screen reader. When the rows change, a row that stays keeps the selection, the focus and its place on screen.
+/// </summary>
+internal sealed partial class CourseList : ListView
+{
+    /// <summary>More rows than this in one change are a new list: each one is an event of its own.</summary>
+    private const int Most = 200;
+
+    /// <param name="Key">The same thing in the next state of the list.</param>
+    /// <param name="Id">For the parity boards.</param>
+    /// <param name="IsTitle">Neither selected nor reached with the arrows.</param>
+    internal sealed record Row(string Key, string Id, object Data, string Name, bool IsTitle = false);
+
+    private sealed class Line(Row row)
+    {
+        public Row Row { get; set; } = row;
+    }
+
+    private readonly Func<object, FrameworkElement> _draw;
+    private ObservableCollection<Line> _lines = [];
+
+    public event Action<object>? Clicked;
+    public event Action<object>? DoubleClicked;
+    /// <summary>The Enter key.</summary>
+    public event Action<object>? Entered;
+    /// <summary>The menu of a row, null for none.</summary>
+    public Func<object, MenuFlyout?>? Menu { get; set; }
+
+    public CourseList(string id, string name, Func<object, FrameworkElement> draw)
+    {
+        _draw = draw;
+        AutomationProperties.SetAutomationId(this, id);
+        AutomationProperties.SetName(this, name);
+        // The row under the pointer has a margin of 4 in its container.
+        Padding = new Thickness(5, 0, 5, 9);
+        // A title is not dimmed because it cannot be selected.
+        Resources["ListViewItemDisabledThemeOpacity"] = 1.0;
+        ItemContainerTransitions = null;
+        ItemContainerStyle = new Style(typeof(ListViewItem))
+        {
+            BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
+            Setters =
+            {
+                new Setter(PaddingProperty, new Thickness(4, 0, 4, 0)), new Setter(MinHeightProperty, 0.0),
+                new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch), new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
+            },
+        };
+        // The list writes the item itself over the Content of a container; what is inside its template stays.
+        ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border/></DataTemplate>");
+        ItemsSource = _lines;
+        ContainerContentChanging += (_, e) =>
+        {
+            if (e.InRecycleQueue) return;
+            Fill(e.ItemContainer, ((Line)e.Item).Row);
+            e.Handled = true;
+        };
+        Tapped += (_, e) => { if (Of(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data); };
+        DoubleTapped += (_, e) => { if (Of(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
+        // Before the row gets the key: some selection modes take Enter for themselves.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != VirtualKey.Enter || Of(e.OriginalSource) is not { } line) return;
+            e.Handled = true;
+            Entered?.Invoke(line.Row.Data);
+        };
+        ContextRequested += (_, e) =>
+        {
+            if (Of(e.OriginalSource) is not { } line || Menu?.Invoke(line.Row.Data) is not { } menu) return;
+            e.Handled = true;
+            var place = (FrameworkElement)ContainerFromItem(line);
+            if (e.TryGetPosition(place, out var point)) menu.ShowAt(place, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = point });
+            else menu.ShowAt(place);
+        };
+    }
+
+    /// <summary>What Enter does on a row, for the checks.</summary>
+    internal void Enter(object data) => Entered?.Invoke(data);
+
+    /// <param name="redraw">The colours changed: every row is drawn again.</param>
+    /// <param name="keepFocus">False while another window has the keyboard.</param>
+    public void Show(IReadOnlyList<Row> rows, bool redraw, bool keepFocus)
+    {
+        var focused = XamlRoot is null ? null : Of(FocusManager.GetFocusedElement(XamlRoot));
+        string? selected = (SelectedItem as Line)?.Row.Key;
+        int start = 0, end = 0, most = Math.Min(rows.Count, _lines.Count);
+        while (start < most && _lines[start].Row.Key == rows[start].Key) start++;
+        while (end < most - start && _lines[^(end + 1)].Row.Key == rows[^(end + 1)].Key) end++;
+        int removed = _lines.Count - start - end, added = rows.Count - start - end;
+
+        for (int i = 0; i < start; i++) Change(_lines[i], rows[i]);
+        for (int i = 1; i <= end; i++) Change(_lines[^i], rows[^i]);
+        if (removed + added > Most)
+        {
+            var old = _lines;
+            int top = (ItemsPanelRoot as ItemsStackPanel)?.FirstVisibleIndex ?? 0;
+            _lines = [.. rows.Select((row, i) => i < start ? old[i] : i >= rows.Count - end ? old[i - rows.Count + old.Count] : new Line(row))];
+            ItemsSource = _lines;
+            if (top > 0)
+            {
+                var kept = _lines.DistinctBy(line => line.Row.Key).ToDictionary(line => line.Row.Key);
+                if (old.Skip(top).FirstOrDefault(line => kept.ContainsKey(line.Row.Key)) is { } first)
+                {
+                    UpdateLayout();
+                    ScrollIntoView(kept[first.Row.Key], ScrollIntoViewAlignment.Leading);
+                }
+            }
+        }
+        else
+        {
+            for (int i = 0; i < removed; i++) _lines.RemoveAt(start);
+            for (int i = 0; i < added; i++) _lines.Insert(start + i, new Line(rows[start + i]));
+        }
+
+        if (selected is not null && SelectedItem is null) SelectedItem = _lines.FirstOrDefault(line => line.Row.Key == selected);
+
+        if (focused is null || !keepFocus) return;
+        UpdateLayout();
+        if (Of(FocusManager.GetFocusedElement(XamlRoot)) is { } now && now.Row.Key == focused.Row.Key) return;
+        // It moved, or it is gone: then the keyboard goes on from the same place.
+        var line = _lines.FirstOrDefault(line => line.Row.Key == focused.Row.Key) ?? _lines.Skip(Math.Min(start, Math.Max(0, _lines.Count - 1))).Concat(_lines.Reverse()).FirstOrDefault(line => !line.Row.IsTitle);
+        if (line is null) return;
+        ScrollIntoView(line);
+        UpdateLayout();
+        (ContainerFromItem(line) as Control)?.Focus(FocusState.Programmatic);
+
+        void Change(Line line, Row row)
+        {
+            bool same = !redraw && line.Row == row;
+            line.Row = row;
+            if (!same && ContainerFromItem(line) is ListViewItem container) Fill(container, row);
+        }
+    }
+
+    private void Fill(Microsoft.UI.Xaml.Controls.Primitives.SelectorItem container, Row row)
+    {
+        ((Border)container.ContentTemplateRoot).Child = _draw(row.Data);
+        container.IsEnabled = !row.IsTitle;
+        AutomationProperties.SetAutomationId(container, row.Id);
+        AutomationProperties.SetName(container, row.Name);
+        AutomationProperties.SetHeadingLevel(container, row.IsTitle ? AutomationHeadingLevel.Level3 : AutomationHeadingLevel.None);
+    }
+
+    private Line? Of(object? element)
+    {
+        for (var at = element as DependencyObject; at is not null && !ReferenceEquals(at, this); at = VisualTreeHelper.GetParent(at))
+            if (at is ListViewItem container) return ItemFromContainer(container) is Line { Row.IsTitle: false } line ? line : null;
+        return null;
+    }
+}

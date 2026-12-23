@@ -24,6 +24,7 @@ WinHomeStriscia
 WinHomeStrisciaDark
 WinLecture
 WinLectureDark
+WinLoading
 WinNebbia_Home
 WinNebbia_HomeDark
 WinNews

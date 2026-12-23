@@ -257,7 +257,7 @@ internal sealed partial class HomeView
         Button? mark = null;
         if (card.CanMark)
         {
-            // Until the engine can mark a lesson for this app (#619) the click opens the course, as in the panel.
+            // Until the engine can mark a lesson for this app (#488) the click opens the course, as in the panel.
             mark = Look.Filled(Look.Line(7, Look.Check(11, _look.Brush("OkInk")), _look.Text(_text("in_class_ebe6a9"), "BodyStrong", "OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]",
                 _look.Brush("OkBackground"), () => _session.OpenCourse(card.Id));
             (mark.Tag, mark.Height, mark.Padding) = ($"mark {card.Id}", height * _scale, new Thickness(11, 0, 11, 0));

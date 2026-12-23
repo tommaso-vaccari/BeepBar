@@ -12,13 +12,6 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
 {
     private static readonly HomePage.Source Nothing = new(null, null, null, null, null, new Dictionary<long, CourseModel>());
 
-    /// <summary>What a teacher can upload and a double click can only read. Anything else could run with the user's rights.</summary>
-    private static readonly HashSet<string> Documents = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ".pdf", ".txt", ".md", ".csv", ".tsv", ".rtf", ".tex", ".bib", ".epub", ".ipynb", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".pps", ".ppsx", ".odp",
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".mp3", ".m4a", ".wav", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".zip", ".7z", ".rar", ".gz", ".tar",
-    };
-
     private HomePage.Source _source = Nothing;
     private Action<HomePage>? _draw;
     private HomePage? _shown;
@@ -68,7 +61,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         Refresh();
     }
 
-    // Until the engine can play and mark a lesson for this app (#617 to #619), both open its course, as in the panel.
+    // Until the engine can play and mark a lesson for this app (#488, #490), both open its course, as in the panel.
     public void Play(HomeCard card)
     {
         if (card.Next is { NeedsSignIn: true }) go(new(ShellPageKind.Settings));
@@ -84,16 +77,12 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         if (notice.Action is not null) go(new(ShellPageKind.Settings));
     }
 
-    public void OpenFile(HomeFileRow file) => Show(file, Documents.Contains(Path.GetExtension(file.Path)));
+    public void OpenFile(HomeFileRow file) => Show(file, CourseFiles.Opens(file.Path));
     public void Reveal(HomeFileRow file) => Show(file, false);
 
     private void Show(HomeFileRow file, bool open)
     {
-        if (_source.Settings?.RootPath is not { Length: > 0 } folder || _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder is not { Length: > 0 } course) return;
-        string root = Path.GetFullPath(Path.Combine(folder, course));
-        if (!Path.EndsInDirectorySeparator(root)) root += Path.DirectorySeparatorChar;
-        string path = Path.GetFullPath(Path.Combine(root, file.Path));
-        if (path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) show(path, open);
+        if (CourseFiles.Find(_source.Settings?.RootPath, _source.Courses?.Courses.FirstOrDefault(course => course.Id == file.CourseId)?.Folder, file.Path) is { } path) show(path, open);
     }
 
     private void ReadAll()

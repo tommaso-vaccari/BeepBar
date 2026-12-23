@@ -90,7 +90,7 @@ internal sealed class HomeBuilder(EngineText text)
     /// The Mac shows the list when recordings are on, which no read model says. The state of the tray says it only when
     /// nothing else is going on: in the others, courses with lessons do.
     /// </summary>
-    private static bool ShowsLessons(HomeModel? home, TrayModel? tray, SettingsModel? settings) =>
+    public static bool ShowsLessons(HomeModel? home, TrayModel? tray, SettingsModel? settings) =>
         settings?.MoodleSite is null or "polimi" // the only university with recordings
         && tray?.ShellState switch
         {
@@ -143,7 +143,6 @@ internal sealed class HomeBuilder(EngineText text)
 
     private string Verb(CourseLesson lesson) => text[lesson.Fraction > 0 ? "resume_2f25ef" : "start_3abbe1"];
     private static string Length(long? minutes) => minutes is { } known ? PanelModelBuilder.Duration(known) : "";
-    private string Left(long minutes, double fraction) => text.Format("left_8e5ef6", PanelModelBuilder.Duration((long)Math.Round(minutes * (1 - Math.Clamp(fraction, 0, 1)), MidpointRounding.AwayFromZero)));
 
     /// <summary>The lesson in progress, else one to start: of several, the most recent.</summary>
     private HomeHero? Hero(IEnumerable<(HomeCardsItem Card, CourseLesson? Lesson)> next, TrayModel? tray)
@@ -153,7 +152,7 @@ internal sealed class HomeBuilder(EngineText text)
         if (lesson is null) return null;
         string verb = Verb(lesson);
         return new HomeHero(card.CourseId, card.HueIndex, verb, EngineText.Join(lesson.Number is { } number ? $"L{number}" : null, card.ShortName), lesson.Title, lesson.Fraction,
-            lesson.Fraction > 0 ? EngineText.Join($"{PanelModelBuilder.Percent(lesson)}%", lesson.Minutes is { } minutes ? Left(minutes, lesson.Fraction) : null) : Length(lesson.Minutes),
+            lesson.Fraction > 0 ? EngineText.Join($"{PanelModelBuilder.Percent(lesson)}%", lesson.Minutes is { } minutes ? text.Left(minutes, lesson.Fraction) : null) : Length(lesson.Minutes),
             $"{verb} {lesson.Title}");
     }
 
@@ -165,7 +164,7 @@ internal sealed class HomeBuilder(EngineText text)
         return new HomeLessonRow(lesson.Id, lesson.CourseId, card?.ShortName ?? "", card?.Name ?? "", card?.HueIndex ?? 0,
             lesson.Number is not { } number ? name : name.Length == 0 ? text.Format("lesson_d0a814", number) : text.Format("lesson_fcf7e8", number, name),
             (lesson.IsNew ? text["new_75c1bb"] : "") + text.Weekday(lesson.Date),
-            lesson.Minutes is { } minutes ? started ? Left(minutes, lesson.Fraction) : Length(minutes) : "",
+            lesson.Minutes is { } minutes ? started ? text.Left(minutes, lesson.Fraction) : Length(minutes) : "",
             started ? lesson.Fraction : null, lesson.CheckboxVisible);
     }
 

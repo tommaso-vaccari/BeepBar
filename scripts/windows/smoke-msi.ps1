@@ -144,11 +144,13 @@ try {
     $relaunched = Wait-Until { Get-Process BeepBar -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id -and (Find-HostWindow $_.Id) } | Select-Object -First 1 } 'the relaunched app'
 } catch {
     # Say whether the action ran and what became of the process.
-    Get-Content "$logs\upgrade.log" | Select-String 'Relaunch|RELAUNCH|InstallWebView2|InstallFinalize' | Select-Object -First 40 | ForEach-Object { Write-Host "  log: $($_.Line)" }
+    Get-Content "$logs\upgrade.log" | Select-String 'Relaunch|RemoveExistingProducts|InstallFiles|InstallFinalize' | Select-Object -First 60 | ForEach-Object { Write-Host "  log: $($_.Line)" }
     Get-Process BeepBar -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  process $($_.Id) started $($_.StartTime) window '$($_.MainWindowTitle)' modules $(@($_.Modules).Count)" }
     Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
-        Where-Object Message -like '*BeepBar*' | Where-Object ProviderName -ne 'MsiInstaller' | Select-Object -First 5 |
-        ForEach-Object { Write-Host "  event $($_.ProviderName) $($_.Id): $($_.Message)" }
+        Where-Object Message -like '*BeepBar*' | Where-Object ProviderName -ne 'MsiInstaller' | Select-Object -First 8 |
+        ForEach-Object { Write-Host "  event $($_.TimeCreated.ToString('HH:mm:ss.fff')) pid $($_.ProcessId) $($_.ProviderName) $($_.Id): $($_.Message)" }
+    Get-Item "$install\BeepBar.exe", "$install\BeepBar.deps.json", "$install\Microsoft.WinUI.dll" -ErrorAction SilentlyContinue |
+        ForEach-Object { Write-Host "  file $($_.Name) on disk since $($_.CreationTime.ToString('HH:mm:ss.fff'))" }
     throw
 }
 Check ($relaunched.Path -eq $exe) 'RELAUNCH=1 started the installed app'

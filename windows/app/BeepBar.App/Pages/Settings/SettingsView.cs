@@ -30,7 +30,7 @@ internal sealed partial class SettingsView : UserControl
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
         (_session, _text, _look) = (session, text, Look.Of(this));
-        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Account, "account_ea4b7f") })
+        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
             var item = new SelectorBarItem { Text = text(key), Tag = tab };
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
@@ -56,7 +56,7 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
-        if (!redraw && before is not null && before with { Options = page.Options, Sync = turned } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        if (!redraw && before is not null && before with { Options = page.Options, Sync = turned, Updates = page.Updates } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -71,6 +71,7 @@ internal sealed partial class SettingsView : UserControl
         if (page.Tab == SettingsTab.General) General(page);
         else if (page.Sync is { } sync) Sync(sync);
         else if (page.Account is { } account) Account(account);
+        else if (page.Updates is { } updates) Advanced(updates);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
         if (page.Tab == SettingsTab.General && before?.Tab == page.Tab && (before.Folder, before.FolderDetail) != (page.Folder, page.FolderDetail))
@@ -186,6 +187,20 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(dialog, "settings.account.confirm");
         try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) _session.SignOut(); }
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); } // another dialog is open
+    }
+
+    // ----- Advanced -----
+
+    // One switch, not the Mac's two: WinSparkle has no silent install, and an update has to close BeepBar.
+    private void Advanced(SettingsUpdates updates)
+    {
+        Title("updates_e1b48e");
+        var check = Button("check_for_updates_190a52", "settings.updates.check", _session.CheckForUpdates);
+        check.IsEnabled = updates.CanCheck;
+        Card(null, updates.Detail, check, $"BeepBar {updates.Version}", live: page => page.Updates!.Detail);
+        var automatic = Toggle("check_for_updates_automatically_6f92b5", "settings.updates.automatic", "", page => page.Updates?.IsAutomatic == true, _session.SetAutomaticUpdates);
+        automatic.IsEnabled = updates.CanCheck;
+        Card("check_for_updates_automatically_6f92b5", null, automatic);
     }
 
     // ----- Appearance -----

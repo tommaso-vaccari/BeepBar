@@ -65,6 +65,7 @@ internal static partial class ParityHarness
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
         ["WinSettingsSync"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Sync),
+        ["WinSettingsAdvanced"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
@@ -110,6 +111,7 @@ internal static partial class ParityHarness
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
         ShellView? view = null;
         var options = new SettingsOptions(LoginItemStatus.Enabled, true, new(), ShellTheme.System, palette);
+        var updates = new UpdateStatus("2.4.0", CanCheck: true, IsAutomatic: true, context.Time.GetUtcNow().AddHours(-1));
         var settings = new SettingsSession(() => context.Engine, texts, new SettingsHost
         {
             Read = () => options,
@@ -118,6 +120,7 @@ internal static partial class ParityHarness
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
             ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
+            Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         settings.Show(tab);
         view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };

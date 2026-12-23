@@ -103,7 +103,7 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
-        Updater.Start(Version, installer => _queue.TryEnqueue(() => Install(installer)));
+        Updater.Start(Version, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Install(installer)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -146,6 +146,7 @@ internal sealed partial class AppHost
                 OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
                 SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
                 OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
+                Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
@@ -367,6 +368,13 @@ internal sealed partial class AppHost
         (_main?.Content as ShellView)?.ShowTheme(theme);
         if (_panelRoot is { } panel) panel.RequestedTheme = theme.ToElementTheme();
         _settings?.Refresh(); // the View menu changes it too
+    }
+
+    private void SetAutomaticUpdates(bool isAutomatic)
+    {
+        _look = _look with { ChecksForUpdates = isAutomatic };
+        _look.Save(LookFile);
+        Updater.SetAutomatic(isAutomatic);
     }
 
     private void SetPalette(Palette palette)

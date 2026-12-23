@@ -18,13 +18,39 @@ internal static class Updater
 
     private static Action<string>? s_downloaded;
     private static Task? s_started;
+    /// <summary>WinSparkle looks for updates by itself only if it was told so when it started. Used by one task at a time.</summary>
+    private static bool s_isPeriodic;
 
     /// <param name="downloaded">Gets the verified MSI, on a WinSparkle thread.</param>
-    public static void Start(string version, Action<string> downloaded)
+    public static void Start(string version, bool isAutomatic, Action<string> downloaded)
     {
         s_downloaded = downloaded;
         // Off the UI thread: loading the DLL is not part of the start (B1).
-        s_started = Task.Run(() => Init(version));
+        s_started = Task.Run(() => Init(version, isAutomatic));
+    }
+
+    /// <summary>False before it has started, in a development build, and if WinSparkle could not be loaded.</summary>
+    public static bool IsRunning => s_started is { IsFaulted: false, IsCanceled: false };
+
+    /// <summary>When the feed was last read, null when it never was.</summary>
+    public static DateTimeOffset? LastCheck => s_started is { IsCompletedSuccessfully: true } && WinSparkle.GetLastCheckTime() is > 0 and var time ? DateTimeOffset.FromUnixTimeSeconds(time) : null;
+
+    /// <summary>What the user asked for in the settings: with a window, also when there is nothing new.</summary>
+    public static void Check() => Then(WinSparkle.Check);
+
+    public static void SetAutomatic(bool isAutomatic) => Then(() =>
+    {
+        WinSparkle.SetAutomaticChecks(isAutomatic ? 1 : 0);
+        // Its thread reads the choice at every turn, but there is none if the choice was «no» at the start.
+        if (!isAutomatic || s_isPeriodic) return;
+        s_isPeriodic = true;
+        WinSparkle.Init();
+    });
+
+    /// <summary>After what is already being done, and off the UI thread.</summary>
+    private static void Then(Action action)
+    {
+        if (s_started is { } started) s_started = started.ContinueWith(_ => action(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
     }
 
     public static void Stop()
@@ -38,18 +64,19 @@ internal static class Updater
 
     private static string Setting(string key) => typeof(Updater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == key).Value!;
 
-    private static unsafe void Init(string version)
+    private static unsafe void Init(string version, bool isAutomatic)
     {
         // Without a key WinSparkle accepts unsigned downloads: then it must not run at all.
         if (WinSparkle.SetPublicKey(Setting("BeepBarUpdateKey")) != 1) throw new InvalidOperationException("Bad update key");
         WinSparkle.SetAppcastUrl(Setting("BeepBarUpdateFeed"));
         WinSparkle.SetAppDetails("BeepBar", "BeepBar", version);
         WinSparkle.SetLanguage(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en");
-        // Set, not left unset: WinSparkle would otherwise ask on the second start. The Mac checks by default.
+        // Set, not left unset: WinSparkle would otherwise ask on the second start.
 #if BEEPBAR_UPDATE_TEST
         WinSparkle.SetAutomaticChecks(0); // only the check below: a periodic one would open a second window
 #else
-        WinSparkle.SetAutomaticChecks(1);
+        WinSparkle.SetAutomaticChecks(isAutomatic ? 1 : 0);
+        s_isPeriodic = isAutomatic;
 #endif
         WinSparkle.SetCheckInterval(IntervalSeconds);
         WinSparkle.SetRunInstallerCallback(&OnDownloaded);

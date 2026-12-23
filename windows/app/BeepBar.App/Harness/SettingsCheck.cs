@@ -48,9 +48,17 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         await Later();
         Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
 
+        session.Show(SettingsTab.Advanced);
+        await Later();
+        var automatic = (ToggleSwitch)Find("settings.updates.automatic")!;
+        automatic.Focus(FocusState.Keyboard);
+        automatic.IsOn = false;
+        Expect(!automatic.IsOn && ReferenceEquals(Find("settings.updates.automatic"), automatic) && automatic.FocusState == FocusState.Keyboard, "the automatic check can be turned off");
+        automatic.IsOn = true;
+
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);
-        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look })
+        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Advanced })
         {
             session.Show(each);
             view.UpdateLayout();

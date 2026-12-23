@@ -309,6 +309,21 @@
     "en": "Install BeepBar to open it at login: this copy may be moved or deleted.",
     "comment": "Settings, General, under Open BeepBar at login"
   },
+  "SettingsUpdatesChecked": {
+    "it": "Ultimo controllo {0}.",
+    "en": "Last checked {0}.",
+    "comment": "Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»"
+  },
+  "SettingsUpdatesNever": {
+    "it": "Nessun controllo finora.",
+    "en": "Not checked yet.",
+    "comment": "Settings, Advanced, under the version"
+  },
+  "SettingsUpdatesDevelopment": {
+    "it": "Versione di sviluppo: non si aggiorna.",
+    "en": "Development build: it does not update itself.",
+    "comment": "Settings, Advanced, under the version"
+  },
   "SettingsLoginFailed": {
     "it": "Non è stato possibile cambiare l’avvio al login.",
     "en": "Couldn’t change opening at login.",

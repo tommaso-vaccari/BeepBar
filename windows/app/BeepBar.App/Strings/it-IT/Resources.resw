@@ -124,6 +124,9 @@
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value><comment>Settings preview with live Core values</comment></data>
   <data name="SettingsSyncShortcut" xml:space="preserve"><value>Sincronizza ora con Ctrl+R.</value><comment>Settings, Sync, after when the last sync was</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.</value><comment>Settings, Appearance</comment></data>
+  <data name="SettingsUpdatesChecked" xml:space="preserve"><value>Ultimo controllo {0}.</value><comment>Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»</comment></data>
+  <data name="SettingsUpdatesDevelopment" xml:space="preserve"><value>Versione di sviluppo: non si aggiorna.</value><comment>Settings, Advanced, under the version</comment></data>
+  <data name="SettingsUpdatesNever" xml:space="preserve"><value>Nessun controllo finora.</value><comment>Settings, Advanced, under the version</comment></data>
   <data name="ShellFileRange" xml:space="preserve"><value>Intervallo di file</value><comment>Shortcuts, selecting files with Shift</comment></data>
   <data name="ShellGoTo" xml:space="preserve"><value>Vai a</value><comment>View menu</comment></data>
   <data name="ShellNoCourse" xml:space="preserve"><value>Nessun corso trovato</value><comment>Main window, search</comment></data>

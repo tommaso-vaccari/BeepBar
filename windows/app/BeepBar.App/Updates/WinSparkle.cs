@@ -38,6 +38,16 @@ internal static unsafe partial class WinSparkle
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void SetRunInstallerCallback(delegate* unmanaged[Cdecl]<char*, int> callback);
 
+    /// <returns>Seconds since 1970, -1 before the first check.</returns>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_get_last_check_time")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial long GetLastCheckTime();
+
+    /// <summary>Checks now and shows its window, also to say that there is nothing new.</summary>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_check_update_with_ui")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Check();
+
     [LibraryImport(Library, EntryPoint = "win_sparkle_init")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Init();

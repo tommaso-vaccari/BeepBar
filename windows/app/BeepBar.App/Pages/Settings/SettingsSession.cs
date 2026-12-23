@@ -6,10 +6,14 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-internal enum SettingsTab { General, Look, Sync, Account }
+internal enum SettingsTab { General, Look, Sync, Account, Advanced }
 
 /// <summary>What this computer keeps by itself, without the engine.</summary>
 internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette);
+
+/// <param name="CanCheck">False in a development build, which never updates itself.</param>
+/// <param name="LastCheck">Null when it never checked.</param>
+internal sealed record UpdateStatus(string Version, bool CanCheck, bool IsAutomatic, DateTimeOffset? LastCheck);
 
 /// <summary>What the page asks the app for.</summary>
 internal sealed class SettingsHost
@@ -27,6 +31,9 @@ internal sealed class SettingsHost
     public required Func<Task<bool>> NotificationsBlocked { get; init; }
     public required Action OpenWindowsNotifications { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
+    public required Func<UpdateStatus> Updates { get; init; }
+    public required Action CheckForUpdates { get; init; }
+    public required Action<bool> SetAutomaticUpdates { get; init; }
 }
 
 /// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
@@ -36,10 +43,13 @@ internal sealed record SettingsAccount(string Platform, string Name, string Deta
 /// <param name="Courses">How many are synced, or why the list cannot be read again now.</param>
 internal sealed record SettingsSync(int Minutes, bool DataSaver, bool Notifications, bool NotificationsBlocked, string LastSync, string Courses, bool CanRefresh);
 
+/// <param name="Detail">When it last checked, or why it never does.</param>
+internal sealed record SettingsUpdates(string Version, string Detail, bool CanCheck, bool IsAutomatic);
+
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account, SettingsSync? Sync);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -129,6 +139,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public void SetPanel(PanelPreferences panel) => Do(() => host.SetPanel(panel));
     public void SetTheme(ShellTheme theme) => Do(() => host.SetTheme(theme));
     public void SetPalette(Palette palette) => Do(() => host.SetPalette(palette));
+    public void SetAutomaticUpdates(bool isAutomatic) => Do(() => host.SetAutomaticUpdates(isAutomatic));
+    public void CheckForUpdates() => host.CheckForUpdates();
     public void ShowFolder() => host.ShowFolder();
 
     /// <summary>From the panel too. The engine publishes the folder, or why it cannot be used.</summary>
@@ -217,7 +229,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -245,6 +257,12 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         try { engine()?.Read(0, out model); }
         catch (JsonException error) { Debug.WriteLine(error); }
         return model;
+    }
+
+    private SettingsUpdates ReadUpdates()
+    {
+        var (version, canCheck, isAutomatic, last) = host.Updates();
+        return new(version, !canCheck ? Text("SettingsUpdatesDevelopment") : last is { } at ? text.Format("SettingsUpdatesChecked", text.At(at)) : Text("SettingsUpdatesNever"), canCheck, canCheck && isAutomatic);
     }
 
     private SettingsSync ReadSync()

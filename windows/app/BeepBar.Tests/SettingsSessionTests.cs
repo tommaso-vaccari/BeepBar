@@ -20,12 +20,15 @@ public sealed class SettingsSessionTests : IDisposable
     private readonly List<string> _roots = [], _set = [];
     private bool _blocked, _running = true;
     private int _refreshes, _refreshStatus = Status.Ok;
-    private int _setStatus = Status.Ok;
+    private int _setStatus = Status.Ok, _checks;
+    private UpdateStatus _updates = new("4.1.0", CanCheck: true, IsAutomatic: true, LastCheck: null);
     /// <summary>The keys themselves, with a place for what is put in.</summary>
     private static readonly EngineText Keys = new(key => key switch
     {
         "LanguageTag" => "it-IT",
         "last_sync_today_at_7f54b7" => "today {0}",
+        "SettingsUpdatesChecked" => "checked {0}",
+        "today_at_fb64e5" => "today {0}",
         "last_sync_on_at_594099" => "on {0} at {1}",
         "synced_not_turn_a_course_off_or_on_with_a_right_a21455" => "{0} on, {1} off",
         _ => key,
@@ -60,6 +63,7 @@ public sealed class SettingsSessionTests : IDisposable
             PickFolder = () => _pick,
             NotificationsBlocked = () => Task.FromResult(_blocked),
             OpenWindowsNotifications = () => { },
+            Updates = () => _updates, CheckForUpdates = () => _checks++, SetAutomaticUpdates = isOn => _updates = _updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         if (open) session.Open(_drawn.Add);
         return session;
@@ -99,6 +103,25 @@ public sealed class SettingsSessionTests : IDisposable
         _pick = Task.FromResult<string?>(@"E:\Altro");
         session.ChooseFolder();
         Assert.Equal([@"D:\Corsi", @"E:\Altro"], _roots);
+    }
+
+    [Fact]
+    public void The_updates_say_when_they_were_last_looked_for()
+    {
+        var session = Session();
+        Assert.Null(Shown.Updates); // WinSparkle is asked only when its tab is open
+        session.Show(SettingsTab.Advanced);
+        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesNever", true, true), Shown.Updates);
+        session.CheckForUpdates();
+        Assert.Equal(1, _checks);
+        _updates = _updates with { LastCheck = new ParityClock().GetUtcNow() };
+        session.Activated(true); // its window closed
+        Assert.StartsWith("checked today ", Shown.Updates!.Detail, StringComparison.Ordinal);
+        session.SetAutomaticUpdates(false);
+        Assert.False(Shown.Updates.IsAutomatic);
+        _updates = _updates with { CanCheck = false, IsAutomatic = true };
+        session.Refresh();
+        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesDevelopment", false, false), Shown.Updates);
     }
 
     [Fact]

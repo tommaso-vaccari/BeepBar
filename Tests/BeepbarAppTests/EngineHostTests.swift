@@ -5,8 +5,49 @@ import Testing
 @testable import BeepbarApp
 import enum BeepbarApp.AccountState
 
+/// Waits for `task`, but gives up when the test is cancelled by its time limit.
+private func ended(_ task: Task<Void, Never>, sourceLocation: SourceLocation = #_sourceLocation) async {
+    let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+    Task {
+        await task.value
+        continuation.yield()
+    }
+    for await _ in stream { return }
+    Issue.record("stopping never ended", sourceLocation: sourceLocation)
+}
+
+/// Holds a `.wait` command whatever is cancelled, so shutting down cannot end before `release()`.
+private final class HeldClock: EngineClock, @unchecked Sendable {
+    static let deadline = Date.distantFuture
+    let held: AsyncStream<Void>
+    private let holding: AsyncStream<Void>.Continuation
+    private let lock = NSLock()
+    private var sleeper: CheckedContinuation<Void, Never>?
+
+    init() { (held, holding) = AsyncStream.makeStream() }
+
+    func now() -> Date { Date() }
+
+    func sleep(until deadline: Date) async throws {
+        guard deadline == Self.deadline else { return try await SystemEngineClock().sleep(until: deadline) }
+        await withCheckedContinuation { continuation in
+            lock.withLock { sleeper = continuation }
+            holding.yield()
+        }
+    }
+
+    func release() {
+        let held = lock.withLock {
+            defer { sleeper = nil }
+            return sleeper
+        }
+        held?.resume()
+    }
+}
+
 /// `EngineHost` over a synthetic 4.0.2 installation (#464): no real data, network or account.
-@Suite @MainActor struct EngineHostTests {
+/// The time limit turns a state that is never published into a failure.
+@Suite(.timeLimit(.minutes(1))) @MainActor struct EngineHostTests {
     /// What constructing the engine adds to a 4.0.2 installation. Nothing else may differ.
     static let newPreferences: Set<String> = [EngineSettings.Key.legacyRootRecord]
 
@@ -15,13 +56,18 @@ import enum BeepbarApp.AccountState
         let host: EngineHost
         let token: String
 
-        @MainActor static func make(_ scenario: Upgrade402Fixture.Scenario, offline: Bool = false) throws -> (Harness, Upgrade402Fixture.Contents) {
+        @MainActor static func make(
+            _ scenario: Upgrade402Fixture.Scenario, offline: Bool = false, clock: (any EngineClock)? = nil,
+            prepare: (Upgrade402Fixture) -> Void = { _ in }
+        ) throws -> (Harness, Upgrade402Fixture.Contents) {
             let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
             MoodleRecordingProtocol.setOffline(token: token, offline)
             let install = try Upgrade402Fixture.make(scenario, token: token)
+            prepare(install)
             let before = try install.contents()
             var dependencies = EngineHost.Dependencies(
                 defaults: install.defaults, applicationSupport: install.base.appending(path: "Application Support", directoryHint: .isDirectory))
+            if let clock { dependencies.clock = clock }
             dependencies.network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { nil }))
             dependencies.power = MacPowerStatus(lowPowerMode: { false })
             dependencies.log = MacEngineLog { _, _ in }
@@ -31,19 +77,17 @@ import enum BeepbarApp.AccountState
         }
 
         /// Waits for the host to publish a state that satisfies `condition`.
-        @MainActor func wait(until condition: @escaping @MainActor (EngineViewState) -> Bool) async {
-            if condition(host.viewState) { return }
-            await withCheckedContinuation { continuation in
-                host.onChange = { [weak host] _ in
-                    guard let host, condition(host.viewState) else { return }
-                    host.onChange = nil
-                    continuation.resume()
-                }
-            }
+        @MainActor func wait(until condition: @escaping @MainActor (EngineViewState) -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async {
+            let (published, continuation) = AsyncStream.makeStream(of: Void.self)
+            host.onChange = { _ in continuation.yield() }
+            defer { host.onChange = nil }
+            continuation.yield()
+            for await _ in published where condition(host.viewState) { return }
+            Issue.record("the state was never published", sourceLocation: sourceLocation)
         }
 
         @MainActor func remove() async {
-            await host.stop().value
+            await ended(host.stop())
             install.remove()
         }
     }
@@ -69,7 +113,7 @@ import enum BeepbarApp.AccountState
         await harness.host.engine.settleLaunch()
         try expectUntouched(harness.install, since: before)
 
-        await harness.host.stop().value
+        await ended(harness.host.stop())
 
         try expectUntouched(harness.install, since: before)
         #expect(MoodleRecordingProtocol.requests(token: harness.token).isEmpty)
@@ -80,7 +124,7 @@ import enum BeepbarApp.AccountState
     func stoppingAtOnceLosesNothing(_ scenario: Upgrade402Fixture.Scenario) async throws {
         let (harness, before) = try Harness.make(scenario)
 
-        await harness.host.stop().value
+        await ended(harness.host.stop())
 
         #expect(harness.host.engine.snapshot().isShutDown)
         try expectUntouched(harness.install, since: before)
@@ -95,10 +139,73 @@ import enum BeepbarApp.AccountState
         let second = harness.host.stop()
 
         #expect(harness.host.submit(.updateSettings([.dataSaver(true)])) != .ok)
-        await first.value
-        await second.value
+        await ended(first)
+        await ended(second)
         #expect(!harness.install.defaults.bool(forKey: harness.install.key("data-saver.v1")))
         harness.install.remove()
+    }
+
+    @Test func stoppingEndsOnlyWhenTheEngineHasShutDown() async throws {
+        let clock = HeldClock()
+        let (harness, _) = try Harness.make(.signedIn, clock: clock)
+        #expect(harness.host.submit(.wait(until: HeldClock.deadline)) == .ok)
+        for await _ in clock.held { break }
+        #expect(harness.host.submit(.updateSettings([.dataSaver(false)])) == .ok)
+
+        let stopped = harness.host.stop()
+        var hasEnded = false
+        let watcher = Task {
+            await stopped.value
+            hasEnded = true
+        }
+        // Turns for a task that waits for nothing to run; no passing run depends on their number.
+        for _ in 0..<200 {
+            await Task.detached {}.value
+            await Task.yield()
+        }
+        #expect(!hasEnded)
+
+        clock.release()
+        await ended(watcher)
+        #expect(harness.host.engine.snapshot().isShutDown)
+        #expect(!harness.install.defaults.bool(forKey: harness.install.key("data-saver.v1")))
+        harness.install.remove()
+    }
+
+    // MARK: What launching records
+
+    /// #581 binds a folder without asking only from what this record holds.
+    @Test(arguments: Upgrade402Fixture.Scenario.allCases)
+    func theFirstLaunchRecordsWhatMayBeBound(_ scenario: Upgrade402Fixture.Scenario) async throws {
+        let (harness, _) = try Harness.make(scenario)
+
+        let data = try #require(harness.install.defaults.data(forKey: EngineSettings.Key.legacyRootRecord))
+        let record = try JSONDecoder().decode(LegacyRootRecord.self, from: data)
+
+        #expect(record == LegacyRootRecord(
+            siteID: Upgrade402Fixture.siteID, rootID: Upgrade402Fixture.rootID.uuidString,
+            fingerprint: scenario == .signedOut
+                ? nil : CourseListSnapshot.credentialFingerprint(token: harness.token, siteID: Upgrade402Fixture.siteID),
+            priorSiteID: Upgrade402Fixture.siteID, priorAccountID: Int64(Upgrade402Fixture.accountID)))
+        await harness.remove()
+    }
+
+    @Test(arguments: [nil, 5] as [Int?])
+    func launchingWritesBackThePreferencesFourPointZeroResolves(_ storedInterval: Int?) async throws {
+        let (harness, _) = try Harness.make(.signedIn) { install in
+            install.defaults.removeObject(forKey: install.key("language.v1"))
+            install.defaults.removeObject(forKey: install.key("onboarding-completed.v1"))
+            install.defaults.set(storedInterval, forKey: install.key("auto-sync-interval.v1"))
+        }
+        let defaults = harness.install.defaults
+
+        // A folder set up before these were recorded: Italian, not onboarding again.
+        #expect(defaults.string(forKey: harness.install.key("language.v1")) == "it")
+        #expect(defaults.bool(forKey: harness.install.key("onboarding-completed.v1")))
+        #expect(defaults.integer(forKey: harness.install.key("auto-sync-interval.v1")) == 28_800)
+        #expect(!harness.host.viewState.needsOnboarding)
+        #expect(harness.host.viewState.language == .italian)
+        await harness.remove()
     }
 
     // MARK: What a launch shows
@@ -157,7 +264,7 @@ import enum BeepbarApp.AccountState
         #expect(harness.host.viewState.courseListFreshness == saved.courseListFreshness)
         #expect(harness.host.viewState.accountState == .connected)
 
-        await harness.host.stop().value
+        await ended(harness.host.stop())
         // Nothing read the database either.
         try expectUntouched(harness.install, since: before)
         harness.install.remove()
@@ -171,7 +278,7 @@ import enum BeepbarApp.AccountState
 
         #expect(harness.host.viewState.courses.map(\.id).sorted() == [1, 2, 3])
         #expect(harness.host.viewState.courseFolders == Upgrade402Fixture.folders)
-        await harness.host.stop().value
+        await ended(harness.host.stop())
         let synced = { (files: [String: String]) in files.filter { $0.key.hasPrefix("Materiali/") } }
         #expect(synced(try harness.install.contents().files) == synced(before.files))
         harness.install.remove()
@@ -229,8 +336,54 @@ import enum BeepbarApp.AccountState
         harness.host.apply(next)
 
         #expect(changes.isEmpty)
-        await stopped.value
+        await ended(stopped)
         harness.install.remove()
+    }
+
+    @Test func everyFieldThatDiffersIsOneChangeInAssignmentOrder() {
+        let old = EngineViewState(snapshot(), needsOnboardingAtLaunch: false)
+        var new = old
+        let course = RemoteCourseSummary(id: 1, shortName: "A", displayName: "A", isVisible: true, startDate: nil, endDate: nil)
+        let text = BilingualText("prova", "test")
+        let site = MoodleSite.all.first { $0.id != old.selectedSite.id }!
+        let url = URL(fileURLWithPath: "/finto/Materiali")
+        let prompt = RootPrompt(snapshot { $0.root.state = .unusable })
+        new.language = .english
+        new.selectedSite = site
+        new.needsOnboarding = true
+        new.automaticSyncEnabled = true
+        new.automaticSyncInterval = 1_800
+        new.dataSaverEnabled = true
+        new.notificationsEnabled = false
+        new.hasStoredCredential = true
+        new.accountState = .connected
+        new.isAuthenticating = true
+        new.authenticationFeedback = text
+        new.accountFullName = "Nome Finto"
+        new.rootID = Upgrade402Fixture.rootID
+        new.rootURL = url
+        new.rootPrompt = prompt
+        new.rootError = text
+        new.recoveryBlocked = true
+        new.enabledCourseIDs = [1]
+        new.courseFolders = [1: "a"]
+        new.courses = [course]
+        new.courseListFreshness = .current
+        new.isLoadingCourses = true
+        new.courseLoadError = text
+        new.courseRenameErrors = [1: text]
+        new.renamingCourseID = 1
+
+        #expect(prompt != nil)
+        #expect(new.changes(from: old) == [
+            .language(.english), .selectedSite(site), .needsOnboarding(true), .automaticSyncEnabled(true),
+            .automaticSyncInterval(1_800), .dataSaverEnabled(true), .notificationsEnabled(false), .hasStoredCredential(true),
+            .accountState(.connected), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
+            .rootID(Upgrade402Fixture.rootID), .rootURL(url), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
+            .enabledCourseIDs([1]), .courseFolders([1: "a"]), .courses([course]), .courseListFreshness(.current),
+            .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1),
+        ])
+        #expect(new.changes(from: new).isEmpty)
     }
 
     // MARK: Mapping

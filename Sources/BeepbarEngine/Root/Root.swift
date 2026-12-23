@@ -42,7 +42,6 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         (try? await database.pendingScopeMoves(rootID: rootID).isEmpty) == false
     }
 
-
     public func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot {
         var result = root
 #if !os(Windows)

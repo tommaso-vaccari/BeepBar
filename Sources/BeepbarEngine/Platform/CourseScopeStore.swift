@@ -14,7 +14,6 @@ public protocol CourseScopeStore: Sendable {
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws
     /// An unfinished folder rename exists for `rootID`.
     func hasPendingFolderRename(rootID: UUID) async -> Bool
-    /// Disables every scope of the root and forgets its exclusions (a site change).
 
     // MARK: Ownership (#581). No defaults: a wrapper that does not forward these must not compile.
 

@@ -327,6 +327,12 @@ import SwiftUI
         onPositionCheckpoint?(RecordingCheckpoint(id: current.id, position: current.position, duration: current.duration, reason: reason))
     }
 
+    /// The student moves the cursor while paused: the real player reports once the seek lands.
+    func seekWhilePaused(to position: TimeInterval) {
+        current?.position = position
+        report(.paused)
+    }
+
     /// The lecture plays on to `position` without any report, as it does between pauses.
     func move(to position: TimeInterval) { current?.position = position }
 

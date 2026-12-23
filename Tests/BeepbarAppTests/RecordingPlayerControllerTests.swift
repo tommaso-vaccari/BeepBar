@@ -481,6 +481,45 @@ struct RecordingPlayerControllerTests {
         controller.close()
     }
 
+    /// A seek while paused gets no tick and no new pause: it reports its own position (#635).
+    /// Mutation: drop `checkpointPausedSeek` and only the pause is reported.
+    @Test(.timeLimit(.minutes(2))) func aSeekWhilePausedReportsWhereItLands() async throws {
+        let media = try await TestMedia.shared.url()
+        let controller = makeController()
+        var checkpoints: [RecordingCheckpoint] = []
+        controller.onPositionCheckpoint = { checkpoints.append($0) }
+        controller.play(media, title: "Lezione", cookies: [])
+        try await Self.waitUntil { controller.isCurrentItemReady }
+        controller.pause()
+        try await Self.waitUntil { controller.player?.timeControlStatus == .paused }
+        await Self.settle()
+        let before = checkpoints.count
+        controller.performShortcut(.jump(0.5))
+        try await Self.waitUntil { checkpoints.count > before }
+        let last = try #require(checkpoints.last)
+        let duration = try #require(last.duration)
+        #expect(last.reason == .paused)
+        #expect(abs(last.position - duration / 2) < 1)
+        controller.close()
+    }
+
+    /// Leaving while a replacement item of the same lecture (recovery, audio switch) is still
+    /// loading reports the position it was resuming at, instead of nothing (#635).
+    /// Mutation: drop `checkpointReplacedLecture` and no close is reported.
+    @Test(.timeLimit(.minutes(2))) func closingBeforeAReplacementIsReadyStillReports() async throws {
+        let media = try await TestMedia.shared.url()
+        let controller = makeController()
+        var checkpoints: [RecordingCheckpoint] = []
+        controller.onPositionCheckpoint = { checkpoints.append($0) }
+        controller.play(media, title: "Lezione", cookies: [], startAt: nil, recordingID: "a", metadata: nil)
+        try await Self.waitUntil { controller.isCurrentItemReady }
+        controller.play(media, title: "Lezione", cookies: [], startAt: 30, recordingID: "a", metadata: nil)
+        controller.close()
+        let last = try #require(checkpoints.last)
+        #expect(last.reason == .closed)
+        #expect(last.position == 30)
+    }
+
     /// A stream that stops after it started (AVFoundation's failed-to-play-to-end notification)
     /// reports `.duringPlayback` once, with the position, and leaves the window open and paused so
     /// the caller can resume with a fresh stream URL. Guards against closing the lecture on a

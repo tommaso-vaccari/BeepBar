@@ -348,7 +348,8 @@ enum RecordingPlayerError: Error {
     /// that loaded the lecture, so a report is self-describing even when it is about a lecture
     /// being replaced. Called on the main actor, and only:
     /// - `.paused`: when playback pauses: the student's pause (controls, Space, K, media keys,
-    ///   Control Center), `pause()`, or the end of the lecture; once per pause;
+    ///   Control Center), `pause()`, or the end of the lecture; once per pause. Also when a
+    ///   seek of this controller lands while paused;
     /// - `.closed`: when the player closes, by `close()` or the window's close button,
     ///   synchronously before anything is released;
     /// - `.replaced`: when a newer `play` replaces the item (the old lecture is closed),
@@ -471,6 +472,10 @@ enum RecordingPlayerError: Error {
     /// Whether the start of playback is settled: the item is ready and the `startAt` seek, if
     /// any, has landed.
     private(set) var isStartSettled = false
+    /// The lecture that has been ready in this player, with its length. It outlives a replacement
+    /// item of the same lecture (recovery, audio switch, Play again), so that leaving before that
+    /// item is ready still reports where the student was.
+    private var readyLecture: (id: String, duration: TimeInterval?)?
     /// Whether a `startAt` resume is under way (waiting for the item, or for its seek to land).
     /// Meanwhile the player is held paused, and play/pause requests only change
     /// `playWhenSettled`: driving the player directly would start the lecture at 0 and jump.
@@ -1192,6 +1197,7 @@ enum RecordingPlayerError: Error {
     func itemBecameReady(generation observed: Int) {
         guard observed == generation, !isCurrentItemReady, let player, let item = player.currentItem else { return }
         isCurrentItemReady = true
+        readyLecture = (recordingID, Self.seconds(item.duration))
         PlaybackTimeline.shared.mark(.playerReady)
         rateSupport = RateSupport(fastForward: item.canPlayFastForward, slowForward: item.canPlaySlowForward)
         applySpeed()
@@ -1604,10 +1610,32 @@ enum RecordingPlayerError: Error {
     /// Reports the position with `reason`, unless there is nothing meaningful to report yet (see
     /// `onPositionCheckpoint`).
     private func checkpointIfMeaningful(_ reason: RecordingCheckpoint.Reason) {
-        guard isCurrentItemReady, let player, let item = player.currentItem else { return }
+        guard isCurrentItemReady, let player, let item = player.currentItem else {
+            checkpointReplacedLecture(reason)
+            return
+        }
         checkpointedSincePlaying = true
         onPositionCheckpoint?(RecordingCheckpoint(id: recordingID, position: reportedPosition(of: player),
                                                   duration: Self.seconds(item.duration), reason: reason))
+    }
+
+    /// Leaving while a replacement item of a lecture that was playing is still loading: the
+    /// player has no time of its own yet, but the position it was asked to resume at is where
+    /// the student is. Nothing for a lecture that never got ready, or whose new item failed (a
+    /// failure never ends a lecture).
+    private func checkpointReplacedLecture(_ reason: RecordingCheckpoint.Reason) {
+        guard reason == .closed || reason == .replaced, !failureReported,
+              let readyLecture, readyLecture.id == recordingID else { return }
+        onPositionCheckpoint?(RecordingCheckpoint(id: recordingID, position: pendingStartAt ?? pendingSeekTarget ?? 0,
+                                                  duration: readyLecture.duration, reason: reason))
+    }
+
+    /// A seek that lands while paused gets no tick and no new pause, so it is reported here:
+    /// the stored position is right before the lecture is left, or the app quits. A seek that a
+    /// newer one replaced never gets here, so dragging the scrubber doesn't save every step.
+    private func checkpointPausedSeek() {
+        guard isStartSettled, !isResuming, !failureReported, player?.timeControlStatus == .paused else { return }
+        checkpointIfMeaningful(.paused)
     }
 
     /// The one definition of "where the student is", shared by checkpoints and
@@ -1650,8 +1678,9 @@ enum RecordingPlayerError: Error {
             // counts as settled, and the newer seek clears its own target when it lands.
             Task { @MainActor [weak self] in
                 guard let self, observed == self.generation else { return }
-                if self.pendingSeekTarget == seconds { self.pendingSeekTarget = nil }
-                if settlesStart { self.settleStart() }
+                let latest = self.pendingSeekTarget == seconds
+                if latest { self.pendingSeekTarget = nil }
+                if settlesStart { self.settleStart() } else if latest { self.checkpointPausedSeek() }
                 self.updateStallWatch(generation: observed)
                 self.publishNowPlaying()
             }
@@ -1946,6 +1975,7 @@ enum RecordingPlayerError: Error {
         _ = session.apply(.closeLesson)
         generation += 1
         isCurrentItemReady = false
+        readyLecture = nil
         isStartSettled = false
         isResuming = false
         pendingStartAt = nil

@@ -905,6 +905,37 @@ struct RecordingsWatchProgressTests {
         controller.turnOff()
     }
 
+    enum Leaving: CaseIterable { case playerClosed, pageLeft, anotherLecture }
+
+    /// Paused near the end, cursor back to 0 while still paused, then the lecture is left: not
+    /// started, also when the save made on leaving fails (the seek already stored it).
+    @Test(arguments: Leaving.allCases, [false, true]) func leavingAfterAPausedSeekToTheStart(_ leaving: Leaving, closeSaveFails: Bool) async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let route = LectureRoute.make(recording: recording("a"), preferredID: nil, courses: [], manual: controller.manualLessons, owner: controller.manualLessonOwner)
+        browser.streamResults["a"] = [.success(stream("a"))]
+        controller.playFromLecture(route)
+        await settle("a playing") { world.player.plays.count == 1 }
+        world.player.tick(at: 5_900)
+        world.player.pause(at: 5_900)
+        world.player.seekWhilePaused(to: 0)
+        await controller.settleWatchProgress()
+        #expect((try storedEntry("a")?.furthest ?? 0) == 0, "stored before the lecture is left")
+
+        fault.isFailing = closeSaveFails
+        switch leaving {
+        case .playerClosed: world.player.close()
+        case .pageLeft: controller.leaveInlineLecture(route)
+        case .anotherLecture: await play("b", on: controller)
+        }
+        await controller.settleWatchProgress()
+        fault.isFailing = false
+        #expect((try storedEntry("a")?.furthest ?? 0) == 0)
+        #expect(try storedEntry("a")?.completed == nil)
+        #expect(controller.watchProgress.fraction(for: recording("a")) == 0)
+        controller.turnOff()
+    }
+
     // MARK: Listing and snapshots
 
     /// A listing read that started before a commit and returns after it requeries instead of

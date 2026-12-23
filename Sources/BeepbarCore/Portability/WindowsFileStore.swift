@@ -6,6 +6,13 @@ import ucrt
 /// NTFS lookups, private stages, exclusive renames, replacements and trashing use anchored
 /// handles. A file another program holds open surfaces as `FileStoreError.fileInUse` before
 /// anything changes. Exchanging two files has no NTFS primitive (`swapRegularFiles`).
+extension FileStore {
+    /// Which directory `path` names, however it is spelled. `nil` when it cannot be examined.
+    public static func directoryIdentity(atPath path: String) -> DirectoryIdentity? {
+        (try? WindowsNTFSRoot(URL(fileURLWithPath: path)))?.rootIdentity()
+    }
+}
+
 public actor FileStore {
     private let rootDirectory: WindowsNTFSRoot
     private let layoutRootURL: URL

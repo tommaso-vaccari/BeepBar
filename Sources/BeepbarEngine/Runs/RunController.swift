@@ -70,7 +70,7 @@ extension BeepbarEngine {
         }
         guard state.sync.activeOperationID == nil, !state.courses.isLoading, !courseRuntime.adoptingRoot,
               state.courses.renamingCourseID == nil, choiceRuntime.task == nil else { return .rejected(.busy) }
-        guard state.settings.rootID != nil, state.settings.rootPath != nil else { return .rejected(.state) }
+        guard state.settings.rootID != nil, state.settings.rootPath != nil, rootMayBeUsable else { return .rejected(.state) }
         if case .course(let id) = scope, !state.courses.courses.contains(where: { $0.id == id }), !state.settings.enabledCourses.contains(id) {
             return .rejected(.notFound)
         }
@@ -120,7 +120,8 @@ extension BeepbarEngine {
             try Task.checkCancellation()
             guard isLive(operationID) else { return }
             // Only a list Moodle confirmed in this session selects anything (#98): ask first.
-            if state.courses.freshness != .current, state.account.state == .connected {
+            // The same request validates the identity the folder is checked against (#581).
+            if state.courses.freshness != .current || validatedIdentity == nil, state.account.state == .connected {
                 _ = try loadRunToken()
                 try await refreshCoursesForRun()
                 try Task.checkCancellation()
@@ -134,8 +135,15 @@ extension BeepbarEngine {
                 conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }
-            guard let rootID = state.settings.rootID, let rootPath = state.settings.rootPath, let runner = platform.syncRunner?(courseSite) else {
+            _ = await resolveOwnership()
+            try Task.checkCancellation()
+            guard isLive(operationID) else { return }
+            guard state.settings.rootPath != nil, let runner = platform.syncRunner?(courseSite) else {
                 conclude(operationID, outcome: .unconfigured, phase: .needsFolder)
+                return
+            }
+            guard authorizedRoot != nil else {
+                conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }
             let targets = selected.map { SyncTarget(courseID: $0.id, localFolder: $0.folder) }
@@ -143,6 +151,10 @@ extension BeepbarEngine {
             guard isLive(operationID) else { return }
             try await runner.prepare()
             guard isLive(operationID) else { return }
+            guard let (rootID, rootPath) = authorizedRoot else {
+                conclude(operationID, outcome: .unconfigured, phase: nil)
+                return
+            }
             let relay = beginTransfer(operationID)
             let request = SyncRunRequest(
                 rootID: rootID, rootPath: rootPath, token: token, targets: targets, platformName: courseSite.platformName,
@@ -152,7 +164,7 @@ extension BeepbarEngine {
         } catch is CancellationError {
             cancelledSync(operationID)
         } catch let error as WeBeepAPIError {
-            failedSync(operationID, error: error)
+            await failedRequest(operationID, error: error)
         } catch let error as CredentialStoreError {
             credentialFailed(operationID, error)
         } catch is CourseMaterialsCleanupError {
@@ -234,6 +246,8 @@ extension BeepbarEngine {
     func loadRunToken() throws -> String {
         do {
             guard let token = try platform.credentials.load() else { throw CredentialStoreError.absent }
+            // A token other than the validated one opens nothing until it is validated.
+            if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
             return token
         } catch let error as CredentialStoreError {
             throw error
@@ -352,9 +366,27 @@ extension BeepbarEngine {
         conclude(operationID, outcome: .localFailure, phase: .failed(.local(SyncCopy.folderBusy)))
     }
 
+    /// A request failed. A cancelled run ends as cancelled whatever the request answered: it records
+    /// no failure or pause and starts no watch. An automatic Data Saver run that lost its connection
+    /// asks what the network is now: the path that changed under it may be why. The read suspends the
+    /// actor, so a cancel is looked for again after it, and `failedSync` checks the run is still live.
+    private func failedRequest(_ operationID: UUID, error: WeBeepAPIError) async {
+        guard !Task.isCancelled else { return cancelledSync(operationID) }
+        var network: NetworkSnapshot?
+        if state.sync.activeOperationID == operationID, runtime.trigger == .automatic, runtime.networkAccess == .dataSaver,
+           SyncServiceFailure(error) == .connectivity {
+            network = await platform.network.current()
+            guard !Task.isCancelled else { return cancelledSync(operationID) }
+        }
+        failedSync(operationID, error: error, network: network)
+    }
+
     /// `local`: what a failure that is not the service's puts on screen. `blocksRecovery`: the run
     /// refused because a course-folder rename is unfinished (`PendingCourseFolderRenameError`, #183).
-    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, local: EngineSyncState = .failed(.partialSync), blocksRecovery: Bool = false) {
+    private func failedSync(
+        _ operationID: UUID, error: WeBeepAPIError?, local: EngineSyncState = .failed(.partialSync), blocksRecovery: Bool = false,
+        network: NetworkSnapshot? = nil
+    ) {
         guard isLive(operationID) else { return }
         let automatic = runtime.trigger == .automatic
         // Error types only: a message could carry a path or a token.
@@ -379,7 +411,7 @@ extension BeepbarEngine {
         // system refuses requests for count: a metered connection (Windows) never refuses one, so a connection
         // error there is a real outage and `.metered` stays a pre-run decision.
         if automatic, failure == .connectivity, runtime.networkAccess == .dataSaver,
-           let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions).map(SchedulePause.dataSaver) {
+           let pause = network.flatMap(Self.pause(on:)), pause != .metered {
             platform.log.log(.info, "automatic sync deferred midway reason=data-saver")
             let showPause = state.settings.dataSaver
             conclude(operationID, outcome: .pausedMidRun(pause), phase: nil) {
@@ -628,7 +660,7 @@ extension BeepbarEngine {
         }
         guard state.account.state != .notConnected,
               !state.courses.recoveryBlocked, !state.choices.isBusy,
-              let rootID = state.settings.rootID else { return }
+              let rootID = authorizedRoot?.id else { return }
         runtime.restoresInFlight += 1
         defer { runtime.restoresInFlight -= 1 }
         let stamp = courseStamp
@@ -653,7 +685,7 @@ extension BeepbarEngine {
             } catch { unreadable = true }
         }
         guard choiceIsLive(serial, stamp), state.account.state != .notConnected,
-              state.sync.activeOperationID == nil, state.settings.rootID == rootID,
+              state.sync.activeOperationID == nil, authorizedRoot?.id == rootID,
               !state.courses.recoveryBlocked, !state.choices.isBusy else { return }
         // The folder's choices come with its result: at launch and after a folder is adopted.
         let choicesBefore = state.choices
@@ -703,7 +735,7 @@ extension BeepbarEngine {
         let pending = state.sync.excludedUpdates
         let matching = updates.filter { pending.contains($0) }
         guard !matching.isEmpty, runtime.excludedStamp == stamp else { return CourseOutcome() }
-        guard let rootID = state.settings.rootID, let runner = platform.syncRunner?(courseSite) else { return .rejected(.state) }
+        guard let rootID = authorizedRoot?.id, let runner = platform.syncRunner?(courseSite) else { return .rejected(.state) }
         do {
             try await runner.acknowledgeExcludedUpdates(matching, rootID: rootID)
         } catch {

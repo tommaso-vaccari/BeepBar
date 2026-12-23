@@ -272,13 +272,8 @@ struct EngineScheduleTests {
         }
     }
 
-    @Test func theSeamDefaultsToMeteredOrNone() {
-        struct Fixed: NetworkStatus {
-            var isReachable = true
-            var isMetered: Bool
-            func changes() -> AsyncStream<Void> { AsyncStream { _ in } }
-        }
-        #expect(Fixed(isMetered: true).constraint == .metered && Fixed(isMetered: false).constraint == .none)
+    @Test func anUnknownPathIsReachableAndUnconstrained() {
+        #expect(NetworkSnapshot() == NetworkSnapshot(isReachable: true, constraint: .none))
     }
 
     @Test func aMeteredNetworkDoesNotPauseWhileDataSaverIsOff() async throws {
@@ -421,13 +416,16 @@ struct EngineScheduleTests {
         await network.waitForPulls(2)
         #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
         #expect(h.snapshot.generation == generation && h.runner.requests.isEmpty && h.schedule.retryPending)
+        // A tick the initial path queued would run before this one, and read the network again.
+        await h.run(.acknowledgeNotifications(upToID: 0))
+        #expect(network.currentCount == 1)
 
         h.engine.requestShutdown()
         await h.until { $0.isShutDown }
         await network.waitForWatchers(0)
     }
 
-    @Test func aPauseWithAnotherCauseRefreshesItAndWatchesAgain() async throws {
+    @Test func aPauseWithAnotherCauseRefreshesItAndKeepsTheSameWatch() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
@@ -439,9 +437,8 @@ struct EngineScheduleTests {
 
         network.update(reachable: true, constraint: .lowDataMode)
         await h.until { $0.sync.schedule.pause == .dataSaver(.lowDataMode) }
-        // The new watch reads the initial path, which is its own cause, and listens again.
-        await network.waitForPulls(4)
-        #expect(network.subscriptionCount == 2 && network.watcherCount == 1)
+        await network.waitForPulls(3)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
         #expect(h.runner.requests.isEmpty && h.schedule.retryPending)
     }
 
@@ -461,8 +458,8 @@ struct EngineScheduleTests {
             await network.waitForWatchers(0)
         } else {
             await h.until { $0.sync.schedule.pause == .dataSaver(.lowDataMode) }
-            await network.waitForPulls(3)
-            #expect(h.runner.requests.isEmpty && network.watcherCount == 1)
+            await network.waitForPulls(2)
+            #expect(h.runner.requests.isEmpty && network.watcherCount == 1 && network.subscriptionCount == 1)
         }
     }
 

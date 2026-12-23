@@ -115,10 +115,10 @@ While a file is excluded:
 | You put it back yourself from the Trash, at its place | At the next sync it is tracked again with the baseline it had, edits included; nothing is downloaded | The row leaves «Esclusi» |
 | Another file is at its place now | It is yours, untracked; the exclusion stays | — |
 | You turn the course off and on again | The exclusion stays | — |
-| You change university | Exclusions are deleted with that university's data | — |
+| You change university | Exclusions are deleted with that university's data (shared engine: they stay, see [Folder ownership](#folder-ownership)) | — |
 | An older version of BeepBar runs on the same folder | It ignores exclusions and downloads the file again; this version then sees the file tracked and drops the exclusion | "New" |
 
-Signing out, changing account or changing university forgets exclusions in every materials folder previously used, including folders that are no longer selected. Selecting one of those folders again never inherits the previous account's exclusions. If removing those exclusions or saving the accepted account fails, sync stops with a specific explanation and retries at the next sync; local files remain preserved.
+Signing out, changing account or changing university forgets exclusions in every materials folder previously used, including folders that are no longer selected. Selecting one of those folders again never inherits the previous account's exclusions. If removing those exclusions or saving the accepted account fails, sync stops with a specific explanation and retries at the next sync; local files remain preserved. This paragraph describes the current app; on the shared engine it is replaced by the exclusion rules under [Folder ownership](#folder-ownership).
 
 Opening Materials does not make a sync fail as busy: a sync started during the folder listing waits until that consistent listing finishes. After each sync only the Materials page still on screen refreshes its folder; leaving the page or closing the window stops these reads. Refreshing rows does not cancel a queued file action. Leaving the page cancels actions still waiting; an action that has already completed keeps its Annulla record until the account or folder changes or the app quits.
 
@@ -380,6 +380,33 @@ Watchlist is saved locally per account and survives session expiry and disabling
 The course page also offers “+” to add a Webex lesson directly to that course and the Watchlist.
 
 Recordings linked on the WeBeep course page. Some courses publish their lecture recordings as link activities (typically in a "Recordings" section, named like "Lecture 03 - October 25, 2026"). Each sync takes the targets of every synced course's link activities from the contents request it already makes (no extra request, and file sync is unchanged: links are never downloaded or tracked as files). Links to Polimi Webex recordings (the player, share and playback forms accepted for lessons by link) are stored as lessons by link of that course, with the number and date read from the name (English or Italian; a name without them still gives a lesson, without a date), and they are not added to the Watchlist until you bookmark them. **Recman is the primary source:** these lessons are shown only while Recman has no recordings for the course (the course has no Recman entry, its list is empty, or it is still loading or failed with no list). As soon as Recman has recordings they are hidden, with their progress kept, and they come back if Recman's list is ever empty again; this also avoids the same lecture showing twice. Lessons you added by hand are always shown. A linked lesson is stored once: your progress is kept, one you deleted does not come back (it is forgotten only when a sync read all of the course's link activities and the page no longer links it), and a link already added by hand is not duplicated. At most 500 such lessons are kept per course and 2,000 in all. A batch from a sync is written only for the account and site it started with. They play like any lesson by link: natively through Webex when possible, otherwise in the browser. Links to other sites are ignored. Only for synced courses and while Recordings is on.
+
+## Folder ownership
+
+**[Unreleased, #581]** These rules belong to the shared engine; the Mac app follows them once it runs on it. Each materials folder has one owner, the account (university site and Moodle user) it was set up with. BeepBar reads, syncs, changes or recovers the folder only after Moodle has confirmed in the running app that you are that account. Ownership only restricts: it never moves, deletes or reassigns files, sync records, pending choices, unfinished operations or exclusions.
+
+| Situation | What happens | How to go on |
+|---|---|---|
+| You update from a version that did not record owners, and the sign-in stored then is confirmed with the same folder | The folder becomes yours without asking | — |
+| After the update, BeepBar starts with a different stored sign-in before the folder was yours, even if the first one comes back later | BeepBar asks you to confirm the folder is yours | Confirm, or choose another folder |
+| You update while signed out, or the sign-in had expired and you sign in again | BeepBar asks you to confirm the folder is yours | Confirm, or choose another folder |
+| The update finds that the earlier version had accepted another account | The folder stays closed | Sign in with that account, or choose another folder |
+| You choose an empty folder (files the system adds by itself do not count) | It becomes yours | — |
+| You choose a folder with files, or one that cannot be listed | Nothing is registered or changed until you confirm; your files stay your own files, under the usual rules | Confirm, or choose another folder |
+| The folder belongs to another account, including the same user number on another university | BeepBar does not read or change it, and shows none of its folder names, choices or exclusions | Sign in with the original account, or choose another folder |
+| You choose a folder BeepBar already knows under another spelling (letter case, trailing slash, a link higher up in the path) | It is the same folder, with the same owner | — |
+| An earlier version recorded the folder through a link and you choose the folder itself | It is the same folder, with the same owner; the record follows the folder's own path | — |
+| You choose a link to a folder | It is refused and nothing is recorded | Choose the folder itself |
+| You choose a folder while signed out or offline | The folder is only remembered | It is checked at the next sign-in or refresh |
+| BeepBar restarts offline | With the same stored sign-in as the last confirmed one, the saved course list shows your folder names; otherwise default names. Sync, pending choices, recovery and changes wait for Moodle. The last sync result also shows only after that | Refresh the courses when online |
+
+Changing university leaves the folder's sync records as they were: courses are not turned off in it. An automatic sync is not scheduled for a folder that is closed to the current account. A confirmation is valid only for the folder and sign-in it was asked for. It still works if that same folder moved meanwhile, and it never applies to another folder put in its place.
+
+**[Unreleased, #464]** On the shared engine, exclusions (section 2.2) belong to the folder and its owner. Signing out, changing account, changing university or a missing or unreadable stored sign-in never deletes them, and the engine does not record an accepted account (`materials-accepted-account-v1.json`) of its own. When the owner is confirmed again in that folder, the excluded files are still excluded. Another account is refused the folder, so it neither sees nor changes them, and they do not follow it to its own folder. Once the Mac app runs on the engine, this replaces two statements of section 2.2: the table row «You change university» and the paragraph beginning «Signing out, changing account or changing university forgets exclusions»; until then both describe the current app.
+
+Going back to BeepBar 4.0.2 can forget exclusions, so excluded files may be downloaded again; local files are not deleted.
+
+Known limit: a folder recorded before owners existed that a different person confirms as theirs keeps the exclusions made in it earlier.
 
 ## Privacy and deletion
 

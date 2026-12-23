@@ -58,6 +58,10 @@ static int32_t identity_of(HANDLE handle, beepbar_ntfs_identity *identity) {
     return BEEPBAR_NTFS_OK;
 }
 
+int32_t beepbar_ntfs_handle_identity(void *handle, beepbar_ntfs_identity *identity) {
+    return identity_of((HANDLE)handle, identity);
+}
+
 void *beepbar_ntfs_open_root(const uint16_t *path) {
     // FILE_LIST_DIRECTORY lets migration lookups list the root's real names through this
     // pinned handle. Reopening it for listing (ReOpenFile) is refused with ACCESS_DENIED.
@@ -772,4 +776,28 @@ int32_t beepbar_private_is_user_only(const uint16_t *path) {
     }
     CloseHandle(file);
     return result;
+}
+
+/* Mark of the web ----------------------------------------------------------------------- */
+
+int32_t beepbar_mark_downloaded(const uint16_t *path) {
+    static const WCHAR suffix[] = L":Zone.Identifier";
+    static const char zone[] = "[ZoneTransfer]\r\nZoneId=3\r\n";
+    size_t length = wcslen((LPCWSTR)path);
+    WCHAR *stream = LocalAlloc(LMEM_FIXED, length * sizeof(WCHAR) + sizeof(suffix));
+    if (!stream) {
+        return BEEPBAR_NTFS_IO;
+    }
+    memcpy(stream, path, length * sizeof(WCHAR));
+    memcpy(stream + length, suffix, sizeof(suffix));
+    HANDLE file = CreateFileW(stream, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    LocalFree(stream);
+    if (file == INVALID_HANDLE_VALUE) {
+        return BEEPBAR_NTFS_IO;
+    }
+    DWORD written = 0;
+    BOOL ok = WriteFile(file, zone, sizeof(zone) - 1, &written, NULL) && written == sizeof(zone) - 1;
+    CloseHandle(file);
+    return ok ? BEEPBAR_NTFS_OK : BEEPBAR_NTFS_IO;
 }

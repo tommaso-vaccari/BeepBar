@@ -84,6 +84,8 @@ public enum EngineCommand: Sendable, Equatable {
     case closeModuleFolders
     /// Makes the picked absolute path the sync folder, through `RootAccess`.
     case setRoot(String)
+    /// The student's answer to `snapshot().root.confirmation`, passed back unchanged (#581).
+    case confirmRootOwnership(RootConfirmation)
     /// Starts a manual run over every enabled course, or over one. Refused while a run, a course list
     /// load or a rename is in flight (`.busy`), without a folder (`.state`) or an account (`.notSignedIn`).
     case startSync(SyncRunScope)
@@ -163,6 +165,9 @@ public struct EnginePlatform: Sendable {
     public var materials: (any MaterialsStore)?
     /// The layouts and module folders for one site (`EngineRootServices.folders`); `nil`: their commands are `.unsupported`.
     public var courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
+    /// The account 4.0.x recorded as the last accepted one (`PriorAccount.read`), asked once, at the
+    /// first launch that records folder owners; `nil`: no evidence.
+    public var priorAccount: (@Sendable () -> PriorAccount?)?
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -171,7 +176,8 @@ public struct EnginePlatform: Sendable {
         courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
-        courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil
+        courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil,
+        priorAccount: (@Sendable () -> PriorAccount?)? = nil
     ) {
         self.clock = clock
         self.settings = settings
@@ -187,6 +193,7 @@ public struct EnginePlatform: Sendable {
         self.syncRunner = syncRunner
         self.materials = materials
         self.courseFolders = courseFolders
+        self.priorAccount = priorAccount
     }
 }
 
@@ -197,7 +204,11 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var language: AppLanguage
     public internal(set) var settings: EngineSettings
     public internal(set) var account: AccountSnapshot
+    /// The sign-in attempts of this process, for the host that sends them.
+    public internal(set) var signIn = SignInSnapshot()
     public internal(set) var courses: CoursesSnapshot
+    /// Whether the configured folder may be used, and by whom it must be confirmed (#581).
+    public internal(set) var root = RootSnapshot()
     public internal(set) var sync: SyncStatusSnapshot
     /// Notifications waiting for the host's acknowledgement (`NOTIFICATIONS`, model 11, #458).
     public internal(set) var notifications: NotificationsSnapshot
@@ -238,24 +249,38 @@ final class SnapshotBox: @unchecked Sendable {
     }
 }
 
+/// One entry of the command stream.
+struct QueuedCommand: Sendable {
+    var command: EngineCommand
+    var retryOf: UInt64?
+}
+
 /// The single entry to the command stream. `yield` happens under the lock so that "closed" and the
 /// stream's contents never disagree: every command accepted before `close()` is ahead of the
 /// shutdown command, and `submit` after it reports `.state`.
 final class CommandIntake: @unchecked Sendable {
     private let lock = NSLock()
-    private let continuation: AsyncStream<EngineCommand>.Continuation
+    private let continuation: AsyncStream<QueuedCommand>.Continuation
     private var isClosed = false
-    private var inFlight: Task<Void, Error>?
+    private var inFlight: (@Sendable () -> Void)?
     /// Accepted and not yet run; what an engine released too early drops (see `BeepbarEngine`).
     private var pending = 0
 
-    init(_ continuation: AsyncStream<EngineCommand>.Continuation) { self.continuation = continuation }
+    init(_ continuation: AsyncStream<QueuedCommand>.Continuation) { self.continuation = continuation }
 
-    func enqueue(_ command: EngineCommand) -> EngineStatus {
+    /// A shutdown was requested; its command may still be queued.
+    var isShuttingDown: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isClosed
+    }
+
+    /// `retryOf`: the network watch that sent this command by itself.
+    func enqueue(_ command: EngineCommand, retryOf: UInt64? = nil) -> EngineStatus {
         lock.lock()
         defer { lock.unlock() }
         guard !isClosed else { return .state }
-        if case .terminated = continuation.yield(command) { return .state }
+        if case .terminated = continuation.yield(QueuedCommand(command: command, retryOf: retryOf)) { return .state }
         pending += 1
         return .ok
     }
@@ -275,23 +300,24 @@ final class CommandIntake: @unchecked Sendable {
             return false
         }
         isClosed = true
-        continuation.yield(.shutdown)
+        continuation.yield(QueuedCommand(command: .shutdown))
         pending += 1
         continuation.finish()
         let running = inFlight
         lock.unlock()
-        // Outside the lock: a clock's cancellation handler may call back into the engine.
-        running?.cancel()
+        // Outside the lock: a clock's or a network's cancellation handler may call back into the engine.
+        running?()
         return true
     }
 
-    func track(_ work: Task<Void, Error>?) {
+    /// How to cancel what the command being run is waiting for.
+    func track(_ cancel: (@Sendable () -> Void)?) {
         lock.lock()
-        inFlight = work
+        inFlight = cancel
         // `close()` may have run between the actor deciding to wait and the task being tracked.
-        let late = isClosed ? work : nil
+        let late = isClosed ? cancel : nil
         lock.unlock()
-        late?.cancel()
+        late?()
     }
 
     /// Ends the stream; returns how many accepted commands never ran.
@@ -327,7 +353,7 @@ final class ObserverBox: @unchecked Sendable {
 public actor BeepbarEngine {
     let platform: EnginePlatform
     private let box: SnapshotBox
-    private let intake: CommandIntake
+    let intake: CommandIntake
     /// The network-return watch (#458), cancelled by shutdown and by `deinit` without the actor.
     let watchBox = RunTaskBox()
     /// The course-list network-return watch (#168), same rules.
@@ -342,7 +368,12 @@ public actor BeepbarEngine {
     private var loginSerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
+    /// The latest validation answer; what of it is published is decided at `publish`.
+    var accountInfo: WeBeepSiteInfo? { didSet { accountDisplayName = accountInfo?.displayName } }
+    /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
+    private(set) var accountDisplayName: String?
     var courseRuntime = CourseRuntime()
+    var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
     var materialsRuntime = MaterialsRuntime()
@@ -369,19 +400,26 @@ public actor BeepbarEngine {
         eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
     ) {
         let settings = EngineSettings(reading: platform.settings)
-        let account = Self.initialAccount(settings: settings, credentials: platform.credentials)
+        let (account, token) = Self.initialAccount(settings: settings, credentials: platform.credentials)
+        // Recorded before any command can run.
+        let legacy = Self.loadLegacyRecord(platform: platform, settings: settings, token: token)
+        let launch = Self.launchSchedulePermission(platform: platform, settings: settings, token: token, legacy: legacy)
         var sync = SyncStatusSnapshot(phase: Self.initialPhase(account: account, settings: settings))
         // The schedule as it stands at launch (4.0.x `configureBackgroundScheduler` at bootstrap): no I/O, no task.
-        let launchSchedule = Self.scheduleConfiguration(settings: settings, account: account.state, recoveryBlocked: false)
+        let launchSchedule = Self.scheduleConfiguration(
+            settings: settings, account: account.state, recoveryBlocked: false, rootAllowed: launch != nil)
         Self.apply(launchSchedule, to: &sync, now: platform.clock.now())
         // Pending items belong to an account: with none stored at launch they are dropped (the id counter stays).
         var notifications = Self.loadNotifications(from: platform.settings)
         if account.state == .notConnected { notifications.items = [] }
-        let initial = EngineSnapshot(
+        var initial = EngineSnapshot(
             generation: 0, language: settings.language ?? config.language, settings: settings, account: account, courses: CoursesSnapshot(),
             sync: sync, notifications: notifications, waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
-        let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
+        if let path = settings.rootPath {
+            initial.root = RootSnapshot(state: .unverified, path: path, message: RootOwnershipMessages.message(.unverified))
+        }
+        let (commands, commandContinuation) = AsyncStream.makeStream(of: QueuedCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
         self.platform = platform
         box = SnapshotBox(initial)
@@ -389,6 +427,8 @@ public actor BeepbarEngine {
         events = deliveredContinuation
         self.eventTap = eventTap
         state = initial
+        ownership.legacy = legacy
+        ownership.scheduledAtLaunch = launch
         scheduleRuntime = ScheduleRuntime(configuration: launchSchedule)
 
         // Delivery is its own task, never the actor and never under a lock: a slow observer delays
@@ -407,9 +447,9 @@ public actor BeepbarEngine {
         // Weak: an engine nobody references any more ends both streams (`deinit`) instead of being
         // kept alive by its own consumer. The strong reference lasts one command.
         Task { [weak self] in
-            for await command in commands {
+            for await queued in commands {
                 guard let engine = self else { return }
-                await engine.execute(command)
+                await engine.execute(queued.command, retryOf: queued.retryOf)
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
@@ -537,6 +577,11 @@ public actor BeepbarEngine {
             guard Self.isAbsolutePath(path) else { return .invalidArgument }
             let current = box.read()
             guard current.courses.renamingCourseID == nil, !current.sync.isActive, !current.choices.isBusy, !current.isMovingFolders else { return .busy }
+        case .confirmRootOwnership(let confirmation):
+            guard platform.rootAccess != nil, platform.courseScopes != nil else { return .unsupported }
+            let current = box.read()
+            guard current.root.confirmation == confirmation else { return .state }
+            guard current.courses.renamingCourseID == nil, !current.sync.isActive, !current.choices.isBusy, !current.isMovingFolders else { return .busy }
         case .startSync(let scope):
             guard platform.syncRunner != nil else { return .unsupported }
             if case .course(let id) = scope { guard id > 0 else { return .invalidArgument } }
@@ -545,7 +590,8 @@ public actor BeepbarEngine {
             if case .course(let id) = scope, !current.courses.courses.contains(where: { $0.id == id }), !current.settings.enabledCourses.contains(id) {
                 return .notFound
             }
-            guard current.settings.rootID != nil, current.settings.rootPath != nil else { return .state }
+            guard current.settings.rootID != nil, current.settings.rootPath != nil,
+                  current.root.state == .authorized || current.root.state == .unverified else { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
@@ -584,11 +630,17 @@ public actor BeepbarEngine {
         _ = intake.close()
     }
 
-    private func execute(_ command: EngineCommand) async {
+    private func execute(_ command: EngineCommand, retryOf: UInt64?) async {
+        // A retry whose watch ended while it waited in the queue asks for nothing.
+        if let retryOf, !startQueuedRetry(of: retryOf, command) {
+            intake.ran()
+            return
+        }
         var event = EngineEvent.status
         var extra: [EngineEvent] = []
         var rejection: EngineStatus?
         let accountBefore = state.account
+        let signInBefore = state.signIn
         let coursesBefore = state.courses
         let syncBefore = state.sync
         switch command {
@@ -621,7 +673,7 @@ public actor BeepbarEngine {
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
-            intake.track(work)
+            intake.track { work.cancel() }
             let result = await work.result
             intake.track(nil)
             switch result {
@@ -632,6 +684,8 @@ public actor BeepbarEngine {
                 rejection = error is CancellationError ? .state : .internalError
             }
         case .completeLogin(let url, let cookies):
+            state.signIn.attempts += 1
+            event = .account
             if state.isMovingFolders {
                 rejection = .busy
             } else if let factory = platform.accountValidator {
@@ -644,7 +698,6 @@ public actor BeepbarEngine {
                         "Accesso a \(name) annullato o callback non valido.",
                         "Sign-in to \(name) cancelled or invalid callback.")
                 }
-                event = .account
             } else {
                 rejection = .unsupported
             }
@@ -661,6 +714,8 @@ public actor BeepbarEngine {
             } else {
                 do {
                     try platform.credentials.delete()
+                    // A later sign-in never binds the folder by itself.
+                    retireLegacyRecord(keepEvidence: true)
                     if updateSettings([.credentialExpired(false)]) { extra = [.settings] }
                     resetAccount()
                 } catch {
@@ -686,6 +741,8 @@ public actor BeepbarEngine {
             }
         case .refreshCourses:
             let outcome = beginRefresh()
+            // Asked by the user: a new attempt, and if it fails for the connection a new episode.
+            if retryOf == nil, outcome.rejection == nil { stopCourseWatch() }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
@@ -736,12 +793,19 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
+        case .confirmRootOwnership(let confirmation):
+            let outcome = beginConfirmRootOwnership(confirmation)
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .courses
         case .startSync(let scope):
             let outcome = beginStartSync(scope)
+            if outcome.rejection == nil { stopNetworkWatch() }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
         case .cancelSync:
+            stopNetworkWatch()
             let outcome = cancelRun()
             rejection = outcome.rejection
             event = .syncStatus
@@ -755,7 +819,7 @@ public actor BeepbarEngine {
             }
             event = .syncStatus
         case .hostTick:
-            let outcome = beginHostTick()
+            let outcome = await beginHostTick()
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
@@ -802,8 +866,8 @@ public actor BeepbarEngine {
             state.isShutDown = true
             event = .shutdownReady
         }
-        // `.account` only when the account snapshot really changed.
-        if event == .account, state.account == accountBefore { event = .status }
+        // `.account` only when the account snapshot really changed, or a sign-in attempt was counted.
+        if event == .account, state.account == accountBefore, state.signIn == signInBefore { event = .status }
         if event == .courses, state.courses == coursesBefore { event = .status }
         if event == .syncStatus, state.sync == syncBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
@@ -838,16 +902,25 @@ public actor BeepbarEngine {
     /// command, so no snapshot is ever half-updated.
     func publish(_ events: [EngineEvent], rejection: EngineStatus?) {
         var events = events
+        // The folder's permission as it stands now, before anything derives from it.
+        state.root = rootSnapshot
+        reconcileAccountInfo()
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
         reconcileIdlePhase()
+        reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
         let published = box.read()
         if state.choices != published.choices, !events.contains(.choices) { events.append(.choices) }
-        // The files and the folder sheets are part of the course pages, and so of `.courses`.
-        if !events.contains(.courses), state.materials != published.materials || state.organize != published.organize
+        // A validating refresh, a revoked identity or an expiry can change them on a path with no `.account`.
+        if state.account.displayName != published.account.displayName || state.account.availableFunctions != published.account.availableFunctions,
+           !events.contains(.account) { events.append(.account) }
+        // Every attempt is announced, also one that leaves the account as it was (a repeated cancel, a busy refusal).
+        if state.signIn != published.signIn, !events.contains(.account) { events.append(.account) }
+        // The files and the folder sheets are part of the course pages, and so of `.courses`, as is the folder.
+        if !events.contains(.courses), state.root != published.root || state.materials != published.materials || state.organize != published.organize
             || state.moduleFolders != published.moduleFolders { events.append(.courses) }
         state.generation += 1
         state.lastRejection = rejection
@@ -871,15 +944,34 @@ public actor BeepbarEngine {
 extension BeepbarEngine {
     /// The only I/O of the account slice at start: one read of the stored token. Unreadable counts
     /// as none, as the app's bootstrap does (`handleCredentialStorageError`). An expired flag wins.
-    fileprivate static func initialAccount(settings: EngineSettings, credentials: any CredentialStore) -> AccountSnapshot {
-        let stored = ((try? credentials.load()) ?? nil) != nil
-        let state: AccountState = stored ? (settings.credentialExpired ? .expired : .connected) : .notConnected
-        return AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0)
+    fileprivate static func initialAccount(
+        settings: EngineSettings, credentials: any CredentialStore
+    ) -> (AccountSnapshot, token: String?) {
+        let token = (try? credentials.load()) ?? nil
+        let state: AccountState = token != nil ? (settings.credentialExpired ? .expired : .connected) : .notConnected
+        return (AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0), token)
+    }
+
+    /// The stored folder and token are the pair last validated (or the one found at the upgrade):
+    /// automatic sync stays scheduled; its first run validates before touching the folder.
+    fileprivate static func launchSchedulePermission(
+        platform: EnginePlatform, settings: EngineSettings, token: String?, legacy: LegacyRootRecord?
+    ) -> (path: String, siteID: String)? {
+        guard let token, let path = settings.rootPath, let rootID = settings.rootID else { return nil }
+        let site = MoodleSite.site(id: settings.moodleSite).id
+        let fingerprint = CourseListSnapshot.credentialFingerprint(token: token, siteID: site)
+        var verified: VerifiedIdentityRecord?
+        if case .data(let data)? = platform.settings.value(EngineSettings.Key.verifiedIdentity) {
+            verified = try? JSONDecoder().decode(VerifiedIdentityRecord.self, from: data)
+        }
+        let known = verified?.fingerprint == fingerprint || (legacy?.rootID == rootID.uuidString && legacy?.fingerprint == fingerprint)
+        return known ? (path, site) : nil
     }
 
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
         let serial = loginSerial
+        let attempt = state.signIn.attempts
         state.account.isAuthenticating = true
         state.account.feedback = nil
         // The validation suspends this task, not the actor: later commands, including a newer
@@ -887,11 +979,11 @@ extension BeepbarEngine {
         Task { [weak self] in
             let result: Result<WeBeepSiteInfo, any Error>
             do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
-            await self?.finishLogin(serial: serial, token: token, cookies: cookies, result: result)
+            await self?.finishLogin(serial: serial, attempt: attempt, token: token, cookies: cookies, result: result)
         }
     }
 
-    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
+    private func finishLogin(serial: UInt64, attempt: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
             return
@@ -904,10 +996,13 @@ extension BeepbarEngine {
             do {
                 try platform.credentials.save(token)
                 // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
-                if (state.account.userID ?? courseRuntime.userID) != info.userID { purgeMaterials() }
+                if (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
+                recordIdentity(userID: info.userID, token: token)
+                accountInfo = info
+                state.signIn.succeeded = attempt
                 forgetCourses()
                 clearFailureRecords()
                 purgeNotifications()
@@ -922,7 +1017,13 @@ extension BeepbarEngine {
         }
         events.append(.account)
         publish(events, rejection: nil)
-        if signedIn { await restoreChoicesAfterLogin() }
+        if signedIn {
+            if await resolveOwnership() {
+                publish([.courses], rejection: nil)
+                await rootWasAuthorized()
+            }
+            await restoreChoicesAfterLogin()
+        }
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.
@@ -932,7 +1033,10 @@ extension BeepbarEngine {
             accountEpoch: state.account.accountEpoch + 1)
         clearFailureRecords()
         purgeNotifications()
+        forgetIdentity()
         storedCookies = []
+        accountInfo = nil
+        state.signIn.succeeded = nil
         purgeMaterials()
         forgetCourses()
     }
@@ -968,6 +1072,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .deleteModuleRule: "deleteModuleRule"
         case .closeModuleFolders: "closeModuleFolders"
         case .setRoot: "setRoot"
+        case .confirmRootOwnership: "confirmRootOwnership"
         case .startSync: "startSync"
         case .cancelSync: "cancelSync"
         case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"

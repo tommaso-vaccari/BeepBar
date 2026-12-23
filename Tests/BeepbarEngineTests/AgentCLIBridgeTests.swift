@@ -51,6 +51,16 @@ private func answer(_ bridge: AgentCLIBridge, _ argv: Data) async -> Reply {
     }
 }
 
+/// `close(wait: true)` blocks until the callbacks have run. On a thread of Swift's cooperative pool,
+/// which has one per core, that can starve every other test, so it gets a thread of its own, as the
+/// host's thread is in the app.
+@discardableResult
+private func closed(_ bridge: AgentCLIBridge) async -> [Task<Void, Never>] {
+    await withCheckedContinuation { continuation in
+        Thread.detachNewThread { continuation.resume(returning: bridge.close(wait: true)) }
+    }
+}
+
 @Suite(.timeLimit(.minutes(1)))
 struct AgentCLIBridgeTests {
     @Test func answersOnceWithTheExitCodeAndTheDocument() async throws {
@@ -65,7 +75,7 @@ struct AgentCLIBridgeTests {
         // A `beepbar_*` call from the callback is refused like one from the observer.
         #expect(inside)
         #expect(!gate.isInsideCallback())
-        target.close(wait: true)
+        await closed(target)
     }
 
     @Test func closingCancelsAWaitExactlyOnce() async throws {
@@ -74,13 +84,13 @@ struct AgentCLIBridgeTests {
         let target = bridge(cli)
         let replies = Replies()
         #expect(target.execute(try json(wait)) { replies.add(Reply(exitCode: $0, json: $1)) })
-        let tasks = target.close(wait: true)
+        let tasks = await closed(target)
         // Already there when `close` returns.
         #expect(replies.received.map(\.code) == ["cancelled"])
         #expect(replies.received.map(\.exitCode) == [4])
         // The command ends by itself afterwards and says nothing more.
         for task in tasks { await task.value }
-        target.close(wait: true)
+        await closed(target)
         #expect(replies.received.count == 1)
         #expect(await cli.pendingEnrolment() == nil)
         #expect(!target.execute(try json(wait)) { _, _ in Issue.record("closed") })
@@ -97,7 +107,7 @@ struct AgentCLIBridgeTests {
         let refused = await answer(target, try json(["operations"]))
         #expect(refused.code == "busy" && refused.exitCode == 1)
         #expect(replies.received.isEmpty)
-        target.close(wait: true)
+        await closed(target)
         #expect(replies.received.map(\.code) == Array(repeating: "cancelled", count: AgentCLIBridge.maximumInFlight))
     }
 
@@ -167,7 +177,7 @@ extension AgentCLIBridgeTests {
         let replies = Replies()
         #expect(try #require(target).execute(try json(download)) { replies.add(Reply(exitCode: $0, json: $1)) })
         await hold.reached()
-        let tasks = try #require(target).close(wait: true)
+        let tasks = await closed(try #require(target))
         #expect(replies.received.map(\.code) == ["cancelled"])
         #expect(slot.isHeld)
         target = nil

@@ -76,7 +76,8 @@ internal sealed partial class HuePicker : MenuFlyoutItem
 
     protected override void OnPointerPressed(PointerRoutedEventArgs e)
     {
-        if (_dots is not null) Hue = Math.Clamp((int)(e.GetCurrentPoint(_dots).Position.X / Cell), 0, Count - 1);
+        // Beside the dots there is no colour to choose.
+        if (_dots is not null && e.GetCurrentPoint(_dots).Position.X / Cell is var at && at is >= 0 and < Count) Hue = (int)at;
         base.OnPointerPressed(e);
     }
 }

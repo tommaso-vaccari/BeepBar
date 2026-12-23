@@ -23,6 +23,10 @@ internal sealed partial class CourseView
     private bool _toastHeld;
     private QuickLook? _preview;
     internal QuickLook? Shown => _preview;
+    /// <summary>The user has just asked to rename: the field takes the keyboard from wherever it is.</summary>
+    private bool _wantsField;
+    /// <summary>Takes the buttons away from the row that has them.</summary>
+    private Action? _hideButtons;
 
     /// <summary>The message is about to go, for the checks.</summary>
     internal bool IsToastRunning => _toastEnd?.IsRunning == true;
@@ -32,6 +36,7 @@ internal sealed partial class CourseView
         _fileList.Press = Press;
         _fileList.Drags = row => row is CourseFileRow { Id: not null, IsAway: false } && _shown?.CanEdit == true;
         _fileList.DropOn = DropOn;
+        _fileList.DragItemsStarting += (_, _) => _hideButtons?.Invoke();
         _problem.CloseButtonClick += (_, _) => _session.HideProblem();
         AutomationProperties.SetAutomationId(_toast, "course.toast");
         (_toast.Shadow, _toast.Translation) = (new ThemeShadow(), new Vector3(0, 0, 32));
@@ -63,7 +68,7 @@ internal sealed partial class CourseView
         switch (key, modifiers)
         {
             case (VirtualKey.Space, VirtualKeyModifiers.None): Preview(file); return true;
-            case (VirtualKey.F2, VirtualKeyModifiers.None): _session.StartRename(file); return true;
+            case (VirtualKey.F2, VirtualKeyModifiers.None): Rename(file); return true;
             case (VirtualKey.Delete, VirtualKeyModifiers.None): _session.Trash(file); return true;
             case (VirtualKey.R, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu): _session.Reveal(file); return true;
             case (VirtualKey.C, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift): Copy(file); return true;
@@ -98,7 +103,7 @@ internal sealed partial class CourseView
         Add(_text("open_50fe3c"), "\uE7C3", () => _session.OpenFile(file), isThere, _text("KeyEnter"));
         Add(_text("ShellShowInExplorer"), "\uE838", () => _session.Reveal(file), isThere, "Ctrl+Alt+R");
         menu.Items.Add(new MenuFlyoutSeparator());
-        Add(_text("rename_4133b8"), "\uE70F", () => _session.StartRename(file), canEdit, "F2");
+        Add(_text("rename_4133b8"), "\uE70F", () => Rename(file), canEdit, "F2");
         if (_session.MoveTargets(file) is { Count: > 0 } folders)
         {
             menu.Items.Add(new MenuFlyoutItem { Text = _text("move_to_21a374"), IsEnabled = false });
@@ -117,6 +122,12 @@ internal sealed partial class CourseView
             menu.Items.Add(item);
             return item;
         }
+    }
+
+    private void Rename(CourseFileRow file)
+    {
+        _wantsField = true;
+        _session.StartRename(file);
     }
 
     private void Copy(CourseFileRow file)
@@ -140,6 +151,10 @@ internal sealed partial class CourseView
         field.TextChanged += (_, _) => _session.RenameText = field.Text;
         field.Loaded += (_, _) =>
         {
+            // A name that comes back minutes later, after a sync, does not take the keyboard from something else.
+            bool isWanted = _wantsField || (_session.IsActive && IsInFiles(FocusManager.GetFocusedElement(XamlRoot)));
+            _wantsField = false;
+            if (!isWanted) return;
             field.Focus(FocusState.Programmatic);
             // As in Explorer: what is typed takes the place of the name and leaves the extension.
             int dot = field.Text.LastIndexOf('.');
@@ -151,29 +166,47 @@ internal sealed partial class CourseView
             // The list would move to another row and take the keyboard from the field.
             e.Handled = e.Key is VirtualKey.Enter or VirtualKey.Escape or VirtualKey.Up or VirtualKey.Down or VirtualKey.PageUp or VirtualKey.PageDown or VirtualKey.Home or VirtualKey.End or VirtualKey.Space;
             if (e.KeyStatus.WasKeyDown) return;
-            if (e.Key == VirtualKey.Enter) _session.SubmitRename();
+            if (e.Key == VirtualKey.Enter)
+            {
+                _session.RenameText = field.Text; // TextChanged comes later than the key
+                _session.SubmitRename();
+            }
             else if (e.Key == VirtualKey.Escape) _session.CancelRename();
         };
         return field;
+    }
+
+    private bool IsInFiles(object? element)
+    {
+        for (var at = element as DependencyObject; at is not null; at = VisualTreeHelper.GetParent(at)) if (ReferenceEquals(at, _fileList)) return true;
+        return false;
     }
 
     /// <summary>The buttons of a row are made when the pointer is on it: most rows never need them. The keyboard has the menu.</summary>
     private void AddButtons(Grid row, CourseFileRow file, params UIElement[] under)
     {
         StackPanel? buttons = null;
+        bool hasMenu = false;
         // Without a background the empty parts of the row would not feel the pointer.
         row.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         row.PointerEntered += (_, _) => Show();
-        row.PointerExited += (_, _) => Hide();
+        row.PointerExited += (_, _) => { if (!hasMenu) Hide(); };
         row.PointerCanceled += (_, _) => Hide();
-        row.PointerCaptureLost += (_, _) => Hide(); // a drag has begun
 
         void Show()
         {
             if (buttons is not null) return;
-            buttons = Look.Line(2, Button("\uE7B3", "quick_look_space_6ee486", "preview", () => Preview(file)), Button("\uE70F", "rename_4133b8", "rename", () => _session.StartRename(file)), Button("\uE74D", "move_to_trash_c226bf", "trash", () => _session.Trash(file)));
+            _hideButtons?.Invoke();
+            _hideButtons = Hide;
+            buttons = Look.Line(2, Button("\uE7B3", "quick_look_space_6ee486", "preview", () => Preview(file)), Button("\uE70F", "rename_4133b8", "rename", () => Rename(file)), Button("\uE74D", "move_to_trash_c226bf", "trash", () => _session.Trash(file)));
             Button more = null!;
-            more = Button("\uE712", "more_actions_8b9a91", "more", () => Menu(file)?.ShowAt(more));
+            more = Button("\uE712", "more_actions_8b9a91", "more", () =>
+            {
+                if (Menu(file) is not { } menu) return;
+                hasMenu = true; // the menu stays under its button
+                menu.Closed += (_, _) => { hasMenu = false; Hide(); };
+                menu.ShowAt(more);
+            });
             foreach (var always in new[] { (Button)buttons.Children[0], more }) Look.Enable(always, true);
             buttons.Children.Add(more);
             buttons.HorizontalAlignment = HorizontalAlignment.Right;
@@ -186,6 +219,7 @@ internal sealed partial class CourseView
         void Hide()
         {
             if (buttons is null) return;
+            _hideButtons = null;
             row.Children.Remove(buttons);
             buttons = null;
             foreach (var part in under) part.Opacity = 1;

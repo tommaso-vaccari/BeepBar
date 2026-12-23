@@ -16,16 +16,20 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private Action<CoursePage?>? _draw;
     private bool _drawn;
     private CourseEdits _edits = new();
-    /// <summary>The rename that the engine is working on, with what it had published before.</summary>
-    private Rename? _sent;
+    /// <summary>The action that this page asked for, until the engine says how it went.</summary>
+    private Doing? _doing;
+    /// <summary>The rename that waits for the user to accept another extension.</summary>
     private Rename? _question;
     private bool _asks;
-    /// <summary>The file of the last action, when that was the Recycle Bin.</summary>
-    private string? _trashed;
+    /// <summary>The last file that went to the Recycle Bin, and how many actions could be undone then: with as many, it is the last action.</summary>
+    private (long Course, string File, long Depth)? _bin;
+    private bool _isReading;
     /// <summary>How many actions could be undone at the last look. More means that one has just succeeded.</summary>
     private long? _depth;
 
-    private sealed record Rename(string Id, string Name, bool IsConfirmed, ulong Generation);
+    private sealed record Rename(string Id, string Name, bool IsConfirmed);
+    /// <param name="Before">What the engine said of the action before, null once it began with this one.</param>
+    private sealed record Doing(Rename? Rename, string? Trashed, CourseMaterialsStatusProblem? Before);
 
     /// <summary>Asks whether a file may get another extension; false when no question can be shown now. The answer is <see cref="ConfirmExtension"/>.</summary>
     public Func<string, bool> AskExtension { get; set; } = _ => false;
@@ -40,17 +44,19 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public void Open(long id, Action<CoursePage?> draw)
     {
         // Another course starts with its own filters, as on the Mac.
-        if (id != Id) (_choices, _edits, _sent, _question, _depth) = (new(), new(), null, null, null);
+        if (id != Id) _choices = new();
+        (_edits, _doing, _question, _depth, _isReading) = (new(), null, null, null, false);
         (Id, _draw, _drawn) = (id, draw, false);
         List();
         ReadAll();
+        _edits = _edits with { Old = _source.Course?.Materials.Problem };
         Refresh();
     }
 
     public void Close()
     {
         if (Id != 0) engine()?.ShowCourseFiles(0);
-        (Id, _draw, _source, Shown, _choices, _edits, _sent, _question, _depth) = (0, null, Nothing, null, new(), new(), null, null, null);
+        (Id, _draw, _source, Shown, _choices, _edits, _doing, _question, _depth) = (0, null, Nothing, null, new(), new(), null, null, null);
     }
 
     /// <summary>The engine started after the page opened.</summary>
@@ -150,17 +156,19 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         if (_edits.Renaming is not { } id) return;
         string name = RenameText.Trim();
         if (name.Length == 0 || name == Material(id)?.Name) CancelRename();
-        else if (Shown?.CanEdit == true) Send(new Rename(id, name, false, 0));
+        else if (Shown?.CanEdit == true) Send(new Rename(id, name, false));
     }
+
+    /// <summary>The question about the extension still has a name to send.</summary>
+    public bool IsAsking => _question is not null;
 
     /// <summary>The user wants the other extension. False when the engine does not take it now.</summary>
     public bool ConfirmExtension() => _question is { } asked && Shown?.CanEdit == true && Send(asked with { IsConfirmed = true });
 
     private bool Send(Rename rename)
     {
-        ulong before = _source.Course?.Generation ?? 0;
-        if (!Send(engine => engine.RenameFile(Id, rename.Id, rename.Name, rename.IsConfirmed))) return false;
-        (_sent, _edits) = (rename with { Generation = before }, _edits with { Renaming = null });
+        if (!Send(engine => engine.RenameFile(Id, rename.Id, rename.Name, rename.IsConfirmed), rename: rename)) return false;
+        _edits = _edits with { Renaming = null };
         Refresh();
         return true;
     }
@@ -190,9 +198,14 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>The button of the message, or Ctrl+Z.</summary>
     public void Undo()
     {
-        if (Shown is not { CanEdit: true } page) return;
-        if (page.Toast is { Action: CourseToastAction.DownloadAgain } && _edits.Last?.FileId is { } id) Send(engine => engine.DownloadFileAgain(Id, id));
-        else if (_source.Course?.Materials.Undo is not null) Send(engine => engine.UndoFileChange());
+        if (Shown?.CanEdit != true || _source.Course?.Materials.Undo is not { } last) return;
+        // Windows does not say where a file went in the bin, so the engine cannot take it back: a synced one is downloaded again.
+        if (_bin is { } bin && bin.Course == Id && bin.Depth == last.Depth && Material(bin.File) is { } file)
+        {
+            if (file.State == CourseMaterialState.Excluded) Send(engine => engine.DownloadFileAgain(Id, file.Id));
+            return; // or its new state is not read yet
+        }
+        Send(engine => engine.UndoFileChange());
     }
 
     public void HideToast()
@@ -210,11 +223,11 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private bool CanChange(CourseFileRow file) => file is { Id: not null, IsAway: false } && Shown?.CanEdit == true;
     private CourseMaterial? Material(string id) => _source.Course?.Files.FirstOrDefault(file => file.Id == id);
 
-    private bool Send(Func<Engine, int> command, string? trashed = null)
+    private bool Send(Func<Engine, int> command, string? trashed = null, Rename? rename = null)
     {
         if (engine() is not { } running) return false;
         int status = command(running);
-        (_sent, _question, _trashed) = (null, null, trashed);
+        (_doing, _question) = (status == Status.Ok ? new Doing(rename, trashed, _source.Course?.Materials.Problem) : null, null);
         _edits = _edits with { Refused = status, Hidden = null, Last = null };
         Refresh();
         return status == Status.Ok;
@@ -223,15 +236,32 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>What the engine published about the last action.</summary>
     private void Follow()
     {
-        if (_source.Course is not { Materials: var files } course) return;
+        if (_source.Course is not { Materials: var files }) return;
+        if (files.IsLoading) _isReading = true;
+        else if (_isReading)
+        {
+            _isReading = false;
+            if (!files.IsLoaded) _edits = _edits with { Old = null }; // the same words, but about this folder and now
+        }
         long depth = files.Undo?.Depth ?? 0;
-        if (depth > _depth) _edits = _edits with { Last = new(files.Undo!.Text, _trashed) };
+        bool succeeded = depth > _depth;
         _depth = depth;
-        if (files.Problem is null) _edits = _edits with { Hidden = null };
-        if (_sent is not { } sent || files.IsBusy || files.Problem is not { } problem || course.Generation <= sent.Generation) return;
-        _sent = null;
-        if (problem.Kind == CourseMaterialsStatusProblemKind.ConfirmExtension && !sent.IsConfirmed) (_question, _asks) = (sent, true);
-        else Reopen(sent); // the name can be corrected at once
+        if (files.Problem is null) _edits = _edits with { Hidden = null, Old = null };
+        if (_doing is not { } doing) return;
+        if (succeeded)
+        {
+            _doing = null;
+            _edits = _edits with { Last = new(files.Undo!.Text, doing.Trashed) };
+            if (doing.Trashed is { } trashed) _bin = (Id, trashed, depth);
+            return;
+        }
+        // Until the engine begins, it still says how the action before this one went.
+        if (files.IsBusy || files.Problem != doing.Before) _doing = doing = doing with { Before = null };
+        if (files.IsBusy || files.Problem is not { } problem || problem == doing.Before) return;
+        _doing = null;
+        if (doing.Rename is not { } rename) return;
+        if (problem.Kind == CourseMaterialsStatusProblemKind.ConfirmExtension && !rename.IsConfirmed) (_question, _asks) = (rename, true);
+        else Reopen(rename); // the name can be corrected at once
     }
 
     private void Reopen(Rename rename)

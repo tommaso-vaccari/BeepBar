@@ -57,7 +57,7 @@ struct EngineAccountTests {
         let engine = makeEngine(fakes, recorder)
         #expect(engine.snapshot().account.state == .expired)
         _ = engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: []))
-        await recorder.waitForGeneration(2)
+        await recorder.wait(for: .account, generation: 2)
         #expect(engine.snapshot().account.state == .connected)
         #expect(!engine.snapshot().settings.credentialExpired)
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == nil, "the key is removed, as 4.0.x does")
@@ -132,7 +132,7 @@ struct EngineAccountTests {
             #expect(engine.snapshot().account == expected)
             #expect(engine.snapshot().lastRejection == nil)
         }
-        #expect(recorder.recorded.map(\.event) == [.account, .status, .status, .status], "only a changed account is announced")
+        #expect(recorder.recorded.map(\.event) == [.account, .account, .account, .account], "every attempt is announced (#464)")
         #expect(fakes.credentials.saves == 0 && fakes.validator.calls == 0, "the validator is never called")
     }
 
@@ -171,7 +171,7 @@ struct EngineAccountTests {
         let recorder = EventRecorder()
         let engine = makeEngine(fakes, recorder)
         #expect(engine.submit(.signOut) == .ok)
-        await recorder.waitForGeneration(1)
+        await recorder.wait(for: .account, generation: 1)
         #expect(engine.snapshot().account == AccountSnapshot(state: .notConnected, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 1))
         #expect(fakes.credentials.stored == nil)
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == nil)
@@ -227,7 +227,7 @@ struct EngineAccountTests {
         let recorder = EventRecorder()
         let engine = makeEngine(fakes, recorder)
         _ = engine.submit(.expireCredential(epoch: 0))
-        await recorder.waitForGeneration(1)
+        await recorder.wait(for: .account, generation: 1)
         #expect(engine.snapshot().account.state == .expired)
         #expect(fakes.settings.value(EngineSettings.Key.credentialExpired) == .bool(true))
         #expect(recorder.recorded.map(\.event) == [.settings, .account])

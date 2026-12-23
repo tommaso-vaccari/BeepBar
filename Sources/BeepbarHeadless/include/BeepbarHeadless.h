@@ -150,6 +150,7 @@ int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *call
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
 /* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was not. */
+/* Until the change shows in SETTINGS or COURSES, sync_start and choice_resolve return E_BUSY. */
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
 /* Asks the platform for the enrolled courses; COURSES shows the progress and the outcome. */
 int32_t beepbar_course_refresh(beepbar_engine_t engine);

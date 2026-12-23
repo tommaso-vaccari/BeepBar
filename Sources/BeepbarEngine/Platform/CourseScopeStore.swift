@@ -14,6 +14,26 @@ public protocol CourseScopeStore: Sendable {
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws
     /// An unfinished folder rename exists for `rootID`.
     func hasPendingFolderRename(rootID: UUID) async -> Bool
-    /// Disables every scope of the root and forgets its exclusions (a site change).
-    func disableAllScopes(rootID: UUID) async throws
+
+    // MARK: Ownership (#581). No defaults: a wrapper that does not forward these must not compile.
+
+    /// `root` under the path it is registered with, when it is the same folder spelled another way
+    /// (case, trailing separator, an alias above it). Read only, and called before any other
+    /// question about a picked folder. Throws when it cannot be a sync root, e.g. a symlink.
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot
+    /// What the database records about `root` as seen by `owner`. Read only.
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess
+    /// The id registered for exactly `rootPath`, `nil` when none. Database only.
+    func rootID(rootPath: String) async throws -> UUID?
+    /// The recorded owner, `nil` when none or when `rootID` is not registered.
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner?
+    /// Registers `root` with `owner`. `nil`, writing nothing, when it is already registered, when
+    /// `stillValid` says no right before the write, or when `requireEmpty` and the folder is not
+    /// verifiably empty under the root-operation gate (system clutter aside).
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID?
+    /// Records the owner of a registered root that has none. `nil`, writing nothing, when
+    /// `stillValid` says no right before the write.
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess?
 }

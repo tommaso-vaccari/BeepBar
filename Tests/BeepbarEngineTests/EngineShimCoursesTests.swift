@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 import Testing
 
-@_spi(Testing) import BeepbarHeadlessSwift
+import BeepbarHeadlessSwift
 
 /// The course and root commands and the COURSES model through the C functions (#463).
 @Suite(.timeLimit(.minutes(1)))
@@ -26,14 +26,14 @@ struct EngineShimCoursesTests {
     @Test func rootRefreshEnableAndRename() async throws {
         let (harness, engine, events) = try await signedIn()
 
-        #expect(beepbarRootSet(engine, "/picked") == ok)
-        try await harness.until(engine, events, .settings) { $0["rootPath"] as? String == "/picked" }
-        #expect(beepbarCourseRefresh(engine) == ok)
+        try #require(beepbarRootSet(engine, shimRoot) == ok)
+        try await harness.until(engine, events, .settings) { $0["rootPath"] as? String == shimRoot }
+        try #require(beepbarCourseRefresh(engine) == ok)
         try await harness.until(engine, events, .courses) { $0["freshness"] as? String == "current" }
 
-        #expect(beepbarCourseSetEnabled(engine, 2, 1) == ok)
+        try #require(beepbarCourseSetEnabled(engine, 2, 1) == ok)
         try await harness.until(engine, events, .courses) { course(2, in: $0)?["isEnabled"] as? Bool == true }
-        #expect(beepbarCourseRenameFolder(engine, 2, "Fisica 1") == ok)
+        try #require(beepbarCourseRenameFolder(engine, 2, "Fisica 1") == ok)
         try await harness.until(engine, events, .courses) { course(2, in: $0)?["folder"] as? String == "Fisica 1" }
         await harness.destroyAndWaitForRelease(engine)
     }
@@ -74,7 +74,7 @@ struct EngineShimCoursesTests {
         #expect(beepbarEngineRequestShutdown(engine) == ok)
         let state = EngineStatus.state.rawValue
 
-        #expect(beepbarRootSet(engine, "/picked") == state)
+        #expect(beepbarRootSet(engine, shimRoot) == state)
         #expect(beepbarCourseRefresh(engine) == state)
         #expect(beepbarCourseSetEnabled(engine, 1, 1) == state)
         #expect(beepbarCourseRenameFolder(engine, 1, "A") == state)
@@ -88,7 +88,7 @@ struct EngineShimCoursesTests {
         harness.rootAccess = access
         let engine = try harness.create()
         try await harness.settle(engine)
-        #expect(beepbarRootSet(engine, "/picked") == ok)
+        try #require(beepbarRootSet(engine, shimRoot) == ok)
         // Without this, destroy could drop the command before it starts, and nothing would be pending.
         await access.waitUntilEntered()
         beepbarEngineDestroy(engine)

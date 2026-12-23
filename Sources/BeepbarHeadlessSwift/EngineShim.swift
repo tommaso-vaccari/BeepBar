@@ -17,175 +17,6 @@ import Foundation
 /// C signature of `beepbar_engine_observer_t`: (context, event id, generation).
 public typealias EngineObserverCallback = @convention(c) (UnsafeMutableRawPointer?, Int32, UInt64) -> Void
 
-// The `@_spi(Testing) public` declarations below are the seams of the engine shim tests: on Windows the tests link this
-// module statically but import it as a DLL, so only dllexported (public) symbols avoid lld warning LNK4217.
-
-/// Event ids. Append-only; they match the header.
-enum EngineEventID {
-    static let syncStatus: Int32 = 1
-    static let courses: Int32 = 2
-    static let account: Int32 = 4
-    static let settings: Int32 = 5
-    static let notification: Int32 = 6
-    static let pendingChoices: Int32 = 7
-    static let runEnded: Int32 = 8
-    static let shutdownReady: Int32 = 9
-}
-
-/// Owns the C observer and enforces "no callback inside a call, none after set/destroy returns".
-///
-/// Two locks, same roles as in `HeadlessSync` (docs/windows-c-api.md, "Threading and reentrancy"):
-/// - `observerLock` is held while the callback runs. `set` and `destroy` take it too, so once they
-///   return no callback is running and none can start. Lock order: `observerLock`, then `tagLock`.
-/// - `tagLock` guards `callbackThread`, the thread that is currently inside the callback. A `beepbar_*`
-///   call from that thread is a reentrant call: it returns E_STATE before it touches `observerLock`,
-///   so it cannot deadlock on the lock the callback already holds.
-@_spi(Testing) public final class EngineObserverGate: @unchecked Sendable {
-    private let observerLock = NSLock()
-    private let tagLock = NSLock()
-    private var callback: EngineObserverCallback?
-    private var context: UnsafeMutableRawPointer?
-    private var callbackThread: UInt64?
-
-    /// Called on the engine's serial delivery context, one event at a time, in generation order.
-    public func deliver(_ event: EngineEvent, _ generation: UInt64) {
-        guard let code = Self.eventID(event) else { return }
-        observerLock.lock()
-        defer { observerLock.unlock() }
-        guard let callback else { return }
-        tag(currentThreadToken())
-        callback(context, code, generation)
-        tag(nil)
-    }
-
-    /// Replaces the observer; `nil` clears it. Returns only when no callback is running.
-    /// The caller checks `isInsideCallback()` first: called from inside the callback, this would deadlock.
-    func set(_ newCallback: EngineObserverCallback?, context newContext: UnsafeMutableRawPointer?) {
-        observerLock.lock()
-        defer { observerLock.unlock() }
-        callback = newCallback
-        context = newCallback == nil ? nil : newContext
-    }
-
-    /// True when the calling thread is inside the observer right now.
-    func isInsideCallback() -> Bool {
-        tagLock.lock()
-        defer { tagLock.unlock() }
-        return callbackThread == currentThreadToken()
-    }
-
-    private func tag(_ thread: UInt64?) {
-        tagLock.lock()
-        callbackThread = thread
-        tagLock.unlock()
-    }
-
-    /// `EngineEvent` to contract event id. `.status` is the generation-only marker the engine emits when
-    /// a command changed nothing a kind covers; the contract has no event for it, so it is not delivered.
-    /// Generations then have gaps, which the contract allows.
-    static func eventID(_ event: EngineEvent) -> Int32? {
-        switch event {
-        case .syncStatus: return EngineEventID.syncStatus
-        case .courses: return EngineEventID.courses
-        case .account: return EngineEventID.account
-        case .settings: return EngineEventID.settings
-        case .notification: return EngineEventID.notification
-        case .choices: return EngineEventID.pendingChoices
-        case .runEnded: return EngineEventID.runEnded
-        case .shutdownReady: return EngineEventID.shutdownReady
-        case .status: return nil
-        }
-    }
-}
-
-/// Thread identity for the reentrancy check.
-@inline(__always)
-func currentThreadToken() -> UInt64 {
-#if os(Windows)
-    UInt64(GetCurrentThreadId())
-#elseif canImport(Darwin)
-    UInt64(pthread_mach_thread_np(pthread_self()))
-#else
-    UInt64(pthread_self())
-#endif
-}
-
-/// One engine behind one C handle. Retained with `Unmanaged` from create until destroy.
-@_spi(Testing) public final class EngineHandle: @unchecked Sendable {
-    public let engine: BeepbarEngine
-    public let gate: EngineObserverGate
-    /// Encodes once per snapshot generation (#461).
-    let readModels = ReadModelCache()
-    private let lock = NSLock()
-    private var shutdownAccepted = false
-
-    /// Set as soon as `request_shutdown` returns OK; the snapshot's `isShutDown` comes later.
-    var isShuttingDown: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return shutdownAccepted
-    }
-
-    func markShuttingDown() {
-        lock.lock()
-        shutdownAccepted = true
-        lock.unlock()
-    }
-
-    init(engine: BeepbarEngine, gate: EngineObserverGate) {
-        self.engine = engine
-        self.gate = gate
-    }
-}
-
-/// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
-/// After destroy the slot stays claimed until nothing of the old engine can write (`EngineSlotLease`), so two
-/// engines never write the same data directory.
-@_spi(Testing) public final class EngineSlot: @unchecked Sendable {
-    public static let shared = EngineSlot()
-
-    public init() {}
-    private let lock = NSLock()
-    private var live = false
-    private var waiters: [@Sendable () -> Void] = []
-
-    public func claim() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        if live { return false }
-        live = true
-        return true
-    }
-
-    func release() {
-        lock.lock()
-        live = false
-        let ready = waiters
-        waiters = []
-        lock.unlock()
-        for body in ready { body() }
-    }
-
-    /// Test seam: reads without claiming.
-    public var isHeld: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return live
-    }
-
-    /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.
-    public func whenFree(_ body: @escaping @Sendable () -> Void) {
-        lock.lock()
-        if live {
-            waiters.append(body)
-            lock.unlock()
-            return
-        }
-        lock.unlock()
-        body()
-    }
-}
-
 /// config_json, schemaVersion 1. The parsing is portable; only the engine construction is Windows-only.
 struct EngineConfigDocument: Equatable {
     let appDataDir: String
@@ -205,13 +36,7 @@ private struct EngineConfigV1: Decodable {
     let channel: String
 }
 
-/// Why `create` returned NULL. `EngineStatus` is not an `Error`, so `Result` needs this wrapper.
-@_spi(Testing) public struct EngineCreateError: Error {
-    public let status: EngineStatus
-    init(_ status: EngineStatus) { self.status = status }
-}
-
-@_spi(Testing) public enum EngineFactory {
+extension EngineFactory {
     /// Parses `config_json`. Malformed JSON, a missing key or a bad value is E_INVALID_ARGUMENT;
     /// a schemaVersion other than 1 is E_UNSUPPORTED. Nothing is opened here.
     static func parseConfig(_ json: String) -> Result<EngineConfigDocument, EngineCreateError> {
@@ -259,26 +84,6 @@ private struct EngineConfigV1: Decodable {
         return .failure(EngineCreateError(.unsupported))
 #endif
     }
-
-    /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
-    /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
-    public static func make(
-        language: AppLanguage, slot: EngineSlot, environment: () throws -> EngineEnvironment
-    ) -> Result<EngineHandle, EngineCreateError> {
-        guard slot.claim() else { return .failure(EngineCreateError(.busy)) }
-        let lease = EngineSlotLease(slot)
-        guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
-        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
-        let gate = EngineObserverGate()
-        engine.setObserver { event, generation in gate.deliver(event, generation) }
-        return .success(EngineHandle(engine: engine, gate: gate))
-    }
-}
-
-/// Returns the handle behind an opaque engine pointer, or nil for NULL.
-@_spi(Testing) public func engineHandle(_ pointer: UnsafeMutableRawPointer?) -> EngineHandle? {
-    guard let pointer else { return nil }
-    return Unmanaged<EngineHandle>.fromOpaque(pointer).takeUnretainedValue()
 }
 
 /// Copies `text` into a buffer from the DLL's malloc, NUL-terminated. Released only by beepbar_string_free.

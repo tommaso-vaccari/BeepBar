@@ -130,8 +130,8 @@ struct WindowSubtitleReader: NSViewRepresentable {
             guard let window else { return }
             onChange?(window.subtitle)
             // KVO callback: an AppKit-side callback, so it only hops to the main actor (`onChange`).
-            observation = window.observe(\.subtitle, options: [.new]) { [weak self] window, _ in
-                let text = window.subtitle
+            observation = window.observe(\.subtitle, options: [.new]) { [weak self] _, change in
+                guard let text = change.newValue else { return }
                 self?.onChange?(text)
             }
         }

@@ -1,0 +1,129 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "course": {
+    "id": 101,
+    "shortName": "NAML",
+    "displayName": "Numerical Analysis for Machine Learning",
+    "folder": "NAML",
+    "isEnabled": true,
+    "isVisible": true,
+    "startDate": "2026-09-21T14:13:20Z",
+    "endDate": null,
+    "imageUrl": null,
+    "hueIndex": 0
+  },
+  "counts": {
+    "total": 3,
+    "countsKnown": true,
+    "done": 1,
+    "toWatch": 2,
+    "hoursLeft": 2,
+    "status": "behind",
+    "files": 3,
+    "newFiles": 1
+  },
+  "targetLessonId": "l101-2",
+  "markTargetLessonId": "l101-3",
+  "lessons": [
+    {
+      "id": "l101-1",
+      "courseId": 101,
+      "number": 1,
+      "title": "Introduction",
+      "kind": "Lezione",
+      "date": "2026-12-01T21:20:00Z",
+      "minutes": 90,
+      "progress": null,
+      "isDone": true,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": false,
+      "fraction": 0.0
+    },
+    {
+      "id": "l101-2",
+      "courseId": 101,
+      "number": 2,
+      "title": "Gradient descent",
+      "kind": "Lezione",
+      "date": "2026-12-06T01:20:00Z",
+      "minutes": 90,
+      "progress": 0.4,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": true,
+      "fraction": 0.4
+    },
+    {
+      "id": "l101-3",
+      "courseId": 101,
+      "number": 3,
+      "title": "Graph neural networks",
+      "kind": "Lezione",
+      "date": "2026-12-14T09:20:00Z",
+      "minutes": 90,
+      "progress": null,
+      "isDone": false,
+      "isNew": true,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": false,
+      "fraction": 0.0
+    }
+  ],
+  "files": [
+    {
+      "id": "f1",
+      "path": "Slide/lezione-1.pdf",
+      "name": "lezione-1.pdf",
+      "folder": "Slide",
+      "extension": "pdf",
+      "iconKey": "pdf",
+      "modified": "2026-12-18T08:20:00Z",
+      "bytes": 120000,
+      "state": "new",
+      "updatedOnMoodle": true,
+      "isLocallyModified": false
+    },
+    {
+      "id": "f2",
+      "path": "Slide/lezione-2.pdf",
+      "name": "lezione-2.pdf",
+      "folder": "Slide",
+      "extension": "pdf",
+      "iconKey": "pdf",
+      "modified": "2026-12-17T07:20:00Z",
+      "bytes": 120000,
+      "state": "synced",
+      "updatedOnMoodle": false,
+      "isLocallyModified": false
+    },
+    {
+      "id": "f3",
+      "path": "Esercizi/es1.zip",
+      "name": "es1.zip",
+      "folder": "Esercizi",
+      "extension": "zip",
+      "iconKey": "zip",
+      "modified": "2026-12-17T07:20:00Z",
+      "bytes": 120000,
+      "state": "synced",
+      "updatedOnMoodle": false,
+      "isLocallyModified": false
+    }
+  ],
+  "materials": {
+    "isLoaded": true,
+    "isLoading": false,
+    "isBusy": false,
+    "problem": {
+      "kind": "confirmExtension",
+      "text": "Conferma prima il cambio di estensione."
+    },
+    "undo": null
+  }
+}

@@ -120,7 +120,7 @@ extension BeepbarEngine {
     /// flight. A task of its own: a cancelled run's task would cancel the read too.
     func reloadChoicesAfterRun() {
         guard state.account.state != .notConnected, !state.courses.recoveryBlocked,
-              let runner = platform.syncRunner?(courseSite), let rootID = state.settings.rootID else { return }
+              let runner = platform.syncRunner?(courseSite), let rootID = authorizedRoot?.id else { return }
         let serial = choiceRuntime.serial
         let stamp = courseStamp
         choiceRuntime.reload = Task { [weak self] in
@@ -160,7 +160,7 @@ extension BeepbarEngine {
         guard !state.courses.recoveryBlocked else { return .rejected(.state) }
         guard !state.sync.isActive, choiceRuntime.task == nil, !courseRuntime.adoptingRoot,
               !state.courses.isLoading, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
-        guard let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return .rejected(.state) }
+        guard let (rootID, rootPath) = authorizedRoot else { return .rejected(.state) }
         let chosen = choice.options[option]
         choiceRuntime.serial += 1
         let serial = choiceRuntime.serial
@@ -250,7 +250,7 @@ extension BeepbarEngine {
         guard state.courses.recoveryBlocked, !abandoning || state.choices.hasPendingModuleMoves else { return .rejected(.state) }
         guard !state.sync.isActive, !state.courses.isLoading, state.courses.renamingCourseID == nil, !courseRuntime.adoptingRoot,
               choiceRuntime.task == nil else { return .rejected(.busy) }
-        guard let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return .rejected(.state) }
+        guard let (rootID, rootPath) = authorizedRoot else { return .rejected(.state) }
         choiceRuntime.serial += 1
         let serial = choiceRuntime.serial
         let stamp = courseStamp
@@ -284,6 +284,7 @@ extension BeepbarEngine {
             state.choices.hasPendingModuleMoves = moves
             state.courses.recoveryBlocked = false
             state.choices.isRecovering = false
+            refreshOpenMaterials()  // Recovery may have moved files, and none were read while blocked.
             publish([.courses, .syncStatus], rejection: nil)
             await restoreSyncResult()
         } catch {
@@ -298,7 +299,7 @@ extension BeepbarEngine {
 
     /// Reads whether module moves are pending once the folder became blocked (4.0.x `refreshPendingModuleMoves`).
     func refreshModuleMoves() {
-        guard state.courses.recoveryBlocked, let runner = platform.syncRunner?(courseSite), let rootID = state.settings.rootID else { return }
+        guard state.courses.recoveryBlocked, let runner = platform.syncRunner?(courseSite), let rootID = authorizedRoot?.id else { return }
         let serial = choiceRuntime.serial
         let stamp = courseStamp
         Task { [weak self] in

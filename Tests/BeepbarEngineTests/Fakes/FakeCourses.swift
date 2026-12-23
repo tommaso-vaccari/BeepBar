@@ -95,8 +95,11 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private let inner: any CourseScopeStore
     private let lock = NSLock()
     private var holdScopes = false
+    private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
     private var failScopes: (any Error)?
+    private var failOwnership = false
+    private var ownerWrite: (@Sendable () async -> Void)?
     private var events: [String] = []
     private var scopesWaiter: CheckedContinuation<Void, Never>?
     private var upsertWaiters: [CheckedContinuation<Void, Never>] = []
@@ -108,6 +111,29 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     init(_ inner: any CourseScopeStore) {
         self.inner = inner
         (started, startedContinuation) = AsyncStream.makeStream(of: String.self)
+    }
+
+    func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await inner.canonicalRoot(for: root) }
+    func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        if lock.withLock({ failOwnership }) { throw Injected() }
+        return try await inner.classifyRoot(root, owner: owner)
+    }
+    /// The database cannot answer who a folder belongs to, for as long as `failing`.
+    func failOwnershipReads(_ failing: Bool) { lock.withLock { failOwnership = failing } }
+    func rootID(rootPath: String) async throws -> UUID? { try await inner.rootID(rootPath: rootPath) }
+    func rootOwner(rootID: UUID) async throws -> SyncRootOwner? {
+        if lock.withLock({ failOwnership }) { throw Injected() }
+        return try await inner.rootOwner(rootID: rootID)
+    }
+    func createOwnedRoot(
+        _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
+    ) async throws -> UUID? {
+        await takeOwnerWriteHook()?()
+        return try await inner.createOwnedRoot(root, owner: owner, requireEmpty: requireEmpty, stillValid: stillValid)
+    }
+    func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        await takeOwnerWriteHook()?()
+        return try await inner.bindRoot(id: id, owner: owner, stillValid: stillValid)
     }
 
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
@@ -134,7 +160,22 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         waiter?.resume()
     }
 
-    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
+    /// Runs once, after the engine decided to record an owner and before the store does.
+    func beforeOwnerWrite(_ hook: @escaping @Sendable () async -> Void) { lock.withLock { ownerWrite = hook } }
+    private func takeOwnerWriteHook() -> (@Sendable () async -> Void)? {
+        lock.withLock {
+            defer { ownerWrite = nil }
+            return ownerWrite
+        }
+    }
+
+    /// Runs once the folder is registered, before the engine hears of it.
+    func afterAdopting(_ hook: @escaping @Sendable () async -> Void) { lock.withLock { adopted = hook } }
+    func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
+        let id = try await inner.adoptRoot(root)
+        await lock.withLock { adopted }?()
+        return id
+    }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
         let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }
@@ -180,11 +221,6 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
-
-    func disableAllScopes(rootID: UUID) async throws {
-        lock.withLock { events.append("disableAll") }
-        try await inner.disableAllScopes(rootID: rootID)
-    }
 }
 
 extension FakePlatform {

@@ -13,19 +13,13 @@ private final class FakePathSource: Sendable {
         var stopped = 0
         var reads = 0
         var answer: NetworkPathConditions?
-        var duringRead: (@Sendable () -> Void)?
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
     var started: Int { state.withLock { $0.started } }
     var stopped: Int { state.withLock { $0.stopped } }
     var reads: Int { state.withLock { $0.reads } }
-    func answer(_ path: NetworkPathConditions?, duringRead: (@Sendable () -> Void)? = nil) {
-        state.withLock {
-            $0.answer = path
-            $0.duringRead = duringRead
-        }
-    }
+    func answer(_ path: NetworkPathConditions?) { state.withLock { $0.answer = path } }
 
     func send(_ path: NetworkPathConditions) {
         for receive in state.withLock({ Array($0.receivers.values) }) { receive(path) }
@@ -47,12 +41,10 @@ private final class FakePathSource: Sendable {
                 }
             },
             current: { [state] in
-                let (path, duringRead) = state.withLock { state in
-                    state.reads += 1
-                    return (state.answer, state.duringRead)
+                state.withLock {
+                    $0.reads += 1
+                    return $0.answer
                 }
-                duringRead?()
-                return path
             }
         )
     }
@@ -61,67 +53,69 @@ private final class FakePathSource: Sendable {
 /// A missing or dropped event leaves a test waiting on the stream: the limit turns that hang into a failure.
 @Suite(.timeLimit(.minutes(1)))
 struct EngineNetworkAdapterTests {
-    @Test func hotspotComesBeforeLowDataModeAndTheFlagsFollowThePath() async {
+    private static let cases: [(NetworkPathConditions, NetworkSnapshot)] = [
+        (.unrestricted, NetworkSnapshot()),
+        (.hotspot, NetworkSnapshot(constraint: .hotspot)),
+        (.lowDataMode, NetworkSnapshot(constraint: .lowDataMode)),
+        (NetworkPathConditions(isSatisfied: true, isExpensive: true, isConstrained: true), NetworkSnapshot(constraint: .hotspot)),
+        (.offline, NetworkSnapshot(isReachable: false)),
+    ]
+
+    @Test func eachReadIsFreshAndPutsHotspotBeforeLowDataMode() async {
         let fake = FakePathSource()
         let network = MacNetworkStatus(source: fake.source)
-        let cases: [(NetworkPathConditions, Bool, Bool, NetworkConstraint)] = [
-            (.unrestricted, true, false, .none),
-            (.hotspot, true, true, .hotspot),
-            (.lowDataMode, true, true, .lowDataMode),
-            (NetworkPathConditions(isSatisfied: true, isExpensive: true, isConstrained: true), true, true, .hotspot),
-            (.offline, false, false, .none),
-        ]
-        for (path, reachable, metered, constraint) in cases {
+        for (path, expected) in Self.cases {
             fake.answer(path)
-            await network.refresh()
-            #expect(network.isReachable == reachable)
-            #expect(network.isMetered == metered)
-            #expect(network.constraint == constraint)
+            #expect(await network.current() == expected)
         }
+        #expect(fake.reads == Self.cases.count)
+        #expect(fake.started == 0)
+    }
+
+    @Test func aReadWithNoAnswerIsUnrestrictedNotTheLastOne() async {
+        let fake = FakePathSource()
+        let network = MacNetworkStatus(source: fake.source)
+        fake.answer(.hotspot)
+        _ = await network.current()
+        fake.answer(nil)
+        #expect(await network.current() == NetworkSnapshot())
     }
 
     @Test func nothingRunsUntilSomeoneSubscribes() {
         let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        #expect(network.isReachable)
-        #expect(network.constraint == .none)
+        _ = MacNetworkStatus(source: fake.source)
         #expect(fake.started == 0)
         #expect(fake.reads == 0)
     }
 
-    @Test func everyMonitorReportIsYieldedAndReadableAfterTheEvent() async {
+    @Test func everyUpdateIsAnElementAlsoWhenTheValuesAreEqual() async {
         let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        var events = network.changes().makeAsyncIterator()
+        var events = MacNetworkStatus(source: fake.source).changes().makeAsyncIterator()
         #expect(fake.started == 1)
-        fake.send(.hotspot)  // what a real monitor reports on start
-        #expect(await events.next() != nil)
-        #expect(network.constraint == .hotspot)
-        fake.send(.offline)
-        #expect(await events.next() != nil)
-        #expect(!network.isReachable)
+        for (path, expected) in Self.cases + [(.offline, NetworkSnapshot(isReachable: false))] {
+            fake.send(path)  // the first is what a real monitor reports on start
+            #expect(await events.next() == expected)
+        }
+        #expect(fake.reads == 0)
     }
 
-    @Test func unreadEventsCoalesceIntoOne() async {
+    @Test func unreadUpdatesCoalesceIntoTheNewest() async {
         let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        let events = network.changes()
+        let events = MacNetworkStatus(source: fake.source).changes()
         for path in [NetworkPathConditions.hotspot, .offline, .lowDataMode] { fake.send(path) }
         // Reading from a cancelled task ends the stream after what it had buffered.
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
-            var count = 0
-            for await _ in events { count += 1 }
-            return count
+            var seen: [NetworkSnapshot] = []
+            for await network in events { seen.append(network) }
+            return seen
         }
-        #expect(await task.value == 1)
-        #expect(network.constraint == .lowDataMode)
+        #expect(await task.value == [NetworkSnapshot(constraint: .lowDataMode)])
     }
 
     @Test func cancellingTheReaderStopsTheMonitor() async {
         let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        let events = network.changes()
+        let events = MacNetworkStatus(source: fake.source).changes()
         let (seen, gate) = AsyncStream.makeStream(of: Void.self)
         let reader = Task {
             for await _ in events { gate.yield() }
@@ -144,40 +138,6 @@ struct EngineNetworkAdapterTests {
         #expect(fake.stopped == 1)
         var events = kept.makeAsyncIterator()
         fake.send(.hotspot)
-        #expect(await events.next() != nil)
-    }
-
-    @Test func aReadWithNoAnswerCountsAsUnrestricted() async {
-        let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        fake.answer(.hotspot)
-        await network.refresh()
-        fake.answer(nil)
-        await network.refresh()
-        #expect(network.isReachable)
-        #expect(network.constraint == .none)
-    }
-
-    @Test func aMonitorUpdateDuringAReadWins() async {
-        let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        let events = network.changes()
-        fake.answer(.unrestricted, duringRead: { fake.send(.hotspot) })
-        await network.refresh()
-        #expect(network.constraint == .hotspot)
-        withExtendedLifetime(events) {}
-    }
-
-    @Test func aCancelledReadChangesNothing() async {
-        let fake = FakePathSource()
-        let network = MacNetworkStatus(source: fake.source)
-        fake.answer(.hotspot)
-        await network.refresh()
-        fake.answer(nil)
-        await Task {
-            withUnsafeCurrentTask { $0?.cancel() }
-            await network.refresh()
-        }.value
-        #expect(network.constraint == .hotspot)
+        #expect(await events.next() == NetworkSnapshot(constraint: .hotspot))
     }
 }

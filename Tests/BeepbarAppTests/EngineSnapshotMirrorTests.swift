@@ -82,9 +82,8 @@ private struct EmptyCredentials: CredentialStore {
 }
 
 private struct OfflineNetwork: NetworkStatus {
-    var isReachable: Bool { false }
-    var isMetered: Bool { false }
-    func changes() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    func current() async -> NetworkSnapshot { NetworkSnapshot(isReachable: false) }
+    func changes() -> AsyncStream<NetworkSnapshot> { AsyncStream { $0.finish() } }
 }
 
 private struct NormalPower: PowerStatus { var isLowPower: Bool { false } }

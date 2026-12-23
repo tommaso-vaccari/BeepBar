@@ -20,7 +20,7 @@ public enum NetworkPathReader {
             let queue = DispatchQueue(label: "io.github.tvaccari.beepbar.network-path")
             let timer = DispatchSource.makeTimerSource(queue: queue)
             monitor.pathUpdateHandler = { path in
-                receive(NetworkPathConditions(isSatisfied: path.status == .satisfied, isExpensive: path.isExpensive, isConstrained: path.isConstrained))
+                receive(conditions(path))
             }
             let nanoseconds = timeout.components.seconds * 1_000_000_000 + timeout.components.attoseconds / 1_000_000_000
             timer.schedule(deadline: .now() + .nanoseconds(Int(nanoseconds)))
@@ -46,14 +46,28 @@ public enum NetworkPathReader {
 #if !canImport(Network)
         return AsyncStream { $0.finish() }
 #else
-        return reachabilityChanges { yield in
-            let monitor = NWPathMonitor()
-            monitor.pathUpdateHandler = { yield($0.status == .satisfied) }
-            monitor.start(queue: DispatchQueue(label: "io.github.tvaccari.beepbar.network-return"))
-            return { monitor.cancel() }
-        }
+        return reachabilityChanges { yield in monitor { yield($0.isSatisfied) } }
 #endif
     }
+
+    /// Starts a monitor that reports the current path, then every system update, also one that leaves
+    /// the values as they were, until the returned closure runs. The caller owns its lifetime.
+    public static func monitor(_ receive: @escaping @Sendable (NetworkPathConditions) -> Void) -> @Sendable () -> Void {
+#if !canImport(Network)
+        return {}
+#else
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { receive(conditions($0)) }
+        monitor.start(queue: DispatchQueue(label: "io.github.tvaccari.beepbar.network-return"))
+        return { monitor.cancel() }
+#endif
+    }
+
+#if canImport(Network)
+    private static func conditions(_ path: NWPath) -> NetworkPathConditions {
+        NetworkPathConditions(isSatisfied: path.status == .satisfied, isExpensive: path.isExpensive, isConstrained: path.isConstrained)
+    }
+#endif
 
     /// The stream around any monitor: `start` begins delivering values and returns what stops
     /// it, which runs once the stream ends (consumer cancelled or stream dropped). Lets Core tests

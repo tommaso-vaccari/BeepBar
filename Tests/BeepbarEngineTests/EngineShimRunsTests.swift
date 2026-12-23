@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 import Testing
 
-@_spi(Testing) import BeepbarHeadlessSwift
+import BeepbarHeadlessSwift
 
 /// The sync run commands, SYNC_STATUS and RUN_ENDED through the C functions (#463).
 @Suite(.timeLimit(.minutes(1)))
@@ -18,11 +18,11 @@ struct EngineShimRunsTests {
         let engine = try harness.create()
         try await harness.settle(engine)
         let events = try harness.record(engine)
-        #expect(beepbarRootSet(engine, "/picked") == ok)
-        try await harness.until(engine, events, .settings) { $0["rootPath"] as? String == "/picked" }
-        #expect(beepbarCourseRefresh(engine) == ok)
+        try #require(beepbarRootSet(engine, shimRoot) == ok)
+        try await harness.until(engine, events, .settings) { $0["rootPath"] as? String == shimRoot }
+        try #require(beepbarCourseRefresh(engine) == ok)
         try await harness.until(engine, events, .courses) { $0["freshness"] as? String == "current" }
-        #expect(beepbarCourseSetEnabled(engine, 1, 1) == ok)
+        try #require(beepbarCourseSetEnabled(engine, 1, 1) == ok)
         try await harness.until(engine, events, .settings) { ($0["enabledCourseIds"] as? [Int]) == [1] }
         return (harness, engine, events)
     }
@@ -63,6 +63,23 @@ struct EngineShimRunsTests {
         #expect(beepbarEngineSyncCancel(engine) == ok)
         try await waitForRunEnded(harness)
         try await harness.until(engine, events, .syncStatus) { $0["phase"] as? String == "ready" }
+        try await harness.until(engine, events, .syncStatus) {
+            ($0["recentRuns"] as? [[String: Any]])?.last?["outcome"] as? String == "cancelled"
+        }
+        #expect(ended(events) == 1)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func aSyncIsBusyWhileTheFolderChanges() async throws {
+        let (harness, engine, events) = try await ready()
+        let other = shimRoot + "-other"
+        harness.access.hold(other)
+
+        try #require(beepbarRootSet(engine, other) == ok)
+        #expect(beepbarEngineSyncStart(engine, 0, 0) == EngineStatus.busy.rawValue)
+        harness.access.release(other)
+        try await harness.until(engine, events, .settings) { $0["rootPath"] as? String == other }
+        #expect(harness.runner.requests.isEmpty)
         await harness.destroyAndWaitForRelease(engine)
     }
 

@@ -359,7 +359,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 - Events are coalesced per kind. A new event replaces the pending one of its kind, carries the newer generation and moves to the back of the queue, so delivered generations never decrease.
 - `SYNC_STATUS` events are limited to 10 per second or fewer.
-- **`RUN_ENDED` is not coalesced.** There is exactly one per run, carrying that run's generation. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
+- **`RUN_ENDED` is not coalesced.** Exactly one `RUN_ENDED` is sent per run that records an end, carrying that run's generation; a superseded run (new sign-in, site change, reported credential failure) records none. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
 - An unknown event id is never delivered. A host ignores any id it does not know.
 
 ## Memory

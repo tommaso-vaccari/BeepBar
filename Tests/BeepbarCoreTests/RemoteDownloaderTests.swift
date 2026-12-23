@@ -142,9 +142,9 @@ import Testing
     }
 
 #if os(Windows)
-    /// Windows refuses to replace a stage while the download has it open, so the case that the other
-    /// platforms detect at the hand-off cannot arise: the artifact is the file that was downloaded.
-    @Test func anOpenStageCannotBeReplaced() async throws {
+    /// Windows refuses to replace or delete a stage while the download has it open. Once the descriptor
+    /// is closed it can be replaced, and the hand-off must notice, as on the other platforms.
+    @Test func anOpenStageCannotBeReplacedAndAReplacedOneIsNotHandedOver() async throws {
         StreamingProtocol.reset(chunks: 4, chunkSize: 256)
         let counter = DownloadWriteCounter()
         let refused = DownloadWriteCounter()
@@ -155,7 +155,8 @@ import Testing
             if counter.total == 1_024, let name = (try? FileManager.default.contentsOfDirectory(atPath: staging.path))?.first {
                 let replacement = staging.appending(path: "replacement.tmp")
                 try? Data(count: 1_024).write(to: replacement)
-                if replaceError(replacement, staging.appending(path: name)) == ERROR_ACCESS_DENIED { refused.add(1) }
+                if replaceError(replacement, staging.appending(path: name)) == ERROR_ACCESS_DENIED,
+                   deleteAccessError(staging.appending(path: name)) == ERROR_SHARING_VIOLATION { refused.add(1) }
             }
             return result
         })
@@ -166,6 +167,10 @@ import Testing
         #expect(artifact.sha256 == fixture.digest(stored))
         // The same replacement works once the download has closed the stage: that was what stopped it.
         #expect(replaceError(staging.appending(path: "replacement.tmp"), fixture.root.appending(path: artifact.stagePath.value)) == 0)
+        let stage = StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath)
+        await #expect(throws: FileStoreError.invalidStage) {
+            try await fixture.store.downloadedArtifact(stage, sha256: artifact.sha256, size: 1_024)
+        }
     }
 #else
     /// Proves the hand-off rechecks the stage identity: if the path is replaced by a different
@@ -531,7 +536,7 @@ private final class RedirectingProtocol: FixtureHTTPProtocol, @unchecked Sendabl
 }
 
 /// Exercises the real URLSession transport without a URLProtocol, including on Linux.
-struct DownloadLoopbackTests {
+@Suite(.serialized) struct DownloadLoopbackTests {
     private let fixture = try! DownloadFixture()
 
     @Test func anHTTPRedirectIsRefusedBeforeTheSecondRequest() async throws {
@@ -610,6 +615,15 @@ private func replaceError(_ source: URL, _ target: URL) -> DWORD {
         target.path.withCString(encodedAs: UTF16.self) { to in MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING)) ? 0 : GetLastError() }
     }
 }
+/// The Win32 error of opening `file` to delete it, 0 when its other handles allow that.
+private func deleteAccessError(_ file: URL) -> DWORD {
+    file.path.withCString(encodedAs: UTF16.self) { path in
+        let handle = CreateFileW(path, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING), 0, nil)
+        guard handle != INVALID_HANDLE_VALUE else { return GetLastError() }
+        CloseHandle(handle)
+        return 0
+    }
+}
 private func ftruncate(_ fd: Int32, _ size: Int64) -> Int32 { _chsize_s(fd, size) }
 #else
 private typealias LoopbackSocket = Int32
@@ -658,7 +672,8 @@ private final class LocalRedirectServer: @unchecked Sendable {
         port = Int(UInt16(bigEndian: address.sin_port))
         url = URL(string: "http://127.0.0.1:\(port)/pluginfile.php/file")!
         fd = listeningFD
-        DispatchQueue.global().async { [self] in serve() }
+        // A thread of its own: `accept` blocks, and a small machine has few threads in the shared pool.
+        Thread.detachNewThread { [self] in serve() }
     }
 
     func stop() { shutdown(fd, Int32(SHUT_RDWR)); closeSocket(fd) }
@@ -718,11 +733,12 @@ private final class DownloadWriteCounter: @unchecked Sendable {
 
 private final class DownloadFixture {
     let root: URL
-    let store: FileStore
+    private var held: FileStore?
+    var store: FileStore { held! }
     init() throws {
         root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        store = try FileStore(root: root)
+        held = try FileStore(root: root)
     }
     var stageFiles: [URL] {
         let directory = root.appending(path: ".beepbar/staging")
@@ -734,7 +750,10 @@ private final class DownloadFixture {
         }
     }
     func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-    deinit { try? FileManager.default.removeItem(at: root) }
+    deinit {
+        held = nil // on Windows it holds the folder open
+        try? FileManager.default.removeItem(at: root)
+    }
 }
 
 private final class CompletionProbe: @unchecked Sendable {

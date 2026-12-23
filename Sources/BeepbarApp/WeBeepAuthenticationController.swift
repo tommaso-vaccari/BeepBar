@@ -3704,7 +3704,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// Stops what must not outlive the app: the background scheduler and a running sync, which is
-    /// cancelled and returned so the caller can wait for it to wind down.
+    /// cancelled and returned so the caller can wait for it to wind down. The engine is stopped, and
+    /// its pending work is part of what is returned.
     ///
     /// Keep this cheap and synchronous. Both quit paths call it: `applicationShouldTerminate` for a
     /// quit from outside (Sparkle's installer, logout, the Dock), and `prepareForMenuQuit()` for
@@ -3718,10 +3719,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         backgroundScheduler?.invalidate()
         backgroundScheduler = nil
         scheduledConfiguration = nil
-        guard let syncTask else { return nil }
+        // `nil` when the engine is idle. Otherwise the quit also waits for what it still has to write.
+        let engineShutdown = engineHost.stop()
+        guard let syncTask else { return engineShutdown }
         syncTask.cancel()
         setSyncState(.cancelling)
-        return syncTask
+        guard let engineShutdown else { return syncTask }
+        return Task.detached {
+            await syncTask.value
+            await engineShutdown.value
+        }
     }
 
     /// True once "Esci" has finished its shutdown work and is about to call `NSApp.terminate`.

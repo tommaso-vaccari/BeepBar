@@ -25,7 +25,7 @@ nonisolated struct WatchlistLesson: Equatable, Identifiable {
     /// When a lesson added by link was added; the subtitle of a linked lesson says so.
     let addedAt: Date?
     let minutes: Int?
-    /// 0...1, the furthest point reached.
+    /// 0...1, the last position.
     let fraction: Double
     let isDone: Bool
     let isNew: Bool

@@ -16,7 +16,7 @@ nonisolated struct HomeLesson: Equatable, Identifiable {
     let title: String
     let date: Date
     let minutes: Int?
-    /// 0...1, the furthest point reached.
+    /// 0...1, the last position.
     let fraction: Double
     let isDone: Bool
     /// Not seen since the list was last opened (the blue outline on the histogram bar).

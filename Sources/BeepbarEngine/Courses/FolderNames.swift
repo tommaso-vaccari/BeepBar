@@ -96,7 +96,7 @@ extension BeepbarEngine {
     func beginRename(_ id: Int64, name: String) -> CourseOutcome {
         guard let newFolder = CourseFolders.validatedName(name) else { return .rejected(.invalidArgument) }
         guard let course = state.courses.courses.first(where: { $0.id == id }) else { return .rejected(.notFound) }
-        guard let store = platform.courseScopes, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else {
+        guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else {
             return .rejected(.state)
         }
         guard !state.courses.recoveryBlocked, state.courses.freshness == .current else { return .rejected(.state) }
@@ -136,6 +136,8 @@ extension BeepbarEngine {
         if failure == nil {
             courseRuntime.folders[courseID] = folder
             rebuildCourseSnapshot()
+            state.materials.files[courseID] = nil
+            if materialsRuntime.openCourseID == courseID { refreshOpenMaterials() }
         } else if pending {
             state.courses.recoveryBlocked = true
             state.courses.renameErrors[courseID] = CourseMessages.pendingRename

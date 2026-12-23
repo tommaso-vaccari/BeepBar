@@ -158,14 +158,6 @@ struct ReadModelContractTests {
         #expect(!ReadModels.build(.syncStatus, snapshot: raw)!.compact().contains("\"pause\":null"))
     }
 
-    @Test func aHueOutsideTheTenIsIgnored() {
-        var inputs = PresentationInputs()
-        inputs.chosenHues[102] = 10
-        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
-        inputs.chosenHues[102] = -1
-        #expect(ReadModels.hueIndex(102, Fx.snapshot(), inputs) == 1)
-    }
-
     @Test func datesOutsideYears1To9999AreClamped() {
         #expect(ReadModelJSON.iso8601(.distantPast) == "0001-01-01T00:00:00Z")
         #expect(ReadModelJSON.iso8601(.distantFuture) == "4001-01-01T00:00:00Z")
@@ -245,14 +237,12 @@ struct ReadModelContractTests {
             return items.count
         }
         var inputs = Fx.homeInputs
-        inputs.materials = [:]
         inputs.recentFiles = [101: (0..<8).map { Fx.material("r\($0)", "a/f\($0).pdf", ageHours: Double($0)) }]
-        let none = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
+        let none = ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [:] }, inputs: inputs)!
         #expect(rows(none, "fileRows") == 6 && rows(none, "otherFileRows") == 0)
-        #expect(rows(ReadModels.build(.home, snapshot: Fx.snapshot { $0.choices.items = Fx.choices }, inputs: inputs)!, "fileRows") == 5)
+        #expect(rows(ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [:]; $0.choices.items = Fx.choices }, inputs: inputs)!, "fileRows") == 5)
         // With one new file, the list tops up to 5 with recent files that are not new.
-        inputs.materials = [101: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)]]
-        let some = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
+        let some = ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [101: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)]] }, inputs: inputs)!
         #expect(rows(some, "fileRows") == 1 && rows(some, "otherFileRows") == 4)
         #expect(!some.compact().contains("\"otherFileRows\":[{\"courseId\":101,\"file\":{\"id\":\"r0\""))
     }
@@ -284,13 +274,11 @@ struct ReadModelContractTests {
         #expect(Set(targets).count == targets.count && targets.allSatisfy { !$0.isEmpty })
     }
 
-    @Test func aChosenHueWinsOverTheAutomaticOne() {
-        let s = Fx.snapshot()
-        var inputs = PresentationInputs()
-        #expect(ReadModels.hueIndex(102, s, inputs) == 1)
-        inputs.chosenHues[102] = 7
-        #expect(ReadModels.hueIndex(102, s, inputs) == 7)
-        #expect(ReadModels.build(.courses, snapshot: s, inputs: inputs)!.compact().contains("\"hueIndex\":7"))
+    @Test func everyModelCarriesTheCourseHueOfTheSnapshot() {
+        let s = Fx.snapshot { $0.courses.courses[1].hueIndex = 7 }
+        for model in [ReadModelID.courses, .home, .tray] {
+            #expect(ReadModels.build(model, snapshot: s, inputs: Fx.homeInputs)!.compact().contains("\"hueIndex\":7"), "\(model)")
+        }
     }
 
     @Test func shellStateResolvesLikeTheMac() {

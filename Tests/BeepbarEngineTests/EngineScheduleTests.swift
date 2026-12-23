@@ -272,13 +272,8 @@ struct EngineScheduleTests {
         }
     }
 
-    @Test func theSeamDefaultsToMeteredOrNone() {
-        struct Fixed: NetworkStatus {
-            var isReachable = true
-            var isMetered: Bool
-            func changes() -> AsyncStream<Void> { AsyncStream { _ in } }
-        }
-        #expect(Fixed(isMetered: true).constraint == .metered && Fixed(isMetered: false).constraint == .none)
+    @Test func anUnknownPathIsReachableAndUnconstrained() {
+        #expect(NetworkSnapshot() == NetworkSnapshot(isReachable: true, constraint: .none))
     }
 
     @Test func aMeteredNetworkDoesNotPauseWhileDataSaverIsOff() async throws {
@@ -379,20 +374,126 @@ struct EngineScheduleTests {
         let network = h.fakes.network
         network.update(reachable: true, metered: true)
         await h.tick()
-        await network.waitForWatchers(1)
+        await network.waitForPulls(1)
         #expect(h.runner.requests.isEmpty)
 
-        // Still paused on the new network: the same decision, no run, and a watch for the next change.
+        // Same cause on the new event: no decision, no publish, and the same watch keeps listening.
         let generation = h.snapshot.generation
         network.update(reachable: true, metered: true)
-        await h.until { $0.generation > generation }
+        await network.waitForPulls(2)
+        #expect(h.snapshot.generation == generation && network.subscriptionCount == 1 && network.watcherCount == 1)
         #expect(h.runner.requests.isEmpty && h.schedule.pause == .metered)
+    }
+
+    @Test func aNetworkNoLongerMeteredRetriesADeferredRun() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, metered: true)
+        await h.tick()
         await network.waitForWatchers(1)
 
         network.update(reachable: true, metered: false)
         await h.untilRuns(1)
         #expect(h.runner.requests.count == 1 && h.runner.requests.first?.mode == .automatic)
         #expect(h.schedule.pause == nil && !h.schedule.retryPending && h.next != nil)
+        await network.waitForWatchers(0)
+    }
+
+    /// A monitor that reports the current path to every new subscriber must not re-decide on it (#464).
+    @Test(arguments: [NetworkConstraint.hotspot, .lowDataMode, .metered])
+    func theInitialPathOfAnUnchangedPauseKeepsOneWatch(constraint: NetworkConstraint) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 3)
+        network.update(reachable: true, constraint: constraint)
+        await h.tick()
+        let generation = h.snapshot.generation
+        // The second pull is the watch going back to listen after reading the initial path.
+        await network.waitForPulls(2)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
+        #expect(h.snapshot.generation == generation && h.runner.requests.isEmpty && h.schedule.retryPending)
+        // A tick the initial path queued would run before this one, and read the network again.
+        await h.run(.acknowledgeNotifications(upToID: 0))
+        #expect(network.currentCount == 1)
+
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
+        await network.waitForWatchers(0)
+    }
+
+    @Test func aPauseWithAnotherCauseRefreshesItAndKeepsTheSameWatch() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 3)
+        network.update(reachable: true, constraint: .hotspot)
+        await h.tick()
+        await network.waitForPulls(2)
+
+        network.update(reachable: true, constraint: .lowDataMode)
+        await h.until { $0.sync.schedule.pause == .dataSaver(.lowDataMode) }
+        await network.waitForPulls(3)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
+        #expect(h.runner.requests.isEmpty && h.schedule.retryPending)
+    }
+
+    @Test(arguments: [NetworkConstraint.none, .lowDataMode])
+    func aChangeBetweenTheReadAndTheSubscriptionIsSeen(after: NetworkConstraint) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, constraint: .hotspot)
+        network.yieldCurrentPathOnSubscribe(times: 2)
+        network.changeBeforeNextSubscribe(reachable: true, constraint: after)
+        await h.tick()
+        if after == .none {
+            await h.untilRuns(1)
+            #expect(h.runner.requests.count == 1 && h.schedule.pause == nil)
+            await network.waitForWatchers(0)
+        } else {
+            await h.until { $0.sync.schedule.pause == .dataSaver(.lowDataMode) }
+            await network.waitForPulls(2)
+            #expect(h.runner.requests.isEmpty && network.watcherCount == 1 && network.subscriptionCount == 1)
+        }
+    }
+
+    @Test func aPauseThatStartsMidRunKeepsOneWatchToo() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.yieldCurrentPathOnSubscribe(times: 3)
+        h.runner.script { _, _ in
+            network.update(reachable: true, constraint: .hotspot)
+            throw WeBeepAPIError.network(.offline)
+        }
+        await h.tick()
+        await h.untilRuns(1)
+        await network.waitForPulls(2)
+        #expect(network.subscriptionCount == 1 && network.watcherCount == 1)
+        #expect(h.runner.requests.count == 1 && h.schedule.pause == .dataSaver(.hotspot))
+    }
+
+    @Test(arguments: [false, true])
+    func turningDataSaverOffEndsThePausesWatch(afterAManualRun: Bool) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.run(.updateSettings([.autoSync(true), .dataSaver(true)]))
+        let network = h.fakes.network
+        network.update(reachable: true, constraint: .hotspot)
+        await h.tick()
+        await network.waitForWatchers(1)
+        // A manual sync clears the pause on screen and leaves the watch.
+        if afterAManualRun { await h.runToEnd(ends: 1) }
+
+        await h.run(.updateSettings([.dataSaver(false)]))
+        #expect(h.schedule.pause == nil)
         await network.waitForWatchers(0)
     }
 
@@ -406,6 +507,7 @@ struct EngineScheduleTests {
         await h.fakes.network.waitForWatchers(1)
 
         h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 1) }
+        // The same flags as before: after a connection failure any event can mean the network is back.
         h.fakes.network.update(reachable: true, metered: false)
         await h.untilRuns(2)
         #expect(h.snapshot.sync.recentRuns.map(\.trigger) == [.automatic, .automatic])

@@ -584,10 +584,15 @@ struct RecordingsListing: Equatable {
     /// everything the old one saw), so this holds at most one event per session.
     ///
     /// A retry runs *after* writes queued since the failure, so it is out of order by design.
-    /// That is safe for furthest (it never goes down) and for completion of a lecture not
-    /// un-ticked meanwhile; an un-tick in between is handled by `untickCounts`: the retried
-    /// session's crossing is forgotten, so an old close can't undo the student's later choice.
+    /// An older position must not come back: a retried checkpoint overtaken by a newer one of
+    /// the same recording keeps only its completion (`latestCheckpoint`). An un-tick in between
+    /// is handled by `untickCounts`: the retried session's crossing is forgotten, so an old close
+    /// can't undo the student's later choice.
     private var unsavedCheckpoints: [Int: UnsavedCheckpoint] = [:]
+    /// The order of player checkpoints, and the latest one per identity: a failed save retried
+    /// after a newer checkpoint of the same recording must not bring back its older position.
+    private var checkpointSequence = 0
+    private var latestCheckpoint: [String: Int] = [:]
     /// How many un-ticks were queued per identity in this account's lifetime. A checkpoint
     /// records the count when queued; a retry that finds it changed was overtaken by an un-tick.
     private var untickCounts: [String: Int] = [:]
@@ -3324,7 +3329,7 @@ struct RecordingsListing: Equatable {
     /// original; it plays through a new filter instead when the student left "Audio migliorato"
     /// on and the filter hasn't failed for this lecture (so a failing filter can't loop).
     private func startPlayer(_ stream: RecordingStream, for recording: RecmanRecording, startAt: TimeInterval?, enhanced: AudioSwitch? = nil) {
-        var played = stream
+        let played = stream
         // Whatever stream this is, a recovery still waiting for its turn is moot, and so is a
         // switch to the filter that was waiting for the stream it replaces.
         cancelScheduledRecovery()
@@ -3924,19 +3929,9 @@ struct RecordingsListing: Equatable {
         guard let recording = nowPlaying[id], resumeOwner() != nil,
               let fraction = RecordingWatchProgress.fraction(position: position, playerDuration: duration, archiveMinutes: recording.minutes) else { return }
         var session = sessions[id] ?? newSession(for: recording, start: nil)
-        let crossed = Self.crossedWatchlistThreshold(from: session.progress.maxFraction, to: fraction)
         session.progress.observe(fraction)
         sessions[id] = session
         publishLive(of: recording)
-        if crossed, LectureWatchlistPolicy.contains(recording, study: study, manual: manualLessons), let owner = resumeOwner() {
-            enqueueProgress(.checkpoint(session: session.progress, closes: false), for: recording, owner: owner,
-                            serial: session.serial, untickEpoch: untickCounts[session.identity, default: 0], autoRemove: true)
-        }
-    }
-
-    static func crossedWatchlistThreshold(from previous: Double?, to current: Double) -> Bool {
-        guard let previous, previous.isFinite, current.isFinite else { return false }
-        return previous < 0.98 && current >= 0.98
     }
 
     private func newSession(for recording: RecmanRecording, start: Double?) -> LiveWatchSession {
@@ -3944,10 +3939,10 @@ struct RecordingsListing: Equatable {
         return LiveWatchSession(serial: sessionSerial, identity: RecordingsStudyState.identity(recording), progress: RecordingWatchSession(start: start))
     }
 
-    /// The session's furthest point into the model and the course's live summary, if it moved.
+    /// The session's latest position into the model and the course's live summary, if it moved.
     private func publishLive(of recording: RecmanRecording) {
         let identity = RecordingsStudyState.identity(recording)
-        let fraction = sessions[recording.id]?.progress.maxFraction
+        let fraction = sessions[recording.id]?.progress.lastFraction
         guard watchProgress.live[identity] != fraction else { return }
         watchProgress.setLive(fraction, for: identity)
         if let key = Self.courseKey(of: recording) { refreshWatchSummary(for: key, persist: false) }
@@ -3959,20 +3954,23 @@ struct RecordingsListing: Equatable {
     /// event goes on the write chain, after any checkpoint whose save failed earlier.
     private func recordWatchCheckpoint(_ checkpoint: RecordingCheckpoint, of recording: RecmanRecording, owner: Int) {
         var session = sessions[checkpoint.id] ?? newSession(for: recording, start: nil)
-        var crossed = false
         if let fraction = RecordingWatchProgress.fraction(position: checkpoint.position, playerDuration: checkpoint.duration, archiveMinutes: recording.minutes) {
-            crossed = Self.crossedWatchlistThreshold(from: session.progress.maxFraction, to: fraction)
             session.progress.observe(fraction)
         }
         learnManualLength(of: recording, seconds: checkpoint.duration)
         let closes = RecordingWatchProgress.checkpointCloses(reason: checkpoint.reason, reportedID: checkpoint.id, nextID: pendingPlayID)
-        sessions[checkpoint.id] = closes ? nil : session
-        if !closes { publishLive(of: recording) }
+        checkpointSequence += 1
+        session.progress.stamp(checkpointSequence)
+        latestCheckpoint[session.identity] = checkpointSequence
+        sessions[checkpoint.id] = session
+        // Also at a close: until the save lands, the row shows where the student left.
+        publishLive(of: recording)
+        if closes { sessions[checkpoint.id] = nil }
         // This session's own older failed checkpoint is superseded by this one.
         unsavedCheckpoints[session.serial] = nil
         retryUnsavedCheckpoints()
         enqueueProgress(.checkpoint(session: session.progress, closes: closes), for: recording, owner: owner, serial: session.serial,
-                        untickEpoch: untickCounts[session.identity, default: 0], autoRemove: crossed)
+                        untickEpoch: untickCounts[session.identity, default: 0], autoRemove: RecordingWatchProgress.removesFromWatchlist(session.progress, closes: closes))
     }
 
     /// Re-queues every failed checkpoint, oldest session first. One overtaken by an un-tick of
@@ -3984,8 +3982,13 @@ struct RecordingsListing: Equatable {
             guard var unsaved = unsavedCheckpoints.removeValue(forKey: serial) else { continue }
             let identity = RecordingsStudyState.identity(unsaved.recording)
             let current = untickCounts[identity, default: 0]
-            if unsaved.untickEpoch != current, case .checkpoint(var session, let closes) = unsaved.event {
-                session.resetCrossing()
+            if case .checkpoint(var session, let closes) = unsaved.event {
+                if unsaved.untickEpoch != current { session.resetCrossing() }
+                if session.sequence < latestCheckpoint[identity, default: 0] {
+                    session.supersedePosition()
+                    // Where the student is now decides the bookmark too.
+                    if pendingBookmarkRemoval[identity] == serial { pendingBookmarkRemoval[identity] = nil }
+                }
                 unsaved.event = .checkpoint(session: session, closes: closes)
                 unsaved.untickEpoch = current
             }
@@ -4257,7 +4260,7 @@ struct RecordingsListing: Equatable {
     ///   to its own key, and an unreadable list is left alone (never overwritten).
     /// - Per lesson, a mark is put back only while the lesson still holds exactly what the change
     ///   set; a completion that appeared meanwhile (a lecture played past the threshold) is kept.
-    ///   The furthest point is always the larger of the two.
+    ///   The position stays the lesson's current one.
     /// - Nothing is saved when no lesson changed.
     private func restoreLinkedMarks(_ previous: [String: LinkedMark], owner: Int, history: RecordingsSeenHistory) {
         guard !previous.isEmpty, seenHistory === history else { return }
@@ -4274,7 +4277,7 @@ struct RecordingsListing: Equatable {
         for (id, mark) in previous {
             guard var lesson = lessons.lesson(id: id), let current = lesson.progress,
                   current.completed == mark.marked.completed, current.autoCompletionBlocked == mark.marked.autoCompletionBlocked else { continue }
-            let furthest = max(current.furthest, mark.before?.furthest ?? 0)
+            let furthest = current.furthest
             let restored: RecordingWatchEntry? = if let before = mark.before {
                 RecordingWatchEntry(furthest: furthest, completed: before.completed, autoCompletionBlocked: before.autoCompletionBlocked)
             } else {
@@ -4350,10 +4353,9 @@ struct RecordingsListing: Equatable {
                 log.error("Couldn't save a lecture's done mark")
             } else if let serial {
                 // Failures arrive in chain order, so this replaces an older failure of the same
-                // session. Retrying it later, after writes queued since, can't lower anything
-                // (furthest never decreases) and can't end the session early (a close is always a
-                // session's last event); an un-tick in between is neutralised at retry time
-                // (`retryUnsavedCheckpoints`).
+                // session. Retrying it later, after writes queued since, can't end the session
+                // early (a close is always a session's last event); a newer position or an
+                // un-tick in between is neutralised at retry time (`retryUnsavedCheckpoints`).
                 unsavedCheckpoints[serial] = UnsavedCheckpoint(recording: recording, owner: owner, event: event, untickEpoch: untickEpoch)
                 // Keep the most recent sessions only (serials grow with time).
                 while unsavedCheckpoints.count > Self.maxUnsavedCheckpoints, let oldest = unsavedCheckpoints.keys.min() {
@@ -4372,7 +4374,7 @@ struct RecordingsListing: Equatable {
         // the screen.
         guard isCurrentIdentity(history, owner: owner) else { return nil }
         if isManual { watchProgress.setPending(false, for: identity) }
-        if let serial, pendingBookmarkRemoval[identity] == serial, let progress = result.entry, progress.furthest >= 0.98 {
+        if let serial, pendingBookmarkRemoval[identity] == serial, let progress = result.entry, progress.furthest >= RecordingWatchProgress.watchlistRemovalThreshold {
             pendingBookmarkRemoval[identity] = nil
             if untickCounts[identity, default: 0] == untickEpoch, let bookmark = study.bookmarks.first(where: { $0.id == identity }) {
                 _ = setWatchlisted(bookmark, false)

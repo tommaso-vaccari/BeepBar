@@ -1,6 +1,9 @@
 @testable import BeepbarCore  // `MaterialCatalog.shortID`
 @testable import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 
 final class FakeMoodle: AgentCLIMoodle, @unchecked Sendable {

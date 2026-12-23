@@ -584,6 +584,9 @@ public actor BeepbarEngine {
             guard platform.courseFolders != nil else { return .unsupported }
             guard let sheet = box.read().organize else { return .state }
             guard sheet.step != .moving else { return .busy }
+            // Refused here and not only by the engine: a refusal there publishes nothing a host could wait for.
+            if case .previewOrganize(let layout, _) = command, !sheet.canPlan || layout == sheet.current { return .state }
+            if case .backOrganize = command, sheet.step != .preview { return .state }
         case .applyOrganize(let planID):
             guard platform.courseFolders != nil else { return .unsupported }
             guard let sheet = box.read().organize else { return .state }

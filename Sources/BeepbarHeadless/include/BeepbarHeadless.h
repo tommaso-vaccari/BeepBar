@@ -197,15 +197,16 @@ int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, 
 int32_t beepbar_file_undo(beepbar_engine_t engine);
 
 /* Organize the folders of a course. All async: ORGANIZE has the sheet, one at a time. Nothing moves before
-   beepbar_organize_apply. From then on every other call here is E_BUSY until the move ends: hide the sheet,
-   do not close it. */
+   beepbar_organize_apply. While its step is "moving" every call here is E_BUSY: hide the sheet, do not
+   close it. */
 /* restore 1: straight to the plan back to Moodle's layout, if the course has another one. Opening a course
    replaces the sheet of another. */
 int32_t beepbar_organize_open(beepbar_engine_t engine, int64_t course_id, int32_t restore);
-/* Plans a layout other than the current one; a newer request replaces the older. After a move, preview the
+/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled because
+   the course could not be read); a newer request replaces the older. After a move, preview the
    sheet's "previous" layout to undo it. */
 int32_t beepbar_organize_preview(beepbar_engine_t engine, int32_t layout, int32_t move_edited_files);
-/* From the plan back to the choice. */
+/* From the plan back to the choice; E_STATE from any other step. */
 int32_t beepbar_organize_back(beepbar_engine_t engine);
 /* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
 int32_t beepbar_organize_apply(beepbar_engine_t engine, int64_t plan_id);

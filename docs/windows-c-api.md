@@ -134,7 +134,7 @@ Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #
 
 *Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
 
-`destroy` does not wait for engine work, so the old engine, or work it started, can outlive it for a moment. Until nothing of it can write the data directory any more (settings, course scopes, saved course list, a running sync, a file action), `create` returns `NULL` with `E_BUSY`; the host retries.
+`destroy` does not wait for engine work, so the old engine, or work it started, can outlive it for a moment. Until nothing of it can write the data directory any more (settings, course scopes, saved course list, a running sync, a file action, a move of folders), `create` returns `NULL` with `E_BUSY`; the host retries.
 
 ### `config_json`, schemaVersion 1
 
@@ -197,8 +197,8 @@ Any command can also return:
 | Function | Async | Additional codes | Event |
 |---|---|---|---|
 | `beepbar_engine_request_shutdown(e)` | yes | — | `SHUTDOWN_READY` |
-| `beepbar_account_complete_login(e, callback_url)` | yes | — | `ACCOUNT` |
-| `beepbar_account_sign_out(e)` | yes | `BUSY` (a sync is running) | `ACCOUNT` |
+| `beepbar_account_complete_login(e, callback_url)` | yes | `BUSY` (a move of folders has begun) | `ACCOUNT` |
+| `beepbar_account_sign_out(e)` | yes | `BUSY` (a sync is running, or a move of folders has begun) | `ACCOUNT` |
 | `beepbar_root_set(e, absolute_path)` | yes | `BUSY` | `SETTINGS` |
 | `beepbar_course_refresh(e)` | yes | `NOT_SIGNED_IN` | `COURSES` |
 | `beepbar_course_set_enabled(e, course_id, enabled)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` | `COURSES` |
@@ -213,9 +213,9 @@ Any command can also return:
 | `beepbar_file_download_again(e, course_id, file_id)` | yes | as `file_rename`; `STATE` also for a file that is not excluded | `COURSES` |
 | `beepbar_file_undo(e)` | yes | `NOT_SIGNED_IN`, `STATE` (no usable folder, nothing to undo), `BUSY` | `COURSES` |
 | `beepbar_organize_open(e, course_id, restore)` | yes | `NOT_SIGNED_IN`, `STATE` (no usable folder), `NOT_FOUND`, `BUSY` (files are moving) | `COURSES` |
-| `beepbar_organize_preview(e, layout, move_edited_files)` | yes | `STATE` (no sheet), `BUSY` | `COURSES` |
-| `beepbar_organize_back(e)`, `beepbar_organize_close(e)` | yes | as `organize_preview` | `COURSES` |
-| `beepbar_organize_apply(e, plan_id)` | yes | as `organize_preview`; `STATE` also for any plan but the one in the sheet | `COURSES`, at most once per percent |
+| `beepbar_organize_preview(e, layout, move_edited_files)` | yes | `STATE` (no sheet, the current layout, or a course that could not be read), `BUSY` (files are moving) | `COURSES` |
+| `beepbar_organize_back(e)`, `beepbar_organize_close(e)` | yes | `STATE` (no sheet; `back` also from any step but `preview`), `BUSY` | `COURSES` |
+| `beepbar_organize_apply(e, plan_id)` | yes | `STATE` (no sheet, or any plan but the one in it), `BUSY` | `COURSES`, at most once per percent |
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` (also while a root change is pending), `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
@@ -237,7 +237,7 @@ Argument rules:
 - `file_rename` `name` is one file name. A name that cannot be used is accepted and reported in `materials.problem`. One that changes the extension gives `materials.problem.kind` `confirmExtension`: ask the student, then send the same name with `extension_confirmed` 1.
 - `file_move` `folder` is relative to the course, `/` separated; `""` is the course folder itself. A path that leaves the course is `E_INVALID_ARGUMENT`.
 - `file_undo` takes back the last file action of the session, of any course. `COURSE.materials.undo` has its text and how many are left. **Windows:** undoing `file_trash` always fails, because Windows does not say where the file went. `file_undo` returns `OK`, `materials.problem` explains it and the entry is dropped. Offer `file_download_again` for a synced file, or the Recycle Bin.
-- `organize_*`: one sheet at a time, in model `ORGANIZE`. Nothing moves before `organize_apply`, which takes the `plan.id` that the student confirmed. If the course changed in the meantime nothing moves: `problem` says so and a new plan, with a new id, waits for its own confirmation. While files move (`step` `moving`) the host hides the sheet instead of closing it; signing in or out and changing the folder are `BUSY` while `isCommitted`. Quitting waits for a move that has begun.
+- `organize_*`: one sheet at a time, in model `ORGANIZE`. "Continue" works for a choice with `isEnabled` and without `isCurrent`; when none is enabled and `isLoading` is false, the sheet can only be closed or opened again. A `close` sent right after `apply`, before `step` is `moving`, can return `OK` and change nothing. Nothing moves before `organize_apply`, which takes the `plan.id` that the student confirmed. If the course changed in the meantime nothing moves: `problem` says so and a new plan, with a new id, waits for its own confirmation. While files move (`step` `moving`) the host hides the sheet instead of closing it; signing in or out and changing the folder are `BUSY` while `isCommitted`. Quitting waits for a move that has begun.
 - `root_set` is asynchronous: `SETTINGS.rootPath` shows an adopted folder and `COURSES.rootError` says why one was refused. A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is the exception: `root_set` returns `OK`, `rootPath` does not change and `rootError` stays empty. No read model carries that state yet and the ABI has no confirm command (#621).
 - While a root change is pending (`root_set` accepted and not yet shown in `SETTINGS` or `COURSES`), `sync_start` and `choice_resolve` return `E_BUSY`, and no automatic run starts. A folder that never answers, such as a hung network drive, keeps it pending until the engine is restarted.
 - `choice_resolve` `option` is the index into that choice's `options` array in `PENDING_CHOICES` (#461).

@@ -148,8 +148,9 @@ enum Fx {
 
     static func organize(_ language: AppLanguage = .italian, _ edit: (inout OrganizeSnapshot) -> Void) -> EngineSnapshot {
         snapshot(language: language) { s in
-            var sheet = OrganizeSnapshot(courseID: 101)
+            var sheet = OrganizeSnapshot(courseID: 101, folder: "NAML")
             sheet.isLoading = false
+            sheet.canPlan = true
             sheet.moduleNames = ["Slides", "Esercizi"]
             edit(&sheet)
             s.organize = sheet
@@ -263,14 +264,14 @@ enum Fx {
         // ORGANIZE (#658): the steps of AppSheetOrganize and AppOrganize2 to 4. No board shows a closed sheet, the
         // first read or a problem.
         out.append(entry(.organize, "Closed", snapshot()))
-        out.append(entry(.organize, "Loading", organize { $0.isLoading = true; $0.moduleNames = [] }))
+        out.append(entry(.organize, "Loading", organize { $0.isLoading = true; $0.canPlan = false; $0.moduleNames = [] }))
         out.append(entry(.organize, "SheetOrganize", organize { _ in }))
         for (state, language) in [("Organize2", AppLanguage.italian), ("Organize2English", .english)] {
             out.append(entry(.organize, state, organize(language) {
                 $0.step = .preview; $0.target = .week; $0.plan = organizePlan(waiting: 1, kept: 2, sameWeek: true); $0.planID = 3
             }))
         }
-        out.append(entry(.organize, "OrganizeProblem", organize { $0.step = .preview; $0.target = .week; $0.problem = OrganizeCopy.stale; $0.moduleNames = [] }))
+        out.append(entry(.organize, "OrganizeProblem", organize { $0.step = .preview; $0.target = .week; $0.problem = OrganizeCopy.stale; $0.canPlan = false; $0.moduleNames = [] }))
         out.append(entry(.organize, "Organize3", organize {
             $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
         }))

@@ -15,7 +15,6 @@ extension ReadModels {
 
     private static func organizeSheet(_ sheet: OrganizeSnapshot, _ s: EngineSnapshot) -> ReadModelJSON {
         let hasModules = !sheet.moduleNames.isEmpty
-        let folder = s.courses.courses.first { $0.id == sheet.courseID }?.folder ?? ""
         return .object([
             ("courseId", .int(sheet.courseID)), ("step", .string(organizeStep(sheet.step))),
             ("current", .string(sheet.current.rawValue)), ("target", .string(sheet.target.rawValue)),
@@ -23,12 +22,12 @@ extension ReadModels {
                 .object([
                     ("layout", .string(layout.rawValue)), ("isCurrent", .bool(layout == sheet.current)),
                     ("isRecommended", .bool(layout == .module && sheet.current != .module)),
-                    ("isEnabled", .bool(!sheet.isLoading && (layout != .module || hasModules))),
+                    ("isEnabled", .bool(!sheet.isLoading && sheet.canPlan && (layout != .module || hasModules))),
                 ])
             })),
             ("moduleNames", .array(sheet.moduleNames.map { .string($0) })), ("moveEditedFiles", .bool(sheet.moveEditedFiles)),
             ("isLoading", .bool(sheet.isLoading)), ("problem", .string(sheet.problem?.text(for: s.language))),
-            ("plan", sheet.plan.map { organizePlan($0, id: sheet.planID, courseFolder: folder, language: s.language) } ?? .null),
+            ("plan", sheet.plan.map { organizePlan($0, id: sheet.planID, courseFolder: sheet.folder, language: s.language) } ?? .null),
             ("canApply", .bool(sheet.step == .preview && !sheet.isLoading && sheet.plan != nil)),
             ("movedFiles", .int(sheet.movedFiles)), ("previous", .string(sheet.previous?.rawValue)), ("isCommitted", .bool(sheet.isCommitted)),
         ])

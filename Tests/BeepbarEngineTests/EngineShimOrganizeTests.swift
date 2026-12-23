@@ -10,15 +10,20 @@ final class FakeCourseFolders: CourseFolderStore, @unchecked Sendable {
     private let lock = NSLock()
     private var _applied: [CourseLayout] = []
     private var gate: PlainGate?
+    private var offline = false
     /// One element per move that waits at the gate.
     let held: AsyncStream<Void>
     private let holding: AsyncStream<Void>.Continuation
 
     init() { (held, holding) = AsyncStream.makeStream() }
     var applied: [CourseLayout] { lock.withLock { _applied } }
+    func goOffline() { lock.withLock { offline = true } }
     func holdMoves(_ gate: PlainGate) { lock.withLock { self.gate = gate } }
 
-    func contents(courseID: Int64, token: String) async throws -> RemoteCourseContents { RemoteCourseContents(sections: [], issueCount: 0) }
+    func contents(courseID: Int64, token: String) async throws -> RemoteCourseContents {
+        if lock.withLock({ offline }) { throw URLError(.notConnectedToInternet) }
+        return RemoteCourseContents(sections: [], issueCount: 0)
+    }
     func layout(courseID: Int64, rootID: UUID) async throws -> CourseLayout { applied.last ?? .webeep }
     func preview(
         _ layout: CourseLayout, courseID: Int64, folder: String, contents: RemoteCourseContents, moveEditedFiles: Bool,
@@ -86,6 +91,8 @@ struct EngineShimOrganizeTests {
         #expect(beepbarOrganizeOpen(engine, 1, 0) == ok)
         #expect(try await settled(harness, engine, events, "choose")["current"] as? String == "webeep")
 
+        #expect(beepbarOrganizePreview(engine, 0, 1) == state, "the current layout was accepted")
+        #expect(beepbarOrganizeBack(engine) == state)
         #expect(beepbarOrganizePreview(engine, 2, 1) == ok)
         #expect(try await settled(harness, engine, events, "preview", planID: 1)["canApply"] as? Bool == true)
         #expect(beepbarOrganizePreview(engine, 1, 0) == ok)
@@ -113,6 +120,21 @@ struct EngineShimOrganizeTests {
         #expect(beepbarOrganizeClose(engine) == ok)
         try await harness.until(engine, events, .organize) { $0["sheet"] is NSNull }
         #expect(beepbarOrganizeClose(engine) == state)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// Nothing would ever be published for these, so the call itself has to say no.
+    @Test func aCourseThatCannotBeReadOffersNoChoice() async throws {
+        let store = FakeCourseFolders()
+        store.goOffline()
+        let (harness, engine, events) = try await signedIn(store)
+        #expect(beepbarOrganizeOpen(engine, 1, 0) == ok)
+        let failed = try await settled(harness, engine, events, "choose")
+        #expect(failed["problem"] is String)
+        #expect((failed["choices"] as? [[String: Any]])?.map { $0["isEnabled"] as? Bool } == [false, false, false])
+        #expect(beepbarOrganizePreview(engine, 2, 1) == state)
+        #expect(beepbarOrganizeClose(engine) == ok)
+        try await harness.until(engine, events, .organize) { $0["sheet"] is NSNull }
         await harness.destroyAndWaitForRelease(engine)
     }
 

@@ -17,13 +17,13 @@
         "layout": "week",
         "isCurrent": false,
         "isRecommended": false,
-        "isEnabled": true
+        "isEnabled": false
       },
       {
         "layout": "webeep",
         "isCurrent": true,
         "isRecommended": false,
-        "isEnabled": true
+        "isEnabled": false
       }
     ],
     "moduleNames": [],

@@ -123,6 +123,37 @@ struct EngineRootOwnershipTests {
         #expect(app.engine.submit(.startSync(.all)) == .state)
     }
 
+    /// What a host shows and sends for that question (#621): the answer in the prompt opens the folder.
+    @Test func theAnswerInThePromptOpensTheFolder() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        let prompt = try #require(RootPrompt(app.snapshot))
+        #expect(prompt.menuLine != nil && prompt.opensByItself(declined: nil))
+        let confirmation = try #require(prompt.confirmation)
+        #expect(await app.run(.confirmRootOwnership(confirmation)) == .ok)
+        await app.engine.courseRuntime.rootTask?.value
+        #expect(app.snapshot.root.state == .authorized)
+        #expect(RootPrompt(app.snapshot) == nil)
+        #expect(try await install.database.rootOwner(id: install.rootID) == Self.owner)
+    }
+
+    /// Picking another folder withdraws the question; what the prompt then says to do brings it back (#621).
+    @Test func pickingTheFolderAgainBringsAWithdrawnQuestionBack() async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        let app = await start(install)
+        await app.signIn("A", user: 1)
+        let path = try #require(app.snapshot.root.path)
+        let refused = FileManager.default.temporaryDirectory.appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        await app.choose(refused)
+        #expect(app.snapshot.root.confirmation == nil)
+        #expect(RootPrompt(app.snapshot)?.actions == [.chooseFolder])
+        await app.choose(URL(fileURLWithPath: path, isDirectory: true))
+        #expect(RootPrompt(app.snapshot)?.confirmation != nil)
+    }
+
     @Test func aLaterSignInNeverBindsByItself() async throws {
         let install = try await Install.make(owned: false)
         defer { install.remove() }

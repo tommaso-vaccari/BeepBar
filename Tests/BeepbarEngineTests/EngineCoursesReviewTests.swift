@@ -37,7 +37,7 @@ extension EngineCoursesTests {
         #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings([]))
         install.scopes.releaseUpsert()
         await engine.awaitScopeWrites()
-        #expect(install.scopes.log.filter { $0.hasPrefix("upsert") || $0 == "disableAll" } == ["upsert:2:true", "upsert-done:2"])
+        #expect(install.scopes.log.filter { $0.hasPrefix("upsert") } == ["upsert:2:true", "upsert-done:2"])
         let scopes = try await install.database.scopes(rootID: install.rootID)
         #expect(scopes.count == 2 && scopes.allSatisfy(\.enabled), "the old site's records changed: \(scopes.map(\.enabled))")
 
@@ -47,7 +47,6 @@ extension EngineCoursesTests {
         await until(engine, recorder) { $0.generation > back }
         await engine.awaitScopeWrites()
         #expect(engine.snapshot().settings.moodleSite == nil)
-        #expect(!install.scopes.log.contains("disableAll"))
     }
 
     // MARK: command surface
@@ -65,7 +64,6 @@ extension EngineCoursesTests {
         #expect(engine.snapshot().settings.moodleSite == "polimi")
         #expect(engine.snapshot().settings.enabledCourses == [1], "the selection was wiped")
         await engine.awaitScopeWrites()
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
         let scopes = try await install.database.scopes(rootID: install.rootID)
         #expect(scopes.filter(\.enabled).map(\.courseID) == [1])
         // An unknown id is the default site too.
@@ -73,13 +71,11 @@ extension EngineCoursesTests {
         _ = engine.submit(.updateSettings([.moodleSite("nowhere")]))
         await until(engine, recorder) { $0.generation > unknown }
         #expect(engine.snapshot().settings.enabledCourses == [1])
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
         // A batch that ends on the same site is no change: only its last site counts.
         let batch = engine.snapshot().generation
         _ = engine.submit(.updateSettings([.moodleSite("unipd-stem"), .moodleSite("polimi")]))
         await until(engine, recorder) { $0.generation > batch }
         #expect(engine.snapshot().settings.enabledCourses == [1])
-        #expect(install.scopes.log.filter { $0 == "disableAll" }.isEmpty)
     }
 
     @Test func updateSettingsRefusesTheSettingsOfTheCourseAndRootCommands() async throws {
@@ -294,6 +290,8 @@ extension EngineCoursesTests {
         #expect(!engine.snapshot().isShutDown)
         install.scopes.releaseUpsert()
         await until(engine, recorder) { $0.isShutDown }
+        // The snapshot says shut down before the event is delivered.
+        await recorder.wait(for: .shutdownReady, generation: 1)
         #expect(recorder.recorded.last?.event == .shutdownReady)
         #expect(install.scopes.log.contains("upsert-done:2"), "shutdown was announced before the write finished")
         #expect(try await install.database.scope(rootID: install.rootID, courseID: 2)?.enabled == true)

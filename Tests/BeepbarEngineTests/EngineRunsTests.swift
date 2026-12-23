@@ -9,9 +9,16 @@ final class TapLog: @unchecked Sendable {
     private var items: [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] = []
 
     func add(_ event: EngineEvent, _ generation: UInt64, _ snapshot: EngineSnapshot) {
-        lock.withLock { items.append((event, generation, snapshot.sync.phase)) }
+        lock.withLock {
+            items.append((event, generation, snapshot.sync.phase))
+            if let rejection = snapshot.lastRejection { rejected.append(rejection) }
+        }
     }
 
+    private var rejected: [EngineStatus] = []
+
+    /// Every rejection a published snapshot carried, also those a later publish replaced.
+    var rejections: [EngineStatus] { lock.withLock { rejected } }
     var all: [(event: EngineEvent, generation: UInt64, phase: EngineSyncState)] { lock.withLock { items } }
     func count(_ event: EngineEvent) -> Int { lock.withLock { items.filter { $0.event == event }.count } }
 }

@@ -21,7 +21,7 @@ nonisolated struct CourseLesson: Equatable, Identifiable {
     let minutes: Int?
     /// Recman's own text for a length that is not a plain number of minutes.
     let rawDuration: String
-    /// 0...1, the furthest point reached (the playing session included).
+    /// 0...1, the last position (the playing session included).
     let fraction: Double
     let isDone: Bool
     /// Not seen since the list was last opened.

@@ -800,21 +800,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var loginWindow: LoginWindowController?
     /// Account data derived solely from validated site info, cleared on sign-out, site or account
     /// change. It is not persisted because the next validation supplies the current account's name.
-    var accountFullName: String? {
-        guard let info = siteInfo else { return nil }
-        return Self.normalizedAccountFullName(fullName: info.fullName, firstName: info.firstName, lastName: info.lastName)
-    }
-
-    /// Chooses Moodle's full name, or joins the available name parts, normalizing whitespace.
-    nonisolated static func normalizedAccountFullName(fullName: String?, firstName: String?, lastName: String?) -> String? {
-        func normalize(_ value: String?) -> String? {
-            let words = value?.split(whereSeparator: \.isWhitespace) ?? []
-            return words.isEmpty ? nil : words.joined(separator: " ")
-        }
-        if let name = normalize(fullName) { return name }
-        let parts = [normalize(firstName), normalize(lastName)].compactMap { $0 }
-        return parts.isEmpty ? nil : parts.joined(separator: " ")
-    }
+    var accountFullName: String? { siteInfo?.displayName }
 
     let shellGroupsCache = DerivedValueCache<ShellLiveState.GroupInputs, ShellLiveState.Groups>()
     let shellFilteredGroupsCache = DerivedValueCache<ShellLiveState.FilterInputs, ShellLiveState.Groups>()

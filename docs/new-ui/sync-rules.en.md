@@ -131,7 +131,7 @@ As for moves following Moodle (4.1): at the next start a journal entry is resolv
 | You put it back yourself from the Trash or Recycle Bin («Ripristina» / «Put Back»), in its place, same identity | At the next sync it is tracked again, as after Annulla, edits included | The row leaves Esclusi |
 | At its place there is now another file | It is yours, untracked; the exclusion stays | — |
 | You turn the course off and on again | Exclusions stay | — |
-| Sign-out, university or account change | Exclusions are deleted with the rest of that account's data | — |
+| Sign-out, university or account change | Exclusions are deleted with the rest of that account's data. **[unreleased, #464]** On the shared engine they stay with the folder and its owner: see «Folder ownership» in [`sync-behavior.en.md`](../sync-behavior.en.md#folder-ownership) | — |
 
 ### 2.3 Undo (⌘Z, or Annulla in the toast)
 

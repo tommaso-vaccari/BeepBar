@@ -58,12 +58,12 @@ extension ProbeHostedUI {
         #expect(!untouched.checkboxAccessibilityHidden)
     }
 
-    /// The bar follows the further of the stored point and the playing session's, is full once
-    /// done (a lecture ticked as attended at 0 % included), and the checkbox reflects the
-    /// committed state only. Mutation: read only `entries` (not `live`) and the 0.42 tick is lost;
-    /// take `live` over a further stored value and 0.6 drops to 0.42; drop the `completed` branch
-    /// of `barValue` and a manual tick at 0 % shows an empty bar.
-    @Test func barFollowsFurthestPointAndIsFullWhenDone() {
+    /// The bar follows the playing session's position, else the stored one, is full once done
+    /// (a lecture ticked as attended at 0 % included), and the checkbox reflects the committed
+    /// state only. Mutation: read only `entries` (not `live`) and the 0.42 tick is lost; keep
+    /// the further of the two and 0.42 stays at 0.6; drop the `completed` branch of `barValue`
+    /// and a manual tick at 0 % shows an empty bar.
+    @Test func barFollowsTheLastPositionAndIsFullWhenDone() {
         let model = RecordingsWatchProgressModel()
         let item = recording("b")
         let identity = RecordingsStudyState.identity(item)
@@ -73,6 +73,8 @@ extension ProbeHostedUI {
         #expect(RecordingsPresentation.WatchValues(model, canEdit: true).row(for: item).barValue == 0.42)
 
         model.setEntry(RecordingWatchEntry(furthest: 0.6), for: identity)
+        #expect(RecordingsPresentation.WatchValues(model, canEdit: true).row(for: item).barValue == 0.42, "playing behind the stored point")
+        model.setLive(nil, for: identity)
         let stored = RecordingsPresentation.WatchValues(model, canEdit: true).row(for: item)
         #expect(stored.barValue == 0.6)
         #expect(stored.percent == 60)

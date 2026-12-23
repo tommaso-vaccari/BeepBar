@@ -180,7 +180,7 @@ extension BeepbarEngine {
         } catch is CancellationError {
             cancelledSync(operationID)
         } catch let error as WeBeepAPIError {
-            failedSync(operationID, error: error)
+            await failedRequest(operationID, error: error)
         } catch let error as CredentialStoreError {
             credentialFailed(operationID, error)
         } catch is CourseMaterialsCleanupError {
@@ -382,9 +382,27 @@ extension BeepbarEngine {
         conclude(operationID, outcome: .localFailure, phase: .failed(.local(SyncCopy.folderBusy)))
     }
 
+    /// A request failed. A cancelled run ends as cancelled whatever the request answered: it records
+    /// no failure or pause and starts no watch. An automatic Data Saver run that lost its connection
+    /// asks what the network is now: the path that changed under it may be why. The read suspends the
+    /// actor, so a cancel is looked for again after it, and `failedSync` checks the run is still live.
+    private func failedRequest(_ operationID: UUID, error: WeBeepAPIError) async {
+        guard !Task.isCancelled else { return cancelledSync(operationID) }
+        var network: NetworkSnapshot?
+        if state.sync.activeOperationID == operationID, runtime.trigger == .automatic, runtime.networkAccess == .dataSaver,
+           SyncServiceFailure(error) == .connectivity {
+            network = await platform.network.current()
+            guard !Task.isCancelled else { return cancelledSync(operationID) }
+        }
+        failedSync(operationID, error: error, network: network)
+    }
+
     /// `local`: what a failure that is not the service's puts on screen. `blocksRecovery`: the run
     /// refused because a course-folder rename is unfinished (`PendingCourseFolderRenameError`, #183).
-    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, local: EngineSyncState = .failed(.partialSync), blocksRecovery: Bool = false) {
+    private func failedSync(
+        _ operationID: UUID, error: WeBeepAPIError?, local: EngineSyncState = .failed(.partialSync), blocksRecovery: Bool = false,
+        network: NetworkSnapshot? = nil
+    ) {
         guard isLive(operationID) else { return }
         let automatic = runtime.trigger == .automatic
         // Error types only: a message could carry a path or a token.
@@ -409,7 +427,7 @@ extension BeepbarEngine {
         // system refuses requests for count: a metered connection (Windows) never refuses one, so a connection
         // error there is a real outage and `.metered` stays a pre-run decision.
         if automatic, failure == .connectivity, runtime.networkAccess == .dataSaver,
-           let pause = AutomaticSyncPolicy.dataSaverPause(for: networkConditions).map(SchedulePause.dataSaver) {
+           let pause = network.flatMap(Self.pause(on:)), pause != .metered {
             platform.log.log(.info, "automatic sync deferred midway reason=data-saver")
             let showPause = state.settings.dataSaver
             conclude(operationID, outcome: .pausedMidRun(pause), phase: nil) {

@@ -298,7 +298,9 @@ extension BeepbarEngine {
     /// Opens the progress stream of `operationID` and shows the sync as running. A run that was
     /// cancelled or replaced gets a closed relay, so nothing it reports is ever shown.
     private func beginTransfer(_ operationID: UUID) -> ProgressRelay {
-        let relay = ProgressRelay(clock: platform.clock)
+        let relay = ProgressRelay(
+            clock: platform.clock,
+            interval: runtime.trigger == .automatic ? ProgressRelay.automaticInterval : ProgressRelay.manualInterval)
         guard state.sync.activeOperationID == operationID, !Task.isCancelled else {
             relay.close()
             return relay

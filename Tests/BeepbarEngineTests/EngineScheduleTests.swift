@@ -185,6 +185,28 @@ struct EngineScheduleTests {
         #expect(h.schedule.retryPending, "the manual run's end does not clear the deferral")
     }
 
+    @Test func anAutomaticRunShowsItsProgressOnceASecondAsIn4_0() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let clock = h.fakes.clock
+        let engine = h.engine
+        let accepted = LockedValue(0)
+        h.runner.script { _, progress in
+            let before = engine.snapshot().generation
+            for done in 1...3_000 {
+                clock.advance(by: 0.001)
+                await progress(SyncProgress(completed: done, total: 3_000, installed: done, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
+            }
+            accepted.set(Int(engine.snapshot().generation - before))
+            return FakeSyncRunner.progress(added: 3_000)
+        }
+        await h.tick()
+        await h.untilRuns(1)
+        // Three simulated seconds: the first update, one a second and the final one.
+        #expect((2...5).contains(accepted.get), "\(accepted.get) progress publishes in three simulated seconds")
+    }
+
     @Test func aSecondTickWhileAnAutomaticRunGoesIsRefusedAsBusy() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }

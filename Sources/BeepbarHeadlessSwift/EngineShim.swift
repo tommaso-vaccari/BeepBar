@@ -1,5 +1,5 @@
 // C ABI 0.2, engine lifecycle (#463 slice 1). Boundary rules: docs/windows-c-api.md, "0.2 engine contract".
-// Implemented here: create, destroy, set_observer, request_shutdown, read (SETTINGS, ACCOUNT, COURSES, SYNC_STATUS, NOTIFICATIONS), string_free.
+// Implemented here: create, destroy, set_observer, request_shutdown, read (every model but PENDING_CHOICES), string_free.
 // Commands are in EngineCommands.swift and EngineNotificationCommands.swift; the rest is in EngineUnsupported.swift and returns E_UNSUPPORTED.
 
 #if os(Windows)
@@ -154,10 +154,14 @@ public func beepbarEngineRead(_ engine: UnsafeMutableRawPointer?, _ model: Int32
     guard let readModel = ReadModelID(rawValue: model) else { return EngineStatus.notFound.rawValue }
     let argumentValid = readModel == .course ? arg > 0 : arg == 0
     guard argumentValid else { return EngineStatus.invalidArgument.rawValue }
-    // Other models are E_UNSUPPORTED until their slice lands.
-    guard [ReadModelID.settings, .account, .courses, .syncStatus, .notifications].contains(readModel) else { return EngineStatus.unsupported.rawValue }
-    guard let json = handle.readModels.read(readModel, snapshot: handle.engine.snapshot()),
-          json.utf8.count < engineDocumentCap,
+    // Unsupported until its command, beepbar_choice_resolve, lands (#582).
+    guard readModel != .pendingChoices else { return EngineStatus.unsupported.rawValue }
+    // Lessons, news and recordings have no engine source yet, so the presentation inputs are empty.
+    guard let json = handle.readModels.read(readModel, arg: arg, snapshot: handle.engine.snapshot()) else {
+        // Only COURSE builds nothing: no such course in the list.
+        return (readModel == .course ? EngineStatus.notFound : EngineStatus.internalError).rawValue
+    }
+    guard json.utf8.count < engineDocumentCap,
           let buffer = copyOutBuffer(json)
     else { return EngineStatus.internalError.rawValue }
     out.pointee = buffer

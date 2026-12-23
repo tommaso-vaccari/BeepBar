@@ -618,17 +618,19 @@ import Testing
     /// Proves that Data Saver is off on a first launch and that turning it on survives a relaunch.
     /// Guards against a default that would silently hold back every existing user's downloads on
     /// a hotspot, and against a switch that forgets itself.
-    @Test func theSettingIsOffByDefaultAndPersists() {
+    @Test func theSettingIsOffByDefaultAndPersists() async {
         let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
         defer { removeTestDefaults(suite) }
         let first = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, defaults: UserDefaults(suiteName: suite)!)
         #expect(!first.dataSaverEnabled)
 
         first.setDataSaver(enabled: true)
+        await first.settleEngineForTesting()  // The engine writes it; a quit waits for that.
         let relaunched = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, defaults: UserDefaults(suiteName: suite)!)
         #expect(relaunched.dataSaverEnabled)
 
         relaunched.setDataSaver(enabled: false)
+        await relaunched.settleEngineForTesting()
         let again = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, defaults: UserDefaults(suiteName: suite)!)
         #expect(!again.dataSaverEnabled)
     }

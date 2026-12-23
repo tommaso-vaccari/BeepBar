@@ -824,6 +824,7 @@ import Testing
         }
         #expect(harness.controller.recordingsFollowUpForTesting != nil)
 
+        await harness.controller.settleEngineForTesting()  // Idle: launch work would be waited for.
         #expect(harness.controller.prepareForTermination() == nil)
         let watchdog = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(45)) } catch { return false }
@@ -844,6 +845,7 @@ import Testing
     @Test func aRunEndingWhileQuittingStartsNoFollowUp() async throws {
         let harness = try await Harness()
         defer { harness.remove() }
+        await harness.controller.settleEngineForTesting()  // Idle: launch work would be waited for.
         #expect(harness.controller.prepareForTermination() == nil)
         harness.controller.synchronizeNow()
         await harness.settle()

@@ -17,6 +17,27 @@ public struct AccountSnapshot: Sendable, Equatable {
     /// Bumped when a login succeeds and when the account is signed out or reset. A report about an
     /// account (`.expireCredential`, `.credentialStorageFailed`) carries the epoch it saw.
     public internal(set) var accountEpoch: UInt64
+    /// The name Moodle returned when it validated this account's token (`WeBeepSiteInfo.displayName`),
+    /// kept while that credential is expired. Never stored: after a restart it waits for the next validation.
+    /// Personal data: never log it.
+    public internal(set) var displayName: String? = nil
+    /// The Moodle web service functions of that same answer; empty when `displayName` could not be set either.
+    public internal(set) var availableFunctions: Set<String> = []
+}
+
+/// Which `.completeLogin` the account comes from, so a host can keep what it passed with one (the
+/// cookies) until it knows that very attempt succeeded. Attempts are numbered from 1 in the order the
+/// engine runs them, which is the order of the `submit` calls that returned `.ok`. A `submit` that does not
+/// return `.ok` is not numbered; one accepted and then refused by the actor (`lastRejection`) is. So one
+/// place in the host must both submit sign-ins and count them.
+///
+/// Attempt `n` succeeded when `succeeded == n`. It failed, or was superseded by a later one
+/// (`attempts > n`), when `attempts >= n`, `account.isAuthenticating` is false and `succeeded != n`.
+/// While `attempts < n` the engine has not run it yet.
+public struct SignInSnapshot: Sendable, Equatable {
+    public internal(set) var attempts: UInt64 = 0
+    /// The latest attempt that signed in; `nil` once that account is signed out or forgotten.
+    public internal(set) var succeeded: UInt64? = nil
 }
 
 /// A Polimi session cookie handed over at sign-in. The engine keeps it opaque for Recordings (#446).

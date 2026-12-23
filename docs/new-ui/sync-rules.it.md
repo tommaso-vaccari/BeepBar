@@ -131,7 +131,7 @@ Come per gli spostamenti che seguono Moodle (4.1): al riavvio una voce del giorn
 | Lo rimetti tu dal Cestino («Ripristina»), al suo posto, stessa identità | Alla sincronizzazione successiva torna seguito, come dopo Annulla, modifiche comprese | La riga esce da Esclusi |
 | Al suo posto ora c'è un altro file | È tuo, non seguito; l'esclusione resta | — |
 | Disattivi e riattivi il corso | Le esclusioni restano | — |
-| Disconnessione, cambio di università o di account | Le esclusioni vengono cancellate con il resto dei dati di quell'account | — |
+| Disconnessione, cambio di università o di account | Le esclusioni vengono cancellate con il resto dei dati di quell'account. **[non rilasciato, #464]** Nell'engine condiviso restano alla cartella e al suo proprietario: vedi «Folder ownership» in [`sync-behavior.en.md`](../sync-behavior.en.md#folder-ownership) | — |
 
 ### 2.3 Annulla (⌘Z, o Annulla nell'avviso)
 

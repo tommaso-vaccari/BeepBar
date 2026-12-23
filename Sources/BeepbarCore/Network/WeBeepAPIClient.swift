@@ -20,6 +20,20 @@ public struct WeBeepSiteInfo: Sendable, Equatable {
         self.lastName = Self.trimmed(lastName)
     }
 
+    /// The account's name as every host shows it: see `normalizedFullName`.
+    public var displayName: String? { Self.normalizedFullName(fullName: fullName, firstName: firstName, lastName: lastName) }
+
+    /// Chooses Moodle's full name, or joins the available name parts, normalizing whitespace.
+    public static func normalizedFullName(fullName: String?, firstName: String?, lastName: String?) -> String? {
+        func normalize(_ value: String?) -> String? {
+            let words = value?.split(whereSeparator: \.isWhitespace) ?? []
+            return words.isEmpty ? nil : words.joined(separator: " ")
+        }
+        if let name = normalize(fullName) { return name }
+        let parts = [normalize(firstName), normalize(lastName)].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     private static func trimmed(_ value: String?) -> String? {
         guard let value = value?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return value

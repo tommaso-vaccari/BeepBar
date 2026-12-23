@@ -49,6 +49,99 @@ import Testing
         await engine.courseRuntime.rootTask?.value
     }
 
+    // MARK: The database
+
+    /// Counts the opens and can fail the first ones.
+    private final class Opener: @unchecked Sendable {
+        private let lock = NSLock()
+        private let url: URL
+        private var failures: Int
+        private var count = 0
+        private var onMain = false
+        init(_ url: URL, failures: Int = 0) { (self.url, self.failures) = (url, failures) }
+        var opens: Int { lock.withLock { count } }
+        var openedOnMainThread: Bool { lock.withLock { onMain } }
+        func open() throws -> SyncDatabase {
+            let fail = lock.withLock { () -> Bool in
+                count += 1
+                onMain = onMain || Thread.isMainThread
+                defer { failures -= 1 }
+                return failures > 0
+            }
+            if fail { throw SyncDatabaseError.open }
+            return try SyncDatabase(url: url)
+        }
+    }
+
+    @Test @MainActor func buildingAnEngineOpensNoDatabase() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"))
+        let services = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() }))
+        var platform = install.platform(withAccess: true)
+        platform.courseScopes = services.scopes
+        platform.materials = services.materials()
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
+        #expect(opener.opens == 0)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(opener.opens == 1)
+        #expect(!opener.openedOnMainThread)
+    }
+
+    @Test func usesThatArriveTogetherOpenTheDatabaseOnce() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"))
+        let lazy = LazySyncDatabase(open: { try opener.open() })
+        async let first = lazy.database()
+        async let second = lazy.database()
+        let opened = try await (first, second)
+        #expect(opened.0 === opened.1)
+        #expect(opener.opens == 1)
+    }
+
+    /// The folder stays unchecked and says so; nothing is remembered as empty, and the next refresh opens again.
+    @Test func aDatabaseThatDidNotOpenIsReportedAndTriedAgain() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 1)
+        var platform = install.platform(withAccess: true)
+        platform.courseScopes = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() })).scopes
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .unverified)
+        #expect(engine.snapshot().courses.rootError != nil)
+        await helpers.refreshAgain(engine, recorder)
+        await engine.courseRuntime.rootTask?.value
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(opener.opens == 2)
+    }
+
+    /// Without the database the saved list would show folder names it does not have: it waits for the next ask.
+    @Test func aSavedListWhoseFoldersCannotBeReadIsReadAgain() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 1)
+        var platform = install.platform()
+        platform.courseScopes = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() })).scopes
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await helpers.askForSavedCourses(engine, recorder)
+        #expect(engine.snapshot().courses.courses.isEmpty)
+        await helpers.askForSavedCourses(engine, recorder)
+        #expect(engine.snapshot().courses.courses.map(\.folder) == ["Analisi I"])
+    }
+
     // MARK: The saved course list
 
     @Test func theSavedListIsNotReadUntilTheHostAsks() async throws {

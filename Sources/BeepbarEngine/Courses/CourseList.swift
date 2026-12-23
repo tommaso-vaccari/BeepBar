@@ -469,11 +469,16 @@ extension BeepbarEngine {
         if let store = platform.courseScopes,
            let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity),
            verified.siteID == stamp.site, verified.fingerprint == identity.credential,
-           let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID),
-           (try? await store.rootOwner(rootID: rootID)) == owner {
-            // Without the database's folders the list would show names it does not have: nothing then.
-            guard let read = try? await store.scopes(rootID: rootID) else { return }
-            scopes = read
+           let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID) {
+            // Without the database the list would show folder names it does not have: nothing then,
+            // and the next time the host asks it is read again.
+            do {
+                if try await store.rootOwner(rootID: rootID) == owner { scopes = try await store.scopes(rootID: rootID) }
+            } catch {
+                platform.log.log(.error, "saved course list folders not read errorType=\(String(reflecting: type(of: error)))")
+                if courseRuntime.restoreAttemptEpoch == stamp.account { courseRuntime.restoreAttemptEpoch = nil }
+                return
+            }
         }
         guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return }
         let saved = Dictionary(scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })

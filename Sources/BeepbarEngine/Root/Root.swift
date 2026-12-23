@@ -4,16 +4,21 @@ import Foundation
 /// `CourseScopeStore` over the Core sync database. The gate is the one every root operation shares
 /// (the runs of #457 take it too), so the host passes the same instance to both.
 public struct SyncDatabaseCourseScopes: CourseScopeStore {
-    private let database: SyncDatabase
+    private let lazyDatabase: LazySyncDatabase
     private let gate: RootOperationGate
 
     /// Internal: a host gets it from `EngineRootServices`, which shares the one gate with the runner.
-    init(database: SyncDatabase, gate: RootOperationGate) {
-        self.database = database
+    init(database: LazySyncDatabase, gate: RootOperationGate) {
+        lazyDatabase = database
         self.gate = gate
     }
 
+    init(database: SyncDatabase, gate: RootOperationGate) {
+        self.init(database: LazySyncDatabase(database), gate: gate)
+    }
+
     public func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
+        let database = try await lazyDatabase.database()
         let url = URL(fileURLWithPath: root.path)
         _ = try FileStore(root: url)
         // A root registered before paths were resolved is still found by the path it was picked with.
@@ -27,29 +32,32 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        let database = try await lazyDatabase.database()
         // The listing of the page on screen may still be reading the folder when recovery starts.
-        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
+        return try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             let fileStore = try FileStore(root: URL(fileURLWithPath: rootPath))
             return try await RecoveryCoordinator(rootID: rootID, database: database, fileStore: fileStore).recover().unresolved.isEmpty
         }
     }
 
-    public func scopes(rootID: UUID) async throws -> [SyncScope] { try await database.scopes(rootID: rootID) }
+    public func scopes(rootID: UUID) async throws -> [SyncScope] { try await lazyDatabase.database().scopes(rootID: rootID) }
 
-    public func upsertScope(_ scope: SyncScope) async throws { try await database.upsertScope(scope) }
+    public func upsertScope(_ scope: SyncScope) async throws { try await lazyDatabase.database().upsertScope(scope) }
 
     public func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
+        let database = try await lazyDatabase.database()
         let renamer = CourseFolderRenamer(database: database, fileStore: try FileStore(root: URL(fileURLWithPath: rootPath)), gate: gate)
         try await renamer.rename(rootID: rootID, courseID: courseID, from: from, to: to)
     }
 
     public func hasPendingFolderRename(rootID: UUID) async -> Bool {
-        (try? await database.pendingScopeMoves(rootID: rootID).isEmpty) == false
+        (try? await lazyDatabase.database().pendingScopeMoves(rootID: rootID).isEmpty) == false
     }
 
-    public func disableAllScopes(rootID: UUID) async throws { try await database.disableAllScopes(rootID: rootID) }
+    public func disableAllScopes(rootID: UUID) async throws { try await lazyDatabase.database().disableAllScopes(rootID: rootID) }
 
     public func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot {
+        let database = try await lazyDatabase.database()
         var result = root
 #if !os(Windows)
         // `IdentityRootAccess` gives Windows paths without these already.
@@ -91,6 +99,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
+        let database = try await lazyDatabase.database()
         // A folder that is not there is unusable, not merely "not empty".
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
@@ -99,14 +108,15 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         return try await database.classifyRoot(canonicalPath: root.path, legacyPath: root.legacyPath, owner: owner)
     }
 
-    public func rootID(rootPath: String) async throws -> UUID? { try await database.rootID(canonicalPath: rootPath) }
+    public func rootID(rootPath: String) async throws -> UUID? { try await lazyDatabase.database().rootID(canonicalPath: rootPath) }
 
-    public func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await database.rootOwner(id: rootID) }
+    public func rootOwner(rootID: UUID) async throws -> SyncRootOwner? { try await lazyDatabase.database().rootOwner(id: rootID) }
 
     public func createOwnedRoot(
         _ root: AccessibleRoot, owner: SyncRootOwner, requireEmpty: Bool, stillValid: @Sendable () async -> Bool
     ) async throws -> UUID? {
-        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
+        let database = try await lazyDatabase.database()
+        return try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             if requireEmpty, !Self.isEmptyFolder(root.path) { return nil }
             guard await stillValid() else { return nil }
             return try await database.createOwnedRoot(
@@ -115,6 +125,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func bindRoot(id: UUID, owner: SyncRootOwner, stillValid: @Sendable () async -> Bool) async throws -> SyncRootAccess? {
+        let database = try await lazyDatabase.database()
         guard await stillValid() else { return nil }
         return try await database.bindRoot(id: id, owner: owner)
     }

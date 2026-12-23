@@ -164,7 +164,10 @@ int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id,
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */
+/* Async: SYNC_STATUS shows the run; a run that records an end also sends BEEPBAR_EVENT_RUN_ENDED.
+   ALL takes course_id 0, COURSE a course_id > 0. E_STATE without a sync folder. */
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
+/* With no run: OK, and nothing changes. */
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
 /* option: index into that choice's options array in PENDING_CHOICES. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);

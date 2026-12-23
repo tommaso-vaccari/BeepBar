@@ -147,7 +147,28 @@ public enum ReadModels {
             ("conflictCount", .int(conflictCount)),
             ("excludedUpdateCount", .int(sync.excludedUpdates.count)),
             ("nextAutomaticRun", .date(sync.nextAutomaticRun)), ("schedule", schedule(sync.schedule, s.language)),
+            ("recentRuns", .array(sync.recentRuns.suffix(recentRunsExported).map(run))),
         ])
+    }
+
+    /// How many ended runs `SYNC_STATUS` carries, newest last: a host that reads after several `RUN_ENDED` still
+    /// finds each by id. Older ones are dropped; the list lives in memory only.
+    static let recentRunsExported = 8
+
+    private static func run(_ end: RunEnd) -> ReadModelJSON {
+        let outcome: String = switch end.outcome {
+        case .completed: "completed"
+        case .pendingChoicesUnreadable: "pendingChoicesUnreadable"
+        case .cancelled: "cancelled"
+        case .serviceFailure: "serviceFailure"
+        case .localFailure: "localFailure"
+        case .unconfigured: "unconfigured"
+        case .credentialUnavailable: "credentialUnavailable"
+        case .pausedMidRun: "pausedMidRun"
+        case .deferredWhileBusy: "deferredWhileBusy"
+        }
+        return .object([("operationId", .string(end.operationID.uuidString)), ("trigger", .string(end.trigger.rawValue)),
+                        ("outcome", .string(outcome))])
     }
 
     /// The automatic schedule: what the host's timer needs, and the Data Saver pause with its words.

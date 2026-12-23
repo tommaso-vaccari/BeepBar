@@ -226,7 +226,7 @@ import BeepbarCore
     nonisolated static func closesPanel(_ action: MenuPanelAction) -> Bool {
         switch action {
         case .synchronize, .stopSync, .setLayout, .markAttended, .markRecordingDone, .undoAttended: false
-        case .primary, .banner, .openCourse, .openCourseFiles, .openNews, .play, .signInPolimi, .openApp, .openFolder, .openSettings, .quit: true
+        case .primary, .banner, .folderPrompt, .openCourse, .openCourseFiles, .openNews, .play, .signInPolimi, .openApp, .openFolder, .openSettings, .quit: true
         }
     }
 
@@ -259,6 +259,7 @@ import BeepbarCore
             }
         case .undoAttended(let courseID): authentication.undoAttendedFromMenuPanel(courseID: courseID)
         case .openApp: window.show(authentication)
+        case .folderPrompt: authentication.openFolderPrompt()
         case .openFolder: if let root = authentication.rootURL { Finder.reveal(root) }
         case .openSettings: window.show(authentication, route: .settings(nil))
         case .quit: return Task { @MainActor in await authentication.performMenuQuit(terminate: terminate) }

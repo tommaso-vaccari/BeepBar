@@ -1298,6 +1298,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             screen: screen)
     }
 
+    /// A chosen folder the engine will not work in (D13): course choices are off, and
+    /// `rootMessage` says why.
+    var folderRefusesCourseChanges: Bool { rootID != nil && rootAuthorization != .authorized }
+
     /// The folder's question, asked from the menu or the folder page.
     func openFolderPrompt() { rootDialog?.open() }
 
@@ -2447,6 +2451,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
             layout: menuPanelLayout, progressStyle: menuPanelProgressStyle,
             undoCourseID: menuPanelUndo?.courseID,
             polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
+        // #621: a student who only uses the menu bar is told that sync is waiting on the folder.
+        if let rootPrompt, let line = rootPrompt.menuLine {
+            inputs.folderBanner = MenuPanelBanner(title: line.text(for: language), subtitle: rootPrompt.title.text(for: language),
+                                                  button: tr("Apri BeepBar", "Open BeepBar"), action: .folderPrompt)
+        }
         guard includeCourses else { return inputs }
         inputs.courses = data.courses
         return inputs
@@ -3196,7 +3205,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // A saved list is not Moodle's: its courses get no records until it is confirmed (#98).
         // A course whose folder is being renamed keeps its scope until the rename ends.
         guard !recoveryBlocked, !isSyncActive, !isLoadingCourses, !isShowingSavedCourseList, renamingCourseID != course.id,
-              rootID == nil || rootAuthorization == .authorized,
+              !folderRefusesCourseChanges,
               engineHost.submit(.setCourseEnabled(id: course.id, enabled: enabled)) == .ok else { return }
         if enabled { enabledCourseIDs.insert(course.id) }
         else { enabledCourseIDs.remove(course.id) }

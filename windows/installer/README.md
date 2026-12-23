@@ -10,7 +10,7 @@ A per-user WiX MSI: installs to `%LOCALAPPDATA%\Programs\BeepBar` without elevat
 The smoke test installs, launches, upgrades and uninstalls for real. Run it on a disposable machine or CI runner only.
 
 - Only the Italian and English language folders of the Windows App SDK are packaged.
-- `RELAUNCH=1` starts BeepBar after the install (for updates).
+- The MSI does not start BeepBar after installing. Restarting after an update is part of #475.
 - A running BeepBar is closed by the Restart Manager.
 - Uninstall removes the program, the Start menu shortcut and the "open at login" item. Settings, the sync database and the saved sign-in stay.
 - `.github/workflows/windows-installer.yml` produces CI artifacts only. It never creates a tag or a release.

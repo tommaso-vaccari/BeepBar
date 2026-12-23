@@ -46,8 +46,8 @@ function Wait-Until([scriptblock]$Condition, [string]$What, [int]$Seconds = 60) 
 }
 
 # Returns the exit code; the elapsed time goes to $script:elapsed.
-function Invoke-Msi([string]$Action, [string]$Target, [string]$Log, [string[]]$Properties = @()) {
-    $arguments = @($Action, "`"$Target`"", '/qn', '/norestart', '/l*v', "`"$logs\$Log.log`"") + $Properties
+function Invoke-Msi([string]$Action, [string]$Target, [string]$Log) {
+    $arguments = @($Action, "`"$Target`"", '/qn', '/norestart', '/l*v', "`"$logs\$Log.log`"")
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $process = Start-Process msiexec.exe -ArgumentList $arguments -PassThru
     $null = $process.Handle # without it ExitCode is empty once the process is gone
@@ -134,51 +134,24 @@ foreach ($module in 'BeepbarCore.dll', 'swiftCore.dll') {
 }
 $null = Wait-Until { (Get-Item $runKey).Property -contains 'BeepBar' } 'the open-at-login item'
 
-Write-Host "--- upgrade to $version over the running app, with RELAUNCH=1"
-# The .NET host of the relaunched app writes what it resolved, if the installer service hands it these.
-$hostTrace = "$logs\corehost.log"
-foreach ($scope in 'Process', 'User') {
-    [Environment]::SetEnvironmentVariable('COREHOST_TRACE', '1', $scope)
-    [Environment]::SetEnvironmentVariable('COREHOST_TRACEFILE', $hostTrace, $scope)
-}
-Check ((Invoke-Msi /i $Msi 'upgrade' @('RELAUNCH=1')) -eq 0) 'upgrade exits 0 (3010 would mean files left for a reboot)'
+Write-Host "--- upgrade to $version over the running app"
+Check ((Invoke-Msi /i $Msi 'upgrade') -eq 0) 'upgrade exits 0 (3010 would mean files left for a reboot)'
 $upgradeSeconds = $elapsed
 Check ($app.WaitForExit(30000)) 'the old instance was closed'
 Check-Version $version
 Check-Files
-try {
-    $relaunched = Wait-Until { Get-Process BeepBar -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $app.Id -and (Find-HostWindow $_.Id) } | Select-Object -First 1 } 'the relaunched app'
-} catch {
-    # Say whether the action ran and what became of the process.
-    Get-Content "$logs\upgrade.log" | Select-String 'Relaunch|RemoveExistingProducts|InstallFiles|InstallFinalize' | Select-Object -First 60 | ForEach-Object { Write-Host "  log: $($_.Line)" }
-    Get-Process BeepBar -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  process $($_.Id) started $($_.StartTime) window '$($_.MainWindowTitle)' modules $(@($_.Modules).Count)" }
-    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-5) } -ErrorAction SilentlyContinue |
-        Where-Object Message -like '*BeepBar*' | Where-Object ProviderName -ne 'MsiInstaller' | Select-Object -First 8 |
-        ForEach-Object { Write-Host "  event $($_.TimeCreated.ToString('HH:mm:ss.fff')) pid $($_.ProcessId) $($_.ProviderName) $($_.Id): $($_.Message)" }
-    Get-Item "$install\BeepBar.exe", "$install\BeepBar.deps.json", "$install\Microsoft.WinUI.dll" -ErrorAction SilentlyContinue |
-        ForEach-Object { Write-Host "  file $($_.Name) on disk since $($_.CreationTime.ToString('HH:mm:ss.fff'))" }
-    Get-Content "$logs\upgrade.log" | Select-String 'in use|PendingFileRename|replaced on reboot|Commit|MainEngineThread' | Select-Object -First 20 | ForEach-Object { Write-Host "  log: $($_.Line)" }
-    if (Test-Path $hostTrace) {
-        Get-Content $hostTrace | Select-String 'Invoked|WinUI|app base|App base|did not exist|does not exist|not found|[Ee]rror' | Select-Object -First 60 | ForEach-Object { Write-Host "  host: $($_.Line)" }
-    } else { Write-Host '  host: no trace (the installer service did not pass the variables on)' }
-    throw
-}
-foreach ($scope in 'Process', 'User') {
-    [Environment]::SetEnvironmentVariable('COREHOST_TRACE', $null, $scope)
-    [Environment]::SetEnvironmentVariable('COREHOST_TRACEFILE', $null, $scope)
-}
-Check ($relaunched.Path -eq $exe) 'RELAUNCH=1 started the installed app'
+$upgraded = Start-App
 
 Write-Host "--- downgrade to $lower"
 Check ((Invoke-Msi /i $LowerMsi 'downgrade') -eq 1603) 'downgrade is refused'
 Check ([bool](Select-String -Path "$logs\downgrade.log" -Pattern 'A newer version of BeepBar' -Quiet)) 'downgrade says why'
 Check-Version $version
 Check-Files
-Check (-not $relaunched.HasExited) 'a refused downgrade leaves the app running'
+Check (-not $upgraded.HasExited) 'a refused downgrade leaves the app running'
 
 Write-Host '--- uninstall over the running app'
 Check ((Invoke-Msi /x $Msi 'uninstall') -eq 0) 'uninstall exits 0'
-Check ($relaunched.WaitForExit(30000)) 'the running instance was closed'
+Check ($upgraded.WaitForExit(30000)) 'the running instance was closed'
 if (Test-Path $install) { Get-ChildItem $install -Recurse -Force | ForEach-Object { Write-Host "  left: $($_.FullName)" } }
 Check (-not (Test-Path $install)) 'install folder removed'
 Check (-not (Test-Path $shortcut)) 'Start menu shortcut removed'

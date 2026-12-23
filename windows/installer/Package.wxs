@@ -16,8 +16,6 @@
     <Property Id="ARPNOMODIFY" Value="1" />
     <!-- Never restart the PC: a silent install would do it without asking. -->
     <Property Id="REBOOT" Value="ReallySuppress" />
-    <!-- RELAUNCH=1 is how an update starts BeepBar again (#475). -->
-    <Property Id="RELAUNCH" Secure="yes" />
 
     <!-- Windows 11 ships the WebView2 Evergreen runtime; these find the machine-wide or per-user copy. -->
     <Property Id="WEBVIEW2_MACHINE">
@@ -57,6 +55,9 @@
       </Files>
     </ComponentGroup>
 
+    <!-- Nothing here starts BeepBar after an install: an exe action after InstallFinalize gave a process that sometimes could
+         not load its own assemblies. Restarting after an update belongs to #475. -->
+
     <!-- No action for a running BeepBar: the Restart Manager ends it through WM_ENDSESSION (HostWindow.cs) before any
          file is replaced. The smoke test upgrades and uninstalls over a running instance. -->
 
@@ -70,13 +71,10 @@
                   Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BeepBar /f &amp;&amp; &quot;[System64Folder]reg.exe&quot; delete HKCU\Software\BeepBar /v LaunchAtLoginDefaultApplied /f&quot;" />
     <CustomAction Id="RemoveLoginItem" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
-    <CustomAction Id="Relaunch" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]BeepBar.exe&quot;" Return="asyncNoWait" />
-
     <InstallExecuteSequence>
       <Custom Action="SetRemoveLoginItem" Before="RemoveLoginItem" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveLoginItem" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="InstallWebView2" After="InstallFinalize" Condition="NOT WEBVIEW2_MACHINE AND NOT WEBVIEW2_USER AND NOT REMOVE" />
-      <Custom Action="Relaunch" After="InstallWebView2" Condition="RELAUNCH=&quot;1&quot; AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>
 </Wix>

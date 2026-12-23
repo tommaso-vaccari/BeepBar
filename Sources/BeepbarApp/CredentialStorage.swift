@@ -1,5 +1,6 @@
 import Foundation
 import BeepbarCore
+import BeepbarEngine
 
 /// File-backed storage for the revocable Moodle mobile token.
 enum FileTokenStore {
@@ -119,6 +120,25 @@ enum FileTokenStore {
         return try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
     }
 }
+
+#if DEBUG
+/// The engine's store in a test controller: the same backing as the vault the test injected, so a
+/// token saved by one side is read by the other.
+struct VaultCredentialStore: CredentialStore, @unchecked Sendable {
+    let vault: CredentialVault
+    let remove: () throws -> Void
+
+    func load() throws -> String? {
+        do { return try vault.readStored(.nonInteractive) }
+        catch CredentialStorageError.absent { return nil }
+        catch CredentialStorageError.corrupt { throw CredentialStoreError.corrupt }
+        catch { throw CredentialStoreError.write }
+    }
+
+    func save(_ token: String) throws { try vault.writeStored(token) }
+    func delete() throws { try remove() }
+}
+#endif
 
 enum PreviewMode {
     static var isActive: Bool {

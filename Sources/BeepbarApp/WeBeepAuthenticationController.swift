@@ -5,6 +5,7 @@ import SwiftUI
 import os
 import WebKit
 import BeepbarCore
+import BeepbarEngine
 
 enum AppFailure: Equatable {
     case authenticationExpired
@@ -965,7 +966,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// displayed summary or the sync folder changes: remote ids repeat across syncs, and a file
     /// downloaded again must not inherit the previous run's warning.
     @Published private(set) var activityItemProblems: [String: ActivityItemProblem] = [:]
-    private let operationGate = RootOperationGate()
+    private let operationGate: RootOperationGate
+    /// Owns settings, the account and the stored token (#464). Never ask it for a snapshot from an
+    /// AppKit menu callback.
+    private let engineHost: EngineHost
     private var apiClient: WeBeepAPIClient
     // One downloader for the whole app lifetime: a per-run one would leave its URLSession and
     // delegate alive forever, since nothing invalidates them when a run ends.
@@ -1127,6 +1131,24 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var beforeScopeRestoreForTesting: (@MainActor () -> Void)?
 #endif
 
+    /// Settings the engine holds. The setters assign at once; this corrects what the engine refused
+    /// or decided. The account is applied by whoever asked for the change, after `settle()` or
+    /// `signIn(callbackURL:)`, so a late snapshot of an old account never lands on a new one. The
+    /// folder and the course list are still the controller's own.
+    private func engineChanged(_ change: EngineViewChange) {
+        switch change {
+        case .language(let value): if language != value { language = value; refreshMenuBarSnapshot() }
+        case .needsOnboarding(let value): if needsOnboarding != value { needsOnboarding = value }
+        case .automaticSyncEnabled(let value):
+            if automaticSyncEnabled != value { automaticSyncEnabled = value; configureBackgroundScheduler() }
+        case .automaticSyncInterval(let value):
+            if automaticSyncInterval != value { automaticSyncInterval = value; configureBackgroundScheduler() }
+        case .dataSaverEnabled(let value): if dataSaverEnabled != value { dataSaverEnabled = value }
+        case .notificationsEnabled(let value): if notificationsEnabled != value { notificationsEnabled = value }
+        default: break
+        }
+    }
+
     // Pure and independently testable: whether onboarding should show depends only on these two
     // inputs. An existing root always wins, regardless of the persisted flag — this is what makes
     // an update to an already-set-up install never retrigger onboarding, even before this feature
@@ -1146,30 +1168,41 @@ enum MaterialsRunEnd: Equatable, Sendable {
     override init() {
         credentialVault = CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
         fileOpener = WorkspaceFileOpener()
-        let selectedSite = MoodleSite.site(id: Self.defaults.string(forKey: Self.selectedSiteKey))
-        self.selectedSite = selectedSite
+        // A preview shares the installed app's identity: its engine works on throwaway folders and
+        // never on the installed app's files or token.
+        let previewing = Self.isUIPreview || Self.isUIPreviewOnboarding
+        let applicationSupport = previewing
+            ? FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-\(UUID().uuidString)", isDirectory: true)
+            : URL.applicationSupportDirectory
+        let database = LazySyncDatabase(url: Self.installedDatabaseDirectory(applicationSupport: applicationSupport).appendingPathComponent("sync.sqlite"))
+        let gate = RootOperationGate()
+        var dependencies = EngineHost.Dependencies(defaults: Self.defaults, applicationSupport: applicationSupport)
+        dependencies.gate = gate
+        dependencies.database = database
+        if previewing {
+            dependencies.credentials = FileCredentialStore(
+                directory: Self.installedDatabaseDirectory(applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-credential-preview", isDirectory: true)))
+        }
+        // Before anything can change the site, the folder or the token.
+        let engineHost = EngineHost(dependencies)
+        self.engineHost = engineHost
+        operationGate = gate
+        let settings = engineHost.viewState
+        selectedSite = settings.selectedSite
         hasStoredCredential = false
         // A preview build shares the installed app's bundle identifier, and macOS keeps the
         // notification permission per bundle: a preview must never prompt or post for real.
-        notificationCoordinator = SyncNotificationCoordinator(defaults: Self.defaults, center: Self.isUIPreview || Self.isUIPreviewOnboarding ? InertNotificationCenter(authorization: .allowed) : SystemNotificationCenter())
-        notificationsEnabled = Self.storedNotificationsEnabled(in: Self.defaults)
-        let resolvedRootURL = Self.storedRootURL()
-        rootURL = resolvedRootURL
-        let resolvedNeedsOnboarding = Self.resolveNeedsOnboarding(existingRootURL: resolvedRootURL, onboardingAlreadyCompleted: Self.defaults.bool(forKey: Self.onboardingCompletedKey))
-        needsOnboarding = resolvedNeedsOnboarding
-        if resolvedRootURL != nil {
-            Self.markOnboardingCompletedAtLaunch(in: Self.defaults)
-        }
-        let resolvedLanguage = Self.resolveLanguage(stored: Self.defaults.string(forKey: Self.languageKey), needsOnboarding: resolvedNeedsOnboarding)
-        language = resolvedLanguage
-        AppLanguage.current = resolvedLanguage
+        notificationCoordinator = SyncNotificationCoordinator(defaults: Self.defaults, center: previewing ? InertNotificationCenter(authorization: .allowed) : SystemNotificationCenter())
+        notificationsEnabled = settings.notificationsEnabled
+        rootURL = Self.storedRootURL()
+        needsOnboarding = settings.needsOnboarding
+        language = settings.language
+        AppLanguage.current = settings.language
         status = tr("Avvio BeepBar…", "Starting BeepBar…")
         enabledCourseIDs = Set(Self.defaults.stringArray(forKey: Self.enabledCoursesKey)?.compactMap(Int64.init) ?? [])
-        automaticSyncEnabled = Self.defaults.bool(forKey: Self.autoSyncKey)
-        let storedAutomaticSyncInterval = Self.validatedAutomaticInterval(Self.defaults.object(forKey: Self.autoSyncIntervalKey) as? Int)
-        automaticSyncInterval = storedAutomaticSyncInterval
-        Self.persistLaunchPreferences(language: resolvedLanguage, automaticInterval: storedAutomaticSyncInterval, in: Self.defaults)
-        dataSaverEnabled = Self.storedDataSaverEnabled(in: Self.defaults)
+        automaticSyncEnabled = settings.automaticSyncEnabled
+        automaticSyncInterval = settings.automaticSyncInterval
+        dataSaverEnabled = settings.dataSaverEnabled
         automaticSyncEnvironment = .system
         reachabilityChanges = { NetworkPathReader.reachabilityChanges() }
         rootID = Self.storedRootID()
@@ -1180,10 +1213,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
             guard let courseListFolder else { throw CocoaError(.fileNoSuchFile) }
             return courseListFolder
         }
-        apiClient = WeBeepAPIClient(policy: selectedSite.serverPolicy)
+        apiClient = WeBeepAPIClient(policy: settings.selectedSite.serverPolicy)
         downloader = RemoteDownloader(policy: apiClient.policy)
-        database = nil
+        self.database = nil
         super.init()
+        engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")
@@ -1246,13 +1280,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let rootURL = self.rootURL
         let rootID = self.rootID
         let operationGate = self.operationGate
-        let credentialVault = self.credentialVault
+        let credential: BootstrapService.CredentialStatus = settings.hasStoredCredential ? .present
+            : (settings.credentialUnavailable ? .unavailable(.write) : .absent)
         bootstrapTask = Task { [weak self] in
             let trace = PerformanceTrace.shared.begin("bootstrap.total", category: .bootstrap)
             defer { PerformanceTrace.shared.end("bootstrap.total", category: .bootstrap, state: trace) }
             defer { self?.hasBootstrapped = true }
             do {
-                let result = try await bootstrap.prepare(databaseDirectory: Self.databaseDirectory(), rootURL: rootURL, rootID: rootID, gate: operationGate, credentialVault: credentialVault)
+                let result = try await bootstrap.prepare(database: database, rootURL: rootURL, rootID: rootID, gate: operationGate, credential: credential)
                 guard let self else { return }
                 self.database = result.database
                 await self.applyBootstrap(result, launch: true)
@@ -1276,8 +1311,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// needs another university from the first moment (Recordings exist only for Polimi).
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), reachabilityChanges: @escaping @Sendable () -> AsyncStream<Bool> = { AsyncStream { $0.finish() } }, recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian) {
-        deleteCredentialForTesting = deleteCredential
+    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), reachabilityChanges: @escaping @Sendable () -> AsyncStream<Bool> = { AsyncStream { $0.finish() } }, recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil) {
+        // Without a vault of its own a test controller keeps its token in memory: the engine reads
+        // the store at construction and must never reach the real file.
+        let vault: CredentialVault
+        if let credentialVault { vault = credentialVault } else {
+            let memory = OSAllocatedUnfairLock<String?>(initialState: nil)
+            vault = CredentialVault(
+                read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
+                write: { token in memory.withLock { $0 = token } })
+        }
+        let store = credentials ?? VaultCredentialStore(vault: vault, remove: deleteCredential ?? {
+            // Only a folder a test redirected: never the real token.
+            if FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName { try FileTokenStore.delete() }
+        })
         let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
         recordingsStoreForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         // Without a store of its own a test controller saves nothing anywhere: no folder is left
@@ -1286,12 +1333,30 @@ enum MaterialsRunEnd: Equatable, Sendable {
         recordingsBrowserForTesting = recordingsBrowser
         recordingsOpenURLForTesting = recordingsOpenURL
         recordingsCopyForTesting = recordingsCopy
-        self.credentialVault = credentialVault ?? CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
+        self.credentialVault = vault
         self.fileOpener = fileOpener
         selectedSite = site
         hasStoredCredential = true
         let isolatedDefaults = defaults ?? Self.throwawayDefaults()
         testDefaults = isolatedDefaults
+        if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: Self.selectedSiteKey) == nil {
+            isolatedDefaults.set(site.id, forKey: Self.selectedSiteKey)
+        }
+        let gate = RootOperationGate()
+        var dependencies = EngineHost.Dependencies(
+            defaults: isolatedDefaults,
+            applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("BeepbarTestEngine-\(UUID().uuidString)", isDirectory: true))
+        dependencies.gate = gate
+        dependencies.database = database.map(LazySyncDatabase.init)
+        dependencies.credentials = store
+        dependencies.network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { nil }))
+        dependencies.power = MacPowerStatus(lowPowerMode: { false })
+        dependencies.log = MacEngineLog { _, _ in }
+        dependencies.apiClient = { apiClient ?? WeBeepAPIClient(policy: $0.serverPolicy) }
+        dependencies.downloader = { downloader ?? RemoteDownloader(policy: $0.policy) }
+        let engineHost = EngineHost(dependencies)
+        self.engineHost = engineHost
+        operationGate = gate
         notificationCoordinator = SyncNotificationCoordinator(defaults: isolatedDefaults, center: notificationCenter)
         notificationsEnabled = Self.storedNotificationsEnabled(in: isolatedDefaults)
         rootURL = testRootURL
@@ -1315,6 +1380,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         hasBootstrapped = true
         super.init()
+        engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         accountState = .connected
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
@@ -4362,20 +4428,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         Self.defaults.string(forKey: rootIDKey).flatMap(UUID.init(uuidString:))
     }
 
-    /// The installed path must go through `installedDatabaseDirectory(applicationSupport:)`, which
-    /// is what `ProductNameTests` pins: a literal here would escape that test (#56).
-    private static func databaseDirectory() throws -> URL {
-        guard !isUIPreview, !isUIPreviewOnboarding else {
-            // Same reasoning as `defaults`: don't let a manual preview run touch the real
-            // installed app's sync database. A fresh throwaway directory per launch also gives
-            // onboarding testing a clean "first install" every time.
-            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-\(UUID().uuidString)", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            return directory
-        }
-        return installedDatabaseDirectory(applicationSupport: try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
-    }
-
     /// Where the saved course list lives (#98): next to `sync.sqlite` for the installed app, and in
     /// a throwaway folder for the `--ui-preview` builds, which share the installed app's identity
     /// and must never read or replace its file. `nil` when Application Support can't be found:
@@ -4384,7 +4436,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard !isUIPreview, !isUIPreviewOnboarding else {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-course-list", isDirectory: true)
         }
-        return try? databaseDirectory()
+        // Through `installedDatabaseDirectory(applicationSupport:)`, which `ProductNameTests` pins (#56).
+        return try? installedDatabaseDirectory(applicationSupport: FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
     }
 
     /// Where an installed BeepBar keeps `sync.sqlite`: the same Application Support folder as the
@@ -5802,30 +5855,13 @@ private actor BootstrapService {
         case unavailable(CredentialStorageError)
     }
 
-    func prepare(databaseDirectory: URL, rootURL: URL?, rootID: UUID?, gate: RootOperationGate, credentialVault: CredentialVault) async throws -> Result {
+    func prepare(database lazyDatabase: LazySyncDatabase, rootURL: URL?, rootID: UUID?, gate: RootOperationGate, credential: CredentialStatus) async throws -> Result {
         let trace = PerformanceTrace.shared.begin("bootstrap.databaseRecovery", category: .bootstrap)
         defer { PerformanceTrace.shared.end("bootstrap.databaseRecovery", category: .bootstrap, state: trace) }
-        try FileManager.default.createDirectory(at: databaseDirectory, withIntermediateDirectories: true)
-        let database = try SyncDatabase(url: databaseDirectory.appendingPathComponent("sync.sqlite"))
-        let credential = try credentialStatus()
+        let database = try await lazyDatabase.database()
         guard let rootURL, let rootID else { return Result(database: database, recoveryBlocked: false, credential: credential) }
         let blocked = try await recoveryBlocked(rootURL: rootURL, rootID: rootID, database: database, gate: gate)
         return Result(database: database, recoveryBlocked: blocked, credential: credential)
-    }
-
-    /// Runs the same recovery as `prepare` on an already-open database, under the `.recovering` lease.
-    func retryRecovery(rootURL: URL, rootID: UUID, database: SyncDatabase, gate: RootOperationGate) async throws -> Result {
-        let credential = try credentialStatus()
-        let blocked = try await recoveryBlocked(rootURL: rootURL, rootID: rootID, database: database, gate: gate)
-        return Result(database: database, recoveryBlocked: blocked, credential: credential)
-    }
-
-    private func credentialStatus() throws -> CredentialStatus {
-        do {
-            return try FileTokenStore.containsCredential() ? .present : .absent
-        } catch let error as CredentialStorageError {
-            return .unavailable(error)
-        }
     }
 
     private func recoveryBlocked(rootURL: URL, rootID: UUID, database: SyncDatabase, gate: RootOperationGate) async throws -> Bool {

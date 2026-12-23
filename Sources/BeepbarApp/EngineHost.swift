@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 
 /// Builds `BeepbarEngine` over the Mac adapters and turns its snapshots into the changes the
-/// controller will publish (#464). Inert: nothing in the app constructs it until the switch.
+/// controller publishes (#464).
 ///
 /// Constructing it is the engine's launch: the first one on an installation records, from the stored
 /// token and the 4.0.x account file, what may be bound to the folder without asking (#581). Construct
@@ -27,6 +27,11 @@ import Foundation
         var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
         /// What a run found linked in the courses (Recordings).
         var linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+        /// `nil`: the token file in `applicationSupport`.
+        var credentials: (any CredentialStore)?
+        /// `nil`: `sync.sqlite` in `applicationSupport`. The controller passes its own, so both
+        /// sides work on one connection.
+        var database: LazySyncDatabase?
     }
 
     /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
@@ -39,6 +44,7 @@ import Foundation
         let root: RootSnapshot
         /// All of the sync state the mapping reads.
         let credentialUnavailable: Bool
+        let signIn: SignInSnapshot
 
         init(_ snapshot: EngineSnapshot) {
             language = snapshot.language
@@ -47,6 +53,7 @@ import Foundation
             courses = snapshot.courses
             root = snapshot.root
             credentialUnavailable = snapshot.sync.phase == .failed(.credentialUnavailable)
+            signIn = snapshot.signIn
         }
     }
 
@@ -60,6 +67,11 @@ import Foundation
     private var mirror: EngineSnapshotMirror?
     private let shutdownReady: AsyncStream<Void>
     private var stopping: Task<Void, Never>?
+    private var waiters: [(isDone: (EngineSnapshot) -> Bool, continuation: CheckedContinuation<Void, Never>)] = []
+    /// `.wait` commands accepted, and `.completeLogin` commands accepted: the engine numbers them
+    /// in this order.
+    private var waitsRequested = 0
+    private var signInAttempts: UInt64 = 0
 
     /// Reads a few preferences, the token and the account file; opens no database, reads no saved
     /// list and asks the network nothing.
@@ -82,17 +94,56 @@ import Foundation
         mirror.start()
     }
 
-    func submit(_ command: EngineCommand) -> EngineStatus { engine.submit(command) }
+    /// The only way to send a command: it numbers the sign-ins and the barriers.
+    @discardableResult
+    func submit(_ command: EngineCommand) -> EngineStatus {
+        let status = engine.submit(command)
+        guard status == .ok else { return status }
+        switch command {
+        case .wait: waitsRequested += 1
+        case .completeLogin: signInAttempts += 1
+        default: break
+        }
+        return status
+    }
+
+    /// Returns when every command already submitted has run and `viewState` shows its outcome.
+    /// Work a command only starts (a sign-in's validation) is not waited for.
+    func settle() async {
+        guard submit(.wait(until: .distantPast)) == .ok else { return }
+        let target = waitsRequested
+        await wait { $0.waitsCompleted >= target }
+    }
+
+    /// Submits a sign-in and returns once it is over: `true` if this very attempt signed in.
+    func signIn(callbackURL: URL) async -> Bool {
+        guard submit(.completeLogin(callbackURL: callbackURL, cookies: [])) == .ok else { return false }
+        let attempt = signInAttempts
+        await wait { $0.signIn.succeeded == attempt || ($0.signIn.attempts >= attempt && !$0.account.isAuthenticating) }
+        return viewState.signIn.succeeded == attempt
+    }
+
+    private func wait(until isDone: @escaping (EngineSnapshot) -> Bool) async {
+        guard stopping == nil else { return }
+        let current = engine.snapshot()
+        if isDone(current) { return apply(current) }
+        await withCheckedContinuation { waiters.append((isDone, $0)) }
+    }
 
     func apply(_ snapshot: EngineSnapshot) {
         guard stopping == nil else { return }
         let next = Inputs(snapshot)
-        guard next != inputs else { return }
-        inputs = next
-        let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
-        let changes = state.changes(from: viewState)
-        viewState = state
-        for change in changes { onChange?(change) }
+        if next != inputs {
+            inputs = next
+            let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
+            let changes = state.changes(from: viewState)
+            viewState = state
+            for change in changes { onChange?(change) }
+        }
+        guard !waiters.isEmpty else { return }
+        let done = waiters.filter { $0.isDone(snapshot) }
+        waiters.removeAll { $0.isDone(snapshot) }
+        for waiter in done { waiter.continuation.resume() }
     }
 
     /// For `prepareForTermination`: asks the engine to stop and returns at once, with no I/O, lock or
@@ -102,6 +153,8 @@ import Foundation
     func stop() -> Task<Void, Never> {
         if let stopping { return stopping }
         engine.requestShutdown()
+        for waiter in waiters { waiter.continuation.resume() }
+        waiters = []
         let ready = shutdownReady
         // Keeps the host, and so the observer that hears `.shutdownReady`, alive until then.
         let task = Task.detached { [self] in
@@ -138,13 +191,15 @@ import Foundation
         let applicationSupport = dependencies.applicationSupport
         let directory = WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: applicationSupport)
         // The database is opened by the first use, off the main actor.
-        let services = EngineRootServices(databaseURL: directory.appendingPathComponent("sync.sqlite"), gate: dependencies.gate)
+        let services = EngineRootServices(
+            database: dependencies.database ?? LazySyncDatabase(url: directory.appendingPathComponent("sync.sqlite")),
+            gate: dependencies.gate)
         let clients = SiteClients(dependencies.apiClient)
         let downloader = dependencies.downloader
         let linkedContent = dependencies.linkedContent
         return EnginePlatform(
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
-            credentials: FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
+            credentials: dependencies.credentials ?? FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
             log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
             courseListCache: CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
             syncRunner: { site in

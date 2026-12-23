@@ -30,6 +30,11 @@ public actor CredentialVault {
         cachedToken = token
     }
 
+    /// The backing store itself, past the cache: for a second owner of the same token (the engine's
+    /// `CredentialStore` in a controller given a vault).
+    public nonisolated func readStored(_ access: CredentialAccess) throws -> String { try read(access) }
+    public nonisolated func writeStored(_ token: String) throws { try write(token) }
+
     public func invalidate() {
         cachedToken = nil
     }

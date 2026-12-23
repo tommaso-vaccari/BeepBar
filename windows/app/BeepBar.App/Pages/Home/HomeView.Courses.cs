@@ -177,7 +177,8 @@ internal sealed partial class HomeView
             (play.Tag, play.HorizontalAlignment, play.VerticalAlignment, play.Margin) = ($"play {card.Id}", HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(8));
             cover.Children.Add(play);
         }
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.PendingNote ?? card.ToWatch, "Caption", "Secondary") } };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        if ((card.PendingNote ?? card.ToWatch) is { Length: > 0 } left) words.Children.Add(_look.Text(left, "Caption", "Secondary"));
         if (Status(card) is { } status) words.Children.Add(status);
         var bottom = new StackPanel { Spacing = 8, Margin = new Thickness(6, 8, 6, 4), Children = { _look.Text(card.Title, "BodyStrong"), Look.Row(10, Ring(card, 42), words, null) } };
         bottom.IsHitTestVisible = false;

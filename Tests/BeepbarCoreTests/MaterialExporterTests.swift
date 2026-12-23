@@ -2,6 +2,11 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if canImport(Darwin)
+import Darwin
+#elseif os(Windows)
+import ucrt
+#endif
 import Testing
 @testable import BeepbarCore
 
@@ -191,6 +196,54 @@ struct MaterialExporterTests {
         #expect(fixture.stageFiles.isEmpty)
     }
 
+    // MARK: Mark of origin
+
+#if os(macOS) || os(Windows)
+    @Test func downloadedFilesAreMarkedAsFromTheInternetWithoutTheirAddress() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        _ = try await fixture.export([fixture.file("a", "body")])
+        let file = fixture.folder.appending(path: "Course/a.txt")
+
+        let mark = try #require(originMark(of: file))
+#if os(macOS)
+        #expect(mark.contains("BeepBar"))
+#else
+        #expect(mark == "[ZoneTransfer]\r\nZoneId=3\r\n")
+#endif
+        #expect(!mark.contains(Fixture.token))
+        #expect(!mark.contains("pluginfile"))
+        #expect(try fixture.read("Course/a.txt") == "body")
+    }
+#endif
+
+    @Test func theMarkGoesOnTheStageBeforeTheFileHasItsName() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let marked = Marked()
+        let final = fixture.folder.appending(path: "Course/a.txt").path
+        let report = try await fixture.export([fixture.file("a", "body")], mark: { url in
+            marked.add(url.path, staged: FileManager.default.fileExists(atPath: url.path)
+                && !FileManager.default.fileExists(atPath: final))
+        })
+
+        #expect(report.results.map(\.status) == [.downloaded])
+        #expect(marked.paths.count == 1)
+        #expect(marked.paths.allSatisfy { $0.hasSuffix(".partial") })
+        #expect(marked.allStaged)
+    }
+
+    /// FAT, exFAT and some network volumes cannot hold the mark.
+    @Test func aVolumeThatCannotHoldTheMarkStillGetsTheFile() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let report = try await fixture.export([fixture.file("a", "body")], mark: { _ in throw CocoaError(.featureUnsupported) })
+
+        #expect(report.results.map(\.status) == [.downloaded])
+        #expect(try fixture.read("Course/a.txt") == "body")
+        #expect(fixture.stageFiles.isEmpty)
+    }
+
     // MARK: Dry run and limits
 
     @Test func dryRunPlansWithoutTouchingAnything() async throws {
@@ -332,6 +385,33 @@ struct MaterialExporterTests {
     }
 }
 
+#if os(macOS)
+private func originMark(of file: URL) -> String? {
+    var buffer = [UInt8](repeating: 0, count: 1_024)
+    let length = getxattr(file.path, "com.apple.quarantine", &buffer, buffer.count, 0, XATTR_NOFOLLOW)
+    return length > 0 ? String(decoding: buffer.prefix(length), as: UTF8.self) : nil
+}
+#elseif os(Windows)
+private func originMark(of file: URL) -> String? {
+    let path = file.withUnsafeFileSystemRepresentation { String(cString: $0!) }
+    var opened: UnsafeMutablePointer<FILE>?
+    guard fopen_s(&opened, path + ":Zone.Identifier", "rb") == 0, let stream = opened else { return nil }
+    defer { fclose(stream) }
+    var buffer = [UInt8](repeating: 0, count: 1_024)
+    let length = fread(&buffer, 1, buffer.count, stream)
+    return String(decoding: buffer.prefix(Int(length)), as: UTF8.self)
+}
+#endif
+
+private final class Marked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [(path: String, staged: Bool)] = []
+
+    func add(_ path: String, staged: Bool) { lock.withLock { entries.append((path, staged)) } }
+    var paths: [String] { lock.withLock { entries.map(\.path) } }
+    var allStaged: Bool { lock.withLock { entries.allSatisfy(\.staged) } }
+}
+
 /// A temporary folder holding a sync root and an export folder, and a server that answers each
 /// file's URL with its body.
 private struct Fixture {
@@ -372,16 +452,20 @@ private struct Fixture {
     }
 
     func exporter(downloader: RemoteDownloader, limits: MaterialExportLimits,
-                  beforeInstall: (@Sendable (RelativePath) throws -> Void)? = nil) -> MaterialExporter {
-        MaterialExporter(folder: folder, downloader: downloader, limits: limits, beforeInstall: beforeInstall)
+                  beforeInstall: (@Sendable (RelativePath) throws -> Void)? = nil,
+                  mark: (@Sendable (URL) throws -> Void)? = nil) -> MaterialExporter {
+        MaterialExporter(folder: folder, downloader: downloader, limits: limits, beforeInstall: beforeInstall,
+                         mark: mark ?? { try DownloadOriginMark.apply(to: $0) })
     }
 
     func export(_ files: [MaterialExportFile], downloader: RemoteDownloader? = nil,
                 limits: MaterialExportLimits = MaterialExportLimits(), concurrency: Int? = nil, dryRun: Bool = false,
-                beforeInstall: (@Sendable (RelativePath) throws -> Void)? = nil) async throws -> MaterialExportReport {
+                beforeInstall: (@Sendable (RelativePath) throws -> Void)? = nil,
+                mark: (@Sendable (URL) throws -> Void)? = nil) async throws -> MaterialExportReport {
         var limits = limits
         if let concurrency { limits.concurrentDownloads = concurrency }
-        return try await exporter(downloader: downloader ?? self.downloader(), limits: limits, beforeInstall: beforeInstall)
+        return try await exporter(downloader: downloader ?? self.downloader(), limits: limits,
+                                  beforeInstall: beforeInstall, mark: mark)
             .export(files, syncRoots: [syncRoot], token: Self.token, dryRun: dryRun)
     }
 

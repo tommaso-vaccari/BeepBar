@@ -56,6 +56,14 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         Change(home => home["cards"]![0]!["toWatch"] = 9);
         Expect(!ReferenceEquals(first, Find("home.course.open[0]")) && ReferenceEquals(file, Find("home.newFiles.row[0]")), "only the pane that changed is drawn again");
         Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("home.course.open[0]")), "the card keeps the keyboard when it is drawn again");
+        ((Control)Find("home.newFiles.row[0]")!).Focus(FocusState.Keyboard);
+        Change(home =>
+        {
+            var newer = home["fileRows"]![1]!.DeepClone();
+            newer["file"]!["id"] = "newer";
+            home["fileRows"]!.AsArray().Insert(0, newer);
+        });
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("home.newFiles.row[1]")), "the keyboard stays on its file when a newer one arrives");
 
         Change(home => home["cards"] = new JsonArray([.. Enumerable.Range(0, 30).Select(i => Course(home["cards"]![i % 4]!.DeepClone(), i))]));
         Expect(Find("home.course.open[29]") is not null, "thirty courses are all there");

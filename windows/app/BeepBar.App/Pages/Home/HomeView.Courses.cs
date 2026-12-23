@@ -46,19 +46,19 @@ internal sealed partial class HomeView
         switch (_layout)
         {
             case HomeLayout.Column:
-                foreach (var card in _cards) card.Height = Math.Clamp((height - 13 - 8 * (_cards.Count - 1)) / _cards.Count, 143, 176);
+                foreach (var card in _cards) card.Height = Math.Clamp((height - 13 - 8 * (_cards.Count - 1)) / _cards.Count, 143 * _scale, 176 * _scale);
                 break;
             case HomeLayout.Rows:
-                foreach (var card in _cards) card.Height = 72;
+                foreach (var card in _cards) card.Height = 72 * _scale;
                 break;
             case HomeLayout.Strip:
                 double strip = Math.Max(NarrowestStrip, (width - 22 - 10 * (_cards.Count - 1)) / _cards.Count);
-                foreach (var card in _cards) (card.Width, card.Height) = (strip, StripCard);
+                foreach (var card in _cards) (card.Width, card.Height) = (strip, StripCover + (StripCard - StripCover) * _scale);
                 Tiles(_cards.Count, GridLength.Auto);
                 break;
             case HomeLayout.Grid:
                 int columns = Math.Clamp((int)((width - 14 + 8) / (NarrowestTile + 8)), 1, _cards.Count == 1 ? 1 : 4), rows = (_cards.Count + columns - 1) / columns;
-                foreach (var card in _cards) card.Height = Math.Clamp((height - 8 - 8 * (rows - 1)) / rows, 214, 296);
+                foreach (var card in _cards) card.Height = Math.Clamp((height - 8 - 8 * (rows - 1)) / rows, 214 * _scale, 296 * _scale);
                 Tiles(columns, new GridLength(1, GridUnitType.Star));
                 break;
         }
@@ -85,6 +85,7 @@ internal sealed partial class HomeView
     {
         var open = Tinted(card.Hue, Said(card.Name, card.Meta, card.New, card.StatusText, card.ProgressLabel, card.Files, card.PendingNote, card.LastFile), $"home.course.open[{index}]", () => _session.OpenCourse(card.Id));
         AutomationProperties.SetHelpText(open, _text("open_the_course_in_beepbar_37023a"));
+        open.Tag = $"open {card.Id}";
         var content = _layout switch
         {
             HomeLayout.Strip => StripContent(card, index),
@@ -156,7 +157,7 @@ internal sealed partial class HomeView
         if (graph is not null) graph.Width = 80;
         var state = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { (UIElement?)Status(card) ?? new Border() } };
         if (graph is not null) state.Children.Add(graph);
-        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.Title, "BodyStrong"), _look.Text(card.PendingNote ?? card.ToWatch, "Caption", "Secondary") } };
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.Title, "BodyStrong"), _look.Text(card.PendingNote ?? (card.IsDone ? card.Meta : card.ToWatch), "Caption", "Secondary") } };
         var look = Look.Row(10, cover, words, state);
         look.IsHitTestVisible = false;
         look.SizeChanged += (_, e) => state.Visibility = e.NewSize.Width < 230 ? Visibility.Collapsed : Visibility.Visible;
@@ -173,7 +174,7 @@ internal sealed partial class HomeView
         if (card.Next is { } next)
         {
             var play = RoundPlay(card.Hue, 40, next.Label, $"home.course.play[{index}]", () => _session.Play(card));
-            (play.HorizontalAlignment, play.VerticalAlignment, play.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(8));
+            (play.Tag, play.HorizontalAlignment, play.VerticalAlignment, play.Margin) = ($"play {card.Id}", HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(8));
             cover.Children.Add(play);
         }
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.PendingNote ?? card.ToWatch, "Caption", "Secondary") } };
@@ -203,7 +204,7 @@ internal sealed partial class HomeView
         };
         var button = Tinted(hero.Hue, Said(hero.Label, hero.Lesson, hero.Amount), "home.hero", () => _session.OpenCourse(hero.CourseId));
         button.Content = new StackPanel { Children = { new Grid { Height = HeroCover, Children = { Cover(hero.Hue), tag, play } }, words } };
-        (button.Height, button.Padding, button.Margin, button.VerticalContentAlignment) = (HeroHeight, new Thickness(5), new Thickness(0, 1, 0, 9), VerticalAlignment.Top);
+        (button.MinHeight, button.Padding, button.Margin, button.VerticalContentAlignment) = (HeroHeight, new Thickness(5), new Thickness(0, 1, 0, 9), VerticalAlignment.Top);
         return button;
     }
 
@@ -249,7 +250,7 @@ internal sealed partial class HomeView
         {
             var summary = _look.Text(card.Summary ?? "", "CaptionStrong", card.IsDone ? "OkInk" : "Secondary");
             var line = Look.Row(6, card.IsDone ? Look.Check(11, _look.Brush("OkInk")) : null, summary, null);
-            (line.Height, line.Margin, line.IsHitTestVisible) = (height, new Thickness(4, 0, 4, 0), false);
+            (line.MinHeight, line.Margin, line.IsHitTestVisible) = (height, new Thickness(4, 0, 4, 0), false);
             return line;
         }
         Button? mark = null;
@@ -258,7 +259,7 @@ internal sealed partial class HomeView
             // Until the engine can mark a lesson for this app (#619) the click opens the course, as in the panel.
             mark = Look.Filled(Look.Line(7, Look.Check(11, _look.Brush("OkInk")), _look.Text(_text("in_class_ebe6a9"), "BodyStrong", "OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]",
                 _look.Brush("OkBackground"), () => _session.OpenCourse(card.Id));
-            (mark.Height, mark.Padding) = (height, new Thickness(11, 0, 11, 0));
+            (mark.Tag, mark.Height, mark.Padding) = ($"mark {card.Id}", height * _scale, new Thickness(11, 0, 11, 0));
             ToolTipService.SetToolTip(mark, card.MarkLabel);
         }
         return Look.Row(6, null, Play(card, next, index, height, withTitle: _layout == HomeLayout.Column, withAmount: true), mark);
@@ -272,7 +273,7 @@ internal sealed partial class HomeView
         // The title goes on for a few letters more where there is no room for both.
         if (amount is not null) row.SizeChanged += (_, e) => amount.Visibility = e.NewSize.Width < 110 ? Visibility.Collapsed : Visibility.Visible;
         var button = Stretch(_look.Raised(row, $"{next.Label}, {card.Name}", $"home.course.play[{index}]", () => _session.Play(card)));
-        (button.Height, button.Padding) = (height, new Thickness(3, 0, 9, 0));
+        (button.Tag, button.Height, button.Padding) = ($"play {card.Id}", height * _scale, new Thickness(3, 0, 9, 0));
         ToolTipService.SetToolTip(button, next.Label);
         return button;
     }

@@ -23,6 +23,9 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     /// <summary>«oggi 10:42», «ieri 18:20» or «28 nov 18:20».</summary>
     public string When(DateTimeOffset moment) => Dated(moment, "today_ab4f8c", "yesterday_e82af5");
 
+    /// <summary>«oggi 10:42», «ieri 18:20» or «sab 28 nov».</summary>
+    public string Recent(DateTimeOffset moment) => DaysAgo(moment) is 0 or 1 ? When(moment) : Weekday(moment);
+
     /// <summary>«oggi alle 10:42», «ieri alle 18:20» or «28 nov 18:20».</summary>
     public string At(DateTimeOffset moment) => Dated(moment, "today_at_fb64e5", "yesterday_at_59d352");
 

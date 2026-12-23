@@ -61,8 +61,8 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
                 if (before?.ShellState == tray?.ShellState && before?.LastSyncAt == tray?.LastSyncAt) return;
                 _source = _source with { Tray = tray };
                 break;
-            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>(), Tray = Read<TrayModel>() }; break;
-            case EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings: ReadAll(); break;
+            // Signing out forgets the courses and publishes the account alone.
+            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings: ReadAll(); break;
             default: return;
         }
         Refresh();

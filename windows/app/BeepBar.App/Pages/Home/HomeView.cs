@@ -31,7 +31,7 @@ internal sealed partial class HomeView : UserControl
             Note.TextTrimming = TextTrimming.CharacterEllipsis;
             AutomationProperties.SetHeadingLevel(Title, AutomationHeadingLevel.Level2);
             var header = Look.Row(10, Title, Note, Trailing);
-            (header.Height, header.Padding) = (HeaderHeight, new Thickness(19, 0, 19, 0));
+            (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 19, 0));
             var grid = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, Scroll } };
             Grid.SetRow(Scroll, 1);
             Root = new Border { Child = grid, CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
@@ -56,6 +56,8 @@ internal sealed partial class HomeView : UserControl
     private readonly ScrollViewer _scroll;
     private HomeLayout _layout;
     private Look _look;
+    /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
+    private double _scale = 1;
     private HomePage? _shown;
 
     public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout)
@@ -150,6 +152,7 @@ internal sealed partial class HomeView : UserControl
         if (redraw)
         {
             _look = Look.Of(this);
+            _scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
         }
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
@@ -209,6 +212,7 @@ internal sealed partial class HomeView : UserControl
             new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
             _look.Text(lesson.Amount, "Caption", "Secondary")),
             Said(lesson.CourseName, lesson.Title, lesson.Detail, lesson.Amount), $"home.toWatch.row[{index}]", () => _session.OpenCourse(lesson.CourseId));
+        button.Tag = $"lesson {lesson.Id}";
         ToolTipService.SetToolTip(button, lesson.Title);
         AutomationProperties.SetHelpText(button, _text("open_the_course_in_beepbar_37023a"));
         return button;
@@ -226,7 +230,7 @@ internal sealed partial class HomeView : UserControl
             var banner = _look.Plain(Look.Row(8, Look.Dot(8, _look.Brush("Warn")),
                 Look.Line(4, _look.Text(waiting, "CaptionStrong"), _look.Text(_text("choose_what_to_keep_2ffa54"), "Caption", "Secondary")), Chevron()),
                 $"{waiting}, {_text("choose_what_to_keep_bccf54")}", "home.newFiles.banner", _session.OpenNews);
-            (banner.Background, banner.Height, banner.Padding, banner.Margin) = (_look.Brush("Fill"), 36, new Thickness(12, 0, 12, 0), new Thickness(0, 0, 0, 4));
+            (banner.Background, banner.MinHeight, banner.Padding, banner.Margin) = (_look.Brush("Fill"), 36, new Thickness(12, 0, 12, 0), new Thickness(0, 0, 0, 4));
             rows.Children.Add(Stretch(banner));
         }
         if (page.FilesEmpty is { } empty) rows.Children.Add(Note(empty));
@@ -250,6 +254,7 @@ internal sealed partial class HomeView : UserControl
             Look.Line(10, file.IsNew ? _look.Pill(fresh, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null, _look.Text(file.Time, "Caption", "Secondary"))),
             Said(file.Name, file.Place, file.Time), id, () => _session.OpenFile(file));
         AutomationProperties.SetItemStatus(button, file.IsNew ? fresh : "");
+        button.Tag = $"file {file.Id}";
         ToolTipService.SetToolTip(button, file.Name);
         button.ContextFlyout = new MenuFlyout
         {
@@ -270,7 +275,7 @@ internal sealed partial class HomeView : UserControl
     private Button Row(FrameworkElement content, string name, string id, Action click)
     {
         var button = _look.Plain(content, name, id, click);
-        (button.Height, button.Padding) = (RowHeight, new Thickness(8, 0, 10, 0));
+        (button.MinHeight, button.Padding) = (RowHeight, new Thickness(8, 0, 10, 0));
         return Stretch(button);
     }
 
@@ -319,15 +324,19 @@ internal sealed partial class HomeView : UserControl
         UpdateLayout();
         if (IsInside(focused) || !_session.IsActive) return; // or the focus would bring the window with it
         // WinUI has already moved it to whatever came next.
-        (Find(this, AutomationProperties.GetAutomationId(focused)) ?? Find(this, "home.course.open[0]"))?.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
+        string id = AutomationProperties.GetAutomationId(focused);
+        // The same lesson, file or course, wherever it is now: Enter must not open another one. Else the same place.
+        var again = (focused.Tag is string item ? Find(this, control => control.Tag is string tag && tag == item) : null)
+            ?? Find(this, control => AutomationProperties.GetAutomationId(control) == id) ?? Find(this, control => AutomationProperties.GetAutomationId(control) == "home.course.open[0]");
+        again?.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
 
-        static Control? Find(DependencyObject parent, string id)
+        static Control? Find(DependencyObject parent, Predicate<Control> wanted)
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
             {
                 var child = VisualTreeHelper.GetChild(parent, i);
-                if (child is Control control && AutomationProperties.GetAutomationId(control) == id) return control;
-                if (Find(child, id) is { } found) return found;
+                if (child is Control control && wanted(control)) return control;
+                if (Find(child, wanted) is { } found) return found;
             }
             return null;
         }

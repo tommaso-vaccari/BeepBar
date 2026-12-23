@@ -21,6 +21,7 @@ internal sealed class Values<T>(IEnumerable<T> items) : IReadOnlyList<T>, IEquat
 /// <param name="Amount">«62%», or how long it is when nobody started it.</param>
 internal sealed record HomeNext(string Verb, string Title, string Amount, bool NeedsSignIn, string Label);
 
+/// <param name="ToWatch">«10 da guardare», empty for a finished course: its status says it.</param>
 /// <param name="New">«1 nuova», empty without new lessons.</param>
 /// <param name="Files">«3 file», empty without new files.</param>
 /// <param name="StatusText">Null for a course without lessons, or whose list is not here.</param>
@@ -70,7 +71,7 @@ internal sealed class HomeBuilder(EngineText text)
             Hero(next, tray),
             home is null || cards.Length > 0 ? null
                 : text[account?.State == AccountState.Connected ? "no_synced_courses_choose_which_to_sync_from_not_64be14" : "sign_in_to_webeep_to_see_your_courses_02c456"],
-            tray?.ShellState != TrayShellState.Norec && settings?.MoodleSite is null or "polimi", // the only university with recordings
+            ShowsLessons(home, tray, settings),
             new(lessons.Select(lesson => Lesson(lesson, names))),
             home is null || lessons.Length > 0 ? null
                 : text[cards.Any(card => card.LessonsState == HomeCardsItemLessonsState.Failed) ? "lessons_are_not_up_to_date_bbef31"
@@ -84,6 +85,19 @@ internal sealed class HomeBuilder(EngineText text)
             new(files), new((home?.OtherFileRows ?? []).Select(row => File(row.CourseId, row.File, names))),
             home is null || files.Length > 0 || waiting > 0 ? null : text[total == 0 ? "no_materials_available_ba7a02" : "no_new_files_since_the_last_sync_d68644"]);
     }
+
+    /// <summary>
+    /// The Mac shows the list when recordings are on, which no read model says. The state of the tray says it only when
+    /// nothing else is going on: in the others, courses with lessons do.
+    /// </summary>
+    private static bool ShowsLessons(HomeModel? home, TrayModel? tray, SettingsModel? settings) =>
+        settings?.MoodleSite is null or "polimi" // the only university with recordings
+        && tray?.ShellState switch
+        {
+            TrayShellState.Norec => false,
+            null or TrayShellState.Ok or TrayShellState.Polimi => true,
+            _ => home is null || home.LessonRows.Length > 0 || home.Cards.Any(card => card.HasLessons || card.IsPending),
+        };
 
     private static CourseLesson? Next(HomeCardsItem card, HomePage.Source source) =>
         card.NextLessonId is { } id ? source.Course.GetValueOrDefault(card.CourseId)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) : null;
@@ -102,7 +116,7 @@ internal sealed class HomeBuilder(EngineText text)
             : pending || lessons ? null : card.NewFiles == 0 ? text["nothing_new_904484"] : files;
         long finished = card.Total - card.ToWatch;
         return new HomeCard(card.CourseId, card.ShortName, PanelModelBuilder.Title(card), card.Name, card.HueIndex, meta,
-            !lessons ? meta : done ? text["caught_up_6d0c8c"] : text.Format("to_watch_bb659b", card.ToWatch),
+            !lessons ? meta : done ? "" : text.Format("to_watch_bb659b", card.ToWatch),
             card.NewLessons == 0 ? "" : text.Plural("new_68e262_one", "new_68e262_other", card.NewLessons),
             card.NewFiles == 0 ? "" : text.Plural("file_de516f_one", "file_de516f_other", card.NewFiles), card.NewLessons + card.NewFiles,
             card.Status, pending || !lessons ? null : text[PanelModelBuilder.Key(card.Status)], finished, card.Total,
@@ -129,7 +143,7 @@ internal sealed class HomeBuilder(EngineText text)
 
     private string Verb(CourseLesson lesson) => text[lesson.Fraction > 0 ? "resume_2f25ef" : "start_3abbe1"];
     private static string Length(long? minutes) => minutes is { } known ? PanelModelBuilder.Duration(known) : "";
-    private string Left(long minutes, double fraction) => text.Format("left_8e5ef6", PanelModelBuilder.Duration((long)Math.Round(minutes * (1 - Math.Clamp(fraction, 0, 1)))));
+    private string Left(long minutes, double fraction) => text.Format("left_8e5ef6", PanelModelBuilder.Duration((long)Math.Round(minutes * (1 - Math.Clamp(fraction, 0, 1)), MidpointRounding.AwayFromZero)));
 
     /// <summary>The lesson in progress, else one to start: of several, the most recent.</summary>
     private HomeHero? Hero(IEnumerable<(HomeCardsItem Card, CourseLesson? Lesson)> next, TrayModel? tray)
@@ -159,7 +173,7 @@ internal sealed class HomeBuilder(EngineText text)
     {
         var card = names.GetValueOrDefault(course);
         return new HomeFileRow(file.Id, course, file.Name, file.Extension, EngineText.Join(card?.ShortName, file.Folder), card?.HueIndex ?? 0,
-            file.State == HomeMaterialState.New, text.When(file.Modified), file.Path);
+            file.State == HomeMaterialState.New, text.Recent(file.Modified), file.Path);
     }
 
     /// <summary>What keeps the page from being true. Files that wait for a choice have their own line, among the files.</summary>

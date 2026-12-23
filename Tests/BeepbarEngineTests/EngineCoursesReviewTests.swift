@@ -292,6 +292,8 @@ extension EngineCoursesTests {
         #expect(!engine.snapshot().isShutDown)
         install.scopes.releaseUpsert()
         await until(engine, recorder) { $0.isShutDown }
+        // The snapshot says shut down before the event is delivered.
+        await recorder.wait(for: .shutdownReady, generation: 1)
         #expect(recorder.recorded.last?.event == .shutdownReady)
         #expect(install.scopes.log.contains("upsert-done:2"), "shutdown was announced before the write finished")
         #expect(try await install.database.scope(rootID: install.rootID, courseID: 2)?.enabled == true)

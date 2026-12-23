@@ -124,6 +124,17 @@ struct AgentCLIDownloadTests {
         await cli.accountChanged()
         #expect(await cli.operations.map(\.state) == ["running"])
         let task = try #require(await cli.operations.first?.task)
+        let files = world.exports.appendingPathComponent("files")
+        /// Every file under the export folder, hidden ones included.
+        func written() -> [String] {
+            (FileManager.default.enumerator(atPath: files.path)?.compactMap { $0 as? String } ?? []).filter {
+                var isFolder: ObjCBool = false
+                return FileManager.default.fileExists(atPath: files.appendingPathComponent($0).path, isDirectory: &isFolder)
+                    && !isFolder.boolValue
+            }
+        }
+        // The transfer's stage, so that finding nothing afterwards means something.
+        #expect(written().count == 1)
         world.context.account = .notConnected
         world.context.accountEpoch = 2
         await cli.accountChanged()
@@ -133,9 +144,7 @@ struct AgentCLIDownloadTests {
         #expect(try cliCode(response) == "state_changed")
         #expect(response.exitCode == 4)
         #expect(await cli.operations.isEmpty)
-        let files = world.exports.appendingPathComponent("files")
-        let left = FileManager.default.enumerator(atPath: files.path)?.compactMap { $0 as? String }.filter { $0.hasSuffix(".pdf") }
-        #expect((left ?? []) == [])
+        #expect(written() == [])
     }
 
     @Test func theDownloadFolderStaysOutOfTheSyncFolder() async throws {

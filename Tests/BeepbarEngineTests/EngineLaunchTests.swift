@@ -324,6 +324,26 @@ import Testing
         #expect(engine.snapshot().sync.phase == .failed(.local(RootOwnershipMessages.unavailable(.databaseUnavailable))))
     }
 
+    @Test func aGrantBeforeAnyListLoadsTheSavedNames() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let (engine, recorder) = await start(install)
+        let first = PlainGate(), second = PlainGate()
+        install.scopes.holdNextScopeRead(first)
+        var reads = scopeReads(install)
+        #expect(engine.submit(.refreshCourses) == .ok)
+        try await scopeReadStarted(install, after: reads)
+        reads = scopeReads(install)
+        install.scopes.holdNextScopeRead(second)
+        first.open()
+        try await scopeReadStarted(install, after: reads)
+        let folders = await engine.courseRuntime.folders
+        #expect(folders[1] == "Analisi I")
+        second.open()
+        await helpers.until(engine, recorder) { !$0.courses.isLoading && $0.courses.freshness == .current }
+    }
+
     // MARK: Unfinished work on a granted folder
 
     @Test func aFolderGrantedBlockedByARunOffersToAbandonItsModuleMoves() async throws {

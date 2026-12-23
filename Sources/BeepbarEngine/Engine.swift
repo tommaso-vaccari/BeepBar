@@ -43,6 +43,10 @@ public enum EngineCommand: Sendable, Equatable {
     case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Asks Moodle for the enrolled courses; the confirmed list replaces a saved one (#98).
     case refreshCourses
+    /// Whether the host is showing the course list; not visible until told. While visible the engine
+    /// refreshes a list older than five minutes or in error (after the running sync, if any) and watches
+    /// for the network after a connection failure.
+    case setCourseListVisible(Bool)
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
@@ -367,6 +371,7 @@ public actor BeepbarEngine {
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
     var courseRuntime = CourseRuntime()
+    var listVisibility = CourseListVisibility()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
@@ -593,7 +598,7 @@ public actor BeepbarEngine {
             guard box.read().sync.schedule.isWanted else { return .state }
         case .acknowledgeNotifications(let id):
             guard id >= 0, id <= box.read().notifications.lastID else { return .invalidArgument }
-        case .cancelSync:
+        case .cancelSync, .setCourseListVisible:
             break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
@@ -748,6 +753,9 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
+        case .setCourseListVisible(let visible):
+            setCourseListVisible(visible)
+            event = .courses
         case .setCourseColor(let id, let hue):
             rejection = setCourseColor(id, hue: hue).rejection
             event = .courses
@@ -898,6 +906,7 @@ public actor BeepbarEngine {
         state.root = rootSnapshot
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
+        for event in startDueCourseRefresh() where !events.contains(event) { events.append(event) }
         reconcileIdlePhase()
         reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
@@ -1035,6 +1044,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .wait: "wait"
         case .completeLogin: "completeLogin"
         case .refreshCourses: "refreshCourses"
+        case .setCourseListVisible: "setCourseListVisible"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"

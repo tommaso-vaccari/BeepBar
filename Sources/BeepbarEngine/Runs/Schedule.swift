@@ -317,10 +317,9 @@ extension BeepbarEngine {
     }
 
     /// 4.0.x `watchForNetworkReturn` (#168): a course list that failed for the connection is asked for
-    /// again when the network comes back. The 4.0.x "window is open" condition has no engine
-    /// counterpart: the engine asks, the host decides whether to show it.
+    /// again when the network comes back, only while the list is visible (`.setCourseListVisible`).
     func startCourseWatch() {
-        guard courseRuntime.watch == nil, !state.isShutDown, !intake.isShuttingDown, state.account.state == .connected else { return }
+        guard listVisibility.visible, courseRuntime.watch == nil, !state.isShutDown, !intake.isShuttingDown, state.account.state == .connected else { return }
         let watch = makeWatch(.courses)
         courseRuntime.watch = watch
         courseWatchBox.set(watch.task)
@@ -369,6 +368,8 @@ extension BeepbarEngine {
     /// engine's, serialised like any other. Internal for the tests of that window.
     func networkChanged(_ network: NetworkSnapshot, watch id: UInt64, _ retry: NetworkRetry) {
         guard var watch = watch(retry), watch.id == id, !watch.retryQueued, !state.isShutDown else { return }
+        // 4.0.x loads no list while recovery is blocked.
+        if retry == .courses, state.courses.recoveryBlocked { return }
         let inFlight = retry == .schedule ? scheduleRuntime.isReadingNetwork || isAutomaticRunActive : state.courses.isLoading
         watch.missed = inFlight ? network : nil
         if !inFlight {

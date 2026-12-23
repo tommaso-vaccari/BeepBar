@@ -242,6 +242,7 @@ extension BeepbarEngine {
             state.courses.freshness = .current
             state.courses.isLoading = false
             state.courses.loadError = nil
+            courseListConfirmed()
             rebuildCourseSnapshot()
             if state.account.state == .expired {
                 // Moodle accepted the token again.
@@ -285,6 +286,8 @@ extension BeepbarEngine {
                 replayMissedChange(.courses)
             } else if !forRun {
                 startCourseWatch()
+            } else if listVisibility.visible {
+                listVisibility.wantsRefresh = true
             }
         }
         events.append(.courses)
@@ -404,6 +407,8 @@ extension BeepbarEngine {
     /// has already bumped the account epoch.
     func forgetCourses() {
         stopCourseWatch()
+        listVisibility.wantsRefresh = false
+        listVisibility.confirmation = nil
         courseRuntime.refreshSerial += 1
         courseRuntime.list = []
         courseRuntime.folders = [:]

@@ -390,25 +390,47 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
-#if false // A folder that does not exist is not authorized now, so nothing is read: the assertions would change (engine: aGoodReadClearsAFailedReadAndNotAFailedAction). Pending the lead's decision.
     /// P2 regression: recovering a previously unavailable root clears a read failure. Action
     /// failures have a separate lifetime and are not erased by their own follow-up refresh.
     @Test func successfulRefreshClearsReadFailure() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let unavailable = fixture.directory.appendingPathComponent("recovered-root")
-        let controller = WeBeepAuthenticationController(testRootURL: unavailable,
-            database: fixture.database, rootID: fixture.rootID, deleteCredential: {})
-        await controller.refreshCourseMaterials()
+        let controller = await controllerReadingTheRealFolder(fixture)
+        let away = fixture.directory.appendingPathComponent("away")
+        // The disk goes while BeepBar runs: the read says so, never an empty list.
+        try FileManager.default.moveItem(at: fixture.root, to: away)
+        await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsProblem == .unavailable)
-        try await Task.detached {
-            try FileManager.default.createDirectory(at: unavailable, withIntermediateDirectories: true)
-        }.value
-        await controller.refreshCourseMaterials()
+        #expect(controller.courseMaterialsFiles[1] == nil)
+        try FileManager.default.moveItem(at: away, to: fixture.root)
+        await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsProblem == nil)
-        #expect(controller.courseMaterialsFiles[1]?.isEmpty == true)
+        #expect(controller.courseMaterialsFiles[1]?.map(\.path) == ["Slides/Notes.pdf"])
         await fixture.remove()
     }
-#endif
+
+    /// A folder that is missing at launch is named, with the folder's question as the way out; it is
+    /// never listed as an empty course.
+    @Test func aFolderMissingAtLaunchIsSaidNotListedAsEmpty() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        // An earlier launch records the folder for this account.
+        _ = await controllerReadingTheRealFolder(fixture)
+        try FileManager.default.moveItem(at: fixture.root, to: fixture.directory.appendingPathComponent("away"))
+        let controller = await controllerReadingTheRealFolder(fixture)
+        #expect(controller.rootMessage?.italian.hasPrefix("La cartella non è raggiungibile.") == true)
+        #expect(controller.rootPrompt != nil && controller.rootURL == nil)
+        await controller.refreshCourseMaterials(courseID: 1)
+        #expect(controller.courseMaterialsFiles[1] == nil && controller.courseMaterialsProblem == nil)
+        await fixture.remove()
+    }
+
+    private func controllerReadingTheRealFolder(_ fixture: MaterialsWiringFixture) async -> WeBeepAuthenticationController {
+        let account = FakeAccount(courses: [(1, "Synthetic")])
+        let controller = WeBeepAuthenticationController(testRootURL: fixture.root, database: fixture.database,
+            rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+            credentialVault: account.vault, deleteCredential: {})
+        await controller.loadEngineCoursesForTesting()
+        return controller
+    }
 
     /// P1 restart regression: an expired stored token can be renewed without first restoring
     /// siteInfo. Exclusions are in the database; Undo remains memory-only.

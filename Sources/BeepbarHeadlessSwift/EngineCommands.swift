@@ -65,6 +65,14 @@ func boolean(_ value: Int32) -> Bool? {
     }
 }
 
+// MARK: Agent access
+
+/// The only way to change "Allow agents": no command of the agent CLI does.
+@_cdecl("beepbar_settings_set_agent_access")
+public func beepbarSettingsSetAgentAccess(_ engine: UnsafeMutableRawPointer?, _ enabled: Int32) -> Int32 {
+    submit(to: engine) { boolean(enabled).map { .updateSettings([.agentAccess($0)]) } }
+}
+
 // MARK: Sync runs
 
 @_cdecl("beepbar_engine_sync_start")

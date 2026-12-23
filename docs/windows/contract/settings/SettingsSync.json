@@ -8,6 +8,7 @@
   },
   "dataSaver": true,
   "notificationsEnabled": false,
+  "agentAccess": false,
   "moodleSite": "polimi",
   "rootPath": "C:\\Users\\student\\BeepBar",
   "onboardingCompleted": true,

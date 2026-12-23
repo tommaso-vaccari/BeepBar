@@ -19,6 +19,9 @@ public protocol CourseScopeStore: Sendable {
     func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool
     func scopes(rootID: UUID) async throws -> [SyncScope]
     func upsertScope(_ scope: SyncScope) async throws
+    /// Turns every course of `rootID` off, keeping folder names, directory identities and exclusions.
+    /// Does nothing when the root is not registered.
+    func disableScopes(rootID: UUID) async throws
     /// Renames the course's folder on disk and in the database (`CourseFolderRenamer`). Throws
     /// `PendingCourseFolderRenameError` when an earlier rename of this root is still unfinished.
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws

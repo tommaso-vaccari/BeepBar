@@ -117,7 +117,7 @@ public struct AgentCLIDependencies: Sendable {
 /// answer is kept in memory for `cacheLifetime`, for the account and site it was read for only.
 public actor AgentCLI {
     /// Settings key of "Allow agents"; absent means off.
-    public static let allowedSettingsKey = EngineSettings.Key.prefix + "agent-access.v1"
+    public static let allowedSettingsKey = EngineSettings.Key.agentAccess
     /// Long enough for a listing over more courses than one minute of requests can read to finish
     /// on a second try.
     static let cacheLifetime: TimeInterval = 300
@@ -178,11 +178,21 @@ public actor AgentCLI {
     var enrolments: [Enrolment] = []
     /// When a confirmation was asked, over the last hour, whatever the account.
     var confirmationsAsked: [Date] = []
+    /// Set by `shutdown()`. Checked right before anything that outlives its command is started.
+    private(set) var isShutDown = false
     private var isRequesting = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
     public init(dependencies: AgentCLIDependencies) {
         self.dependencies = dependencies
+    }
+
+    /// The engine is going: downloads stop and pending dialogs are cancelled. For good: a command
+    /// still on the actor, or one that arrives later, starts nothing.
+    package func shutdown() {
+        isShutDown = true
+        dropOperations()
+        dropEnrolments()
     }
 
     /// `argvJSON` is a JSON array of strings, the arguments after the program name.
@@ -195,6 +205,7 @@ public actor AgentCLI {
         let context = dependencies.context()
         var session: Session?
         do {
+            guard !isShutDown else { throw AgentCLIError.cancelled }
             let command = try AgentCLICommand(arguments)
             guard context.isAllowed else { throw AgentCLIError.agentAccessDisabled }
             // Where the app cannot ask the user (#602) no enrolment is possible, whatever the account.
@@ -227,21 +238,33 @@ public actor AgentCLI {
         }
     }
 
+    /// The host forwards each `.account` event of the engine here, so that a sign-out or another account
+    /// stops the download in transfer at once instead of at the next file or command (#662). Events that
+    /// leave the account and site as they were change nothing.
+    package func accountChanged() {
+        // Before the first command there is nothing to stop.
+        if scope != nil { move(to: scope(of: dependencies.context())) }
+    }
+
     // MARK: Session
 
     func scope(of context: AgentCLIContext) -> Scope {
         Scope(siteID: context.siteID, accountEpoch: context.accountEpoch)
     }
 
+    /// Nothing asked for another account or site stays: what was cached, downloading or waiting for the user.
+    private func move(to next: Scope) {
+        guard scope != next else { return }
+        scope = next
+        cache = [:]
+        api = nil
+        dropOperations()
+        dropEnrolments()
+    }
+
     private func open(_ context: AgentCLIContext) throws -> Session {
         let next = scope(of: context)
-        if scope != next {
-            scope = next
-            cache = [:]
-            api = nil
-            dropOperations()
-            dropEnrolments()
-        }
+        move(to: next)
         guard context.account == .connected else {
             cache = [:]
             throw AgentCLIError.signInExpired
@@ -275,6 +298,7 @@ public actor AgentCLI {
         if !refresh, let hit: (Value, Date) = cached(key, in: session) { return hit }
         try Task.checkCancellation()
         try requireCurrent(session)
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         try throttle.record(at: dependencies.now())
         let value = try await load(session.api, session.token)
         try requireCurrent(session)

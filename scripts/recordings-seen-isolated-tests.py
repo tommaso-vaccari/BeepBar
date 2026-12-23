@@ -31,7 +31,7 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
     app = fixture / "Sources/BeepbarApp"
     app.mkdir(parents=True)
     for name in (
-        "RecordingsController.swift", "RecordingsSessionStore.swift", "RecordingsStudyState.swift",
+        "RecordingsController.swift", "RecordingsSessionStore.swift", "WatchlistPreviewBrowser.swift",
         "RecmanWebSession.swift", "WebexURLSessionTransport.swift",
         "RecordingPlayerController.swift", "RecordingPlayerControls.swift", "RecordingNowPlaying.swift",
         "PlayerZoom.swift", "RecordingsWatchProgressModel.swift",

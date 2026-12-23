@@ -52,8 +52,29 @@ static int wait_for_event(seen_t *seen, int32_t event) {
     return 0;
 }
 
+/* One agent CLI command: what its callback received. */
+typedef struct {
+    int calls;
+    int32_t exit_code;
+    char json[512];
+} reply_t;
+static void on_reply(void *context, int32_t exit_code, const char *json) {
+    reply_t *reply = (reply_t *)context;
+    reply->exit_code = exit_code;
+    strncpy(reply->json, json, sizeof(reply->json) - 1);
+    __atomic_add_fetch(&reply->calls, 1, __ATOMIC_RELEASE);
+}
+static int wait_for_reply(reply_t *reply) {
+    for (int i = 0; i < 1000; ++i) {
+        if (__atomic_load_n(&reply->calls, __ATOMIC_ACQUIRE) == 1) return 1;
+        pause_short();
+    }
+    return 0;
+}
+
 /* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
 static void *const exported[] = {
+    (void *)beepbar_cli_execute, (void *)beepbar_settings_set_agent_access,
     (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
@@ -85,9 +106,9 @@ static int escape_path(char *out, size_t cap, const char *in) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     CHECK(exported[0] != NULL);
-    /* 0.2 = (0 << 16) | 2, and the shell and DLL agree. */
+    /* 0.3 = (0 << 16) | 3, and the shell and DLL agree. */
     CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
-    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 2u));
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 3u));
 
     /* Config rejections are portable: they come before any platform work. */
     int32_t status = -999;
@@ -233,7 +254,36 @@ int main(int argc, char **argv) {
         pause_short();
     }
     CHECK(again != NULL && status == BEEPBAR_OK);
+    /* Agent CLI: off until the typed setter turns it on; arguments are checked before any callback. */
+    reply_t off = {0}, unknown = {0}, signed_out = {0};
+    CHECK(beepbar_cli_execute(again, NULL, on_reply, &off) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_cli_execute(again, "[]", NULL, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &off) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&off));
+    CHECK(off.exit_code == 1 && strstr(off.json, "\"agent_access_disabled\"") != NULL);
+    CHECK(beepbar_settings_set_agent_access(again, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_access(again, 1) == BEEPBAR_OK);
+    int allowed = 0;
+    for (int i = 0; i < 1000 && !allowed; ++i) {
+        CHECK(beepbar_engine_read(again, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
+        allowed = strstr(json, "\"agentAccess\":true") != NULL;
+        beepbar_string_free(json);
+        if (!allowed) pause_short();
+    }
+    CHECK(allowed);
+    CHECK(beepbar_cli_execute(again, "[\"settings\",\"set\",\"agent-access\",\"false\"]", on_reply, &unknown) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&unknown));
+    CHECK(unknown.exit_code == 2 && strstr(unknown.json, "\"invalid_arguments\"") != NULL);
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &signed_out) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&signed_out));
+    CHECK(signed_out.exit_code == 1 && strstr(signed_out.json, "\"sign_in_expired\"") != NULL);
+    CHECK(beepbar_settings_set_agent_access(again, 0) == BEEPBAR_OK);
+
+    /* destroy returns only after the callback of a command in flight: answered or cancelled, once. */
+    reply_t last = {0};
+    CHECK(beepbar_cli_execute(again, "[\"operations\"]", on_reply, &last) == BEEPBAR_OK);
     beepbar_engine_destroy(again);
+    CHECK(__atomic_load_n(&last.calls, __ATOMIC_ACQUIRE) == 1);
     return 0;
 #endif
 }

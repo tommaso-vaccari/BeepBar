@@ -10,13 +10,13 @@ public class ShellRouterTests
     public void Back_returns_to_the_pages_in_reverse_order()
     {
         var router = new ShellRouter();
-        Assert.False(router.CanGoBack);
+        Assert.False(router.CanGoBack(_ => true));
         router.Go(News);
         router.Go(ShellPage.Course(101));
         router.Back(_ => true);
         Assert.Equal(News, router.Page);
         router.Back(_ => true);
-        Assert.Equal((Home, false), (router.Page, router.CanGoBack));
+        Assert.Equal((Home, false), (router.Page, router.CanGoBack(_ => true)));
         router.Back(_ => true);
         Assert.Equal(Home, router.Page);
     }
@@ -26,7 +26,7 @@ public class ShellRouterTests
     {
         var router = new ShellRouter();
         router.Go(Home);
-        Assert.False(router.CanGoBack);
+        Assert.False(router.CanGoBack(_ => true));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public class ShellRouterTests
         router.Go(ShellPage.Course(101));
         router.Go(News);
         router.Back(page => page != ShellPage.Course(101)); // News, under the course, is where we are
-        Assert.Equal((Home, false), (router.Page, router.CanGoBack));
+        Assert.Equal((Home, false), (router.Page, router.CanGoBack(_ => true)));
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class ShellRouterTests
         router.Go(ShellPage.Course(101));
         router.Go(News);
         router.Back(page => page == News);
-        Assert.Equal((News, false), (router.Page, router.CanGoBack));
+        Assert.Equal((News, false), (router.Page, router.CanGoBack(_ => true)));
     }
 
     [Fact]
@@ -56,7 +56,7 @@ public class ShellRouterTests
         var router = new ShellRouter();
         for (int i = 0; i < 2 * ShellRouter.HistoryLimit; i++) router.Go(i % 2 == 0 ? Watchlist : News);
         int steps = 0;
-        while (router.CanGoBack) { router.Back(_ => true); steps++; }
+        while (router.CanGoBack(_ => true)) { router.Back(_ => true); steps++; }
         Assert.Equal(ShellRouter.HistoryLimit, steps);
     }
 }

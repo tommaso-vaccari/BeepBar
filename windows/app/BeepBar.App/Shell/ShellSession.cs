@@ -62,7 +62,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
 
     public void Back()
     {
-        _router.Back(page => page != _shown?.Page && _model?.Shows(page) == true);
+        _router.Back(page => page != _shown?.Page && _model?.Shows(page) == true); // the same rule as CanGoBack below
         if (_open) Refresh();
     }
 
@@ -93,7 +93,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         // Never an empty window: a page whose course is gone gives way to Home, and comes back with it.
         var page = _model.Shows(_router.Page) ? _router.Page : ShellPage.Home;
         var (title, subtitle) = builder.Header(page, _model);
-        var content = new ShellContent(_model, page, title, subtitle, _router.CanGoBack);
+        var content = new ShellContent(_model, page, title, subtitle, _router.CanGoBack(behind => behind != page && _model.Shows(behind)));
         if (content == _shown) return; // the progress of a sync, for example, is not in this window
         _shown = content;
         Changed?.Invoke(content);

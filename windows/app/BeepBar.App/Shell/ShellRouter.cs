@@ -16,7 +16,9 @@ internal sealed class ShellRouter
     private readonly List<ShellPage> _history = [];
 
     public ShellPage Page { get; private set; } = ShellPage.Home;
-    public bool CanGoBack => _history.Count > 0;
+
+    /// <summary>Whether <see cref="Back"/> would lead anywhere.</summary>
+    public bool CanGoBack(Func<ShellPage, bool> isValid) => _history.Exists(page => page != Page && isValid(page));
 
     public void Go(ShellPage target)
     {

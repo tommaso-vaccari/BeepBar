@@ -220,6 +220,16 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(ShellPageKind.News, Shown.Page.Kind);
     }
 
+    [Fact]
+    public void There_is_no_way_back_when_it_leads_nowhere()
+    {
+        var session = Session();
+        session.Go(ShellPage.Course(101));
+        Assert.True(Shown.CanGoBack);
+        Publish(session, Model.Courses, EngineEventKind.Courses, courses => courses["courses"]![0]!["isEnabled"] = false);
+        Assert.Equal((ShellPage.Home, false), (Shown.Page, Shown.CanGoBack));
+    }
+
     [Theory]
     [InlineData("it", "en-US", "mercoledì 2 dicembre")]
     [InlineData("en", "it-IT", "Wednesday, December 2")]

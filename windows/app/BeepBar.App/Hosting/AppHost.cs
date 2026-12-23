@@ -129,10 +129,9 @@ internal sealed partial class AppHost
 
     private FrameworkElement BuildPanel(TrayHost tray)
     {
-        var panel = new TrayPanel(_panel, _strings.GetString);
+        var panel = new TrayPanel(_panel, _strings.GetString, _look.Theme.ToElementTheme());
         panel.Redrawn += tray.Resize;
         tray.PanelOpening += panel.Opening;
-        panel.Root.RequestedTheme = _look.Theme.ToElementTheme();
         return _panelRoot = panel.Root;
     }
 

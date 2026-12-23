@@ -16,11 +16,21 @@ struct AgentCLIMaterialsRequest: Equatable {
     var refresh = false
 }
 
+struct AgentCLIDownloadRequest: Equatable {
+    /// Material ids as `materials` lists them. Order kept, no duplicates.
+    var ids: [String]
+    var dryRun = false
+    var wait = false
+}
+
 enum AgentCLICommand: Equatable {
     case searchCourses(text: String, paging: AgentCLIPaging)
     case courseInfo(id: Int64)
     case enrol(id: Int64)
     case materials(AgentCLIMaterialsRequest)
+    case download(AgentCLIDownloadRequest)
+    /// Without an id, every operation of this run of the app.
+    case operations(id: UUID?, wait: Bool)
 
     /// Host transports cap the same way; the engine does not rely on them.
     static let maximumArguments = 256
@@ -44,6 +54,8 @@ enum AgentCLICommand: Equatable {
         var rest = arguments.filter { $0 != "--json" }[...]
         switch rest.popFirst() {
         case "materials": self = .materials(try Self.materials(&rest))
+        case "download": self = .download(try Self.download(&rest))
+        case "operations": self = try Self.operations(&rest)
         case "courses":
             switch rest.popFirst() {
             case "search": self = try Self.search(&rest)
@@ -93,6 +105,42 @@ enum AgentCLICommand: Equatable {
         }
         guard let text, !text.isEmpty, text.utf8.count <= 256 else { throw AgentCLIError.invalidArguments }
         return .searchCourses(text: text, paging: AgentCLIPaging(offset: offset ?? 0, limit: limit ?? defaultSearchLimit))
+    }
+
+    /// The course a material id belongs to: `m:<course>:<module>:<hash>`.
+    static func courseID(ofMaterial id: String) -> Int64? {
+        let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == "m", let course = Int64(parts[1]), course > 0 else { return nil }
+        return course
+    }
+
+    private static func download(_ rest: inout ArraySlice<String>) throws -> AgentCLIDownloadRequest {
+        var request = AgentCLIDownloadRequest(ids: [])
+        var seen: Set<String> = []
+        while let argument = rest.popFirst() {
+            switch argument {
+            case "--dry-run" where !request.dryRun: request.dryRun = true
+            case "--wait" where !request.wait: request.wait = true
+            default:
+                guard courseID(ofMaterial: argument) != nil else { throw AgentCLIError.invalidArguments }
+                if seen.insert(argument).inserted { request.ids.append(argument) }
+            }
+        }
+        guard !request.ids.isEmpty else { throw AgentCLIError.invalidArguments }
+        return request
+    }
+
+    private static func operations(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
+        var id: UUID?
+        var wait = false
+        while let argument = rest.popFirst() {
+            if argument == "--wait", !wait { wait = true }
+            else if id == nil, let value = UUID(uuidString: argument) { id = value }
+            else { throw AgentCLIError.invalidArguments }
+        }
+        // There is nothing to wait for without naming the operation.
+        guard id != nil || !wait else { throw AgentCLIError.invalidArguments }
+        return .operations(id: id, wait: wait)
     }
 
     private static func materials(_ rest: inout ArraySlice<String>) throws -> AgentCLIMaterialsRequest {

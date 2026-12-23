@@ -16,6 +16,9 @@ internal sealed class ModuleFoldersView
     private readonly TextBlock _course;
     private readonly StackPanel _top = new() { Spacing = 12 }, _lists = new() { Spacing = 8 };
     private ModuleFoldersPage? _shown;
+    private ItemsRepeater? _modules;
+    /// <summary>What had the keyboard before the engine began to work and every button of the list went off.</summary>
+    private string? _lost;
 
     public Sheet Sheet { get; }
 
@@ -40,16 +43,35 @@ internal sealed class ModuleFoldersView
         _course.Text = page.Course;
         if (before is null || before.Problem != page.Problem || before.IsLoading != page.IsLoading || before.Plan != page.Plan || before.IsWorking != page.IsWorking || before.CanChange != page.CanChange) Top(page);
         // The rows only when they change: the list would go back to its first row.
-        if (before is null || !before.Modules.Equals(page.Modules) || !before.Gone.Equals(page.Gone) || before.IsLoading != page.IsLoading || before.Editing != page.Editing || before.CanChange != page.CanChange) Lists(page);
+        bool again = before is null || !before.Modules.Equals(page.Modules) || !before.Gone.Equals(page.Gone) || before.IsLoading != page.IsLoading || before.Editing != page.Editing || before.CanChange != page.CanChange;
+        if (again) Lists(page);
         if (before is null) return;
         if (page.Plan is not null && page.Plan != before.Plan)
         {
             Sheet.ScrollToTop();
+            _lost = null;
             Sheet.Focus("modules.plan.apply");
             Sheet.Say($"{page.Plan.Title}. {page.Plan.Summary}");
+            return;
         }
-        else if (page.Editing is { } module && page.Editing != before.Editing) Sheet.Focus($"modules.folder[{module}]");
-        else if (focused is not null) Sheet.Focus(focused);
+        string? wanted = page.Editing != before.Editing ? page.Editing is { } opened ? $"modules.folder[{opened}]" : $"modules.edit[{before.Editing}]" : _lost ?? focused;
+        if (wanted is null) return;
+        if (again && (page.Editing ?? Module(wanted)) is { } module) Bring(page, module);
+        _lost = Sheet.Focus(wanted, page.Editing is { } editing ? $"modules.folder[{editing}]" : null) ? null : wanted;
+
+        static long? Module(string id) => id.IndexOf('[') is > 0 and var at && long.TryParse(id.AsSpan(at + 1).TrimEnd(']'), out long found) ? found : null;
+    }
+
+    /// <summary>A list that is made again starts from its first row, and makes only the rows in sight.</summary>
+    private void Bring(ModuleFoldersPage page, long module)
+    {
+        int index = page.Modules.ToList().FindIndex(row => row.Id == module);
+        if (_modules is not { XamlRoot: not null } list || index < 0) return;
+        list.UpdateLayout();
+        var row = list.GetOrCreateElement(index);
+        list.UpdateLayout();
+        row.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = .5 });
+        list.UpdateLayout();
     }
 
     private void Top(ModuleFoldersPage page)
@@ -81,10 +103,11 @@ internal sealed class ModuleFoldersView
     private void Lists(ModuleFoldersPage page)
     {
         _lists.Children.Clear();
+        _modules = null;
         if (page.IsLoading || page is { Problem: not null, Modules.Count: 0, Gone.Count: 0 }) return;
         Title("available_modules_7440f6");
         if (page.Modules.Count == 0) _lists.Children.Add(Card(Sheet.Text(_text("no_modules_available_d96e1d"), "Body", "Secondary")));
-        else List(page.Modules, row => Module(row, page), "available_modules_7440f6");
+        else _modules = List(page.Modules, row => Module(row, page), "available_modules_7440f6");
         if (page.Gone.Count == 0) return;
         Title("rules_for_modules_no_longer_present_b6378f");
         List(page.Gone, row => Gone(row, page), "rules_for_modules_no_longer_present_b6378f");
@@ -97,11 +120,12 @@ internal sealed class ModuleFoldersView
             _lists.Children.Add(title);
         }
 
-        void List(Values<ModuleRow> rows, Func<ModuleRow, UIElement> make, string key)
+        ItemsRepeater List(Values<ModuleRow> rows, Func<ModuleRow, UIElement> make, string key)
         {
             var list = new ItemsRepeater { ItemsSource = rows, ItemTemplate = new RowFactory(row => make((ModuleRow)row)), Layout = new StackLayout { Spacing = 4 } };
             AutomationProperties.SetName(list, _text(key));
             _lists.Children.Add(list);
+            return list;
         }
     }
 

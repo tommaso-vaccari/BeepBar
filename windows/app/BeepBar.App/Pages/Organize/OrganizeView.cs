@@ -57,12 +57,15 @@ internal sealed class OrganizeView
         }
         if (same)
         {
-            if (focused is not null) Sheet.Focus(focused);
+            // While the course was read only «Annulla» could have the keyboard: Enter would close what has just arrived.
+            if (page.Step == OrganizeSheetStep.Choose && before!.IsLoading && !page.IsLoading) Sheet.Focus($"organize.choice[{_choices.Keys.ToList().IndexOf(page.Target)}]");
+            else if (focused is not null) Sheet.Focus(focused);
+            if (page.PlanId is not null && page.PlanId != before!.PlanId) Sheet.Say(page.Detail ?? page.Title);
             return;
         }
         Sheet.ScrollToTop();
         if (before is null) return; // the dialog finds the first control and says its own name
-        Sheet.Focus(null);
+        Sheet.Focus();
         Sheet.Say(string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("OrganizeStep"), (int)page.Step + 1, _text(Steps[(int)page.Step])));
     }
 

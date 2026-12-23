@@ -28,10 +28,11 @@ internal sealed class ModuleFoldersSession(Func<Engine?> engine, OrganizeBuilder
     {
         if (engine() is not { } running) return;
         int status = running.ModuleFoldersOpen(course);
+        var courses = Read<CoursesModel>();
         (_id, _course, _active, _editing, _discarded, Draft) =
-            (course, Read<CoursesModel>()?.Courses.FirstOrDefault(card => card.Id == course)?.DisplayName ?? "", status == Status.Ok, null, null, "");
+            (course, courses?.Courses.FirstOrDefault(card => card.Id == course)?.DisplayName ?? "", status == Status.Ok, null, null, "");
         if (_active) Refresh();
-        else Draw(builder.RefusedModules(_course, status));
+        else Draw(builder.RefusedModules(_course, status, courses?.RecoveryBlocked == true));
     }
 
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>

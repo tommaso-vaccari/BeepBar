@@ -32,7 +32,9 @@ internal sealed class OrganizeCheck(ShellView view, OrganizeSession organize, Mo
         var steps = new[] { "WinSheetOrganize", "WinOrganize2", "WinOrganize3", "WinOrganize4" };
         string before = context.Documents[(Model.Organize, 0)];
         Step(0);
+        Change(Model.Organize, model => model["sheet"]!["isLoading"] = true); // as the engine opens it
         await Opened(() => organize.Open(101, restore: false));
+        Change(Model.Organize, model => model["sheet"]!["isLoading"] = false);
         Expect(Focused() is RadioButton { IsChecked: true }, $"the sheet opens on the chosen layout, not on {Focused()}");
         await Click("page.commandBar.button[0]");
         Expect(_commands.Count == 1, "the page under the sheet does nothing");
@@ -114,6 +116,14 @@ internal sealed class OrganizeCheck(ShellView view, OrganizeSession organize, Mo
         Change(Model.ModuleFolders, model => (model["sheet"]!["plan"]!["id"], model["sheet"]!["plan"]!["moduleId"]) = ("AAAAAAAA-54C4-4C6B-9F5C-0C1B2A3D4E5F", 203));
         Expect(Find("modules.folder[203]") is null && Name(Focused()) == "Conferma anteprima", $"a new plan has the keyboard, not «{Name(Focused())}»");
 
+        await Click("modules.plan.discard");
+        await Click("modules.edit[203]");
+        Change(Model.ModuleFolders, model => (model["sheet"]!["isWorking"], model["sheet"]!["plan"]) = (true, null));
+        Change(Model.ModuleFolders, model => (model["sheet"]!["isWorking"], model["sheet"]!["problem"]) = (false, "Il percorso non è valido."));
+        Expect(AutomationProperties.GetAutomationId((DependencyObject)Focused()!) == "modules.folder[203]", $"after a preview that failed the folder can be corrected at once, not {Focused()}");
+        await Click("modules.folder.cancel");
+        Expect(AutomationProperties.GetAutomationId((DependencyObject)Focused()!) == "modules.edit[203]", $"leaving the field goes back to its button, not {Focused()}");
+
         // A course with many modules makes only the rows in sight.
         Change(Model.ModuleFolders, model =>
         {
@@ -122,6 +132,13 @@ internal sealed class OrganizeCheck(ShellView view, OrganizeSession organize, Mo
         });
         int made = Look.Below((DependencyObject)Find("dialog.sheet")!).OfType<Button>().Count();
         Expect(made is > 5 and < 80, $"of 600 modules only those on screen are made, not {made}");
+        modules.Edit(1300);
+        await Later(); // the list scrolls afterwards
+        Expect(AutomationProperties.GetAutomationId((DependencyObject)Focused()!) == "modules.folder[1300]", $"the field of a module far down the list has the keyboard, not {Focused()}");
+        var (field, around) = ((FrameworkElement)Focused()!, (FrameworkElement)Find("dialog.sheet")!);
+        double y = field.TransformToVisual(around).TransformPoint(new(0, 0)).Y;
+        Expect(y > 0 && y < around.ActualHeight, $"and is in sight, not at {y:0}");
+        modules.CancelEdit();
         await Closed(modules.Close);
         Expect(_commands[^1] == "ModuleFoldersClose()", "the sheet closes in the engine too");
         context.Documents[(Model.ModuleFolders, 0)] = before;

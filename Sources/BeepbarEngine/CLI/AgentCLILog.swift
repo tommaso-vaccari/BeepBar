@@ -13,7 +13,9 @@ extension AgentCLI {
         switch command {
         case .searchCourses: log("courses search", ids: [], outcome: outcome)
         case .courseInfo(let id): log("courses info", ids: [String(id)], outcome: outcome)
-        case .enrol(let id): log("courses enrol", ids: [String(id)], outcome: outcome)
+        case .enrol(let id, let dryRun): log(dryRun ? "courses enrol dry-run" : "courses enrol", ids: [String(id)], outcome: outcome)
+        case .selectCourse(let id, let enabled, let dryRun):
+            log("courses \(enabled ? "enable" : "disable")\(dryRun ? " dry-run" : "")", ids: [String(id)], outcome: outcome)
         case .materials(let request): log("materials", ids: request.courseIDs.map { String($0) }, outcome: outcome)
         case .download(let request): log(request.dryRun ? "download dry-run" : "download", ids: request.ids, outcome: outcome)
         case .operations(let id, _): log("operations", ids: id.map { [$0.uuidString] } ?? [], outcome: outcome)

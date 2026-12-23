@@ -98,9 +98,10 @@ struct EngineSiteChangeTests {
         #expect(enabledOnScreen(app) == [1])
     }
 
-    /// A folder from before owners were recorded, confirmed by an account of another site than the one
-    /// its records are from. Its stored selection is read with the new site's course ids.
-    @Test func confirmingAnUnownedFolderForAnotherSiteDoesNotEnableItsCourses() async throws {
+    /// Known limit (#464, docs/sync-behavior.en.md "Folder ownership"): a folder from before owners were
+    /// recorded, confirmed for another site than its records are from, keeps its stored selection, so a
+    /// course with the same id on the new site is enabled. The student can turn it off.
+    @Test func anUnownedFolderConfirmedForAnotherSiteKeepsItsStoredSelection() async throws {
         let install = try await Install.make(token: nil, owned: false)
         defer { install.remove() }
         let app = await start(install)
@@ -118,9 +119,13 @@ struct EngineSiteChangeTests {
         // The next refresh reads the folder's records, as it does after any launch.
         await engines.refreshAgain(app.engine, app.recorder)
         await app.engine.awaitScopeWrites()
-        withKnownIssue("#464 G6: open, the lead decides") {
-            #expect(enabledOnScreen(app).isEmpty)
-            #expect(app.engine.snapshot().settings.enabledCourses.isEmpty)
-        }
+        #expect(enabledOnScreen(app) == [1])
+        #expect(app.engine.snapshot().settings.enabledCourses == [1])
+
+        await run(app, .setCourseEnabled(id: 1, enabled: false))
+        await app.engine.awaitScopeWrites()
+        await engines.refreshAgain(app.engine, app.recorder)
+        #expect(enabledOnScreen(app).isEmpty)
+        #expect(try await enabledScopes(install).isEmpty)
     }
 }

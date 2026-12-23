@@ -104,25 +104,29 @@ public enum MaterialExportError: Error, Sendable, Equatable {
 /// One instance per export folder: each run removes the stages a crashed run left there, so two
 /// instances writing to one folder at once would delete each other's downloads in progress.
 ///
-/// Downloaded files carry no quarantine attribute (macOS) or zone mark (Windows).
+/// Each file is marked as downloaded from the internet before it appears under its name
+/// (`DownloadOriginMark`). A volume that cannot hold the mark still gets the file.
 public actor MaterialExporter {
     private let folder: URL
     private let downloader: RemoteDownloader
     private let limits: MaterialExportLimits
     private let beforeInstall: (@Sendable (RelativePath) throws -> Void)?
+    private let mark: @Sendable (URL) throws -> Void
     private var isRunning = false
 
     public init(folder: URL, downloader: RemoteDownloader, limits: MaterialExportLimits = MaterialExportLimits()) {
         self.init(folder: folder, downloader: downloader, limits: limits, beforeInstall: nil)
     }
 
-    /// Tests act between a completed download and its install.
+    /// Tests act between a completed download and its install, and replace the mark.
     init(folder: URL, downloader: RemoteDownloader, limits: MaterialExportLimits,
-         beforeInstall: (@Sendable (RelativePath) throws -> Void)?) {
+         beforeInstall: (@Sendable (RelativePath) throws -> Void)?,
+         mark: @escaping @Sendable (URL) throws -> Void = { try DownloadOriginMark.apply(to: $0) }) {
         self.folder = folder
         self.downloader = downloader
         self.limits = limits
         self.beforeInstall = beforeInstall
+        self.mark = mark
     }
 
     /// Throws only when nothing was attempted; after that, each file has its own result, including
@@ -196,7 +200,7 @@ public actor MaterialExporter {
 
             manifestSaved = await Self.run(
                 pending, of: files, into: opened, at: target, with: downloader, token: token, access: access,
-                width: max(limits.concurrentDownloads, 1), beforeInstall: beforeInstall,
+                width: max(limits.concurrentDownloads, 1), beforeInstall: beforeInstall, mark: mark,
                 manifest: &manifest, results: &results)
         }
 
@@ -213,7 +217,7 @@ public actor MaterialExporter {
     private static func run(
         _ pending: [(index: Int, path: RelativePath)], of files: [MaterialExportFile], into store: FileStore,
         at folder: URL, with downloader: RemoteDownloader, token: String, access: NetworkAccess, width: Int,
-        beforeInstall: (@Sendable (RelativePath) throws -> Void)?,
+        beforeInstall: (@Sendable (RelativePath) throws -> Void)?, mark: @Sendable (URL) throws -> Void,
         manifest: inout ExportManifest, results: inout [MaterialExportResult?]
     ) async -> Bool {
         var manifestSaved = true
@@ -237,6 +241,10 @@ public actor MaterialExporter {
             while let (position, outcome) = await group.next() {
                 let (index, preferred) = pending[position]
                 let file = files[index]
+                if case .success(let artifact) = outcome, !Task.isCancelled {
+                    // On the stage, so the file never exists under its name without the mark.
+                    try? mark(folder.appendingPathComponent(artifact.stagePath.value))
+                }
                 let (status, path) = await place(outcome, at: preferred, in: store, beforeInstall: beforeInstall)
                 if let path, case .success(let artifact) = outcome {
                     manifest.record(.init(identity: file.identity, revision: file.revision,

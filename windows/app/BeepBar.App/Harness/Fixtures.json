@@ -1,5 +1,6 @@
 {
   "base": {
+    "notifications": { "schemaVersion": 1, "generation": 7, "lastId": 0, "items": [] },
     "tray": {
       "schemaVersion": 1,
       "generation": 1,
@@ -1130,6 +1131,16 @@
           }
         ],
         "newFilesTotal": 6
+      }
+    },
+    "WinNotifica": {
+      "notifications": {
+        "lastId": 3,
+        "items": [
+          {"id": 1, "kind": "newMaterials", "title": "Nuovi materiali disponibili", "body": "3 nuovi file sono pronti nella tua cartella.", "actionIds": ["open"], "destination": "activity", "createdAt": "2026-12-02T09:43:00Z"},
+          {"id": 2, "kind": "conflicts", "title": "Conflitti da risolvere", "body": "3 file da risolvere: scegli cosa tenere.", "actionIds": ["open"], "destination": "conflicts", "createdAt": "2026-12-02T09:43:00Z"},
+          {"id": 3, "kind": "authenticationExpired", "title": "Accesso scaduto", "body": "Apri BeepBar e accedi di nuovo per riprendere la sincronizzazione.", "actionIds": ["open"], "destination": "home", "createdAt": "2026-12-02T09:43:00Z"}
+        ]
       }
     }
   }

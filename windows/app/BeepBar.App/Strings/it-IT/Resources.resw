@@ -91,6 +91,8 @@
   <data name="NewsMoved" xml:space="preserve"><value>Su {0} ora è in un’altra cartella. L’hai modificato, quindi è rimasto qui.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
   <data name="NewsRemoved" xml:space="preserve"><value>Rimosso</value><comment>What's New, status of a file that left the platform</comment></data>
   <data name="NewsReuploaded" xml:space="preserve"><value>Su {0} è stato ricaricato in un’altra cartella. La tua copia è modificata. Prima di spostarla nel Cestino o sostituire quella nuova, BeepBar verifica che il download sia disponibile.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
+  <data name="NotificationIgnore" xml:space="preserve"><value>Ignora</value><comment>Notification of new files: the button that closes it</comment></data>
+  <data name="NotificationLater" xml:space="preserve"><value>Più tardi</value><comment>Notification of a choice to make: the button that closes it</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>

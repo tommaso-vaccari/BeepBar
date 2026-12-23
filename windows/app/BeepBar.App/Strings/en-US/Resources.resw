@@ -91,6 +91,8 @@
   <data name="NewsMoved" xml:space="preserve"><value>On {0} it is now in another folder. You edited it, so it stayed here.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
   <data name="NewsRemoved" xml:space="preserve"><value>Removed</value><comment>What's New, status of a file that left the platform</comment></data>
   <data name="NewsReuploaded" xml:space="preserve"><value>On {0} it was uploaded again to another folder. Your copy is edited. Before moving it to the Trash or replacing the new copy, BeepBar checks that the download is available.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
+  <data name="NotificationIgnore" xml:space="preserve"><value>Ignore</value><comment>Notification of new files: the button that closes it</comment></data>
+  <data name="NotificationLater" xml:space="preserve"><value>Later</value><comment>Notification of a choice to make: the button that closes it</comment></data>
   <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Sign in once with your university credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board for a Moodle area</comment></data>
   <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Sign in once with your Polimi credentials. They stay in Windows Credential Manager.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Connect demo account</value><comment>Confirmation for the first-run account fixture</comment></data>

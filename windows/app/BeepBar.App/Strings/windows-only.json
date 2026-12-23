@@ -439,6 +439,16 @@
     "en": "Removed",
     "comment": "What's New, status of a file that left the platform"
   },
+  "NotificationIgnore": {
+    "it": "Ignora",
+    "en": "Ignore",
+    "comment": "Notification of new files: the button that closes it"
+  },
+  "NotificationLater": {
+    "it": "Più tardi",
+    "en": "Later",
+    "comment": "Notification of a choice to make: the button that closes it"
+  },
   "SettingsSignInFailed": {
     "it": "Accesso non riuscito. Riprova.",
     "en": "Sign-in failed. Try again.",

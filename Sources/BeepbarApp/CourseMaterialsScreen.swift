@@ -77,6 +77,11 @@ struct CourseMaterialsScreen: View {
             if let source = contentSource {
                 sampleOrLive(source).id("\(source.identity)-\(courseID)")
                     .transition(.opacity)
+                    // The excluded-update rows are acknowledged once on screen (#410); again after a
+                    // run, during which the engine refuses it.
+                    .task(id: [authentication.isSyncActive ? 1 : 0, source.excludedUpdates.count]) {
+                        authentication.acknowledgeShownExcludedUpdates(courseID: courseID)
+                    }
             } else {
                 ComponentSurface {
                     VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {

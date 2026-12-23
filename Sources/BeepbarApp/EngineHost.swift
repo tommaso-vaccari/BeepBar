@@ -29,6 +29,8 @@ import Foundation
         var linkedContent: (@Sendable ([Int64: RemoteCourseLinks], _ accountEpoch: UInt64) async -> Void)?
         /// Replaces the default file store of the course file actions, e.g. with a fake Trash.
         var materialsFileStore: FileStore?
+        /// Replaces the sync over the folder, e.g. with a scripted one.
+        var syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)?
         /// `nil`: the token file in `applicationSupport`.
         var credentials: (any CredentialStore)?
         /// `nil`: `sync.sqlite` in `applicationSupport`. The controller passes its own, so both
@@ -340,7 +342,7 @@ import Foundation
             credentials: dependencies.credentials ?? FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
             log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
             courseListCache: dependencies.courseListCache ?? CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
-            syncRunner: runner,
+            syncRunner: dependencies.syncRunner ?? runner,
             materials: services.materials(fileStore: dependencies.materialsFileStore), courseFolders: { services.folders(apiClient: clients.api($0)) },
             priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }),
             // The system scheduler retries on the Mac: no resident network monitor.

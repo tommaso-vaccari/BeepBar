@@ -298,7 +298,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var courseListVisibilityDeferred = false
     private var coursesLoadTrace: OSSignpostIntervalState?
     /// Set when the app starts quitting: a sync wound down by the quit must not start a course
-    /// refresh on its way out (`endOperation`).
+    /// refresh on its way out (`runFinished`).
     private var isTerminating = false
     /// True once the launch bootstrap has finished (always, in a test controller): until then the
     /// account isn't known, so an opening window shows the loading state, not a sign-in prompt.
@@ -595,7 +595,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// downloaded again must not inherit the previous run's warning.
     @Published private(set) var activityItemProblems: [String: ActivityItemProblem] = [:]
     private var isSigningOut = false
+#if DEBUG
+    /// The engine's gate, so a test can hold the folder busy.
     private let operationGate: RootOperationGate
+#endif
     /// Owns settings, the account and the stored token (#464). Never ask it for a snapshot from an
     /// AppKit menu callback.
     private let engineHost: EngineHost
@@ -616,7 +619,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The automatic run of the scheduler callback in progress (#188). Kept so that dropping the
     /// schedule it belongs to (`configureBackgroundScheduler`: automatic sync turned off, Frequenza
     /// changed, signed out…) cancels it: a follow-up still inside the activity then stops, and a
-    /// materials run still going (its own `syncTask`, not cancelled) starts none. Without a
+    /// materials run still going (the engine's, not cancelled) starts none. Without a
     /// handle nothing could ever cancel it, and the follow-up's cancellation path was dead code.
     private var schedulerCallbackTask: Task<AutomaticSyncOutcome, Never>?
     /// Owns the real registration; tests replace it with a clock-backed registration, never macOS activity.
@@ -638,6 +641,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var schedulerAwaitsRun = false
     private var recoveryTask: Task<Void, Never>?
     private var choiceRecordsTask: Task<Void, Never>?
+#if DEBUG
+    /// Reads of the choice records, which are made only when the choices or the folder change.
+    private(set) var choiceRecordReadsForTesting = 0
+#endif
     private var notificationDelivery: Task<Void, Never>?
     private var attemptedNotificationID: Int64 = 0
     /// An excluded-update notification macOS did not show: it and what follows stay unacknowledged.
@@ -648,8 +655,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var terminalRuns: [TerminalRun] = []
     private var terminalIdentityGeneration = 0
     /// The Recordings listings refresh that follows a sync run (owner decision 2026-10-12, see
-    /// `RecordingsSyncPolicy`). Deliberately OUTSIDE `syncTask`: "Esci" and a quit from outside
-    /// wait for `syncTask` (`prepareForTermination`), and a WebKit listing must never hold a quit
+    /// `RecordingsSyncPolicy`). Deliberately OUTSIDE the run: "Esci" and a quit from outside
+    /// wait for the engine's shutdown (`prepareForTermination`), and a WebKit listing must never hold a quit
     /// (AGENTS.md, quit path). For the same reason `prepareForTermination` neither returns nor
     /// touches it: the process simply exits under it. It never calls `setSyncState`, never touches
     /// `activeOperationID` and never notifies a failure, so the menu and Home keep showing the
@@ -1023,7 +1030,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Before anything can change the site, the folder or the token.
         let engineHost = EngineHost(dependencies)
         self.engineHost = engineHost
+#if DEBUG
         operationGate = gate
+#endif
         engineSync = engineHost.engine.snapshot().sync
         let settings = engineHost.viewState
         selectedSite = settings.selectedSite
@@ -1146,7 +1155,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// needs another university from the first moment (Recordings exist only for Polimi).
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil) {
+    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil) {
         // The token file only for a test that redirected the store; otherwise it stays in memory,
         // as the engine reads the store at construction.
         let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
@@ -1203,11 +1212,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         dependencies.clock = clock
         dependencies.linkedContent = { await linked.deliver($0, accountEpoch: $1) }
         dependencies.materialsFileStore = materialsFileStore
+        if let syncRunner { dependencies.syncRunner = { _ in syncRunner } }
+        if let power { dependencies.power = power }
         if let network { dependencies.network = network }
         let engineHost = EngineHost(dependencies)
         self.engineHost = engineHost
         engineSync = engineHost.engine.snapshot().sync
+#if DEBUG
         operationGate = gate
+#endif
         notificationCoordinator = SyncNotificationCoordinator(defaults: isolatedDefaults, center: notificationCenter)
         notificationsEnabled = Self.storedNotificationsEnabled(in: isolatedDefaults)
         rootURL = testRootURL
@@ -3054,6 +3067,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         choiceRecordsTask?.cancel()
         guard rootAuthorization == .authorized, let database, let rootID else { return nil }
         let epoch = courseListEpoch
+#if DEBUG
+        choiceRecordReadsForTesting += 1
+#endif
         let task = Task { [weak self] in
             guard let read = try? await PendingChoiceRecords.read(database, rootID: rootID) else { return }
             guard !Task.isCancelled, let self, self.courseListEpoch == epoch, self.rootID == rootID,
@@ -3737,6 +3753,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             refreshMenuBarSnapshot()
         }
         if sync.schedule != old.schedule { configureBackgroundScheduler() }
+        // Kept after the acknowledgement, so a banner on screen stays until the next run ends.
+        if !sync.excludedUpdates.allSatisfy(courseMaterialsUpdates.contains) { courseMaterialsUpdates = sync.excludedUpdates }
         recordRunEnds(sync.recentRuns)
     }
 
@@ -3886,7 +3904,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// `force`; the next manual sync will).
     @discardableResult
     private func startRecordingsFollowUp(after end: MaterialsRunEnd, trigger: RecordingsSyncTrigger) -> Task<Void, Never>? {
-        // A run that ends while the app quits (a quit from outside waits for `syncTask`, which can
+        // A run that ends while the app quits (a quit from outside waits for the run, which can
         // still finish successfully) must not start WebKit listings on the way out.
         guard !isTerminating else { return nil }
         guard let materials = Self.recordingsOutcome(for: end) else { return nil }

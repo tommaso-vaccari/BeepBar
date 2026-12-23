@@ -300,12 +300,7 @@ private struct MaterialsWiringFixture: Sendable {
         try await fixture.database.recordExcludedChanges(rootID: fixture.rootID, updated: [file.id: "v2"],
             notified: [file.id: "v2"], transferred: [:], forgotten: [], at: date)
         let update = ExcludedUpdate(remoteID: file.id, courseID: 1, fileName: file.name, revision: "v2")
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
-        await controller.completeSyncForTesting(operation,
-            summary: SyncProgress(completed: 0, total: 0, added: 0, updated: 0,
-                preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0, excludedUpdates: [update]))
-        await controller.engineHostForTesting.finishMaterialsReads()
+        await controller.endRunForTesting(excludedUpdates: [update])
         #expect(controller.courseMaterialsUpdates == [update])
         #expect(controller.courseMaterialsSource(courseID: 1)?.excludedUpdates == [update])
         #expect(controller.courseMaterialsFiles[1]?.first?.updatedOnMoodle == true)
@@ -519,11 +514,7 @@ private struct MaterialsWiringFixture: Sendable {
         else { controller.courseMaterialsPageDisappeared(courseID: 1) }
         // A scan after the sync would find this.
         try Data("later".utf8).write(to: fixture.root.appendingPathComponent("Course/later.txt"))
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
-        await controller.completeSyncForTesting(operation,
-            summary: SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-        await controller.engineHostForTesting.finishMaterialsReads()
+        await controller.endRunForTesting()
         #expect(controller.courseMaterialsFiles[1]?.map(\.path) == ["Slides/Notes.pdf"])
         await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsFiles[1]?.map(\.path) == ["later.txt", "Slides/Notes.pdf"].sorted {
@@ -612,11 +603,7 @@ extension ProbeHostedUI {
             // onDisappear has no observable effect to await.
             try await Task.sleep(for: .milliseconds(100))
             try Data("later".utf8).write(to: fixture.root.appendingPathComponent("Other/later.txt"))
-            let operation = UUID()
-            controller.setOperationForTesting(operation)
-            await controller.completeSyncForTesting(operation,
-                summary: SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-            await controller.engineHostForTesting.finishMaterialsReads()
+            await controller.endRunForTesting()
             #expect(controller.courseMaterialsFiles[2]?.count == 1)
             await fixture.remove()
         }

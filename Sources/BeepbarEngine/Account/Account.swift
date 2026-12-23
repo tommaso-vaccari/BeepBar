@@ -18,7 +18,7 @@ public struct AccountSnapshot: Sendable, Equatable {
     /// account (`.expireCredential`, `.credentialStorageFailed`) carries the epoch it saw.
     public internal(set) var accountEpoch: UInt64
     /// The name Moodle returned when it validated this account's token (`WeBeepSiteInfo.displayName`),
-    /// present only while connected. Never stored: after a restart it waits for the next validation.
+    /// kept while that credential is expired. Never stored: after a restart it waits for the next validation.
     /// Personal data: never log it.
     public internal(set) var displayName: String? = nil
     /// The Moodle web service functions of that same answer; empty when `displayName` could not be set either.

@@ -1,5 +1,5 @@
 import BeepbarCore
-import BeepbarEngine
+@testable import BeepbarEngine  // `eventTap`: every snapshot an event is queued for
 import Foundation
 import Testing
 
@@ -86,27 +86,63 @@ struct EngineAccountInfoTests {
         #expect(fakes.validator.calls == 1, "no request beyond the validation")
     }
 
-    @Test func signOutAndStorageLossClearThem() async {
-        for command in [EngineCommand.signOut, .credentialStorageFailed(.corrupt, epoch: 1)] {
+    @Test(arguments: [EngineCommand.signOut, .credentialStorageFailed(.corrupt, epoch: 1), .credentialStorageFailed(.absent, epoch: 1)], [false, true])
+    func signOutAndStorageLossClearThem(command: EngineCommand, expiredFirst: Bool) async {
             let fakes = FakePlatform()
             let recorder = EventRecorder()
             let engine = make(fakes, recorder)
             await signedIn(fakes, engine, recorder)
             #expect(engine.snapshot().account.availableFunctions == ["a", "b"])
+            if expiredFirst {
+                _ = engine.submit(.expireCredential(epoch: 1))
+                await until(engine, recorder) { $0.account.state == .expired }
+            }
             _ = engine.submit(command)
             await until(engine, recorder) { $0.account.state == .notConnected }
             #expect(engine.snapshot().account.displayName == nil && engine.snapshot().account.availableFunctions.isEmpty)
-        }
     }
 
-    @Test func expiryClearsThem() async {
+    /// 4.0.x keeps `siteInfo` when the credential expires, and when a write to the store fails.
+    @Test func expiryAndAFailedWriteKeepThem() async {
         let fakes = FakePlatform()
         let recorder = EventRecorder()
         let engine = make(fakes, recorder)
-        await signedIn(fakes, engine, recorder)
+        fakes.validator.answer("TOK", .success(Self.info(7, name: "Ada", functions: ["a"])))
+        _ = engine.submit(login("TOK"))
+        await until(engine, recorder) { $0.account.state == .connected }
+        _ = engine.submit(.credentialStorageFailed(.write, epoch: 1))
         _ = engine.submit(.expireCredential(epoch: 1))
         await until(engine, recorder) { $0.account.state == .expired }
-        #expect(engine.snapshot().account.availableFunctions.isEmpty)
+        #expect(engine.snapshot().account.displayName == "Ada" && engine.snapshot().account.availableFunctions == ["a"])
+    }
+
+    /// While the next sign-in validates, the account is still the expired one; no snapshot ever pairs
+    /// its name with the new account, even one with no name of its own.
+    @Test(arguments: ["Bea", nil] as [String?])
+    func anExpiredNameNeverReachesTheNextAccount(next: String?) async {
+        let fakes = FakePlatform()
+        fakes.validator.answer("A", .success(Self.info(1, name: "Ada", functions: ["a"])))
+        fakes.validator.answer("B", .success(Self.info(2, name: next, functions: ["b"])), hold: true)
+        let recorder = EventRecorder()
+        let published = Snapshots()
+        let engine = BeepbarEngine(config: EngineConfig(), platform: fakes.platform, eventTap: { published.add($2) })
+        engine.setObserver { recorder.record($0, $1) }
+        _ = engine.submit(login("A"))
+        await until(engine, recorder) { $0.account.userID == 1 }
+        _ = engine.submit(.expireCredential(epoch: 1))
+        await until(engine, recorder) { $0.account.state == .expired }
+
+        _ = engine.submit(login("B"))
+        for await started in fakes.validator.started where started == "B" { break }
+        let validating = engine.snapshot().account
+        #expect(validating.isAuthenticating && validating.userID == 1 && validating.displayName == "Ada")
+
+        fakes.validator.release("B")
+        await until(engine, recorder) { $0.account.userID == 2 }
+        #expect(engine.snapshot().account.displayName == next && engine.snapshot().account.availableFunctions == ["b"])
+        for account in published.all.map(\.account) where account.userID == 2 {
+            #expect(account.displayName == next && account.availableFunctions == ["b"])
+        }
     }
 
     @Test func anotherAccountNeverInheritsThem() async {
@@ -208,4 +244,11 @@ struct EngineAccountInfoTests {
         await until(engine, recorder) { $0.account.state == .notConnected }
         #expect(engine.snapshot().signIn.succeeded == nil && engine.snapshot().signIn.attempts == 2)
     }
+}
+
+private final class Snapshots: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [EngineSnapshot] = []
+    func add(_ snapshot: EngineSnapshot) { lock.withLock { items.append(snapshot) } }
+    var all: [EngineSnapshot] { lock.withLock { items } }
 }

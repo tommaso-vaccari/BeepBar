@@ -285,7 +285,7 @@ internal sealed partial class NewsView : UserControl
         var title = _look.Text(day.Title, "CaptionStrong", "Secondary");
         AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
         var row = Look.Row(8, null, title, _look.Text(day.Count.ToString(CultureInfo.CurrentCulture), "CaptionStrong", "Secondary"));
-        (row.Height, row.Padding) = (31, new Thickness(8, 0, 8, 0));
+        (row.MinHeight, row.Padding) = (31, new Thickness(8, 0, 8, 0));
         return row;
     }
 
@@ -307,7 +307,7 @@ internal sealed partial class NewsView : UserControl
         AutomationProperties.SetItemStatus(button, row.Status);
         AutomationProperties.SetHelpText(button, row.Opens ? _text("show_in_course_bb8231") : "");
         ToolTipService.SetToolTip(button, row.Detail.Length > 0 ? $"{row.Title}\n{row.Detail}" : row.Title);
-        (button.Height, button.Padding, button.IsEnabled) = (48, new Thickness(8, 0, 8, 0), row.Opens);
+        (button.MinHeight, button.Padding, button.IsEnabled) = (48, new Thickness(8, 0, 8, 0), row.Opens);
         (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
         return button;
     }

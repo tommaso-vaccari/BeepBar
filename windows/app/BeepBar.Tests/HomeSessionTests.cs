@@ -129,7 +129,7 @@ public sealed class HomeSessionTests : IDisposable
         Card(0, card => (card["toWatch"], card["newLessons"], card["status"], card["nextLessonId"], card["markTargetLessonId"]) = (0, 0, "caughtUp", null, null));
         Session();
         var card = Shown.Cards[0];
-        Assert.Equal(("24 lezioni, tutte fatte", "Tutte le 24 lezioni fatte", "In pari"), (card.Meta, card.Summary, card.StatusText));
+        Assert.Equal(("24 lezioni, tutte fatte", "Tutte le 24 lezioni fatte", "In pari", ""), (card.Meta, card.Summary, card.StatusText, card.ToWatch));
         Assert.True(card.IsDone);
         Assert.Null(card.Next);
     }
@@ -206,6 +206,32 @@ public sealed class HomeSessionTests : IDisposable
         Assert.False(Shown.ShowsLessons);
     }
 
+    [Theory]
+    [InlineData("syncing")]
+    [InlineData("pending")]
+    [InlineData("offline")]
+    public void A_state_that_hides_whether_recordings_are_on_leaves_the_list_as_it_was(string state)
+    {
+        Change(Model.Tray, tray => tray["shellState"] = state);
+        Session();
+        Assert.True(Shown.ShowsLessons);
+        Change(Model.Home, home =>
+        {
+            home["lessonRows"] = new JsonArray();
+            foreach (var card in home["cards"]!.AsArray()) card!["hasLessons"] = false;
+        });
+        Session();
+        Assert.False(Shown.ShowsLessons);
+    }
+
+    [Fact]
+    public void What_is_left_is_rounded_as_on_the_mac()
+    {
+        Change(Model.Home, home => (home["lessonRows"]![0]!["minutes"], home["lessonRows"]![0]!["fraction"], home["lessonRows"]![0]!["progress"]) = (93, .5, .5));
+        Session();
+        Assert.Equal("47 min rimasti", Shown.Lessons[0].Amount);
+    }
+
     // ----- Files -----
 
     [Fact]
@@ -221,6 +247,14 @@ public sealed class HomeSessionTests : IDisposable
             "Lecture 16 - Navier-Stokes.pdf | NMPDE · Slide | True | oggi 08:12",
             "Lab 07 - Autodiff.ipynb | NAML · Esercitazioni | True | ieri 18:20",
         ], Shown.Files.Select(file => $"{file.Name} | {file.Place} | {file.IsNew} | {file.Time}"));
+    }
+
+    [Fact]
+    public void An_older_file_says_its_day()
+    {
+        Change(Model.Home, home => home["fileRows"]![0]!["file"]!["modified"] = "2026-11-28T17:20:00Z");
+        Session();
+        Assert.Equal("sab 28 nov", Shown.Files[0].Time);
     }
 
     [Fact]
@@ -314,14 +348,26 @@ public sealed class HomeSessionTests : IDisposable
     public void The_progress_of_a_sync_draws_nothing_and_a_change_draws_once()
     {
         var session = Session();
-        int drawn = _drawn.Count;
+        (_reads, int drawn) = (0, _drawn.Count);
         session.Published(EngineEventKind.SyncStatus);
         session.Published(EngineEventKind.Notification);
+        Assert.Equal(1, _reads); // the tray alone
         session.Published(EngineEventKind.News);
         Assert.Equal(drawn, _drawn.Count);
         Change(Model.Home, home => home["hoursTotal"] = 40);
         session.Published(EngineEventKind.Courses);
         Assert.Equal((drawn + 1, "27 da guardare · ~40 h"), (_drawn.Count, Shown.CoursesNote));
+    }
+
+    [Fact]
+    public void Signing_out_takes_the_courses_away()
+    {
+        // The engine forgets the courses and publishes only the account.
+        var session = Session();
+        Change(Model.Home, home => (home["cards"], home["lessonRows"], home["fileRows"]) = (new JsonArray(), new JsonArray(), new JsonArray()));
+        Change(Model.Account, account => account["state"] = "notConnected");
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((0, 0, 0, "Accedi a WeBeep per vedere i tuoi corsi."), (Shown.Cards.Count, Shown.Lessons.Count, Shown.Files.Count, Shown.CoursesEmpty));
     }
 
     [Fact]

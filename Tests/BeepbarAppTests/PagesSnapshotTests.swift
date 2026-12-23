@@ -71,8 +71,8 @@ extension ProbeHostedUI {
             items: [SyncedItem(id: "a", name: "Riepilogo.pdf", kind: .added)])]
         controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(),
             added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
-        var refreshes = 0
-        controller.setBeforePendingChoicesForTesting { refreshes += 1 }
+        let readsBefore = controller.choiceRecordReadsForTesting
+        var refreshes: Int { controller.choiceRecordReadsForTesting - readsBefore }
         shell.router.go(.news)
         // Entering News reloads pending choices from the (empty) fixture database. Inject only
         // after that reload published, or it would wipe the injected choices and the test would
@@ -112,8 +112,8 @@ extension ProbeHostedUI {
         defer { shell.close() }
         shell.window.makeKeyAndOrderFront(nil)
         let controller = shell.authentication
-        var refreshes = 0
-        controller.setBeforePendingChoicesForTesting { refreshes += 1 }
+        let readsBefore = controller.choiceRecordReadsForTesting
+        var refreshes: Int { controller.choiceRecordReadsForTesting - readsBefore }
         try await shell.settle { shell.window.pageTitle == "Home" && shell.search != nil }
         let shortcut = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
             timestamp: 0, windowNumber: shell.window.windowNumber, context: nil,
@@ -389,8 +389,8 @@ extension ProbeHostedUI {
             try await capture("courses-idle")
             let operation = UUID()
             controller.setOperationForTesting(operation)
-            let sink = controller.beginTransferForTesting(operation, automatic: false)
-            await sink(SyncProgress(completed: 14, total: 40, added: 3, updated: 1, preservedLocal: 0, unchanged: 10, conflicts: 0, failures: 0))
+            controller.setSyncStateForTesting(.syncing)
+            controller.showProgressForTesting(SyncProgress(completed: 14, total: 40, added: 3, updated: 1, preservedLocal: 0, unchanged: 10, conflicts: 0, failures: 0))
             try await shell.settle { controller.progressStore.progress.total == 40 }
             try await capture("courses-syncing")
             controller.setOperationForTesting(nil)

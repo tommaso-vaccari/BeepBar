@@ -1,5 +1,5 @@
 import Foundation
-import BeepbarEngine
+import struct BeepbarEngine.SyncCompletionSummary
 import Testing
 import BeepbarCore
 @testable import BeepbarApp

@@ -242,6 +242,10 @@ def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str, 
 def appcast(args: argparse.Namespace) -> None:
     if not VERSION.match(args.version):
         raise SystemExit(f"invalid version {args.version!r}, expected MAJOR.MINOR.PATCH")
+    if not re.fullmatch(r"\d+\.\d+(\.\d+)?", args.minimum_windows):
+        raise SystemExit(f"invalid Windows version {args.minimum_windows!r}, expected MAJOR.MINOR[.BUILD]")
+    if args.minimum_windows != MINIMUM_WINDOWS and not args.download_base:
+        raise SystemExit("--minimum-windows needs --download-base: only a test feed may offer the update to an older Windows")
     if args.key_env:
         encoded = os.environ.get(args.key_env, "")
         if not encoded.strip():

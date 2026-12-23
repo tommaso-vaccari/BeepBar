@@ -344,6 +344,57 @@ import Testing
         await helpers.until(engine, recorder) { !$0.courses.isLoading && $0.courses.freshness == .current }
     }
 
+    /// What the prompt's «Riprova» sends, for a folder that was away.
+    @Test func retryOpensAFolderThatIsBack() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let other = try await separateFolder(install)
+        let away = other.url.appendingPathExtension("away")
+        defer {
+            try? FileManager.default.removeItem(at: other.url)
+            try? FileManager.default.removeItem(at: away)
+        }
+        try FileManager.default.moveItem(at: other.url, to: away)
+        answer(install)
+        let (engine, recorder) = await start(install)
+        await refreshed(engine, recorder)
+        #expect(RootPrompt(engine.snapshot())?.actions.first == .retry(.folderNotReachable))
+        #expect(engine.submit(.retryRecovery) == .ok)
+        await barrier(engine, recorder)
+        await engine.choiceRuntime.task?.value
+        #expect(engine.snapshot().root.state == .unavailable(.folderNotReachable))
+
+        try FileManager.default.moveItem(at: away, to: other.url)
+        #expect(engine.submit(.retryRecovery) == .ok)
+        await barrier(engine, recorder)
+        await engine.choiceRuntime.task?.value
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(engine.snapshot().courses.rootError == nil)
+        #expect(engine.snapshot().courses.courses.first { $0.id == 1 }?.folder == "Analisi I")
+    }
+
+    /// What the prompt's «Riprova» sends, for a database that did not open.
+    @Test func retryOpensTheDatabaseAgain() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 1)
+        var platform = install.platform(withAccess: true)
+        platform.courseScopes = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() })).scopes
+        platform.syncRunner = { _ in FakeSyncRunner() }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await refreshed(engine, recorder)
+        #expect(RootPrompt(engine.snapshot())?.actions == [.retry(.databaseUnavailable)])
+        #expect(engine.submit(.retryRecovery) == .ok)
+        await barrier(engine, recorder)
+        await engine.choiceRuntime.task?.value
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(engine.snapshot().courses.rootError == nil)
+        #expect(opener.opens == 2)
+    }
+
     // MARK: Unfinished work on a granted folder
 
     @Test func aFolderGrantedBlockedByARunOffersToAbandonItsModuleMoves() async throws {

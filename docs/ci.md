@@ -1,6 +1,6 @@
 # CI: what runs where, and how to run it locally
 
-Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `windows-release.yml` (Windows release pipeline, publishes only from `main`), plus the Windows ones described below. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `windows-release.yml` (Windows release pipeline, publishes only from `main`) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
 
 ## What runs when
 
@@ -20,7 +20,7 @@ Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow sk
 
 **Windows screens (`windows-parity.yml`, #477).** Builds the app with its previews, checks the capture on a page of known colours and positions (any difference fails), then captures every board of `scripts/windows/parity-app-boards.txt` and uploads the side-by-side report as `windows-screen-parity`. A board that cannot be captured fails; a low score does not, people judge the report. The runner has no Segoe UI Variable, so compare fonts on a Windows 11 PC. How to use it on one screen: [windows/ui-workflow.md](windows/ui-workflow.md).
 
-**Windows measurements (`windows-measure.yml`, #467).** Runs `scripts/windows/measure.ps1 -Engine` alone on a runner and puts the report in the job summary (artifact `windows-measurements`). On PRs into `windows` that change the script or the workflow, and by hand. Informational: the one workflow with `on.paths`, because no ruleset may require it. The budgets and the numbers of a PC are in [performance-plan.md](performance-plan.md#budget-windows).
+**Windows measurements (`windows-measure.yml`, #467).** Runs `scripts/windows/measure.ps1 -Engine` alone on a runner and puts the report in the job summary (artifact `windows-measurements`). On PRs into `windows` that change the script or the workflow, and by hand. Informational, so no ruleset may require it and `on.paths` is safe; every push to such a PR measures again. The budgets and the numbers of a PC are in [performance-plan.md](performance-plan.md#budget-windows).
 
 macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `BeepbarEngine`, `Tests/BeepbarCoreTests`, `Tests/BeepbarEngineTests`, `scripts/check-engine-imports.sh`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
 

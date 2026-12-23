@@ -8,7 +8,7 @@ Builds the app optimized, with the Release Core, and runs it on throwaway data. 
 Writes results.json and report.md. Stops when the machine is busy: a number taken next to a build means nothing.
 
   pwsh scripts/windows/measure.ps1                 # build, then measure (about 4 minutes after the build)
-  pwsh scripts/windows/measure.ps1 -App <folder>   # measure a folder made by an earlier run
+  pwsh scripts/windows/measure.ps1 -App <folder>   # measure the app folder of an earlier run, and no other one
   pwsh scripts/windows/measure.ps1 -Engine         # also the Core benchmarks (a Release build of the tests)
 #>
 #Requires -Version 7.4
@@ -28,7 +28,7 @@ $results = [Collections.Generic.List[object]]::new()
 
 function Add-Result([string]$Budget, [string]$What, [double[]]$Values, [string]$Unit, [double]$Limit = [double]::NaN) {
     $sorted = @($Values | Sort-Object)
-    $median = $sorted[[int][math]::Floor(($sorted.Count - 1) / 2)]
+    $median = ($sorted[[int][math]::Floor(($sorted.Count - 1) / 2)] + $sorted[[int][math]::Floor($sorted.Count / 2)]) / 2
     $verdict = if ([double]::IsNaN($Limit)) { '' } elseif ($median -le $Limit) { 'met' } else { 'MISSED' }
     $results.Add([pscustomobject]@{
         budget = $Budget; what = $What; unit = $Unit; median = [math]::Round($median, 2); worst = [math]::Round($sorted[-1], 2)
@@ -36,6 +36,9 @@ function Add-Result([string]$Budget, [string]$What, [double[]]$Values, [string]$
     })
     Write-Host ('{0,-3} {1,-62} {2,9:N2} {3,-4} {4}' -f $Budget, $What, $median, $Unit, $verdict)
 }
+
+function Get-Load { [math]::Round((1..5 | ForEach-Object { Start-Sleep 1; (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime } | Measure-Object -Average).Average, 1) }
+function Get-Builder { @(Get-Process swift-build, swift-test, swift-frontend, cl, link, MSBuild, testhost -ErrorAction SilentlyContinue) }
 
 function Invoke-Native([scriptblock]$Command) {
     & $Command | Out-Host
@@ -48,7 +51,8 @@ if (-not $App) {
     $App = Join-Path $Out 'app'
     Push-Location $repo
     try {
-        Invoke-Native { dotnet publish windows/app/BeepBar.App -p:Platform=x64 -c Debug -p:Optimize=true -r win-x64 -o $App -v q --nologo }
+        # Folders of its own: MSBuild does not see a change of Optimize, and would publish what an ordinary Debug build left.
+        Invoke-Native { dotnet publish windows/app/BeepBar.App -p:Platform=x64 -c Debug -p:Optimize=true -r win-x64 -o $App -v q --nologo --artifacts-path (Join-Path $Out 'build') }
         $before = @(Get-ChildItem $App -File -Name)
         Invoke-Native { swift build -c release --product BeepbarCore }
         $core = (& swift build -c release --show-bin-path | Select-Object -Last 1).Trim()
@@ -60,15 +64,17 @@ if (-not $App) {
         $redist = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
         Invoke-Native { python scripts/windows_release.py stage --arch x64 --app-dir $App --build-dir $core --search $folders[0] --search $folders[1] --vc-redist $redist.FullName }
         Get-ChildItem $App -File -Filter *.dll -Name | Where-Object { $_ -notin $before } | Set-Content (Join-Path $App 'core-files.txt')
+        (& git rev-parse --short HEAD).Trim() + $(if (& git status --porcelain --untracked-files=no) { ' with local changes' }) | Set-Content (Join-Path $App 'commit.txt')
     } finally { Pop-Location }
 }
 $App = (Resolve-Path $App).Path
 $exe = Join-Path $App 'BeepBar.exe'
-if (-not (Test-Path (Join-Path $App 'BeepbarCore.dll'))) { throw "No BeepbarCore.dll in $App." }
+# An installed BeepBar ignores the data folder and would open the user's own: only a folder this script made.
+foreach ($name in 'BeepbarCore.dll', 'core-files.txt', 'commit.txt') { if (-not (Test-Path (Join-Path $App $name))) { throw "No $name in ${App}: not a folder made by this script." } }
+if (Get-Process BeepBar -ErrorAction SilentlyContinue | Where-Object Path -EQ $exe) { throw "$exe is already running." }
 
 # --- A quiet machine -----------------------------------------------------------------------------
-$builders = @(Get-Process swift-build, swift-test, swift-frontend, cl, link, MSBuild, testhost -ErrorAction SilentlyContinue)
-$load = (1..5 | ForEach-Object { Start-Sleep 1; (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime } | Measure-Object -Average).Average
+$builders = @(Get-Builder); $load = Get-Load; $problems = [Collections.Generic.List[string]]::new()
 if (($builders.Count -or $load -gt 15) -and -not $Force) { throw "The machine is busy (CPU $load %, $($builders.Count) build processes). Try again when it is quiet." }
 
 # --- The app -------------------------------------------------------------------------------------
@@ -150,6 +156,16 @@ function Find-Element($Run, [string]$Id) {
     throw "No $Id in the window."
 }
 
+function Show-Page($Run, [string]$Id) {
+    $before = @(Read-Log $Run 'page-to-first-frame').Count
+    $element = Find-Element $Run $Id; $pattern = $null
+    if ($element.TryGetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern)) { $pattern.Select() }
+    else { $element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    $time = @(Read-Log $Run 'page-to-first-frame' ($before + 1))[-1]
+    Start-Sleep -Milliseconds 500 # the rest of the page
+    $time
+}
+
 try {
     # The first start fills the disk cache and is not counted.
     $tray = @(); $quit = @()
@@ -178,22 +194,25 @@ try {
     foreach ($w in $automation::RootElement.FindAll('Children', $own)) { $w.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close() }
     Start-Sleep 30
     Add-Result 'B3' '30 s after closing the window, private working set' @(Get-PrivateWorkingSet $run) 'MB' 60
+    $run.Process.Refresh()
+    Add-Result 'B3' '30 s after closing the window, private bytes (what it keeps)' @($run.Process.PrivateMemorySize64 / 1MB) 'MB'
     $null = Stop-App $run
 
-    # On the board's data: an empty engine has no page worth timing.
-    $run = Start-App -Fixture 'WinHome'; $null = Read-Log $run 'startup-to-first-activation'
-    $pages = 'nav.item[2]', 'nav.item[1]', 'nav.item[0]'
-    $count = @(Read-Log $run 'page-to-first-frame').Count
-    foreach ($round in 0..3) {
+    # On a board's data: an empty engine has no page worth timing. A process for each first visit; the app opens on Home.
+    $first = [ordered]@{}; $later = [ordered]@{}
+    $pages = @(@('News', 'WinNews', 'nav.item[2]'), @('a course', 'WinCourse', 'nav.item[3]'), @('Settings', 'WinHome', 'nav.account.settings'))
+    foreach ($i in 1..3) {
         foreach ($page in $pages) {
-            (Find-Element $run $page).GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
-            $count = @(Read-Log $run 'page-to-first-frame' ($count + 1)).Count
+            $name, $board, $id = $page
+            $run = Start-App -Fixture $board; $null = Read-Log $run 'page-to-first-frame'; Start-Sleep 1
+            $first[$name] += @(Show-Page $run $id)
+            $later['Home'] += @(Show-Page $run 'nav.item[0]')
+            $later[$name] += @(Show-Page $run $id)
+            $null = Stop-App $run
         }
     }
-    $frames = Read-Log $run 'page-to-first-frame'
-    Add-Result 'B6' 'page of the window to its first frame, first visits' $frames[1..$pages.Count] 'ms' 100
-    Add-Result 'B6' 'page of the window to its first frame, later visits' $frames[($pages.Count + 1)..($frames.Count - 1)] 'ms' 100
-    $null = Stop-App $run
+    foreach ($name in $first.Keys) { Add-Result 'B6' "$name to its first frame, first visit" $first[$name] 'ms' 100 }
+    foreach ($name in $later.Keys) { Add-Result 'B6' "$name to its first frame, later visits" $later[$name] 'ms' 100 }
 
     # The messages of the icon, sent to the app's own window. The pointer reaches the icon before it clicks, and the
     # app makes the panel then; from the keyboard there is no such moment.
@@ -217,45 +236,51 @@ try {
     Add-Result 'B6' 'panel to its first frame, first opening from the keyboard' $first[$false] 'ms' 100
     Add-Result 'B6' 'panel to its first frame, later openings' $later 'ms' 100
 }
+catch { $problems.Add("The app was not measured to the end: $_") } # what was measured is still reported
 finally {
-    foreach ($process in $running) { if (-not $process.HasExited) { Stop-Process -Id $process.Id } }
+    foreach ($process in $running) { if (-not $process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue; $null = $process.WaitForExit(5000) } }
     Remove-Item Env:BEEPBAR_TEST_APP_DATA_DIR, Env:BEEPBAR_STARTUP_LOG, Env:BEEPBAR_TEST_FIXTURE -ErrorAction SilentlyContinue
     if (Test-Path $scratch) { Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+$loadAfter = Get-Load
+if (@(Get-Builder).Count -gt $builders.Count) { $problems.Add('A build started during the measurement: the numbers of the app do not count.') }
+
 # --- Sizes ---------------------------------------------------------------------------------------
-$files = Get-Content (Join-Path $App 'core-files.txt') -ErrorAction SilentlyContinue
-if ($files) {
-    Add-Result 'B7' 'BeepbarCore.dll' @((Get-Item (Join-Path $App 'BeepbarCore.dll')).Length / 1MB) 'MB'
-    Add-Result 'B7' "Core with the $($files.Count - 1) DLLs it loads" @(($files | ForEach-Object { (Get-Item (Join-Path $App $_)).Length } | Measure-Object -Sum).Sum / 1MB) 'MB'
-}
+$files = @(Get-Content (Join-Path $App 'core-files.txt'))
+Add-Result 'B7' 'BeepbarCore.dll' @((Get-Item (Join-Path $App 'BeepbarCore.dll')).Length / 1MB) 'MB'
+Add-Result 'B7' "Core with the $($files.Count - 1) DLLs it loads" @(($files | ForEach-Object { (Get-Item (Join-Path $App $_)).Length } | Measure-Object -Sum).Sum / 1MB) 'MB'
 Add-Result 'B7' 'app folder, uncompressed' @((Get-ChildItem $App -Recurse -File | Where-Object Extension -NE '.pdb' | Measure-Object Length -Sum).Sum / 1MB) 'MB'
 
 # --- The Core ------------------------------------------------------------------------------------
-$benchmarks = @(); $problem = $null
+$benchmarks = @()
 if ($Engine) {
     & (Join-Path $PSScriptRoot 'env.ps1')
-    $env:BEEPBAR_READMODEL_BENCHMARK = $env:BEEPBAR_RUN_BENCHMARK = $env:BEEPBAR_COURSE_RESTORE_BENCHMARK = $env:BEEPBAR_ENGINE_PERF = '1'
+    $switches = 'BEEPBAR_READMODEL_BENCHMARK', 'BEEPBAR_RUN_BENCHMARK', 'BEEPBAR_COURSE_RESTORE_BENCHMARK', 'BEEPBAR_ENGINE_PERF'
+    $switches | ForEach-Object { Set-Item "Env:$_" 1 }
     $log = Join-Path $Out 'engine.log'
     Push-Location $repo
     try {
         swift test -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --no-parallel --filter 'largestModelEncodeBenchmark|runThroughput|noChangeSyncOfTwentyCourses|restoringThirtyCoursesFromDiskTakesUnder20ms|submitAndSnapshotStayWithinBudget' 2>&1 | Tee-Object $log | Out-Null
         $failed = $LASTEXITCODE
-    } finally { Pop-Location }
+    } finally { Pop-Location; $switches | ForEach-Object { Remove-Item "Env:$_" } }
     $benchmarks = @(Select-String -Path $log -Pattern '^(READMODEL-|RUN-|COURSE-|BEEPBAR_ENGINE_PERF).*|recorded an issue.*|Test run with.*' | ForEach-Object { $_.Matches[0].Value })
-    # The numbers of the app are worth keeping: said at the end.
-    if (-not ($benchmarks -match 'BENCHMARK|B5')) { $problem = "No Core benchmark ran: see $log." }
-    elseif ($failed) { $problem = "A Core benchmark missed its budget or failed: see $log." }
+    $missing = @('READMODEL-BENCHMARK', 'RUN-B5-THROUGHPUT', 'RUN-B5-NOCHANGE', 'COURSE-RESTORE-30', 'BEEPBAR_ENGINE_PERF' | Where-Object { -not ($benchmarks -match "^$_") })
+    if ($missing) { $problems.Add("Core benchmarks that did not report: $($missing -join ', '). See $log.") }
+    if ($failed) { $problems.Add("A Core benchmark missed its budget or failed: see $log.") }
+    # The one with a budget that the test itself does not check.
+    if ("$benchmarks" -match 'RUN-B5-NOCHANGE.* cpu median=(\d+)ms') { Add-Result 'B5' 'sync of 20 courses with nothing new, CPU' @([double]$Matches[1]) 'ms' 500 }
 }
 
 # --- Report --------------------------------------------------------------------------------------
 $cpu = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name.Trim()
-$power = if ((Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1).BatteryStatus -eq 1) { 'battery' } else { 'AC power' }
+$battery = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+$power = if ($battery -and $battery.BatteryStatus -eq 1) { 'battery' } else { 'AC power' }
 $machine = "$cpu, $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)) GB, Windows $([Environment]::OSVersion.Version), $power"
-$commit = (& git -C $repo rev-parse --short HEAD).Trim()
-[pscustomobject]@{ commit = $commit; machine = $machine; load = $load; runs = $Runs; idleSeconds = $IdleSeconds; results = $results; engine = $benchmarks } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Out 'results.json')
-@("Commit $commit. $machine. CPU load before the start: $load %.", '', '| Budget | Measure | Median | Worst | Samples | Limit | |', '|---|---|---:|---:|---:|---:|---|') +
+$commit = Get-Content (Join-Path $App 'commit.txt')
+[pscustomobject]@{ commit = $commit; machine = $machine; load = $load; loadAfter = $loadAfter; forced = [bool]$Force; problems = $problems; runs = $Runs; idleSeconds = $IdleSeconds; results = $results; engine = $benchmarks } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Out 'results.json')
+@("Commit $commit. $machine. CPU load before $load %, after $loadAfter %$(if ($Force) { ', not checked (-Force)' }).", '', '| Budget | Measure | Median | Worst | Samples | Limit | |', '|---|---|---:|---:|---:|---:|---|') +
     @($results | ForEach-Object { "| $($_.budget) | $($_.what) | $($_.median) $($_.unit) | $($_.worst) | $($_.samples) | $($_.limit) | $($_.verdict) |" }) +
-    @('') + $benchmarks | Set-Content (Join-Path $Out 'report.md')
+    @('') + $benchmarks + @($problems | ForEach-Object { "**$_**" }) | Set-Content (Join-Path $Out 'report.md')
 Write-Host "Report: $(Join-Path $Out 'report.md')"
-if ($problem) { throw $problem }
+if ($problems) { throw ($problems -join ' ') }

@@ -1,8 +1,8 @@
 name: Windows measurements
 
 # The budgets of #440 (B1 to B8) and the Core benchmarks, alone on a runner: nothing else builds or tests while they run.
-# Informational, never a required check, so `on.paths` is safe here. It takes about 30 minutes: only a change to the
-# script or to this file starts it, or a person does (Actions > Windows measurements > Run workflow, once it is on the
+# Informational, never a required check, so `on.paths` is safe here. It takes about 30 minutes: only a PR that changes the
+# script or this file starts it, at every push, or a person does (Actions > Windows measurements > Run workflow, once it is on the
 # default branch; before that `gh workflow run` has nothing to find).
 # A runner is slower and noisier than a PC: read its numbers next to earlier ones of the same runner.
 on:

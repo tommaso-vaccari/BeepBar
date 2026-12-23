@@ -3381,6 +3381,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
         guard courseMaterialsIdentity == identity else { return }
         applyMaterials(engineHost.viewState.materials)
+        // A course that is not on screen is read again by the request `applyMaterials` just made.
+        await engineHost.finishMaterialsReads()
+        guard courseMaterialsIdentity == identity else { return }
+        applyMaterials(engineHost.viewState.materials)
         courseMaterialsBusy = mirroredMaterials?.isBusy == true
         courseMaterialsProblem = mirroredMaterials?.problem.map { CourseMaterialsFailure($0) }
         // A move, Undo or recovery may have moved an open conflict (#367). Refresh Activity.

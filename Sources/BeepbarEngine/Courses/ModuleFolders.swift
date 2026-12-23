@@ -110,7 +110,9 @@ extension BeepbarEngine {
         moduleFoldersRuntime.serial += 1
         let serial = moduleFoldersRuntime.serial
         let previous = moduleFoldersRuntime.task
-        moduleFoldersRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        moduleFoldersRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             guard let self, !Task.isCancelled else { return }
             await work(self, serial)

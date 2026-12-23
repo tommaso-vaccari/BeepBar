@@ -133,6 +133,7 @@ extension AgentCLI {
             ])
         }
         // No suspension from here on: one dialog at a time.
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         if let pending = try pendingAnswer(for: id) { return pending }
         guard let host = dependencies.enrolmentHost else { throw AgentCLIError.enrolmentUnavailable }
         let now = dependencies.now()
@@ -210,7 +211,7 @@ extension AgentCLI {
         defer { release() }
         // Again after waiting for the turn: nothing is sent for an account that has gone.
         let context = dependencies.context()
-        guard canSend(enrolment, in: context), let token = try? dependencies.token() else {
+        guard !isShutDown, canSend(enrolment, in: context), let token = try? dependencies.token() else {
             return conclude(enrolment, .cancelled)
         }
         do { try throttle.record(at: dependencies.now()) } catch {

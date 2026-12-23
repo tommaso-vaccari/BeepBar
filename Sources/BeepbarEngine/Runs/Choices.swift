@@ -123,10 +123,23 @@ extension BeepbarEngine {
               let runner = platform.syncRunner?(courseSite), let rootID = authorizedRoot?.id else { return }
         let serial = choiceRuntime.serial
         let stamp = courseStamp
-        choiceRuntime.reload = Task { [weak self] in
+        intake.beginWork()
+        choiceRuntime.reload = Task { [weak self, intake] in
+            defer { intake.endWork() }
             let loaded: Result<PendingChoiceCounts, any Error>
             do { loaded = .success(try await runner.pendingChoices(rootID: rootID)) } catch { loaded = .failure(error) }
             await self?.finishReload(loaded, serial: serial, stamp: stamp)
+        }
+    }
+
+    /// Reads the saved result in a task of its own, tracked as `reload`. The snapshot already says the
+    /// work is over, so the slot that refuses commands (`task`) must be free: read inside it, a sync
+    /// started at that moment was refused as busy.
+    func restoreInBackground(_ restore: @escaping @Sendable (isolated BeepbarEngine) async -> Void) {
+        intake.beginWork()
+        choiceRuntime.reload = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            if let self { await restore(self) }
         }
     }
 
@@ -167,7 +180,9 @@ extension BeepbarEngine {
         let stamp = courseStamp
         state.choices.resolvingID = id
         state.choices.feedback = nil
-        choiceRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        choiceRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await self?.runResolution(target, option: chosen, serial: serial, stamp: stamp, runner: runner, rootID: rootID, rootPath: rootPath)
         }
         return CourseOutcome()
@@ -240,7 +255,7 @@ extension BeepbarEngine {
             state.sync.phase = .failed(.local(SyncCopy.pendingChoicesUnreadable))
         }
         publish([.syncStatus], rejection: nil)
-        if restore { await restoreSyncResult() }
+        if restore { restoreInBackground { await $0.restoreSyncResult() } }
     }
 
     // MARK: `.retryRecovery`, `.abandonPendingMoves`
@@ -257,7 +272,9 @@ extension BeepbarEngine {
         let stamp = courseStamp
         state.choices.isRecovering = true
         state.choices.feedback = nil
-        choiceRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        choiceRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await self?.runRecovery(serial: serial, stamp: stamp, runner: runner, rootID: rootID, rootPath: rootPath, abandoning: abandoning)
         }
         // The idle phase shows `.starting` while it runs, and no event comes with a derived phase.
@@ -273,7 +290,11 @@ extension BeepbarEngine {
         let stamp = courseStamp
         state.choices.isRecovering = true
         state.choices.feedback = nil
-        choiceRuntime.task = Task { [weak self] in await self?.runOpeningRoot(serial: serial, stamp: stamp) }
+        intake.beginWork()
+        choiceRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            await self?.runOpeningRoot(serial: serial, stamp: stamp)
+        }
         return CourseOutcome(extra: [.syncStatus])
     }
 
@@ -283,7 +304,7 @@ extension BeepbarEngine {
         guard choiceIsLive(serial, stamp) else { return }
         state.choices.isRecovering = false
         publish([.courses, .syncStatus], rejection: nil)
-        if opened { await rootWasAuthorized() }
+        if opened { restoreInBackground { await $0.rootWasAuthorized() } }
     }
 
     private func runRecovery(serial: UInt64, stamp: CourseStamp, runner: any SyncRunner, rootID: UUID, rootPath: String, abandoning: Bool) async {
@@ -314,7 +335,7 @@ extension BeepbarEngine {
             state.choices.isRecovering = false
             refreshOpenMaterials()  // Recovery may have moved files, and none were read while blocked.
             publish([.courses, .syncStatus], rejection: nil)
-            await restoreSyncResult()
+            restoreInBackground { await $0.restoreSyncResult() }
         } catch {
             guard choiceIsLive(serial, stamp) else { return }
             let moves = await runner.hasPendingModuleMoves(rootID: rootID)
@@ -330,7 +351,9 @@ extension BeepbarEngine {
         guard state.courses.recoveryBlocked, let runner = platform.syncRunner?(courseSite), let rootID = authorizedRoot?.id else { return }
         let serial = choiceRuntime.serial
         let stamp = courseStamp
-        Task { [weak self] in
+        intake.beginWork()
+        Task { [weak self, intake] in
+            defer { intake.endWork() }
             let moves = await runner.hasPendingModuleMoves(rootID: rootID)
             await self?.finishModuleMoveRefresh(moves, serial: serial, stamp: stamp)
         }

@@ -16,6 +16,8 @@ final class FakeMoodle: AgentCLIMoodle, @unchecked Sendable {
     var failure: (any Error)?
     /// Runs inside a contents request.
     var duringContents: (@Sendable () -> Void)?
+    /// Suspends a contents request until it returns.
+    var holdContents: (@Sendable () async -> Void)?
 
     var calls: [String] { lock.withLock { log } }
 
@@ -58,6 +60,7 @@ final class FakeMoodle: AgentCLIMoodle, @unchecked Sendable {
 
     func fetchContents(courseID: Int64, token: String) async throws -> RemoteCourseContents {
         try called("contents \(courseID)")
+        await holdContents?()
         duringContents?()
         return contents[courseID] ?? RemoteCourseContents(sections: [], issueCount: 0)
     }
@@ -72,6 +75,8 @@ final class World: @unchecked Sendable {
     var selection: (EngineStatus, changed: Bool) = (.ok, true)
     var selections: [String] = []
     var enrolmentHost: AgentCLIEnrolmentHost?
+    /// Handed to the next CLI, which alone keeps it: what holds the CLI holds it.
+    var lease: EngineSlotLease?
     private var rejected: [UInt64] = []
     let moodle = FakeMoodle()
     var synced: [String: Baseline] = [:]
@@ -108,12 +113,14 @@ final class World: @unchecked Sendable {
     func advance(_ seconds: TimeInterval) { clock.advance(by: seconds) }
 
     func makeCLI() -> AgentCLI {
-        AgentCLI(dependencies: AgentCLIDependencies(
+        let held = lease
+        lease = nil
+        return AgentCLI(dependencies: AgentCLIDependencies(
             context: { self.context }, token: { "secret-token" }, now: { self.clock.now() },
             moodle: { _ in self.moodle }, syncedFiles: { _ in self.synced }, registeredRoots: { self.registered },
             tokenRejected: { epoch in self.lock.withLock { self.rejected.append(epoch) } },
             exportFolder: { self.exports.appendingPathComponent("files", isDirectory: true) },
-            downloader: { _ in self.downloader }, loadUsage: { self.usageRecords }, saveUsage: { self.usageRecords = $0 },
+            downloader: { _ in self.downloader }, loadUsage: { [held] in _ = held; return self.usageRecords }, saveUsage: { self.usageRecords = $0 },
             logFile: logFile,
             selectCourse: { id, enabled, epoch, apply in
                 self.lock.withLock { self.selections.append("\(id) \(enabled) \(epoch) \(apply)") }

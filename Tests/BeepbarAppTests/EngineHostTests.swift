@@ -16,6 +16,16 @@ private func ended(_ task: Task<Void, Never>, sourceLocation: SourceLocation = #
     Issue.record("stopping never ended", sourceLocation: sourceLocation)
 }
 
+/// Stops `host` and waits for the engine's shutdown, also when `stop()` found nothing pending.
+@MainActor private func stopped(_ host: EngineHost, sourceLocation: SourceLocation = #_sourceLocation) async {
+    host.stop()
+    guard let shutdown = host.shutdown else {
+        Issue.record("stopping started no shutdown", sourceLocation: sourceLocation)
+        return
+    }
+    await ended(shutdown, sourceLocation: sourceLocation)
+}
+
 /// Holds a `.wait` command whatever is cancelled, so shutting down cannot end before `release()`.
 private final class HeldClock: EngineClock, @unchecked Sendable {
     static let deadline = Date.distantFuture
@@ -87,7 +97,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         }
 
         @MainActor func remove() async {
-            await ended(host.stop())
+            await stopped(host)
             install.remove()
         }
     }
@@ -113,7 +123,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         await harness.host.engine.settleLaunch()
         try expectUntouched(harness.install, since: before)
 
-        await ended(harness.host.stop())
+        await stopped(harness.host)
 
         try expectUntouched(harness.install, since: before)
         #expect(MoodleRecordingProtocol.requests(token: harness.token).isEmpty)
@@ -124,7 +134,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
     func stoppingAtOnceLosesNothing(_ scenario: Upgrade402Fixture.Scenario) async throws {
         let (harness, before) = try Harness.make(scenario)
 
-        await ended(harness.host.stop())
+        await stopped(harness.host)
 
         #expect(harness.host.engine.snapshot().isShutDown)
         try expectUntouched(harness.install, since: before)
@@ -135,8 +145,8 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         let (harness, _) = try Harness.make(.signedIn)
 
         #expect(harness.host.submit(.updateSettings([.dataSaver(false)])) == .ok)
-        let first = harness.host.stop()
-        let second = harness.host.stop()
+        let first = try #require(harness.host.stop())
+        let second = try #require(harness.host.stop())
 
         #expect(harness.host.submit(.updateSettings([.dataSaver(true)])) != .ok)
         await ended(first)
@@ -152,10 +162,10 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         for await _ in clock.held { break }
         #expect(harness.host.submit(.updateSettings([.dataSaver(false)])) == .ok)
 
-        let stopped = harness.host.stop()
+        let drain = try #require(harness.host.stop())
         var hasEnded = false
         let watcher = Task {
-            await stopped.value
+            await drain.value
             hasEnded = true
         }
         // Turns for a task that waits for nothing to run; no passing run depends on their number.
@@ -169,6 +179,20 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         await ended(watcher)
         #expect(harness.host.engine.snapshot().isShutDown)
         #expect(!harness.install.defaults.bool(forKey: harness.install.key("data-saver.v1")))
+        harness.install.remove()
+    }
+
+    /// A Mac quit with an idle engine is answered `.terminateNow` (#464).
+    @Test func stoppingAnIdleEngineAsksForNoWait() async throws {
+        let (harness, before) = try Harness.make(.signedIn)
+        await harness.host.engine.settleLaunch()
+
+        #expect(harness.host.stop() == nil)
+        #expect(harness.host.stop() == nil)
+
+        await stopped(harness.host)
+        #expect(harness.host.engine.snapshot().isShutDown)
+        try expectUntouched(harness.install, since: before)
         harness.install.remove()
     }
 
@@ -257,7 +281,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         await harness.wait { !$0.dataSaverEnabled }
         #expect(harness.host.viewState.credentialUnavailable, "a later publish hid the problem")
 
-        await ended(harness.host.stop())
+        await stopped(harness.host)
         let after = try harness.install.contents()
         #expect(after.files == before.files)
         #expect(Set(after.preferences.keys) == Set(before.preferences.keys))
@@ -287,7 +311,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(harness.host.viewState.courseListFreshness == saved.courseListFreshness)
         #expect(harness.host.viewState.accountState == .connected)
 
-        await ended(harness.host.stop())
+        await stopped(harness.host)
         // Nothing read the database either.
         try expectUntouched(harness.install, since: before)
         harness.install.remove()
@@ -301,7 +325,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
 
         #expect(harness.host.viewState.courses.map(\.id).sorted() == [1, 2, 3])
         #expect(harness.host.viewState.courseFolders == Upgrade402Fixture.folders)
-        await ended(harness.host.stop())
+        await stopped(harness.host)
         let synced = { (files: [String: String]) in files.filter { $0.key.hasPrefix("Materiali/") } }
         #expect(synced(try harness.install.contents().files) == synced(before.files))
         harness.install.remove()
@@ -359,12 +383,12 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         next.settings.apply(.dataSaver(false))
         var changes: [EngineViewChange] = []
         harness.host.onChange = { changes.append($0) }
-        let stopped = harness.host.stop()
+        harness.host.stop()
 
         harness.host.apply(next)
 
         #expect(changes.isEmpty)
-        await ended(stopped)
+        await stopped(harness.host)
         harness.install.remove()
     }
 

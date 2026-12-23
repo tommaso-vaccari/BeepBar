@@ -138,6 +138,45 @@ class DependencyWalk(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_CRYPTOGRAPHY, "cryptography is not installed")
+class Stage(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.app, self.build, self.system, self.redist = (root / n for n in ("app", "build", "system", "redist"))
+        for folder in (self.app, self.build, self.system, self.redist):
+            folder.mkdir()
+        self.write(self.build, "BeepbarCore.dll", imports=["swiftCore.dll"])
+        self.write(self.build, "swiftCore.dll", imports=["KERNEL32.dll"])
+        self.write(self.system, "KERNEL32.dll")
+        for name in ("vcruntime140.dll", "msvcp140.dll"):
+            self.write(self.redist, name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def write(self, folder, name, imports=(), machine=0x8664):
+        (folder / name).write_bytes(pe(machine, imports))
+
+    def stage(self):
+        return wr.stage_runtime(self.app, self.build, [], self.system, self.redist, "x64")
+
+    def test_adds_the_core_its_runtime_and_the_msvc_runtime_of_the_app(self):
+        # Optional Windows DLLs of the app's own images are not followed; a managed image can be x86.
+        self.write(self.app, "BeepBar.exe", imports=["vcruntime140.dll", "optional-on-some-windows.dll"])
+        self.write(self.app, "Managed.dll", machine=0x14C)
+        self.assertEqual(self.stage(), ["BeepbarCore.dll", "swiftCore.dll", "vcruntime140.dll"])
+
+    def test_keeps_the_msvc_runtime_the_app_already_ships(self):
+        self.write(self.app, "vcruntime140.dll", imports=["KERNEL32.dll"])
+        self.write(self.app, "BeepBar.exe", imports=["vcruntime140.dll"])
+        self.assertNotIn("vcruntime140.dll", self.stage())
+
+    def test_fails_on_a_clash_with_a_different_dll(self):
+        self.write(self.app, "swiftCore.dll")
+        with self.assertRaisesRegex(wr.PEError, "different content"):
+            self.stage()
+
+
 class Appcast(unittest.TestCase):
     def setUp(self):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey

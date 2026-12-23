@@ -1,0 +1,19 @@
+
+The BeepBar app and its installer also include:
+
+.NET runtime
+  Copyright (c) .NET Foundation and Contributors. MIT License:
+  https://github.com/dotnet/runtime/blob/main/LICENSE.TXT
+  https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT
+
+Windows App SDK and WinUI
+  Copyright (c) Microsoft Corporation. Microsoft Software License Terms:
+  https://www.nuget.org/packages/Microsoft.WindowsAppSDK.Runtime/
+
+Microsoft Edge WebView2 Runtime bootstrapper (inside the installer, run only when the runtime is missing)
+  Copyright (c) Microsoft Corporation. Redistributed under the WebView2 distribution terms:
+  https://developer.microsoft.com/microsoft-edge/webview2/
+
+WiX Toolset custom actions (inside the installer)
+  Copyright (c) .NET Foundation and contributors. Microsoft Reciprocal License:
+  https://github.com/wixtoolset/wix/blob/main/LICENSE.TXT

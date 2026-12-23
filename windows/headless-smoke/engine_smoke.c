@@ -129,7 +129,14 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_engine_read(engine, 99, 0, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 0, &json) == BEEPBAR_E_INVALID_ARGUMENT && json == NULL);
-    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_HOME, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PENDING_CHOICES, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 1, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
+    const int32_t presentation[] = {BEEPBAR_MODEL_HOME, BEEPBAR_MODEL_NEWS, BEEPBAR_MODEL_TRAY, BEEPBAR_MODEL_TOUR};
+    for (size_t i = 0; i < sizeof presentation / sizeof presentation[0]; ++i) {
+        CHECK(beepbar_engine_read(engine, presentation[i], 0, &json) == BEEPBAR_OK && json != NULL);
+        CHECK(strstr(json, "\"schemaVersion\":1") != NULL);
+        beepbar_string_free(json);
+    }
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK && json != NULL);
     CHECK(strstr(json, "\"schemaVersion\":1") != NULL && strstr(json, "\"language\":\"it\"") != NULL);
     beepbar_string_free(json);
@@ -160,13 +167,38 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_engine_sync_cancel(engine) == BEEPBAR_OK);
 
+    /* Notifications: nothing is pending on a new data directory, so no id above 0 can be acknowledged. */
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_NOTIFICATIONS, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"lastId\":0") != NULL && strstr(json, "\"items\":[]") != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_notifications_ack(NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_OK);
+
+    /* Settings: arguments are checked before anything is queued. */
+    CHECK(beepbar_settings_set_data_saver(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_auto_sync_interval(engine, 45) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_language(engine, "fr") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_moodle_site(engine, "nowhere") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_data_saver(engine, 0) == BEEPBAR_OK); /* already off: no SETTINGS event before SHUTDOWN_READY */
+
     /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_UNSUPPORTED);
+
+    /* Host reports. No account or folder here, so no schedule is wanted and a tick is refused. */
+    CHECK(beepbar_host_tick(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_tick(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_host_set_network(engine, 2, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_network(engine, 1, 1) == BEEPBAR_OK);
+    CHECK(beepbar_host_set_power(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_power(engine, 1) == BEEPBAR_OK);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     /* Returns only once the callback has returned, so its results are complete. */
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);

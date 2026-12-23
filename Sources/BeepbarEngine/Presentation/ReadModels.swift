@@ -80,7 +80,7 @@ public enum ReadModels {
         }
         return .document(generation: s.generation, [
             ("state", .string(state)),
-            ("displayName", .string(inputs.displayName)),
+            ("displayName", .string(inputs.displayName ?? s.account.displayName)),
             ("isAuthenticating", .bool(s.account.isAuthenticating)),
             ("feedback", .string(s.account.feedback?.text(for: s.language))),
             ("userId", .int(s.account.userID.map(Int64.init))),

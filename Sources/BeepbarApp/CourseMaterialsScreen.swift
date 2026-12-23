@@ -77,6 +77,11 @@ struct CourseMaterialsScreen: View {
             if let source = contentSource {
                 sampleOrLive(source).id("\(source.identity)-\(courseID)")
                     .transition(.opacity)
+                    // The excluded-update rows are acknowledged once on screen (#410); again after a
+                    // run, during which the engine refuses it.
+                    .task(id: [authentication.isSyncActive ? 1 : 0, source.excludedUpdates.count]) {
+                        authentication.acknowledgeShownExcludedUpdates(courseID: courseID)
+                    }
             } else {
                 ComponentSurface {
                     VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {
@@ -112,7 +117,7 @@ struct CourseMaterialsScreen: View {
             }
         }
         .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: contentSource != nil)
-        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)") {
+        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)-\(authentication.canLoadCourseMaterials)") {
             guard source == nil else { return }
             #if DEBUG
             guard sampleState == nil else { return }
@@ -427,7 +432,7 @@ struct CourseMaterialsContent: View {
         var overlays: [ComponentMaterialsOverlay] = []
         if let record = source.undo, !toastSuppressed {
             overlays.append(.init(kind: .trash, content: { _ in
-                AnyView(UndoBanner(text: record.message, icon: undoIcon(record), wraps: true,
+                AnyView(UndoBanner(text: record.message.text, icon: undoIcon(record), wraps: true,
                     undo: { mutate(.undo(record)) }).id(toastID).disabled(source.busy))
             }))
         }

@@ -43,7 +43,8 @@ struct RunHarness {
         prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil,
         realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil,
         materials: ((EngineCoursesTests.Install) -> any MaterialsStore)? = nil,
-        folders: ((EngineCoursesTests.Install) -> any CourseFolderStore)? = nil
+        folders: ((EngineCoursesTests.Install) -> any CourseFolderStore)? = nil,
+        watchesNetwork: Bool = true
     ) async throws -> RunHarness {
         let install = try await EngineCoursesTests.Install.make(token: token, seed: seed)
         if bothEnabled {
@@ -54,6 +55,7 @@ struct RunHarness {
         try await prepare?(install)
         let runner = FakeSyncRunner()
         var platform = install.platform(withAccess: withAccess)
+        platform.watchesNetworkForSchedule = watchesNetwork
         let used: any SyncRunner = realRunner?(install) ?? runner
         platform.syncRunner = { _ in used }
         platform.materials = materials?(install)

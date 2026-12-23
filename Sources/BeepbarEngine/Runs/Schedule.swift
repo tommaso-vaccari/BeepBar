@@ -301,7 +301,7 @@ extension BeepbarEngine {
     /// connection failure that is any element with the network reachable; during a Data Saver pause, one
     /// where the pause's cause changed or is gone (#464).
     func startNetworkWatch() {
-        guard !state.isShutDown, !intake.isShuttingDown else { return }
+        guard platform.watchesNetworkForSchedule, !state.isShutDown, !intake.isShuttingDown else { return }
         scheduleRuntime.watchPause = state.sync.schedule.pause
         guard scheduleRuntime.watch == nil else { return }
         let watch = makeWatch(.schedule)

@@ -64,6 +64,10 @@ public enum EngineCommand: Sendable, Equatable {
     /// The page of a course is on screen: its files are read, and read again after every sync until another page
     /// or `nil` (left). `.state` without a folder or while recovery is blocked (#460).
     case showMaterials(courseID: Int64?)
+    /// Reads the listings of several courses into `MaterialsSnapshot.files`, without changing the page on screen.
+    case listMaterials(courseIDs: [Int64])
+    /// The file action still waiting for the folder gives up.
+    case cancelMaterialChange
     /// Acts on one listed file (`MaterialsSnapshot.files`). Waits for a sync to end; `.busy` while another
     /// file action is going. The outcome is in `MaterialsSnapshot`.
     case changeMaterial(courseID: Int64, id: String, MaterialChange)
@@ -184,6 +188,9 @@ public struct EnginePlatform: Sendable {
     /// The account 4.0.x recorded as the last accepted one (`PriorAccount.read`), asked once, at the
     /// first launch that records folder owners; `nil`: no evidence.
     public var priorAccount: (@Sendable () -> PriorAccount?)?
+    /// Whether a deferred automatic run also waits for a network change. `false` on macOS, where the
+    /// system scheduler's retry is the only one (#464, D6); the course list's watch is not affected.
+    public var watchesNetworkForSchedule: Bool
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -193,7 +200,7 @@ public struct EnginePlatform: Sendable {
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
         courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil,
-        priorAccount: (@Sendable () -> PriorAccount?)? = nil
+        priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true
     ) {
         self.clock = clock
         self.settings = settings
@@ -210,6 +217,7 @@ public struct EnginePlatform: Sendable {
         self.materials = materials
         self.courseFolders = courseFolders
         self.priorAccount = priorAccount
+        self.watchesNetworkForSchedule = watchesNetworkForSchedule
     }
 }
 
@@ -603,6 +611,12 @@ public actor BeepbarEngine {
             if case .move(let folder) = change, Self.destination(folder, of: file) == nil { return .invalidArgument }
             if change == .downloadAgain, file.state != .excluded { return .state }
             guard !current.materials.isBusy else { return .busy }
+        case .listMaterials(let ids):
+            guard platform.materials != nil else { return .unsupported }
+            guard ids.allSatisfy({ $0 > 0 }) else { return .invalidArgument }
+            if let refusal = box.read().courseFilesRefusal { return refusal }
+        case .cancelMaterialChange:
+            guard platform.materials != nil else { return .unsupported }
         case .undoMaterialChange:
             guard platform.materials != nil else { return .unsupported }
             let current = box.read()
@@ -874,6 +888,10 @@ public actor BeepbarEngine {
             rejection = showMaterials(id).rejection
         case .changeMaterial(let courseID, let id, let change):
             rejection = beginMaterialChange(courseID: courseID, id: id, change).rejection
+        case .listMaterials(let ids):
+            rejection = listMaterials(ids).rejection
+        case .cancelMaterialChange:
+            rejection = cancelMaterialChange().rejection
         case .undoMaterialChange:
             rejection = beginMaterialsUndo().rejection
         case .openOrganize(let id, let restore):
@@ -1228,6 +1246,8 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .setCourseColor: "setCourseColor"
         case .resetCourseColors: "resetCourseColors"
         case .showMaterials: "showMaterials"
+        case .listMaterials: "listMaterials"
+        case .cancelMaterialChange: "cancelMaterialChange"
         case .changeMaterial: "changeMaterial"
         case .undoMaterialChange: "undoMaterialChange"
         case .openOrganize: "openOrganize"

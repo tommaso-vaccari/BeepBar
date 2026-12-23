@@ -122,8 +122,10 @@ extension BeepbarEngine {
             try Task.checkCancellation()
             guard isLive(operationID) else { return }
             // Only a list Moodle confirmed in this session selects anything (#98): ask first.
-            // The same request validates the identity the folder is checked against (#581).
-            if state.courses.freshness != .current || validatedIdentity == nil, state.account.state == .connected {
+            // The same request validates the identity the folder is checked against (#581). An automatic
+            // run always asks for the enrolments, as 4.0.x: nobody is looking at the list.
+            if runtime.trigger == .automatic || state.courses.freshness != .current || validatedIdentity == nil,
+               state.account.state == .connected {
                 _ = try loadRunToken()
                 do {
                     try await refreshCoursesForRun()
@@ -296,7 +298,9 @@ extension BeepbarEngine {
     /// Opens the progress stream of `operationID` and shows the sync as running. A run that was
     /// cancelled or replaced gets a closed relay, so nothing it reports is ever shown.
     private func beginTransfer(_ operationID: UUID) -> ProgressRelay {
-        let relay = ProgressRelay(clock: platform.clock)
+        let relay = ProgressRelay(
+            clock: platform.clock,
+            interval: runtime.trigger == .automatic ? ProgressRelay.automaticInterval : ProgressRelay.manualInterval)
         guard state.sync.activeOperationID == operationID, !Task.isCancelled else {
             relay.close()
             return relay

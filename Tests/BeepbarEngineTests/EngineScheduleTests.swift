@@ -56,6 +56,27 @@ struct EngineScheduleTests {
         #expect(!h.schedule.isWanted && h.next == nil, "not connected, no schedule")
     }
 
+    @Test func anAutomaticRunAsksForTheEnrolmentsEvenOverAConfirmedList() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let asked = h.install.api.fetchCount
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.install.api.fetchCount == asked + 1)
+    }
+
+    @Test func aPlatformThatWatchesNothingRetriesOnlyFromItsOwnTimer() async throws {
+        let h = try await RunHarness.make(watchesNetwork: false)
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in throw WeBeepAPIError.network(.offline) }
+        await h.tick()
+        await h.untilRuns(1)
+        #expect(h.schedule.retryPending)
+        #expect(await !h.engine.watchesSchedule && h.fakes.network.subscriptionCount == 0)
+    }
+
     @Test func aLaunchWithoutAFolderHasNoSchedule() async throws {
         let h = try await RunHarness.make(confirm: false, prepare: {
             $0.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
@@ -162,6 +183,28 @@ struct EngineScheduleTests {
         await h.untilRuns(1)
         #expect(h.snapshot.sync.recentRuns.map(\.trigger) == [.manual])
         #expect(h.schedule.retryPending, "the manual run's end does not clear the deferral")
+    }
+
+    @Test func anAutomaticRunShowsItsProgressOnceASecondAsIn4_0() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        let clock = h.fakes.clock
+        let engine = h.engine
+        let accepted = LockedValue(0)
+        h.runner.script { _, progress in
+            let before = engine.snapshot().generation
+            for done in 1...3_000 {
+                clock.advance(by: 0.001)
+                await progress(SyncProgress(completed: done, total: 3_000, installed: done, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
+            }
+            accepted.set(Int(engine.snapshot().generation - before))
+            return FakeSyncRunner.progress(added: 3_000)
+        }
+        await h.tick()
+        await h.untilRuns(1)
+        // Three simulated seconds: the first update, one a second and the final one.
+        #expect((2...5).contains(accepted.get), "\(accepted.get) progress publishes in three simulated seconds")
     }
 
     @Test func aSecondTickWhileAnAutomaticRunGoesIsRefusedAsBusy() async throws {

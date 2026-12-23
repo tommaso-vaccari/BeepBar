@@ -192,8 +192,9 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             Expect(files.Press!(session.Shown!.Files.First(file => file.Id == "l15"), VirtualKey.Space, VirtualKeyModifiers.None) && page.Shown is not null, "Space opens the preview");
             var look = page.Shown!;
             await look.Loaded;
+            look.Panel.UpdateLayout(); // on a slow machine the frame that lays it out comes later
             await Later();
-            Expect(look.Page.Content is Image { ActualWidth: > 500 } && look.Thumbs.Items.Count == 3, $"a slide is shown with its pages at the side, not {look.Page.Content}");
+            Expect(look.Page.Content is Image { ActualWidth: > 500 } && look.Thumbs.Items.Count == 3, $"a slide is shown with its pages at the side, not {look.Page.Content}, {(look.Page.Content as Image)?.ActualWidth:0} wide, {look.Thumbs.Items.Count} pages");
             Expect(ReferenceEquals(Focused(), look.Page), $"the keyboard is in the preview, not on {Focused()}");
             look.Turn(1);
             await look.Loaded;

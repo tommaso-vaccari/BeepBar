@@ -96,6 +96,7 @@ enum CourseMenuPolicy {
     @MainActor static func canChangeCourse(_ authentication: WeBeepAuthenticationController) -> Bool {
         canChangeCourse(syncing: authentication.isSyncActive, loadingCourses: authentication.isLoadingCourses,
                         recoveryBlocked: authentication.recoveryBlocked, savedList: authentication.isShowingSavedCourseList)
+            && !authentication.folderRefusesCourseChanges
     }
 
     @MainActor static func canSetSync(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> Bool {

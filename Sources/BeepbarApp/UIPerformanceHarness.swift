@@ -6,6 +6,7 @@ import AppKit
 import SwiftUI
 import QuartzCore
 import BeepbarCore
+import BeepbarEngine
 import os
 
 /// Strict, finite workloads: a typo must not silently turn a large-corpus measurement into a
@@ -222,7 +223,8 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             let actions = UIFixtureActions()
             let store = RecordingsSessionStore { root.appending(path: "recordings") }
             let vault = CredentialVault(read: { _ in token }, write: { _ in })
-            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), downloader: RemoteDownloader(session: session), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: { browser }, recordingsOpenURL: { actions.opened.append($0) }, recordingsCopy: { actions.copied.append($0) })
+            let clock = UIFixtureClock()
+            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), downloader: RemoteDownloader(session: session), credentialVault: vault, deleteCredential: {}, defaults: defaults, clock: clock, recordingsStore: store, recordingsBrowser: { browser }, recordingsOpenURL: { actions.opened.append($0) }, recordingsCopy: { actions.copied.append($0) })
             // Validate the synthetic account through the injected refresh path; never enter
             // login/sign-out UI, which owns installed-account lifecycle side effects.
             await controller.refreshOnWindowOpen().value
@@ -236,9 +238,9 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
                 UIFixtureProtocol.accounts.withLock { $0[token]?.offline = true }
                 // The seeding above confirmed the list, which spares the fetch for five minutes
                 // (#277). This scenario measures the offline refresh at a reopen after that
-                // freshness ended, so the controller's clock is moved past it.
-                let offlineAt = ContinuousClock.now.advanced(by: WeBeepAuthenticationController.courseListOpenFreshness + .seconds(1))
-                controller.setCourseListClockForTesting { offlineAt }
+                // freshness ended, so the engine's clock is moved past it.
+                controller.windowClosed()
+                clock.advance(by: 301)
             }
             return UIFixture(root: root, rootID: rootID, token: token, session: session, controller: controller, database: database, defaults: defaults, browser: browser, actions: actions, scenario: scenario)
         } catch {
@@ -297,6 +299,16 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
         controller.setOperationForTesting(nil)
         controller.setSyncStateForTesting(.readyUnchecked)
         return sink
+    }
+}
+/// The wall clock, moved forward by hand: the engine's freshness window reads it (#277).
+private struct UIFixtureClock: EngineClock {
+    private let offset = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
+
+    func advance(by seconds: TimeInterval) { offset.withLock { $0 += seconds } }
+    func now() -> Date { Date().addingTimeInterval(offset.withLock { $0 }) }
+    func sleep(until deadline: Date) async throws {
+        try await SystemEngineClock().sleep(until: deadline.addingTimeInterval(-offset.withLock { $0 }))
     }
 }
 #endif

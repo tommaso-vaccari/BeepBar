@@ -594,91 +594,46 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// the label under "Corsi" never describes another list. A sync asks Moodle for the list
     /// first unless this is `.current`: saved enrollments never decide what is synced.
     @Published private(set) var courseListFreshness: CourseListFreshness = .unknown
-    /// The course list saved for the next launch (`course-list.json` next to `sync.sqlite`). Tests
-    /// and previews point it at a throwaway folder, never at the installed app's.
+    /// The saved course list (`course-list.json` next to `sync.sqlite`), shared with the engine,
+    /// which reads, writes and deletes it. The controller only peeks at it for Terminal and applies
+    /// its age limit when a run starts. Tests and previews point it at a throwaway folder.
     private let courseListStore: CourseListSnapshotStore
-    /// Bumped whenever the account the course list belongs to may change: sign-out, another
-    /// university, a new sign-in, the stored credential gone. A network refresh, a restore or a
-    /// save that began under an earlier value belongs to someone else and is dropped, and the
-    /// store refuses saves from retired epochs (#98).
+    /// Bumped whenever the account may change: sign-out, another university, a new sign-in, the
+    /// stored credential gone. Work of this controller that began under an earlier value is dropped.
     private var courseListEpoch = 0
-    /// When and for whom Moodle last confirmed the course list in this session (#277). Set where
-    /// the list becomes `.current` through a fetch (`refreshCourseList`), cleared with the account
-    /// (`forgetCourseList`). Only `shouldRefreshCourseListOnOpen` reads it.
-    private var courseListConfirmation: CourseListConfirmation?
-    /// Monotonic, so a changed system clock can neither extend nor cut the freshness window;
-    /// tests replace it.
-    private var courseListClock: @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
-
-    /// A fetch of the course list that succeeded: `epoch` and `siteID` say which account and
-    /// university it answered for (principle 8).
-    struct CourseListConfirmation: Equatable {
-        let at: ContinuousClock.Instant
-        let epoch: Int
-        let siteID: String
-    }
-
-    /// How long a confirmed list spares the fetch when the window opens (#277). The list changes
-    /// when the user enrols, not minute by minute; the refresh button, a sync and a returning
-    /// network still fetch at any time, so this never delays a sync's own freshness.
-    nonisolated static let courseListOpenFreshness: Duration = .seconds(300)
-
-    /// Whether opening the window fetches the course list. It does not when Moodle confirmed it
-    /// within `courseListOpenFreshness` for this very account and site (`epoch`, `siteID`), the
-    /// list on screen is that confirmed one and no error is showing; everything else (a saved
-    /// list, an errored one, none, a stale confirmation, another account, a clock that went
-    /// backwards) fetches as before (#277).
-    nonisolated static func shouldRefreshCourseListOnOpen(freshness: CourseListFreshness, hasLoadError: Bool, confirmation: CourseListConfirmation?, epoch: Int, siteID: String, now: ContinuousClock.Instant) -> Bool {
-        guard freshness == .current, !hasLoadError, let confirmation,
-              confirmation.epoch == epoch, confirmation.siteID == siteID,
-              confirmation.at <= now else { return true }
-        return now - confirmation.at >= courseListOpenFreshness
-    }
-    /// The epoch whose saved list was already read, so reopening the window doesn't read the
-    /// file again when the first read found nothing to show.
-    private var courseListRestoreEpoch: Int?
-    /// A course list load the window wants that has not started yet (#98): from the moment the
-    /// window opens until the load starts (`isLoadingCourses` takes over in the same turn), and
-    /// while a running sync holds it back (`endOperation` starts it). The window shows the
-    /// loading state meanwhile instead of "no courses", or "refreshing" over a saved list.
-    /// Cleared when nothing will be loaded (signed out), when the list arrives, and when the
-    /// window closes, so a closed window never causes a request (`windowClosed()`).
+    /// A course list the window wants that is not being loaded yet (#98): from the moment the window
+    /// opens until the engine starts (`isLoadingCourses` takes over), and while a run holds it back.
+    /// The window shows the loading state meanwhile instead of "no courses".
     @Published private(set) var isPreparingCourseList = false
     /// Bumped when the configuration window closes, so a window-open refresh still waiting for
-    /// the bootstrap or the saved list knows its window is gone and loads nothing (#98).
+    /// the bootstrap knows its window is gone and asks nothing (#98).
     private var windowGeneration = 0
     /// Whether the configuration window is open: from `refreshOnWindowOpen()` to `windowClosed()`,
-    /// minimized included. A failed course refresh is retried by itself only while the window
-    /// that shows it exists (#168).
+    /// minimized included.
     private var isWindowOpen = false
-    /// `courseLoadError` comes from a connection failure (offline, lost connection, no answer):
-    /// the only kind a returning network or a finished sync can end. A server error or a
-    /// malformed answer waits for the refresh button, as the specification says (#168).
-    private var courseLoadFailedForConnection = false
-    /// Watches the network while the window shows a course refresh that failed for lack of a
-    /// connection, and retries when the network comes back (#168). Without it, a window opened
-    /// right after waking, before Wi-Fi was up, kept "Impossibile aggiornare i corsi" until the
-    /// refresh button was pressed. Started by that failure, stopped when the list is confirmed,
-    /// when the account goes (sign-out, expiry, credential gone) and when the window closes:
-    /// never running at rest.
-    private var networkReturnWatch: Task<Void, Never>?
-    /// Identifies the current `networkReturnWatch`, so a watch whose stream ended clears itself
-    /// without clearing a newer one.
-    private var networkReturnWatchID = 0
+    /// The window opened during a run: the engine cannot see the controller's runs, so it is told
+    /// the list is visible when the run ends.
+    private var courseListVisibilityDeferred = false
+    private var coursesLoadTrace: OSSignpostIntervalState?
     /// Set when the app starts quitting: a sync wound down by the quit must not start a course
     /// refresh on its way out (`endOperation`).
     private var isTerminating = false
-    /// The network-path changes `networkReturnWatch` follows; tests drive it by hand, and no test
-    /// reaches the real `NWPathMonitor`.
-    private let reachabilityChanges: @Sendable () -> AsyncStream<Bool>
     /// True once the launch bootstrap has finished (always, in a test controller): until then the
     /// account isn't known, so an opening window shows the loading state, not a sign-in prompt.
     private var hasBootstrapped = false
-    /// The saved list's reads, writes and deletions, chained so each starts after the previous one
-    /// ended (#98). Actor calls made from separate tasks carry no ordering promise: without the
-    /// chain the save of a new sign-in could reach the store before the deletion that sign-in
-    /// asked for, and be wiped by it, or a restore's read could run after a later save.
-    private var courseListIO: Task<Void, Never>?
+    /// Only `.authorized` lets a run or a file action use the folder (#581). The engine decides.
+    @Published private(set) var rootAuthorization: RootAuthorization = .noRoot
+    /// Why the folder in use is not usable.
+    @Published private(set) var rootMessage: BilingualText?
+    /// A folder just picked that could not be used, or why the folder in use cannot be opened.
+    @Published private(set) var rootError: BilingualText?
+    /// The folder's question or notice (#621).
+    private(set) var rootPrompt: RootPrompt?
+    private var rootDialog: RootPromptDialog?
+    /// The configured folder that was not there at launch: shown as no folder, as 4.0.x does,
+    /// until the engine opens it.
+    private var missingRootAtLaunch: URL?
+    private var rootChangeTask: Task<Void, Never>?
     /// Whether the window shows the list saved at an earlier launch: its switches and renames are
     /// off until Moodle confirms it, so a saved list never records anything (#98).
     var isShowingSavedCourseList: Bool {
@@ -899,11 +854,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     func setCourseFoldersForTesting(_ folders: [Int64: String]) { courseFolders = folders }
 #endif
-    /// The enrolled courses the last automatic run fetched from WeBeep (`fetchEnrolledCourses`),
+    /// The enrolled courses the last automatic run fetched from WeBeep ,
     /// memory only. An automatic run never sets `courses` (only the window and "Sincronizza ora"
     /// do), so in a launch where the window was never opened the menu's recordings lines and the
     /// recordings follow-up's keys come from here instead; while `courses` is loaded it wins and
-    /// this changes nothing. Cleared with the account (`forgetCourseList`). Feeds the menu: its
+    /// this changes nothing. Cleared with the account (`retireAccount`). Feeds the menu: its
     /// `didSet` calls `recordingMenuInputsChanged()` (invariant on `menuBarSnapshot`).
     private(set) var lastRunCourses: [RemoteCourseSummary] = [] {
         didSet { if lastRunCourses != oldValue { recordingMenuInputsChanged() } }
@@ -914,13 +869,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// regexes. Resolved to one language in `refreshMenuBarSnapshot()`, which is why a language
     /// switch needs no rebuild here.
     private(set) var recordingMenuLines: [RecordingMenuEntry] = []
-    /// While above zero (`restoreScopes`) a change of the menu's inputs only marks the lines stale;
-    /// the holder rebuilds once at the end.
-    private var menuRebuildHolds = 0
-    private var menuRebuildPending = false
 #if DEBUG
     /// How many times the lines were actually recomputed (not held back): lets a test prove the
-    /// rebuild is coalesced during `restoreScopes`.
+    /// rebuild is coalesced meanwhile.
     private(set) var menuRebuildCountForTesting = 0
 #endif
     private var database: SyncDatabase? {
@@ -1118,18 +1069,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var beforeRestoredSummaryPublicationForTesting: (@MainActor () async -> Void)?
     private var beforePendingChoicesForTesting: (@MainActor () async -> Void)?
     private var courseLoadTaskForTesting: Task<Void, Never>?
+    private(set) var courseListPruneForTesting: Task<Void, Never>?
     private var testDefaults: UserDefaults?
     /// Off in every test controller, so a test can turn automatic sync on, as users have it,
     /// without registering a real background activity on the Mac running the tests.
     private var registersBackgroundActivity = true
-    var courseRenameFileStoreForTesting: ((URL) throws -> FileStore)?
-    private var beforeScopeRestoreForTesting: (@MainActor () -> Void)?
 #endif
 
-    /// Settings the engine holds. The setters assign at once; this corrects what the engine refused
-    /// or decided. The account is applied by whoever asked for the change, after `settle()` or
-    /// `signIn(callbackURL:)`, so a late snapshot of an old account never lands on a new one. The
-    /// folder and the course list are still the controller's own.
+    /// What the engine holds. A setter that assigns at once is corrected here when the engine refused
+    /// or decided otherwise (`EngineHost` withholds the older value until the command has run). The
+    /// account of a sign-in or sign-out is applied by whoever asked for it, after `settle()`.
     private func engineChanged(_ change: EngineViewChange) {
         switch change {
         case .language(let value): if language != value { language = value; refreshMenuBarSnapshot() }
@@ -1140,9 +1089,225 @@ enum MaterialsRunEnd: Equatable, Sendable {
             if automaticSyncInterval != value { automaticSyncInterval = value; configureBackgroundScheduler() }
         case .dataSaverEnabled(let value): if dataSaverEnabled != value { dataSaverEnabled = value }
         case .notificationsEnabled(let value): if notificationsEnabled != value { notificationsEnabled = value }
-        default: break
+        case .accountState(let value): applyAccountState(value); rootDialog?.refresh()
+        case .userID, .accountFullName, .availableFunctions: applyAccountInfo()
+        case .root: rootChanged(); rootDialog?.refresh()
+        case .rootMessage(let value): rootMessage = value
+        case .rootError(let value): applyRootError(value)
+        case .rootPrompt(let value):
+            rootPrompt = value
+            rootDialog?.refresh()
+            refreshMenuBarSnapshot()
+        // Only the block: who lifts it is whoever recovered (`rootChanged`, `recoverAndReload`).
+        case .recoveryBlocked(true):
+            if !recoveryBlocked { recoveryBlocked = true; setSyncState(.recoveryBlocked) }
+        case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
+        case .courseFolders: applyCourseFolders()
+        case .courses(let value): applyCourses(value)
+        case .courseListFreshness(let value): applyCourseListFreshness(value)
+        case .isLoadingCourses(let value):
+            setLoadingCourses(value)
+            // As after every 4.0.x refresh, ticked courses come first again.
+            if !value { applyCourses(engineHost.viewState.courses) }
+        case .courseLoadError(let value): applyCourseLoadError(value)
+        case .courseRenameErrors(let value):
+            let errors = value.mapValues(\.text)
+            if courseRenameErrors != errors { courseRenameErrors = errors }
+        case .renamingCourseID(let value): if renamingCourseID != value { renamingCourseID = value }
+        case .courseHues:
+            courseColorCache = nil
+            courseColorRevision += 1
+        case .selectedSite, .hasStoredCredential, .credentialUnavailable, .isAuthenticating,
+             .authenticationFeedback, .signIn, .recoveryBlocked(false): break
         }
     }
+
+    /// The course list as the engine has it now, for a caller that just waited for it.
+    private func applyCourseState() {
+        let state = engineHost.viewState
+        applyCourseFolders()
+        applyCourses(state.courses)
+        applyCourseListFreshness(state.courseListFreshness)
+        setLoadingCourses(state.isLoadingCourses)
+        applyCourseLoadError(state.courseLoadError)
+        if enabledCourseIDs != state.enabledCourseIDs { enabledCourseIDs = state.enabledCourseIDs }
+    }
+
+    private func applyCourses(_ value: [RemoteCourseSummary]) {
+        let ordered = Self.orderedForDisplay(value, enabledCourseIDs: enabledCourseIDs)
+        // #94: equal @Published assignments still invalidate every course subscriber.
+        if courses != ordered { courses = ordered }
+    }
+
+    /// The engine names only listed courses; the folders of the others, read at launch, stay. A
+    /// saved list never renames a folder already known (#98).
+    private func applyCourseFolders() {
+        let state = engineHost.viewState
+        let confirmed = state.courseListFreshness == .current
+        var folders = courseFolders
+        for (id, folder) in state.courseFolders where confirmed || folders[id] == nil { folders[id] = folder }
+        guard folders != courseFolders else { return }
+        courseFolders = folders
+        defaultCourseFolders = Self.defaultFolders(for: courses, saved: folders)
+    }
+
+    private func applyCourseListFreshness(_ value: CourseListFreshness) {
+        guard courseListFreshness != value else { return }
+        courseListFreshness = value
+        switch value {
+        case .current:
+            applyCourseFolders()
+            if isPreparingCourseList { isPreparingCourseList = false }
+            PerformanceTrace.shared.event("courses.confirmed", category: .ui)
+        case .saved: PerformanceTrace.shared.event("courses.restored", category: .ui)
+        case .unknown: break
+        }
+    }
+
+    private func setLoadingCourses(_ loading: Bool) {
+        guard isLoadingCourses != loading else { return }
+        isLoadingCourses = loading
+        // Read by scripts/perf-baseline.sh: from asking Moodle to the confirmed list on screen.
+        if loading {
+            if isPreparingCourseList { isPreparingCourseList = false }
+            coursesLoadTrace = PerformanceTrace.shared.begin("courses.refresh", category: .ui)
+        } else if let trace = coursesLoadTrace {
+            coursesLoadTrace = nil
+            PerformanceTrace.shared.end("courses.refresh", category: .ui, state: trace)
+        }
+    }
+
+    private func applyCourseLoadError(_ value: BilingualText?) {
+        if courseLoadError != value { courseLoadError = value }
+        if value != nil, isPreparingCourseList { isPreparingCourseList = false }
+    }
+
+    /// An account change the engine made on its own: a refresh that found the sign-in expired or the
+    /// stored token gone. A sign-in or sign-out in progress applies its own outcome.
+    private func applyAccountState(_ state: AccountState) {
+        guard hasBootstrapped, hasStoredCredential, !isAuthenticating, !isSigningOut else { return }
+        switch state {
+        case .expired:
+            guard accountState == .connected else { return }
+            accountState = .expired
+            setSyncState(.failed(.authenticationExpired))
+            configureBackgroundScheduler()
+            Task { [credentialVault] in await credentialVault.invalidate() }
+        case .connected:
+            guard accountState == .expired else { return }
+            accountState = .connected
+            configureBackgroundScheduler()
+        case .notConnected:
+            Task { [credentialVault] in await credentialVault.invalidate() }
+            loseAccountOnScreen()
+        }
+    }
+
+    /// Signed out in all but name: the list of an account with no credential goes too (#98).
+    private func loseAccountOnScreen() {
+        resetCourseMaterials()
+        siteInfo = nil
+        hasStoredCredential = false
+        accountState = .notConnected
+        clearSavedSyncResults()
+        retireAccount()
+        setSyncState(.loginRequired)
+        configureBackgroundScheduler()
+    }
+
+    private func applyAccountInfo() {
+        let state = engineHost.viewState
+        guard !isAuthenticating, !isSigningOut, hasStoredCredential, let userID = state.userID else { return }
+        let info = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL,
+                                  availableFunctions: state.availableFunctions, fullName: state.accountFullName)
+        guard siteInfo != info else { return }
+        guard organizeMoveInProgress else { siteInfo = info; return }
+        let epoch = courseListEpoch
+        Task { [weak self] in
+            await self?.waitForOrganizeMove()
+            guard let self, self.courseListEpoch == epoch, self.engineHost.viewState.userID == userID else { return }
+            self.siteInfo = info
+        }
+    }
+
+    /// The folder, its id and whether it may be used, applied together. A new path drops everything
+    /// that was the previous folder's.
+    private func rootChanged() {
+        let state = engineHost.viewState
+        var url = state.rootURL
+        if url != nil, url == missingRootAtLaunch, state.rootAuthorization != .authorized { url = nil }
+        if rootAuthorization != state.rootAuthorization { rootAuthorization = state.rootAuthorization }
+        guard url != rootURL || state.rootID != rootID else { return }
+        let moved = url != rootURL
+        rootURL = url
+        rootID = state.rootID
+        if moved {
+            recoveryBlocked = state.recoveryBlocked
+            hasPendingModuleMoves = false
+            // Started for the previous folder's run: the new folder's next sync decides again.
+            cancelRecordingsFollowUp()
+            activityItemProblems = [:]
+            dataSaverPause = nil
+            courseFolders = [:]
+            defaultCourseFolders = Self.defaultFolders(for: courses)
+            applyCourseFolders()
+            conflicts = []
+            remoteChanges = []
+        }
+        rootChangeTask = Task { [weak self] in
+            await self?.restorePersistedSyncState()
+            await self?.refreshPendingModuleMoves()
+            self?.configureBackgroundScheduler()
+        }
+    }
+
+    private func applyRootError(_ value: BilingualText?) {
+        let previous = rootError
+        rootError = value
+        guard !isSyncActive else { return }
+        if let value {
+            setSyncState(.failed(.local(value)))
+        } else if let previous, syncState == .failed(.local(previous)) {
+            rootChangeTask = Task { [weak self] in await self?.restorePersistedSyncState() }
+        }
+    }
+
+    /// The student's answer to the folder's question (#621), passed to the engine unchanged.
+    func confirmRootOwnership(_ confirmation: RootConfirmation) {
+        guard !isSyncActive, !organizeMoveInProgress,
+              engineHost.submit(.confirmRootOwnership(confirmation)) == .ok else {
+            setSyncState(.failed(.local(Self.unusableFolderMessage)))
+            return
+        }
+    }
+
+    private nonisolated static let unusableFolderMessage = BilingualText(
+        "Non è stato possibile usare questa cartella. Scegline un'altra.", "This folder couldn't be used. Choose another one.")
+
+    /// Production only: a test controller installs its own, with a screen that shows nothing.
+    private func makeRootPromptDialog(screen: RootPromptDialog.Screen = .system) {
+        rootDialog = RootPromptDialog(
+            latest: { [weak self] in self?.rootPrompt },
+            mainWindow: { ConfigurationWindowController.shared.promptWindow },
+            actions: .init(
+                confirm: { [weak self] in self?.confirmRootOwnership($0) },
+                chooseFolder: { [weak self] in self?.chooseRoot() },
+                signInWithOriginalAccount: { [weak self] in self?.startLogin() },
+                other: { [weak self] action in
+                    if case .retry = action { self?.retryRecovery() }
+                }),
+            screen: screen)
+    }
+
+    /// A chosen folder the engine will not work in (D13): course choices are off, and
+    /// `rootMessage` says why.
+    var folderRefusesCourseChanges: Bool { rootID != nil && rootAuthorization != .authorized }
+
+    /// The folder's question, asked from the menu or the folder page.
+    func openFolderPrompt() { rootDialog?.open() }
+
+    /// The main window came on screen: a question that waited for it is asked now.
+    func mainWindowShown() { rootDialog?.windowShown() }
 
     // Pure and independently testable: whether onboarding should show depends only on these two
     // inputs. An existing root always wins, regardless of the persisted flag — this is what makes
@@ -1175,6 +1340,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         var dependencies = EngineHost.Dependencies(defaults: Self.defaults, applicationSupport: applicationSupport)
         dependencies.gate = gate
         dependencies.database = database
+        // Resolved once here (a path lookup, no file is touched): the store calls it off the main
+        // actor, where the preview flags can't be read.
+        let courseListFolder = Self.courseListDirectory()
+        let courseListStore = CourseListSnapshotStore {
+            guard let courseListFolder else { throw CocoaError(.fileNoSuchFile) }
+            return courseListFolder
+        }
+        dependencies.courseListCache = courseListStore
+        self.courseListStore = courseListStore
         if previewing {
             dependencies.credentials = FileCredentialStore(
                 directory: Self.installedDatabaseDirectory(applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-credential-preview", isDirectory: true)))
@@ -1195,25 +1369,23 @@ enum MaterialsRunEnd: Equatable, Sendable {
         language = settings.language
         AppLanguage.current = settings.language
         status = tr("Avvio BeepBar…", "Starting BeepBar…")
-        enabledCourseIDs = Set(Self.defaults.stringArray(forKey: Self.enabledCoursesKey)?.compactMap(Int64.init) ?? [])
+        enabledCourseIDs = settings.enabledCourseIDs
         automaticSyncEnabled = settings.automaticSyncEnabled
         automaticSyncInterval = settings.automaticSyncInterval
         dataSaverEnabled = settings.dataSaverEnabled
         automaticSyncEnvironment = .system
-        reachabilityChanges = { NetworkPathReader.reachabilityChanges() }
         rootID = Self.storedRootID()
-        // Resolved once here (a path lookup, no file is touched): the store calls it off the main
-        // actor, where the preview flags can't be read.
-        let courseListFolder = Self.courseListDirectory()
-        courseListStore = CourseListSnapshotStore {
-            guard let courseListFolder else { throw CocoaError(.fileNoSuchFile) }
-            return courseListFolder
-        }
+        rootAuthorization = settings.rootAuthorization
+        rootMessage = settings.rootMessage
+        rootError = settings.rootError
+        rootPrompt = settings.rootPrompt
         apiClient = WeBeepAPIClient(policy: settings.selectedSite.serverPolicy)
         downloader = RemoteDownloader(policy: apiClient.policy)
         self.database = nil
         super.init()
+        missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
+        if !previewing { makeRootPromptDialog() }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")
@@ -1307,7 +1479,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// needs another university from the first moment (Recordings exist only for Polimi).
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), reachabilityChanges: @escaping @Sendable () -> AsyncStream<Bool> = { AsyncStream { $0.finish() } }, recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil) {
+    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil) {
         // The token file only for a test that redirected the store; otherwise it stays in memory,
         // as the engine reads the store at construction.
         let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
@@ -1337,6 +1509,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: Self.selectedSiteKey) == nil {
             isolatedDefaults.set(site.id, forKey: Self.selectedSiteKey)
         }
+        // The engine reads the folder and the selection once, at construction: what this controller is
+        // told below is stored as a signed-in 4.0.x stores it. A value already there is a relaunch's.
+        func seed(_ value: Any, _ key: String) {
+            if isolatedDefaults.object(forKey: key) == nil { isolatedDefaults.set(value, forKey: key) }
+        }
+        if let rootID {
+            seed(testRootURL.path, EngineSettings.Key.rootPath)
+            seed(rootID.uuidString, EngineSettings.Key.rootID)
+        }
+        seed(["1"], EngineSettings.Key.enabledCourses)
         let gate = RootOperationGate()
         var dependencies = EngineHost.Dependencies(
             defaults: isolatedDefaults,
@@ -1349,6 +1531,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         dependencies.log = MacEngineLog { _, _ in }
         dependencies.apiClient = { apiClient ?? WeBeepAPIClient(policy: $0.serverPolicy) }
         dependencies.downloader = { downloader ?? RemoteDownloader(policy: $0.policy) }
+        dependencies.courseListCache = self.courseListStore
+        dependencies.clock = clock
+        if let network { dependencies.network = network }
         let engineHost = EngineHost(dependencies)
         self.engineHost = engineHost
         operationGate = gate
@@ -1365,13 +1550,14 @@ enum MaterialsRunEnd: Equatable, Sendable {
         registersBackgroundActivity = false
         dataSaverEnabled = Self.storedDataSaverEnabled(in: isolatedDefaults)
         self.automaticSyncEnvironment = automaticSyncEnvironment
-        self.reachabilityChanges = reachabilityChanges
         self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
         self.downloader = downloader ?? RemoteDownloader(policy: self.apiClient.policy)
         self.database = database
         self.rootID = rootID
         hasBootstrapped = true
         super.init()
+        rootAuthorization = engineHost.viewState.rootAuthorization
+        rootPrompt = engineHost.viewState.rootPrompt
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         accountState = .connected
         loadMenuPanelPreferences()
@@ -1395,6 +1581,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// Waits until the settings already chosen are stored.
     func settleEngineForTesting() async { await engineHost.settle() }
+
+    var engineHostForTesting: EngineHost { engineHost }
 
     var apiHostForTesting: String { apiClient.policy.host }
 
@@ -1486,11 +1674,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func setNeedsOnboardingForTesting(_ value: Bool) { needsOnboarding = value }
 
     /// Waits for every read, save or deletion of the saved course list issued so far.
-    func waitForCourseListWriteForTesting() async { await courseListIO?.value }
-
-    /// The restore a window opening does before the network refresh, without that refresh.
-    func restoreSavedCourseListForTesting() async { await restoreSavedCourseList() }
-
     /// The launch bootstrap finding no stored credential, for a test controller (which has none).
     func applyBootstrapWithoutCredentialForTesting(recoveryBlocked: Bool = false, corrupt: Bool = false) async {
         guard let database else { return }
@@ -1513,16 +1696,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// The folder handling after the open panel, with `url` as if picked there.
-    func useRootForTesting(_ url: URL) async {
-        let picked = url.standardizedFileURL
-        await useRoot(picked: picked, resolved: picked.resolvingSymlinksInPath())
-    }
+    /// The account going away as `retireAccount()` sees it, at a moment a test chooses.
+    func forgetCourseListForTesting() { retireAccount() }
 
-    /// The account going away as `forgetCourseList()` sees it, at a moment a test chooses.
-    func forgetCourseListForTesting() { forgetCourseList() }
+    /// The folder's dialog over an inert screen.
+    func installRootPromptDialogForTesting(_ screen: RootPromptDialog.Screen) { makeRootPromptDialog(screen: screen) }
 
-    /// Moves the clock the course list's freshness window reads (#277).
-    func setCourseListClockForTesting(_ clock: @escaping @MainActor () -> ContinuousClock.Instant) { courseListClock = clock }
+    func waitForRootChangeForTesting() async { await rootChangeTask?.value }
 
     func setFollowUpActivityHoldForTesting(_ hold: Duration) { followUpActivityHold = hold }
 
@@ -1545,14 +1725,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func waitForScopeWritesForTesting() async { await scopeWriteTask?.value }
-
-    func setBeforeScopeRestoreForTesting(_ action: @escaping @MainActor () -> Void) {
-        beforeScopeRestoreForTesting = action
-    }
-
-    func restoreScopesForTesting(_ courses: [RemoteCourseSummary]) async throws {
-        try await restoreScopes(for: courses)
-    }
 
     /// Sends what a finished manual sync would, through the controller's own coordinator: proves
     /// the switch writes to the same defaults the coordinator reads.
@@ -1609,8 +1781,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     var isMenuQuitInProgressForTesting: Bool { menuQuitInProgress }
 
-    /// Whether a network watch for a failed course refresh is recorded as running (#168).
-    var isWatchingForNetworkReturnForTesting: Bool { networkReturnWatch != nil }
 
     /// Waits for the course refresh `loadCourses()` started, which it does not return.
     func waitForCourseLoadForTesting() async { await courseLoadTaskForTesting?.value }
@@ -1672,7 +1842,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // no sync runs then, so nothing else would enforce the age limit.
         if Self.credentialIsGone(result.credential) {
             resetCourseMaterials()
-            clearSavedSyncResults(); forgetCourseList()
+            clearSavedSyncResults(); retireAccount()
         } else { pruneExpiredCourseList() }
         if result.recoveryBlocked {
             bootstrapCredentialAwaitingRecovery = result.credential
@@ -1747,6 +1917,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
             defer { self.recoveryRetryTask = nil }
             let trace = PerformanceTrace.shared.begin("bootstrap.retryRecovery", category: .bootstrap)
             defer { PerformanceTrace.shared.end("bootstrap.retryRecovery", category: .bootstrap, state: trace) }
+            guard await self.authorizeForRecovery() else {
+                self.setSyncState(.recoveryBlocked)
+                return
+            }
             do {
                 // Drain captured old folder writes before recovery. While blocked no new course
                 // load, selection or rename may start; publish recovered folders before unblocking
@@ -1754,6 +1928,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 await self.scopeWriteTask?.value
                 guard self.rootID == rootID, self.rootURL == rootURL else { return }
                 try await self.recoverAndReload(rootURL: rootURL, rootID: rootID, database: database, gate: operationGate)
+                guard self.rootID == rootID, self.rootURL == rootURL, !self.recoveryBlocked else { return }
+                await self.engineRecovered()
             } catch {
                 guard self.rootID == rootID, self.rootURL == rootURL else { return }
                 await self.refreshPendingModuleMoves()
@@ -1761,6 +1937,28 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.setSyncState(.recoveryBlocked)
             }
         }
+    }
+
+    /// Recovery the student starts writes in the folder, so it waits for the engine's answer on whose
+    /// folder it is. A folder the engine could not recover itself is let through: this is the retry.
+    private func authorizeForRecovery() async -> Bool {
+        if rootAuthorization != .authorized, rootAuthorization != .unavailable(.recoveryFailed) {
+            _ = await engineHost.refreshCourses()
+            applyCourseState()
+        }
+        return rootAuthorization == .authorized || rootAuthorization == .unavailable(.recoveryFailed)
+    }
+
+    /// The controller's recovery succeeded: the engine lifts its own block and catches up.
+    private func engineRecovered() async {
+        if engineHost.submit(.retryRecovery) == .ok {
+            await engineHost.settle()
+            guard courseLoadError != nil || courseListFreshness != .current else { return }
+        }
+        // An engine that was not blocked holds the folder names of before the recovery: it reads
+        // them again, or a later switch would write an old name back (#183).
+        _ = await engineHost.refreshCourses()
+        applyCourseState()
     }
 
     private func recoverAndReload(rootURL: URL, rootID: UUID, database: SyncDatabase, gate: RootOperationGate) async throws {
@@ -1800,6 +1998,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         recoveryRetryTask = Task { [weak self] in
             guard let self else { return }
             defer { self.recoveryRetryTask = nil }
+            guard await self.authorizeForRecovery() else {
+                self.setSyncState(.recoveryBlocked)
+                return
+            }
             do {
                 await self.scopeWriteTask?.value
                 guard self.rootID == rootID, self.rootURL == rootURL else { return }
@@ -1810,6 +2012,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     }
                 }
                 try await self.recoverAndReload(rootURL: rootURL, rootID: rootID, database: database, gate: operationGate)
+                guard self.rootID == rootID, self.rootURL == rootURL, !self.recoveryBlocked else { return }
+                await self.engineRecovered()
             } catch {
                 guard self.rootID == rootID, self.rootURL == rootURL else { return }
                 await self.refreshPendingModuleMoves()
@@ -2006,9 +2210,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         notificationCoordinator.clearFailure()
         siteInfo = nil
         clearSavedSyncResults()
-        forgetCourseList()
+        retireAccount()
         courseLoadError = nil
-        courseLoadFailedForConnection = false
         hasStoredCredential = false
         accountState = .notConnected
         setSyncState(recoveryBlocked ? .recoveryBlocked : .loginRequired)
@@ -2252,6 +2455,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
             layout: menuPanelLayout, progressStyle: menuPanelProgressStyle,
             undoCourseID: menuPanelUndo?.courseID,
             polimiExpiration: recordingsOn && !panelRecordingsNeedsSignIn ? panelPolimiExpiration : nil, now: now)
+        // #621: a student who only uses the menu bar is told that sync is waiting on the folder.
+        if let rootPrompt, let line = rootPrompt.menuLine {
+            inputs.folderBanner = MenuPanelBanner(title: line.text(for: language), subtitle: rootPrompt.title.text(for: language),
+                                                  button: tr("Apri BeepBar", "Open BeepBar"), action: .folderPrompt)
+        }
         guard includeCourses else { return inputs }
         inputs.courses = data.courses
         return inputs
@@ -2445,7 +2653,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 guard let self else { throw CancellationError() }
                 return try await self.courseImage(url)
             })
-        if menuRebuildHolds > 0 { menuRebuildPending = true; return }
 #if DEBUG
         menuRebuildCountForTesting += 1
 #endif
@@ -2848,12 +3055,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         }
     }
 
-    /// Fills the Corsi page when the window opens: the course list saved at an earlier launch
-    /// first, read from disk without waiting for the network, then Moodle's list (#98).
+    /// Fills the Corsi page when the window opens: the engine shows the course list saved at an
+    /// earlier launch first, without waiting for the network, then Moodle's list (#98).
     @discardableResult func refreshOnWindowOpen(refreshPendingChoices: Bool = true) -> Task<Void, Never> {
         // A list on its way (signed in, or the launch bootstrap still deciding) and none confirmed
-        // on screen: the loading state shows from the first frame, not once the bootstrap and the
-        // saved list are done. Signed out or expired, nothing loads, so nothing flashes.
+        // on screen: the loading state shows from the first frame. Signed out or expired, nothing
+        // loads, so nothing flashes.
         if !Self.isUIPreview, courseListFreshness != .current, hasBootstrapped ? (hasStoredCredential && accountState == .connected) : true {
             isPreparingCourseList = true
         }
@@ -2862,27 +3069,38 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let refresh = Task { [weak self] in
             guard let self else { return }
             await self.bootstrapTask?.value
-            await self.restoreSavedCourseList()
-            // Closed while the bootstrap or the restore ran: no request for a window nobody sees
-            // (quiet at rest). The loading state was cleared by `windowClosed()`, and a reopened
-            // window's own refresh owns it now, so it is left alone.
-            guard self.windowGeneration == generation else { return }
-            // A list confirmed minutes ago for this account is not fetched again at every open
-            // (#277); the cached content is already on screen.
-            guard Self.shouldRefreshCourseListOnOpen(freshness: self.courseListFreshness, hasLoadError: self.courseLoadError != nil, confirmation: self.courseListConfirmation, epoch: self.courseListEpoch, siteID: self.selectedSite.id, now: self.courseListClock()) else {
-                self.isPreparingCourseList = false
-                return
-            }
-            // Starts the load in this turn (`isLoadingCourses` takes over), holds it until a
-            // running sync ends, or ends the loading state when nothing will be loaded.
-            self.loadCourses()
-#if DEBUG
-            // The isolated UI harness awaits the real refresh completion instead of sleeping.
-            await self.courseLoadTaskForTesting?.value
-#endif
+            // Closed while the bootstrap ran: no request for a window nobody sees (quiet at rest).
+            guard self.windowGeneration == generation, !Self.isUIPreview else { return }
+            await self.showCourseList(generation: generation)
         }
         if refreshPendingChoices { refreshConflicts() }
         return refresh
+    }
+
+    /// Tells the engine the list is on screen: it reads the saved one and fetches when the list is
+    /// not recent. Blocked recovery, or a run the engine cannot see, gets the saved list only.
+    private func showCourseList(generation: Int) async {
+        guard !recoveryBlocked, activeOperationID == nil else {
+            engineHost.submit(.loadSavedCourses)
+            courseListVisibilityDeferred = !recoveryBlocked
+            isPreparingCourseList = !recoveryBlocked && accountState == .connected && courseListFreshness != .current
+            return
+        }
+        courseListVisibilityDeferred = false
+        // The engine says nothing of a token it cannot write back; the controller reports it.
+        if accountState == .connected, hasStoredCredential {
+            let account = engineAccountEpoch
+            do { _ = try await credentialVault.load() } catch let error as CredentialStorageError {
+                await handleCredentialStorageError(error, account: account)
+            } catch {}
+            guard windowGeneration == generation else { return }
+        }
+        engineHost.submit(.setCourseListVisible(true))
+        await engineHost.settle()
+        await engineHost.finishCourseRefresh()
+        guard windowGeneration == generation else { return }
+        applyCourseState()
+        if activeOperationID == nil { isPreparingCourseList = false }
     }
 
     /// What `chooseRoot` does with the activation policy once its folder panel is closed.
@@ -2937,81 +3155,21 @@ enum MaterialsRunEnd: Equatable, Sendable {
             break
         }
         guard response == .OK, let url = panel.url else { return }
-        // Registered by its resolved path, so the same folder reached through a symlink (the folder
-        // itself or a parent) maps to one root instead of losing its baselines to a second record.
-        let pickedURL = url.standardizedFileURL
-        let selectedURL = pickedURL.resolvingSymlinksInPath()
-        guard !isSyncActive, !organizeMoveInProgress else { return }
-        Task { [weak self] in await self?.useRoot(picked: pickedURL, resolved: selectedURL) }
+        let picked = url.standardizedFileURL
+        Task { [weak self] in await self?.useRoot(picked) }
     }
 
-    /// Makes the folder chosen in the open panel the sync root: registers it, recovers anything
-    /// left pending in it, and reads its records for the course list on screen.
-    private func useRoot(picked pickedURL: URL, resolved selectedURL: URL) async {
-        // Whether the new folder replaced the old one: failures before that leave the old folder
-        // in place, and must not be shown over a sync running on it (#167).
-        var adopted = false
-        do {
-            await bootstrapTask?.value
-            guard let database else { throw SyncDatabaseError.open }
-            _ = try FileStore(root: selectedURL)
-            // A root registered before paths were resolved is still found by the path it was
-            // picked with, and moves to the resolved one.
-            let existingID = try await database.rootID(canonicalPath: selectedURL.path)
-            let legacyID = pickedURL.path == selectedURL.path ? nil : try await database.rootID(canonicalPath: pickedURL.path)
-            let selectedID = existingID ?? legacyID ?? UUID()
-            try await database.registerRoot(id: selectedID, canonicalPath: selectedURL.path)
-            let report = try await operationGate.withLease(.recovering) {
-                try await RecoveryCoordinator(rootID: selectedID, database: database, fileStore: try FileStore(root: selectedURL)).recover()
-            }
-            // `chooseRoot` checked for a running sync only before the awaits above, and a sync can
-            // start during them. Switching under it would hand its result to the new folder
-            // (#167), so the folder stays as it was, quietly as in `chooseRoot` (and as the catch
-            // below does when the sync's lease made the recovery fail). Keep no `await` between
-            // this check and the assignment below, or the window reopens. Organize's journal
-            // admission reserves this same main-actor turn against identity changes (#344).
-            guard !isSyncActive, !organizeMoveInProgress else { return }
-            guard report.unresolved.isEmpty else { throw SyncDatabaseError.execution }
-            rootURL = selectedURL; rootID = selectedID; recoveryBlocked = false; hasPendingModuleMoves = false
-            adopted = true
-            // Started for the previous folder's run: the new folder's next sync decides again.
-            cancelRecordingsFollowUp()
-            activityItemProblems = [:]
-            dataSaverPause = nil
-            courseFolders = [:]; conflicts = []; remoteChanges = []
-            // Only a list Moodle confirmed may create the new folder's records: a saved one is set
-            // aside and Moodle's list loaded instead, as when the window opens (#98).
-            let setAside = isShowingSavedCourseList
-            if setAside {
-                courses = []
-                courseListFreshness = .unknown
-            } else {
-                try await restoreScopes(for: courses)
-            }
-            // Through `operationDefaults`, like every other setting: a test controller's folder
-            // must not reach the test runner's own preferences.
-            operationDefaults.set(selectedURL.path, forKey: Self.rootKey)
-            operationDefaults.set(selectedID.uuidString, forKey: Self.rootIDKey)
-            await restorePersistedSyncState()
-            configureBackgroundScheduler()
-            if setAside {
-                loadCourses()
-            } else if courseListFreshness == .current, !courses.isEmpty {
-                // The saved list names its folder: saved again for this one, so the next launch
-                // can show it. Captured before the token read, and dropped if the account or the
-                // folder changed meanwhile.
-                let confirmed = courses
-                let epoch = courseListEpoch
-                if let token = try? await credentialVault.load(), courseListEpoch == epoch, rootID == selectedID, courseListFreshness == .current {
-                    saveConfirmedCourseList(confirmed, token: token)
-                }
-            }
-        } catch {
-            // Not adopted while a sync runs: the old folder is still current and the screen shows
-            // its sync, which this failure must not replace. Typically the sync took the folder
-            // lease first and the recovery above failed as busy (#167).
-            guard adopted || !isSyncActive else { return }
-            setSyncState(.failed(.local(BilingualText("Non è stato possibile usare questa cartella. Scegline un'altra.", "This folder couldn't be used. Choose another one."))))
+    /// Hands the folder chosen in the open panel to the engine, which resolves, registers, recovers
+    /// and decides whose it is. Its outcome arrives as changes of the snapshot.
+    func useRoot(_ url: URL) async {
+        await bootstrapTask?.value
+        // The engine cannot see the controller's runs: the folder never changes under one (#167).
+        guard !isSyncActive, !organizeMoveInProgress else { return }
+        rootDialog?.folderPicked()
+        missingRootAtLaunch = nil
+        guard engineHost.submit(.setRoot(url.path)) == .ok else {
+            setSyncState(.failed(.local(Self.unusableFolderMessage)))
+            return
         }
     }
 
@@ -3021,7 +3179,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         windowGeneration += 1
         isWindowOpen = false
         isPreparingCourseList = false
-        stopWatchingForNetworkReturn()
+        courseListVisibilityDeferred = false
+        engineHost.submit(.setCourseListVisible(false))
         courseMaterialsPageDisappeared()
     }
 
@@ -3031,8 +3190,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         language = newLanguage
         // The menu is drawn from a snapshot, so it has to be rebuilt in the new language too.
         refreshMenuBarSnapshot()
-        // Inline rename errors come from Core already resolved; they're transient, so drop them
-        // rather than leave them in the old language.
+        // Inline rename errors are shown already resolved; they're transient, so drop them rather
+        // than leave them in the old language.
+        for id in courseRenameErrors.keys { engineHost.submit(.clearRenameError(id: id)) }
         courseRenameErrors = [:]
     }
 
@@ -3047,26 +3207,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func setCourse(_ course: RemoteCourseSummary, enabled: Bool) {
         // A saved list is not Moodle's: its courses get no records until it is confirmed (#98).
-        // A course whose folder is being renamed keeps its scope until the rename ends: the rename
-        // reads and moves that scope, and writing it here would race the move.
-        guard !recoveryBlocked, !isSyncActive, !isLoadingCourses, !isShowingSavedCourseList, renamingCourseID != course.id else { return }
+        // A course whose folder is being renamed keeps its scope until the rename ends.
+        guard !recoveryBlocked, !isSyncActive, !isLoadingCourses, !isShowingSavedCourseList, renamingCourseID != course.id,
+              !folderRefusesCourseChanges,
+              engineHost.submit(.setCourseEnabled(id: course.id, enabled: enabled)) == .ok else { return }
         if enabled { enabledCourseIDs.insert(course.id) }
         else { enabledCourseIDs.remove(course.id) }
-        operationDefaults.set(enabledCourseIDs.map(String.init).sorted(), forKey: Self.enabledCoursesKey)
         configureBackgroundScheduler()
-        if let database, let rootID {
-            let folder = courseFolders[course.id] ?? defaultFolder(for: course)
-            courseFolders[course.id] = folder
-            let previousWrite = scopeWriteTask
-            scopeWriteTask = Task { [weak self] in
-                await previousWrite?.value
-                do {
-                    try await database.upsertScope(SyncScope(rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: folder, enabled: enabled))
-                } catch {
-                    self?.courseRenameErrors[course.id] = tr("Impossibile salvare la selezione del corso.", "Couldn't save the course selection.")
-                }
-            }
-        }
     }
 
     func setAutomaticSync(enabled: Bool, interval: Int? = nil) {
@@ -3443,40 +3590,21 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     func renameFolder(for course: RemoteCourseSummary, to newFolder: String) {
-        guard let rootURL, let rootID, let database, !recoveryBlocked, !isSyncActive, !isLoadingCourses, renamingCourseID == nil, !isShowingSavedCourseList else { return }
-        let oldFolder = folder(for: course)
-        let trimmedFolder = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedFolder.isEmpty, !ReservedNamespace.isReservedTopLevelName(trimmedFolder) else {
+        guard rootURL != nil, rootAuthorization == .authorized, !recoveryBlocked, !isSyncActive, !isLoadingCourses,
+              renamingCourseID == nil, !isShowingSavedCourseList else { return }
+        switch engineHost.submit(.renameCourseFolder(id: course.id, name: newFolder)) {
+        case .ok:
+            courseRenameErrors[course.id] = nil
+            renamingCourseID = course.id
+        case .invalidArgument:
             courseRenameErrors[course.id] = tr("Nome cartella non valido.", "Invalid folder name.")
-            return
-        }
-        courseRenameErrors[course.id] = nil
-        renamingCourseID = course.id
-        Task { [weak self] in
-            defer { self?.renamingCourseID = nil }
-            do {
-                guard let self else { return }
-                let renamer = CourseFolderRenamer(database: database, fileStore: try FileStore(root: rootURL), gate: self.operationGate)
-                try await renamer.rename(rootID: rootID, courseID: course.id, from: oldFolder, to: trimmedFolder)
-                self.courseFolders[course.id] = trimmedFolder
-            } catch is PendingCourseFolderRenameError {
-                self?.recoveryBlocked = true
-                self?.setSyncState(.recoveryBlocked)
-                self?.courseRenameErrors[course.id] = Self.pendingFolderRenameMessage.text
-            } catch {
-                if (try? await database.pendingScopeMoves(rootID: rootID).isEmpty) == false {
-                    self?.recoveryBlocked = true
-                    self?.setSyncState(.recoveryBlocked)
-                    self?.courseRenameErrors[course.id] = Self.pendingFolderRenameMessage.text
-                } else {
-                    self?.courseRenameErrors[course.id] = (error as? CourseRenameError)?.errorDescription ?? tr("Rinomina non riuscita.", "Rename failed.")
-                }
-            }
+        default: break
         }
     }
 
     func clearRenameError(for course: RemoteCourseSummary) {
         guard courseRenameErrors[course.id] != nil else { return }
+        engineHost.submit(.clearRenameError(id: course.id))
         courseRenameErrors[course.id] = nil
     }
 
@@ -3504,6 +3632,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #endif
         guard !recoveryBlocked else { setSyncState(.recoveryBlocked); return }
         guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
+        // A rename or a folder change runs in the engine, which the run must not overlap.
+        guard renamingCourseID == nil else { setSyncState(.failed(.local(Self.busyFolderMessage))); return }
         let operationID = UUID()
         let launchGeneration = !hasBootstrapped && syncState == .starting ? notificationGeneration : nil
         stateBeforeSync = syncState
@@ -3535,16 +3665,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     self.endOperation(operationID)
                     return
                 }
-                // The course list is only loaded when the window opens, so a sync started from the
-                // menu right after launch would otherwise find nothing selected and do nothing. A
-                // list restored from disk is not enough either: saved enrollments never decide
-                // what is synced, so until Moodle confirmed the list in this session it is asked
-                // first (#98).
-                if self.courseListFreshness != .current, self.hasStoredCredential, self.accountState == .connected {
-                    let token = try await self.credentialVault.load()
-                    try await self.refreshCourseList(token: token)
+                // Every run asks the engine for the list first: a sync started from the menu right
+                // after launch has none, saved enrollments never decide what is synced (#98), and
+                // the engine's answer is also what says the folder is this account's (#581).
+                if self.hasStoredCredential, self.accountState == .connected {
+                    _ = try await self.credentialVault.load()
+                    let refreshed = try await self.refreshForRun()
                     try Task.checkCancellation()
                     guard self.currentOperation(operationID) else { return }
+                    if refreshed == .busy {
+                        self.busySync(operationID)
+                        return
+                    }
                 }
                 // Only a list Moodle confirmed selects anything: if the refresh above could not run
                 // (not connected), a saved list on screen still selects nothing (#98).
@@ -3560,6 +3692,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
                     self.recordRunEnd(operationID, .unconfigured)
                     self.setSyncState(.needsFolder)
                     self.endOperation(operationID)
+                    return
+                }
+                guard self.rootAuthorization == .authorized else {
+                    self.refuseUnauthorizedRun(operationID)
                     return
                 }
                 let targets = selected.map { SyncTarget(courseID: $0.id, localFolder: self.folder(for: $0)) }
@@ -3589,6 +3725,33 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
         }
     }
+
+    private enum RunRefresh { case confirmed, busy, unavailable }
+
+    /// The list and the folder's authorization for a run, through the engine. Throws what a fetch of
+    /// the controller's own would have thrown, so a run fails as 4.0.x's does.
+    private func refreshForRun() async throws -> RunRefresh {
+        let status = await engineHost.refreshCourses()
+        try Task.checkCancellation()
+        applyCourseState()
+        let state = engineHost.viewState
+        if state.accountState == .expired { throw WeBeepAPIError.invalidToken }
+        if status == .busy { return .busy }
+        guard status == .ok else { return .unavailable }
+        if state.courseLoadError != nil {
+            throw await engineHost.engine.lastCourseRefreshError ?? SyncDatabaseError.execution
+        }
+        return state.courseListFreshness == .current ? .confirmed : .unavailable
+    }
+
+    private func refuseUnauthorizedRun(_ operationID: UUID) {
+        recordRunEnd(operationID, .unconfigured)
+        setSyncState(.failed(.local(rootMessage ?? rootError ?? Self.unusableFolderMessage)))
+        endOperation(operationID)
+    }
+
+    private nonisolated static let busyFolderMessage = BilingualText(
+        "La cartella è in uso. Riprova tra poco.", "The folder is in use. Try again shortly.")
 
 #if DEBUG
     /// `--ui-preview` only: a few seconds of fake progress so the sync UI (progress line,
@@ -3650,7 +3813,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// dangerous on the menu path).
     func prepareForTermination() -> Task<Void, Never>? {
         isTerminating = true
-        stopWatchingForNetworkReturn()
         backgroundScheduler?.invalidate()
         backgroundScheduler = nil
         scheduledConfiguration = nil
@@ -3898,26 +4060,15 @@ enum MaterialsRunEnd: Equatable, Sendable {
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
         downloader = RemoteDownloader(policy: site.serverPolicy)
         siteInfo = nil
-        forgetCourseList()
+        retireAccount()
         // Recordings exist only for Polimi, and a Polimi session must not wait for the next
         // Polimi account.
         recordings.turnOff()
-        // Course ids belong to one site: the previous site's selection must not enable whatever
-        // course happens to share an id on the new one.
+        // Course ids belong to one site: the engine clears the selection and turns the previous
+        // site's records of this folder off, exclusions kept, before its next list is confirmed.
         enabledCourseIDs = []
-        operationDefaults.set([String](), forKey: Self.enabledCoursesKey)
-        queueScopeDisable()
         queueStatementCacheClear()
         configureBackgroundScheduler()
-    }
-
-    /// The database's selection goes too, ahead of any later sync: an automatic run reads it, and a
-    /// scope left enabled would take the files of the new site's course with the same id into the old
-    /// site's folder. Exclusions stay with the folder.
-    private func queueScopeDisable() {
-        guard let database, let rootID else { return }
-        let previousWrite = scopeWriteTask
-        scopeWriteTask = Task { await previousWrite?.value; try? await database.disableScopes(rootID: rootID) }
     }
 
     /// Orders cache invalidation after pending scope writes and before subsequent syncs.
@@ -3935,17 +4086,21 @@ enum MaterialsRunEnd: Equatable, Sendable {
             defer { self?.isVerifying = false }
             do {
                 guard let self else { return }
-                let token = try await self.credentialVault.load()
-                let siteInfo = try await self.apiClient.validateToken(token)
-                self.siteInfo = siteInfo
-                self.bootstrapCredentialAwaitingRecovery = nil
-                self.accountState = .connected
-                // S1 gap until S2: the engine has no un-expire command, so it keeps the account expired and
-                // does not save a later expiry after this revalidation.
-                self.operationDefaults.removeObject(forKey: Self.credentialExpiredKey)
-                self.notificationCoordinator.clearFailure()
-                self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
-                self.configureBackgroundScheduler()
+                // A token that cannot be read or written back is reported here.
+                _ = try await self.credentialVault.load()
+                let check = await self.engineHost.verifyCredential()
+                switch check {
+                case .verified:
+                    self.applyAccountInfo()
+                    self.bootstrapCredentialAwaitingRecovery = nil
+                    self.accountState = .connected
+                    self.notificationCoordinator.clearFailure()
+                    self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
+                    self.configureBackgroundScheduler()
+                case .failed(let error?): throw error
+                case .failed, .running: throw SyncDatabaseError.execution
+                case nil: break
+                }
             } catch let error as WeBeepAPIError {
                 _ = await self?.handleServiceFailure(error, automatic: false, account: account)
             } catch let error as CredentialStorageError {
@@ -3969,60 +4124,23 @@ enum MaterialsRunEnd: Equatable, Sendable {
             return
         }
         isPreparingCourseList = false
-        // Hidden while the new attempt runs (the page shows it loading); it comes back if the
-        // attempt fails, and goes for good once the list is confirmed.
+        // Hidden while the new attempt runs (the page shows it loading).
         courseLoadError = nil
-        courseLoadFailedForConnection = false
-        isLoadingCourses = true
-        let epoch = courseListEpoch
+        setLoadingCourses(true)
         let task = Task { [weak self] in
-            defer {
-                if let self {
-                    self.isLoadingCourses = false
-                    // A new sign-in replaced the account while this load ran: its result was
-                    // dropped, and the sign-in's own `loadCourses` found this one running and did
-                    // nothing, so the new account's list is loaded now (#98).
-                    if self.courseListEpoch != epoch { self.loadCourses() }
-                }
-            }
-            var account: UInt64 = 0
+            guard let self else { return }
+            await self.bootstrapTask?.value
+            let account = self.engineAccountEpoch
             do {
-                guard let self else { return }
-                await self.bootstrapTask?.value
-                try Task.checkCancellation()
-                account = self.engineAccountEpoch
-                let token = try await self.credentialVault.load()
-                try await self.refreshCourseList(token: token)
-            } catch is CancellationError {
-                // Superseded (a new sign-in) or cancelled: nothing failed that the user must see.
-            } catch {
-                // A failure of the previous account's token says nothing about the account
-                // signed in now: expiring or reporting it would blame the new sign-in (#98).
-                guard let self, self.courseListEpoch == epoch else { return }
-                switch error {
-                case let error as WeBeepAPIError where error == .invalidToken:
-                    await self.expireCredential(account: account)
-                case let error as WeBeepAPIError where error == .network(.timedOut):
-                    self.courseLoadError = BilingualText("\(self.selectedSite.platformName) non risponde. Riprova.", "\(self.selectedSite.platformName) isn't responding. Try again.")
-                    self.courseLoadFailedForConnection = true
-                    self.watchForNetworkReturn()
-                case let error as WeBeepAPIError:
-                    self.courseLoadError = BilingualText("Impossibile aggiornare i corsi da \(self.selectedSite.platformName). Riprova.", "Couldn't refresh courses from \(self.selectedSite.platformName). Try again.")
-                    // Only a connection failure can end when the network comes back; a server
-                    // error or a malformed answer waits for the refresh button.
-                    if case .network = error {
-                        self.courseLoadFailedForConnection = true
-                        self.watchForNetworkReturn()
-                    } else {
-                        self.stopWatchingForNetworkReturn()
-                    }
-                case let error as CredentialStorageError:
-                    await self.handleCredentialStorageError(error, account: account)
-                default:
-                    self.courseLoadError = BilingualText("Impossibile aggiornare i corsi. Riprova.", "Couldn't refresh courses. Try again.")
-                    self.stopWatchingForNetworkReturn()
-                }
-            }
+                // The engine says nothing of a token it cannot write back; the controller reports it.
+                _ = try await self.credentialVault.load()
+            } catch let error as CredentialStorageError {
+                self.setLoadingCourses(false)
+                await self.handleCredentialStorageError(error, account: account)
+                return
+            } catch {}
+            _ = await self.engineHost.refreshCourses()
+            self.applyCourseState()
         }
 #if DEBUG
         courseLoadTaskForTesting = task
@@ -4031,203 +4149,48 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #endif
     }
 
-    /// Fetches the enrolled courses and makes them the current list. Shared by the course list
-    /// refresh and by a sync started before the list was confirmed (from the menu right after
-    /// launch, or over a saved list), which cannot go through `loadCourses` because that refuses
-    /// to run during a sync. The confirmed list replaces a saved one and is saved for the next
-    /// launch (#98).
-    private func refreshCourseList(token: String) async throws {
-        let epoch = courseListEpoch
-        // Read by scripts/perf-baseline.sh: from asking Moodle to the confirmed list on screen.
-        let trace = PerformanceTrace.shared.begin("courses.refresh", category: .ui)
-        defer { PerformanceTrace.shared.end("courses.refresh", category: .ui, state: trace) }
-        let courses = try await fetchEnrolledCourses(token: token)
-        // The account may have been disconnected or replaced while the list was loading.
-        guard hasStoredCredential, courseListEpoch == epoch else { return }
-        try await restoreScopes(for: courses)
-        guard hasStoredCredential, courseListEpoch == epoch else { return }
-        let ordered = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
-        // #94: equal @Published assignments still invalidate every course subscriber.
-        if self.courses != ordered { self.courses = ordered }
-        if courseListFreshness != .current { courseListFreshness = .current }
-        if isPreparingCourseList { isPreparingCourseList = false }
-        PerformanceTrace.shared.event("courses.confirmed", category: .ui)
-        // Every path that confirms the list ends its error, the sync's own refresh included:
-        // before #168 only a new `loadCourses()` cleared it, so a banner outlived the failure.
-        if courseLoadError != nil { courseLoadError = nil }
-        courseLoadFailedForConnection = false
-        stopWatchingForNetworkReturn()
-        courseListConfirmation = CourseListConfirmation(at: courseListClock(), epoch: epoch, siteID: selectedSite.id)
-        accountState = .connected
-        // S1 gap until S2: the engine has no un-expire command, so it keeps the account expired and
-        // does not save a later expiry after this revalidation.
-        operationDefaults.removeObject(forKey: Self.credentialExpiredKey)
-        saveConfirmedCourseList(courses, token: token)
-    }
-
-    /// Starts `networkReturnWatch` if the window is open and none is running. The first value is
-    /// the network as it is now: if it already has a route (Wi-Fi came up between the failure
-    /// and this call) the list is retried at once, and after that at every change that brings a
-    /// route back. One watch per failure episode, so a retry that fails again never restarts it:
-    /// at most one immediate retry, then only real network changes (#168).
-    private func watchForNetworkReturn() {
-        guard isWindowOpen, !isTerminating, networkReturnWatch == nil else { return }
-        networkReturnWatchID += 1
-        let watchID = networkReturnWatchID
-        let changes = reachabilityChanges()
-        networkReturnWatch = Task { [weak self] in
-            for await reachable in changes {
-                guard reachable else { continue }
-                guard let self, !Task.isCancelled else { return }
-                // A retry already in flight clears the error until it ends: not a reason to stop.
-                // A failure that is not a connection one stops the watch (`loadCourses`).
-                guard self.courseLoadError != nil, !self.isLoadingCourses else { continue }
-                self.loadCourses()
-            }
-            // The stream ended by itself (no path monitor here): a later failure may watch again.
-            guard let self, !Task.isCancelled, self.networkReturnWatchID == watchID else { return }
-            self.networkReturnWatch = nil
-        }
-    }
-
-    private func stopWatchingForNetworkReturn() {
-        networkReturnWatch?.cancel()
-        networkReturnWatch = nil
-    }
-
-    private func fetchEnrolledCourses(token: String) async throws -> [RemoteCourseSummary] {
-        let epoch = courseListEpoch
-        let siteInfo: WeBeepSiteInfo
-        if let existing = self.siteInfo {
-            siteInfo = existing
-        } else {
-            siteInfo = try await apiClient.validateToken(token)
-        }
-        let courses = try await apiClient.fetchCourses(userID: siteInfo.userID, token: token)
-        // A sign-in that replaced this account meanwhile owns `siteInfo` now: writing the old
-        // account's back would hand its id to Recordings (#98).
-        guard courseListEpoch == epoch else { throw CancellationError() }
-        // `siteInfo` is `@Published` (the window reads `accountFullName`): an equal assignment
-        // would still invalidate every view observing the controller on each sync (#94).
-        if self.siteInfo != siteInfo {
-            await waitForOrganizeMove()
-            guard courseListEpoch == epoch else { throw CancellationError() }
-            self.siteInfo = siteInfo
-        }
-        return courses
-    }
-
-    /// Shows the course list saved at an earlier launch while nothing is on screen (#98). The
-    /// file is read and decoded off the main actor by `courseListStore`, and only a list saved
-    /// for this site, this sync folder and this very sign-in is accepted. Folders come from the
-    /// sync database, read only: a saved list never renames, enables or records anything; that
-    /// is `restoreScopes`, once Moodle has answered. Whatever changes meanwhile (sign-out, a new
-    /// sign-in, another folder, Moodle's list arriving first) makes the result stale, and it is
-    /// dropped.
-    private func restoreSavedCourseList() async {
-        guard !Self.isUIPreview, courses.isEmpty, courseListFreshness == .unknown, courseListRestoreEpoch != courseListEpoch,
-              hasStoredCredential, let rootID, let database else { return }
-        let epoch = courseListEpoch
-        courseListRestoreEpoch = epoch
-        let site = selectedSite
-        // A token that can't be read shows nothing here; the refresh that follows reports it.
-        guard let token = try? await credentialVault.load() else { return }
-        // Checked again before the read: a read for an identity that is no longer current would
-        // delete the file of the current one as foreign.
-        guard courseListEpoch == epoch, self.rootID == rootID, selectedSite == site else { return }
-        let identity = CourseListSnapshot.Identity(siteID: site.id, rootID: rootID, token: token)
-        let outcome = await enqueueCourseListIO(priority: .userInitiated) { await $0.load(expecting: identity) }.value
-        guard case .restored(let snapshot) = outcome else {
-            if case .discarded(let reason) = outcome {
-                BeepbarLog.lifecycle.notice("Saved course list discarded reason=\(String(describing: reason), privacy: .public)")
-            }
-            return
-        }
-        // Without the database's folders the list would show names it doesn't have: nothing then.
-        guard let scopes = try? await database.scopes(rootID: rootID) else { return }
-        guard courseListEpoch == epoch, courses.isEmpty, courseListFreshness == .unknown, self.rootID == rootID, selectedSite == site, hasStoredCredential else { return }
-        // The folders `restoreScopes` would show, without its renames and records: a course's
-        // saved folder, else the default it would get next to every folder already taken.
-        let savedFolders = Dictionary(scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
-        let defaults = Self.defaultFolders(for: snapshot.summaries, saved: savedFolders)
-        // Before `courses`, whose didSet derives the default folders from these.
-        for course in snapshot.summaries {
-            let folder = savedFolders[course.id] ?? defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
-            if courseFolders[course.id] != folder { courseFolders[course.id] = folder }
-        }
-        courses = Self.orderedForDisplay(snapshot.summaries, enabledCourseIDs: enabledCourseIDs)
-        courseListFreshness = .saved(snapshot.savedAt)
-        PerformanceTrace.shared.event("courses.restored", category: .ui)
-    }
-
-    /// Runs `work` on the saved list's store after every read, save and deletion issued before
-    /// it (`courseListIO`), off the main actor.
-    private func enqueueCourseListIO<Value: Sendable>(priority: TaskPriority, _ work: @escaping @Sendable (CourseListSnapshotStore) async -> Value) -> Task<Value, Never> {
-        let previous = courseListIO
-        let store = courseListStore
-        let task = Task.detached(priority: priority) { () async -> Value in
-            await previous?.value
-            return await work(store)
-        }
-        courseListIO = Task.detached(priority: priority) { _ = await task.value }
-        return task
-    }
-
-    /// Saves a list Moodle just confirmed for the next launch, without waiting: the store writes
-    /// only when the list changed or a day has passed, and refuses the write if the account was
-    /// forgotten meanwhile (`courseListEpoch`).
-    private func saveConfirmedCourseList(_ courses: [RemoteCourseSummary], token: String) {
-        guard !Self.isUIPreview, let rootID else { return }
-        let identity = CourseListSnapshot.Identity(siteID: selectedSite.id, rootID: rootID, token: token)
-        let epoch = courseListEpoch
-        _ = enqueueCourseListIO(priority: .utility) { (store: CourseListSnapshotStore) async -> Void in
-            do { try await store.save(courses, identity: identity, epoch: epoch) }
-            catch { BeepbarLog.lifecycle.error("Saved course list not written errorType=\(String(reflecting: type(of: error)), privacy: .public)") }
-        }
-    }
-
     /// Deletes the saved course list once it is older than 30 days, without retiring the account
-    /// (#98, PR #138). Called at launch and when a sync runs, so the age limit holds for a user who
-    /// never opens the window, where `restoreSavedCourseList` would otherwise be the only check.
-    /// Costs a `stat` when there is no file and nothing once the store knows the file's date.
+    /// (#98, PR #138). The engine does it at launch; this is for a sync that runs much later, so the
+    /// age limit holds for a user who never opens the window.
     private func pruneExpiredCourseList() {
         guard !Self.isUIPreview else { return }
-        _ = enqueueCourseListIO(priority: .utility) { (store: CourseListSnapshotStore) async -> Void in
-            if await store.removeIfExpired() {
+        let task = Task.detached(priority: .utility) { [courseListStore] in
+            if await courseListStore.removeIfExpired() {
                 BeepbarLog.lifecycle.notice("Saved course list removed reason=expired")
             }
         }
+#if DEBUG
+        courseListPruneForTesting = task
+#else
+        _ = task
+#endif
     }
 
-    /// Clears the course list of an account that is going away (sign-out, another university, a
-    /// new sign-in, the stored credential gone) and deletes its saved copy. Bumps the epoch first,
-    /// so a refresh, a restore or a save still running for that account is dropped (#98).
-    private func forgetCourseList() {
+    /// Drops what this controller keeps for an account that is going away (sign-out, another
+    /// university, a new sign-in, the stored credential gone). The engine forgets the list and its
+    /// saved copy; `keepingList` leaves on screen what it kept.
+    private func retireAccount(keepingList: Bool = false) {
         bootstrapCredentialAwaitingRecovery = nil
         courseListEpoch += 1
         clearTerminalRuns()
         // The account goes: its recordings follow-up, its last fetched enrollments and the last
         // follow-up's result go with it (memory only).
         cancelRecordingsFollowUp()
-        // Nothing left to retry for an account that is going (#168).
-        stopWatchingForNetworkReturn()
         lastRunCourses = []
         lastRecordingsOutcome = nil
-        courses = []
-        courseListFreshness = .unknown
-        courseListConfirmation = nil
         isPreparingCourseList = false
-        let epoch = courseListEpoch
-        _ = enqueueCourseListIO(priority: .utility) { (store: CourseListSnapshotStore) async -> Void in
-            do { try await store.delete(retiringEpochsBelow: epoch) }
-            catch { BeepbarLog.lifecycle.error("Saved course list not deleted errorType=\(String(reflecting: type(of: error)), privacy: .public)") }
+        courseListVisibilityDeferred = false
+        if keepingList {
+            applyCourseState()
+        } else {
+            courses = []
+            courseListFreshness = .unknown
         }
     }
 
     private nonisolated static let onboardingCompletedKey = "io.github.tvaccari.beepbar.onboarding-completed.v1"
     private static let rootKey = "io.github.tvaccari.beepbar.root-path.v1"
     private static let rootIDKey = "io.github.tvaccari.beepbar.root-id.v1"
-    private static let enabledCoursesKey = "io.github.tvaccari.beepbar.enabled-courses.v1"
     private static let autoSyncKey = "io.github.tvaccari.beepbar.auto-sync.v1"
     private nonisolated static let autoSyncIntervalKey = "io.github.tvaccari.beepbar.auto-sync-interval.v1"
     private nonisolated static let dataSaverKey = "io.github.tvaccari.beepbar.data-saver.v1"
@@ -4352,7 +4315,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             var kept = previousUserID == userID
             if previousUserID == nil { kept = await self.engineHost.engine.lastSignInKeptSavedResults }
             if !kept { self.clearSavedSyncResults() }
-            self.forgetCourseList()
+            self.retireAccount(keepingList: true)
             self.siteInfo = siteInfo
             // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
             // that cleanup drops a previous account's candidate, so the new one must come
@@ -4400,93 +4363,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// `FileTokenStore.applicationSupportDirectoryName`).
     nonisolated static func installedDatabaseDirectory(applicationSupport: URL) -> URL {
         applicationSupport.appendingPathComponent(FileTokenStore.applicationSupportDirectoryName, isDirectory: true)
-    }
-
-    private func restoreScopes(for courses: [RemoteCourseSummary]) async throws {
-#if DEBUG
-        beforeScopeRestoreForTesting?()
-#endif
-        await scopeWriteTask?.value
-        guard let database, let rootID else { return }
-        let scopes = try await database.scopes(rootID: rootID)
-        let remoteIDs = Set(courses.map(\.id))
-        let scopesByCourse = Dictionary(scopes.map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
-        let defaults = Self.defaultFolders(for: courses, saved: Dictionary(scopes.map { ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first }))
-        let restoredSelection = Self.restoredEnabledCourseIDs(scopes: scopes, current: enabledCourseIDs, remoteIDs: remoteIDs)
-        // @Published sends even for equal values; unchanged refreshes must leave the UI quiet.
-        if enabledCourseIDs != restoredSelection { enabledCourseIDs = restoredSelection }
-        // `courseFolders` is assigned one course at a time below and each assignment would rebuild
-        // the menu lines (a name regex pass over every course: quadratic at launch). The rebuild
-        // is held back and runs once when the loop is done, whichever way it ends.
-        menuRebuildHolds += 1
-        defer {
-            menuRebuildHolds -= 1
-            if menuRebuildHolds == 0, menuRebuildPending { menuRebuildPending = false; recordingMenuInputsChanged() }
-        }
-        for course in courses {
-            if let scope = scopesByCourse[course.id], !scope.localFolder.isEmpty {
-                let replacement = LocalPathPolicy.generatedCourseFolderReplacement(
-                    storedFolder: scope.localFolder,
-                    storedCourseName: scope.displayName,
-                    currentCourseName: course.displayName,
-                    courseID: course.id,
-                    currentDefaultFolder: defaults[course.id]
-                )
-                if let replacement, let rootURL {
-                    do {
-#if DEBUG
-                        let store = try courseRenameFileStoreForTesting?(rootURL) ?? FileStore(root: rootURL)
-#else
-                        let store = try FileStore(root: rootURL)
-#endif
-                        let renamer = CourseFolderRenamer(database: database, fileStore: store, gate: operationGate)
-                        try await renamer.rename(rootID: rootID, courseID: course.id, from: scope.localFolder, to: replacement)
-                        if courseFolders[course.id] != replacement { courseFolders[course.id] = replacement }
-                        try await database.upsertScope(SyncScope(
-                            rootID: rootID,
-                            courseID: course.id,
-                            displayName: course.displayName,
-                            localFolder: replacement,
-                            enabled: scope.enabled
-                        ))
-                    } catch {
-                        if courseFolders[course.id] != scope.localFolder { courseFolders[course.id] = scope.localFolder }
-                        if (try? await database.pendingScopeMoves(rootID: rootID).isEmpty) == false {
-                            recoveryBlocked = true
-                            setSyncState(.recoveryBlocked)
-                            throw PendingCourseFolderRenameError()
-                        }
-                    }
-                } else {
-                    if courseFolders[course.id] != scope.localFolder { courseFolders[course.id] = scope.localFolder }
-                    if scope.displayName != course.displayName {
-                        try? await database.upsertScope(SyncScope(
-                            rootID: rootID,
-                            courseID: course.id,
-                            displayName: course.displayName,
-                            localFolder: scope.localFolder,
-                            enabled: scope.enabled,
-                            managedDirectory: scope.managedDirectory
-                        ))
-                    }
-                }
-            } else {
-                let folder = defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
-                if courseFolders[course.id] != folder { courseFolders[course.id] = folder }
-                if scopes.isEmpty {
-                    do {
-                        try await database.upsertScope(SyncScope(rootID: rootID, courseID: course.id, displayName: course.displayName, localFolder: courseFolders[course.id]!, enabled: enabledCourseIDs.contains(course.id)))
-                    } catch {
-                        courseRenameErrors[course.id] = tr("Impossibile salvare la selezione del corso.", "Couldn't save the course selection.")
-                    }
-                }
-            }
-        }
-        let selection = enabledCourseIDs.map(String.init).sorted()
-        // Compare persisted data, not just the in-memory set: missing/legacy values still need repair.
-        if operationDefaults.stringArray(forKey: Self.enabledCoursesKey) != selection {
-            operationDefaults.set(selection, forKey: Self.enabledCoursesKey)
-        }
     }
 
     func folder(for course: RemoteCourseSummary) -> String {
@@ -4707,10 +4583,18 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     /// «Colore» in the course menu. Writes only when the choice changes (`CourseColorStore`).
     func chooseCourseColor(_ paletteIndex: Int, for courseID: Int64) {
-        guard let scope = courseColorScope else { return }
-        guard CourseColorStore(defaults: operationDefaults).choose(paletteIndex: paletteIndex, for: courseID, in: scope) else { return }
-        courseColorCache = nil
-        courseColorRevision += 1
+        guard courseColorScope != nil,
+              engineHost.submit(.setCourseColor(id: courseID, hue: paletteIndex)) == .ok else { return }
+        redrawCourseColors()
+    }
+
+    /// The engine writes the choice; what is shown is read again once it has.
+    private func redrawCourseColors() {
+        Task { [weak self] in
+            await self?.engineHost.settle()
+            self?.courseColorCache = nil
+            self?.courseColorRevision += 1
+        }
     }
 
     /// The colour every course of `courseIDs` shows (chosen, else its automatic one), for Settings ›
@@ -4720,16 +4604,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         return CourseColorStore(defaults: operationDefaults).resolve(courseIDs: courseIDs, in: scope)
     }
 
-    /// «Ripristina i colori della palette»: every course goes back to its automatic colour. Writes
-    /// only for courses that had a choice (`CourseColorStore.reset`).
+    /// «Ripristina i colori della palette»: every selected course goes back to its automatic colour.
     func resetCourseColors(for courseIDs: [Int64]) {
-        guard let scope = courseColorScope else { return }
-        let store = CourseColorStore(defaults: operationDefaults)
-        var changed = false
-        for id in courseIDs where store.reset(courseID: id, in: scope) { changed = true }
-        guard changed else { return }
-        courseColorCache = nil
-        courseColorRevision += 1
+        guard courseColorScope != nil, !courseIDs.isEmpty, engineHost.submit(.resetCourseColors) == .ok else { return }
+        redrawCourseColors()
     }
 
 #if DEBUG
@@ -4767,11 +4645,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
             let comparison = lhs.displayName.localizedStandardCompare(rhs.displayName)
             return comparison == .orderedSame ? lhs.id < rhs.id : comparison == .orderedAscending
         }
-    }
-
-    nonisolated static func restoredEnabledCourseIDs(scopes: [SyncScope], current: Set<Int64>, remoteIDs: Set<Int64>) -> Set<Int64> {
-        guard !scopes.isEmpty else { return current.intersection(remoteIDs) }
-        return Set(scopes.lazy.filter { $0.enabled && remoteIDs.contains($0.courseID) }.map(\.courseID))
     }
 
     /// Pure and independently testable: a distinct default folder for each course. Courses whose
@@ -4979,7 +4852,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 return .finished
             }
         }
-        let decision = AutomaticSyncPolicy.decision(lowPowerMode: lowPowerMode, busy: activeOperationID != nil || isLoadingCourses || isSigningOut, configured: isAutomaticSyncConfigured, dataSaverEnabled: dataSaverEnabled, network: network)
+        let decision = AutomaticSyncPolicy.decision(lowPowerMode: lowPowerMode, busy: activeOperationID != nil || isLoadingCourses || isSigningOut || renamingCourseID != nil, configured: isAutomaticSyncConfigured, dataSaverEnabled: dataSaverEnabled, network: network)
         switch decision {
         case .deferForLowPowerMode:
             BeepbarLog.sync.notice("Automatic synchronization deferred reason=low-power")
@@ -5055,13 +4928,31 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let token = try await self.credentialVault.load(.nonInteractive)
                 // A course stays enabled in the database after the user leaves it; only the courses
                 // the account is still enrolled in are checked.
-                let enrolledCourses = try await self.fetchEnrolledCourses(token: token)
+                let refreshed = try await self.refreshForRun()
                 guard self.currentOperation(operationID) else { return }
+                if refreshed == .busy {
+                    self.busySync(operationID)
+                    return
+                }
+                guard refreshed == .confirmed else {
+                    self.recordRunEnd(operationID, .unconfigured)
+                    self.restoreStateBeforeSync()
+                    self.endOperation(operationID)
+                    return
+                }
+                let enrolledCourses = self.engineHost.viewState.courses
+                guard self.rootAuthorization == .authorized else {
+                    self.refuseUnauthorizedRun(operationID)
+                    return
+                }
                 // Kept for the menu's recordings lines and the recordings follow-up's keys in a
                 // launch where the window never loaded `courses`: no extra WeBeep request.
                 if self.lastRunCourses != enrolledCourses { self.lastRunCourses = enrolledCourses }
                 let enrolled = Set(enrolledCourses.map(\.id))
-                let targets = Self.automaticTargets(scopes: automaticScopes, enrolledCourseIDs: enrolled)
+                // Read again: the refresh may have renamed a generated folder.
+                let scopes = try await database.scopes(rootID: rootID, enabledOnly: true)
+                guard self.currentOperation(operationID) else { return }
+                let targets = Self.automaticTargets(scopes: scopes, enrolledCourseIDs: enrolled)
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, linkedContent: self.linkedContentSink(operationID, owner: self.recordingsOwnerUserID))
                 let run = self.beginTransfer(operationID, automatic: true)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .automatic, networkAccess: networkAccess, progress: self.progressSink(operationID, run: run))
@@ -5183,7 +5074,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// The Recman keys the follow-up refreshes: the selected courses, deduplicated. A manual sync
-    /// has loaded `courses` by now; an automatic one uses what `fetchEnrolledCourses` returned
+    /// has loaded `courses` by now; an automatic one uses what its refresh returned
     /// (`lastRunCourses`), so no extra WeBeep request is made.
     private func recordingsSyncKeys(trigger: RecordingsSyncTrigger) -> Set<RecmanCourseKey> {
         let source = trigger == .manual ? courses : lastRunCourses
@@ -5623,8 +5514,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         await engineHost.settle()
         guard courseListEpoch == epoch, engineAccountEpoch == accountEpoch else { return }
         accountState = .expired
-        // An expired sign-in is not fixed by the network coming back (#168).
-        stopWatchingForNetworkReturn()
         setSyncState(.failed(.authenticationExpired))
         configureBackgroundScheduler()
     }
@@ -5659,18 +5548,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
               error == .write || engineHost.engine.snapshot().account.state == .notConnected else { return }
         switch error {
         case .absent, .corrupt:
-            resetCourseMaterials()
-            siteInfo = nil
-            hasStoredCredential = false
-            accountState = .notConnected
-            // Signed out in all but name: the list of an account with no credential goes too (#98).
-            clearSavedSyncResults()
-            forgetCourseList()
-            setSyncState(.loginRequired)
+            loseAccountOnScreen()
         case .write:
             setSyncState(.failed(.credentialUnavailable))
+            configureBackgroundScheduler()
         }
-        configureBackgroundScheduler()
     }
 
     private func endOperation(_ operationID: UUID) {
@@ -5683,12 +5565,19 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // Quitting: nothing new starts on the way out (no Keychain or network work, #168).
         guard !isTerminating else { return }
         requestCourseMaterialsRefresh()
-        // The course list the window asked for while this sync ran (#98). An open window still
-        // showing a connection failure is retried too: `loadCourses` returns during a sync before
-        // it clears the error, and a sync over a confirmed list doesn't refresh it, so the banner
-        // of a failure before the sync would otherwise stay up for good (#168). A server error
-        // is not retried, and without an error nothing is asked: syncs never reload the list.
-        if isPreparingCourseList || (isWindowOpen && courseLoadError != nil && courseLoadFailedForConnection) { loadCourses() }
+        // A window that opened during the run (#98): the engine hears of it now. A list asked for
+        // meanwhile (`loadCourses`) starts now too.
+        if courseListVisibilityDeferred, isWindowOpen {
+            let generation = windowGeneration
+            let task = Task { [weak self] () -> Void in await self?.showCourseList(generation: generation) }
+#if DEBUG
+            courseLoadTaskForTesting = task
+#else
+            _ = task
+#endif
+        } else if isPreparingCourseList {
+            loadCourses()
+        }
     }
 
 }

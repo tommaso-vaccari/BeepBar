@@ -240,6 +240,7 @@ struct HomeObservedState: Equatable {
     let materialsBusy: Bool
     let syncedAt: Date?
     let enabledCourses: Set<Int64>
+    var folderMessage: BilingualText?
 }
 
 /// Publishes `HomeObservedState` only when it changes. It subscribes to the controllers' own
@@ -312,7 +313,8 @@ struct HomeObservedState: Equatable {
                     interruptedMove: authentication.recoveryBlocked && authentication.hasPendingModuleMoves,
                     materialsIdentity: authentication.courseMaterialsIdentity, undoDepth: authentication.materialsUndoDepth,
                     latestUndo: authentication.latestMaterialsUndo, materialsBusy: authentication.courseMaterialsBusy,
-                    syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs)
+                    syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs,
+                    folderMessage: authentication.rootMessage)
             })
     }
 }
@@ -656,6 +658,10 @@ private struct HomeContent: View {
         var rows: [(String, String, String, () -> Void)] = []
         if let error = authentication.courseLoadError {
             rows.append((tr("Elenco corsi non aggiornato", "Course list not refreshed"), error.text, tr("Riprova", "Retry"), { authentication.loadCourses() }))
+        }
+        if let message = authentication.rootMessage {
+            let title = authentication.rootPrompt?.title.text ?? tr("Cartella dei materiali", "Materials folder")
+            rows.append((title, message.text, tr("Mostra", "Show"), { authentication.openFolderPrompt() }))
         }
         if let feedback = authentication.authenticationFeedback {
             rows.append((tr("Accesso", "Sign-in"), feedback.text, tr("Account", "Account"), { open(.settings(.account)) }))

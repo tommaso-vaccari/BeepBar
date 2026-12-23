@@ -92,6 +92,8 @@ enum MenuPanelAction: Equatable, Sendable {
     /// «Riprova», «Riprova recupero», «Accedi», «Apri Impostazioni», «Apri conflitti».
     case primary
     case banner(ShellSyncPresentation.Action)
+    /// The banner's button while the folder in use needs attention: opens the folder dialog (#621).
+    case folderPrompt
     /// The course's page in BeepBar.
     case openCourse(Int64)
     /// The course's page, for its new files («N file»).
@@ -164,6 +166,8 @@ struct MenuPanelInputs: Equatable, Sendable {
     /// Supplied by the session lifecycle, never read from disk on panel opening (#347).
     var polimiExpiration: Date?
     var now: Date = Date()
+    /// Set while the folder in use does not work (#621); it takes the banner's place.
+    var folderBanner: MenuPanelBanner?
 }
 
 /// The panel's header (`.hd`): the status icon, the title and subtitle, and one button.
@@ -328,7 +332,7 @@ struct MenuPanelSnapshot: Equatable, Sendable {
 enum MenuPanelModel {
     /// The whole panel for `inputs`.
     nonisolated static func make(_ inputs: MenuPanelInputs, cachedCards: [MenuPanelCard]? = nil, cachedDetail: String? = nil) -> MenuPanelSnapshot {
-        let banner = inputs.presentation.banner.map {
+        let banner = inputs.folderBanner ?? inputs.presentation.banner.map {
             MenuPanelBanner(title: $0.title, subtitle: $0.subtitle, button: $0.button, action: .banner($0.action))
         }
         let cards = cachedCards ?? inputs.courses.map { card($0, inputs: inputs) }
@@ -368,7 +372,7 @@ enum MenuPanelModel {
         if inputs.state == .syncing || inputs.menuAction == .cancelSync {
             button = .stop
             label = tr("Ferma (⌘.)", "Stop (⌘.)")
-        } else if inputs.menuAction != .synchronize, !bannerCovers(inputs.menuAction, banner: presentation.banner?.action) {
+        } else if inputs.menuAction != .synchronize, !bannerCovers(inputs.menuAction, banner: inputs.folderBanner == nil ? presentation.banner?.action : nil) {
             button = .primary(symbol: primarySymbol(inputs.menuAction))
             label = inputs.menuActionTitle
         } else {

@@ -1028,7 +1028,8 @@ public actor BeepbarEngine {
         let published = box.read()
         if state.choices != published.choices, !events.contains(.choices) { events.append(.choices) }
         // A validating refresh, a revoked identity or an expiry can change them on a path with no `.account`.
-        if state.account.displayName != published.account.displayName || state.account.availableFunctions != published.account.availableFunctions,
+        if state.account.displayName != published.account.displayName || state.account.availableFunctions != published.account.availableFunctions
+            || state.account.validatedUserID != published.account.validatedUserID,
            !events.contains(.account) { events.append(.account) }
         // Every attempt is announced, also one that leaves the account as it was (a repeated cancel, a busy refusal).
         if state.signIn != published.signIn, !events.contains(.account) { events.append(.account) }

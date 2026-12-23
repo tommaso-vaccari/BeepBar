@@ -181,7 +181,7 @@ int main(int argc, char **argv) {
     CHECK(beepbar_settings_set_auto_sync_interval(engine, 45) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_settings_set_language(engine, "fr") == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_settings_set_moodle_site(engine, "nowhere") == BEEPBAR_E_INVALID_ARGUMENT);
-    CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_OK);
+    CHECK(beepbar_settings_set_data_saver(engine, 0) == BEEPBAR_OK); /* already off: no SETTINGS event before SHUTDOWN_READY */
 
     /* Unsupported commands are explicit, never silent. */
     CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_UNSUPPORTED);

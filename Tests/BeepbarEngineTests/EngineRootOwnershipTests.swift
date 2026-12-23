@@ -313,9 +313,16 @@ struct EngineRootOwnershipTests {
         #expect(try await install.database.rootOwner(id: install.rootID) == (owned ? Self.owner : nil))
     }
 
+    #if os(Windows)
+    private static let recordedLinks = ["parent"]
+    #else
+    private static let recordedLinks = ["folder", "parent"]
+    #endif
+
     /// 4.0.x could record a folder through a link. Picking the folder itself finds that record, under
-    /// the same owner rules, and moves it to the real path.
-    @Test(arguments: ["folder", "parent"], [1, 2]) func aRecordMadeThroughALinkIsFoundByTheRealFolder(link: String, user: Int) async throws {
+    /// the same owner rules, and moves it to the real path. Windows keeps the recorded path, and never
+    /// opens a folder that is itself a link, so no record can name one there.
+    @Test(arguments: recordedLinks, [1, 2]) func aRecordMadeThroughALinkIsFoundByTheRealFolder(link: String, user: Int) async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let base = try folder("linked")
@@ -340,9 +347,14 @@ struct EngineRootOwnershipTests {
         await app.run(.setRoot(real.path))
         await app.engine.courseRuntime.rootTask?.value
         if user == 1 {
-            await app.until { $0.settings.rootPath == real.path }
+            #if os(Windows)
+            let kept = recorded
+            #else
+            let kept = real.path
+            #endif
+            await app.until { $0.settings.rootPath == kept }
             #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID == id)
-            #expect(try await install.database.rootID(canonicalPath: real.path) == id)
+            #expect(try await install.database.rootID(canonicalPath: kept) == id)
         } else {
             #expect(app.snapshot.settings.rootPath == install.root.path && app.snapshot.courses.rootError != nil)
             #expect(try await install.database.rootID(canonicalPath: recorded) == id)
@@ -522,7 +534,17 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.settings.rootID == install.rootID)
     }
 
-    @Test func anUnreadableFolderIsNotTakenForEmpty() async throws {
+    @Test func aFolderThatCannotBeListedIsNotTakenForEmpty() throws {
+        let parent = try folder("unlisted")
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let file = parent.appendingPathComponent("file")
+        try Data().write(to: file)
+        #expect(!SyncDatabaseCourseScopes.isEmptyFolder(file.path))
+        #expect(!SyncDatabaseCourseScopes.isEmptyFolder(parent.appendingPathComponent("missing").path))
+    }
+
+    #if !os(Windows) // POSIX permissions do not stop Windows from listing a folder.
+    @Test func anUnreadableFolderIsNotTakenForEmpty() throws {
         let locked = try folder("locked")
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: locked.path)
@@ -530,8 +552,8 @@ struct EngineRootOwnershipTests {
         }
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
         #expect(!SyncDatabaseCourseScopes.isEmptyFolder(locked.path))
-        #expect(!SyncDatabaseCourseScopes.isEmptyFolder(locked.appendingPathComponent("missing").path))
     }
+    #endif
 
     // MARK: Signed out
 

@@ -79,6 +79,8 @@ public static class HostWindow {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string type, string title);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
+  [DllImport("kernel32.dll")] static extern bool QueryProcessCycleTime(IntPtr process, out ulong cycles);
+  public static double Cycles(IntPtr process) { ulong cycles; if (!QueryProcessCycleTime(process, out cycles)) throw new System.ComponentModel.Win32Exception(); return cycles; }
   public static bool Post(int process, uint message, IntPtr a, IntPtr b) {
     for (IntPtr w = IntPtr.Zero; (w = FindWindowEx(IntPtr.Zero, w, "BeepBar.Host", null)) != IntPtr.Zero; ) {
       uint owner; GetWindowThreadProcessId(w, out owner);
@@ -89,6 +91,7 @@ public static class HostWindow {
 }
 '@
 $automation = [Windows.Automation.AutomationElement]
+$clockMHz = (Get-CimInstance Win32_Processor | Select-Object -First 1).MaxClockSpeed # the nominal clock, which the cycle counter runs at
 $scratch = Join-Path ([IO.Path]::GetTempPath()) "beepbar-measure-$([guid]::NewGuid().ToString('N'))"
 $running = [Collections.Generic.List[Diagnostics.Process]]::new()
 
@@ -127,9 +130,11 @@ function Get-PrivateWorkingSet($Run) { (Get-CimInstance Win32_PerfFormattedData_
 
 function Measure-Idle($Run, [string]$Budget, [string]$What, [double]$CpuLimit, [double]$MemoryLimit) {
     Start-Sleep 10 # what starting leaves to do
-    $Run.Process.Refresh(); $before = $Run.Process.TotalProcessorTime.TotalMilliseconds
+    # Not the processor time: it moves in steps of 15.6 ms, and the budget of B2 is 30 ms in a minute.
+    $before = [HostWindow]::Cycles($Run.Process.Handle)
     Start-Sleep $IdleSeconds
-    $Run.Process.Refresh(); $used = $Run.Process.TotalProcessorTime.TotalMilliseconds - $before
+    if ($Run.Process.HasExited) { throw 'The app ended while it was at rest.' }
+    $used = ([HostWindow]::Cycles($Run.Process.Handle) - $before) / ($clockMHz * 1000)
     Add-Result $Budget "$What, CPU over $IdleSeconds s" @(100 * $used / ($IdleSeconds * 1000)) '%' $CpuLimit
     Add-Result $Budget "$What, private working set" @(Get-PrivateWorkingSet $Run) 'MB' $MemoryLimit
 }
@@ -190,18 +195,27 @@ try {
     Add-Result 'B6' 'page of the window to its first frame, later visits' $frames[($pages.Count + 1)..($frames.Count - 1)] 'ms' 100
     $null = Stop-App $run
 
-    # The panel opens for the click message of the icon, sent to the app's own window. It closes when it loses the focus.
-    $run = Start-App -Background; $null = Read-Log $run 'startup-to-tray'; Start-Sleep 2
-    $panel = foreach ($i in 1..4) {
-        $null = [HostWindow]::Post($run.Process.Id, 0x8025, 0, 0x10400)
-        (Read-Log $run 'panel-open-to-first-frame' $i)[-1]
-        Start-Sleep 1
-        $null = [HostWindow]::Post($run.Process.Id, 0x8025, 0, 0x10400)
-        Start-Sleep 1
+    # The messages of the icon, sent to the app's own window. The pointer reaches the icon before it clicks, and the
+    # app makes the panel then; from the keyboard there is no such moment.
+    $first = @{ $true = @(); $false = @() }; $later = @()
+    foreach ($i in 1..3) {
+        foreach ($pointer in $true, $false) {
+            $run = Start-App -Background; $null = Read-Log $run 'startup-to-tray'; Start-Sleep 2
+            if ($pointer) { $null = [HostWindow]::Post($run.Process.Id, 0x8025, 0, 0x10200); Start-Sleep -Milliseconds 500 }
+            foreach ($opening in 1..2) {
+                $null = [HostWindow]::Post($run.Process.Id, 0x8025, 0, 0x10400)
+                $time = (Read-Log $run 'panel-open-to-first-frame' $opening)[-1]
+                if ($opening -eq 1) { $first[$pointer] += $time } else { $later += $time }
+                Start-Sleep 1
+                $null = [HostWindow]::Post($run.Process.Id, 0x8025, 0, 0x10400)
+                Start-Sleep 1
+            }
+            $null = Stop-App $run
+        }
     }
-    Add-Result 'B6' 'panel to its first frame, first opening' @($panel[0]) 'ms' 100
-    Add-Result 'B6' 'panel to its first frame, later openings' $panel[1..3] 'ms' 100
-    $null = Stop-App $run
+    Add-Result 'B6' 'panel to its first frame, first opening with the pointer' $first[$true] 'ms' 100
+    Add-Result 'B6' 'panel to its first frame, first opening from the keyboard' $first[$false] 'ms' 100
+    Add-Result 'B6' 'panel to its first frame, later openings' $later 'ms' 100
 }
 finally {
     foreach ($process in $running) { if (-not $process.HasExited) { Stop-Process -Id $process.Id } }
@@ -218,19 +232,20 @@ if ($files) {
 Add-Result 'B7' 'app folder, uncompressed' @((Get-ChildItem $App -Recurse -File | Where-Object Extension -NE '.pdb' | Measure-Object Length -Sum).Sum / 1MB) 'MB'
 
 # --- The Core ------------------------------------------------------------------------------------
-$benchmarks = @()
+$benchmarks = @(); $problem = $null
 if ($Engine) {
     & (Join-Path $PSScriptRoot 'env.ps1')
     $env:BEEPBAR_READMODEL_BENCHMARK = $env:BEEPBAR_RUN_BENCHMARK = $env:BEEPBAR_COURSE_RESTORE_BENCHMARK = $env:BEEPBAR_ENGINE_PERF = '1'
     $log = Join-Path $Out 'engine.log'
     Push-Location $repo
     try {
-        swift test -c release -Xswiftc -enable-testing --no-parallel --filter 'largestModelEncodeBenchmark|runThroughput|noChangeSyncOfTwentyCourses|restoringThirtyCoursesFromDiskTakesUnder20ms|submitAndSnapshotStayWithinBudget' 2>&1 | Tee-Object $log | Out-Null
+        swift test -c release -Xswiftc -enable-testing -Xswiftc -DDEBUG --no-parallel --filter 'largestModelEncodeBenchmark|runThroughput|noChangeSyncOfTwentyCourses|restoringThirtyCoursesFromDiskTakesUnder20ms|submitAndSnapshotStayWithinBudget' 2>&1 | Tee-Object $log | Out-Null
         $failed = $LASTEXITCODE
     } finally { Pop-Location }
     $benchmarks = @(Select-String -Path $log -Pattern '^(READMODEL-|RUN-|COURSE-|BEEPBAR_ENGINE_PERF).*|recorded an issue.*|Test run with.*' | ForEach-Object { $_.Matches[0].Value })
-    if ($failed) { Write-Warning "A Core benchmark missed its budget or failed: see $log." }
-    if (-not ($benchmarks -match 'BENCHMARK|B5')) { throw "No Core benchmark ran: see $log." }
+    # The numbers of the app are worth keeping: said at the end.
+    if (-not ($benchmarks -match 'BENCHMARK|B5')) { $problem = "No Core benchmark ran: see $log." }
+    elseif ($failed) { $problem = "A Core benchmark missed its budget or failed: see $log." }
 }
 
 # --- Report --------------------------------------------------------------------------------------
@@ -243,3 +258,4 @@ $commit = (& git -C $repo rev-parse --short HEAD).Trim()
     @($results | ForEach-Object { "| $($_.budget) | $($_.what) | $($_.median) $($_.unit) | $($_.worst) | $($_.samples) | $($_.limit) | $($_.verdict) |" }) +
     @('') + $benchmarks | Set-Content (Join-Path $Out 'report.md')
 Write-Host "Report: $(Join-Path $Out 'report.md')"
+if ($problem) { throw $problem }

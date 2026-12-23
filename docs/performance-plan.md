@@ -17,6 +17,34 @@ La [specifica di sync](sync-behavior.en.md) definisce le garanzie sui dati e le 
 | File nuovi/aggiornati | Memoria indipendente dalla dimensione del file; misurare throughput, CPU e letture prima di attribuire il limite alla rete |
 | Annullamento | p95 <1 s nelle fasi interrompibili, compresi file grandi; sicurezza del completamento/recupero nelle fasi atomiche |
 
+## Budget Windows
+
+I limiti sono quelli della [decisione #440](https://github.com/tommaso-vaccari/BeepBar/issues/440) (B1–B8). Si misurano con un comando, senza passi manuali, su un computer senza altre build o test in corso:
+
+```powershell
+./scripts/windows/measure.ps1 -Engine
+```
+
+Lo script compila l’app ottimizzata con il Core Release, la avvia su dati usa e getta e scrive `report.md` e `results.json`. Mediana di 7 avvii (3 per il pannello); la CPU a riposo viene dai cicli del processo su 60 s, perché il tempo di CPU di Windows avanza a passi di 15,6 ms. Colonna PC: AMD Ryzen AI 7 350, 31 GB, Windows 11, alimentato, 23 dicembre 2026. Il workflow `Windows measurements` ripete tutto su un runner GitHub: più lento e rumoroso, serve a confrontarlo con sé stesso.
+
+| | Misura | Limite Windows | PC | Riferimento macOS |
+|---|---|---|---|---|
+| B1 | Avvio in background fino all’icona | 300 ms | 280 ms | 200 ms |
+| B1 | Avvio fino alla prima finestra | 600 ms | **616 ms, mancato** (562 e 563 nei due giri precedenti) | 250 ms |
+| B2 | Riposo senza finestra: CPU / memoria privata | 0,05 % / 60 MB | 0,02 % / 35 MB | prossima a zero |
+| B3 | Riposo con finestra: CPU / memoria privata | 0,1 % / 200 MB | 0,02 % / 80 MB | – |
+| B3 | Memoria 30 s dopo la chiusura della finestra | 60 MB | 2,4 MB | come prima, ±2 MB |
+| B4 | Modello più grande (corso con 500 file), costruzione e codifica | 2 ms | 1,78 ms | – |
+| B5 | 20 corsi senza novità, CPU | 500 ms | 172 ms | – |
+| B5 | Prima sync di 500 file da 64 KiB | 1/1,5 del Mac | 34,8 file/s | da misurare |
+| B6 | Pagina fino al primo fotogramma, prima visita / successive | 100 ms | 74 / 39 ms | – |
+| B6 | Pannello, prima apertura con il puntatore / successive | 100 ms | 38 / 24 ms | – |
+| B6 | Pannello, prima apertura **da tastiera** | 100 ms | **173 ms, mancato** | – |
+| B7 | `BeepbarCore.dll` / Core con le 18 DLL che carica | +5 % senza il sì di un maintainer | 35,6 / 92,3 MB | – |
+| B8 | Uscita a riposo | 1 s | 71 ms | – |
+
+L’avvio fino alla finestra sta sul limite: un giro su tre lo ha superato. Il pannello si prepara quando il puntatore arriva sull’icona; dalla tastiera Windows non avvisa prima, e la prima apertura paga la costruzione. Prepararlo sempre all’avvio costerebbe memoria a riposo a chi non lo usa. Lo script non misura ancora la lettura C# dei modelli, il ritardo fra evento e schermo (B4), i fotogrammi durante lo scorrimento (B6), l’uscita durante una sync (B8) e la dimensione dell’MSI, che riporta la build dell’installer.
+
 ## Come verificare
 
 Riprodurre lo spreco sul percorso reale. Misurare il budget interessato su fixture sintetiche e registrare nella PR scenario, hardware, commit, delta e limiti. Per valutare una release, aggiungere il confronto cumulativo con `main` quando cambia la decisione. Usare i [comandi di benchmark](benchmarks.md#reproducible-ref-comparisons-single-agent-command) e le relative verifiche di comparabilità.

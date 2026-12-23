@@ -455,6 +455,7 @@ enum AccountState: Equatable {
     private lazy var terminal = TerminalService(host: self)
     private lazy var menu = MenuBarPresenter(host: self)
     private lazy var followUp = RecordingsFollowUp(host: self)
+    private let termination = AppTermination()
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -1173,7 +1174,7 @@ enum AccountState: Equatable {
     var recordingsFollowUpForTesting: Task<Void, Never>? { followUp.task }
     var recordingsExpiryAnnouncementForTesting: Task<Void, Never>? { followUp.expiryAnnouncement }
 
-    var isMenuQuitInProgressForTesting: Bool { menuQuitInProgress }
+    var isMenuQuitInProgressForTesting: Bool { termination.inProgress }
 
 
     /// Waits for the course refresh `loadCourses()` started, which it does not return.
@@ -2358,90 +2359,6 @@ enum AccountState: Equatable {
         return engineHost.stop()
     }
 
-    /// True once "Esci" has finished its shutdown work and is about to call `NSApp.terminate`.
-    /// `applicationShouldTerminate` then answers `.terminateNow` without waiting again (see
-    /// `terminationReply`). Lives here rather than on `AppDelegate` because `NSApp.delegate` is
-    /// SwiftUI's adaptor proxy, not our delegate object.
-    private(set) var menuQuitDrained = false
-    private var menuQuitInProgress = false
-
-    /// The shutdown work of "Esci", done *before* `NSApp.terminate` is called.
-    ///
-    /// Why not just call `NSApp.terminate(nil)` and let `applicationShouldTerminate` wait with
-    /// `.terminateLater`, as a quit from outside does: the menu's quit runs inside a main-queue job
-    /// (the `Task { @MainActor in … }` hop that `StatusItemController` must use, issue #30). When
-    /// `terminate` is called from inside a main-queue job and the delegate answers
-    /// `.terminateLater`, AppKit spins a nested run loop that never runs main-actor work, so the
-    /// task it waits for, the 5-second fallback and every later menu action all stall, and BeepBar
-    /// never quits. `DispatchQueue.main.async` hangs the same way; only `perform(_:afterDelay:)`
-    /// escapes, and it is banned on that path (issue #30). Verified with `scripts/quit-probe`.
-    ///
-    /// So "Esci" winds the sync down first, here, while the main actor is free, waiting at most
-    /// `timeout` as the outside path does, then sets `menuQuitDrained` so that `terminate` is
-    /// answered `.terminateNow` with nothing left pending. Returns `false` when a quit is already
-    /// on its way, so a second click on "Esci" does nothing.
-    func prepareForMenuQuit(timeout: Duration = .seconds(5)) async -> Bool {
-        guard !menuQuitInProgress else { return false }
-        menuQuitInProgress = true
-        if let syncTask = prepareForTermination() {
-            BeepbarLog.lifecycle.notice("Menu quit waiting for active synchronization")
-            await Self.wait(for: syncTask, atMost: timeout)
-        }
-        menuQuitDrained = true
-        return true
-    }
-
-    /// The whole of "Esci", shared by the menu bar item and the window's account menu: wind the
-    /// sync down first, then `terminate` only when nothing is left pending (`prepareForMenuQuit`).
-    /// Both callers run it inside a `Task { @MainActor in … }` (the menu's is the issue #30 hop);
-    /// a plain `NSApp.terminate` from either place can hang BeepBar for good, which is why the
-    /// account menu must not call it directly. `terminate` is a seam for tests.
-    func performMenuQuit(terminate: @MainActor () -> Void = { NSApp.terminate(nil) }) async {
-        guard await prepareForMenuQuit() else { return }
-        terminate()
-    }
-
-    /// What `applicationShouldTerminate` answers. After "Esci" has drained (`menuQuitDrained`) it
-    /// is always `.terminateNow`, even if the sync outlived the timeout: answering `.terminateLater`
-    /// on that path is exactly what hangs (`prepareForMenuQuit()`). A quit from outside waits for a
-    /// sync still winding down; AppKit runs main-actor work while it waits on that path.
-    nonisolated static func terminationReply(menuQuitDrained: Bool, hasPendingSync: Bool) -> NSApplication.TerminateReply {
-        if menuQuitDrained { return .terminateNow }
-        return hasPendingSync ? .terminateLater : .terminateNow
-    }
-
-    /// Waits until `task` finishes or `timeout` passes, whichever comes first. `task.value` ignores
-    /// cancellation, so a task group would wait for the whole task; two unstructured tasks racing
-    /// to resume one continuation stop at the first.
-    nonisolated static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
-        let gate = FirstResume()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            gate.arm(continuation)
-            Task { await task.value; gate.resume() }
-            Task { try? await Task.sleep(for: timeout); gate.resume() }
-        }
-    }
-
-    /// `wait(for:atMost:)` that also cancels its timer when `task` finishes first, so a follow-up
-    /// that ends in seconds leaves no sleeping task behind for the rest of the hold (#187). Kept
-    /// apart from `wait(for:atMost:)`, which the quit path uses and `scripts/quit-probe.sh` covers.
-    /// It also ends when the waiting task is cancelled, without cancelling `task`: a dropped
-    /// schedule gets its `completion` at once even when the follow-up keeps running (RB-001).
-    nonisolated static func waitReleasingTimer(for task: Task<Void, Never>, atMost timeout: Duration) async {
-        let gate = FirstResume()
-        var timer: Task<Void, Never>?
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                gate.arm(continuation)
-                // A cancellation before `arm` found nothing to resume: checked again once armed.
-                if Task.isCancelled { gate.resume(); return }
-                Task { await task.value; gate.resume() }
-                timer = Task { try? await Task.sleep(for: timeout); gate.resume() }
-            }
-        } onCancel: { gate.resume() }
-        timer?.cancel()
-    }
-
     func refreshConflicts() {
         guard !isSyncActive else { return }
         reloadChoiceRecords()
@@ -2883,7 +2800,7 @@ enum AccountState: Equatable {
             // or a manual sync into this one, and the user's refresh must not stop with the
             // schedule (RB-001). The handler is synchronous and off the main actor, hence the lock.
             await withTaskCancellationHandler {
-                await Self.waitReleasingTimer(for: refresh, atMost: hold)
+                await AppTermination.waitReleasingTimer(for: refresh, atMost: hold)
             } onCancel: { if !reliance.servesManualSync { refresh.cancel() } }
         }
         return outcome
@@ -3151,23 +3068,6 @@ private enum LaunchCredential: Sendable {
     }
 }
 
-/// Resumes one continuation once, whichever caller comes first (`WeBeepAuthenticationController.wait`).
-private final class FirstResume: Sendable {
-    private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: nil)
-
-    func arm(_ continuation: CheckedContinuation<Void, Never>) {
-        self.continuation.withLock { $0 = continuation }
-    }
-
-    func resume() {
-        let pending = continuation.withLock { value -> CheckedContinuation<Void, Never>? in
-            defer { value = nil }
-            return value
-        }
-        pending?.resume()
-    }
-}
-
 extension WeBeepAuthenticationController: TerminalHost {
     func terminalResponse(_ arguments: [String]) async -> TerminalResponse { await terminal.response(arguments) }
 
@@ -3212,5 +3112,35 @@ extension WeBeepAuthenticationController: RecordingsFollowUpSource {
     }
     nonisolated static func mayAdoptLinkedRecordings(operationIsCurrent: Bool, university: MoodleUniversity, startOwner: Int?, currentOwner: Int?) -> Bool {
         RecordingsFollowUp.mayAdoptLinkedRecordings(operationIsCurrent: operationIsCurrent, university: university, startOwner: startOwner, currentOwner: currentOwner)
+    }
+}
+
+extension WeBeepAuthenticationController {
+    /// True once "Esci" has wound the shutdown down: `applicationShouldTerminate` then answers
+    /// `.terminateNow`. Here rather than on `AppDelegate` because `NSApp.delegate` is SwiftUI's
+    /// adaptor proxy, not our delegate object.
+    var menuQuitDrained: Bool { termination.drained }
+
+    /// See `AppTermination.drain`: the shutdown work of "Esci", done before `NSApp.terminate`.
+    func prepareForMenuQuit(timeout: Duration = .seconds(5)) async -> Bool {
+        await termination.drain(timeout: timeout) { prepareForTermination() }
+    }
+
+    /// The whole of "Esci", shared by the menu bar item and the window's account menu: wind the
+    /// sync down first, then `terminate` only when nothing is left pending (`prepareForMenuQuit`).
+    /// Both callers run it inside a `Task { @MainActor in … }` (the menu's is the issue #30 hop);
+    /// a plain `NSApp.terminate` from either place can hang BeepBar for good, which is why the
+    /// account menu must not call it directly. `terminate` is a seam for tests.
+    func performMenuQuit(terminate: @MainActor () -> Void = { NSApp.terminate(nil) }) async {
+        guard await prepareForMenuQuit() else { return }
+        terminate()
+    }
+
+    nonisolated static func terminationReply(menuQuitDrained: Bool, hasPendingSync: Bool) -> NSApplication.TerminateReply {
+        AppTermination.terminationReply(menuQuitDrained: menuQuitDrained, hasPendingSync: hasPendingSync)
+    }
+
+    nonisolated static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
+        await AppTermination.wait(for: task, atMost: timeout)
     }
 }

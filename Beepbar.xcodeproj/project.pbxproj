@@ -42,6 +42,7 @@
 		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
 		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
 		B46400000000000000000011 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000012 /* EngineHost.swift */; };
+		B46600000000000000000081 /* AppTermination.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000082 /* AppTermination.swift */; };
 		B46600000000000000000071 /* RecordingsFollowUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000072 /* RecordingsFollowUp.swift */; };
 		B46600000000000000000061 /* MenuBarPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000062 /* MenuBarPresenter.swift */; };
 		B46600000000000000000051 /* TerminalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000052 /* TerminalService.swift */; };
@@ -175,6 +176,7 @@
 		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000012 /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
+		B46600000000000000000082 /* AppTermination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTermination.swift; sourceTree = "<group>"; };
 		B46600000000000000000072 /* RecordingsFollowUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsFollowUp.swift; sourceTree = "<group>"; };
 		B46600000000000000000062 /* MenuBarPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPresenter.swift; sourceTree = "<group>"; };
 		B46600000000000000000052 /* TerminalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalService.swift; sourceTree = "<group>"; };
@@ -354,6 +356,7 @@
 				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
 				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
 				B46400000000000000000012 /* EngineHost.swift */,
+				B46600000000000000000082 /* AppTermination.swift */,
 				B46600000000000000000072 /* RecordingsFollowUp.swift */,
 				B46600000000000000000062 /* MenuBarPresenter.swift */,
 				B46600000000000000000052 /* TerminalService.swift */,
@@ -577,6 +580,7 @@
 				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
 				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,
 				B46400000000000000000011 /* EngineHost.swift in Sources */,
+				B46600000000000000000081 /* AppTermination.swift in Sources */,
 				B46600000000000000000071 /* RecordingsFollowUp.swift in Sources */,
 				B46600000000000000000061 /* MenuBarPresenter.swift in Sources */,
 				B46600000000000000000051 /* TerminalService.swift in Sources */,

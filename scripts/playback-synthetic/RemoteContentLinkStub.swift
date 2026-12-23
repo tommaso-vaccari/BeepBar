@@ -1,5 +1,8 @@
 import Foundation
 
+// `PrivateFile` writes through this alias, declared in FileStore.swift (the whole file-store layer).
+let posixWrite = Darwin.write
+
 // Stand-ins for the Moodle client's `RemoteContentLink` and `RemoteCourseLinks` (WeBeepAPIClient.swift, which pulls in the
 // whole network layer): `WeBeepLinkedRecordings`, part of Core's Recordings folder, only reads
 // these fields. Keep the shapes in step with the real types.

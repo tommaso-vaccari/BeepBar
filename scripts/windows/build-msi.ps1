@@ -42,6 +42,13 @@ python scripts/windows_release.py stage --arch $Arch --app-dir $payload --build-
     --search $dlls[0] --search $dlls[1] --vc-redist $redist.FullName
 
 Get-ChildItem $payload -Recurse -Filter *.pdb | Remove-Item
+# The Windows App SDK ships its control texts in some eighty languages; BeepBar speaks Italian and English, and any
+# other Windows language falls back to en-US. Several of the others also carry language ids Windows Installer rejects.
+$dropped = @(Get-ChildItem $payload -Directory | Where-Object {
+    $_.Name -notin 'en-US', 'it-IT' -and -not (Get-ChildItem $_.FullName -Recurse -File | Where-Object Extension -ne '.mui')
+})
+$dropped | Remove-Item -Recurse
+Write-Host "Removed $($dropped.Count) unused language folders: $($dropped.Name -join ', ')"
 Copy-Item LICENSE (Join-Path $payload 'LICENSE.txt')
 Get-Content windows/release/THIRD_PARTY_NOTICES.txt, windows/installer/THIRD_PARTY_NOTICES.txt |
     Set-Content (Join-Path $payload 'THIRD_PARTY_NOTICES.txt')

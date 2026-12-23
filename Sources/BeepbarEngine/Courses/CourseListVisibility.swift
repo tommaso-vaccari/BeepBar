@@ -28,7 +28,10 @@ extension BeepbarEngine {
     func setCourseListVisible(_ visible: Bool) {
         listVisibility.visible = visible
         listVisibility.wantsRefresh = visible
-        if !visible {
+        // Until Moodle answers, and for good offline, the saved list is what there is to show.
+        if visible {
+            readSavedCourseList()
+        } else {
             if !listVisibility.askedByHost { listVisibility.replacementDue = false }
             stopCourseWatch()
         }

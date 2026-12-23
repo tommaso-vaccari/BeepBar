@@ -24,41 +24,6 @@ public func beepbarChoiceResolve(_ engine: UnsafeMutableRawPointer?, _ choiceID:
     unsupportedCommand(engine)
 }
 
-@_cdecl("beepbar_settings_set_language")
-public func beepbarSettingsSetLanguage(_ engine: UnsafeMutableRawPointer?, _ language: UnsafePointer<CChar>?) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_settings_set_auto_sync_enabled")
-public func beepbarSettingsSetAutoSyncEnabled(_ engine: UnsafeMutableRawPointer?, _ enabled: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_settings_set_auto_sync_interval")
-public func beepbarSettingsSetAutoSyncInterval(_ engine: UnsafeMutableRawPointer?, _ minutes: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_settings_set_data_saver")
-public func beepbarSettingsSetDataSaver(_ engine: UnsafeMutableRawPointer?, _ enabled: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_settings_set_notifications_enabled")
-public func beepbarSettingsSetNotificationsEnabled(_ engine: UnsafeMutableRawPointer?, _ enabled: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_settings_set_moodle_site")
-public func beepbarSettingsSetMoodleSite(_ engine: UnsafeMutableRawPointer?, _ site: UnsafePointer<CChar>?) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_settings_set_onboarding_completed")
-public func beepbarSettingsSetOnboardingCompleted(_ engine: UnsafeMutableRawPointer?, _ completed: Int32) -> Int32 {
-    unsupportedCommand(engine)
-}
-
 @_cdecl("beepbar_host_tick")
 public func beepbarHostTick(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     unsupportedCommand(engine)

@@ -179,7 +179,9 @@ int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, i
 int32_t beepbar_engine_notifications_ack(beepbar_engine_t engine, int64_t up_to_id);
 
 /* Engine settings (#454). Per-UI visual settings are not in the ABI. Booleans are int32_t 0/1;
-   other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set. */
+   other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set.
+   Async: SETTINGS shows the new value, and BEEPBAR_EVENT_SETTINGS is sent only if it changed.
+   The two auto sync setters are E_BUSY while a sync runs. */
 int32_t beepbar_settings_set_language(beepbar_engine_t engine, const char *language); /* "it" | "en" */
 int32_t beepbar_settings_set_auto_sync_enabled(beepbar_engine_t engine, int32_t enabled);
 /* 30, 60, 120, 240 or 480 (stored as seconds, as 4.0.x). */

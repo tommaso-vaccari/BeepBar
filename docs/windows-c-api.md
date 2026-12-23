@@ -118,7 +118,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` commands. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -207,7 +207,7 @@ Any command can also return:
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
-| `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
+| `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only), `BUSY` (the two auto sync setters, while a sync runs) | `SETTINGS`, only if the value changed |
 | `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | `SYNC_STATUS`, if it changes |
@@ -244,7 +244,7 @@ These signatures were decided by the owner (2026-12-18). They cover engine setti
 | `beepbar_settings_set_onboarding_completed(e, int32_t completed)` | 0, 1 |
 | root path | `beepbar_root_set` |
 
-- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`. The setter returns `E_STATE` while an account is stored.
+- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`. The setter returns `E_STATE` while an account is stored or signing in; setting the current site again is `OK`.
 - **Stored interval:** a stored value outside the set loads as 480 (`validatedAutomaticInterval`).
 - **Language change:** after a `SETTINGS` event that changes the language, the UI re-reads every model it shows.
 

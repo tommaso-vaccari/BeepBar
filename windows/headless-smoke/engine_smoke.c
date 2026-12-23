@@ -160,8 +160,15 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_engine_sync_cancel(engine) == BEEPBAR_OK);
 
+    /* Settings: arguments are checked before anything is queued. */
+    CHECK(beepbar_settings_set_data_saver(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_auto_sync_interval(engine, 45) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_language(engine, "fr") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_moodle_site(engine, "nowhere") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_OK);
+
     /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_host_tick(engine) == BEEPBAR_E_UNSUPPORTED);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);

@@ -139,7 +139,7 @@ struct SyncFinalizationTests {
         controller.setSyncStateForTesting(synced: await EncodedSyncSummary.encode(summary))
         let secondKey = "io.github.tvaccari.beepbar.last-successful-summary.v1." + UUID().uuidString
         defaults.set(Data([1]), forKey: secondKey)
-        controller.signOut()
+        await controller.signOut()
         #expect(defaults.data(forKey: secondKey) == nil)
         let next = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, defaults: defaults)
         await next.restorePersistedSyncStateForTesting()

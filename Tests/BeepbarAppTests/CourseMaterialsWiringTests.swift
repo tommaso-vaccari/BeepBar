@@ -169,7 +169,7 @@ private struct MaterialsWiringFixture: Sendable {
         await controller.performCourseMaterials(.trash(file), identity: oldIdentity)
         #expect(!controller.courseMaterialsUndo.isEmpty)
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        if signOut { controller.signOut() } else { controller.setMaterialsAccountForTesting(2) }
+        if signOut { await controller.signOut() } else { controller.setMaterialsAccountForTesting(2) }
         #expect(controller.courseMaterialsIdentity != oldIdentity)
         #expect(controller.courseMaterialsUndo.isEmpty)
         #expect(controller.courseMaterialsFiles.isEmpty)
@@ -654,7 +654,7 @@ private struct MaterialsWiringFixture: Sendable {
         await original.useRootForTesting(otherRoot)
         #expect(original.rootURL == otherRoot.standardizedFileURL.resolvingSymlinksInPath())
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        if signOut { original.signOut() } else { original.setMaterialsAccountForTesting(2) }
+        if signOut { await original.signOut() } else { original.setMaterialsAccountForTesting(2) }
         try await original.waitForMaterialsCleanupForTesting()
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).isEmpty)
         let otherID = try #require(try await fixture.database.rootID(canonicalPath: otherRoot.standardizedFileURL.resolvingSymlinksInPath().path))

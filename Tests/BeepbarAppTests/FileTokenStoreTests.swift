@@ -148,10 +148,13 @@ final class FileTokenStoreTests: XCTestCase {
     func testSignOutFailureKeepsAccountConnected() async throws {
         try FileTokenStore.save("a-token")
 
+        let directory = try FileManager.default
+            .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent(testDirectoryName, isDirectory: true)
+        let controller = await WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory,
+            credentials: FileCredentialStore(directory: directory, removeFile: { _ in throw CocoaError(.fileWriteNoPermission) }))
+        await controller.signOut()
         await MainActor.run {
-            let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory)
-            controller.signOut(removeFile: { _ in throw CocoaError(.fileWriteNoPermission) })
-
             XCTAssertTrue(controller.hasStoredCredential)
             XCTAssertEqual(controller.accountState, .connected)
             if case .failed(.local) = controller.syncState {} else { XCTFail("Sign-out failure should be visible") }
@@ -337,7 +340,7 @@ struct LoginFeedbackTests {
         var started = gate.started.stream.makeAsyncIterator()
         _ = await started.next()
         #expect(controller.isVerifying)
-        controller.signOut()
+        await controller.signOut()
         #expect(!deletionAttempted)
         #expect(controller.hasStoredCredential)
         controller.startLogin()
@@ -354,7 +357,7 @@ struct LoginFeedbackTests {
         #expect(controller.accountState == (outcome == "success" ? .connected : .expired))
         #expect(controller.selectedSite == .polimi)
         // After the terminal result a disconnect reaches the injected deletion hook.
-        controller.signOut()
+        await controller.signOut()
         #expect(deletionAttempted)
         #expect(controller.hasStoredCredential)
     }

@@ -249,7 +249,7 @@ struct RecordingsMenuBarTests {
         let controller = try await signedIn(defaults: defaults)
         select([11], on: controller)
         #expect(lines(controller).count == 1)
-        controller.signOut()
+        await controller.signOut()
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
         await controller.recordings.settleSessionFile()

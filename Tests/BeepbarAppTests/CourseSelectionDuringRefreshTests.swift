@@ -100,7 +100,7 @@ struct CourseSelectionDuringRefreshTests {
             try? await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
         }
         controller.setScopeWriteTaskForTesting(write)
-        controller.signOut()
+        await controller.signOut()
         #expect(await database.statementCacheCounters().cached > 0)
         release.continuation.yield()
         await controller.waitForScopeWritesForTesting()

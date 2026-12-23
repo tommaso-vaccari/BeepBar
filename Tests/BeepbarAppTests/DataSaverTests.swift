@@ -203,7 +203,7 @@ import Testing
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
         harness.controller.setDataSaver(enabled: true)
-        harness.controller.signOut()
+        await harness.controller.signOut()
         #expect(harness.controller.accountState == .notConnected)
 
         #expect(await harness.controller.runAutomaticSyncForTesting() == .finished)
@@ -538,7 +538,7 @@ import Testing
 
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
-        harness.controller.signOut()
+        await harness.controller.signOut()
         #expect(harness.controller.dataSaverPause == nil)
     }
 

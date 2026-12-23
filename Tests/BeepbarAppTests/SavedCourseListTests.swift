@@ -175,7 +175,7 @@ import os
         #expect(controller.accountFullName == nil)
         await controller.completeLoginForTesting(moodleLoginCallback(token: a))
         #expect(controller.accountFullName == "Ada Lovelace")
-        controller.signOut()
+        await controller.signOut()
         #expect(controller.accountFullName == nil)
     }
 
@@ -432,7 +432,7 @@ import os
         let controller = await launchAndSave(install, token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
 
-        controller.signOut()
+        await controller.signOut()
         await controller.waitForCourseListWriteForTesting()
         #expect(!controller.hasStoredCredential)
         #expect(controller.courses.isEmpty)
@@ -1418,7 +1418,7 @@ import os
             reachability.send(true)
             try await waitUntil { controller.accountState == .expired }
         } else {
-            controller.signOut(removeFile: { _ in })
+            await controller.signOut()
         }
         try await waitUntil { reachability.terminated == 1 }
     }

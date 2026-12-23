@@ -1701,7 +1701,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         switch result.credential {
         case .present:
             hasStoredCredential = true
-            if Self.defaults.bool(forKey: Self.credentialExpiredKey) {
+            // Written by the engine.
+            if operationDefaults.bool(forKey: Self.credentialExpiredKey) {
                 accountState = .expired
                 setSyncState(.failed(.authenticationExpired))
             } else {
@@ -4350,72 +4351,61 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// arrived (empty for Unipd and when the window had none); they only become Recordings'
     /// session candidate once the token is validated and stored (#234), never before.
     @discardableResult private func completeLogin(_ result: Result<URL, LoginWindowError>, polimiCookies: [HTTPCookie] = []) -> Task<Void, Never>? {
-        guard !organizeMoveInProgress else { return nil }
+        guard !organizeMoveInProgress, !isSigningOut else { return nil }
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.
-        guard case let .success(callback) = result, let token = token(from: callback) else {
+        guard case let .success(callback) = result, LoginCallback.parse(callback) != nil else {
             isAuthenticating = false
             authenticationFeedback = BilingualText("Accesso a \(selectedSite.platformName) annullato o callback non valido.", "Sign-in to \(selectedSite.platformName) cancelled or invalid callback.")
             return nil
         }
         isAuthenticating = true
+        // Who the saved sync result belongs to, asked before the engine changes account.
+        let previousUserID = siteInfo?.userID ?? engineHost.viewState.userID
         return Task { [weak self] in
             defer { self?.isAuthenticating = false }
-            do {
-                guard let self else { return }
-                let siteInfo = try await self.apiClient.validateToken(token)
-                try await self.saveValidatedMaterialsCredential(token, accountID: siteInfo.userID)
-                self.queueStatementCacheClear()
-                // Only a token that was accepted and stored replaces the previous account's state,
-                // including the course list saved for the previous sign-in, even if it is the same
-                // account: the new token has its own fingerprint (#98).
-                if self.siteInfo?.userID != siteInfo.userID { self.clearSavedSyncResults() }
-                self.forgetCourseList()
-                self.siteInfo = siteInfo
-                // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
-                // that cleanup drops a previous account's candidate, so the new one must come
-                // after it or it would be discarded with the old (#234). Polimi only, with the
-                // feature on; the controller is not created for anyone else.
-                // A logout in this launch left Recordings off although the stored choice is still
-                // on (the default): back on as at a normal start, with no window, before the offer.
-                if self.selectedSite.university == .polimi, RecordingsController.isSwitchedOn(in: self.operationDefaults) {
-                    // Only an existing controller can be off from a logout; a new one reads the stored choice itself.
-                    self.recordingsIfCreated?.resumeIfSwitchedOn()
-                    // `siteInfo`'s seed ran while the feature was off.
-                    self.seedWatchSummariesIfNeeded()
-                }
-                if self.selectedSite.university == .polimi, !polimiCookies.isEmpty,
-                   RecordingsController.isSwitchedOn(in: self.operationDefaults) {
-                    self.recordings.offerSessionCandidate(polimiCookies, owner: siteInfo.userID)
-                }
-                self.hasStoredCredential = true
-                self.accountState = .connected
-                self.operationDefaults.removeObject(forKey: Self.credentialExpiredKey)
-                self.notificationCoordinator.clearFailure()
-                self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
-                self.configureBackgroundScheduler()
-                self.loadCourses()
-            } catch let error as WeBeepAPIError where error == .invalidToken {
-                self?.authenticationFeedback = BilingualText("Il token ricevuto non è valido. Accedi di nuovo alla piattaforma.", "The received token isn't valid. Sign in to the platform again.")
-            } catch {
-                self?.authenticationFeedback = BilingualText("Impossibile verificare l'accesso alla piattaforma. Il token non è stato salvato.", "Couldn't verify access to the platform. The token wasn't saved.")
+            guard let self else { return }
+            // The engine validates the token and stores it.
+            let signedIn = await self.engineHost.signIn(callbackURL: callback)
+            let account = self.engineHost.viewState
+            guard signedIn, let userID = account.userID else {
+                self.authenticationFeedback = account.authenticationFeedback
+                return
             }
+            await self.credentialVault.invalidate()
+            let siteInfo = WeBeepSiteInfo(userID: userID, siteURL: self.selectedSite.baseURL,
+                                          availableFunctions: account.availableFunctions, fullName: account.accountFullName)
+            self.queueStatementCacheClear()
+            // Only a sign-in that succeeded replaces the previous account's state. A saved result
+            // stays for the same account; the course list saved for the previous sign-in does not,
+            // as the new token has its own fingerprint (#98).
+            if previousUserID != userID { self.clearSavedSyncResults() }
+            self.forgetCourseList()
+            self.siteInfo = siteInfo
+            // After `siteInfo`, whose change runs the account-change cleanup in Recordings:
+            // that cleanup drops a previous account's candidate, so the new one must come
+            // after it or it would be discarded with the old (#234). Polimi only, with the
+            // feature on; the controller is not created for anyone else.
+            // A logout in this launch left Recordings off although the stored choice is still
+            // on (the default): back on as at a normal start, with no window, before the offer.
+            if self.selectedSite.university == .polimi, RecordingsController.isSwitchedOn(in: self.operationDefaults) {
+                // Only an existing controller can be off from a logout; a new one reads the stored choice itself.
+                self.recordingsIfCreated?.resumeIfSwitchedOn()
+                // `siteInfo`'s seed ran while the feature was off.
+                self.seedWatchSummariesIfNeeded()
+            }
+            if self.selectedSite.university == .polimi, !polimiCookies.isEmpty,
+               RecordingsController.isSwitchedOn(in: self.operationDefaults) {
+                self.recordings.offerSessionCandidate(polimiCookies, owner: siteInfo.userID)
+            }
+            self.hasStoredCredential = true
+            self.accountState = .connected
+            self.notificationCoordinator.clearFailure()
+            self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
+            self.configureBackgroundScheduler()
+            self.loadCourses()
         }
-    }
-
-    private func token(from callback: URL) -> String? {
-        let prefix = "moodlemobile://token="
-        let encoded = callback.absoluteString.hasPrefix(prefix)
-            ? String(callback.absoluteString.dropFirst(prefix.count))
-            : URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "token" })?.value
-        guard let encoded, encoded.utf8.count <= 32_768,
-              let payload = encoded.removingPercentEncoding,
-              let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters),
-              let decoded = String(data: data, encoding: .utf8) else { return nil }
-        let fields = decoded.components(separatedBy: ":::")
-        guard (fields.count == 2 || fields.count == 3), fields.allSatisfy({ !$0.isEmpty }) else { return nil }
-        return fields[1]
     }
 
     private static func storedRootID() -> UUID? {
@@ -5659,9 +5649,13 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     private func expireCredential() async {
         let epoch = courseListEpoch
+        let accountEpoch = engineHost.engine.snapshot().account.accountEpoch
         await credentialVault.invalidate()
         guard courseListEpoch == epoch else { return }
-        operationDefaults.set(true, forKey: Self.credentialExpiredKey)
+        // The engine refuses a report about an account that has been replaced since.
+        engineHost.submit(.expireCredential(epoch: accountEpoch))
+        await engineHost.settle()
+        guard courseListEpoch == epoch else { return }
         accountState = .expired
         // An expired sign-in is not fixed by the network coming back (#168).
         stopWatchingForNetworkReturn()
@@ -5677,8 +5671,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     private func handleCredentialStorageError(_ error: CredentialStorageError) async {
         let epoch = courseListEpoch
+        let accountEpoch = engineHost.engine.snapshot().account.accountEpoch
         await credentialVault.invalidate()
         await waitForOrganizeMove()
+        guard courseListEpoch == epoch else { return }
+        let reported: CredentialStoreError = switch error {
+        case .absent: .absent
+        case .corrupt: .corrupt
+        case .write: .write
+        }
+        engineHost.submit(.credentialStorageFailed(reported, epoch: accountEpoch))
+        await engineHost.settle()
         guard courseListEpoch == epoch else { return }
         switch error {
         case .absent, .corrupt:

@@ -172,7 +172,7 @@ import Testing
         harness.center.holdAuthorization(fromCall: harness.center.authorizationCalls + perSync + 1)
         await harness.controller.runAutomaticSyncForTesting()   // skip path, held at the permission read
         let pending = try #require(harness.controller.recordingsExpiryAnnouncementForTesting)
-        harness.controller.signOut()
+        await harness.controller.signOut()
         harness.center.releaseAuthorization()
         await pending.value
         #expect(harness.center.sent.filter { $0 == Self.expiryID }.count == before)

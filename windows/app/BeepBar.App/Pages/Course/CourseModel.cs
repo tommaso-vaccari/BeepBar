@@ -45,11 +45,13 @@ internal sealed class CourseBuilder(EngineText text, string home)
     public CoursePage? Build(CoursePage.Source source, CourseChoices choices)
     {
         if (source.Course is not { } model) return null;
-        var state = source.Home?.Cards.FirstOrDefault(card => card.CourseId == model.Course.Id)?.LessonsState;
-        bool signedOut = source.Tray?.ShellState == TrayShellState.Polimi;
+        var card = source.Home?.Cards.FirstOrDefault(card => card.CourseId == model.Course.Id);
+        var state = card?.LessonsState;
+        bool signedOut = card is null ? source.Tray?.ShellState == TrayShellState.Polimi : PanelModelBuilder.NeedsSignIn(card, source.Tray);
         var lessons = Lessons(model, choices.Lessons);
-        var files = model.Files.Where(file => !IsExcluded(file)).ToArray();
-        var excluded = model.Files.Where(IsExcluded).ToArray();
+        var all = model.Files.Where(file => !CourseFiles.IsClutter(file.Path)).ToArray();
+        var files = all.Where(file => !IsExcluded(file)).ToArray();
+        var excluded = all.Where(IsExcluded).ToArray();
         var shown = files.Where(file => choices.Files switch
         {
             FileFilter.New => file.State == CourseMaterialState.New,
@@ -57,7 +59,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             _ => true,
         }).ToArray();
         // An engine that has not read the folder has no files: nothing to count.
-        bool unread = model.Files.Length == 0 && !model.Materials.IsLoaded, loading = unread && model.Materials.IsLoading;
+        bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && model.Materials.IsLoading;
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
         string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
         return new CoursePage(choices, Cover(model, source, signedOut),
@@ -70,7 +72,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
                 FileFilter.Mine => "no_personal_files_or_files_edited_by_you_a66a0b",
                 _ => "no_materials_in_this_course_e66a9b",
             }], unread && !loading,
-            unread ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.Format("synced_at_e1b3f4", text.Time(at)) : null, link), link,
+            unread ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.IsToday(at) ? text.Format("synced_at_e1b3f4", text.Clock(at)) : text.Format("CourseSynced", text.When(at)) : null, link), link,
             new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), model.Materials.Problem?.Text);
     }
 
@@ -141,11 +143,19 @@ internal sealed class CourseBuilder(EngineText text, string home)
         if (lesson is { IsNew: true, IsDone: false }) day = text["new_75c1bb"] + day;
         return new CourseLessonRow(lesson.Id,
             lesson.Number is not { } number ? name : name.Length == 0 || name == lesson.Kind ? text.Format("lesson_d0a814", number) : $"{number} · {name}",
-            // The archive writes the kind in Italian, and the engine passes it on as it is.
-            EngineText.Join(day, lesson.Kind is "Lezione" ? null : lesson.Kind),
+            EngineText.Join(day, Kind(lesson.Kind.Trim())),
             lesson.Minutes is not { } minutes ? "" : started ? text.Left(minutes, lesson.Fraction) : PanelModelBuilder.Duration(minutes),
             started ? lesson.Fraction : null, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.InWatchlist);
     }
+
+    /// <summary>The archive writes the kind in its own words, and the engine passes it on as it is (RecmanPresentation.kindNames).</summary>
+    private string? Kind(string kind) => kind.ToLowerInvariant() switch
+    {
+        "" or "lezione" or "lecture" => null,
+        "laboratorio" or "lab" or "laboratory" => text["CourseKindLab"],
+        "esercitazione" or "esercitazioni" or "exercise" or "exercises" or "tutorial" => text["CourseKindExercise"],
+        _ => kind,
+    };
 
     private CourseEmpty? NoLessons(CourseModel model, HomeCardsItemLessonsState? state, bool signedOut) =>
         model.Lessons.Length > 0 ? new(text["nothing_to_watch_f300ec"], text["every_lesson_is_marked_as_done_find_them_under_a_c4a7e8"])
@@ -191,6 +201,8 @@ internal sealed class CourseBuilder(EngineText text, string home)
             CourseMaterialState.New => text["new_373317"],
             CourseMaterialState.Modified => text["edited_by_you_228724"],
             CourseMaterialState.Personal => text["yours_9690dd"],
-            _ => "",
-        }, file.State, text.File(file.Modified), text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "");
+            _ => IsExcluded(file) && file.IsLocallyModified ? text["your_edits_are_in_the_trash_1574b1"] : "",
+        }, file.State,
+        // The engine has no size for a file that is gone, and the time is when it was excluded. A time that the disk does not tell is year 1.
+        IsExcluded(file) ? "" : file.Modified.Year == 1 ? "—" : text.File(file.Modified), IsExcluded(file) ? "" : text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "");
 }

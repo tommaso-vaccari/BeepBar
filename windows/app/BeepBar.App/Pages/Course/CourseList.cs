@@ -11,7 +11,7 @@ namespace BeepBar.App;
 
 /// <summary>
 /// A long list whose rows are drawn in code: WinUI makes only the rows on screen, and gives the selection, the keyboard and
-/// the screen reader. When the rows change, a row that stays keeps its place, the focus and the scroll position.
+/// the screen reader. When the rows change, a row that stays keeps the selection, the focus and its place on screen.
 /// </summary>
 internal sealed partial class CourseList : ListView
 {
@@ -68,7 +68,8 @@ internal sealed partial class CourseList : ListView
         };
         Tapped += (_, e) => { if (Of(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data); };
         DoubleTapped += (_, e) => { if (Of(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
-        KeyDown += (_, e) =>
+        // Before the row gets the key: some selection modes take Enter for themselves.
+        PreviewKeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Enter || Of(e.OriginalSource) is not { } line) return;
             e.Handled = true;
@@ -92,6 +93,7 @@ internal sealed partial class CourseList : ListView
     public void Show(IReadOnlyList<Row> rows, bool redraw, bool keepFocus)
     {
         var focused = XamlRoot is null ? null : Of(FocusManager.GetFocusedElement(XamlRoot));
+        string? selected = (SelectedItem as Line)?.Row.Key;
         int start = 0, end = 0, most = Math.Min(rows.Count, _lines.Count);
         while (start < most && _lines[start].Row.Key == rows[start].Key) start++;
         while (end < most - start && _lines[^(end + 1)].Row.Key == rows[^(end + 1)].Key) end++;
@@ -102,14 +104,26 @@ internal sealed partial class CourseList : ListView
         if (removed + added > Most)
         {
             var old = _lines;
+            int top = (ItemsPanelRoot as ItemsStackPanel)?.FirstVisibleIndex ?? 0;
             _lines = [.. rows.Select((row, i) => i < start ? old[i] : i >= rows.Count - end ? old[i - rows.Count + old.Count] : new Line(row))];
             ItemsSource = _lines;
+            if (top > 0)
+            {
+                var kept = _lines.DistinctBy(line => line.Row.Key).ToDictionary(line => line.Row.Key);
+                if (old.Skip(top).FirstOrDefault(line => kept.ContainsKey(line.Row.Key)) is { } first)
+                {
+                    UpdateLayout();
+                    ScrollIntoView(kept[first.Row.Key], ScrollIntoViewAlignment.Leading);
+                }
+            }
         }
         else
         {
             for (int i = 0; i < removed; i++) _lines.RemoveAt(start);
             for (int i = 0; i < added; i++) _lines.Insert(start + i, new Line(rows[start + i]));
         }
+
+        if (selected is not null && SelectedItem is null) SelectedItem = _lines.FirstOrDefault(line => line.Row.Key == selected);
 
         if (focused is null || !keepFocus) return;
         UpdateLayout();

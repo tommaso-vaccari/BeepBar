@@ -61,7 +61,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         Refresh();
     }
 
-    // Until the engine can play and mark a lesson for this app (#617 to #619), both open its course, as in the panel.
+    // Until the engine can play and mark a lesson for this app (#488, #490), both open its course, as in the panel.
     public void Play(HomeCard card)
     {
         if (card.Next is { NeedsSignIn: true }) go(new(ShellPageKind.Settings));

@@ -12,6 +12,23 @@ internal static class CourseFiles
 
     public static bool Opens(string path) => Documents.Contains(Path.GetExtension(path));
 
+    private static readonly HashSet<string> Clutter = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".DS_Store", ".localized", "Icon\r", "Thumbs.db", "ehthumbs.db", "ehthumbs_vista.db", "desktop.ini", ".directory",
+    };
+    private static readonly HashSet<string> ClutterFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100", "$RECYCLE.BIN", "__MACOSX",
+    };
+
+    /// <summary>What Windows or a Mac leaves in a folder by itself, which no list or count shows (CourseMaterialsFile.isSystemClutter).</summary>
+    /// <param name="path">As the engine writes it, with '/'.</param>
+    public static bool IsClutter(string path)
+    {
+        string[] parts = path.Split('/');
+        return Clutter.Contains(parts[^1]) || parts[^1].StartsWith("._", StringComparison.Ordinal) || parts.SkipLast(1).Any(ClutterFolders.Contains);
+    }
+
     /// <summary>The full path, null when it is outside the folder of the course or there is no folder.</summary>
     /// <param name="root">The courses folder.</param>
     /// <param name="course">The folder of the course in it.</param>

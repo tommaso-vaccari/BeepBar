@@ -45,8 +45,11 @@
   <data name="CourseFilesUnread" xml:space="preserve"><value>L’elenco dei file non è ancora disponibile qui.</value><comment>Course page, when the engine has not read the folder of the course</comment></data>
   <data name="CourseFolderClosed" xml:space="preserve"><value>cartella chiusa</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
   <data name="CourseFolderOpen" xml:space="preserve"><value>cartella aperta</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
+  <data name="CourseKindExercise" xml:space="preserve"><value>Esercitazione</value><comment>Course page, the kind of a lesson</comment></data>
+  <data name="CourseKindLab" xml:space="preserve"><value>Laboratorio</value><comment>Course page, the kind of a lesson</comment></data>
   <data name="CourseSortedAscending" xml:space="preserve"><value>Ordine crescente</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>
   <data name="CourseSortedDescending" xml:space="preserve"><value>Ordine decrescente</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>
+  <data name="CourseSynced" xml:space="preserve"><value>sincronizzati {0}</value><comment>Course page, footer, when the sync was not today: yesterday 18:20</comment></data>
   <data name="CrashReportBody" xml:space="preserve"><value>Vuoi segnalare il problema? Si apre una pagina di GitHub già compilata: la leggi e decidi se inviarla. BeepBar non invia nulla da sola.</value><comment>Offered once, at the first window after a crash</comment></data>
   <data name="CrashReportOpen" xml:space="preserve"><value>Apri la segnalazione</value><comment>Opens the prefilled GitHub issue</comment></data>
   <data name="CrashReportSkip" xml:space="preserve"><value>Non ora</value><comment>Closes the crash report offer</comment></data>

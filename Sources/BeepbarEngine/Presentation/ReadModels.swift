@@ -64,6 +64,7 @@ public enum ReadModels {
             ("autoSync", .object([("enabled", .bool(v.autoSync)), ("intervalMinutes", .int(v.autoSyncInterval / 60))])),
             ("dataSaver", .bool(v.dataSaver)),
             ("notificationsEnabled", .bool(v.notificationsEnabled)),
+            ("agentAccess", .bool(v.agentAccess)),
             ("moodleSite", .string(v.moodleSite)),
             ("rootPath", .string(v.rootPath)),
             ("onboardingCompleted", .bool(v.onboardingCompleted)),
@@ -80,7 +81,7 @@ public enum ReadModels {
         }
         return .document(generation: s.generation, [
             ("state", .string(state)),
-            ("displayName", .string(inputs.displayName)),
+            ("displayName", .string(inputs.displayName ?? s.account.displayName)),
             ("isAuthenticating", .bool(s.account.isAuthenticating)),
             ("feedback", .string(s.account.feedback?.text(for: s.language))),
             ("userId", .int(s.account.userID.map(Int64.init))),

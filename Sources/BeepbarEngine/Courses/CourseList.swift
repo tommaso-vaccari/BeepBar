@@ -132,6 +132,11 @@ enum CourseMessages {
 }
 
 extension BeepbarEngine {
+    /// Why the last course refresh that started failed; nil when it succeeded, is running, or none
+    /// started. For a host that runs its own sync and needs the kind of failure, not only
+    /// `courses.loadError`'s text. A refused or dropped refresh leaves it as it was.
+    public var lastCourseRefreshError: (any Error)? { courseRuntime.lastRefreshError }
+
     var courseSite: MoodleSite { MoodleSite.site(id: state.settings.moodleSite) }
 
     var courseStamp: CourseStamp {

@@ -527,6 +527,10 @@ public actor BeepbarEngine {
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
+            // As on the Mac, the university is not changed under a run or a folder change.
+            if changes.contains(where: { if case .moodleSite = $0 { true } else { false } }) {
+                guard !box.read().sync.isActive, !rootChange.isPending else { return .busy }
+            }
         case .resolveChoice(let id, let option):
             guard platform.syncRunner != nil else { return .unsupported }
             guard option >= 0 else { return .invalidArgument }

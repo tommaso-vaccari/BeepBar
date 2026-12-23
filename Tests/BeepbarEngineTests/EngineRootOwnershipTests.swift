@@ -894,6 +894,30 @@ struct EngineRootOwnershipTests {
         #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
     }
 
+    /// 4.0.2 keeps its schedule across a new sign-in. Here it does for a folder already seen to be
+    /// this account's, and each run checks the owner again.
+    @Test func aFolderThatCannotBeOpenedAfterANewSignInIsStillRetriedByTheSchedule() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
+        let app = await start(install)
+        install.scopes.failRecovery(true)
+        await app.refresh()
+        await app.signIn("B", user: 1)
+        #expect(app.snapshot.account.accountEpoch > 0)
+        #expect(app.snapshot.root.state == .unavailable(.recoveryFailed))
+        #expect(app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun != nil)
+
+        install.scopes.failOwnershipReads(true)
+        await app.signIn("C", user: 2)
+        #expect(app.snapshot.root.state == .unavailable(.databaseUnavailable))
+        #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
+        install.scopes.failOwnershipReads(false)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .differentOwner)
+        #expect(!app.snapshot.sync.schedule.isWanted && app.runner.requests.isEmpty)
+    }
+
     @Test func aRefusedFolderArmsNothing() async throws {
         let install = try await Install.make()
         defer { install.remove() }

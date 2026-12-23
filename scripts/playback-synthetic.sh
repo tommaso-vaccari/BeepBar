@@ -17,9 +17,8 @@ swiftc -swift-version 6 -module-cache-path "$work/module-cache" -parse-as-librar
   "$root/scripts/playback-synthetic/bench.swift" \
   "$root/scripts/playback-synthetic/RemoteContentLinkStub.swift" \
   "${core[@]}" \
-  "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" \
-  "$root/Sources/BeepbarApp/RecmanScripts.swift" \
+  "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" "$root/Sources/BeepbarCore/Performance/PlaybackTimeline.swift" "$root/Sources/BeepbarCore/Performance/PerformanceTrace.swift" \
   "$root/Sources/BeepbarApp/RecmanWebSession.swift" \
-  "$root/Sources/BeepbarApp/WebexStreamResolver.swift" \
+  "$root/Sources/BeepbarApp/WebexURLSessionTransport.swift" \
   -framework WebKit -framework AVFoundation -framework AppKit -o "$work/bench"
 python3 "$root/scripts/playback-synthetic/fixture.py" "$work/bench" "$@"

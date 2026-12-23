@@ -284,6 +284,66 @@ import Testing
         #expect(engine.snapshot().sync.recentRuns.count == 1)
     }
 
+    enum NewerVerdict: CaseIterable, Sendable { case needsConfirmation, differentOwner }
+
+    @Test(arguments: NewerVerdict.allCases) func aNewerVerdictDropsTheOldUnavailableMessage(verdict: NewerVerdict) async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        answer(install)
+        switch verdict {
+        case .needsConfirmation:
+            install.fakes.settings.set(.data(Data("junk".utf8)), for: EngineSettings.Key.legacyRootRecord)
+        case .differentOwner:
+            let other = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 2))
+            _ = try await install.database.bindRoot(id: install.rootID, owner: other)
+        }
+        let (engine, recorder) = await start(install)
+        install.scopes.failOwnershipReads(true)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
+        #expect(engine.snapshot().courses.rootError != nil)
+        install.scopes.failOwnershipReads(false)
+        await helpers.refreshAgain(engine, recorder)
+        await engine.courseRuntime.rootTask?.value
+        await barrier(engine, recorder)
+        #expect(!engine.snapshot().root.state.isUnavailable)
+        if let error = engine.snapshot().courses.rootError { #expect(!RootOwnershipMessages.isUnavailable(error)) }
+    }
+
+    @Test func syncNowAfterNamesThatCannotBeReadSaysSo() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let runner = FakeSyncRunner()
+        let (engine, recorder) = await start(install, runner: runner)
+        install.scopes.failScopeReads(with: GatedCourseScopes.Injected())
+        #expect(engine.submit(.refreshCourses) == .ok)
+        await helpers.until(engine, recorder) { !$0.courses.isLoading && $0.courses.loadError != nil }
+        await run(.startSync(.all), engine, recorder)
+        #expect(runner.requests.isEmpty)
+        #expect(engine.snapshot().sync.phase == .failed(.local(RootOwnershipMessages.unavailable(.databaseUnavailable))))
+    }
+
+    @Test func aGrantBeforeAnyListLoadsTheSavedNames() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let (engine, recorder) = await start(install)
+        let first = PlainGate(), second = PlainGate()
+        install.scopes.holdNextScopeRead(first)
+        var reads = scopeReads(install)
+        #expect(engine.submit(.refreshCourses) == .ok)
+        try await scopeReadStarted(install, after: reads)
+        reads = scopeReads(install)
+        install.scopes.holdNextScopeRead(second)
+        first.open()
+        try await scopeReadStarted(install, after: reads)
+        let folders = await engine.courseRuntime.folders
+        #expect(folders[1] == "Analisi I")
+        second.open()
+        await helpers.until(engine, recorder) { !$0.courses.isLoading && $0.courses.freshness == .current }
+    }
+
     /// What the prompt's «Riprova» sends, for a folder that was away.
     @Test func retryOpensAFolderThatIsBack() async throws {
         let install = try await Install.make()
@@ -648,6 +708,72 @@ import Testing
         platform.courseListCache = nil
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
         #expect(engine.submit(.loadSavedCourses) == .unsupported)
+    }
+
+    // MARK: The list shown as the first command of a launch
+
+    private func show(_ visible: Bool, _ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        #expect(engine.submit(.setCourseListVisible(visible)) == .ok)
+        await barrier(engine, recorder)
+    }
+
+    /// No `.loadSavedCourses`: showing the list is asking for it, and offline it is all there is.
+    @Test func showingTheListAtLaunchOfflineShowsTheSavedList() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        install.api.answer("A", .failure(WeBeepAPIError.network(.offline)))
+        let (engine, recorder) = await start(install)
+        await show(true, engine, recorder)
+        await helpers.until(engine, recorder) { $0.courses.loadError != nil && !$0.courses.courses.isEmpty }
+        #expect(engine.snapshot().courses.courses.map(\.folder) == ["Analisi I"])
+        guard case .saved = engine.snapshot().courses.freshness else {
+            Issue.record("not the saved list: \(engine.snapshot().courses.freshness)")
+            return
+        }
+    }
+
+    @Test func showingTheListAgainDuringLaunchRecoveryAsksOnce() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await interruptRename(install)
+        answer(install)
+        let gate = PlainGate()
+        install.scopes.holdRecovery(gate)
+        let (engine, recorder) = await start(install)
+        await show(true, engine, recorder)
+        await recoveryStarted(install)
+        try #require(install.scopes.log.contains("recover"))
+        await show(false, engine, recorder)
+        await show(true, engine, recorder)
+        gate.open()
+        await helpers.until(engine, recorder) { $0.root.state == .authorized && !$0.courses.isLoading }
+        await engine.courseRuntime.rootTask?.value
+        #expect(install.api.fetchCount == 1)
+        #expect(install.scopes.log.filter { $0 == "recover" }.count == 1)
+        #expect(try await pendingMoves(install) == 0)
+    }
+
+    /// The list in error is due at every show, which is what tries the folder again.
+    @Test func showingTheListAgainOpensAFolderWhoseNamesCouldNotBeRead() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        answer(install)
+        let (engine, recorder) = await start(install)
+        install.scopes.failScopeReads()
+        await show(true, engine, recorder)
+        await helpers.until(engine, recorder) { $0.courses.loadError != nil && !$0.courses.isLoading }
+        #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
+        #expect(engine.snapshot().courses.rootError != nil)
+        #expect(install.api.fetchCount == 1)
+
+        install.scopes.failScopeReads(with: nil)
+        await show(false, engine, recorder)
+        await show(true, engine, recorder)
+        await helpers.until(engine, recorder) { $0.root.state == .authorized && !$0.courses.isLoading }
+        #expect(engine.snapshot().courses.rootError == nil)
+        #expect(engine.snapshot().courses.courses.map(\.folder).first == "Analisi I")
+        #expect(install.api.fetchCount == 2)
     }
 
     // MARK: Launch recovery

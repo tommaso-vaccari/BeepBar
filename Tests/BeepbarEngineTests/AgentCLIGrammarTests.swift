@@ -1,0 +1,108 @@
+import BeepbarCore
+@testable import BeepbarEngine
+import Foundation
+import Testing
+
+@Suite struct AgentCLIGrammarTests {
+    private func parse(_ line: String) throws -> AgentCLICommand {
+        try AgentCLICommand(line.split(separator: " ").map(String.init))
+    }
+
+    @Test func coursesCommands() throws {
+        #expect(try parse("courses search analisi") == .searchCourses(text: "analisi", paging: .init(offset: 0, limit: 20)))
+        #expect(try parse("courses search analisi --offset 40 --limit 50 --json")
+            == .searchCourses(text: "analisi", paging: .init(offset: 40, limit: 50)))
+        #expect(try parse("courses info 4821") == .courseInfo(id: 4821))
+        #expect(try parse("courses enrol 4821") == .enrol(id: 4821))
+        #expect(try parse("courses enrol 4821 --dry-run") == .enrol(id: 4821))
+    }
+
+    @Test func materialsOptions() throws {
+        let command = try parse("materials --course 2 1 --course 2 --match TdE --match appello --ext .pdf --since 2026-09-01 --kind file --offset 3 --limit 200 --refresh")
+        var expected = AgentCLIMaterialsRequest(courseIDs: [2, 1], refresh: true)
+        expected.query = MaterialQuery(
+            terms: ["TdE", "appello"], extensions: [".pdf"], since: Date(timeIntervalSince1970: 1_788_220_800),
+            kind: .file, offset: 3, limit: 200)
+        #expect(command == .materials(expected))
+        var all = AgentCLIMaterialsRequest()
+        all.query.since = Date(timeIntervalSince1970: 1_788_224_400)
+        #expect(try parse("materials --all-enrolled --since 2026-09-01T01:00:00Z") == .materials(all))
+    }
+
+    @Test func downloadAndOperations() throws {
+        #expect(try parse("download m:1:2:ab m:1:2:ab m:3:4:cd~2 --wait --dry-run")
+            == .download(.init(ids: ["m:1:2:ab", "m:3:4:cd~2"], dryRun: true, wait: true)))
+        #expect(try parse("operations") == .operations(id: nil, wait: false))
+        let id = UUID()
+        #expect(try parse("operations \(id.uuidString) --wait") == .operations(id: id, wait: true))
+    }
+
+    /// Everything outside the grammar is an argument error, the commands an agent must never have
+    /// included (#600).
+    @Test(arguments: [
+        "", "unknown", "courses", "courses 12", "courses search", "courses search a b", "courses search a --limit 51",
+        "courses info", "courses info 0", "courses info x", "courses info 1 2", "courses enrol", "courses enrol 1 --yes",
+        "materials", "materials --all-enrolled --course 1", "materials --course", "materials --course -1",
+        "materials --all-enrolled --limit 201", "materials --all-enrolled --limit 1 --limit 2", "materials --all-enrolled --kind page",
+        "materials --all-enrolled --since yesterday", "materials --all-enrolled --match", "materials --all-enrolled --match --refresh",
+        "download", "download --wait", "download 12", "download m:0:1:a", "download m:1:2:a --to /tmp",
+        "operations --wait", "operations nope",
+        "conflicts resolve 1 --use-remote", "conflicts resolve 1 --keep-local", "trash m:1:2:3", "settings set root /tmp",
+        "sign-in", "sign-out", "settings set agent-access true",
+    ])
+    func rejected(_ line: String) {
+        #expect(throws: AgentCLIError.invalidArguments) { try parse(line) }
+    }
+
+    @Test func argumentsAreAJSONArrayWithinTheLimits() throws {
+        #expect(try AgentCLICommand.arguments(fromJSON: Data(#"["courses","search","analisi 2"]"#.utf8)) == ["courses", "search", "analisi 2"])
+        for text in ["", "{}", "[1]", #""materials""#] {
+            #expect(throws: AgentCLIError.invalidArguments) { try AgentCLICommand.arguments(fromJSON: Data(text.utf8)) }
+        }
+        #expect(throws: AgentCLIError.tooManyArguments) {
+            try AgentCLICommand.arguments(fromJSON: JSONEncoder().encode(Array(repeating: "a", count: 257)))
+        }
+        #expect(throws: AgentCLIError.tooManyArguments) {
+            try AgentCLICommand.arguments(fromJSON: JSONEncoder().encode([String(repeating: "a", count: 65_536)]))
+        }
+    }
+
+    @Test func errorTable() {
+        let table: [(AgentCLIError, String, Int32)] = [
+            (.invalidArguments, "invalid_arguments", 2), (.tooManyArguments, "limit_exceeded", 2),
+            (.agentAccessDisabled, "agent_access_disabled", 1), (.signInExpired, "sign_in_expired", 1),
+            (.credentialUnavailable, "credential_unavailable", 1), (.notFound, "not_found", 1),
+            (.notEnrolled, "not_enrolled", 1), (.enrolmentUnavailable, "enrolment_unavailable", 1),
+            (.rateLimited(retryAfter: 7), "rate_limited", 1), (.offline, "offline", 1),
+            (.serviceUnavailable, "service_unavailable", 1), (.incompatibleResponse, "incompatible_response", 1),
+            (.stateChanged, "state_changed", 4), (.cancelled, "cancelled", 4), (.busy, "busy", 1),
+            (.limitExceeded, "limit_exceeded", 1), (.destinationRefused(.insideSyncRoot), "destination_refused", 1),
+            (.folderUnavailable, "folder_unavailable", 1),
+        ]
+        for (error, code, exitCode) in table {
+            #expect(error.code == code)
+            #expect(error.exitCode == exitCode)
+        }
+    }
+
+    @Test func errorDocument() {
+        let response = AgentCLIResponse.failure(.rateLimited(retryAfter: 7), language: .english)
+        #expect(String(decoding: response.json, as: UTF8.self)
+            == #"{"error":{"code":"rate_limited","message":"Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.","retryAfter":7},"schemaVersion":1}"#)
+    }
+
+    @Test func requestLimitsOverSlidingWindows() throws {
+        var throttle = AgentCLIThrottle()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        for _ in 0..<60 { try throttle.record(at: start) }
+        #expect(throws: AgentCLIError.rateLimited(retryAfter: 45)) { try throttle.record(at: start + 15) }
+        for minute in 1..<10 {
+            for _ in 0..<60 { try throttle.record(at: start + Double(minute * 60)) }
+        }
+        // 600 in the hour: the first leaves it 3600 s after it was sent.
+        #expect(throws: AgentCLIError.rateLimited(retryAfter: 3_000)) { try throttle.record(at: start + 600) }
+        try throttle.record(at: start + 3_600)
+        // A clock set back drops what is now in the future.
+        try throttle.record(at: start - 10)
+    }
+}

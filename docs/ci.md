@@ -20,11 +20,13 @@ macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.
 
 ### How the macOS PR job is built
 
-1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), tests the input-cache helper, restores timestamps for unchanged tracked Swift inputs using `.build/ci-inputs.json`, saves the current input manifest, runs `swift build --build-tests`, and saves `.build` under the commit key.
+1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), tests the input-cache helper, restores timestamps for unchanged tracked Swift inputs using `.build/ci-inputs.json`, saves the current input manifest, runs `swift build --build-tests`, checks its warnings, and saves `.build` under the commit key.
 2. The two shards restore exactly that cache and run `swift test --skip-build` for their pass: `parallel` (Core and every suite that tolerates load) and `serial` (the AppKit, web-view and player suites that starve under load, plus the loopback metadata suite). The lists of serial suites and their minimum test counts are in `scripts/verify.sh`.
 3. `Test (dev)` passes when the shards passed or were skipped by the filter. New runs for a PR into `dev` cancel the entire older run for that PR, including queued shards; new dev pushes cancel older dev push runs, and other events use separate workflow concurrency groups.
 
 For macOS-relevant PRs into `dev`, the Ubuntu change-detection job first tests the wait checker and checks wait counts against the PR base. A PR must not increase counted real-time waits in any file, even if the allowlist is raised. Keep fast model tests separate from hosted tests while preserving coverage.
+
+Compiler warnings: `Build tests` (and `verify.sh`) fails when a Swift file prints more warnings than its entry in `scripts/warnings-allowlist.txt`; a file not listed has none allowed. The check reads the build log, so it adds no build, and it works on incremental builds because a recompiled file prints all its warnings again. The app's entries are the `nonisolated` AppKit callbacks of the lecture player and its windows, kept on purpose: isolating them brings back the crash after wake (#30, #241). Lower a count when you remove a warning; raising one needs a maintainer's decision. It covers the SwiftPM build on macOS, not the Xcode or Windows builds.
 
 Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
@@ -44,9 +46,9 @@ bash scripts/ci-local.sh release   # the dev -> main gate (slow: Release build, 
 Windows (pwsh 7.4+; `./scripts/windows/check.ps1` lists the prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs the missing ones; vcpkg is found through `VCPKG_INSTALLATION_ROOT`, `VCPKG_ROOT` or `%LOCALAPPDATA%\vcpkg`). `ci-local.ps1` runs the engine-import lint, then `check.ps1 -Scope Core`, then `scripts/windows/env.ps1`, exactly as CI does:
 
 ```
-./scripts/ci-local.ps1             # = Windows Core x64
+./scripts/ci-local.ps1             # = Windows Core x64 (on both, tests run one at a time)
 ./scripts/ci-local.ps1 -Fast       # build + Core tests, no DLL / C ABI / tray smokes
-./scripts/ci-local.ps1 -Arch arm64 # = Windows Core arm64 (tests run one at a time)
+./scripts/ci-local.ps1 -Arch arm64 # = Windows Core arm64
 ```
 
 Pre-push hook (opt-in, runs `ci-local.sh fast`; skip once with `git push --no-verify`):

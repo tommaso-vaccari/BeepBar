@@ -14,16 +14,6 @@ private func unsupportedCommand(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     return EngineStatus.unsupported.rawValue
 }
 
-@_cdecl("beepbar_account_complete_login")
-public func beepbarAccountCompleteLogin(_ engine: UnsafeMutableRawPointer?, _ callbackURL: UnsafePointer<CChar>?) -> Int32 {
-    unsupportedCommand(engine)
-}
-
-@_cdecl("beepbar_account_sign_out")
-public func beepbarAccountSignOut(_ engine: UnsafeMutableRawPointer?) -> Int32 {
-    unsupportedCommand(engine)
-}
-
 @_cdecl("beepbar_root_set")
 public func beepbarRootSet(_ engine: UnsafeMutableRawPointer?, _ absolutePath: UnsafePointer<CChar>?) -> Int32 {
     unsupportedCommand(engine)

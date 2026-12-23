@@ -194,7 +194,7 @@ internal sealed partial class CourseView : UserControl
             _files.State.Content = page.FilesLoading ? Skeleton(FileHeight) : page.FilesEmpty is { } none && page.Excluded.Count == 0 ? Empty(none, null, page.OffersFolder ? ("open_folder_b4b8f7", "course.materials.openFolder", _session.OpenFolder) : null) : null;
         // Without content it would still be over the list and take its clicks.
         foreach (var pane in new[] { _lessons, _files }) pane.State.Visibility = pane.State.Content is null ? Visibility.Collapsed : Visibility.Visible;
-        if (redraw || before!.Toast != page.Toast) DrawToast(page.Toast, before is null || before.Toast != page.Toast);
+        if (redraw || before!.Toast != page.Toast) DrawToast(page.Toast, before?.Toast?.Text != page.Toast?.Text);
         if (redraw || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending) DrawColumns(page.Choices);
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);
         Arrange();

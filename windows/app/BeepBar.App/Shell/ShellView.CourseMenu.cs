@@ -100,19 +100,24 @@ internal sealed partial class ShellView
     private bool AskExtension(string name)
     {
         if (IsDialogOpen) return false;
-        Ask(_text("change_the_file_extension_640640"), _text("the_file_may_open_in_a_different_app_or_stop_ope_3d9707"), "change_extension_4219bf", () => _course.Shown?.CanEdit == true, _course.ConfirmExtension);
+        Ask(_text("change_the_file_extension_640640"), _text("the_file_may_open_in_a_different_app_or_stop_ope_3d9707"), "change_extension_4219bf", () => _course.Shown?.CanEdit == true, () => _course.ConfirmExtension() || !_course.IsAsking, () => !_course.IsAsking);
         return true;
     }
 
     private string Named(string key, string name) => string.Format(CultureInfo.CurrentCulture, _text(key), name);
 
     /// <param name="can">Asked again whenever the engine changes: a sync may start while the question is open.</param>
+    /// <param name="isOver">There is nothing left to answer.</param>
     /// <param name="yes">False when it could not be done after all, which leaves the question open.</param>
-    private void Ask(string title, string detail, string answer, Func<bool> can, Func<bool> yes)
+    private void Ask(string title, string detail, string answer, Func<bool> can, Func<bool> yes, Func<bool>? isOver = null)
     {
         var dialog = Question(title, answer, Wrapped(detail));
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = !yes();
-        ShowQuestion(dialog, () => dialog.IsPrimaryButtonEnabled = can());
+        ShowQuestion(dialog, () =>
+        {
+            dialog.IsPrimaryButtonEnabled = can();
+            if (isOver?.Invoke() == true) dialog.Hide();
+        });
     }
 
     internal void RenameFolder(long id)

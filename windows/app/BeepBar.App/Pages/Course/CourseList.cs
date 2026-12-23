@@ -98,7 +98,8 @@ internal sealed partial class CourseList : ListView
             if (e.Key == VirtualKey.Enter)
             {
                 e.Handled = true;
-                Entered?.Invoke(line.Row.Data);
+                // The key that ended a rename, still held down, does not open the file.
+                if (!e.KeyStatus.WasKeyDown) Entered?.Invoke(line.Row.Data);
             }
             // Held down, Canc would go on with the files that follow.
             else if (!e.KeyStatus.WasKeyDown) e.Handled = Press?.Invoke(line.Row.Data, e.Key, Modifiers()) == true;

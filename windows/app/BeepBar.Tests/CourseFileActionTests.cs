@@ -329,6 +329,115 @@ public sealed class CourseFileActionTests : IDisposable
         Assert.Null(Page.Problem);
     }
 
+    // ----- Whose answer it is -----
+
+    [Fact]
+    public void A_later_failure_is_not_about_a_name_that_was_taken()
+    {
+        Open();
+        _session.StartRename(File(Adam));
+        _session.RenameText = "Adam.pdf";
+        _session.SubmitRename();
+        Busy();
+        Done("Rinominato", 1);
+        Problem("failed", "Cartella non leggibile.");
+        Assert.DoesNotContain(Page.Files, row => row.IsRenaming);
+        Assert.Equal("Cartella non leggibile.", Page.Problem);
+    }
+
+    [Fact]
+    public void The_failure_of_the_last_action_is_not_the_answer_to_this_one()
+    {
+        Open();
+        Problem("confirmExtension", "Conferma prima il cambio di estensione.");
+        _session.StartRename(File(Adam));
+        _session.RenameText = "Adam.pdf";
+        _session.SubmitRename();
+        Publish(_ => { }); // about something else, before the engine began
+        Assert.Empty(_asked);
+        Busy();
+        Problem("confirmExtension", "Conferma prima il cambio di estensione.");
+        Assert.Equal(["Adam.pdf"], _asked);
+    }
+
+    [Fact]
+    public void What_another_course_left_behind_is_not_shown_here()
+    {
+        Open();
+        _session.Trash(File(Adam));
+        Busy();
+        _session.Close();
+        _session.Open(101, _ => { });
+        Done("«Lecture 16 - Adam.pdf» nel Cestino", 1);
+        Assert.Null(Page.Toast);
+        _session.Close();
+        Problem("failed", "Non riuscito.");
+        _session.Open(101, _ => { });
+        Assert.Null(Page.Problem);
+        Problem("failed", "Un altro.");
+        Assert.Equal("Un altro.", Page.Problem);
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_read_is_said_also_when_the_last_one_could_not()
+    {
+        void Unread(bool loading) => Publish(course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["isLoading"], course["materials"]!["problem"]) =
+            (new JsonArray(), false, loading, new JsonObject { ["kind"] = "failed", ["text"] = "Cartella non leggibile." }));
+        Unread(false);
+        _session.Open(101, _ => { });
+        Assert.Equal((null, true), (Page.Problem, Page.FilesLoading)); // from before
+        Unread(true);
+        Unread(false);
+        Assert.Equal(("Cartella non leggibile.", false), (Page.Problem, Page.FilesLoading));
+        _session.HideProblem();
+        Assert.Equal((null, false), (Page.Problem, Page.FilesLoading));
+    }
+
+    [Fact]
+    public void The_button_comes_with_the_listing_and_the_message_stays_the_same()
+    {
+        Open();
+        string id = File(Adam).Id!;
+        _session.Trash(File(Adam));
+        Busy();
+        Done("nel Cestino", 1); // the listing is read after this
+        Assert.Equal(CourseToastAction.None, Page.Toast!.Action);
+        _sent.Clear();
+        _session.Undo();
+        Assert.Empty(_sent); // it would fail, and forget the file
+        Publish(course => Of(course, Adam)["state"] = "excluded");
+        Assert.Equal(CourseToastAction.DownloadAgain, Page.Toast!.Action);
+        _session.HideToast();
+        _session.Undo();
+        Assert.Equal([$"FileDownloadAgain(101, {id})"], _sent); // Ctrl+Z still knows
+    }
+
+    [Fact]
+    public void Ctrl_Z_after_a_file_of_the_user_went_to_the_bin_lets_the_engine_explain()
+    {
+        Open();
+        var mine = Page.Files.First(row => row.State == BeepBar.Core.Interop.Contract.CourseMaterialState.Personal);
+        _session.Trash(mine);
+        Done("nel Cestino", 1, course => course["files"]!.AsArray().Remove(Of(course, mine.Name)));
+        _sent.Clear();
+        _session.Undo();
+        Assert.Equal(["FileUndo()"], _sent);
+    }
+
+    [Fact]
+    public void A_question_ends_when_its_name_can_no_longer_be_sent()
+    {
+        Open();
+        _session.StartRename(File(Adam));
+        _session.RenameText = "Adam.txt";
+        _session.SubmitRename();
+        Problem("confirmExtension", "Conferma prima il cambio di estensione.");
+        Assert.True(_session.IsAsking);
+        _status = Status.NotFound;
+        Assert.False(_session.ConfirmExtension());
+        Assert.False(_session.IsAsking);
+    }
+
     [Fact]
     public void A_failure_can_be_put_away()
     {

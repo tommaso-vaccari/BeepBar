@@ -20,7 +20,8 @@ internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, F
 /// <param name="IsListing">The engine was asked for the files.</param>
 /// <param name="Refused">The status of a command that the engine did not take.</param>
 /// <param name="Hidden">A failure that the user has put away.</param>
-internal sealed record CourseEdits(string? Renaming = null, bool IsListing = false, int Refused = Status.Ok, CourseMaterialsStatusProblem? Hidden = null, CourseEdits.Done? Last = null)
+/// <param name="Old">A failure that was there before the page opened, maybe of another course.</param>
+internal sealed record CourseEdits(string? Renaming = null, bool IsListing = false, int Refused = Status.Ok, CourseMaterialsStatusProblem? Hidden = null, CourseMaterialsStatusProblem? Old = null, CourseEdits.Done? Last = null)
 {
     /// <param name="FileId">The file that went to the Recycle Bin, null for any other action.</param>
     internal sealed record Done(string Text, string? FileId);
@@ -89,7 +90,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             _ => true,
         }).ToArray();
         // An engine that has not read the folder has no files: nothing to count.
-        bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && (model.Materials.IsLoading || edits.IsListing && model.Materials.Problem is null);
+        bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && (model.Materials.IsLoading || edits.IsListing && (model.Materials.Problem is null || model.Materials.Problem == edits.Old));
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
         string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
         return new CoursePage(choices, Cover(model, source, signedOut),
@@ -107,13 +108,13 @@ internal sealed class CourseBuilder(EngineText text, string home)
         {
             CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
             Toast = edits.Last is not { } done ? null : new(done.Text, done.FileId is null ? CourseToastAction.Undo
-                : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None, done.FileId is not null), // Windows does not say where a file went in the bin
+                : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None /* or the listing is not read yet */, done.FileId is not null), // Windows does not say where a file went in the bin
         };
     }
 
     private string? Problem(CourseMaterialsStatusProblem? problem, CourseEdits edits) => edits.Refused switch
     {
-        Status.Ok => problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden ? problem.Text : null,
+        Status.Ok => problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden && problem != edits.Old ? problem.Text : null,
         Status.NotFound => text["it_s_no_longer_where_beepbar_put_it_you_may_have_228011"],
         Status.NotSignedIn => text.Format("sign_in_to_815ec5", "WeBeep"),
         Status.State => text["choose_the_materials_folder_in_settings_91e53a"],

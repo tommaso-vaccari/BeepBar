@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.UI.Xaml.Media;
 
 namespace BeepBar.App;
 
@@ -13,6 +14,18 @@ internal static class StartupLog
     public static void Reached(string what)
     {
         if (IsOn) Write(what, DateTime.Now - Process.GetCurrentProcess().StartTime);
+    }
+
+    /// <summary>The time from <paramref name="started"/>, a <see cref="Stopwatch"/> timestamp, to the next rendered frame.</summary>
+    public static void NextFrame(string what, long started)
+    {
+        if (IsOn) CompositionTarget.Rendered += OnRendered;
+
+        void OnRendered(object? sender, RenderedEventArgs e)
+        {
+            CompositionTarget.Rendered -= OnRendered;
+            Write(what, Stopwatch.GetElapsedTime(started));
+        }
     }
 
     public static void Write(string what, TimeSpan time)

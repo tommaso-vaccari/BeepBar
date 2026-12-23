@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -114,6 +115,7 @@ internal sealed partial class ShellView : UserControl
     private void Draw(bool redraw)
     {
         if (_content is not { } content) return;
+        long started = Stopwatch.GetTimestamp();
         var (model, look) = (content.Model, Look.Of(this));
         Bar.IsBackButtonVisible = content.CanGoBack;
         Bar.IsBackButtonEnabled = content.CanGoBack;
@@ -146,6 +148,7 @@ internal sealed partial class ShellView : UserControl
         if (_page == content.Page) return;
         _page = content.Page;
         PageHost.Content = Page(content.Page);
+        StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
 
     private IReadOnlyList<ShellCourse> _courses = [], _unsynced = [];

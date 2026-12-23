@@ -122,13 +122,7 @@ internal sealed partial class TrayHost : IDisposable
         panel.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(panel));
         // B6 (#440): click to the first rendered frame.
-        if (StartupLog.IsOn) CompositionTarget.Rendered += OnRendered;
-
-        void OnRendered(object? sender, RenderedEventArgs e)
-        {
-            CompositionTarget.Rendered -= OnRendered;
-            StartupLog.Write("panel-open-to-first-frame", Stopwatch.GetElapsedTime(started));
-        }
+        StartupLog.NextFrame("panel-open-to-first-frame", started);
     }
 
     public void Hide()

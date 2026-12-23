@@ -43,6 +43,10 @@ public enum EngineCommand: Sendable, Equatable {
     case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Asks Moodle for the enrolled courses; the confirmed list replaces a saved one (#98).
     case refreshCourses
+    /// The host is about to show the courses (4.0.x restores when the window opens): the list saved at
+    /// an earlier launch is read and shown while nothing newer is on screen. Never read otherwise, so a
+    /// menu bar that stays closed costs no read. `.unsupported` without a course list cache.
+    case loadSavedCourses
     /// Whether the host is showing the course list; not visible until told. While visible the engine
     /// refreshes a list older than five minutes or in error (after the running sync, if any) and watches
     /// for the network after a connection failure. A folder change may ask for the list while hidden
@@ -290,6 +294,9 @@ final class CommandIntake: @unchecked Sendable {
         return .ok
     }
 
+    /// A shutdown was requested: no recovery starts from here on.
+    var isClosing: Bool { lock.withLock { isClosed } }
+
     func ran() {
         lock.lock()
         pending -= 1
@@ -378,6 +385,8 @@ public actor BeepbarEngine {
     /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
     private(set) var accountDisplayName: String?
     var courseRuntime = CourseRuntime()
+    /// The launch found a credential it could not read, and no sign-in replaced it since.
+    var credentialUnreadable = false
     var listVisibility = CourseListVisibility()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
@@ -407,18 +416,19 @@ public actor BeepbarEngine {
         eventTap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)?
     ) {
         let settings = EngineSettings(reading: platform.settings)
-        let (account, token) = Self.initialAccount(settings: settings, credentials: platform.credentials)
-        // Recorded before any command can run.
-        let legacy = Self.loadLegacyRecord(platform: platform, settings: settings, token: token)
+        let (account, token, unreadable) = Self.initialAccount(settings: settings, credentials: platform.credentials)
+        // Recorded before any command can run, and only over a credential that is known.
+        let legacy = unreadable ? nil : Self.loadLegacyRecord(platform: platform, settings: settings, token: token)
         let launch = Self.launchSchedulePermission(platform: platform, settings: settings, token: token, legacy: legacy)
-        var sync = SyncStatusSnapshot(phase: Self.initialPhase(account: account, settings: settings))
+        var sync = SyncStatusSnapshot(
+            phase: unreadable ? .failed(.credentialUnavailable) : Self.initialPhase(account: account, settings: settings))
         // The schedule as it stands at launch (4.0.x `configureBackgroundScheduler` at bootstrap): no I/O, no task.
         let launchSchedule = Self.scheduleConfiguration(
             settings: settings, account: account.state, recoveryBlocked: false, rootAllowed: launch != nil)
         Self.apply(launchSchedule, to: &sync, now: platform.clock.now())
         // Pending items belong to an account: with none stored at launch they are dropped (the id counter stays).
         var notifications = Self.loadNotifications(from: platform.settings)
-        if account.state == .notConnected { notifications.items = [] }
+        if account.state == .notConnected, !unreadable { notifications.items = [] }
         var initial = EngineSnapshot(
             generation: 0, language: settings.language ?? config.language, settings: settings, account: account, courses: CoursesSnapshot(),
             sync: sync, notifications: notifications, waitsCompleted: 0,
@@ -435,6 +445,7 @@ public actor BeepbarEngine {
         self.eventTap = eventTap
         state = initial
         ownership.legacy = legacy
+        credentialUnreadable = unreadable
         ownership.scheduledAtLaunch = launch
         scheduleRuntime = ScheduleRuntime(configuration: launchSchedule)
 
@@ -499,7 +510,9 @@ public actor BeepbarEngine {
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
-            guard current.courses.recoveryBlocked else { return .state }
+            var unopened = false
+            if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
+            guard current.courses.recoveryBlocked || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .completeLogin:
@@ -511,6 +524,8 @@ public actor BeepbarEngine {
             guard !current.sync.isActive, !current.isMovingFolders else { return .busy }
         case .expireCredential, .credentialStorageFailed:
             break
+        case .loadSavedCourses:
+            guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
             guard box.read().account.state == .connected else { return .notSignedIn }
@@ -599,7 +614,7 @@ public actor BeepbarEngine {
                 return .notFound
             }
             guard current.settings.rootID != nil, current.settings.rootPath != nil,
-                  current.root.state == .authorized || current.root.state == .unverified else { return .state }
+                  current.root.state.mayBeUsable else { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }
@@ -756,6 +771,8 @@ public actor BeepbarEngine {
                 loseAccount()
                 event = .account
             }
+        case .loadSavedCourses:
+            readSavedCourseList()
         case .refreshCourses:
             // The watch's own request waits for the folders (`startDueCourseRefresh`).
             if retryOf != nil, isChangingCourseFolders {
@@ -879,6 +896,7 @@ public actor BeepbarEngine {
             // publishes while the engine still accepts it. `requestShutdown()` already cancelled it.
             runBox.cancelForShutdown()
             runtime.task?.cancel()
+            courseRuntime.onShutdownWait?()
             await runtime.task?.value
             // A run superseded earlier may still be unwinding with the folder's lease.
             await awaitRetiredRun()
@@ -889,6 +907,7 @@ public actor BeepbarEngine {
             // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
+            await courseRuntime.savedListTask?.value
             await stopOrganize()
             await stopModuleFolders()
             await stopMaterials()
@@ -980,14 +999,21 @@ public actor BeepbarEngine {
 // MARK: Account (#455)
 
 extension BeepbarEngine {
-    /// The only I/O of the account slice at start: one read of the stored token. Unreadable counts
-    /// as none, as the app's bootstrap does (`handleCredentialStorageError`). An expired flag wins.
+    /// The only I/O of the account slice at start: one read of the stored token. As 4.0.x
+    /// `handleCredentialStorageError`, a corrupt one counts as none; one that cannot be read is
+    /// neither used nor forgotten: not connected, with nothing recorded or deleted over it. An
+    /// expired flag wins.
     fileprivate static func initialAccount(
         settings: EngineSettings, credentials: any CredentialStore
-    ) -> (AccountSnapshot, token: String?) {
-        let token = (try? credentials.load()) ?? nil
+    ) -> (AccountSnapshot, token: String?, unreadable: Bool) {
+        var token: String?
+        var unreadable = false
+        do { token = try credentials.load() } catch {
+            let known = error as? CredentialStoreError
+            unreadable = known != .corrupt && known != .absent
+        }
         let state: AccountState = token != nil ? (settings.credentialExpired ? .expired : .connected) : .notConnected
-        return (AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0), token)
+        return (AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0), token, unreadable)
     }
 
     /// The stored folder and token are the pair last validated (or the one found at the upgrade):
@@ -1033,6 +1059,12 @@ extension BeepbarEngine {
         case .success(let info):
             do {
                 try platform.credentials.save(token)
+                // The launch could not record what was stored; this sign-in must not pass for it.
+                if credentialUnreadable {
+                    credentialUnreadable = false
+                    state.sync.phase = .readyUnchecked
+                    ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil)
+                }
                 // A new sign-in to the same account keeps its files on screen and its Undo (as 4.0.x).
                 if (state.account.userID ?? ownership.identity.map { Int($0.owner.userID) }) != info.userID { purgeMaterials() }
                 state.account = AccountSnapshot(
@@ -1060,8 +1092,10 @@ extension BeepbarEngine {
         if signedIn {
             if await resolveOwnership() {
                 publish([.courses], rejection: nil)
-                await rootWasAuthorized()
+                refreshOpenMaterials()
             }
+            // Not `rootWasAuthorized`: it reads the choices at once, while the old account's resolution
+            // or run may still change them.
             await restoreChoicesAfterLogin()
         }
     }
@@ -1094,6 +1128,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .wait: "wait"
         case .completeLogin: "completeLogin"
         case .refreshCourses: "refreshCourses"
+        case .loadSavedCourses: "loadSavedCourses"
         case .setCourseListVisible: "setCourseListVisible"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"

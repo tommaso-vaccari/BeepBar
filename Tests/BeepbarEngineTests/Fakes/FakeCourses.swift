@@ -221,11 +221,6 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
-
-    func disableAllScopes(rootID: UUID) async throws {
-        lock.withLock { events.append("disableAll") }
-        try await inner.disableAllScopes(rootID: rootID)
-    }
 }
 
 extension FakePlatform {

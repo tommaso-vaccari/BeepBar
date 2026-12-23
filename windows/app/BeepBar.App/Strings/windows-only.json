@@ -523,5 +523,60 @@
     "it": "Se un file cambia sia sul tuo PC sia su {0}, lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.",
     "en": "If a file changes both on your PC and on {0}, you'll find it in What's New, under To resolve: you decide which version to keep.",
     "comment": "{0=WeBeep or Moodle} How BeepBar works; the Mac says Mac"
+  },
+  "PaletteName": {
+    "it": "La mia palette",
+    "en": "My palette",
+    "comment": "Name of the user's palette until they write one"
+  },
+  "PaletteAccentDetail": {
+    "it": "Pulsanti, selezione e interruttori. Il blu resta riservato a «Nuovo».",
+    "en": "Buttons, selection and switches. Blue stays reserved for “New”.",
+    "comment": "Board WinPaletteCustom"
+  },
+  "PaletteShowColours": {
+    "it": "Visualizza colori",
+    "en": "Show colors",
+    "comment": "Board WinPaletteColorPicker: opens the color picker"
+  },
+  "PaletteMinimum": {
+    "it": "contrasto minimo {0} : 1",
+    "en": "lowest contrast {0} : 1",
+    "comment": "{0=ratio} Board WinPaletteCustom"
+  },
+  "PaletteCustomDetail": {
+    "it": "Scegli accento, neutri e sfondo.",
+    "en": "Choose the accent, the neutrals and the background.",
+    "comment": "Board WinSettingsAspetto"
+  },
+  "PaletteBoth": {
+    "it": "Serve una correzione",
+    "en": "This needs a fix",
+    "comment": "Board WinPaletteCustomWarn"
+  },
+  "PaletteBothDetail": {
+    "it": "Il testo sui pulsanti avrebbe contrasto {0}:1 (ne servono {1}:1) e il colore somiglia troppo al blu di «Nuovo».",
+    "en": "Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the color is too much like the blue of “New”.",
+    "comment": "{0=ratio, 1=needed} Board WinPaletteCustomWarn"
+  },
+  "PaletteLow": {
+    "it": "Contrasto troppo basso",
+    "en": "Contrast too low",
+    "comment": "Palette editor"
+  },
+  "PaletteLowDetail": {
+    "it": "Il testo sui pulsanti avrebbe contrasto {0}:1; ne servono almeno {1}:1. Salva resta disattivato finché non correggi.",
+    "en": "Text on buttons would have a contrast of {0}:1; at least {1}:1 is needed. Save stays off until you fix it.",
+    "comment": "{0=ratio, 1=needed} Palette editor"
+  },
+  "PaletteNear": {
+    "it": "Troppo vicino al blu di «Nuovo»",
+    "en": "Too close to the blue of “New”",
+    "comment": "Palette editor"
+  },
+  "PaletteNearDetail": {
+    "it": "Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.",
+    "en": "Blue is reserved for “New”: with a similar accent you could no longer tell what is new.",
+    "comment": "Palette editor"
   }
 }

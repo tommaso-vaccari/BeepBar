@@ -34,11 +34,55 @@ internal sealed class Look
     private static Palette _used; // App.xaml has the default
 
     /// <summary>What is on screen keeps the colours it was drawn with until its theme changes.</summary>
-    public static void Use(Palette palette)
+    public static void Use(Palette palette, CustomPalette? custom = null)
     {
-        if (palette == _used) return;
-        _used = palette;
-        Application.Current.Resources.MergedDictionaries[^1] = Load(palette);
+        if (palette == _used && custom == _custom) return;
+        (_used, _custom) = (palette, custom);
+        Application.Current.Resources.MergedDictionaries[^1] = palette == Palette.Custom ? Make(custom!) : Load(palette);
+    }
+
+    private static CustomPalette? _custom;
+    private static readonly Dictionary<Palette, ResourceDictionary> Shipped = [];
+    private static PaletteMaker? _maker;
+
+    /// <summary>Reads the palettes it needs once, and only for who has a palette of their own.</summary>
+    public static PaletteMaker Maker => _maker ??= new((palette, isDark, token) =>
+    {
+        if (!Shipped.TryGetValue(palette, out var colors)) Shipped[palette] = colors = Load(palette);
+        var color = (Color)((ResourceDictionary)colors.ThemeDictionaries[isDark ? "Dark" : "Light"])[$"Bb{token}Color"];
+        return (uint)(color.A << 24 | color.R << 16 | color.G << 8 | color.B);
+    });
+
+    /// <summary>The keys of WinUI that a palette sets, as OVERRIDES in scripts/windows/gen-tokens.py.</summary>
+    private static readonly (string Key, string Token)[] Controls =
+    [
+        ("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSecondaryBrush", "AccentHover"), ("AccentFillColorTertiaryBrush", "AccentPressed"), ("TextOnAccentFillColorPrimaryBrush", "OnAccent"),
+        ("TextFillColorPrimaryBrush", "Label"), ("TextFillColorSecondaryBrush", "Secondary"), ("TextFillColorTertiaryBrush", "Tertiary"),
+        ("ControlFillColorDefaultBrush", "Control"), ("ControlFillColorSecondaryBrush", "ControlHover"), ("ControlFillColorTertiaryBrush", "ControlPressed"), ("ControlStrokeColorDefaultBrush", "ControlBorder"),
+        ("DividerStrokeColorDefaultBrush", "Hairline"), ("SubtleFillColorSecondaryBrush", "Fill"), ("SubtleFillColorTertiaryBrush", "Fill2"),
+        ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"),
+        ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
+        ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"), ("SystemFillColorCriticalBackgroundBrush", "BadBackground"),
+    ];
+
+    /// <summary>The same keys as a Theme/Palette.*.xaml file.</summary>
+    private static ResourceDictionary Make(CustomPalette custom)
+    {
+        var made = new ResourceDictionary();
+        foreach (bool isDark in new[] { false, true })
+        {
+            var half = new ResourceDictionary();
+            var all = Maker.Make(custom, isDark);
+            foreach (var (token, value) in all)
+            {
+                var color = PaletteEditor.Colour(value);
+                if (token.StartsWith("System", StringComparison.Ordinal)) { half[token] = color; continue; }
+                (half[$"Bb{token}Color"], half[$"Bb{token}Brush"]) = (color, new SolidColorBrush(color));
+            }
+            foreach (var (key, token) in Controls) half[key] = new SolidColorBrush(PaletteEditor.Colour(all[token]));
+            made.ThemeDictionaries[isDark ? "Dark" : "Light"] = half;
+        }
+        return made;
     }
 
     private static ResourceDictionary Load(Palette palette) => new() { Source = new Uri($"ms-appx:///Theme/Palette.{palette}.xaml") };
@@ -55,9 +99,9 @@ internal sealed class Look
     }
 
     /// <summary>A few colours of a palette that is not in use, for its picture in the settings.</summary>
-    internal sealed class Swatches(Palette palette)
+    internal sealed class Swatches(Palette palette, CustomPalette? custom = null)
     {
-        private readonly ResourceDictionary _colors = Load(palette);
+        private readonly ResourceDictionary _colors = custom is null ? Load(palette) : Make(custom);
         public Swatch Light => new((ResourceDictionary)_colors.ThemeDictionaries["Light"]);
         public Swatch Dark => new((ResourceDictionary)_colors.ThemeDictionaries["Dark"]);
     }

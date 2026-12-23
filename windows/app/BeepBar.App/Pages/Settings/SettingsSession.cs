@@ -9,7 +9,7 @@ namespace BeepBar.App;
 internal enum SettingsTab { General, Look, Sync, Account, Advanced }
 
 /// <summary>What this computer keeps by itself, without the engine.</summary>
-internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette);
+internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette, CustomPalette? Custom = null);
 
 /// <param name="CanCheck">False in a development build, which never updates itself, and without WinSparkle.</param>
 /// <param name="LastCheck">Null when it never checked.</param>
@@ -23,6 +23,8 @@ internal sealed class SettingsHost
     public required Action<PanelPreferences> SetPanel { get; init; }
     public required Action<ShellTheme> SetTheme { get; init; }
     public required Action<Palette> SetPalette { get; init; }
+    /// <summary>Saves the user's own palette and uses it.</summary>
+    public required Action<CustomPalette> SaveCustom { get; init; }
     public required Action ShowFolder { get; init; }
     /// <summary>Null when the user cancels.</summary>
     public required Func<Task<string?>> PickFolder { get; init; }
@@ -147,6 +149,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public void SetPanel(PanelPreferences panel) => Do(() => host.SetPanel(panel));
     public void SetTheme(ShellTheme theme) => Do(() => host.SetTheme(theme));
     public void SetPalette(Palette palette) => Do(() => host.SetPalette(palette));
+    public void SaveCustom(CustomPalette custom) => Do(() => host.SaveCustom(custom));
     public void SetAutomaticUpdates(bool isAutomatic) => Do(() => host.SetAutomaticUpdates(isAutomatic));
     public void CheckForUpdates() => host.CheckForUpdates();
     public void ShowFolder() => host.ShowFolder();

@@ -68,6 +68,9 @@ internal static partial class ParityHarness
         ["WinSettingsAdvanced"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
+        ["WinPaletteCustom"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteCustomDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteCustomWarn"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico)),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
         ["WinOnboarding1"] = Onboarding(1),
         ["WinOnboarding2"] = Onboarding(2),
@@ -99,7 +102,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, SettingsTab tab = SettingsTab.General) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -118,7 +121,8 @@ internal static partial class ParityHarness
             SetLogin = on => { options = options with { Login = on ? LoginItemStatus.Enabled : LoginItemStatus.NotRegistered }; return LoginItemChange.Done; },
             SetPanel = panel => options = options with { Panel = panel },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
-            SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
+            SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
+            SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
             ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
             Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
@@ -132,6 +136,7 @@ internal static partial class ParityHarness
             _ = view.ShowShortcutsAsync(shown.SetResult);
             return shown.Task;
         };
+        if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
         if (page?.Kind == ShellPageKind.Course && !shortcuts) context.Ready = async () =>
         {
             if (excluded) course.ToggleExcluded();

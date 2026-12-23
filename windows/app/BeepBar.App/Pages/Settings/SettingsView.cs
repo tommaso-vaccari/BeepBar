@@ -28,6 +28,8 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>Has the keyboard after a change of language, when the window is new.</summary>
     public const string LanguageId = "settings.language";
     private Button? _choose;
+    private readonly Grid _page;
+    private PaletteEditor? _editor;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
@@ -43,9 +45,9 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(_body, "settings.body");
         var scroll = new ScrollViewer { Content = _body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1);
-        Content = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
+        Content = _page = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
 
-        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); };
+        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) Edit(editor.Draft); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }
@@ -55,6 +57,7 @@ internal sealed partial class SettingsView : UserControl
     {
         var before = _shown;
         _shown = page;
+        if (_editor is not null && page.Tab != SettingsTab.Look) (_editor, Content) = (null, _page);
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
@@ -217,7 +220,8 @@ internal sealed partial class SettingsView : UserControl
 
     private void Appearance(SettingsPage page)
     {
-        if (_palettes.Count == 0) foreach (var palette in Enum.GetValues<Palette>()) _palettes[palette] = new Look.Swatches(palette);
+        if (_palettes.Count == 0) foreach (var palette in Enum.GetValues<Palette>()) if (palette != Palette.Custom) _palettes[palette] = new Look.Swatches(palette);
+        if (page.Options.Custom is { } own) _palettes[Palette.Custom] = new Look.Swatches(Palette.Custom, own);
         var themes = Tiles("theme_11ef4f", "settings.theme", page => (int)page.Options.Theme, index => _session.SetTheme((ShellTheme)index), Enum.GetValues<ShellTheme>().Select(theme =>
         {
             string name = _text(theme switch { ShellTheme.Light => "light_ed9da6", ShellTheme.Dark => "dark_3854a6", _ => "automatic_0d46e3" });
@@ -231,15 +235,27 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(Tiles("palette_d22892", "settings.palette", page => (int)page.Options.Palette, index => _session.SetPalette((Palette)index), _palettes.Select(entry =>
         {
             // The names are the same in every language, but for one.
-            string name = entry.Key == Palette.Classica ? _text("classic_c4f52c") : entry.Key.ToString(), detail = _text(entry.Key == Palette.Carta ? "warm_ivory_and_terracotta_9aaf1b" : $"SettingsPalette{entry.Key}");
+            string name = entry.Key == Palette.Custom ? page.Options.Custom!.Name : entry.Key == Palette.Classica ? _text("classic_c4f52c") : entry.Key.ToString(), detail = _text(entry.Key == Palette.Custom ? "custom_f460a6" : entry.Key == Palette.Carta ? "warm_ivory_and_terracotta_9aaf1b" : $"SettingsPalette{entry.Key}");
             var title = Look.Line(8, _look.Text(name, "BodyStrong"), entry.Key == default ? _look.Text(_text("SettingsPaletteDefault"), "Caption", "Secondary") : null);
             var words = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4), Children = { title, _look.Text(detail, "Caption", "Secondary") } };
             return ($"{name}, {detail}", (FrameworkElement)new StackPanel { Width = PictureWidth, Children = { Picture(entry.Value, ShellTheme.System, PictureWidth, PictureHeight), words } });
         })));
+        _body.Children.Add(new Border { Height = 12 });
+        Card("custom_f460a6", _text("PaletteCustomDetail"), Button(page.Options.Custom is null ? "create_yours_05cb1d" : "edit_3d4a15", "settings.palette.edit",
+            () => Edit(_shown!.Options.Custom ?? Look.Maker.Start(_shown.Options.Palette, _text("PaletteName")))));
         var note = _look.Text(_text("blue_is_reserved_for_new_status_colours_always_c_083876"), "Caption", "Secondary");
         (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 24, 0, 0));
         _body.Children.Add(note);
     }
+
+    /// <summary>Opens the editor in place of the page.</summary>
+    internal void Edit(CustomPalette start) => Content = _editor = new PaletteEditor(start, Look.Of(this), _text, saved =>
+    {
+        (_editor, Content) = (null, _page);
+        if (saved is not null) _session.SaveCustom(saved);
+        UpdateLayout();
+        Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
+    });
 
     /// <summary>The window in small. With the theme of Windows its lower right half is dark.</summary>
     private static Border Picture(Look.Swatches palette, ShellTheme theme, double width, double height)

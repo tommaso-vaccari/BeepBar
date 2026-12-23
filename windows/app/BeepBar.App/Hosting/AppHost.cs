@@ -89,7 +89,7 @@ internal sealed partial class AppHost
         _strings = new AppText(_look.Language ?? AppText.OfWindows);
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
-        Look.Use(_look.Palette);
+        Look.Use(_look.Palette, _look.Custom);
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide);
@@ -164,8 +164,8 @@ internal sealed partial class AppHost
         _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
-            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
-            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
+            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom),
+            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
@@ -433,7 +433,7 @@ internal sealed partial class AppHost
     {
         _look = _look with { Palette = palette };
         _look.Save(LookFile);
-        Look.Use(palette);
+        Look.Use(palette, _look.Custom);
         (_main?.Content as ShellView)?.Recolour();
         if (_panelRoot is not { } panel) return;
         panel.RequestedTheme = panel.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;

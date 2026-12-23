@@ -57,6 +57,7 @@ public sealed class SettingsSessionTests : IDisposable
             SetPanel = panel => _options = _options with { Panel = panel },
             SetTheme = theme => _options = _options with { Theme = theme },
             SetPalette = palette => _options = _options with { Palette = palette },
+            SaveCustom = custom => _options = _options with { Palette = Palette.Custom, Custom = custom },
             ShowFolder = () => { },
             OpenWindowsStartup = () => { },
             SignIn = _signIns.Add,

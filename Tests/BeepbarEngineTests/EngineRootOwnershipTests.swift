@@ -900,7 +900,6 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
-    func disableAllScopes(rootID: UUID) async throws { try await inner.disableAllScopes(rootID: rootID) }
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await inner.canonicalRoot(for: root) }
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         try await inner.classifyRoot(root, owner: owner)

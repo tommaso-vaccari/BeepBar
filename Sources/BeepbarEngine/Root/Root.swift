@@ -54,8 +54,6 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         (try? await lazyDatabase.database().pendingScopeMoves(rootID: rootID).isEmpty) == false
     }
 
-    public func disableAllScopes(rootID: UUID) async throws { try await lazyDatabase.database().disableAllScopes(rootID: rootID) }
-
     public func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot {
         let database = try await lazyDatabase.database()
         var result = root

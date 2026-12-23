@@ -1,0 +1,358 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using BeepBar.App;
+using BeepBar.Core.Interop;
+
+namespace BeepBar.Tests;
+
+/// <summary>Home: what each part says, with the Mac's words, and where a click goes.</summary>
+public sealed class HomeSessionTests : IDisposable
+{
+    private static Dictionary<string, string> Texts(string language) =>
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, $"Resources.{language}.resw")).Root!.Elements("data")
+            .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
+
+    private readonly Dictionary<(int Model, long Argument), string> _documents = Documents("WinHome");
+    private readonly List<HomePage> _drawn = [];
+    private readonly List<ShellPage> _went = [];
+    private readonly List<(string Path, bool Open)> _files = [];
+    private readonly Engine _engine;
+    private int _reads;
+    private bool _running = true;
+
+    public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public void Dispose() => _engine.Dispose();
+
+    private static Dictionary<(int, long), string> Documents(string board)
+    {
+        using var json = typeof(HomeSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
+        return new ParityFixtures(json).Documents(board);
+    }
+
+    private HomeSession Session(string language = "it")
+    {
+        var texts = Texts(language);
+        var builder = new HomeBuilder(new EngineText(key => texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()));
+        var session = new HomeSession(() => { _reads++; return _running ? _engine : null; }, builder, _went.Add, (file, open) => _files.Add((file, open)));
+        session.Open(_drawn.Add);
+        return session;
+    }
+
+    private HomePage Shown => _drawn[^1];
+
+    private void Change(int model, Action<JsonObject> change, long argument = 0)
+    {
+        var document = JsonNode.Parse(_documents[(model, argument)])!.AsObject();
+        change(document);
+        _documents[(model, argument)] = document.ToJsonString();
+    }
+
+    private void Card(int index, Action<JsonObject> change) => Change(Model.Home, home => change(home["cards"]![index]!.AsObject()));
+
+    // ----- Courses -----
+
+    [Fact]
+    public void Each_course_says_what_is_left_and_offers_its_next_lesson_as_on_the_board()
+    {
+        Session();
+        Assert.Equal("27 da guardare · ~43 h", Shown.CoursesNote);
+        Assert.Equal(
+        [
+            "NAML | 10 da guardare · ~15 h | 1 nuova | Un po' indietro | 3 file | L15 · Gradient descent and variants | 62% | 14/24",
+            "AMSC | 5 da guardare · ~8 h | 1 nuova | Un po' indietro | 1 file | L17 · MPI collective operations | 38% | 15/20",
+            "Parallel Computing | 2 da guardare · ~3 h |  | Quasi in pari |  | L21 · CUDA streams | 1 h 31 | 20/22",
+            "NMPDE | 10 da guardare · ~17 h | 1 nuova | Indietro | 1 file | L5 · Finite elements in 1D | 1 h 42 | 6/16",
+        ], Shown.Cards.Select(card => $"{card.Title} | {card.Meta} | {card.New} | {card.StatusText} | {card.Files} | {card.Next?.Title} | {card.Next?.Amount} | {card.Done}/{card.Total}"));
+        Assert.Equal(["Riprendi", "Riprendi", "Inizia", "Inizia"], Shown.Cards.Select(card => card.Next!.Verb));
+        Assert.All(Shown.Cards, card => Assert.True(card.CanMark));
+    }
+
+    [Fact]
+    public void The_lesson_to_resume_is_the_last_one_started()
+    {
+        Session();
+        Assert.Equal(("Riprendi", "L17 · AMSC", "MPI collective operations", "38% · 1 h 08 rimasti", 102L),
+            (Shown.Hero!.Verb, Shown.Hero.Lesson, Shown.Hero.Title, Shown.Hero.Amount, Shown.Hero.CourseId));
+    }
+
+    [Fact]
+    public void Without_a_lesson_in_progress_the_newest_to_start_is_offered()
+    {
+        foreach (long course in new[] { 101L, 102L })
+            Change(Model.Course, model => { model["lessons"]![0]!["fraction"] = 0; model["lessons"]![0]!["progress"] = null; }, course);
+        Session();
+        Assert.Equal(("Inizia", "L21 · PC", "1 h 31"), (Shown.Hero!.Verb, Shown.Hero.Lesson, Shown.Hero.Amount));
+    }
+
+    [Theory]
+    [InlineData("loading", true, "10 da guardare · ~15 h", "Caricamento…")]
+    [InlineData("loading", false, "Caricamento…", null)]
+    [InlineData("failed", true, "10 da guardare · ~15 h", "Non aggiornato")]
+    [InlineData("failed", false, "Non aggiornato", null)]
+    public void A_list_that_has_not_arrived_is_never_nothing_new(string state, bool saved, string meta, string? note)
+    {
+        Card(0, card =>
+        {
+            (card["lessonsState"], card["isPending"], card["hasLessons"], card["nextLessonId"], card["markTargetLessonId"]) = (state, true, saved, null, null);
+            if (!saved) (card["total"], card["toWatch"]) = (0, 0);
+        });
+        Session();
+        var shown = Shown.Cards[0];
+        Assert.Equal((meta, note), (shown.Meta, shown.PendingNote));
+        Assert.Null(shown.Next);
+        Assert.Null(shown.Summary);
+        Assert.False(shown.CanMark);
+    }
+
+    [Theory]
+    [InlineData(0, "Nessuna novità", "Niente di nuovo")]
+    [InlineData(1, "1 file nuovo", "1 file nuovo")]
+    [InlineData(3, "3 file nuovi", "3 file nuovi")]
+    public void A_course_without_lessons_speaks_of_its_files(int files, string meta, string summary)
+    {
+        Card(0, card =>
+        {
+            (card["hasLessons"], card["total"], card["toWatch"], card["newLessons"], card["newFiles"]) = (false, 0, 0, 0, files);
+            (card["nextLessonId"], card["markTargetLessonId"], card["histogram"]) = (null, null, new JsonArray());
+            if (files == 0) card["lastFileName"] = null;
+        });
+        Session();
+        var card = Shown.Cards[0];
+        Assert.Equal((meta, summary, files == 0 ? null : "Ultimo: Lecture 24 - Graph neural networks.pdf"), (card.Meta, card.Summary, card.LastFile));
+        Assert.Null(card.StatusText);
+    }
+
+    [Fact]
+    public void A_finished_course_says_so()
+    {
+        Card(0, card => (card["toWatch"], card["newLessons"], card["status"], card["nextLessonId"], card["markTargetLessonId"]) = (0, 0, "caughtUp", null, null));
+        Session();
+        var card = Shown.Cards[0];
+        Assert.Equal(("24 lezioni, tutte fatte", "Tutte le 24 lezioni fatte", "In pari"), (card.Meta, card.Summary, card.StatusText));
+        Assert.True(card.IsDone);
+        Assert.Null(card.Next);
+    }
+
+    [Fact]
+    public void A_lesson_that_needs_the_university_sign_in_says_so()
+    {
+        Card(0, card => (card["needsPlaySignIn"], card["playAction"]) = (true, "signIn"));
+        var session = Session();
+        Assert.Equal(("Accedi con Polimi per riprodurre", "", true), (Shown.Cards[0].Next!.Title, Shown.Cards[0].Next!.Amount, Shown.Cards[0].Next!.NeedsSignIn));
+        session.Play(Shown.Cards[0]);
+        Assert.Equal([new ShellPage(ShellPageKind.Settings)], _went);
+    }
+
+    [Theory]
+    [InlineData("connected", "Nessun corso sincronizzato. Scegli quali sincronizzare dai corsi «Non sincronizzati» nella barra laterale.")]
+    [InlineData("notConnected", "Accedi a WeBeep per vedere i tuoi corsi.")]
+    public void Without_courses_the_page_says_what_to_do(string account, string text)
+    {
+        Change(Model.Home, home => home["cards"] = new JsonArray());
+        Change(Model.Account, model => model["state"] = account);
+        Session();
+        Assert.Equal(text, Shown.CoursesEmpty);
+        Assert.Null(Shown.Hero);
+    }
+
+    // ----- Lessons -----
+
+    [Fact]
+    public void The_lessons_are_the_boards()
+    {
+        Session();
+        Assert.Equal(
+        [
+            "NAML | Lezione 24 · Graph neural networks | Nuova · mar 1 dic | 1 h 36",
+            "AMSC | Lezione 20 · Testing and CI | Nuova · lun 30 nov | 1 h 44",
+            "NMPDE | Lezione 16 · Navier–Stokes | Nuova · lun 30 nov | 1 h 44",
+            "PC | Lezione 22 · Multi-GPU | ven 27 nov | 1 h 32",
+            "NAML | Lezione 23 · Training in practice | gio 26 nov | 1 h 35",
+            "NMPDE | Lezione 15 · The inf-sup condition | gio 26 nov | 1 h 43",
+        ], Shown.Lessons.Take(6).Select(row => $"{row.Course} | {row.Title} | {row.Detail} | {row.Amount}"));
+        Assert.Equal("Altre 19 nei corsi", Shown.MoreLessons);
+        Assert.Null(Shown.LessonsEmpty);
+    }
+
+    [Fact]
+    public void A_lesson_in_progress_says_what_is_left()
+    {
+        Change(Model.Home, home => (home["lessonRows"]![0]!["fraction"], home["lessonRows"]![0]!["progress"]) = (.5, .5));
+        Session();
+        Assert.Equal(("48 min rimasti", .5), (Shown.Lessons[0].Amount, Shown.Lessons[0].Progress));
+    }
+
+    [Theory]
+    [InlineData("loaded", "Nessuna lezione da guardare.")]
+    [InlineData("loading", "Caricamento lezioni…")]
+    [InlineData("failed", "Le lezioni non sono aggiornate.")]
+    public void No_lessons_says_why(string state, string text)
+    {
+        Change(Model.Home, home => (home["lessonRows"], home["moreLessons"], home["cards"]![1]!["lessonsState"]) = (new JsonArray(), 0, state));
+        Session();
+        Assert.Equal(text, Shown.LessonsEmpty);
+        Assert.Null(Shown.MoreLessons);
+    }
+
+    [Theory]
+    [InlineData("norec", "polimi")]
+    [InlineData("ok", "unipd-stem")]
+    public void Without_recordings_there_is_no_list_of_lessons(string state, string site)
+    {
+        Change(Model.Tray, tray => tray["shellState"] = state);
+        Change(Model.Settings, settings => settings["moodleSite"] = site);
+        Session();
+        Assert.False(Shown.ShowsLessons);
+    }
+
+    // ----- Files -----
+
+    [Fact]
+    public void The_new_files_are_the_boards()
+    {
+        Session();
+        Assert.Equal(("Nuovi materiali", "5 da ieri", true, "3 file da risolvere"), (Shown.FilesTitle, Shown.FilesNote, Shown.HasNewFiles, Shown.ToResolve));
+        Assert.Equal(
+        [
+            "Problem set 9.pdf | NAML · Problem set | True | oggi 10:41",
+            "Lecture 24 - Graph neural networks.pdf | NAML · Slide | True | oggi 09:58",
+            "Lab 08 - MPI collectives.pdf | AMSC · Laboratori | True | oggi 09:30",
+            "Lecture 16 - Navier-Stokes.pdf | NMPDE · Slide | True | oggi 08:12",
+            "Lab 07 - Autodiff.ipynb | NAML · Esercitazioni | True | ieri 18:20",
+        ], Shown.Files.Select(file => $"{file.Name} | {file.Place} | {file.IsNew} | {file.Time}"));
+    }
+
+    [Fact]
+    public void Without_new_files_the_recent_ones_take_their_place()
+    {
+        Change(Model.Home, home =>
+        {
+            home["newFilesTotal"] = 0;
+            foreach (var row in home["fileRows"]!.AsArray()) row!["file"]!["state"] = "synced";
+        });
+        Session();
+        Assert.Equal(("Materiali recenti", "niente di nuovo dalle 10:42", false), (Shown.FilesTitle, Shown.FilesNote, Shown.HasNewFiles));
+        Assert.All(Shown.Files, file => Assert.False(file.IsNew));
+    }
+
+    [Fact]
+    public void No_files_at_all_says_so_unless_some_wait_for_a_choice()
+    {
+        Change(Model.Home, home => (home["newFilesTotal"], home["fileRows"], home["toResolve"]) = (0, new JsonArray(), 0));
+        Change(Model.Tray, tray => tray["lastSyncAt"] = null);
+        Session();
+        Assert.Equal(("Nessun materiale disponibile.", "niente di nuovo", null), (Shown.FilesEmpty, Shown.FilesNote, Shown.ToResolve));
+        Change(Model.Home, home => home["toResolve"] = 1);
+        Session();
+        Assert.Equal((null, "1 file da risolvere"), (Shown.FilesEmpty, Shown.ToResolve));
+    }
+
+    [Fact]
+    public void A_file_opens_from_the_folder_of_its_course_and_nothing_outside_it()
+    {
+        Change(Model.Settings, settings => settings["rootPath"] = @"D:\Uni");
+        Change(Model.Courses, courses => courses["courses"]!.AsArray().First(course => (long)course!["id"]! == 101)!["folder"] = "NAML 2026");
+        Change(Model.Home, home => home["fileRows"]![1]!["file"]!["path"] = "../../segreto.pdf");
+        var session = Session();
+        session.OpenFile(Shown.Files[0]);
+        session.Reveal(Shown.Files[0]);
+        session.OpenFile(Shown.Files[1]);
+        Assert.Equal([(@"D:\Uni\NAML 2026\Problem set\Problem set 9.pdf", true), (@"D:\Uni\NAML 2026\Problem set\Problem set 9.pdf", false)], _files);
+    }
+
+    [Theory]
+    [InlineData("setup.exe")]
+    [InlineData("macro.PS1")]
+    [InlineData("link.lnk")]
+    [InlineData("notes")]
+    public void A_file_that_can_run_is_only_shown_in_its_folder(string name)
+    {
+        // The teacher's upload would start with the user's rights.
+        Change(Model.Settings, settings => settings["rootPath"] = @"D:\Uni");
+        Change(Model.Home, home => (home["fileRows"]![0]!["file"]!["path"], home["fileRows"]![0]!["file"]!["name"]) = (name, name));
+        var session = Session();
+        session.OpenFile(Shown.Files[0]);
+        Assert.Equal([(@"D:\Uni\NAML\" + name, false)], _files);
+    }
+
+    // ----- Notices above the courses -----
+
+    [Fact]
+    public void A_quiet_page_has_no_notices()
+    {
+        Session();
+        Assert.Empty(Shown.Notices);
+    }
+
+    [Fact]
+    public void What_keeps_the_page_from_being_true_is_said_above_the_courses()
+    {
+        Change(Model.Tray, tray => tray["shellState"] = "webeep");
+        Change(Model.Courses, courses => courses["loadError"] = "WeBeep non risponde.");
+        var session = Session();
+        Assert.Equal([("Elenco corsi non aggiornato", "WeBeep non risponde.", null), ("Accedi di nuovo", "i materiali sono fermi", "Accedi")],
+            Shown.Notices.Select(notice => (notice.Title, notice.Detail, notice.Action)));
+        session.Act(Shown.Notices[1]);
+        Assert.Equal([new ShellPage(ShellPageKind.Settings)], _went);
+    }
+
+    // ----- Clicks and events -----
+
+    [Fact]
+    public void Clicks_go_where_the_mac_goes()
+    {
+        var session = Session();
+        session.OpenCourse(Shown.Cards[1].Id);
+        session.Play(Shown.Cards[2]);
+        session.OpenNews();
+        session.OpenWatchlist();
+        Assert.Equal([ShellPage.Course(102), ShellPage.Course(103), new(ShellPageKind.News), new(ShellPageKind.Watchlist)], _went);
+    }
+
+    [Fact]
+    public void The_progress_of_a_sync_draws_nothing_and_a_change_draws_once()
+    {
+        var session = Session();
+        int drawn = _drawn.Count;
+        session.Published(EngineEventKind.SyncStatus);
+        session.Published(EngineEventKind.Notification);
+        session.Published(EngineEventKind.News);
+        Assert.Equal(drawn, _drawn.Count);
+        Change(Model.Home, home => home["hoursTotal"] = 40);
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal((drawn + 1, "27 da guardare · ~40 h"), (_drawn.Count, Shown.CoursesNote));
+    }
+
+    [Fact]
+    public void A_closed_page_reads_nothing()
+    {
+        var session = Session();
+        session.Close();
+        (_reads, int drawn) = (0, _drawn.Count);
+        foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
+        session.Activated();
+        session.EngineStarted();
+        Assert.Equal((0, drawn), (_reads, _drawn.Count));
+    }
+
+    [Fact]
+    public void Without_an_engine_the_page_is_empty_until_it_starts()
+    {
+        _running = false;
+        var session = Session();
+        Assert.Equal((0, 0, null), (Shown.Cards.Count, Shown.Files.Count, Shown.CoursesEmpty));
+        _running = true;
+        session.EngineStarted();
+        Assert.Equal(4, Shown.Cards.Count);
+    }
+
+    [Fact]
+    public void In_English_too()
+    {
+        Session("en");
+        Assert.Equal("10 to watch · ~15 h", Shown.Cards[0].Meta);
+        Assert.Equal("Lesson 24 · Graph neural networks", Shown.Lessons[0].Title);
+        Assert.Equal("5 since yesterday", Shown.FilesNote);
+    }
+}

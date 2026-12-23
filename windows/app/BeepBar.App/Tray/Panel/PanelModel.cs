@@ -222,23 +222,25 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
     }
 
     private static bool HasLessons(HomeCardsItem card, TrayModel? tray) => tray?.ShellState != TrayShellState.Norec && card is { HasLessons: true, Total: > 0 };
-    private static bool NeedsSignIn(HomeCardsItem card, TrayModel? tray) => tray?.ShellState == TrayShellState.Polimi || card.NeedsPlaySignIn;
+    internal static bool NeedsSignIn(HomeCardsItem card, TrayModel? tray) => tray?.ShellState == TrayShellState.Polimi || card.NeedsPlaySignIn;
 
-    private string StatusText(HomeCardsItemStatus status) => text(status switch
+    private string StatusText(HomeCardsItemStatus status) => text(Key(status));
+
+    internal static string Key(HomeCardsItemStatus status) => status switch
     {
         HomeCardsItemStatus.Behind => "behind_78b327",
         HomeCardsItemStatus.ABitBehind => "a_bit_behind_159a25",
         HomeCardsItemStatus.AlmostCaughtUp => "almost_caught_up_cc5166",
         _ => "caught_up_6d0c8c",
-    });
+    };
 
     private PanelLink UndoLink(long courseId) =>
         new(text("undo_524dfc"), text("undo_the_last_lesson_marked_as_done_985595"), new(PanelCommand.Undo, courseId));
 
-    private static string Title(CourseLesson lesson) => lesson.Number is { } number ? $"L{number} · {lesson.Title}" : lesson.Title;
+    internal static string Title(CourseLesson lesson) => lesson.Number is { } number ? $"L{number} · {lesson.Title}" : lesson.Title;
 
     /// <summary>A name of one or two words says more than its initials («Parallel Computing»); a longer one is shortened («NAML»), as on the Mac.</summary>
-    private static string Title(HomeCardsItem card)
+    internal static string Title(HomeCardsItem card)
     {
         string name = Extras().Replace(CodePrefix().Replace(card.Name, ""), " ");
         int words = Words().Matches(name).Count(word => !Connectives.Contains(word.Value));
@@ -246,12 +248,12 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
     }
 
     /// <summary>How much of a lesson that is not finished was watched, 0 when untouched.</summary>
-    private static int Percent(CourseLesson lesson) => (int)Math.Round((lesson.Progress ?? 0) * 100) is > 0 and < 100 and var percent ? percent : 0;
+    internal static int Percent(CourseLesson lesson) => (int)Math.Round((lesson.Progress ?? 0) * 100) is > 0 and < 100 and var percent ? percent : 0;
 
-    private static string Duration(long minutes) => minutes >= 60 ? $"{minutes / 60} h {minutes % 60:00}" : $"{minutes} min";
+    internal static string Duration(long minutes) => minutes >= 60 ? $"{minutes / 60} h {minutes % 60:00}" : $"{minutes} min";
 
     /// <summary>The last two parts of the path: «Documenti\Polimi».</summary>
-    private static string? FolderName(string? path) =>
+    internal static string? FolderName(string? path) =>
         path?.Split(['\\', '/'], StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } parts ? string.Join('\\', parts.TakeLast(2)) : null;
 
     private string Time(DateTimeOffset moment) => _texts.Time(moment);

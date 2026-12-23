@@ -204,6 +204,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var language: AppLanguage
     public internal(set) var settings: EngineSettings
     public internal(set) var account: AccountSnapshot
+    /// The sign-in attempts of this process, for the host that sends them.
+    public internal(set) var signIn = SignInSnapshot()
     public internal(set) var courses: CoursesSnapshot
     /// Whether the configured folder may be used, and by whom it must be confirmed (#581).
     public internal(set) var root = RootSnapshot()
@@ -247,24 +249,38 @@ final class SnapshotBox: @unchecked Sendable {
     }
 }
 
+/// One entry of the command stream.
+struct QueuedCommand: Sendable {
+    var command: EngineCommand
+    var retryOf: UInt64?
+}
+
 /// The single entry to the command stream. `yield` happens under the lock so that "closed" and the
 /// stream's contents never disagree: every command accepted before `close()` is ahead of the
 /// shutdown command, and `submit` after it reports `.state`.
 final class CommandIntake: @unchecked Sendable {
     private let lock = NSLock()
-    private let continuation: AsyncStream<EngineCommand>.Continuation
+    private let continuation: AsyncStream<QueuedCommand>.Continuation
     private var isClosed = false
-    private var inFlight: Task<Void, Error>?
+    private var inFlight: (@Sendable () -> Void)?
     /// Accepted and not yet run; what an engine released too early drops (see `BeepbarEngine`).
     private var pending = 0
 
-    init(_ continuation: AsyncStream<EngineCommand>.Continuation) { self.continuation = continuation }
+    init(_ continuation: AsyncStream<QueuedCommand>.Continuation) { self.continuation = continuation }
 
-    func enqueue(_ command: EngineCommand) -> EngineStatus {
+    /// A shutdown was requested; its command may still be queued.
+    var isShuttingDown: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return isClosed
+    }
+
+    /// `retryOf`: the network watch that sent this command by itself.
+    func enqueue(_ command: EngineCommand, retryOf: UInt64? = nil) -> EngineStatus {
         lock.lock()
         defer { lock.unlock() }
         guard !isClosed else { return .state }
-        if case .terminated = continuation.yield(command) { return .state }
+        if case .terminated = continuation.yield(QueuedCommand(command: command, retryOf: retryOf)) { return .state }
         pending += 1
         return .ok
     }
@@ -284,23 +300,24 @@ final class CommandIntake: @unchecked Sendable {
             return false
         }
         isClosed = true
-        continuation.yield(.shutdown)
+        continuation.yield(QueuedCommand(command: .shutdown))
         pending += 1
         continuation.finish()
         let running = inFlight
         lock.unlock()
-        // Outside the lock: a clock's cancellation handler may call back into the engine.
-        running?.cancel()
+        // Outside the lock: a clock's or a network's cancellation handler may call back into the engine.
+        running?()
         return true
     }
 
-    func track(_ work: Task<Void, Error>?) {
+    /// How to cancel what the command being run is waiting for.
+    func track(_ cancel: (@Sendable () -> Void)?) {
         lock.lock()
-        inFlight = work
+        inFlight = cancel
         // `close()` may have run between the actor deciding to wait and the task being tracked.
-        let late = isClosed ? work : nil
+        let late = isClosed ? cancel : nil
         lock.unlock()
-        late?.cancel()
+        late?()
     }
 
     /// Ends the stream; returns how many accepted commands never ran.
@@ -336,7 +353,7 @@ final class ObserverBox: @unchecked Sendable {
 public actor BeepbarEngine {
     let platform: EnginePlatform
     private let box: SnapshotBox
-    private let intake: CommandIntake
+    let intake: CommandIntake
     /// The network-return watch (#458), cancelled by shutdown and by `deinit` without the actor.
     let watchBox = RunTaskBox()
     /// The course-list network-return watch (#168), same rules.
@@ -351,6 +368,10 @@ public actor BeepbarEngine {
     private var loginSerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
+    /// The latest validation answer; what of it is published is decided at `publish`.
+    var accountInfo: WeBeepSiteInfo? { didSet { accountDisplayName = accountInfo?.displayName } }
+    /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
+    private(set) var accountDisplayName: String?
     var courseRuntime = CourseRuntime()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
@@ -398,7 +419,7 @@ public actor BeepbarEngine {
         if let path = settings.rootPath {
             initial.root = RootSnapshot(state: .unverified, path: path, message: RootOwnershipMessages.message(.unverified))
         }
-        let (commands, commandContinuation) = AsyncStream.makeStream(of: EngineCommand.self)
+        let (commands, commandContinuation) = AsyncStream.makeStream(of: QueuedCommand.self)
         let (delivered, deliveredContinuation) = AsyncStream.makeStream(of: DeliveredEvent.self)
         self.platform = platform
         box = SnapshotBox(initial)
@@ -426,9 +447,9 @@ public actor BeepbarEngine {
         // Weak: an engine nobody references any more ends both streams (`deinit`) instead of being
         // kept alive by its own consumer. The strong reference lasts one command.
         Task { [weak self] in
-            for await command in commands {
+            for await queued in commands {
                 guard let engine = self else { return }
-                await engine.execute(command)
+                await engine.execute(queued.command, retryOf: queued.retryOf)
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
@@ -609,11 +630,17 @@ public actor BeepbarEngine {
         _ = intake.close()
     }
 
-    private func execute(_ command: EngineCommand) async {
+    private func execute(_ command: EngineCommand, retryOf: UInt64?) async {
+        // A retry whose watch ended while it waited in the queue asks for nothing.
+        if let retryOf, !startQueuedRetry(of: retryOf, command) {
+            intake.ran()
+            return
+        }
         var event = EngineEvent.status
         var extra: [EngineEvent] = []
         var rejection: EngineStatus?
         let accountBefore = state.account
+        let signInBefore = state.signIn
         let coursesBefore = state.courses
         let syncBefore = state.sync
         switch command {
@@ -646,7 +673,7 @@ public actor BeepbarEngine {
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
-            intake.track(work)
+            intake.track { work.cancel() }
             let result = await work.result
             intake.track(nil)
             switch result {
@@ -657,6 +684,8 @@ public actor BeepbarEngine {
                 rejection = error is CancellationError ? .state : .internalError
             }
         case .completeLogin(let url, let cookies):
+            state.signIn.attempts += 1
+            event = .account
             if state.isMovingFolders {
                 rejection = .busy
             } else if let factory = platform.accountValidator {
@@ -669,7 +698,6 @@ public actor BeepbarEngine {
                         "Accesso a \(name) annullato o callback non valido.",
                         "Sign-in to \(name) cancelled or invalid callback.")
                 }
-                event = .account
             } else {
                 rejection = .unsupported
             }
@@ -713,6 +741,8 @@ public actor BeepbarEngine {
             }
         case .refreshCourses:
             let outcome = beginRefresh()
+            // Asked by the user: a new attempt, and if it fails for the connection a new episode.
+            if retryOf == nil, outcome.rejection == nil { stopCourseWatch() }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .courses
@@ -770,10 +800,12 @@ public actor BeepbarEngine {
             event = .courses
         case .startSync(let scope):
             let outcome = beginStartSync(scope)
+            if outcome.rejection == nil { stopNetworkWatch() }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
         case .cancelSync:
+            stopNetworkWatch()
             let outcome = cancelRun()
             rejection = outcome.rejection
             event = .syncStatus
@@ -787,7 +819,7 @@ public actor BeepbarEngine {
             }
             event = .syncStatus
         case .hostTick:
-            let outcome = beginHostTick()
+            let outcome = await beginHostTick()
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
@@ -834,8 +866,8 @@ public actor BeepbarEngine {
             state.isShutDown = true
             event = .shutdownReady
         }
-        // `.account` only when the account snapshot really changed.
-        if event == .account, state.account == accountBefore { event = .status }
+        // `.account` only when the account snapshot really changed, or a sign-in attempt was counted.
+        if event == .account, state.account == accountBefore, state.signIn == signInBefore { event = .status }
         if event == .courses, state.courses == coursesBefore { event = .status }
         if event == .syncStatus, state.sync == syncBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
@@ -872,14 +904,21 @@ public actor BeepbarEngine {
         var events = events
         // The folder's permission as it stands now, before anything derives from it.
         state.root = rootSnapshot
+        reconcileAccountInfo()
         // A sign-out, a new account, a site or a folder change retires the run in flight.
         if supersedeRunIfStale() { events.append(.syncStatus) }
         reconcileIdlePhase()
+        reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
         let published = box.read()
         if state.choices != published.choices, !events.contains(.choices) { events.append(.choices) }
+        // A validating refresh, a revoked identity or an expiry can change them on a path with no `.account`.
+        if state.account.displayName != published.account.displayName || state.account.availableFunctions != published.account.availableFunctions,
+           !events.contains(.account) { events.append(.account) }
+        // Every attempt is announced, also one that leaves the account as it was (a repeated cancel, a busy refusal).
+        if state.signIn != published.signIn, !events.contains(.account) { events.append(.account) }
         // The files and the folder sheets are part of the course pages, and so of `.courses`, as is the folder.
         if !events.contains(.courses), state.root != published.root || state.materials != published.materials || state.organize != published.organize
             || state.moduleFolders != published.moduleFolders { events.append(.courses) }
@@ -932,6 +971,7 @@ extension BeepbarEngine {
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
         let serial = loginSerial
+        let attempt = state.signIn.attempts
         state.account.isAuthenticating = true
         state.account.feedback = nil
         // The validation suspends this task, not the actor: later commands, including a newer
@@ -939,11 +979,11 @@ extension BeepbarEngine {
         Task { [weak self] in
             let result: Result<WeBeepSiteInfo, any Error>
             do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
-            await self?.finishLogin(serial: serial, token: token, cookies: cookies, result: result)
+            await self?.finishLogin(serial: serial, attempt: attempt, token: token, cookies: cookies, result: result)
         }
     }
 
-    private func finishLogin(serial: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
+    private func finishLogin(serial: UInt64, attempt: UInt64, token: String, cookies: [EngineCookie], result: Result<WeBeepSiteInfo, any Error>) async {
         guard serial == loginSerial, !state.isShutDown else {
             platform.log.log(.info, "stale login validation discarded")
             return
@@ -961,6 +1001,8 @@ extension BeepbarEngine {
                     state: .connected, feedback: nil, isAuthenticating: false, userID: info.userID,
                     accountEpoch: state.account.accountEpoch + 1)
                 recordIdentity(userID: info.userID, token: token)
+                accountInfo = info
+                state.signIn.succeeded = attempt
                 forgetCourses()
                 clearFailureRecords()
                 purgeNotifications()
@@ -993,6 +1035,8 @@ extension BeepbarEngine {
         purgeNotifications()
         forgetIdentity()
         storedCookies = []
+        accountInfo = nil
+        state.signIn.succeeded = nil
         purgeMaterials()
         forgetCourses()
     }

@@ -16,6 +16,10 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
 {
     /// <summary>What --check-preview does with the page before the capture.</summary>
     public Func<Task>? Check { get; set; }
+    /// <summary>What has to happen once the page is on screen, before the capture.</summary>
+    public Func<Task>? Ready { get; set; }
+    /// <summary>What a page that is a whole window does with it.</summary>
+    public Action<Window>? Attach { get; set; }
 }
 
 /// <summary>
@@ -32,6 +36,8 @@ internal static partial class ParityHarness
     private static readonly Dictionary<string, Page> Pages = new(StringComparer.Ordinal)
     {
         ["SelfTest"] = new(SelfTestPage.Build, 400, 300),
+        ["WinShortcuts"] = Shell(),
+        ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", course: 101),
         ["WinTray"] = Panel(),
         ["WinTrayDark"] = Panel(dark: true, state: "WinTray"),
         ["WinTrayExpanded"] = Panel(state: "WinTray", expanded: 102),
@@ -54,6 +60,25 @@ internal static partial class ParityHarness
         ["WinTray3"] = Panel(dark: true),
         ["WinTray5"] = Panel(),
     };
+
+    private static Page Shell(bool dark = false, string? state = null, long? course = null) => new(context =>
+    {
+        var session = new ShellSession(() => context.Engine, new ShellModelBuilder(new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time)));
+        var view = new ShellView(session, context.Text, _ => { }, dark ? ShellTheme.Dark : ShellTheme.Light, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        session.Open();
+        if (course is { } id) session.Go(ShellPage.Course(id));
+        context.Ready = () =>
+        {
+            var opened = new TaskCompletionSource();
+            _ = view.ShowShortcutsAsync(opened.SetResult);
+            return opened.Task;
+        };
+        context.Attach = view.Attach;
+        context.Check = () => new ShellCheck(view, session, context.Documents).RunAsync();
+        // Mica is not in a capture.
+        ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
+        return view;
+    }, 1328, 808, dark, state);
 
     private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
     {
@@ -113,11 +138,13 @@ internal static partial class ParityHarness
         content.VerticalAlignment = VerticalAlignment.Top;
 
         var window = new Window { Content = content };
+        context.Attach?.Invoke(window);
         double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
         window.AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(page.Width * scale), (int)Math.Ceiling(page.Height * scale)));
         HomePreview.CaptureOnLoad(window, content, snapshot, includeBounds: true, async () =>
         {
             if (Environment.GetCommandLineArgs().Contains("--check-preview") && context.Check is { } check) await check();
+            if (context.Ready is { } ready) await ready();
             await ImagesAsync(content);
         });
         window.Activate();

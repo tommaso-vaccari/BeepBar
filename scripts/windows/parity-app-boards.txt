@@ -33,6 +33,8 @@ WinSettings
 WinSettingsAspetto
 WinSettingsDark
 WinSheetOrganize
+WinShortcuts
+WinShortcutsDark
 WinTray
 WinTray3
 WinTray5

@@ -18,11 +18,13 @@ struct EngineMaterialsTests {
         var rootID: UUID { h.install.rootID }
 
         /// Course 1 with one synced file, `Slides/Notes.pdf`, and its page open.
-        static func make(systemTrash: Bool = false) async throws -> Fixture {
+        static func make(
+            systemTrash: Bool = false, withAccess: Bool = false, wrap: @escaping (CoreMaterialsStore) -> any MaterialsStore = { $0 }
+        ) async throws -> Fixture {
             let gate = RootOperationGate()
             let trash = FileManager.default.temporaryDirectory.appendingPathComponent("materials-trash-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-            let h = try await RunHarness.make(prepare: { install in
+            let h = try await RunHarness.make(withAccess: withAccess, prepare: { install in
                 let file = install.root.appendingPathComponent(EngineMaterialsTests.path)
                 try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data("original".utf8).write(to: file)
@@ -31,7 +33,7 @@ struct EngineMaterialsTests {
                 try await install.database.upsertBaseline(rootID: install.rootID, baseline: Baseline(
                     remoteID: "remote", relativePath: path, sha256: snapshot.sha256, remoteRevision: "v1", courseID: 1, moduleID: 10))
             }, materials: { install in
-                CoreMaterialsStore(database: install.database, gate: gate, fileStore: systemTrash ? nil : try! Self.store(install.root, trash: trash))
+                wrap(CoreMaterialsStore(database: install.database, gate: gate, fileStore: systemTrash ? nil : try! Self.store(install.root, trash: trash)))
             })
             let fixture = Fixture(h: h, gate: gate, trash: trash)
             await fixture.show(1)
@@ -200,6 +202,197 @@ struct EngineMaterialsTests {
         await lease.release()
         #expect(f.materials.problem == nil && f.materials.undoDepth == 1)
         #expect(f.contents("Analisi I/Slides/Later.pdf") == "original")
+    }
+
+    // MARK: Results that arrive late, over the real Core
+
+    /// The disk has the new name and the engine does not know it yet: the folder or the account changes.
+    @Test(arguments: [false, true]) func aCompletedRenameReachesNoOtherFolderOrAccount(changesAccount: Bool) async throws {
+        nonisolated(unsafe) var held: HeldMaterialsStore!
+        let f = try await Fixture.make(withAccess: true, wrap: { held = HeldMaterialsStore($0); return held })
+        defer { f.remove() }
+        let gate = PlainGate()
+        held.holdNextAction(gate)
+        #expect(await f.h.run(.changeMaterial(courseID: 1, id: "remote", .rename("New.pdf"))) == .ok)
+        for await _ in held.held { break }
+        #expect(f.contents("Analisi I/Slides/New.pdf") == "original")
+
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("materials-root-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        if changesAccount {
+            let owner = Int(try #require(await f.h.engine.validatedIdentity?.owner.userID))
+            try await signIn(f.h, "OTHER", userID: owner + 1)
+        } else {
+            let epoch = f.h.snapshot.courses.rootEpoch
+            #expect(f.h.engine.submit(.setRoot(other.path)) == .ok)
+            await f.h.until { $0.courses.rootEpoch > epoch && $0.materials.loadingCourseID == nil && $0.materials.files[1] != nil }
+        }
+        gate.open()
+        await f.h.engine.materialsRuntime.worker?.value
+        #expect(f.materials.undoDepth == 0 && f.materials.undo == nil && f.materials.lastUndo == nil)
+        #expect(f.materials.problem == nil && !f.materials.isBusy)
+        #expect(!f.files.contains { $0.path == "Slides/New.pdf" }, "a listing of the old folder or account")
+    }
+
+    /// The page leaves, or its task is cancelled, after Core has renamed and before the engine has the answer.
+    @Test(arguments: [false, true]) func aChangeCancelledAfterItWasCommittedKeepsItsUndo(byCommand: Bool) async throws {
+        nonisolated(unsafe) var held: HeldMaterialsStore!
+        let f = try await Fixture.make(wrap: { held = HeldMaterialsStore($0); return held })
+        defer { f.remove() }
+        let gate = PlainGate()
+        held.holdNextAction(gate)
+        #expect(await f.h.run(.changeMaterial(courseID: 1, id: "remote", .rename("New.pdf"))) == .ok)
+        for await _ in held.held { break }
+        #expect(f.h.engine.submit(byCommand ? .cancelMaterialChange : .showMaterials(courseID: nil)) == .ok)
+        gate.open()
+        await f.settled()
+        #expect(f.materials.undoDepth == 1 && f.materials.problem == nil)
+        await f.show(1)
+        #expect(f.files.map(\.path) == ["Slides/New.pdf"])
+        await f.act(.undoMaterialChange)
+        #expect(f.contents(Self.path) == "original" && f.materials.undoDepth == 0)
+    }
+
+    @Test func cancellingAChangeThatWaitsForTheFolderChangesNothing() async throws {
+        let f = try await Fixture.make()
+        defer { f.remove() }
+        #expect(f.h.engine.submit(.cancelMaterialChange) == .ok, "with nothing running it does nothing")
+        let lease = try await f.gate.acquire(.syncing(UUID()))
+        #expect(await f.h.run(.changeMaterial(courseID: 1, id: "remote", .rename("Never.pdf"))) == .ok)
+        #expect(f.materials.isBusy)
+        #expect(f.h.engine.submit(.cancelMaterialChange) == .ok)
+        await f.h.until { !$0.materials.isBusy }
+        await lease.release()
+        #expect(f.materials.problem == nil && f.materials.undoDepth == 0)
+        #expect(f.contents(Self.path) == "original" && f.contents("Analisi I/Slides/Never.pdf") == nil)
+    }
+
+    // MARK: Several courses at once
+
+    @Test func aBatchPublishesEveryCourseAskedForAtOnce() async throws {
+        let f = try await Fixture.make()
+        defer { f.remove() }
+        #expect(await f.h.run(.showMaterials(courseID: nil)) == .ok)
+        try f.write("edited", to: Self.path)
+        let revision = f.materials.batchRevision
+        #expect(f.h.engine.submit(.listMaterials(courseIDs: [1, 2, 99])) == .ok)
+        await f.h.until { $0.materials.batchRevision > revision }
+        #expect(f.materials.batchRevision == revision + 1 && f.materials.listingCourseIDs == [])
+        #expect(f.files.map(\.path) == ["Slides/Notes.pdf"] && f.files[0].bytes == 6)
+        #expect(f.materials.files[2] == [])
+        // A course the folder knows nothing about has no files; the caller chooses the courses.
+        #expect(f.materials.files[99] == [])
+    }
+
+    /// Home's read started before the page's: what the page read since stays, and the batch does not count.
+    @Test func aBatchNeverReplacesANewerListing() async throws {
+        nonisolated(unsafe) var held: HeldMaterialsStore!
+        let f = try await Fixture.make(wrap: { held = HeldMaterialsStore($0); return held })
+        defer { f.remove() }
+        let gate = PlainGate()
+        held.holdNextListing(gate)
+        let revision = f.materials.batchRevision
+        #expect(f.h.engine.submit(.listMaterials(courseIDs: [1])) == .ok)
+        for await _ in held.held { break }
+        try f.write("a much longer edit made while Home was reading")
+        await f.show(1)
+        await f.h.until { $0.materials.files[1]?.first?.bytes != 8 }
+        let newer = f.files
+        gate.open()
+        await f.h.engine.materialsRuntime.batch?.value
+        await f.h.until { $0.materials.listingCourseIDs.isEmpty }
+        #expect(f.files == newer && f.materials.batchRevision == revision)
+    }
+
+    /// A batch, or the page's own read, that ends after the folder or the account changed.
+    @Test(arguments: [false, true], [false, true]) func aReadOfAnotherFolderOrAccountIsDropped(changesAccount: Bool, isBatch: Bool) async throws {
+        nonisolated(unsafe) var held: HeldMaterialsStore!
+        let f = try await Fixture.make(withAccess: true, wrap: { held = HeldMaterialsStore($0); return held })
+        defer { f.remove() }
+        #expect(await f.h.run(.showMaterials(courseID: nil)) == .ok)
+        try f.write("edited since the page read it")
+        let gate = PlainGate()
+        held.holdNextListing(gate)
+        let revision = f.materials.batchRevision
+        #expect(f.h.engine.submit(isBatch ? .listMaterials(courseIDs: [1]) : .showMaterials(courseID: 1)) == .ok)
+        for await _ in held.held { break }
+        let reading = isBatch ? await f.h.engine.materialsRuntime.batch : await f.h.engine.materialsRuntime.read
+
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("materials-root-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        if changesAccount {
+            let owner = Int(try #require(await f.h.engine.validatedIdentity?.owner.userID))
+            try await signIn(f.h, "OTHER", userID: owner + 1)
+        } else {
+            let epoch = f.h.snapshot.courses.rootEpoch
+            #expect(f.h.engine.submit(.setRoot(other.path)) == .ok)
+            await f.h.until { $0.courses.rootEpoch > epoch }
+        }
+        gate.open()
+        await reading?.value
+        await f.h.until { $0.materials.loadingCourseID == nil && $0.materials.listingCourseIDs.isEmpty }
+        #expect(!f.files.contains { $0.bytes != 0 }, "a listing of the old folder or account")
+        #expect(f.materials.batchRevision == revision)
+    }
+
+    private func signIn(_ h: RunHarness, _ token: String, userID: Int) async throws {
+        h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: userID)))
+        h.install.api.answer(token, userID: userID, .success([remoteCourse(1, "Analisi")]))
+        let epoch = h.snapshot.account.accountEpoch
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback(token), cookies: [])) == .ok)
+        await h.until { $0.account.accountEpoch > epoch }
+    }
+
+    // MARK: Against the sync, over the real coordinator
+
+    /// The run does not fail as busy while a page reads its files: it waits, then completes.
+    @Test(arguments: [false, true]) func aSyncStartedDuringAListingWaitsAndCompletes(automatic: Bool) async throws {
+        let gate = PlainGate()
+        let (held, continuation) = AsyncStream.makeStream(of: Void.self)
+        let real = try await RealRun.make(files: 2, materials: { core in
+            var store = core
+            store.whileListing = { continuation.yield(); await gate.wait() }
+            return store
+        })
+        defer { real.remove() }
+        let h = real.harness
+        if automatic { await h.enableAutomaticSync() }
+        #expect(await h.run(.showMaterials(courseID: 1)) == .ok)
+        for await _ in held { break }
+        if automatic { #expect(await h.tick() == .ok) } else { #expect(h.engine.submit(.startSync(.all)) == .ok) }
+        await h.until { $0.sync.isActive }
+        // The page's own read holds the folder under the one name a run waits for.
+        let holding = await real.services.gate.currentOperation()
+        if case .listingMaterials? = holding {} else { Issue.record("the listing holds \(String(describing: holding))") }
+        #expect(real.upstream.downloadCount == 0 && h.snapshot.sync.recentRuns.isEmpty)
+        gate.open()
+        await h.untilRuns(1)
+        let end = try #require(h.snapshot.sync.recentRuns.first)
+        #expect(end.trigger == (automatic ? .automatic : .manual) && end.outcome == .completed(conflicts: 0, failures: 0))
+        #expect(real.upstream.downloadCount == 2)
+    }
+
+    /// Moodle changes a file the student had moved to the Trash: the sync says so, and the page on screen shows it.
+    @Test func aSyncBringsTheExcludedNoticeAndReadsThePageAgain() async throws {
+        let real = try await RealRun.make(files: 1)
+        defer { real.remove() }
+        let h = real.harness
+        await h.runToEnd(ends: 1)
+        #expect(await h.run(.showMaterials(courseID: 1)) == .ok)
+        await h.until { $0.materials.files[1]?.count == 1 }
+        let id = try #require(h.snapshot.materials.files[1]?.first?.id)
+        #expect(await h.run(.changeMaterial(courseID: 1, id: id, .trash)) == .ok)
+        await h.until { !$0.materials.isBusy && $0.materials.loadingCourseID == nil }
+        #expect(h.snapshot.materials.files[1]?.first?.updatedOnMoodle == false)
+
+        real.upstream.set(0, RunUpstream.text(0, size: 8, version: 2))
+        await h.runToEnd(ends: 2)
+        await h.until { $0.materials.loadingCourseID == nil && $0.materials.files[1]?.first?.updatedOnMoodle == true }
+        #expect(h.snapshot.sync.excludedUpdates.map(\.remoteID) == [id])
+        #expect(h.snapshot.materials.files[1]?.first?.remoteUpdatedAt != nil)
+        #expect(real.contents(0) == nil, "an excluded file is never downloaded again")
     }
 
     // MARK: The engine's own rules
@@ -396,5 +589,39 @@ final class FakeMaterialsStore: MaterialsStore, @unchecked Sendable {
         if let error = lock.withLock({ actionFailure }) { throw error }
         if case .undo = action { return nil }
         return undo
+    }
+}
+
+/// The real Core, held once after its work is done and before the engine has the answer.
+final class HeldMaterialsStore: MaterialsStore, @unchecked Sendable {
+    private let core: any MaterialsStore
+    private let lock = NSLock()
+    private var listingGate: PlainGate?
+    private var actionGate: PlainGate?
+    private let heldStream = AsyncStream.makeStream(of: Void.self)
+
+    init(_ core: any MaterialsStore) { self.core = core }
+
+    /// Yields once per call held.
+    var held: AsyncStream<Void> { heldStream.stream }
+    func holdNextListing(_ gate: PlainGate) { lock.withLock { listingGate = gate } }
+    func holdNextAction(_ gate: PlainGate) { lock.withLock { actionGate = gate } }
+
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+        let files = try await core.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)
+        await hold(lock.withLock { defer { listingGate = nil }; return listingGate })
+        return files
+    }
+
+    func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
+        let undo = try await core.perform(action, rootID: rootID, rootPath: rootPath)
+        await hold(lock.withLock { defer { actionGate = nil }; return actionGate })
+        return undo
+    }
+
+    private func hold(_ gate: PlainGate?) async {
+        guard let gate else { return }
+        heldStream.continuation.yield()
+        await gate.wait()
     }
 }

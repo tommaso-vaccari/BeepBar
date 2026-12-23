@@ -49,6 +49,50 @@ import Testing
         await engine.courseRuntime.rootTask?.value
     }
 
+    // MARK: The saved course list
+
+    @Test func theSavedListIsNotReadUntilTheHostAsks() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        let (engine, recorder) = await start(install)
+        #expect(engine.snapshot().courses.courses.isEmpty)
+        #expect(engine.snapshot().courses.freshness == .unknown)
+        #expect(install.scopes.log.isEmpty)
+        await helpers.askForSavedCourses(engine, recorder)
+        #expect(engine.snapshot().courses.courses.map(\.folder) == ["Analisi I"])
+        guard case .saved = engine.snapshot().courses.freshness else {
+            Issue.record("not the saved list: \(engine.snapshot().courses.freshness)")
+            return
+        }
+    }
+
+    @Test func aSavedListReadThatEndsAfterMoodleAnsweredChangesNothing() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        try await install.save([remoteCourse(9, "Vecchio")], token: "A")
+        answer(install)
+        let (engine, recorder) = await start(install)
+        let gate = PlainGate()
+        install.scopes.holdNextScopeRead(gate)
+        #expect(engine.submit(.loadSavedCourses) == .ok)
+        for await call in install.scopes.started where call == "scopes" { break }
+        await refreshed(engine, recorder)
+        gate.open()
+        await engine.settleLaunch()
+        #expect(engine.snapshot().courses.freshness == .current)
+        #expect(engine.snapshot().courses.courses.map(\.id) == [1, 2])
+    }
+
+    @Test func aHostWithoutASavedListIsToldSo() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        var platform = install.platform()
+        platform.courseListCache = nil
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
+        #expect(engine.submit(.loadSavedCourses) == .unsupported)
+    }
+
     // MARK: Launch recovery
 
     @Test func anInterruptedRenameIsRepairedAtTheNextLaunch() async throws {

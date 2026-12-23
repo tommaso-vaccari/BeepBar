@@ -97,6 +97,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var holdScopes = false
     private var recoveryGate: PlainGate?
     private var recoveryFails = false
+    private var nextScopesGate: PlainGate?
     private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
     private var failScopes: (any Error)?
@@ -141,6 +142,8 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     /// "scopes", "upsert:<id>:<enabled>" and "upsert-done:<id>" in call order.
     var log: [String] { lock.withLock { events } }
     func holdScopeReads() { lock.withLock { holdScopes = true } }
+    /// Holds only the next read until the gate opens.
+    func holdNextScopeRead(_ gate: PlainGate) { lock.withLock { nextScopesGate = gate } }
     func failScopeReads(with error: any Error = Injected()) { lock.withLock { failScopes = error } }
     /// Holds the next `count` upserts until `releaseUpsert`.
     func holdNextUpserts(_ count: Int) { lock.withLock { holdUpserts = count } }
@@ -194,6 +197,10 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }
         startedContinuation.yield("scopes")
         if let fail { throw fail }
+        await lock.withLock { () -> PlainGate? in
+            defer { nextScopesGate = nil }
+            return nextScopesGate
+        }?.wait()
         if hold {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 let already = lock.withLock { () -> Bool in

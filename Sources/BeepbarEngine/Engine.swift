@@ -43,6 +43,10 @@ public enum EngineCommand: Sendable, Equatable {
     case credentialStorageFailed(CredentialStoreError, epoch: UInt64)
     /// Asks Moodle for the enrolled courses; the confirmed list replaces a saved one (#98).
     case refreshCourses
+    /// The host is about to show the courses (4.0.x restores when the window opens): the list saved at
+    /// an earlier launch is read and shown while nothing newer is on screen. Never read otherwise, so a
+    /// menu bar that stays closed costs no read. `.unsupported` without a course list cache.
+    case loadSavedCourses
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
@@ -483,6 +487,8 @@ public actor BeepbarEngine {
             guard !current.sync.isActive, !current.isMovingFolders else { return .busy }
         case .expireCredential, .credentialStorageFailed:
             break
+        case .loadSavedCourses:
+            guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
             guard box.read().account.state == .connected else { return .notSignedIn }
@@ -711,6 +717,13 @@ public actor BeepbarEngine {
                 loseAccount()
                 event = .account
             }
+        case .loadSavedCourses:
+            // Not awaited: the commands behind it must be able to make the read stale.
+            let previous = courseRuntime.savedListTask
+            courseRuntime.savedListTask = Task { [weak self] in
+                await previous?.value
+                await self?.restoreSavedCourseList()
+            }
         case .refreshCourses:
             let outcome = beginRefresh()
             rejection = outcome.rejection
@@ -822,6 +835,7 @@ public actor BeepbarEngine {
             // A refresh in the middle of `restoreScopes` is not awaited; at most one write can still land,
             // because `isCurrent` checks `isShutDown` before each write.
             await courseRuntime.rootTask?.value
+            await courseRuntime.savedListTask?.value
             await stopOrganize()
             await stopModuleFolders()
             await stopMaterials()
@@ -1010,6 +1024,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .wait: "wait"
         case .completeLogin: "completeLogin"
         case .refreshCourses: "refreshCourses"
+        case .loadSavedCourses: "loadSavedCourses"
         case .setCourseEnabled: "setCourseEnabled"
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"

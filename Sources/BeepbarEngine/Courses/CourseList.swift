@@ -67,6 +67,8 @@ struct CourseRuntime {
     var renameSerial: UInt64 = 0
     var restoreAttemptEpoch: UInt64?
     var rootTask: Task<Void, Never>?
+    /// The last `.loadSavedCourses`.
+    var savedListTask: Task<Void, Never>?
     var renameTask: Task<Void, Never>?
     /// The refresh in flight, so a run (#457) can wait for the list it needs.
     var refreshTask: Task<Void, Never>?
@@ -378,6 +380,7 @@ extension BeepbarEngine {
     /// Resolves once the start-up restore and every saved-list operation it issued have finished.
     func settleLaunch() async {
         await launchBox.get()?.value
+        await courseRuntime.savedListTask?.value
         await settleCourseListIO()
     }
 
@@ -428,9 +431,8 @@ extension BeepbarEngine {
         }
     }
 
-    /// Local work at start, never the network: ages out an expired file, deletes the list of an
-    /// account that is gone, or shows the saved list. The restore happens before any refresh, so the
-    /// list is on screen without waiting for Moodle (#98).
+    /// Local work at start, never the network: ages out an expired file and deletes the list of an
+    /// account that is gone. Showing the saved list waits for the host (`.loadSavedCourses`).
     func launchCourses() async {
         guard platform.courseListCache != nil else { return }
         let now = platform.clock.now()
@@ -438,8 +440,6 @@ extension BeepbarEngine {
         if state.account.state == .notConnected {
             let epoch = Int(state.account.accountEpoch)
             _ = enqueueCourseListIO { store in try? await store.delete(retiringEpochsBelow: epoch) }
-        } else {
-            await restoreSavedCourseList()
         }
     }
 

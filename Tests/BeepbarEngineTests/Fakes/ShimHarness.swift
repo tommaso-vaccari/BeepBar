@@ -5,16 +5,27 @@ import Testing
 
 import BeepbarHeadlessSwift
 
+#if os(Windows)
+let shimRoot = "C:\\picked"
+#else
+let shimRoot = "/picked"
+#endif
+
 /// A C ABI engine over fakes, on any platform: what `beepbar_engine_create` does on Windows, with its own slot.
 final class ShimHarness: @unchecked Sendable {
     let slot: EngineSlot
     let fakes: FakePlatform
     let api = FakeCourseAPI()
     let access = FakeRootAccess()
+    /// Replaces `access` when a test needs to know the resolution started.
+    var rootAccess: (any RootAccess)?
     let runner = FakeSyncRunner()
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
     let settingsFile = CountingSettingsFile()
+    /// One element per delivered RUN_ENDED, after `record`. Waiting on it cannot miss one, as a wait on a
+    /// generation can: several events share a generation.
+    let runsEnded = AsyncStream.makeStream(of: Void.self)
 
     init(slot: EngineSlot = EngineSlot(), token: String? = nil) {
         self.slot = slot
@@ -28,7 +39,7 @@ final class ShimHarness: @unchecked Sendable {
         return EngineEnvironment(
             clock: fakes.clock, log: fakes.log, network: fakes.network, power: fakes.power, credentials: fakes.credentials,
             settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
-            courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: access,
+            courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
             syncRunner: { [runner] _ in runner })
     }
 
@@ -67,8 +78,10 @@ final class ShimHarness: @unchecked Sendable {
         let handle = try #require(engineHandle(engine))
         let recorder = EventRecorder()
         let gate = handle.gate
+        let ended = runsEnded.continuation
         handle.engine.setObserver { event, generation in
             gate.deliver(event, generation)
+            if event == .runEnded { ended.yield() }
             recorder.record(event, generation)
         }
         return recorder
@@ -89,6 +102,15 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     /// Folders `createOwnedRoot` refuses when it requires an empty one.
     var nonEmptyPaths: Set<String> = []
 
+    /// Records `path` as the folder of another account.
+    func give(_ path: String, to owner: SyncRootOwner) {
+        lock.withLock {
+            let id = UUID()
+            roots[path] = id
+            owners[id] = owner
+        }
+    }
+
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID {
         lock.withLock {
             let id = roots[root.path] ?? UUID()
@@ -96,6 +118,7 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
             return id
         }
     }
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool { true }
     func scopes(rootID: UUID) async throws -> [SyncScope] { lock.withLock { (rows[rootID]?.values).map(Array.init) ?? [] } }
     func upsertScope(_ scope: SyncScope) async throws { lock.withLock { rows[scope.rootID, default: [:]][scope.courseID] = scope } }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}

@@ -47,6 +47,9 @@ struct LeasedCourseScopes: CourseScopeStore {
     let store: Leased<any CourseScopeStore>
 
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await store.value.adoptRoot(root) }
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool {
+        try await store.value.recoverRoot(rootID: rootID, rootPath: rootPath)
+    }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await store.value.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await store.value.upsertScope(scope) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
@@ -113,9 +116,12 @@ package struct EngineEnvironment: Sendable {
     package var courseScopes: any CourseScopeStore
     package var rootAccess: any RootAccess
     package var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
+    /// The sync database behind `courseScopes`, which the agent CLI reads and never writes.
+    package var database: SyncDatabase?
 
     package init(
-        clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner
+        clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner,
+        database: SyncDatabase? = nil
     ) {
         self.clock = clock
         self.log = log
@@ -129,6 +135,7 @@ package struct EngineEnvironment: Sendable {
         self.courseScopes = courseScopes
         self.rootAccess = rootAccess
         self.syncRunner = syncRunner
+        self.database = database
     }
 
     /// The engine's platform, with `lease` held by everything that writes the data directory.
@@ -159,7 +166,8 @@ package enum EngineFactory {
     /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
     /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
     package static func make(
-        language: AppLanguage, slot: EngineSlot, environment: () throws -> EngineEnvironment
+        language: AppLanguage, slot: EngineSlot, downloadsFolder: URL? = nil, logFile: URL? = nil,
+        environment: () throws -> EngineEnvironment
     ) -> Result<EngineHandle, EngineCreateError> {
         guard slot.claim() else { return .failure(EngineCreateError(.busy)) }
         let lease = EngineSlotLease(slot)
@@ -167,6 +175,12 @@ package enum EngineFactory {
         let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
         let gate = EngineObserverGate()
         engine.setObserver { event, generation in gate.deliver(event, generation) }
-        return .success(EngineHandle(engine: engine, gate: gate))
+        // It holds the leased settings, so the slot stays claimed while a command still runs.
+        let cli = AgentCLI(
+            engine: engine, database: environment.database,
+            downloadsFolder: downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true),
+            logFile: logFile)
+        let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }
+        return .success(EngineHandle(engine: engine, gate: gate, cli: bridge))
     }
 }

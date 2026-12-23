@@ -33,3 +33,61 @@ public func beepbarAccountCompleteLogin(_ engine: UnsafeMutableRawPointer?, _ ca
 public func beepbarAccountSignOut(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     submit(.signOut, to: engine)
 }
+
+// MARK: Courses and root
+
+@_cdecl("beepbar_root_set")
+public func beepbarRootSet(_ engine: UnsafeMutableRawPointer?, _ absolutePath: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: absolutePath).map { .setRoot($0) } }
+}
+
+@_cdecl("beepbar_course_refresh")
+public func beepbarCourseRefresh(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.refreshCourses, to: engine)
+}
+
+@_cdecl("beepbar_course_set_enabled")
+public func beepbarCourseSetEnabled(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ enabled: Int32) -> Int32 {
+    submit(to: engine) { boolean(enabled).map { .setCourseEnabled(id: courseID, enabled: $0) } }
+}
+
+@_cdecl("beepbar_course_rename_folder")
+public func beepbarCourseRenameFolder(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ name: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: name).map { .renameCourseFolder(id: courseID, name: $0) } }
+}
+
+/// ABI booleans are exactly 0 or 1.
+private func boolean(_ value: Int32) -> Bool? {
+    switch value {
+    case 0: false
+    case 1: true
+    default: nil
+    }
+}
+
+// MARK: Agent access
+
+/// The only way to change "Allow agents": no command of the agent CLI does.
+@_cdecl("beepbar_settings_set_agent_access")
+public func beepbarSettingsSetAgentAccess(_ engine: UnsafeMutableRawPointer?, _ enabled: Int32) -> Int32 {
+    submit(to: engine) { boolean(enabled).map { .updateSettings([.agentAccess($0)]) } }
+}
+
+// MARK: Sync runs
+
+@_cdecl("beepbar_engine_sync_start")
+public func beepbarEngineSyncStart(_ engine: UnsafeMutableRawPointer?, _ scope: Int32, _ courseID: Int64) -> Int32 {
+    submit(to: engine) {
+        // BEEPBAR_SCOPE_ALL takes no course; BEEPBAR_SCOPE_COURSE takes one.
+        switch (scope, courseID) {
+        case (0, 0): .startSync(.all)
+        case (1, 1...): .startSync(.course(courseID))
+        default: nil
+        }
+    }
+}
+
+@_cdecl("beepbar_engine_sync_cancel")
+public func beepbarEngineSyncCancel(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.cancelSync, to: engine)
+}

@@ -1,7 +1,7 @@
 import BeepbarCore
 import Foundation
 
-// `download` and `operations`: files copied outside the sync (#599's exporter), one operation at a
+// `download` and the download side of `operations`: files copied outside the sync (#599's exporter), one operation at a
 // time. Nothing here writes to the sync database or to the sync folder.
 
 extension AgentCLI {
@@ -37,14 +37,20 @@ extension AgentCLI {
             }
         }
 
+        var summary: [String: Any] {
+            ["operationId": id.uuidString, "kind": "download", "state": state, "bytes": bytes, "files": items.count]
+        }
+
         var fields: [String: Any] {
-            ["operationId": id.uuidString, "state": state, "bytes": bytes, "items": items.map { AgentCLI.fields($0) }]
+            ["operationId": id.uuidString, "kind": "download", "state": state, "bytes": bytes, "items": items.map { AgentCLI.fields($0) }]
         }
     }
 
     private struct DayUsage: Codable {
+        /// The operation the bytes belong to.
+        var id: UUID?
         let at: Date
-        let bytes: Int64
+        var bytes: Int64
     }
 
     /// What one request asks for, worked out before anything is written.
@@ -77,7 +83,9 @@ extension AgentCLI {
             ])
         }
         // No suspension from here to the start of the task, so two commands cannot both pass.
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         guard !operations.contains(where: { $0.state == "running" }) else { throw AgentCLIError.busy }
+        guard usedToday() + preview.bytesToDownload <= Self.maximumBytesPerDay else { throw AgentCLIError.limitExceeded }
         let needed = preview.results.contains { $0.status == .planned }
         var operation = DownloadOperation(id: UUID(), items: plan.items, bytes: preview.bytesToDownload, state: needed ? "running" : "done")
         if !needed {
@@ -88,6 +96,8 @@ extension AgentCLI {
             }
             let pending = plan
             let id = operation.id
+            // Charged before the first byte, so that quitting midway cannot lift the day's limit.
+            reserve(preview.bytesToDownload, for: id)
             operation.task = Task { await self.run(id, plan: pending, with: exporter, syncRoots: roots, session: session) }
         }
         operations.append(operation)
@@ -95,20 +105,6 @@ extension AgentCLI {
             operations.remove(at: index)
         }
         return try await operationReport(id: operation.id, wait: request.wait)
-    }
-
-    func operationReport(id: UUID?, wait: Bool) async throws -> AgentCLIResponse {
-        guard let id else {
-            return .success([
-                "items": operations.reversed().map { operation -> [String: Any] in
-                    ["operationId": operation.id.uuidString, "state": operation.state, "bytes": operation.bytes, "files": operation.items.count]
-                },
-                "total": operations.count, "nextOffset": NSNull(),
-            ])
-        }
-        if wait { await operations.first(where: { $0.id == id })?.task?.value }
-        guard let operation = operations.first(where: { $0.id == id }) else { throw AgentCLIError.notFound }
-        return .success(operation.fields, exitCode: operation.exitCode)
     }
 
     /// The account or site changed: its downloads stop and are not shown to the next one.
@@ -203,11 +199,12 @@ extension AgentCLI {
     private func run(_ id: UUID, plan: Plan, with exporter: MaterialExporter, syncRoots: [URL], session: Session) async {
         var plan = plan
         var state = "done"
-        var downloaded: Int64 = 0
+        // An export that throws attempted nothing.
+        var transferred: Int64 = 0
         do {
             let report = try await exporter.export(plan.files, syncRoots: syncRoots, token: session.token)
             apply(report, to: &plan)
-            downloaded = report.results.reduce(0) { $0 + ($1.status == .downloaded ? $1.size : 0) }
+            transferred = report.transferredBytes
             if report.results.contains(where: { $0.status == .cancelled }) { state = "cancelled" }
         } catch {
             state = error is CancellationError ? "cancelled" : "failed"
@@ -217,7 +214,7 @@ extension AgentCLI {
             }
         }
         if state == "done", plan.items.contains(where: { $0.status == "failed" }) { state = "partial" }
-        charge(downloaded)
+        settleUsage(of: id, transferred: transferred)
         log("download_finished", ids: plan.items.map(\.id), outcome: state)
         guard let index = operations.firstIndex(where: { $0.id == id }) else { return }
         operations[index].items = plan.items
@@ -252,9 +249,21 @@ extension AgentCLI {
 
     private func usedToday() -> Int64 { recentUsage().reduce(0) { $0 + max(0, $1.bytes) } }
 
-    private func charge(_ bytes: Int64) {
+    private func reserve(_ bytes: Int64, for id: UUID) {
         guard bytes > 0 else { return }
-        let usage = recentUsage() + [DayUsage(at: dependencies.now(), bytes: bytes)]
+        save(recentUsage() + [DayUsage(id: id, at: dependencies.now(), bytes: bytes)])
+    }
+
+    /// Gives back the part of a reservation that was never transferred.
+    private func settleUsage(of id: UUID, transferred: Int64) {
+        var usage = recentUsage()
+        guard let index = usage.firstIndex(where: { $0.id == id }) else { return }
+        usage[index].bytes = min(usage[index].bytes, max(transferred, 0))
+        if usage[index].bytes == 0 { usage.remove(at: index) }
+        save(usage)
+    }
+
+    private func save(_ usage: [DayUsage]) {
         if let data = try? JSONEncoder().encode(usage) { dependencies.saveUsage(data) }
     }
 

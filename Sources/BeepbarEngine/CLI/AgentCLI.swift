@@ -74,6 +74,11 @@ public struct AgentCLIDependencies: Sendable {
     public var saveUsage: @Sendable (Data) -> Void
     /// `nil`: nothing is logged.
     public var logFile: URL?
+    /// Changes one course's selection by the rules of the menu, or with the last argument false
+    /// only says what would happen. The third is the account epoch the request belongs to.
+    public var selectCourse: @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool)
+    /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
+    public var enrolmentHost: AgentCLIEnrolmentHost?
 
     public init(
         context: @escaping @Sendable () -> AgentCLIContext,
@@ -87,7 +92,9 @@ public struct AgentCLIDependencies: Sendable {
         downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader,
         loadUsage: @escaping @Sendable () -> Data?,
         saveUsage: @escaping @Sendable (Data) -> Void,
-        logFile: URL?
+        logFile: URL?,
+        selectCourse: @escaping @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool),
+        enrolmentHost: AgentCLIEnrolmentHost?
     ) {
         self.context = context
         self.token = token
@@ -101,6 +108,8 @@ public struct AgentCLIDependencies: Sendable {
         self.loadUsage = loadUsage
         self.saveUsage = saveUsage
         self.logFile = logFile
+        self.selectCourse = selectCourse
+        self.enrolmentHost = enrolmentHost
     }
 }
 
@@ -108,7 +117,7 @@ public struct AgentCLIDependencies: Sendable {
 /// answer is kept in memory for `cacheLifetime`, for the account and site it was read for only.
 public actor AgentCLI {
     /// Settings key of "Allow agents"; absent means off.
-    public static let allowedSettingsKey = EngineSettings.Key.prefix + "agent-access.v1"
+    public static let allowedSettingsKey = EngineSettings.Key.agentAccess
     /// Long enough for a listing over more courses than one minute of requests can read to finish
     /// on a second try.
     static let cacheLifetime: TimeInterval = 300
@@ -128,7 +137,7 @@ public actor AgentCLI {
         let api: any AgentCLIMoodle
     }
 
-    private enum Key: Hashable {
+    enum Key: Hashable {
         case userID
         case enrolled
         case search(String, page: Int)
@@ -151,7 +160,7 @@ public actor AgentCLI {
         }
     }
 
-    private struct Entry {
+    struct Entry {
         let value: any Sendable
         let fetchedAt: Date
         /// Rows held, for `cachedRowsCapacity`; 0 for anything else.
@@ -163,13 +172,27 @@ public actor AgentCLI {
     /// Download operations of this account, oldest first.
     var operations: [DownloadOperation] = []
     private var api: (any AgentCLIMoodle)?
-    private var cache: [Key: Entry] = [:]
-    private var throttle = AgentCLIThrottle()
+    var cache: [Key: Entry] = [:]
+    var throttle = AgentCLIThrottle()
+    /// Enrolments asked in this run of the app, oldest first.
+    var enrolments: [Enrolment] = []
+    /// When a confirmation was asked, over the last hour, whatever the account.
+    var confirmationsAsked: [Date] = []
+    /// Set by `shutdown()`. Checked right before anything that outlives its command is started.
+    private(set) var isShutDown = false
     private var isRequesting = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
     public init(dependencies: AgentCLIDependencies) {
         self.dependencies = dependencies
+    }
+
+    /// The engine is going: downloads stop and pending dialogs are cancelled. For good: a command
+    /// still on the actor, or one that arrives later, starts nothing.
+    package func shutdown() {
+        isShutDown = true
+        dropOperations()
+        dropEnrolments()
     }
 
     /// `argvJSON` is a JSON array of strings, the arguments after the program name.
@@ -182,10 +205,11 @@ public actor AgentCLI {
         let context = dependencies.context()
         var session: Session?
         do {
+            guard !isShutDown else { throw AgentCLIError.cancelled }
             let command = try AgentCLICommand(arguments)
             guard context.isAllowed else { throw AgentCLIError.agentAccessDisabled }
-            // Until the app can ask the user (#602) no enrolment is possible, whatever the account.
-            if case .enrol = command { throw AgentCLIError.enrolmentUnavailable }
+            // Where the app cannot ask the user (#602) no enrolment is possible, whatever the account.
+            if case .enrol = command, dependencies.enrolmentHost == nil { throw AgentCLIError.enrolmentUnavailable }
             let current = try open(context)
             session = current
             let response: AgentCLIResponse
@@ -195,7 +219,9 @@ public actor AgentCLI {
             case .materials(let request): response = try await materials(request, in: current)
             case .download(let request): response = try await download(request, in: current)
             case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait)
-            case .enrol: throw AgentCLIError.enrolmentUnavailable
+            case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)
+            case .selectCourse(let id, let enabled, let dryRun):
+                response = try await selectCourse(id, enabled: enabled, dryRun: dryRun, in: current)
             }
             try requireCurrent(current)
             log(command, outcome: "exit \(response.exitCode)", context: context)
@@ -225,6 +251,7 @@ public actor AgentCLI {
             cache = [:]
             api = nil
             dropOperations()
+            dropEnrolments()
         }
         guard context.account == .connected else {
             cache = [:]
@@ -249,7 +276,7 @@ public actor AgentCLI {
 
     /// The cached answer, or one request for it. Requests wait their turn, and a command that waited
     /// takes what the one before it fetched.
-    private func fetch<Value: Sendable>(
+    func fetch<Value: Sendable>(
         _ key: Key, in session: Session, refresh: Bool = false, weight: (Value) -> Int = { _ in 0 },
         _ load: @Sendable (any AgentCLIMoodle, String) async throws -> Value
     ) async throws -> (value: Value, fetchedAt: Date) {
@@ -259,6 +286,7 @@ public actor AgentCLI {
         if !refresh, let hit: (Value, Date) = cached(key, in: session) { return hit }
         try Task.checkCancellation()
         try requireCurrent(session)
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         try throttle.record(at: dependencies.now())
         let value = try await load(session.api, session.token)
         try requireCurrent(session)
@@ -291,7 +319,7 @@ public actor AgentCLI {
         }
     }
 
-    private func acquire() async {
+    func acquire() async {
         if !isRequesting {
             isRequesting = true
             return
@@ -299,7 +327,7 @@ public actor AgentCLI {
         await withCheckedContinuation { waiting.append($0) }
     }
 
-    private func release() {
+    func release() {
         if waiting.isEmpty { isRequesting = false }
         else { waiting.removeFirst().resume() }
     }
@@ -343,10 +371,15 @@ public actor AgentCLI {
     /// Self enrolment instances asked for their details; a course has one or two.
     private static let maximumEnrolmentDetails = 5
 
-    private func courseInfo(_ id: Int64, in session: Session) async throws -> AgentCLIResponse {
+    /// The course, which Moodle may hide from the user.
+    func discoveredCourse(_ id: Int64, in session: Session) async throws -> (value: DiscoveredCourse, fetchedAt: Date) {
         let course = try await fetch(.course(id), in: session) { try await $0.fetchCourses(ids: [id], token: $1) }
         guard let found = course.value.first(where: { $0.id == id }) else { throw AgentCLIError.notFound }
-        let enrolled = try await enrolledCourses(in: session).value.contains { $0.id == id }
+        return (found, course.fetchedAt)
+    }
+
+    /// The course's enrolment methods, the self enrolment ones with whether they ask for a key.
+    func enrolmentDetails(_ id: Int64, in session: Session) async throws -> (value: [EnrolmentDetail], fetchedAt: Date) {
         let methods = try await fetch(.enrolment(id), in: session) { api, token in
             try await api.fetchEnrolmentMethods(courseID: id, token: token).map { EnrolmentDetail(method: $0, keyRequired: nil) }
         }
@@ -363,12 +396,19 @@ public actor AgentCLI {
                 // The method is listed; whether it takes a key stays unknown (`null`).
             }
         }
-        var fields = Self.fields(found, enrolled: enrolled)
+        return (details, methods.fetchedAt)
+    }
+
+    private func courseInfo(_ id: Int64, in session: Session) async throws -> AgentCLIResponse {
+        let course = try await discoveredCourse(id, in: session)
+        let enrolled = try await enrolledCourses(in: session).value.contains { $0.id == id }
+        let details = try await enrolmentDetails(id, in: session)
+        var fields = Self.fields(course.value, enrolled: enrolled)
         fields["url"] = MoodleSite.site(id: session.scope.siteID).baseURL.appending(path: "course/view.php").absoluteString + "?id=\(id)"
         return .success([
             "course": fields,
-            "enrolment": details.map(Self.fields),
-            "fetchedAt": Self.text(min(course.fetchedAt, methods.fetchedAt)),
+            "enrolment": details.value.map(Self.fields),
+            "fetchedAt": Self.text(min(course.fetchedAt, details.fetchedAt)),
         ])
     }
 
@@ -376,6 +416,23 @@ public actor AgentCLI {
         try await fetch(.listing(courseID), in: session, refresh: refresh, weight: { $0.rows.count }) {
             Listing(courseID: courseID, contents: try await $0.fetchContents(courseID: courseID, token: $1))
         }
+    }
+
+    private func selectCourse(_ id: Int64, enabled: Bool, dryRun: Bool, in session: Session) async throws -> AgentCLIResponse {
+        let (status, changed) = await dependencies.selectCourse(id, enabled, session.scope.accountEpoch, !dryRun)
+        switch status {
+        case .ok: break
+        case .notFound: throw AgentCLIError.notEnrolled
+        case .busy: throw AgentCLIError.busy
+        case .io: throw AgentCLIError.saveFailed
+        default: throw AgentCLIError.notReady
+        }
+        var payload: [String: Any] = ["courseId": String(id), "enabled": enabled, "changed": changed]
+        if dryRun {
+            payload["dryRun"] = true
+            payload["confirmationRequired"] = false
+        }
+        return .success(payload)
     }
 
     private func materials(_ request: AgentCLIMaterialsRequest, in session: Session) async throws -> AgentCLIResponse {
@@ -420,7 +477,7 @@ public actor AgentCLI {
 
     // MARK: Output
 
-    private struct EnrolmentDetail: Sendable {
+    struct EnrolmentDetail: Sendable {
         let method: EnrolmentMethod
         var keyRequired: Bool?
     }

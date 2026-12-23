@@ -16,6 +16,8 @@ final class FakeMoodle: AgentCLIMoodle, @unchecked Sendable {
     var failure: (any Error)?
     /// Runs inside a contents request.
     var duringContents: (@Sendable () -> Void)?
+    /// Suspends a contents request until it returns.
+    var holdContents: (@Sendable () async -> Void)?
 
     var calls: [String] { lock.withLock { log } }
 
@@ -58,6 +60,7 @@ final class FakeMoodle: AgentCLIMoodle, @unchecked Sendable {
 
     func fetchContents(courseID: Int64, token: String) async throws -> RemoteCourseContents {
         try called("contents \(courseID)")
+        await holdContents?()
         duringContents?()
         return contents[courseID] ?? RemoteCourseContents(sections: [], issueCount: 0)
     }
@@ -67,7 +70,13 @@ final class World: @unchecked Sendable {
     private let lock = NSLock()
     private var current = AgentCLIContext(
         language: .english, isAllowed: true, siteID: "polimi", account: .connected, accountEpoch: 1, root: nil)
-    private var time = Date(timeIntervalSinceReferenceDate: 0)
+    let clock = FakeClock(now: Date(timeIntervalSinceReferenceDate: 0))
+    /// What the engine answers to `courses enable|disable`.
+    var selection: (EngineStatus, changed: Bool) = (.ok, true)
+    var selections: [String] = []
+    var enrolmentHost: AgentCLIEnrolmentHost?
+    /// Handed to the next CLI, which alone keeps it: what holds the CLI holds it.
+    var lease: EngineSlotLease?
     private var rejected: [UInt64] = []
     let moodle = FakeMoodle()
     var synced: [String: Baseline] = [:]
@@ -84,8 +93,11 @@ final class World: @unchecked Sendable {
     private var served: [String] = []
     var downloads: [String] { lock.withLock { served } }
 
+    /// Replaces the server that answers every file.
+    var brokenDownloader: RemoteDownloader?
+
     var downloader: RemoteDownloader {
-        RemoteDownloader(transport: FixtureHTTPTransport(response: { request in
+        brokenDownloader ?? RemoteDownloader(transport: FixtureHTTPTransport(response: { request in
             self.lock.withLock { self.served.append(request.url!.lastPathComponent) }
             self.duringDownload?()
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!
@@ -98,16 +110,23 @@ final class World: @unchecked Sendable {
         set { lock.withLock { current = newValue } }
     }
     var rejectedEpochs: [UInt64] { lock.withLock { rejected } }
-    func advance(_ seconds: TimeInterval) { lock.withLock { time += seconds } }
+    func advance(_ seconds: TimeInterval) { clock.advance(by: seconds) }
 
     func makeCLI() -> AgentCLI {
-        AgentCLI(dependencies: AgentCLIDependencies(
-            context: { self.context }, token: { "secret-token" }, now: { self.lock.withLock { self.time } },
+        let held = lease
+        lease = nil
+        return AgentCLI(dependencies: AgentCLIDependencies(
+            context: { self.context }, token: { "secret-token" }, now: { self.clock.now() },
             moodle: { _ in self.moodle }, syncedFiles: { _ in self.synced }, registeredRoots: { self.registered },
             tokenRejected: { epoch in self.lock.withLock { self.rejected.append(epoch) } },
             exportFolder: { self.exports.appendingPathComponent("files", isDirectory: true) },
-            downloader: { _ in self.downloader }, loadUsage: { self.usageRecords }, saveUsage: { self.usageRecords = $0 },
-            logFile: logFile))
+            downloader: { _ in self.downloader }, loadUsage: { [held] in _ = held; return self.usageRecords }, saveUsage: { self.usageRecords = $0 },
+            logFile: logFile,
+            selectCourse: { id, enabled, epoch, apply in
+                self.lock.withLock { self.selections.append("\(id) \(enabled) \(epoch) \(apply)") }
+                return self.selection
+            },
+            enrolmentHost: enrolmentHost))
     }
 }
 

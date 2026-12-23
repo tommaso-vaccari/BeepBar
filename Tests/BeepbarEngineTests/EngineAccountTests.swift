@@ -132,7 +132,7 @@ struct EngineAccountTests {
             #expect(engine.snapshot().account == expected)
             #expect(engine.snapshot().lastRejection == nil)
         }
-        #expect(recorder.recorded.map(\.event) == [.account, .status, .status, .status], "only a changed account is announced")
+        #expect(recorder.recorded.map(\.event) == [.account, .account, .account, .account], "every attempt is announced (#464)")
         #expect(fakes.credentials.saves == 0 && fakes.validator.calls == 0, "the validator is never called")
     }
 

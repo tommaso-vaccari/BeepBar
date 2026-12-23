@@ -362,6 +362,35 @@ struct EngineOrganizeTests {
         #expect(try await s.layout() == .week)
     }
 
+    /// A sign-in accepted before the reservation and refused by the engine after it is still one of the
+    /// host's attempts: numbered, and announced on `.account` though the account did not change.
+    @Test func aSignInRefusedAsBusyIsCountedAndAnnounced() async throws {
+        let s = try await Synced.make()
+        defer { s.remove() }
+        await s.open()
+        _ = try await s.plan()
+        let h = s.h
+        let clock = h.install.fakes.clock
+        let attempts = h.snapshot.signIn.attempts
+        let announced = h.tap.count(.account)
+        s.folders.set {
+            $0.beforeAdmission = {
+                let waiting = clock.requestedDeadlines.count
+                #expect(h.engine.submit(.wait(until: clock.now().addingTimeInterval(5))) == .ok)
+                while clock.requestedDeadlines.count == waiting, !Task.isCancelled { await Task.yield() }
+                #expect(h.engine.submit(.completeLogin(callbackURL: URL(string: "beepbar://token=x")!, cookies: [])) == .ok)
+            }
+            $0.afterAdmission = {
+                clock.advance(by: 6)
+                await h.until { $0.lastRejection == .busy }
+                #expect(h.snapshot.signIn.attempts == attempts + 1 && h.snapshot.signIn.succeeded == nil)
+                #expect(h.tap.count(.account) == announced + 1)
+            }
+        }
+        try await s.apply()
+        #expect(s.sheet?.step == .done && h.snapshot.signIn.attempts == attempts + 1)
+    }
+
     /// A folder registered before the move was reserved is not adopted under it, and the student is told why.
     @Test func aFolderChangeThatEndsDuringTheMoveIsDropped() async throws {
         let s = try await Synced.make(withAccess: true)

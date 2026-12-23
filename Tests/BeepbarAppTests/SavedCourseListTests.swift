@@ -209,7 +209,7 @@ import os
 
     /// Full name wins; otherwise the nonempty parts are joined with normalized whitespace.
     @Test func accountNameNormalization() {
-        let resolve = WeBeepAuthenticationController.normalizedAccountFullName
+        let resolve = WeBeepSiteInfo.normalizedFullName
         #expect(resolve("  Ada   Lovelace ", "ignored", "ignored") == "Ada Lovelace")
         #expect(resolve(" ", " Ada\nMaria ", "  Lovelace ") == "Ada Maria Lovelace")
         #expect(resolve(nil, nil, " Lovelace ") == "Lovelace")

@@ -310,6 +310,30 @@ struct RecordingWatchProgressTests {
         #expect(line(0, 0, 0) == BilingualText("Analisi 2 — nessuna registrazione", "Analisi 2 — no recordings"))
     }
 
+    private func remaining(_ lessons: [(Int?, Double?)]) -> RemainingWatchTime {
+        var result = RemainingWatchTime()
+        for (minutes, watched) in lessons { result.add(minutes: minutes, watched: watched) }
+        return result
+    }
+
+    @Test func remainingWatchTimeAddsFullAndPartLengthsAndRoundsOnce() {
+        #expect(remaining([(90, 0), (90, 0.5)]).text == BilingualText("~2 h", "~2 h"))
+        #expect(remaining([(59, 0)]).text == BilingualText("~59 min", "~59 min"))
+        #expect(remaining([(1, 0.6), (1, 0.6), (1, 0.6)]).roundedMinutes == 1)
+        #expect(remaining([]).text == nil)
+        #expect(remaining([(90, 1)]).text == nil)
+    }
+
+    @Test func remainingWatchTimeWithUnknownLecturesIsALowerBound() {
+        // 179.5 minutes: "~3 h" when complete, but only "at least 2 h" when something is missing.
+        let partial = remaining([(359, 0.5), (nil, 0)])
+        #expect(partial.text == BilingualText("almeno 2 h", "at least 2 h") && partial.unknownCount == 1)
+        #expect(remaining([(91, 0.5), (90, nil)]).text == BilingualText("almeno 45 min", "at least 45 min"))
+        #expect(remaining([(nil, 0), (-1, 0), (90, nil), (90, .nan)]).unknownCount == 4)
+        #expect(remaining([(nil, 0), (90, nil)]).text == nil)
+        #expect(remaining([(nil, 0), (1, 0.5)]).text == nil)
+    }
+
     /// The time-left text shared by the menu bar and the window's course header: nothing when
     /// nothing is left (never "~0 min"), minutes under an hour, rounded hours after. Mutation:
     /// drop the `<= 0` guard and a finished course reads "~0 min" in the window header.

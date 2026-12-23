@@ -1,7 +1,8 @@
 import Foundation
 
 public protocol CredentialStore: Sendable {
-    /// `nil` when nothing is stored; throws `CredentialStoreError.corrupt` for unreadable contents.
+    /// `nil` when nothing is stored; throws `CredentialStoreError.corrupt` for contents that are not a
+    /// token, and `.write` when what is stored cannot be read now.
     func load() throws -> String?
     func save(_ token: String) throws
     func delete() throws

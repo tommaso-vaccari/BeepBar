@@ -387,7 +387,9 @@ private enum WatchlistTransition {
                 courseName: bookmark.courseName, hueIndex: link?.hueIndex ?? 0, courseRank: rank,
                 date: recording.recordedAt, addedAt: linked ? manual.lesson(id: recording.id)?.addedAt : nil,
                 minutes: RecordingsPresentation.minutes(recording.duration),
-                fraction: row.fraction, isDone: row.completed, isNew: isNew(recording), isLinked: linked,
+                fraction: row.fraction,
+                savedFraction: values.entries[RecordingsStudyState.identity(recording)]?.furthest ?? 0,
+                isDone: row.completed, isNew: isNew(recording), isLinked: linked,
                 known: row.known, canEdit: row.checkboxEnabled, unavailable: bookmark.unavailable,
                 extraSearchTerms: [kinds.italian, kinds.english])
         }

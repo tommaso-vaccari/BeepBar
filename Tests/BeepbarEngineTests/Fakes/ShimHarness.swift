@@ -96,6 +96,7 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
             return id
         }
     }
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool { true }
     func scopes(rootID: UUID) async throws -> [SyncScope] { lock.withLock { (rows[rootID]?.values).map(Array.init) ?? [] } }
     func upsertScope(_ scope: SyncScope) async throws { lock.withLock { rows[scope.rootID, default: [:]][scope.courseID] = scope } }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}

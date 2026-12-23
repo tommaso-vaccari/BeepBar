@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -63,7 +64,6 @@ internal sealed partial class SignInWindow : Window
         AutomationProperties.SetLiveSetting(_words, AutomationLiveSetting.Polite);
         _waiting = new Grid
         {
-            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SolidBackgroundFillColorBaseBrush"],
             Children = { new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { new ProgressRing { IsActive = true }, _words } } },
         };
         Grid.SetRow(_web, 1);
@@ -75,8 +75,16 @@ internal sealed partial class SignInWindow : Window
         (_retry.Interval, _retry.IsRepeating) = (TimeSpan.FromSeconds(1), false);
         _retry.Tick += (_, _) => Load();
         MainWindow.Place(this, 920, 720);
-        root.Loaded += (_, _) => Start();
+        root.Loaded += (_, _) => { Colour(); Start(); };
+        root.ActualThemeChanged += (_, _) => Colour();
         Closed += (_, _) => EndBrowser();
+    }
+
+    private void Colour()
+    {
+        var root = (Grid)Content;
+        root.Background = _waiting.Background = Look.Of(root).Brush("Mica");
+        AppWindow.TitleBar.PreferredTheme = root.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
     }
 
     /// <summary>BeepBar is quitting: the window goes at once, and Exit closes it. See <see cref="AppHost.Quit"/>.</summary>

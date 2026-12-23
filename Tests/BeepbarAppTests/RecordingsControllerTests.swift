@@ -2493,16 +2493,14 @@ struct RecordingsControllerTests {
         browser.streamResults["a"] = [.success(stream("a"))]
         controller.play(lesson)
         await settle("playing") { world.player.plays.count == 1 }
-        world.player.tick(at: 5879)
-        #expect(controller.study.contains(lesson))
-        world.player.tick(at: 5880)
+        world.player.tick(at: 5900)
+        world.player.pause(at: 5900)
+        await controller.settleWatchProgress()
+        #expect(controller.study.contains(lesson), "neither a tick nor a pause removes")
+        world.player.close()
         await settle("bookmark removed") { !controller.study.contains(lesson) }
         #expect(controller.watchProgress.entry(for: lesson).furthest >= 0.98)
         #expect(controller.study.contains(recording("b")))
-        controller.toggleWatchlist(lesson, courseName: "A")
-        world.player.pause(at: 5900)
-        await settle("pause saved") { controller.watchProgress.entry(for: lesson).furthest > 0.98 }
-        #expect(controller.study.contains(lesson))
         controller.turnOff()
     }
 
@@ -2514,7 +2512,8 @@ struct RecordingsControllerTests {
         controller.play(lesson.recording)
         await settle("playing") { world.player.plays.count == 1 }
         world.player.tick(at: 100)
-        world.player.pause(at: 5900)
+        world.player.move(to: 5900)
+        world.player.close()
         let saved = try #require(controller.manualLessons.lesson(id: lesson.id))
         #expect(saved.isWatchlisted == !assigned)
         #expect((saved.progress?.furthest ?? 0) >= 0.98)

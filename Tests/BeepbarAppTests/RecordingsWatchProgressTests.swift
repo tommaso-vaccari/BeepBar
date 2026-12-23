@@ -861,6 +861,50 @@ struct RecordingsWatchProgressTests {
         controller.turnOff()
     }
 
+    /// Skipping to the end to look and going back changes nothing: the row follows the last
+    /// position, the lecture is not done and keeps its bookmark (#635). Mutation: keep the
+    /// maximum in the session, or remove the bookmark on the tick.
+    @Test func seekingForwardThenBackThenClosingChangesNothingPermanent() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "A")
+        await play("a", on: controller)
+        world.player.tick(at: 5_940)
+        world.player.tick(at: 0)
+        #expect(controller.watchProgress.fraction(for: recording("a")) == 0)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a")?.completed == nil)
+        #expect((try storedEntry("a")?.furthest ?? 0) == 0)
+        #expect(controller.study.contains(recording("a")))
+        controller.turnOff()
+    }
+
+    /// A failed close retried after a newer save of the same lecture keeps its completion but not
+    /// its older position. Mutation: drop `supersedePosition()` in `retryUnsavedCheckpoints`
+    /// (the last retry writes 95 % over 10 %).
+    @Test func aRetriedSaveNeverOverwritesANewerPosition() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        try executeSQL("CREATE TRIGGER refuse BEFORE INSERT ON progress WHEN NEW.furthest > 0.9 BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        await play("a", on: controller)
+        world.player.move(to: 5_700)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a") == nil, "the first save failed")
+
+        await play("a", on: controller)
+        world.player.move(to: 600)
+        world.player.close()
+        await controller.settleWatchProgress()
+        try executeSQL("DROP TRIGGER refuse")
+        await play("b", on: controller)
+        world.player.pause(at: 600)
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a") == RecordingWatchEntry(furthest: 0.1, completed: .playback))
+        controller.turnOff()
+    }
+
     // MARK: Listing and snapshots
 
     /// A listing read that started before a commit and returns after it requeries instead of

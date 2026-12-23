@@ -1,3 +1,4 @@
+import Foundation
 #if os(Windows)
 import WinSDK
 
@@ -18,6 +19,22 @@ func rename(_ source: String, _ destination: String) -> Int32 {
         }
     }
 }
+/// Whether new files can be made in `folder`, which stays readable either way.
+func setWritable(_ folder: URL, _ writable: Bool) throws {
+    let native = folder.path.replacingOccurrences(of: "/", with: "\\")
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: #"C:\Windows\System32\icacls.exe"#)
+    process.arguments = [native] + (writable ? ["/remove:d", "*S-1-1-0"] : ["/deny", "*S-1-1-0:(WD,AD)"])
+    process.standardOutput = FileHandle.nullDevice
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else { throw CocoaError(.fileWriteNoPermission) }
+}
 #else
 let onWindows = false
+
+/// Whether new files can be made in `folder`, which stays readable either way.
+func setWritable(_ folder: URL, _ writable: Bool) throws {
+    try FileManager.default.setAttributes([.posixPermissions: writable ? 0o755 : 0o555], ofItemAtPath: folder.path)
+}
 #endif

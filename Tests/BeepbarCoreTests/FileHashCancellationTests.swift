@@ -18,7 +18,8 @@ struct FileHashCancellationTests {
         let fixture = try await Fixture(read: read)
         defer { fixture.remove() }
         let before = await fixture.store.counters()
-        fixture.probe.arm(skipReads: read == .conflictCopy ? 1 : 0)
+        let readsTwice = read == .conflictCopy && !onWindows // there the copy is checked as it is made
+        fixture.probe.arm(skipReads: readsTwice ? 1 : 0)
         let result = await Task { try await fixture.read() }.result
         guard case .failure(let error) = result, error is CancellationError else {
             Issue.record("Expected cancellation during \(read), got \(result)")
@@ -26,7 +27,7 @@ struct FileHashCancellationTests {
         }
         #expect(fixture.probe.chunksAfterCancellation == 0)
         let hashed = await fixture.store.counters().since(before).bytesHashed
-        #expect(hashed == (read == .conflictCopy ? Fixture.size : 8 << 20))
+        #expect(hashed == (readsTwice ? Fixture.size : 8 << 20))
         #expect(try await fixture.store.inspect(fixture.path) == fixture.original)
         let artifact = try await fixture.store.stagedArtifact(at: fixture.stage.relativePath)
         if read == .stage { #expect(artifact?.sha256 == fixture.hash) }
@@ -48,7 +49,7 @@ struct FileHashCancellationTests {
         let before = await fixture.store.counters()
         let installed = try await fixture.store.install(artifact, at: fixture.path, expectedLocal: fixture.original)
         guard case .installedReplacing(let rollback) = installed else { Issue.record("Expected replacement after partial inspection, got \(installed)"); return }
-        #expect(await fixture.store.counters().since(before).filesHashed == 2)
+        #expect(await fixture.store.counters().since(before).filesHashed == (onWindows ? 1 : 2)) // no second check there: nobody can write the file it holds
         #expect(try String(contentsOf: fixture.root.appending(path: fixture.path.value), encoding: .utf8) == "remote")
         try await fixture.store.discard(rollback)
         try await fixture.store.discard(fixture.stage)
@@ -166,7 +167,7 @@ struct FileHashCancellationTests {
         guard case .present(let snapshot) = try await fixture.store.snapshotRegularFile(fixture.path) else { Issue.record("fixture file missing"); return }
         let before = await fixture.store.counters()
         let result = await Task { try await fixture.store.trashRegularFile(fixture.path, expected: snapshot) }.result
-        #expect(await fixture.store.counters().since(before).bytesHashed == 2 * Fixture.size)
+        #expect(await fixture.store.counters().since(before).bytesHashed == (onWindows ? 1 : 2) * Fixture.size) // there the file is held from its check to the end
         guard case .success = result else { Issue.record("Expected the trash to finish, got \(result)"); return }
         #expect(!FileManager.default.fileExists(atPath: fixture.root.appending(path: fixture.path.value).path))
         #expect(FileManager.default.fileExists(atPath: trashFolder.appending(path: "local.bin").path))
@@ -182,7 +183,7 @@ struct FileHashCancellationTests {
             defer { fixture.remove() }
             var samples: [Double] = []
             for sample in 0..<22 {
-                fixture.probe.arm(skipReads: read == .conflictCopy ? 1 : 0)
+                fixture.probe.arm(skipReads: read == .conflictCopy && !onWindows ? 1 : 0)
                 let result = await Task { try await fixture.read() }.result
                 #expect(result.isCancellation)
                 let cancelledAt = try #require(fixture.probe.cancelledAt)
@@ -214,7 +215,7 @@ struct FileHashCancellationTests {
             try FileManager.default.createDirectory(at: root.appending(path: "Course"), withIntermediateDirectories: true)
             path = try RelativePath("Course/local.bin")
             let file = root.appending(path: path.value)
-            FileManager.default.createFile(atPath: file.path, contents: nil)
+            _ = FileManager.default.createFile(atPath: file.path, contents: nil)
             let handle = try FileHandle(forWritingTo: file)
             let chunk = Data(repeating: 0x5a, count: 1 << 20)
             var digest = SHA256()

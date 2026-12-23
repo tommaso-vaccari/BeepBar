@@ -1692,7 +1692,7 @@ private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the 
         _ = try await fixture.synchronize(targets: [target])
         if mode == "manual" { try fixture.write("my notes", to: "Course 1/Lezioni/0.txt") }
         if mode == "missing" { try FileManager.default.removeItem(at: fixture.root.appending(path: "Course 1/Lezioni/0.txt")) }
-        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1"), to: fixture.root.appending(path: "course 1"))
+        try #require(rename(fixture.root.appending(path: "Course 1").path, fixture.root.appending(path: "course 1").path) == 0) // Foundation refuses it on Windows
         try #require(FileManager.default.fileExists(atPath: fixture.root.appending(path: "Course 1").path))
         fixture.upstream.resetDownloadCount()
         if mode == "reupload" {
@@ -1721,7 +1721,7 @@ private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the 
         let fixture = try await Fixture()
         defer { fixture.remove() }
         _ = try await fixture.synchronize(targets: [fixture.targets[0]])
-        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1"), to: fixture.root.appending(path: "course 1"))
+        try #require(rename(fixture.root.appending(path: "Course 1").path, fixture.root.appending(path: "course 1").path) == 0) // Foundation refuses it on Windows
         try #require(FileManager.default.fileExists(atPath: fixture.root.appending(path: "Course 1").path))
         fixture.upstream.addFile(course: 1, file: 501, filename: "new.txt", value: "new", revision: "1")
         let result = try await fixture.synchronize(targets: [fixture.targets[0]])

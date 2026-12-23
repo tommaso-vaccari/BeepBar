@@ -230,7 +230,11 @@ struct CourseFolderRenamerTests {
         let renamer = CourseFolderRenamer(database: database, fileStore: store, gate: RootOperationGate())
 
         // A read-only sync root lets every check pass and makes the directory rename itself fail,
-        // which is the moment the pending row has already been written.
+        // which is the moment the pending row has already been written. On Windows, which ignores
+        // the permission bits, an open file inside the folder does.
+        let inside = root.appending(path: "Old/open.txt")
+        try Data("x".utf8).write(to: inside)
+        let open = try FileHandle(forReadingFrom: inside)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: root.path)
         await #expect(throws: (any Error).self) {
             try await renamer.rename(rootID: rootID, courseID: 1, from: "Old", to: "New")
@@ -242,6 +246,7 @@ struct CourseFolderRenamerTests {
         #expect(report.unresolved.isEmpty)
 
         // The course is still renameable once the cause of the failure is gone.
+        try open.close()
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: root.path)
         try await renamer.rename(rootID: rootID, courseID: 1, from: "Old", to: "New")
         #expect(try await database.scope(rootID: rootID, courseID: 1)?.localFolder == "New")

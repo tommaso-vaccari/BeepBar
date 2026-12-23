@@ -89,7 +89,7 @@ struct ScheduleConfiguration: Equatable {
 struct NetworkWatch {
     var id: UInt64
     var task: Task<Void, Never>
-    /// The account and folder the episode belongs to.
+    /// The folder at the start of the episode; only the schedule's watch ends with it.
     var rootID: UUID?
     /// A retry is queued and has not started: it will see whatever the network does until then.
     var retryQueued = false
@@ -297,9 +297,9 @@ extension BeepbarEngine {
     /// retry does not wait for the host's timer. An event stream, never a poll, and one subscription per
     /// failure episode: a retry that fails again keeps it, so there is at most one immediate retry (the
     /// network at subscription) and then one per change (#168). That first element retries even when it
-    /// equals the network at the failure: 4.0.x does, and a down and up again looks the same. After a connection failure that is any
-    /// element with the network reachable; during a Data Saver pause, one where the pause's cause changed
-    /// or is gone (#464).
+    /// equals the network at the failure: 4.0.x does, and a down and up again looks the same. After a
+    /// connection failure that is any element with the network reachable; during a Data Saver pause, one
+    /// where the pause's cause changed or is gone (#464).
     func startNetworkWatch() {
         guard !state.isShutDown, !intake.isShuttingDown else { return }
         scheduleRuntime.watchPause = state.sync.schedule.pause
@@ -366,7 +366,7 @@ extension BeepbarEngine {
     }
 
     /// One element of a watch. The retry goes through the command stream, so the decision is the
-    /// engine's, serialised like any other.
+    /// engine's, serialised like any other. Internal for the tests of that window.
     func networkChanged(_ network: NetworkSnapshot, watch id: UInt64, _ retry: NetworkRetry) {
         guard var watch = watch(retry), watch.id == id, !watch.retryQueued, !state.isShutDown else { return }
         let inFlight = retry == .schedule ? scheduleRuntime.isReadingNetwork || isAutomaticRunActive : state.courses.isLoading

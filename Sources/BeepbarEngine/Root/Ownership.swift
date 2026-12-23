@@ -406,7 +406,9 @@ extension BeepbarEngine {
     func resolveOwnership() async -> Bool {
         let previous = courseRuntime.rootTask
         let wasAuthorized = authorizedRoot != nil
-        let task = Task { [weak self] () -> Void in
+        intake.beginWork()
+        let task = Task { [weak self, intake] () -> Void in
+            defer { intake.endWork() }
             await previous?.value
             await self?.resolveConfiguredRoot()
         }

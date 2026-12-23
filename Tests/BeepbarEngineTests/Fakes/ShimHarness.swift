@@ -19,6 +19,9 @@ final class ShimHarness: @unchecked Sendable {
     let access = FakeRootAccess()
     /// Replaces `access` when a test needs to know the resolution started.
     var rootAccess: (any RootAccess)?
+    /// Set both before `create` to test what the host reports; `fakes` otherwise.
+    var hostNetwork: HostNetworkStatus?
+    var hostPower: HostPowerStatus?
     let runner = FakeSyncRunner()
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
@@ -37,7 +40,7 @@ final class ShimHarness: @unchecked Sendable {
     var environment: EngineEnvironment {
         let directory = directory
         return EngineEnvironment(
-            clock: fakes.clock, log: fakes.log, network: fakes.network, power: fakes.power, credentials: fakes.credentials,
+            clock: fakes.clock, log: fakes.log, network: hostNetwork ?? fakes.network, power: hostPower ?? fakes.power, credentials: fakes.credentials,
             settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
             courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
             syncRunner: { [runner] _ in runner })

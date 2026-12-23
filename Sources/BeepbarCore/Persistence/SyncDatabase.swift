@@ -143,6 +143,10 @@ public actor SyncDatabase {
     private var database: OpaquePointer? { handle.pointer }
 
     public init(url: URL) throws {
+        try self.init(url: url, durability: .durable)
+    }
+
+    package init(url: URL, durability: StoreDurability) throws {
         var database: OpaquePointer?
         guard sqlite3_open_v2(url.path, &database, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
             sqlite3_close(database)
@@ -166,7 +170,7 @@ public actor SyncDatabase {
         // writes on sudden power loss. A run with nothing new writes no WAL frame, and a commit
         // that wrote nothing doesn't sync, so FULL costs it nothing. An explicit `synchronous`
         // holds after switching to WAL, so the order of these two pragmas doesn't matter.
-        try Self.execute(database, "PRAGMA synchronous = FULL")
+        try Self.execute(database, durability == .durable ? "PRAGMA synchronous = FULL" : "PRAGMA synchronous = OFF")
         try Self.migrate(database)
     }
 

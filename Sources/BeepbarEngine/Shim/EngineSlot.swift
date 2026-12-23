@@ -110,9 +110,15 @@ package final class EngineHandle: @unchecked Sendable {
         lock.unlock()
     }
 
-    package init(engine: BeepbarEngine, gate: EngineObserverGate) {
+    /// Where `beepbar_host_set_network` and `_power` write; nil when the engine reads another source.
+    package let hostNetwork: HostNetworkStatus?
+    package let hostPower: HostPowerStatus?
+
+    package init(engine: BeepbarEngine, gate: EngineObserverGate, hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
         self.engine = engine
         self.gate = gate
+        self.hostNetwork = hostNetwork
+        self.hostPower = hostPower
     }
 }
 

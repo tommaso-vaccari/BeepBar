@@ -47,8 +47,16 @@ public actor CourseListSnapshotStore {
     /// Saves made for an epoch below this are refused (see the type's comment). Only grows.
     private var firstLiveEpoch = 0
 
+    package let durability: StoreDurability
+
     public init(directory: @escaping @Sendable () throws -> URL) {
         self.directory = directory
+        durability = .durable
+    }
+
+    package init(durability: StoreDurability, directory: @escaping @Sendable () throws -> URL) {
+        self.directory = directory
+        self.durability = durability
     }
 
     /// Reads a matching snapshot without repairing or deleting the on-disk cache.
@@ -110,7 +118,8 @@ public actor CourseListSnapshotStore {
         // store, the next write sweeps them up instead of waiting for a sign-out.
         try? removeTemporaries(in: folder)
         try PrivateFile.replace(folder.appendingPathComponent(Self.fileName), with: data,
-                                temporaryName: "\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)")
+                                temporaryName: "\(Self.tempPrefix)\(UUID().uuidString)\(Self.tempSuffix)",
+                                durability: durability)
         lastWritten = snapshot
         undecodedFileDate = nil
         return true

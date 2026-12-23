@@ -51,6 +51,7 @@ if (-not $App) {
     $App = Join-Path $Out 'app'
     Push-Location $repo
     try {
+        $built = (& git rev-parse --short HEAD).Trim() + $(if (& git status --porcelain --untracked-files=no) { ' with local changes' }) # before Swift touches Package.resolved
         # Folders of its own: MSBuild does not see a change of Optimize, and would publish what an ordinary Debug build left.
         Invoke-Native { dotnet publish windows/app/BeepBar.App -p:Platform=x64 -c Debug -p:Optimize=true -r win-x64 -o $App -v q --nologo --artifacts-path (Join-Path $Out 'build') }
         $before = @(Get-ChildItem $App -File -Name)
@@ -64,7 +65,7 @@ if (-not $App) {
         $redist = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64') -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
         Invoke-Native { python scripts/windows_release.py stage --arch x64 --app-dir $App --build-dir $core --search $folders[0] --search $folders[1] --vc-redist $redist.FullName }
         Get-ChildItem $App -File -Filter *.dll -Name | Where-Object { $_ -notin $before } | Set-Content (Join-Path $App 'core-files.txt')
-        (& git rev-parse --short HEAD).Trim() + $(if (& git status --porcelain --untracked-files=no) { ' with local changes' }) | Set-Content (Join-Path $App 'commit.txt')
+        $built | Set-Content (Join-Path $App 'commit.txt')
     } finally { Pop-Location }
 }
 $App = (Resolve-Path $App).Path
@@ -267,8 +268,26 @@ if ($Engine) {
     $benchmarks = @(Select-String -Path $log -Pattern '^(READMODEL-|RUN-|COURSE-|BEEPBAR_ENGINE_PERF).*|recorded an issue.*|Test run with.*' | ForEach-Object { $_.Matches[0].Value })
     $missing = @('READMODEL-BENCHMARK', 'RUN-B5-THROUGHPUT', 'RUN-B5-NOCHANGE', 'COURSE-RESTORE-30', 'BEEPBAR_ENGINE_PERF' | Where-Object { -not ($benchmarks -match "^$_") })
     if ($missing) { $problems.Add("Core benchmarks that did not report: $($missing -join ', '). See $log.") }
-    if ($failed) { $problems.Add("A Core benchmark missed its budget or failed: see $log.") }
-    # The one with a budget that the test itself does not check.
+    # The limits the tests check themselves. A miss is a result like one of the app; any other failure is a problem.
+    $number = '([\d.]+(?:e-?\d+)?)'
+    $missed = 0
+    foreach ($check in @(
+        @('B4', 'largest read model (course of 500 files), built and encoded', "READMODEL-BENCHMARK.* build\+encode median $number ms", 1, 'ms', 2),
+        @('B5', 'publishes per second in the first sync of 500 files', "RUN-B5-THROUGHPUT.*\($number/s\)", 1, '/s', 10),
+        @('', 'list of 30 courses from disk, first run', "COURSE-RESTORE-30 cold $number seconds", 1000, 'ms', 20),
+        @('', 'list of 30 courses from disk, best run', "COURSE-RESTORE-30.* best $number seconds", 1000, 'ms', 20),
+        @('', 'engine submit', "BEEPBAR_ENGINE_PERF submit median $number seconds", 1e6, 'us', 10),
+        @('', 'engine snapshot', "BEEPBAR_ENGINE_PERF.* snapshot median $number seconds", 1e6, 'us', 50))) {
+        $budget, $what, $pattern, $scale, $unit, $limit = $check
+        $line = $benchmarks -match $pattern | Select-Object -First 1
+        if (-not $line) { $problems.Add("No number for: $what. See $log."); continue }
+        $null = $line -match $pattern
+        Add-Result $budget $what @([double]$Matches[1] * $scale) $unit $limit
+        if ($results[-1].verdict -eq 'MISSED') { $missed++ }
+    }
+    $issues = @($benchmarks -match 'recorded an issue').Count
+    if ($failed -and ($issues -eq 0 -or $issues -ne $missed)) { $problems.Add("A Core benchmark failed, and not only for its budget: see $log.") }
+    # The test only prints this one.
     if ("$benchmarks" -match 'RUN-B5-NOCHANGE.* cpu median=(\d+)ms') { Add-Result 'B5' 'sync of 20 courses with nothing new, CPU' @([double]$Matches[1]) 'ms' 500 }
 }
 
@@ -283,4 +302,5 @@ $commit = Get-Content (Join-Path $App 'commit.txt')
     @($results | ForEach-Object { "| $($_.budget) | $($_.what) | $($_.median) $($_.unit) | $($_.worst) | $($_.samples) | $($_.limit) | $($_.verdict) |" }) +
     @('') + $benchmarks + @($problems | ForEach-Object { "**$_**" }) | Set-Content (Join-Path $Out 'report.md')
 Write-Host "Report: $(Join-Path $Out 'report.md')"
+if ($env:GITHUB_ACTIONS) { $results | Where-Object verdict -EQ 'MISSED' | ForEach-Object { Write-Host "::warning title=Budget missed::$($_.budget) $($_.what): $($_.median) $($_.unit), limit $($_.limit)" } }
 if ($problems) { throw ($problems -join ' ') }

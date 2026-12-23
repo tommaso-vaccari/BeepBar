@@ -4,6 +4,7 @@ name: Windows measurements
 # Informational, never a required check, so `on.paths` is safe here. It takes about 30 minutes: only a PR that changes the
 # script or this file starts it, at every push, or a person does (Actions > Windows measurements > Run workflow, once it is on the
 # default branch; before that `gh workflow run` has nothing to find).
+# A missed budget is a warning and a row of the report; the job fails when something could not be measured, or failed otherwise.
 # A runner is slower and noisier than a PC: read its numbers next to earlier ones of the same runner.
 on:
   pull_request:

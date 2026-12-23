@@ -45,6 +45,8 @@ Lo script compila l’app ottimizzata con il Core Release, la avvia su dati usa 
 | B7 | `BeepbarCore.dll` / Core con le 18 DLL che carica | +5 % senza il sì di un maintainer | 35,6 / 92,3 MB | – |
 | B8 | Uscita a riposo | 1 s | 64 ms | – |
 
+Sul runner (AMD EPYC 7763, Windows Server 2022, 23 dicembre 2026) superano il limite Novità alla prima visita (143 ms), Home alle visite successive (103 ms), il pannello da tastiera (139 ms) e il modello più grande (2,03 ms); il resto rientra: icona 205 ms, finestra 372 ms, CPU a riposo 0,01 %, 20 corsi senza novità 188 ms, prima sync 18,1 file/s. Uno sforamento è una riga `MISSED` del rapporto e un avviso del job; il job fallisce solo se una misura manca o si interrompe.
+
 Il pannello si prepara quando il puntatore arriva sull’icona; dalla tastiera Windows non avvisa prima, e la prima apertura paga la costruzione. Prepararlo sempre all’avvio costerebbe memoria a riposo a chi non lo usa. Alla chiusura della finestra l’app restituisce a Windows le pagine residenti: 2,5 MB è ciò che resta in RAM subito dopo, 117 MB ciò che il processo tiene riservato. Lo script non misura ancora la lettura C# dei modelli, il ritardo fra evento e schermo (B4), i fotogrammi durante lo scorrimento (B6), l’uscita durante una sync (B8) e la dimensione dell’MSI, che riporta la build dell’installer.
 
 ## Come verificare

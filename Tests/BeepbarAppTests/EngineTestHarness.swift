@@ -2,6 +2,7 @@ import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 import Testing
+import os
 @testable import BeepbarApp
 
 /// Puts a test controller's engine in the state a signed-in installation has, through fakes (#464).
@@ -68,5 +69,18 @@ extension WeBeepAuthenticationController {
         #expect(host.submit(.refreshCourses) == .ok, sourceLocation: sourceLocation)
         await settleCoursesForTesting()
         return host.engine.snapshot()
+    }
+}
+
+/// The engine's wall clock, moved by hand. Its sleeps end only when cancelled: no test here waits
+/// for a deadline.
+final class ManualEngineClock: EngineClock {
+    private let time = OSAllocatedUnfairLock(initialState: Date())
+
+    func advance(by seconds: TimeInterval) { time.withLock { $0 += seconds } }
+    func now() -> Date { time.withLock { $0 } }
+    func sleep(until deadline: Date) async throws {
+        for await _ in AsyncStream<Never>.makeStream().stream {}
+        try Task.checkCancellation()
     }
 }

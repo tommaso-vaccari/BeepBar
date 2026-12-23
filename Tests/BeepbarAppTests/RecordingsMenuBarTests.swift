@@ -467,12 +467,10 @@ struct RecordingsMenuBarTests {
         #expect(controller.watchSummaries.isEmpty)
     }
 
-    /// The real restore path (`restoreScopes`, run at launch) is where `courseFolders` is filled,
+    /// The engine's course list is where `courseFolders` is filled,
     /// and nothing else rebuilds the menu afterwards: with saved summaries and renamed folders the
-    /// lines must show the folder names once the restore ends, and be rebuilt ONCE for the whole
-    /// restore, not once per course (quadratic at launch).
-    /// Mutations: drop the flush in `restoreScopes`' `defer` (the lines keep the WeBeep names);
-    /// drop the hold (`menuRebuildHolds += 1`: one rebuild per course).
+    /// lines must show the folder names once the list arrives, and be rebuilt ONCE for the whole
+    /// list, not once per course (quadratic at launch).
     @Test func restoringRenamedFoldersRebuildsTheMenuOnce() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let defaults = MemoryCountingDefaults.isolated()
@@ -481,14 +479,13 @@ struct RecordingsMenuBarTests {
         select([11, 12], on: controller)
         #expect(lines(controller) == ["FISICA — 3/10 · ~45 min", "ANALISI 2 — 12/30 · ~14 h"])
 
-        // Selecting queued scope writes; a first restore waits for them, so they can't land
-        // over the scopes seeded below.
-        try await controller.restoreScopesForTesting(controller.courses)
+        // Selecting queued scope writes: they must not land over the scopes seeded below.
+        await controller.settleCoursesForTesting()
         let database = try #require(seeds.database), rootID = try #require(seeds.rootID)
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 11, displayName: "058167 - ANALISI 2 [2026-27]", localFolder: "MAT Due", enabled: true))
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 12, displayName: "052499 - FISICA [2026-27]", localFolder: "FIS", enabled: true))
         let before = controller.menuRebuildCountForTesting
-        try await controller.restoreScopesForTesting(controller.courses)
+        await controller.loadEngineCoursesForTesting()
         #expect(controller.courseFolders[11] == "MAT Due" && controller.courseFolders[12] == "FIS")
         #expect(lines(controller) == ["FIS — 3/10 · ~45 min", "MAT Due — 12/30 · ~14 h"])
         #expect(controller.menuRebuildCountForTesting - before == 1, "one rebuild for the whole restore")
@@ -507,9 +504,7 @@ struct RecordingsMenuBarTests {
         #expect(lines(controller) == ["ANALISI 2 — 12/30 · ~14 h"])
         let analisiCourse = try #require(controller.courses.first { $0.id == 11 })
         controller.renameFolder(for: analisiCourse, to: "AN2")
-        for _ in 0..<3_000 where controller.renamingCourseID != nil || controller.courseFolders[11] == nil {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await controller.settleCoursesForTesting()
         #expect(controller.courseFolders[11] == "AN2")
         #expect(lines(controller) == ["AN2 — 12/30 · ~14 h"])
     }

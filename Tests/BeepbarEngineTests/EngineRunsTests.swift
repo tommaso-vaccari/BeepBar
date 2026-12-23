@@ -92,6 +92,13 @@ struct RunHarness {
     var snapshot: EngineSnapshot { engine.snapshot() }
     var phase: EngineSyncState { snapshot.sync.phase }
 
+    /// Events of one kind so far. A snapshot is visible an instant before its events are recorded:
+    /// the hop to the engine's actor waits for the publish that `until` may have just seen.
+    func eventCount(_ event: EngineEvent) async -> Int {
+        _ = await engine.state.generation
+        return tap.count(event)
+    }
+
     /// Submits a command and returns once the actor has published for it.
     @discardableResult
     func run(_ command: EngineCommand) async -> EngineStatus {
@@ -160,7 +167,7 @@ struct EngineRunsTests {
         let ended = try #require(queued.last(where: { $0.event == .runEnded }))
         #expect(h.snapshot.sync.recentRuns.last?.generation == ended.generation)
         #expect(h.snapshot.generation == ended.generation, "the run's end is the last publish")
-        #expect(h.tap.count(.runEnded) == 1)
+        #expect(await h.eventCount(.runEnded) == 1)
         #expect(queued.first(where: { $0.event == .syncStatus })?.phase == .checking, "the start was not announced first")
     }
 
@@ -172,7 +179,7 @@ struct EngineRunsTests {
         await h.runToEnd(ends: 2)
         let runs = h.snapshot.sync.recentRuns
         #expect(runs.count == 2 && runs[0].operationID != runs[1].operationID && runs[0].generation < runs[1].generation)
-        #expect(h.tap.count(.runEnded) == 2)
+        #expect(await h.eventCount(.runEnded) == 2)
     }
 
     @Test func aRunWithNothingNewWritesOnlyTheLastSyncTime() async throws {
@@ -402,7 +409,7 @@ struct EngineRunsTests {
         await h.run(.cancelSync)
         let snapshot = h.snapshot
         #expect(snapshot.sync.phase == .loginRequired && snapshot.sync.recentRuns.isEmpty && snapshot.sync.progress == nil)
-        #expect(h.tap.count(.runEnded) == 0, "a superseded run announced its end")
+        #expect(await h.eventCount(.runEnded) == 0, "a superseded run announced its end")
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil)
     }
 

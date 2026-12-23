@@ -26,10 +26,10 @@ struct EngineRunHardeningTests {
         }.value
     }
 
-    private func expectNothingRecorded(_ h: RunHarness) {
+    private func expectNothingRecorded(_ h: RunHarness) async {
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil, "a result was saved")
         #expect(h.snapshot.sync.recentRuns.isEmpty && h.snapshot.sync.summary == nil)
-        #expect(h.tap.count(.runEnded) == 0, "a run announced its end")
+        #expect(await h.eventCount(.runEnded) == 0, "a run announced its end")
     }
 
     // MARK: M1 sign-out and superseded runs
@@ -78,7 +78,7 @@ struct EngineRunHardeningTests {
         await h.waitForRunnerToStart()
         #expect(h.engine.submit(.credentialStorageFailed(.absent, epoch: h.snapshot.account.accountEpoch)) == .ok)
         await h.until { !$0.sync.isActive }
-        expectNothingRecorded(h)
+        await expectNothingRecorded(h)
         if throughTheCommand { #expect(h.engine.submit(.shutdown) == .ok) } else { h.engine.requestShutdown() }
         for await _ in seam.stream { break }  // shutdown is at its wait for the retired run
         #expect(!h.snapshot.isShutDown, "shutdown finished while the superseded run still held the folder")
@@ -87,7 +87,7 @@ struct EngineRunHardeningTests {
         await h.until { $0.isShutDown }
         await h.recorder.waitForGeneration(h.snapshot.generation)
         #expect(order.get == ["old unwound", "retired joined", "shutdownReady"])
-        #expect(h.tap.count(.runEnded) == 0)
+        #expect(await h.eventCount(.runEnded) == 0)
     }
 
     /// The run after a superseded one waits for it to unwind, so it never meets its lease ("folder busy"):
@@ -180,7 +180,7 @@ struct EngineRunHardeningTests {
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.until { !$0.sync.isActive && $0.account.state == .notConnected }
         await h.run(.cancelSync)
-        expectNothingRecorded(h)
+        await expectNothingRecorded(h)
         #expect(h.install.fakes.settings.value(EngineSettings.Key.savedResultRoots) == nil)
     }
 
@@ -210,7 +210,7 @@ struct EngineRunHardeningTests {
         await h.until { !$0.sync.isActive }
         held.open()
         await h.run(.cancelSync)
-        expectNothingRecorded(h)
+        await expectNothingRecorded(h)
     }
 
     @Test func aRunCancelledWhileItsPendingChoicesAreReadEndsCancelled() async throws {

@@ -35,6 +35,9 @@ final class FakeCourseAPI: CourseListAPI, @unchecked Sendable {
         lock.withLock { gates[token] }?.open()
     }
 
+    /// The gate the fetches started so far wait on; a later `answer(hold: true)` gives the next ones another.
+    func gate(_ token: String) -> RunGate? { lock.withLock { gates[token] } }
+
     func validateToken(_ token: String) async throws -> WeBeepSiteInfo {
         let user = lock.withLock { () -> Int? in validations += 1; return users[token] }
         guard let user else { throw WeBeepAPIError.invalidToken }

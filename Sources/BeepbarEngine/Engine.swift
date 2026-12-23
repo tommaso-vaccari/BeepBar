@@ -513,6 +513,7 @@ public actor BeepbarEngine {
         case .refreshCourses:
             guard platform.courseAPI != nil else { return .unsupported }
             guard box.read().account.state == .connected else { return .notSignedIn }
+            guard box.read().courses.renamingCourseID == nil else { return .busy }
         case .setCourseEnabled(let id, _):
             guard id > 0 else { return .invalidArgument }
             let current = box.read()
@@ -749,6 +750,12 @@ public actor BeepbarEngine {
             // The watch's own request waits for the folders (`startDueCourseRefresh`).
             if retryOf != nil, isChangingCourseFolders {
                 listVisibility.wantsRefresh = true
+                event = .courses
+                break
+            }
+            // Queued behind a rename: its records still name the old folder, and the list would write it back.
+            if state.courses.renamingCourseID != nil {
+                rejection = .busy
                 event = .courses
                 break
             }

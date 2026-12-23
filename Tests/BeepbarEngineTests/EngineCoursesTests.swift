@@ -584,15 +584,21 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { break }
+        let first = try #require(install.api.gate("A"))
+        // The new folder gets the list asked for again (#464): it is held apart from the old answer.
+        install.api.answer("A", .success([remoteCourse(2, "Fisica")]), hold: true)
         let newRoot = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-new-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: newRoot) }
         #expect(engine.submit(.setRoot(newRoot.path)) == .ok)
         await until(engine, recorder) { $0.courses.rootEpoch == 1 }
-        install.api.release("A")
+        first.open()
         await staleMessage(install, "stale course refresh discarded")
         #expect(engine.snapshot().courses.courses.isEmpty)
         #expect(engine.snapshot().courses.freshness == .unknown)
+        install.api.release("A")
+        await until(engine, recorder) { !$0.courses.isLoading }
+        #expect(engine.snapshot().courses.courses.map(\.id) == [2] && install.api.fetchCount == 2)
     }
 
     /// New: a refresh that answers after the site changed is dropped (site epoch). The site can only

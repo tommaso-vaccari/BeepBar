@@ -551,4 +551,23 @@ struct EngineCourseListVisibilityTests {
         await h.until { !$0.courses.isLoading && $0.courses.loadError == nil && $0.courses.renamingCourseID == nil }
         #expect(fetches(h) == before + 1 && folderOfCourse1(h) == "Nuovo")
     }
+
+    /// `submit` refuses it; one already queued behind the rename is refused when it runs.
+    @Test func aRefreshAskedDuringARenameIsRefused() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        let gate = PlainGate()
+        h.install.scopes.holdNextRename(gate)
+        await applied(h, .renameCourseFolder(id: 1, name: "Nuovo"))
+        #expect(h.engine.submit(.refreshCourses) == .busy)
+        let generation = h.snapshot.generation
+        let intake = await h.engine.intake
+        #expect(intake.enqueue(.refreshCourses) == .ok)
+        await h.until { $0.generation > generation }
+        #expect(h.snapshot.lastRejection == .busy && !h.snapshot.courses.isLoading && fetches(h) == 1)
+        gate.open()
+        await h.until { $0.courses.renamingCourseID == nil }
+        #expect(folderOfCourse1(h) == "Nuovo")
+        #expect(try await h.install.database.scope(rootID: h.install.rootID, courseID: 1)?.localFolder == "Nuovo")
+    }
 }

@@ -28,7 +28,7 @@ $logs = New-Item -ItemType Directory -Force (Join-Path ($env:RUNNER_TEMP ?? $env
 Add-Type -Namespace Smoke -Name Win32 -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string title);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
-[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+[DllImport("msi.dll", CharSet = CharSet.Unicode)] public static extern uint MsiEnumProductsEx(string productCode, string userSid, uint contexts, uint index, System.Text.StringBuilder installed, out uint context, IntPtr sid, IntPtr sidLength);
 '@
 
 function Check([bool]$Condition, [string]$What) {
@@ -77,23 +77,26 @@ function Start-App {
     $app
 }
 
-function Get-Entry([string]$Hive) {
-    @(Get-ItemProperty "${Hive}:\$uninstallKeys" -ErrorAction SilentlyContinue |
+# The uninstall entries Windows lists, in whichever hive Windows Installer put them.
+function Get-Entry {
+    @(Get-ItemProperty "HKCU:\$uninstallKeys", "HKLM:\$uninstallKeys" -ErrorAction SilentlyContinue |
         Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'BeepBar' })
 }
 
+# Windows Installer's own answer: 1 per user (managed), 2 per user, 4 for the whole machine.
+function Get-Context([string]$ProductCode) {
+    $code = [Text.StringBuilder]::new(39)
+    $context = 0u
+    $status = [Smoke.Win32]::MsiEnumProductsEx($ProductCode, [NullString]::Value, 7, 0, $code, [ref]$context, [IntPtr]::Zero, [IntPtr]::Zero)
+    if ($status -ne 0) { throw "FAILED: MsiEnumProductsEx($ProductCode) returned $status" }
+    $context
+}
+
 function Check-Version([string]$Expected) {
-    $entries = @(Get-Entry HKCU)
-    if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $Expected) {
-        # Say where Windows did register it.
-        Get-ItemProperty "HKCU:\$uninstallKeys", "HKLM:\$uninstallKeys", 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like '*BeepBar*' } |
-            ForEach-Object { Write-Host "  found: $($_.PSPath) $($_.DisplayVersion)" }
-        Get-Content "$logs\install.log" | Select-String 'ALLUSERS|MSIINSTALLPERUSER|Product Context|Running product|ARPSYSTEMCOMPONENT|PublishProduct|RegisterProduct' |
-            Select-Object -First 30 | ForEach-Object { Write-Host "  log: $($_.Line)" }
-    }
-    Check ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq $Expected) "one per-user entry, version $Expected"
-    Check (@(Get-Entry HKLM).Count -eq 0) 'nothing registered for the whole machine'
+    $entries = @(Get-Entry)
+    Check ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq $Expected) "one uninstall entry, version $Expected"
+    $context = Get-Context $entries[0].PSChildName
+    Check ($context -eq 2) "installed for this user only (context $context)"
 }
 
 # Every staged file is installed, byte for byte, and nothing else is.
@@ -104,7 +107,7 @@ function Check-Files {
     Check ($difference.Count -eq 0) 'installed files match the staged folder'
 }
 
-Check (-not (Test-Path $install) -and @(Get-Entry HKCU).Count -eq 0) 'no BeepBar installed before the test'
+Check (-not (Test-Path $install) -and @(Get-Entry).Count -eq 0) 'no BeepBar installed before the test'
 
 # Stand-ins for the user's data and courses: nothing may touch them.
 $course = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BeepBar smoke course'
@@ -153,7 +156,7 @@ Check ($relaunched.WaitForExit(30000)) 'the running instance was closed'
 if (Test-Path $install) { Get-ChildItem $install -Recurse -Force | ForEach-Object { Write-Host "  left: $($_.FullName)" } }
 Check (-not (Test-Path $install)) 'install folder removed'
 Check (-not (Test-Path $shortcut)) 'Start menu shortcut removed'
-Check (@(Get-Entry HKCU).Count -eq 0) 'uninstall entry removed'
+Check (@(Get-Entry).Count -eq 0) 'uninstall entry removed'
 Check ((Get-Item $runKey).Property -notcontains 'BeepBar') 'open-at-login item removed'
 Check (-not (Test-Path 'HKCU:\Software\BeepBar\Installer')) 'installer registry key removed'
 foreach ($file in $sentinels) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "kept $file" }

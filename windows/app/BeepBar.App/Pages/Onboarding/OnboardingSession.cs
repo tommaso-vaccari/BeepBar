@@ -109,25 +109,26 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     {
         if (_picking) return;
         _picking = true;
-        try
-        {
-            if (await host.PickFolder() is not { } folder || _draw is null) return;
-            int status = engine()?.SetRoot(folder) ?? Status.State;
-            (_picked, _old) = (folder, _rootError);
-            _notTaken = status switch { Status.Ok => null, Status.Busy => FolderBusy, _ => FolderUnusable };
-            _picking = false; // a drive that does not answer must not hold the button
-            Refresh();
-            // The engine does not take a folder with files that are not its own, and says nothing (#621). Before the sign-in it
-            // takes every folder, and only then finds out.
-            bool isTooEarly = _shown?.IsConnected != true;
-            if (status == Status.Ok && await host.HasFiles(folder) && _picked == folder && _notTaken is null) (_notTaken, _isTooEarly) = (FolderHasFiles, isTooEarly);
-        }
+        string? folder;
+        try { folder = await host.PickFolder(); }
         catch (Exception error) when (error is COMException or ArgumentException or UnauthorizedAccessException) // what the dialog of Windows fails with
         {
             Debug.WriteLine(error);
             (_picked, _notTaken) = (null, FolderUnusable);
+            Refresh();
+            return;
         }
         finally { _picking = false; }
+        if (folder is null || _draw is null) return;
+        int status = engine()?.SetRoot(folder) ?? Status.State;
+        (_picked, _old) = (folder, _rootError);
+        _notTaken = status switch { Status.Ok => null, Status.Busy => FolderBusy, _ => FolderUnusable };
+        Refresh();
+        // The engine does not take a folder with files that are not its own, and says nothing (#621). Before the sign-in it
+        // takes every folder, and only then finds out.
+        bool isTooEarly = _shown?.IsConnected != true;
+        if (status != Status.Ok || !await host.HasFiles(folder) || _picked != folder || _notTaken is not null) return;
+        (_notTaken, _isTooEarly) = (FolderHasFiles, isTooEarly);
         Refresh();
     }
 
@@ -163,9 +164,12 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
 
     private string? FolderProblem()
     {
+        bool isInUse = _picked is not null && string.Equals(_picked, _root, StringComparison.OrdinalIgnoreCase);
+        // At the account only the folder in use matters, not another one that was refused.
+        if (_step == OnboardingPage.Steps && _picked is not null && !isInUse) return null;
         if (_notTaken == FolderBusy) return T(FolderBusy);
         string? said = _rootError is { Length: > 0 } error && error != _old ? error : null;
-        if (_picked is not null && string.Equals(_picked, _root, StringComparison.OrdinalIgnoreCase))
+        if (isInUse)
             return said ?? (_notTaken == FolderHasFiles && _isTooEarly ? T(FolderHasFiles) : null);
         string? reason = said ?? (_notTaken is { } key ? T(key) : null);
         return reason is not null && _picked is not null ? $"{_picked}: {reason}" : reason;

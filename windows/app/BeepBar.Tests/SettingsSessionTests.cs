@@ -121,7 +121,7 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.False(Shown.Updates.IsAutomatic);
         _updates = _updates with { CanCheck = false, IsAutomatic = true };
         session.Refresh();
-        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesDevelopment", false, false), Shown.Updates);
+        Assert.Equal(new SettingsUpdates("4.1.0", "SettingsUpdatesNone", false, false), Shown.Updates);
     }
 
     [Fact]

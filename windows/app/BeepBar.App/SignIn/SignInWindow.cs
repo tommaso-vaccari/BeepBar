@@ -189,7 +189,7 @@ internal sealed partial class SignInWindow : Window
             case SignInStep.Allow: return true;
             // Not inside the event that refuses the old address.
             case SignInStep.Launch: DispatcherQueue.TryEnqueue(() => { if (!_closed) _web.CoreWebView2?.Navigate(_site.LaunchUri(Guid.NewGuid().ToString())); }); return false;
-            case SignInStep.Done: DispatcherQueue.TryEnqueue(() => { _done(address); if (!_closed) Close(); }); return false;
+            case SignInStep.Done: DispatcherQueue.TryEnqueue(() => { if (_closed) return; _done(address); if (!_closed) Close(); }); return false; // closed: the university may have changed
             default: return false;
         }
     }

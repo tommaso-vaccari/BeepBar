@@ -12,13 +12,13 @@ namespace BeepBar.App;
 /// </summary>
 internal static class Updater
 {
-    /// <summary>The Mac's SUScheduledCheckInterval.</summary>
-    private const int IntervalSeconds = 8 * 60 * 60;
-
     private static Action<string>? s_downloaded;
     private static Task? s_started;
-    /// <summary>WinSparkle looks for updates by itself only if it was told so when it started. Used by one task at a time.</summary>
-    private static bool s_isPeriodic;
+    /// <summary>WinSparkle is set up: it can be asked from here on, also while something else waits for its turn.</summary>
+    private static volatile bool s_isReady;
+    /// <summary>One wake-up at a time, none while the automatic check is off. WinSparkle has a schedule too, but it ends for good at the first check without a network.</summary>
+    private static Timer? s_next;
+    private static readonly Lock s_lock = new();
 
     /// <param name="downloaded">Gets the verified MSI, on a WinSparkle thread.</param>
     public static void Start(string version, string language, bool isAutomatic, Action<string> downloaded)
@@ -28,35 +28,59 @@ internal static class Updater
         s_started = Task.Run(() => Init(version, language, isAutomatic));
     }
 
-    /// <summary>False before it has started, in a development build, and if WinSparkle could not be loaded.</summary>
+    /// <summary>False in a development build, and if WinSparkle could not be loaded.</summary>
     public static bool IsRunning => s_started is { IsFaulted: false, IsCanceled: false };
 
     /// <summary>When the feed was last read, null when it never was.</summary>
-    public static DateTimeOffset? LastCheck => s_started is { IsCompletedSuccessfully: true } && WinSparkle.GetLastCheckTime() is > 0 and var time ? DateTimeOffset.FromUnixTimeSeconds(time) : null;
+    public static DateTimeOffset? LastCheck => s_isReady && WinSparkle.GetLastCheckTime() is > 0 and var time ? DateTimeOffset.FromUnixTimeSeconds(time) : null;
 
     /// <summary>What the user asked for in the settings: with a window, also when there is nothing new.</summary>
     public static void Check() => Then(WinSparkle.Check);
 
-    public static void SetAutomatic(bool isAutomatic) => Then(() =>
+    public static void SetAutomatic(bool isAutomatic) => Then(() => Plan(isAutomatic));
+
+    private static void Plan(bool isAutomatic)
     {
-        WinSparkle.SetAutomaticChecks(isAutomatic ? 1 : 0);
-        // Its thread reads the choice at every turn, but there is none if the choice was «no» at the start.
-        if (!isAutomatic || s_isPeriodic) return;
-        s_isPeriodic = true;
-        WinSparkle.Init();
-    });
+        lock (s_lock)
+        {
+            s_next?.Dispose();
+            s_next = isAutomatic && s_isReady ? new Timer(_ => Then(CheckIfDue), null, UpdateSchedule.Wait(LastCheck, DateTimeOffset.UtcNow), Timeout.InfiniteTimeSpan) : null;
+        }
+    }
+
+    private static void CheckIfDue()
+    {
+        lock (s_lock)
+        {
+            if (s_next is null) return; // turned off meanwhile
+            var wait = UpdateSchedule.Wait(LastCheck, DateTimeOffset.UtcNow);
+            if (wait == TimeSpan.Zero)
+            {
+                WinSparkle.CheckQuietly();
+                wait = UpdateSchedule.Again;
+            }
+            s_next.Change(wait, Timeout.InfiniteTimeSpan);
+        }
+    }
 
     /// <summary>After what is already being done, and off the UI thread.</summary>
     private static void Then(Action action)
     {
-        if (s_started is { } started) s_started = started.ContinueWith(_ => action(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+        lock (s_lock) // a timer comes here too
+            if (s_started is { } started) s_started = started.ContinueWith(_ => action(), CancellationToken.None, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
     }
 
     public static void Stop()
     {
-        if (s_started is not { } started) return;
-        s_started = null;
-        s_downloaded = null;
+        Task? started;
+        lock (s_lock)
+        {
+            (started, s_started, s_downloaded) = (s_started, null, null);
+            s_isReady = false;
+            s_next?.Dispose();
+            s_next = null;
+        }
+        if (started is null) return;
         try { started.Wait(); WinSparkle.Cleanup(); }
         catch (AggregateException error) { Debug.WriteLine(error); } // never started
     }
@@ -70,18 +94,14 @@ internal static class Updater
         WinSparkle.SetAppcastUrl(Setting("BeepBarUpdateFeed"));
         WinSparkle.SetAppDetails("BeepBar", "BeepBar", version);
         WinSparkle.SetLanguage(language); // its windows keep it until the next start
-        // Set, not left unset: WinSparkle would otherwise ask on the second start.
-#if BEEPBAR_UPDATE_TEST
-        WinSparkle.SetAutomaticChecks(0); // only the check below: a periodic one would open a second window
-#else
-        WinSparkle.SetAutomaticChecks(isAutomatic ? 1 : 0);
-        s_isPeriodic = isAutomatic;
-#endif
-        WinSparkle.SetCheckInterval(IntervalSeconds);
+        WinSparkle.SetAutomaticChecks(0); // set, not left unset: WinSparkle would otherwise ask on the second start
         WinSparkle.SetRunInstallerCallback(&OnDownloaded);
         WinSparkle.Init();
+        s_isReady = true;
 #if BEEPBAR_UPDATE_TEST
-        StartTest();
+        StartTest(); // the only check: another one would open a second window
+#else
+        Plan(isAutomatic);
 #endif
     }
 

@@ -14,6 +14,8 @@ internal sealed class AppText
         var manager = new ResourceManager();
         (_texts, _context) = (manager.MainResourceMap.GetSubtree("Resources"), manager.CreateResourceContext());
         Use(Language = language);
+        // The words inside the controls of Windows («Back», «Copy»). They are read once: another language comes with the next start.
+        if (language != OfWindows) Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = _context.QualifierValues["Language"];
     }
 
     /// <summary>What BeepBar speaks until the user chooses.</summary>

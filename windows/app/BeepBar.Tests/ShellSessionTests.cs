@@ -62,6 +62,17 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_retry_after_midnight_has_only_its_time()
+    {
+        foreach (var (key, json) in Documents("WinTrayIncomplete")) _documents[key] = json;
+        var tray = JsonNode.Parse(_documents[(Model.Tray, 0)])!;
+        tray["nextAutomaticRun"] = "2026-12-02T23:10:00Z";
+        _documents[(Model.Tray, 0)] = tray.ToJsonString();
+        Session();
+        Assert.Equal("Incompleta · riprovo alle 00:10", Shown.Model.Sync.Line);
+    }
+
+    [Fact]
     public void A_sync_of_another_day_has_no_time_of_today()
     {
         var tray = JsonNode.Parse(_documents[(Model.Tray, 0)])!;

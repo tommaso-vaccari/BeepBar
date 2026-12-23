@@ -53,7 +53,10 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
                 _source = _source with { Choices = Read<PendingChoicesModel>() };
                 if (_problem == Busy) _problem = null; // what it was busy with may be this
                 break;
-            case EngineEventKind.Courses: _source = _source with { Courses = Read<CoursesModel>() }; break;
+            case EngineEventKind.Courses:
+                _source = _source with { Courses = Read<CoursesModel>() };
+                if (_problem == Busy) _problem = null;
+                break;
             case EngineEventKind.Settings: ReadAll(); break; // in another language the engine writes other texts
             default: return;
         }
@@ -62,7 +65,16 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
     }
 
     /// <summary>The window came to the front: «today» may be another day by now.</summary>
-    public void Activated() => Refresh();
+    public void Activated(bool active)
+    {
+        IsActive = active;
+        if (!active || _draw is null) return;
+        if (_source.Choices is null) _source = _source with { Choices = Read<PendingChoicesModel>() }; // could not be read before
+        Refresh();
+    }
+
+    /// <summary>False while another window has the keyboard, which a redraw must not take.</summary>
+    public bool IsActive { get; private set; } = true;
 
     /// <summary>The engine started after the page opened.</summary>
     public void EngineStarted()
@@ -133,9 +145,10 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
     {
         if (_draw is null) return;
         var (before, page) = (_shown, builder.Build(_source, _tab, _filter, _problem));
-        if (before is null || before.Problem != page.Problem || !before.Cards.SequenceEqual(page.Cards)) _touched = time.GetTimestamp();
         _shown = page;
         _draw(page);
+        // After the drawing, which can take longer than a double click. A shorter list can scroll the cards too.
+        if (before is null || before.Problem != page.Problem || !before.Cards.SequenceEqual(page.Cards) || before.Lines.Count != page.Lines.Count) _touched = time.GetTimestamp();
     }
 
     private T? Read<T>() where T : class, IReadModel

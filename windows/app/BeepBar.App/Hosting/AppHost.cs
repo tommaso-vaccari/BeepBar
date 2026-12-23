@@ -105,7 +105,7 @@ internal sealed partial class AppHost
             var view = new ShellView(_shell, _news, _strings.GetString, Perform, _look.Theme, SetTheme);
             _shell.Open();
             _main = new MainWindow(view);
-            _main.Activated += (_, e) => { if (e.WindowActivationState != WindowActivationState.Deactivated) _news?.Activated(); };
+            _main.Activated += (_, e) => _news?.Activated(e.WindowActivationState != WindowActivationState.Deactivated);
             // Without an icon in the notification area nothing would be left to click.
             _main.Closed += (_, _) => { _shell.Close(); _news.Close(); (_main, _shell, _news) = (null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;

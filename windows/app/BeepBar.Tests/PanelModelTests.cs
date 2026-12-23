@@ -45,6 +45,18 @@ public class PanelModelTests
         Assert.Equal((tone, title, subtitle), (header.Tone.ToString(), header.Title, header.Subtitle));
     }
 
+    [Fact]
+    public void Times_of_another_day_read_well()
+    {
+        var board = Board("WinTray");
+        var old = board with { Tray = board.Tray! with { LastSyncAt = new(2026, 12, 1, 17, 20, 0, TimeSpan.Zero) } };
+        Assert.Equal("ieri 18:20 · 5 file nuovi", Builder.Build(old, null).Header.Subtitle);
+        board = Board("WinTrayIncomplete");
+        DateTimeOffset next = new(2026, 12, 2, 23, 10, 0, TimeSpan.Zero);
+        var late = board with { Tray = board.Tray! with { NextAutomaticRun = next }, Sync = board.Sync! with { NextAutomaticRun = next } };
+        Assert.EndsWith("· riprovo alle 00:10", Builder.Build(late, null).Header.Subtitle);
+    }
+
     [Theory]
     [InlineData("WinTrayPending", "3 file da risolvere", "scegli cosa tenere", "Risolvi", "Resolve")]
     [InlineData("WinTrayPolimi", "Accesso Polimi scaduto", "le lezioni restano qui", "Accedi", "SignInPolimi")]

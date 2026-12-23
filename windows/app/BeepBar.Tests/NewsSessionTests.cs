@@ -272,6 +272,20 @@ public sealed class NewsSessionTests : IDisposable
     }
 
     [Fact]
+    public void The_wait_starts_when_the_cards_are_on_screen()
+    {
+        var session = Session();
+        session.Close();
+        session.Open(page => { _drawn.Add(page); _time.Advance(DoubleClick * 2); }); // a slow redraw
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Empty(_resolved);
+        _time.Advance(DoubleClick);
+        Publish(session, Model.News, EngineEventKind.News, news => news["items"]!.AsArray().Clear()); // a shorter page scrolls back
+        session.Resolve(Shown.Cards[0], 1);
+        Assert.Empty(_resolved);
+    }
+
+    [Fact]
     public void Nor_does_it_reach_the_option_that_a_message_pushes_under_the_pointer()
     {
         var session = Session();
@@ -325,6 +339,9 @@ public sealed class NewsSessionTests : IDisposable
         session.Show(NewsTab.Resolve);
         Assert.Equal("Impossibile leggere le scelte in sospeso. Riprova.", Shown.Problem);
         Assert.Equal((3, null), (Shown.ToResolve, Shown.Empty));
+        _documents[(Model.PendingChoices, 0)] = Documents()[(Model.PendingChoices, 0)];
+        session.Activated(true);
+        Assert.Equal((3, null), (Shown.Cards.Count, Shown.Problem));
     }
 
     [Fact]

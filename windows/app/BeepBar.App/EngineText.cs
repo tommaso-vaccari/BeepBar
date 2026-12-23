@@ -14,7 +14,8 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     public DateTimeOffset Local(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, time.LocalTimeZone);
     public bool IsToday(DateTimeOffset moment) => DaysAgo(moment) == 0;
     private int DaysAgo(DateTimeOffset moment) => (time.GetLocalNow().Date - Local(moment).Date).Days;
-    private string Clock(DateTimeOffset moment) => Local(moment).ToString("t", culture);
+    /// <summary>For a moment less than a day away, whatever side of midnight it is on.</summary>
+    public string Clock(DateTimeOffset moment) => Local(moment).ToString("t", culture);
 
     /// <summary>The time of today, «ieri 18:20» or «28 nov 18:20».</summary>
     public string Time(DateTimeOffset moment) => IsToday(moment) ? Clock(moment) : When(moment);

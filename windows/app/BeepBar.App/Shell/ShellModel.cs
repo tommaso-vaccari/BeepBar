@@ -69,7 +69,7 @@ internal sealed class ShellModelBuilder(EngineText text)
             TrayShellState.Offline => (PanelTone.Paused, text["offline_retrying_9d3a98"]),
             TrayShellState.Saver => (PanelTone.Paused, text["paused_data_saver_6018c6"]),
             TrayShellState.Incomplete => (PanelTone.Warning,
-                text["incomplete_e08525"] + (tray.NextAutomaticRun is { } next ? text.Format("retrying_at_7a13d5", text.Time(next)) : "")),
+                text["incomplete_e08525"] + (tray.NextAutomaticRun is { } next ? text.Format("retrying_at_7a13d5", text.Clock(next)) : "")),
             TrayShellState.Nofolder => (PanelTone.Warning, text["folder_missing_14c4f9"]),
             _ => (PanelTone.Ok, updated),
         };

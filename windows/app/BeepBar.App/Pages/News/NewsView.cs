@@ -15,6 +15,8 @@ internal sealed partial class NewsView : UserControl
     private const double MinimumCard = 240;
     /// <summary>A card costs about 1.5 ms, and a course that was emptied leaves one for each of its files: made as the user gets there.</summary>
     private const int Batch = 24;
+    /// <summary>While the user scrolls: whole rows whatever the columns, in less than a frame.</summary>
+    private const int NextBatch = 6;
 
     private sealed record Line(NewsLine Content, int Row);
 
@@ -82,6 +84,7 @@ internal sealed partial class NewsView : UserControl
         header.SizeChanged += (_, e) => _lastSync.Visibility = e.NewSize.Width < 720 ? Visibility.Collapsed : Visibility.Visible; // the command bar has it too
         ActualThemeChanged += (_, _) => { if (_page is { } shown) Draw(shown, redraw: true); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
+        Loaded += (_, _) => MakeMore();
         Loading += (_, _) => { if (_page is null) session.Open(content => Draw(content, redraw: false)); };
     }
 
@@ -92,7 +95,7 @@ internal sealed partial class NewsView : UserControl
         var (state, card, row) = (focused.FocusState, _cards.Children.ToList().FindIndex(view => IsInside(focused, view)), (focused as FrameworkElement)?.Tag as NewsRow);
         DrawPage(page, redraw);
         UpdateLayout();
-        if (IsInside(focused, this)) return;
+        if (IsInside(focused, this) || !_session.IsActive) return; // or the focus would bring the window with it
         // What had the focus is gone. The keyboard goes on from the same place, never on an option: the key may still be down.
         int line = row is null ? -1 : page.Lines.ToList().FindIndex(other => other is NewsRow same && same.Id == row.Id);
         var next = card >= 0 && _cards.Children.Count > 0 ? _cards.Children[Math.Min(card, _cards.Children.Count - 1)]
@@ -164,9 +167,9 @@ internal sealed partial class NewsView : UserControl
     /// <summary>The next cards, once their place is less than a screen away. They only move what is below them.</summary>
     private void MakeMore()
     {
-        if (_page is not { } page || _made >= page.Cards.Count) return;
+        if (!IsLoaded || _page is not { } page || _made >= page.Cards.Count) return; // a last scroll event can come after the page has left
         if (_cards.TransformToVisual(_scroll).TransformPoint(new(0, _cards.ActualHeight)).Y > _scroll.ViewportHeight * 2) return;
-        _made += Batch;
+        _made += NextBatch;
         DrawCards(page);
     }
 
@@ -185,8 +188,8 @@ internal sealed partial class NewsView : UserControl
             var card = cards[i];
             if (!_shownCards.TryGetValue(card.Id, out var shown)) shown = _shownCards[card.Id] = (card, Card(card));
             AutomationProperties.SetAutomationId(shown.View, $"news.card[{i}]");
+            if (i < _cards.Children.Count && ReferenceEquals(_cards.Children[i], shown.View)) continue;
             int at = _cards.Children.IndexOf(shown.View);
-            if (at == i) continue;
             if (at >= 0) _cards.Children.RemoveAt(at);
             _cards.Children.Insert(i, shown.View);
         }

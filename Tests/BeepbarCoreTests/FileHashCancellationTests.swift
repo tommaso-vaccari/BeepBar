@@ -192,13 +192,14 @@ struct FileHashCancellationTests {
             }
             samples.sort()
             let p95 = samples[18]
-            print("HASH_CANCEL \(read.rawValue) sizeMiB=64 warmup=2 samples=20 p95_ms=\(p95) max_ms=\(samples.last!)")
+            print("HASH_CANCEL \(read.rawValue) sizeMiB=\(Fixture.size >> 20) warmup=2 samples=20 p95_ms=\(p95) max_ms=\(samples.last!)")
             #expect(p95 < 1000)
         }
     }
 
     private struct Fixture {
-        static let size: Int64 = 64 << 20
+        /// Well past the 8 MiB where a read is cancelled. A Debug build hashes far slower on Windows.
+        static let size: Int64 = (onWindows ? 16 : 64) << 20
         let readKind: Read
         let root: URL
         let store: FileStore
@@ -219,7 +220,7 @@ struct FileHashCancellationTests {
             let handle = try FileHandle(forWritingTo: file)
             let chunk = Data(repeating: 0x5a, count: 1 << 20)
             var digest = SHA256()
-            for _ in 0..<64 { try handle.write(contentsOf: chunk); digest.update(data: chunk) }
+            for _ in 0..<(Self.size >> 20) { try handle.write(contentsOf: chunk); digest.update(data: chunk) }
             try handle.close()
             hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
             original = .present(sha256: hash)
@@ -227,7 +228,7 @@ struct FileHashCancellationTests {
             store = try FileStore(root: root, beforeMove: nil, trash: trash, beforeReadChunk: { [probe] cooperative, offset in probe.chunk(cooperative: cooperative, offset: offset) })
             stage = try await store.createStage()
             if read == .stage || read == .conflict || read == .conflictCopy {
-                for _ in 0..<64 { try await store.write(chunk, to: stage) }
+                for _ in 0..<(Self.size >> 20) { try await store.write(chunk, to: stage) }
             }
             if read == .conflict || read == .conflictCopy {
                 let artifact = try await store.finalize(stage)

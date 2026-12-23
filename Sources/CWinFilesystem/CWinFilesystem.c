@@ -477,8 +477,15 @@ int32_t beepbar_ntfs_times(void *handle, int64_t *modified, int64_t *changed) {
     }
     /* Windows counts 100 ns intervals from 1601. */
     const int64_t epoch = 116444736000000000LL;
-    *modified = (info.LastWriteTime.QuadPart - epoch) * 100;
-    *changed = (info.ChangeTime.QuadPart - epoch) * 100;
+    const int64_t reach = INT64_MAX / 100; /* 1677 to 2262: nanoseconds hold no more */
+    const int64_t written = info.LastWriteTime.QuadPart, touched = info.ChangeTime.QuadPart;
+    /* Zero means that the volume does not keep that time. */
+    if (written <= 0 || touched <= 0 || written < epoch - reach || touched < epoch - reach ||
+        written > epoch + reach || touched > epoch + reach) {
+        return BEEPBAR_NTFS_IO;
+    }
+    *modified = (written - epoch) * 100;
+    *changed = (touched - epoch) * 100;
     return 0;
 }
 

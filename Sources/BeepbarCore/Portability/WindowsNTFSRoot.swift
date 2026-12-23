@@ -191,8 +191,9 @@ final class WindowsNTFSRoot {
                       alias: true) { _, _ in true } ?? false
     }
 
-    /// A download goes to a folder it makes itself. Where a file or a reparse point holds the place
-    /// of that folder nothing is there yet: the install fails, for that file alone.
+    /// A download goes to a folder it makes itself. Where a file, a reparse point or the short alias
+    /// of another folder holds the place of that folder, nothing is there yet: the sync then fails
+    /// that file alone, before it changes anything.
     func downloadDestinationIsOccupied(_ path: RelativePath) throws -> Bool {
         try withEntry(at: path, leafMode: Int32(BEEPBAR_NTFS_METADATA), leafReparse: true,
                       alias: true, nonRegular: false) { _, _ in true } ?? false
@@ -720,8 +721,8 @@ final class WindowsNTFSRoot {
     }
 
     private func hashContents(_ handle: UnsafeMutableRawPointer,
-                                     checksCancellation: Bool,
-                                     consume: ((UnsafeRawBufferPointer) throws -> Void)? = nil) throws -> (hash: String, size: Int64) {
+                              checksCancellation: Bool,
+                              consume: ((UnsafeRawBufferPointer) throws -> Void)? = nil) throws -> (hash: String, size: Int64) {
         if checksCancellation { try Task.checkCancellation() }
         counters.filesHashed += 1
         var buffer = [UInt8](repeating: 0, count: 1_048_576)
@@ -887,6 +888,7 @@ final class WindowsNTFSRoot {
             case Int32(BEEPBAR_NTFS_NOT_DIRECTORY) where nonRegular != nil: return nonRegular
             case Int32(BEEPBAR_NTFS_ALIAS):
                 if let ambiguousMigration { return ambiguousMigration }
+                if index < components.count - 1, let nonRegular { return nonRegular }
                 if let alias { return alias }
                 if skipNonRegularPath { return nil }
                 throw FileStoreError.ioFailure

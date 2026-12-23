@@ -84,6 +84,14 @@ function Get-Entry([string]$Hive) {
 
 function Check-Version([string]$Expected) {
     $entries = @(Get-Entry HKCU)
+    if ($entries.Count -ne 1 -or $entries[0].DisplayVersion -ne $Expected) {
+        # Say where Windows did register it.
+        Get-ItemProperty "HKCU:\$uninstallKeys", "HKLM:\$uninstallKeys", 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -like '*BeepBar*' } |
+            ForEach-Object { Write-Host "  found: $($_.PSPath) $($_.DisplayVersion)" }
+        Get-Content "$logs\install.log" | Select-String 'ALLUSERS|MSIINSTALLPERUSER|Product Context|Running product|ARPSYSTEMCOMPONENT|PublishProduct|RegisterProduct' |
+            Select-Object -First 30 | ForEach-Object { Write-Host "  log: $($_.Line)" }
+    }
     Check ($entries.Count -eq 1 -and $entries[0].DisplayVersion -eq $Expected) "one per-user entry, version $Expected"
     Check (@(Get-Entry HKLM).Count -eq 0) 'nothing registered for the whole machine'
 }

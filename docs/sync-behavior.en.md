@@ -402,6 +402,15 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 
 Changing university leaves the folder's sync records as they were: courses are not turned off and exclusions are not forgotten in it (this replaces the corresponding rule in section 2.2 for the shared engine). An automatic sync is not scheduled for a folder that is closed to the current account. A confirmation is valid only for the folder and sign-in it was asked for. It still works if that same folder moved meanwhile, and it never applies to another folder put in its place.
 
+## Downloads by an agent
+
+**[Unreleased, #600]** The agent command line (off unless you allow agents) can copy course files into a download folder of its own, `~/Downloads/BeepBar/<site>/<course>/<section>/` unless you choose another one in the app. These files are never tracked: sync does not record, update, move or delete them, and changing or deleting them has no effect on the synced folder or on Moodle.
+
+- The download folder cannot be inside the synced folder, contain it or be it; when that cannot be ruled out (the synced folder is unreachable, or on Windows a network path) nothing is downloaded.
+- No existing file is overwritten: a taken name gets a number. Each file is marked as downloaded from the internet.
+- A file that is already in the synced folder, unchanged by you and by Moodle, is not downloaded again: the command answers where it is.
+- At most 200 files or 1 GiB per operation and 5 GiB per day, one operation at a time. Signing out, changing account, university or synced folder, or turning agents off stops the operation before its next file appears.
+
 ## Privacy and deletion
 
 BeepBar sends no telemetry or usage statistics: there is no Settings switch and no notice about it. On the first launch after updating from a version that had it, the preferences it left behind are removed from the Mac, without any prompt; nothing else is touched. Signals already sent by earlier versions are not recalled by the app. The bundled privacy notice remains reachable from the link at the bottom of Settings → Advanced and on the last onboarding step. Failed session deletion stays pending across launches, is retried when the controller is created and can be retried in Settings with Recordings off. The tombstone blocks reuse of the discarded session. Logout preserves materials, database and watchlist.

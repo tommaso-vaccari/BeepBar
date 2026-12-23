@@ -34,6 +34,7 @@ private final class ClockProbe: @unchecked Sendable {
     }
 }
 
+@Suite(.timeLimit(.minutes(1)))
 struct SystemEngineClockTests {
     @Test func expiredDeadlineDoesNotScheduleTimer() async throws {
         let current = Date(timeIntervalSince1970: 100)

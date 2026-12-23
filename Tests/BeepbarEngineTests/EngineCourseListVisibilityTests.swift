@@ -462,7 +462,8 @@ struct EngineCourseListVisibilityTests {
         await apply(h, .refreshCourses)
         h.install.scopes.failScopeReads()
         await choose(h, other)
-        await h.until { !$0.courses.isLoading }
+        // The refresh starts only once the records could not be read, so "not loading" alone is true too early.
+        await h.until { fetches(h) == 2 && !$0.courses.isLoading }
         #expect(fetches(h) == 2)
     }
 

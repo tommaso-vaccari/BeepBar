@@ -1,4 +1,4 @@
-import BeepbarCore
+@testable import BeepbarCore  // `MaterialCatalog.shortID`
 @testable import BeepbarEngine
 import Foundation
 import Testing

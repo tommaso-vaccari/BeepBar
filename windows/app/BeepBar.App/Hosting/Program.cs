@@ -23,7 +23,8 @@ internal static partial class Program
         WinRT.ComWrappersSupport.InitializeComWrappers();
         if (!IsPreview(args))
         {
-            if (!IsFirstInstance()) return;
+            WindowsNotifications.Identify();
+            if (!IsFirstInstance(WindowsNotifications.StartedByClick())) return;
             // The wait is for an instance that is ending and has already given up its key.
             s_folder = DataFolderLock.Take(AppHost.DataDirectory, TimeSpan.FromSeconds(5));
             if (s_folder is null)
@@ -39,9 +40,11 @@ internal static partial class Program
         });
     }
 
-    private static bool IsFirstInstance()
+    /// <param name="clicked">Windows started this process for a click on a notification.</param>
+    private static bool IsFirstInstance(bool clicked)
     {
-        var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+        // Windows has no arguments for a click until BeepBar registers for them, and waits for them here.
+        var activation = clicked ? null : AppInstance.GetCurrent().GetActivatedEventArgs();
         // More than one attempt only when the first instance ends while this one hands over: the launch must not be lost.
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -54,6 +57,12 @@ internal static partial class Program
                     if (!AppHost.IsBackground((e.Data as ILaunchActivatedEventArgs)?.Arguments)) Launches.Arrived();
                 };
                 return true;
+            }
+            if (activation is null)
+            {
+                // Clicked while the first instance starts or ends: a plain launch still brings its window.
+                Process.Start(Environment.ProcessPath!)?.Dispose();
+                return false;
             }
             Process owner;
             try { owner = Process.GetProcessById((int)first.ProcessId); }

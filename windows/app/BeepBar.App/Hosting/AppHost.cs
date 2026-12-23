@@ -25,6 +25,7 @@ internal sealed partial class AppHost
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
+    private readonly WindowsNotifications _notifications;
     private readonly EngineText _texts;
     private ShellPreferences _look;
     private ShellSession? _shell;
@@ -88,6 +89,7 @@ internal sealed partial class AppHost
         _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
         if (_tray.IsVisible) StartupLog.Reached("startup-to-tray");
+        _notifications = new WindowsNotifications(_strings.GetString, target => _queue.TryEnqueue(() => Open(target)));
         _engine = StartEngineAsync();
         if (!background) OpenWindow();
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
@@ -190,6 +192,36 @@ internal sealed partial class AppHost
             case PanelCommand.SignInPolimi or PanelCommand.ChooseFolder: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
         }
+    }
+
+    /// <summary>A click on a Windows notification.</summary>
+    private void Open(NotificationTarget target)
+    {
+        if (_quitting) { OpenWindow(); return; }
+        switch (target)
+        {
+            case NotificationTarget.Conflicts: Perform(new PanelAction(PanelCommand.Resolve)); break;
+            case NotificationTarget.Activity:
+                Perform(new PanelAction(PanelCommand.OpenNews));
+                _news?.Show(NewsTab.All); // it may have been left on the choices to make
+                break;
+            case NotificationTarget.Recordings: OpenWindow(new(ShellPageKind.Watchlist)); break;
+            // An old notification: signed in since then, there is nothing to sign in to.
+            case NotificationTarget.SignIn when IsSignedIn():
+                OpenWindow(new(ShellPageKind.Settings));
+                _settings?.Show(SettingsTab.Account);
+                break;
+            case NotificationTarget.SignIn: Perform(new PanelAction(PanelCommand.SignInWeBeep)); break;
+            default: OpenWindow(new(ShellPageKind.Home)); break;
+        }
+    }
+
+    private bool IsSignedIn()
+    {
+        AccountModel? account = null;
+        try { LiveEngine?.Read(0, out account); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        return account?.State == AccountState.Connected;
     }
 
     /// <summary>What a click in the window asks for.</summary>
@@ -328,6 +360,7 @@ internal sealed partial class AppHost
         _finished = true;
         AppInstance.GetCurrent().UnregisterKey(); // from here on a launch starts its own process
         _signals?.Dispose();
+        _notifications.Close();
         _tray.Dispose(); // before its window
         _hostWindow.Dispose();
         _marker.End();
@@ -374,6 +407,9 @@ internal sealed partial class AppHost
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _settings?.Published(kind);
         host.ReadTray();
+        var delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
+        engine.EventReceived += e => { if (!_quitting && NotificationDelivery.Concerns(e.Kind)) _ = delivery.DeliverAsync(); };
+        _ = delivery.DeliverAsync(); // what the last launch left
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {

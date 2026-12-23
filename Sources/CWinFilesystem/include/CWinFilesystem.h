@@ -56,6 +56,7 @@ enum {
 /* The root and each opened ancestor deny delete sharing while borrowed. */
 void *beepbar_ntfs_open_root(const uint16_t *path);
 void beepbar_ntfs_close(void *handle);
+int32_t beepbar_ntfs_handle_identity(void *handle, beepbar_ntfs_identity *identity);
 int32_t beepbar_ntfs_open_child(void *parent, const uint16_t *name, uint16_t length,
                                int32_t mode,
                                void **child, beepbar_ntfs_identity *identity);
@@ -89,6 +90,9 @@ int32_t beepbar_private_replace(const uint16_t *source, const uint16_t *destinat
    inherited from a private folder. */
 int32_t beepbar_private_is_user_only(const uint16_t *path);
 int64_t beepbar_ntfs_size(void *handle);
+/* Writes the mark of the web (Zone.Identifier, internet zone, no URL) on the file at `path`.
+   BEEPBAR_NTFS_IO where the volume has no alternate data streams. */
+int32_t beepbar_mark_downloaded(const uint16_t *path);
 
 int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length);
 

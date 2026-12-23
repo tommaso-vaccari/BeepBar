@@ -3,8 +3,8 @@ using System.Runtime.InteropServices;
 namespace BeepBar.Core.Interop;
 
 /// <summary>
-/// The real DLL. 0.2 symbols are not exported yet: an EntryPointNotFoundException becomes E_UNSUPPORTED (what the
-/// 0.2 contract says an unimplemented operation returns), so a missing export never crashes the app.
+/// The real DLL. An EntryPointNotFoundException becomes E_UNSUPPORTED (what the 0.2 contract says an unimplemented
+/// operation returns), so a missing export never crashes the app.
 /// </summary>
 public sealed unsafe class BeepbarNative : IBeepbarNative
 {

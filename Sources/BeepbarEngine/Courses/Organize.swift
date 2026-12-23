@@ -164,7 +164,7 @@ extension BeepbarEngine {
     /// `nil` when the course or the folder is gone.
     func folderSheetOwner(_ courseID: Int64) -> FolderSheetOwner? {
         guard let course = state.courses.courses.first(where: { $0.id == courseID }),
-              let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return nil }
+              let (rootID, rootPath) = authorizedRoot else { return nil }
         return FolderSheetOwner(stamp: courseStamp, courseID: courseID, folder: course.folder, rootID: rootID, rootPath: rootPath)
     }
 

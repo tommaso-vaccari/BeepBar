@@ -1,0 +1,169 @@
+/* 0.2 engine lifecycle smoke (#463 slice 1). Usage: engine-smoke <appDataDir> <logDir>.
+   The table below takes the address of every 0.2 export, so a missing export fails at link time.
+   On Windows the engine is created and driven. Elsewhere create must return E_UNSUPPORTED, never a
+   silent NULL. The engine's observer is the only callback path, so waits are on that observer. */
+#ifdef _WIN32
+#define _CRT_SECURE_NO_WARNINGS
+#endif
+#include "BeepbarHeadless.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+static void pause_short(void) { Sleep(10); }
+#else
+#include <time.h>
+static void pause_short(void) { struct timespec delay = {0, 10000000}; nanosleep(&delay, NULL); }
+#endif
+
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "check failed at line %d: %s\n", __LINE__, #c); return 1; } } while (0)
+
+/* Written on the engine's delivery context; atomics give this thread a consistent view. */
+typedef struct {
+    beepbar_engine_t engine;
+    int calls;
+    int32_t last_event;
+    /* What the calls made from inside the callback returned. */
+    int32_t read_status, set_status;
+    int read_left_null;
+} seen_t;
+static void on_event(void *context, int32_t event, uint64_t generation) {
+    seen_t *seen = (seen_t *)context;
+    (void)generation;
+    seen->calls += 1;
+    /* Reentrant calls: refused, and destroy is ignored. main() checks that the engine survived. */
+    char unset = 0;
+    char *json = &unset;
+    seen->read_status = beepbar_engine_read(seen->engine, BEEPBAR_MODEL_SETTINGS, 0, &json);
+    seen->read_left_null = json == NULL;
+    seen->set_status = beepbar_engine_set_observer(seen->engine, NULL, NULL);
+    beepbar_engine_destroy(seen->engine);
+    /* Published last: the release pairs with the acquire in wait_for_event. */
+    __atomic_store_n(&seen->last_event, event, __ATOMIC_RELEASE);
+}
+
+/* Bounded wait on the observer for one event id; a failure names its line in CHECK. */
+static int wait_for_event(seen_t *seen, int32_t event) {
+    for (int i = 0; i < 1000; ++i) {
+        if (__atomic_load_n(&seen->last_event, __ATOMIC_ACQUIRE) == event) return 1;
+        pause_short();
+    }
+    return 0;
+}
+
+/* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
+static void *const exported[] = {
+    (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
+    (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
+    (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
+    (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
+    (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
+    (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
+    (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
+    (void *)beepbar_settings_set_auto_sync_interval, (void *)beepbar_settings_set_data_saver,
+    (void *)beepbar_settings_set_notifications_enabled, (void *)beepbar_settings_set_moodle_site,
+    (void *)beepbar_settings_set_onboarding_completed,
+    (void *)beepbar_host_tick, (void *)beepbar_host_set_network, (void *)beepbar_host_set_power,
+};
+
+/* Copies a path into a JSON string literal: backslash and quote are escaped. Returns 0 on overflow. */
+static int escape_path(char *out, size_t cap, const char *in) {
+    size_t n = 0;
+    for (; *in; ++in) {
+        size_t need = (*in == '\\' || *in == '"') ? 2 : 1;
+        if (n + need + 1 > cap) return 0;
+        if (need == 2) out[n++] = '\\';
+        out[n++] = *in;
+    }
+    out[n] = '\0';
+    return 1;
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc == 3);
+    CHECK(exported[0] != NULL);
+    /* 0.2 = (0 << 16) | 2, and the shell and DLL agree. */
+    CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 2u));
+
+    /* Config rejections are portable: they come before any platform work. */
+    int32_t status = -999;
+    CHECK(beepbar_engine_create(NULL, &status) == NULL && status == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_create("{", &status) == NULL && status == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_create("{\"appDataDir\":\"C:/a\"}", &status) == NULL && status == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_create("{\"schemaVersion\":2,\"appDataDir\":\"C:/a\",\"logDir\":\"C:/b\","
+                                "\"language\":\"it\",\"channel\":\"stable\"}", &status) == NULL
+          && status == BEEPBAR_E_UNSUPPORTED);
+
+    char app[1024], logs[1024], config[4200];
+    CHECK(escape_path(app, sizeof app, argv[1]) && escape_path(logs, sizeof logs, argv[2]));
+    CHECK(snprintf(config, sizeof config,
+                   "{\"schemaVersion\":1,\"appDataDir\":\"%s\",\"logDir\":\"%s\",\"language\":\"it\",\"channel\":\"stable\"}",
+                   app, logs) < (int)sizeof config);
+
+    beepbar_engine_t engine = beepbar_engine_create(config, &status);
+#ifndef _WIN32
+    /* Not built outside Windows: explicit E_UNSUPPORTED, and NULL handles are still rejected. */
+    CHECK(engine == NULL && status == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_engine_set_observer(NULL, NULL, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_request_shutdown(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_account_sign_out(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    beepbar_engine_destroy(NULL);
+    beepbar_string_free(NULL);
+    return 0;
+#else
+    CHECK(engine != NULL && status == BEEPBAR_OK);
+    /* One live engine per process. */
+    CHECK(beepbar_engine_create(config, &status) == NULL && status == BEEPBAR_E_BUSY);
+
+    seen_t replaced = {0};
+    seen_t seen = {0};
+    replaced.engine = seen.engine = engine;
+    CHECK(beepbar_engine_set_observer(NULL, on_event, &seen) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_set_observer(engine, on_event, &replaced) == BEEPBAR_OK);
+    CHECK(beepbar_engine_set_observer(engine, on_event, &seen) == BEEPBAR_OK);
+
+    /* Reads: the checks run in the contract's order. */
+    char *json = NULL;
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_read(engine, 99, 0, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 0, &json) == BEEPBAR_E_INVALID_ARGUMENT && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"schemaVersion\":1") != NULL && strstr(json, "\"language\":\"it\"") != NULL);
+    beepbar_string_free(json);
+    beepbar_string_free(NULL);
+
+    /* Unsupported commands are explicit, never silent. */
+    CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_UNSUPPORTED);
+
+    /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
+    CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);
+    CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
+    CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
+    /* Returns only once the callback has returned, so its results are complete. */
+    CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);
+    CHECK(replaced.calls == 0 && seen.calls == 1);
+    CHECK(seen.read_status == BEEPBAR_E_STATE && seen.read_left_null);
+    CHECK(seen.set_status == BEEPBAR_E_STATE);
+    /* The destroy made inside the callback did nothing: the engine still holds the slot and reads. */
+    CHECK(beepbar_engine_create(config, &status) == NULL && status == BEEPBAR_E_BUSY);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
+    beepbar_string_free(json);
+    beepbar_engine_destroy(engine);
+
+    /* The slot frees once the destroyed engine is really gone; until then create says E_BUSY. */
+    beepbar_engine_t again = NULL;
+    for (int i = 0; i < 1000; ++i) {
+        again = beepbar_engine_create(config, &status);
+        if (again != NULL || status != BEEPBAR_E_BUSY) break;
+        pause_short();
+    }
+    CHECK(again != NULL && status == BEEPBAR_OK);
+    beepbar_engine_destroy(again);
+    return 0;
+#endif
+}

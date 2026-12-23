@@ -207,7 +207,7 @@ struct EngineMaterialsTests {
     private static let row = MaterialInput(
         id: "remote", path: "Notes.pdf", modified: Date(timeIntervalSince1970: 0), bytes: 1,
         rootPath: try! RelativePath("Analisi I/Notes.pdf"), identity: DirectoryIdentity(device: 1, inode: 2))
-    private static let renamed = MaterialsUndo.move(LocalMoveRecord(
+    static let renamed = MaterialsUndo.move(LocalMoveRecord(
         remoteID: "remote", from: try! RelativePath("Analisi I/Notes.pdf"), to: try! RelativePath("Analisi I/New.pdf"),
         identity: DirectoryIdentity(device: 1, inode: 2), previousPlacement: nil))
 
@@ -273,7 +273,7 @@ struct EngineMaterialsTests {
         defer { h.remove() }
         #expect(await h.run(Self.rename) == .ok)
         await h.until { $0.materials.undoDepth == 1 && $0.materials.loadingCourseID == nil }
-        let owner = try #require(await h.engine.courseRuntime.userID)
+        let owner = Int(try #require(await h.engine.validatedIdentity?.owner.userID))
         for (token, user, depth) in [("SAME", owner, 1), ("OTHER", owner + 1, 0)] {
             h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
             h.install.api.answer(token, userID: user, .success([remoteCourse(1, "Analisi")]))

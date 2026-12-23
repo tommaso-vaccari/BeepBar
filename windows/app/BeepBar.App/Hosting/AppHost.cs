@@ -246,7 +246,7 @@ internal sealed partial class AppHost
     private static IBeepbarNative Native()
     {
 #if DEBUG
-        // The whole app on the state of a parity board: for checks of a Core that has no engine yet (#463).
+        // The whole app on the state of a parity board: for checks while the Core has no such data yet (#463).
         if (Environment.GetEnvironmentVariable("BEEPBAR_TEST_FIXTURE") is { Length: > 0 } board) return FixtureNative.Of(board);
 #endif
         return new BeepbarNative();
@@ -262,7 +262,7 @@ internal sealed partial class AppHost
         var (engine, status) = await Task.Run(() => (Engine.Create(Native(), ui, TimeProvider.System, config, out int result), result));
         if (engine is null)
         {
-            // Unsupported is a Core without the 0.2 engine yet (#463): the shell runs without one.
+            // Unsupported is a Core without this part of the contract (#463): the shell runs without an engine.
             if (status != Status.Unsupported && !_quitting)
             {
                 NativeDialog.Error(string.Format(CultureInfo.CurrentCulture, _strings.GetString("EngineStartFailed"), status));

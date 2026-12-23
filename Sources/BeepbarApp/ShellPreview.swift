@@ -1,4 +1,5 @@
 #if canImport(Foundation)
+import BeepbarEngine
 import Foundation
 #endif
 

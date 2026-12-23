@@ -192,4 +192,8 @@ enum EngineViewChange: Equatable {
     case courseRenameErrors([Int64: BilingualText])
     case renamingCourseID(Int64?)
     case courseHues([Int64: Int])
+    // Not part of `EngineViewState`: the host compares and delivers these whole models itself.
+    case sync(SyncStatusSnapshot)
+    case choices(ChoicesSnapshot)
+    case notifications(NotificationsSnapshot)
 }

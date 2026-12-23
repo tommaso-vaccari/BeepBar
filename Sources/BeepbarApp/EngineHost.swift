@@ -25,8 +25,8 @@ import Foundation
         /// Asked once per site.
         var apiClient: @Sendable (MoodleSite) -> WeBeepAPIClient = { WeBeepAPIClient(policy: $0.serverPolicy) }
         var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
-        /// What a run found linked in the courses (Recordings).
-        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+        /// What a run found linked in the courses (Recordings), with the account it started under.
+        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks], _ accountEpoch: UInt64) async -> Void)?
         /// `nil`: the token file in `applicationSupport`.
         var credentials: (any CredentialStore)?
         /// `nil`: `sync.sqlite` in `applicationSupport`. The controller passes its own, so both
@@ -64,6 +64,10 @@ import Foundation
     /// same main-actor turn.
     private(set) var viewState: EngineViewState
     var onChange: (@MainActor (EngineViewChange) -> Void)?
+    /// The last values delivered of the models that are not part of `viewState`.
+    private var sync: SyncStatusSnapshot
+    private var choices: ChoicesSnapshot
+    private var notifications: NotificationsSnapshot
     private let needsOnboardingAtLaunch: Bool
     private var inputs: Inputs
     private var mirror: EngineSnapshotMirror?
@@ -85,11 +89,16 @@ import Foundation
     /// list and asks the network nothing.
     init(_ dependencies: Dependencies, enqueue: @escaping EngineSnapshotMirror.Enqueue = { action in Task { @MainActor in action() } }) {
         let launch = Self.resolveLaunchPreferences(in: dependencies.defaults)
-        let engine = BeepbarEngine(config: EngineConfig(language: launch.language), platform: Self.platform(dependencies))
+        let link = EngineLink()
+        let engine = BeepbarEngine(config: EngineConfig(language: launch.language), platform: Self.platform(dependencies, link: link))
+        link.engine = engine
         self.engine = engine
         needsOnboardingAtLaunch = launch.needsOnboarding
         let snapshot = engine.snapshot()
         inputs = Inputs(snapshot)
+        sync = snapshot.sync
+        choices = snapshot.choices
+        notifications = snapshot.notifications
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
         let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
         shutdownReady = ready
@@ -158,6 +167,16 @@ import Foundation
         await wait { !$0.courses.isLoading }
     }
 
+    /// Returns once `operationID` is no longer the active run, with its changes delivered.
+    func finishRun(_ operationID: UUID) async {
+        await wait { $0.sync.activeOperationID != operationID }
+    }
+
+    /// Returns once no recovery or choice is being carried out.
+    func finishChoiceWork() async {
+        await wait { !$0.choices.isRecovering && $0.choices.resolvingID == nil }
+    }
+
     /// Asks Moodle about the stored token and returns its answer; `nil` when nothing was asked.
     func verifyCredential() async -> CredentialCheck? {
         guard submit(.verifyCredential) == .ok else { return nil }
@@ -207,6 +226,20 @@ import Foundation
         // A released value is delivered even if the engine's did not change: after a refusal it is
         // what corrects the local one.
         for change in released.map({ $0.change(in: viewState) }) + changes { onChange?(change) }
+        // After the state above: a result is applied over the account and folder it belongs to. Equal
+        // values (the arrays share their storage) cost nothing, so progress stays cheap.
+        if snapshot.sync != sync {
+            sync = snapshot.sync
+            onChange?(.sync(sync))
+        }
+        if snapshot.choices != choices {
+            choices = snapshot.choices
+            onChange?(.choices(choices))
+        }
+        if snapshot.notifications != notifications {
+            notifications = snapshot.notifications
+            onChange?(.notifications(notifications))
+        }
         guard !waiters.isEmpty else { return }
         for (id, waiter) in waiters where waiter.isDone(snapshot) {
             waiters[id] = nil
@@ -256,7 +289,7 @@ import Foundation
         return (needsOnboarding, language)
     }
 
-    private static func platform(_ dependencies: Dependencies) -> EnginePlatform {
+    private static func platform(_ dependencies: Dependencies, link: EngineLink) -> EnginePlatform {
         let applicationSupport = dependencies.applicationSupport
         let directory = WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: applicationSupport)
         // The database is opened by the first use, off the main actor.
@@ -266,17 +299,26 @@ import Foundation
         let clients = SiteClients(dependencies.apiClient)
         let downloader = dependencies.downloader
         let linkedContent = dependencies.linkedContent
+        let runner: @Sendable (MoodleSite) -> any SyncRunner = { site in
+            let api = clients.api(site)
+            var found: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+            if let linkedContent {
+                // Asked when a run starts: what it finds is that account's.
+                let epoch = link.engine?.snapshot().account.accountEpoch ?? 0
+                found = { links in await linkedContent(links, epoch) }
+            }
+            return services.runner(apiClient: api, downloader: downloader(api), linkedContent: found)
+        }
         return EnginePlatform(
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
             credentials: dependencies.credentials ?? FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
             log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
             courseListCache: dependencies.courseListCache ?? CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
-            syncRunner: { site in
-                let api = clients.api(site)
-                return services.runner(apiClient: api, downloader: downloader(api), linkedContent: linkedContent)
-            },
+            syncRunner: runner,
             materials: services.materials(), courseFolders: { services.folders(apiClient: clients.api($0)) },
-            priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }))
+            priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }),
+            // The system scheduler retries on the Mac: no resident network monitor.
+            watchesNetworkForSchedule: false)
     }
 }
 
@@ -340,6 +382,21 @@ private enum MirroredValue: CaseIterable {
         case .renamingCourseID: .renamingCourseID(state.renamingCourseID)
         case .courseRenameErrors: .courseRenameErrors(state.courseRenameErrors)
         }
+    }
+}
+
+/// The engine, for a closure of its own platform; weak, so the platform keeps nothing alive.
+private final class EngineLink: @unchecked Sendable {
+    weak var engine: BeepbarEngine?
+}
+
+/// The stored conflicts and remote changes, for the views that show their rows (the engine's
+/// `PendingChoice` carries less). Both lists or neither: a failed second read hides no list.
+enum PendingChoiceRecords {
+    static func read(_ database: SyncDatabase, rootID: UUID) async throws -> (conflicts: [ConflictRecord], changes: [RemoteChange]) {
+        let conflicts = try await database.conflicts(rootID: rootID)
+        let changes = try await database.remoteChanges(rootID: rootID)
+        return (conflicts, changes)
     }
 }
 

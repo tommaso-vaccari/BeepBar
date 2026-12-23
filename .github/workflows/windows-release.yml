@@ -37,6 +37,7 @@ on:
       - 'scripts/windows_release.py'
       - 'scripts/test_windows_release.py'
       - 'windows/release/**'
+      - 'scripts/windows/check-release-app.ps1'
 
 permissions:
   contents: read
@@ -129,6 +130,9 @@ jobs:
         shell: pwsh
         # 0.0.1 is the same payload under a lower version, only for the upgrade check below.
         run: ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version "${{ needs.prepare.outputs.version }}",0.0.1 -OutputDir "$env:RUNNER_TEMP\msi"
+      - name: Check the update feed and key of the built app
+        shell: pwsh
+        run: ./scripts/windows/check-release-app.ps1 -AppDir "$env:RUNNER_TEMP\msi\app"
       - name: Install, launch, upgrade, downgrade, uninstall
         shell: pwsh
         run: |

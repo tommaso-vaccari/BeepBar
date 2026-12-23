@@ -38,6 +38,11 @@ foreach ($v in $old, $new) {
 }
 Set-Location $repo
 
+# The release pipeline's guard must refuse these builds.
+$refused = $false
+try { & (Join-Path $PSScriptRoot 'check-release-app.ps1') -AppDir (Join-Path $work "$new\app") } catch { Write-Host "refused: $_"; $refused = $true }
+Check $refused 'a test build is refused for release'
+
 # Signs $File as $Version and makes it the feed. $Tamper changes one byte after signing.
 function Publish-Feed([string]$Version, [string]$File, [switch]$Tamper) {
     Get-ChildItem $feed | Remove-Item

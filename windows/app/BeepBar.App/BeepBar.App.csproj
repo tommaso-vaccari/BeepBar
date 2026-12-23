@@ -43,6 +43,8 @@
   <ItemGroup>
     <AssemblyMetadata Include="BeepBarUpdateFeed" Value="$(BeepBarUpdateFeed)" />
     <AssemblyMetadata Include="BeepBarUpdateKey" Value="$(BeepBarUpdateKey)" />
+    <!-- Read by scripts/windows/check-release-app.ps1: a test build must never be released. -->
+    <AssemblyMetadata Include="BeepBarUpdateTest" Value="true" Condition="'$(BeepBarUpdateTest)' == 'true'" />
   </ItemGroup>
   <Target Name="ValidateStandalonePreview" BeforeTargets="PrepareForBuild" Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' != 'Debug'">
     <Error Text="The standalone Home preview requires a Debug build." />

@@ -1,8 +1,11 @@
 import Foundation
 
-// Stand-in for the Moodle client's `RemoteContentLink` (WeBeepAPIClient.swift, which pulls in the
+// `PrivateFile` writes through this alias, declared in FileStore.swift (the whole file-store layer).
+let posixWrite = Darwin.write
+
+// Stand-ins for the Moodle client's `RemoteContentLink` and `RemoteCourseLinks` (WeBeepAPIClient.swift, which pulls in the
 // whole network layer): `WeBeepLinkedRecordings`, part of Core's Recordings folder, only reads
-// these four fields. Keep the shape in step with the real type.
+// these fields. Keep the shapes in step with the real types.
 public struct RemoteContentLink: Sendable, Equatable {
     public let moduleID: Int64
     public let moduleName: String
@@ -14,5 +17,15 @@ public struct RemoteContentLink: Sendable, Equatable {
         self.moduleName = moduleName
         self.sectionName = sectionName
         self.url = url
+    }
+}
+
+public struct RemoteCourseLinks: Sendable, Equatable {
+    public let links: [RemoteContentLink]
+    public let isComplete: Bool
+
+    public init(links: [RemoteContentLink], isComplete: Bool) {
+        self.links = links
+        self.isComplete = isComplete
     }
 }

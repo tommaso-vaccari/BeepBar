@@ -13,7 +13,8 @@
     "conflictCount",
     "excludedUpdateCount",
     "nextAutomaticRun",
-    "schedule"
+    "schedule",
+    "recentRuns"
   ],
   "properties": {
     "schemaVersion": {
@@ -231,6 +232,44 @@
             "detail": {
               "type": "string"
             }
+          }
+        }
+      }
+    },
+    "recentRuns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "operationId",
+          "trigger",
+          "outcome"
+        ],
+        "properties": {
+          "operationId": {
+            "type": "string"
+          },
+          "trigger": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "automatic"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "pendingChoicesUnreadable",
+              "cancelled",
+              "serviceFailure",
+              "localFailure",
+              "unconfigured",
+              "credentialUnavailable",
+              "pausedMidRun",
+              "deferredWhileBusy"
+            ]
           }
         }
       }

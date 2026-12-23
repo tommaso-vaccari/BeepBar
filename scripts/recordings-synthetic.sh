@@ -10,5 +10,5 @@ core=()
 for file in "$root"/Sources/BeepbarCore/Recordings/*.swift; do
   [ "$(basename "$file")" = "RecmanCourseKey+Course.swift" ] || core+=("$file")
 done
-swiftc -module-cache-path "$work/module-cache" -parse-as-library -O "$root/scripts/recordings-synthetic/main.swift" "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" "$root/Sources/BeepbarCore/Performance/PlaybackTimeline.swift" "$root/Sources/BeepbarCore/Performance/PerformanceTrace.swift" "${core[@]}" -framework WebKit -framework AppKit -o "$work/fixture"
+swiftc -module-cache-path "$work/module-cache" -parse-as-library -O "$root/scripts/recordings-synthetic/main.swift" "$root/Sources/BeepbarCore/Filesystem/PrivateFile.swift" "$root/scripts/playback-synthetic/RemoteContentLinkStub.swift" "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" "$root/Sources/BeepbarCore/Performance/PlaybackTimeline.swift" "$root/Sources/BeepbarCore/Performance/PerformanceTrace.swift" "${core[@]}" -framework WebKit -framework AppKit -o "$work/fixture"
 python3 "$root/scripts/recordings-synthetic/fixture.py" "$work/fixture" "$@"

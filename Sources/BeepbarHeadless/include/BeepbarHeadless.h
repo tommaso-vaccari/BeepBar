@@ -149,14 +149,25 @@ void beepbar_engine_destroy(beepbar_engine_t engine);
 int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *callback_url);
 /* E_BUSY while a sync runs. With no account: OK, and nothing changes. */
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
+/* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.
+   A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
+   adopted and is not reported yet: rootPath does not change and rootError stays empty. The read model
+   state and the confirm command are still missing from this ABI (#621). */
+/* Until the change shows in SETTINGS or COURSES, sync_start and choice_resolve return E_BUSY. */
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
+/* Asks the platform for the enrolled courses; COURSES shows the progress and the outcome. */
+int32_t beepbar_course_refresh(beepbar_engine_t engine);
+/* enabled: 0 or 1. Takes effect only on a list confirmed in this session (COURSES.freshness "current"). */
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);
 /* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */
+/* Async: SYNC_STATUS shows the run; a run that records an end also sends BEEPBAR_EVENT_RUN_ENDED.
+   ALL takes course_id 0, COURSE a course_id > 0. E_STATE without a sync folder. */
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
+/* With no run: OK, and nothing changes. */
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
 /* option: index into that choice's options array in PENDING_CHOICES. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);

@@ -114,10 +114,7 @@ struct EngineSiteChangeTests {
         await app.engine.courseRuntime.rootTask?.value
 
         #expect(app.engine.snapshot().root.state == .authorized)
-        #expect(enabledOnScreen(app).isEmpty)
-        // The next refresh reads the folder's records, as it does after any launch.
-        await engines.refreshAgain(app.engine, app.recorder)
-        await app.engine.awaitScopeWrites()
+        // The grant reconciles the confirmed list with the folder's records, as a refresh does.
         #expect(enabledOnScreen(app) == [1])
         #expect(app.engine.snapshot().settings.enabledCourses == [1])
 

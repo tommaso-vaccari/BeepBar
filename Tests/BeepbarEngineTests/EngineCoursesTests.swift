@@ -68,15 +68,25 @@ struct EngineCoursesTests {
         func remove() { try? FileManager.default.removeItem(at: root) }
     }
 
-    /// Starts an engine (one launch) and waits for its start-up restore.
+    /// Starts an engine (one launch) whose host shows the courses, and waits for the saved list.
     func launch(
         _ install: Install, withAccess: Bool = false, tap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)? = nil
     ) async -> (BeepbarEngine, EventRecorder) {
         let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform(withAccess: withAccess), eventTap: tap)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
-        await engine.settleLaunch()
+        await askForSavedCourses(engine, recorder)
         return (engine, recorder)
+    }
+
+    /// What the host does when its window opens; returns when the read is over.
+    func askForSavedCourses(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        let waits = engine.snapshot().waitsCompleted
+        #expect(engine.submit(.loadSavedCourses) == .ok)
+        // Commands run in order: once this one has run, the read has been started.
+        #expect(engine.submit(.wait(until: .distantPast)) == .ok)
+        await until(engine, recorder) { $0.waitsCompleted > waits }
+        await engine.settleLaunch()
     }
 
     /// Returns once `condition` holds for a published snapshot, waiting on delivered events only.
@@ -492,7 +502,11 @@ struct EngineCoursesTests {
         let install = try await Install.make()
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
-        let (engine, recorder) = await launch(install)
+        // No host asks for the saved list here: only the commands below publish.
+        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
         _ = engine.submit(.refreshCourses)
         await recorder.waitForGeneration(1)
         for await _ in install.api.started { break }
@@ -626,6 +640,7 @@ struct EngineCoursesTests {
         let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        #expect(engine.submit(.loadSavedCourses) == .ok)
         for await message in install.scopes.started where message == "scopes" { break }
         _ = engine.submit(.signOut)
         await until(engine, recorder) { $0.account.state == .notConnected }
@@ -705,6 +720,12 @@ struct EngineCoursesTests {
             let clock = ContinuousClock()
             let start = clock.now
             let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+            await engine.settleLaunch()
+            _ = engine.submit(.loadSavedCourses)
+            _ = engine.submit(.wait(until: .distantPast))
+            let recorder = EventRecorder()
+            engine.setObserver { recorder.record($0, $1) }
+            await until(engine, recorder) { $0.waitsCompleted > 0 }
             await engine.settleLaunch()
             let elapsed = clock.now - start
             #expect(engine.snapshot().courses.courses.count == 30)

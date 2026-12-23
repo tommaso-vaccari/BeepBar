@@ -122,7 +122,8 @@ struct EngineLegacyRootIsolationTests {
         let engine = BeepbarEngine(config: EngineConfig(), platform: fixture.platform(fakes, cache: cache))
         let events = EventRecorder()
         engine.setObserver { events.record($0, $1) }
-        await engine.settleLaunch()
+        await EngineCoursesTests().askForSavedCourses(engine, events)
+        #expect(!engine.snapshot().courses.courses.isEmpty)
         #expect(!engine.snapshot().courses.courses.contains { $0.folder == fixture.scope.localFolder })
         if case .conflicts = engine.snapshot().sync.phase {
             Issue.record("The unknown legacy owner's conflicts were restored on launch")

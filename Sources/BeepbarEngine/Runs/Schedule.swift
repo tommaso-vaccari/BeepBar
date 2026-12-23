@@ -234,7 +234,7 @@ extension BeepbarEngine {
     private func automaticDecision(network: NetworkSnapshot? = nil) -> AutomaticSyncDecision {
         let settings = state.settings
         let busy = state.sync.activeOperationID != nil || state.courses.isLoading || courseRuntime.adoptingRoot
-            || state.courses.renamingCourseID != nil || choiceRuntime.task != nil
+            || state.courses.renamingCourseID != nil || choiceRuntime.task != nil || rootChange.isPending
         let configured = settings.rootID != nil && rootAllowsSchedule && platform.syncRunner != nil
             && state.account.state == .connected && !state.courses.recoveryBlocked
         let conditions = network.map {

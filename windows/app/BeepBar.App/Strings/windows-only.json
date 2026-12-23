@@ -459,6 +459,41 @@
     "en": "Sign-in failed. Try again.",
     "comment": "Settings, account: the browser did not start or the Core refused its answer"
   },
+  "OrganizeStep": {
+    "it": "Passaggio {0} di 4: {1}",
+    "en": "Step {0} of 4: {1}",
+    "comment": "Organize folders, said by Narrator at each step; {0=step number; 1=step name}"
+  },
+  "OrganizeMoving_one": {
+    "it": "Sposto {0} file di {1} nelle nuove cartelle.",
+    "en": "Moving {0} file of {1} into the new folders.",
+    "comment": "Organize folders, step 3, as on the Mac; {0=files; 1=course}"
+  },
+  "OrganizeMoving_other": {
+    "it": "Sposto {0} file di {1} nelle nuove cartelle.",
+    "en": "Moving {0} files of {1} into the new folders.",
+    "comment": "Organize folders, step 3, as on the Mac; {0=files; 1=course}"
+  },
+  "OrganizeDone_one": {
+    "it": "{0} file organizzati {1}",
+    "en": "{0} file organized {1}",
+    "comment": "Organize folders, step 4, as on the Mac; {0=files; 1=«per modulo»}"
+  },
+  "OrganizeDone_other": {
+    "it": "{0} file organizzati {1}",
+    "en": "{0} files organized {1}",
+    "comment": "Organize folders, step 4, as on the Mac; {0=files; 1=«per modulo»}"
+  },
+  "OrganizeRestoreLayout": {
+    "it": "Ripristina il layout di WeBeep…",
+    "en": "Restore WeBeep Layout…",
+    "comment": "Course page, menu «…»: named by the last step of Organize folders"
+  },
+  "ModuleFoldersPlan": {
+    "it": "Anteprima · {0}",
+    "en": "Preview · {0}",
+    "comment": "Module folders, title of a plan, as on the Mac; {0=module}"
+  },
   "SettingsSignOutDetail": {
     "it": "Il token salvato viene eliminato da questo PC. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul PC.",
     "en": "The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.",

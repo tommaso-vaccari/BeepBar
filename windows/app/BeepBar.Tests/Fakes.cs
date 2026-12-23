@@ -61,6 +61,16 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int EngineSyncStart(nint engine, int scope, long courseId) { Signals.Add($"sync scope={scope} course={courseId}"); return Status.Ok; }
     public int EngineSyncCancel(nint engine) { Signals.Add("cancel"); return Status.Ok; }
     public int ChoiceResolve(nint engine, string choiceId, int option) { Signals.Add($"resolve {choiceId} option={option}"); return Status.Ok; }
+    public int OrganizeOpen(nint engine, long courseId, bool restore) { Signals.Add($"OrganizeOpen {courseId} {restore}"); return Status.Ok; }
+    public int OrganizePreview(nint engine, int layout, bool moveEditedFiles) { Signals.Add($"OrganizePreview {layout} {moveEditedFiles}"); return Status.Ok; }
+    public int OrganizeBack(nint engine) { Signals.Add($"OrganizeBack"); return Status.Ok; }
+    public int OrganizeApply(nint engine, long planId) { Signals.Add($"OrganizeApply {planId}"); return Status.Ok; }
+    public int OrganizeClose(nint engine) { Signals.Add($"OrganizeClose"); return Status.Ok; }
+    public int ModuleFoldersOpen(nint engine, long courseId) { Signals.Add($"ModuleFoldersOpen {courseId}"); return Status.Ok; }
+    public int ModuleFoldersPreview(nint engine, long moduleId, string? folder) { Signals.Add($"ModuleFoldersPreview {moduleId} {folder}"); return Status.Ok; }
+    public int ModuleFoldersApply(nint engine, string planId) { Signals.Add($"ModuleFoldersApply {planId}"); return Status.Ok; }
+    public int ModuleFoldersDeleteRule(nint engine, long moduleId) { Signals.Add($"ModuleFoldersDeleteRule {moduleId}"); return Status.Ok; }
+    public int ModuleFoldersClose(nint engine) { Signals.Add($"ModuleFoldersClose"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
     public void EngineDestroy(nint engine)

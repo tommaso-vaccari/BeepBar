@@ -61,6 +61,18 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int EngineSyncStart(nint engine, int scope, long courseId) => Status.Ok;
     public int EngineSyncCancel(nint engine) => Status.Ok;
     public int ChoiceResolve(nint engine, string choiceId, int option) => Resolve?.Invoke(choiceId, option) ?? Status.Ok;
+    /// <summary>What the folder commands do, by name and arguments; Ok when null.</summary>
+    public Func<string, object?[], int>? Folders { get; set; }
+    public int OrganizeOpen(nint engine, long courseId, bool restore) => Folders?.Invoke(nameof(OrganizeOpen), [courseId, restore]) ?? Status.Ok;
+    public int OrganizePreview(nint engine, int layout, bool moveEditedFiles) => Folders?.Invoke(nameof(OrganizePreview), [layout, moveEditedFiles]) ?? Status.Ok;
+    public int OrganizeBack(nint engine) => Folders?.Invoke(nameof(OrganizeBack), []) ?? Status.Ok;
+    public int OrganizeApply(nint engine, long planId) => Folders?.Invoke(nameof(OrganizeApply), [planId]) ?? Status.Ok;
+    public int OrganizeClose(nint engine) => Folders?.Invoke(nameof(OrganizeClose), []) ?? Status.Ok;
+    public int ModuleFoldersOpen(nint engine, long courseId) => Folders?.Invoke(nameof(ModuleFoldersOpen), [courseId]) ?? Status.Ok;
+    public int ModuleFoldersPreview(nint engine, long moduleId, string? folder) => Folders?.Invoke(nameof(ModuleFoldersPreview), [moduleId, folder]) ?? Status.Ok;
+    public int ModuleFoldersApply(nint engine, string planId) => Folders?.Invoke(nameof(ModuleFoldersApply), [planId]) ?? Status.Ok;
+    public int ModuleFoldersDeleteRule(nint engine, long moduleId) => Folders?.Invoke(nameof(ModuleFoldersDeleteRule), [moduleId]) ?? Status.Ok;
+    public int ModuleFoldersClose(nint engine) => Folders?.Invoke(nameof(ModuleFoldersClose), []) ?? Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

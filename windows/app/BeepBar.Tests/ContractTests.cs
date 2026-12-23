@@ -19,8 +19,10 @@ public class ContractTests
         Check<CourseModel>("course");
         Check<CoursesModel>("courses");
         Check<HomeModel>("home");
+        Check<ModuleFoldersModel>("moduleFolders");
         Check<NewsModel>("news");
         Check<NotificationsModel>("notifications");
+        Check<OrganizeModel>("organize");
         Check<PendingChoicesModel>("pendingChoices");
         Check<SettingsModel>("settings");
         Check<SyncStatusModel>("syncStatus");

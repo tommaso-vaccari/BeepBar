@@ -82,6 +82,7 @@
   <data name="KeyEnter" xml:space="preserve"><value>Invio</value><comment>Key cap</comment></data>
   <data name="KeyShift" xml:space="preserve"><value>Maiusc</value><comment>Key cap</comment></data>
   <data name="LanguageTag" xml:space="preserve"><value>it-IT</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
+  <data name="ModuleFoldersPlan" xml:space="preserve"><value>Anteprima · {0}</value><comment>Module folders, title of a plan, as on the Mac; {0=module}</comment></data>
   <data name="NewsBusy" xml:space="preserve"><value>BeepBar sta finendo un’altra operazione. Riprova tra poco.</value><comment>What's New, a choice made while the engine is busy</comment></data>
   <data name="NewsConflict" xml:space="preserve"><value>L’hai modificato sul PC e su {0} è arrivata una nuova versione.</value><comment>{0=platform} What's New, pending choice (the Mac says Mac)</comment></data>
   <data name="NewsFilter" xml:space="preserve"><value>Filtra le novità</value><comment>What's New, name of the filter button for Narrator</comment></data>
@@ -100,6 +101,12 @@
   <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Scegli una cartella di esempio per l’anteprima.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Collega le registrazioni di prova</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?</value><comment>Windows device wording for first run</comment></data>
+  <data name="OrganizeDone_one" xml:space="preserve"><value>{0} file organizzati {1}</value><comment>Organize folders, step 4, as on the Mac; {0=files; 1=«per modulo»}</comment></data>
+  <data name="OrganizeDone_other" xml:space="preserve"><value>{0} file organizzati {1}</value><comment>Organize folders, step 4, as on the Mac; {0=files; 1=«per modulo»}</comment></data>
+  <data name="OrganizeMoving_one" xml:space="preserve"><value>Sposto {0} file di {1} nelle nuove cartelle.</value><comment>Organize folders, step 3, as on the Mac; {0=files; 1=course}</comment></data>
+  <data name="OrganizeMoving_other" xml:space="preserve"><value>Sposto {0} file di {1} nelle nuove cartelle.</value><comment>Organize folders, step 3, as on the Mac; {0=files; 1=course}</comment></data>
+  <data name="OrganizeRestoreLayout" xml:space="preserve"><value>Ripristina il layout di WeBeep…</value><comment>Course page, menu «…»: named by the last step of Organize folders</comment></data>
+  <data name="OrganizeStep" xml:space="preserve"><value>Passaggio {0} di 4: {1}</value><comment>Organize folders, said by Narrator at each step; {0=step number; 1=step name}</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Resta nell’area di notifica e controlla le novità.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

@@ -23,6 +23,16 @@ public unsafe interface IBeepbarNative
     int EngineSyncStart(nint engine, int scope, long courseId);
     int EngineSyncCancel(nint engine);
     int ChoiceResolve(nint engine, string choiceId, int option);
+    int OrganizeOpen(nint engine, long courseId, bool restore);
+    int OrganizePreview(nint engine, int layout, bool moveEditedFiles);
+    int OrganizeBack(nint engine);
+    int OrganizeApply(nint engine, long planId);
+    int OrganizeClose(nint engine);
+    int ModuleFoldersOpen(nint engine, long courseId);
+    int ModuleFoldersPreview(nint engine, long moduleId, string? folder);
+    int ModuleFoldersApply(nint engine, string planId);
+    int ModuleFoldersDeleteRule(nint engine, long moduleId);
+    int ModuleFoldersClose(nint engine);
     int EngineHostTick(nint engine);
     int EngineSetNetwork(nint engine, bool reachable, bool metered);
     int EngineSetPower(nint engine, bool lowPower);

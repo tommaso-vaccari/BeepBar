@@ -84,6 +84,23 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>Carries out one of the options of a pending choice. The only call that can overwrite or move a file the user edited.</summary>
     /// <param name="option">The index into the <c>options</c> of that choice in PENDING_CHOICES.</param>
     public int ResolveChoice(string choiceId, int option) => _disposed ? Status.State : _native.ChoiceResolve(_handle.DangerousGetHandle(), choiceId, option);
+    /// <summary>Opens «Organizza le cartelle» for a course; ORGANIZE has the sheet. E_BUSY while files move.</summary>
+    public int OrganizeOpen(long courseId, bool restore) => _disposed ? Status.State : _native.OrganizeOpen(_handle.DangerousGetHandle(), courseId, restore);
+    /// <summary>Plans a layout. E_STATE for the current one, and for a course that could not be read.</summary>
+    public int OrganizePreview(LayoutChoice layout, bool moveEditedFiles) => _disposed ? Status.State : _native.OrganizePreview(_handle.DangerousGetHandle(), (int)layout, moveEditedFiles);
+    public int OrganizeBack() => _disposed ? Status.State : _native.OrganizeBack(_handle.DangerousGetHandle());
+    /// <summary>Moves the files of the plan in ORGANIZE. E_STATE for any other.</summary>
+    public int OrganizeApply(long planId) => _disposed ? Status.State : _native.OrganizeApply(_handle.DangerousGetHandle(), planId);
+    public int OrganizeClose() => _disposed ? Status.State : _native.OrganizeClose(_handle.DangerousGetHandle());
+    /// <summary>Opens «Cartelle dei moduli» for a course; MODULE_FOLDERS has the sheet.</summary>
+    public int ModuleFoldersOpen(long courseId) => _disposed ? Status.State : _native.ModuleFoldersOpen(_handle.DangerousGetHandle(), courseId);
+    /// <summary>Plans a folder for a module, relative to the course's; null goes back to Moodle's layout.</summary>
+    public int ModuleFoldersPreview(long moduleId, string? folder) => _disposed ? Status.State : _native.ModuleFoldersPreview(_handle.DangerousGetHandle(), moduleId, folder);
+    /// <summary>Moves the files of the plan in MODULE_FOLDERS. E_STATE for any other.</summary>
+    public int ModuleFoldersApply(string planId) => _disposed ? Status.State : _native.ModuleFoldersApply(_handle.DangerousGetHandle(), planId);
+    /// <summary>Drops the rule of a module that is gone from Moodle. Its files stay.</summary>
+    public int ModuleFoldersDeleteRule(long moduleId) => _disposed ? Status.State : _native.ModuleFoldersDeleteRule(_handle.DangerousGetHandle(), moduleId);
+    public int ModuleFoldersClose() => _disposed ? Status.State : _native.ModuleFoldersClose(_handle.DangerousGetHandle());
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

@@ -229,6 +229,40 @@ public sealed record HomeMaterial(
     bool UpdatedOnMoodle,
     bool IsLocallyModified);
 
+public sealed record ModuleFoldersSheetModulesItem(
+    long ModuleId,
+    string Name,
+    string Type,
+    string Detail,
+    string? Folder,
+    bool IsAvailable);
+
+public sealed record ModuleFoldersSheetPlan(
+    string Id,
+    long ModuleId,
+    string Name,
+    string? Folder,
+    long MovingFiles,
+    string Summary,
+    string[] Notes);
+
+public sealed record ModuleFoldersSheet(
+    long CourseId,
+    bool IsLoading,
+    bool IsWorking,
+    bool CanChange,
+    string? Problem,
+    ModuleFoldersSheetModulesItem[] Modules,
+    ModuleFoldersSheetPlan? Plan);
+
+public sealed record ModuleFoldersModel(
+    int SchemaVersion,
+    ulong Generation,
+    ModuleFoldersSheet? Sheet) : IReadModel
+{
+    public static int ModelId => Model.ModuleFolders;
+}
+
 public sealed record NewsCounts(
     long All,
     long Lessons,
@@ -275,6 +309,72 @@ public sealed record NotificationsModel(
     NotificationsItemsItem[] Items) : IReadModel
 {
     public static int ModelId => Model.Notifications;
+}
+
+public enum OrganizeSheetStep { Choose, Preview, Moving, Done }
+
+public enum OrganizeSheetCurrent { Webeep, Module, Week }
+
+public enum OrganizeSheetTarget { Webeep, Module, Week }
+
+public enum OrganizeSheetChoicesItemLayout { Webeep, Module, Week }
+
+public sealed record OrganizeSheetChoicesItem(
+    OrganizeSheetChoicesItemLayout Layout,
+    bool IsCurrent,
+    bool IsRecommended,
+    bool IsEnabled);
+
+public enum OrganizeSheetPlanLayout { Webeep, Module, Week }
+
+public sealed record OrganizeSheetPlanBeforeItem(
+    string Name,
+    long Count);
+
+public sealed record OrganizeSheetPlanAfterItemFilesItem(
+    string Name,
+    bool IsMoved);
+
+public sealed record OrganizeSheetPlanAfterItem(
+    string Name,
+    long Count,
+    OrganizeSheetPlanAfterItemFilesItem[] Files,
+    long More);
+
+public sealed record OrganizeSheetPlan(
+    long Id,
+    OrganizeSheetPlanLayout Layout,
+    long MovingFiles,
+    long TrackedFiles,
+    string Summary,
+    string[] Notes,
+    OrganizeSheetPlanBeforeItem[] Before,
+    OrganizeSheetPlanAfterItem[] After);
+
+public enum OrganizeSheetPrevious { Webeep, Module, Week }
+
+public sealed record OrganizeSheet(
+    long CourseId,
+    OrganizeSheetStep Step,
+    OrganizeSheetCurrent Current,
+    OrganizeSheetTarget Target,
+    OrganizeSheetChoicesItem[] Choices,
+    string[] ModuleNames,
+    bool MoveEditedFiles,
+    bool IsLoading,
+    string? Problem,
+    OrganizeSheetPlan? Plan,
+    bool CanApply,
+    long MovedFiles,
+    OrganizeSheetPrevious? Previous,
+    bool IsCommitted);
+
+public sealed record OrganizeModel(
+    int SchemaVersion,
+    ulong Generation,
+    OrganizeSheet? Sheet) : IReadModel
+{
+    public static int ModelId => Model.Organize;
 }
 
 public enum PendingChoicesItemsItemKind { Conflict, RemoteRemoved, RemoteMoved, RemoteReuploaded }

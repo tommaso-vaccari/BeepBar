@@ -18,8 +18,11 @@ public static class Status
 public static class Model
 {
     public const int Home = 1, Courses = 2, Course = 3, News = 4, Settings = 5, Tray = 6, SyncStatus = 7,
-        Account = 8, PendingChoices = 9, Tour = 10, Notifications = 11;
+        Account = 8, PendingChoices = 9, Tour = 10, Notifications = 11, Organize = 12, ModuleFolders = 13;
 }
+
+/// <summary>BEEPBAR_LAYOUT_*.</summary>
+public enum LayoutChoice { Webeep = 0, Module = 1, Week = 2 }
 
 /// <summary>Event ids passed to the observer.</summary>
 public static class EngineEventKind

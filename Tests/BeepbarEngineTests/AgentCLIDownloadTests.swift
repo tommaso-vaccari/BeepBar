@@ -29,6 +29,17 @@ private final class CutShort: FixtureHTTPProtocol, @unchecked Sendable {
     }
 }
 
+/// Sends 4 of the 10 bytes and then nothing: the transfer ends only if it is cancelled.
+private final class Stalled: FixtureHTTPProtocol, @unchecked Sendable {
+    static let started = AsyncStream.makeStream(of: Void.self)
+    override func startLoading() {
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("0123".utf8))
+        Self.started.continuation.yield()
+    }
+}
+
 private func materialID(_ name: String) -> String {
     MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:\(name)")
 }
@@ -99,6 +110,32 @@ struct AgentCLIDownloadTests {
         let files = world.exports.appendingPathComponent("files")
         let left = FileManager.default.enumerator(atPath: files.path)?.compactMap { $0 as? String }.filter { $0.hasSuffix(".pdf") }
         #expect(left == [])
+    }
+
+    @Test func anAccountChangeCancelsTheTransferInProgress() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.brokenDownloader = RemoteDownloader(transport: FixtureHTTPTransport(Stalled.self))
+        let cli = world.makeCLI()
+        let waiting = Task { await cli.execute(["download", materialID("a.pdf"), materialID("b.pdf"), "--wait"]) }
+        var started = Stalled.started.stream.makeAsyncIterator()
+        await started.next()
+        // The same account and site: nothing is touched.
+        await cli.accountChanged()
+        #expect(await cli.operations.map(\.state) == ["running"])
+        let task = try #require(await cli.operations.first?.task)
+        world.context.account = .notConnected
+        world.context.accountEpoch = 2
+        await cli.accountChanged()
+        // No further command and no answer from the server: the event alone ends it.
+        await task.value
+        let response = await waiting.value
+        #expect(try cliCode(response) == "state_changed")
+        #expect(response.exitCode == 4)
+        #expect(await cli.operations.isEmpty)
+        let files = world.exports.appendingPathComponent("files")
+        let left = FileManager.default.enumerator(atPath: files.path)?.compactMap { $0 as? String }.filter { $0.hasSuffix(".pdf") }
+        #expect((left ?? []) == [])
     }
 
     @Test func theDownloadFolderStaysOutOfTheSyncFolder() async throws {

@@ -174,12 +174,16 @@ package enum EngineFactory {
         guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
         let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
         let gate = EngineObserverGate()
-        engine.setObserver { event, generation in gate.deliver(event, generation) }
         // It holds the leased settings, so the slot stays claimed while a command still runs.
         let cli = AgentCLI(
             engine: engine, database: environment.database,
             downloadsFolder: downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true),
             logFile: logFile)
+        // Weak: the CLI holds the leased settings, which must not live as long as the engine's observer.
+        engine.setObserver { [weak cli] event, generation in
+            if event == .account { Task { await cli?.accountChanged() } }
+            gate.deliver(event, generation)
+        }
         let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }
         return .success(EngineHandle(engine: engine, gate: gate, cli: bridge))
     }

@@ -7,10 +7,13 @@ extension BeepbarEngine {
     /// Called by `publish`, so a sign-out, reset, account change or replaced token clears it there.
     func reconcileAccountInfo() {
         var info: WeBeepSiteInfo?
-        if let accountInfo, validatedIdentity?.owner.userID == Int64(accountInfo.userID) {
+        // The shown id must be the answer's too: a token replaced behind the engine revalidates the
+        // identity but leaves `account.userID` naming the previous person.
+        if let accountInfo, validatedIdentity?.owner.userID == Int64(accountInfo.userID),
+           state.account.userID == nil || state.account.userID == accountInfo.userID {
             info = accountInfo
         }
-        state.account.displayName = info?.displayName
+        state.account.displayName = info == nil ? nil : accountDisplayName
         state.account.availableFunctions = info?.availableFunctions ?? []
     }
 }

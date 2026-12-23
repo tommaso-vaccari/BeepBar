@@ -35,6 +35,8 @@ struct EngineAccountInfoTests {
         URL(string: "moodlemobile://token=" + Data("site:::\(token)".utf8).base64EncodedString())!
     }
 
+    private let cancelled = EngineCommand.completeLogin(callbackURL: URL(string: "https://example.org/cancelled")!, cookies: [])
+
     private func login(_ token: String) -> EngineCommand { .completeLogin(callbackURL: callback(token), cookies: []) }
 
     private func make(_ fakes: FakePlatform, api: API? = nil, _ recorder: EventRecorder) -> BeepbarEngine {
@@ -218,6 +220,76 @@ struct EngineAccountInfoTests {
         _ = engine.submit(.completeLogin(callbackURL: URL(string: "https://example.org/cancelled")!, cookies: []))
         await until(engine, recorder) { $0.signIn.attempts == 2 }
         #expect(!engine.snapshot().account.isAuthenticating && engine.snapshot().signIn.succeeded == nil)
+    }
+
+    /// A cancelled callback is an attempt of its own: it does not take over the success of the one in flight.
+    @Test func aCancelledAttemptDoesNotTakeTheSuccessOfTheOneValidating() async {
+        let fakes = FakePlatform()
+        fakes.validator.answer("A", .success(Self.info(1, name: "Ada")), hold: true)
+        let recorder = EventRecorder()
+        let engine = make(fakes, recorder)
+        _ = engine.submit(login("A"))
+        for await started in fakes.validator.started where started == "A" { break }
+        _ = engine.submit(cancelled)
+        await until(engine, recorder) { $0.signIn.attempts == 2 }
+        fakes.validator.release("A")
+        await until(engine, recorder) { $0.account.state == .connected }
+        #expect(engine.snapshot().signIn.attempts == 2 && engine.snapshot().signIn.succeeded == 1)
+    }
+
+    /// Attempts that leave the account as it was are announced too: a host waits on `.account` for them.
+    @Test func everyAttemptIsAnnouncedOnAccount() async {
+        let fakes = FakePlatform()
+        fakes.validator.answer("A", .success(Self.info(1, name: "Ada")), hold: true)
+        fakes.validator.answer("B", .success(Self.info(2, name: "Bea")), hold: true)
+        let recorder = EventRecorder()
+        let announced = Snapshots()
+        let engine = BeepbarEngine(
+            config: EngineConfig(), platform: fakes.platform, eventTap: { if $0 == .account { announced.add($2) } })
+        engine.setObserver { recorder.record($0, $1) }
+        // A repeated cancel: the second one sets the same feedback again.
+        for attempt in 1...2 as ClosedRange<UInt64> {
+            _ = engine.submit(cancelled)
+            await until(engine, recorder) { $0.signIn.attempts == attempt }
+        }
+        _ = engine.submit(login("A"))
+        for await started in fakes.validator.started where started == "A" { break }
+        // A second sign-in while the first validates: still authenticating, nothing else moves.
+        _ = engine.submit(login("B"))
+        await until(engine, recorder) { $0.signIn.attempts == 4 }
+        #expect(announced.all.map(\.signIn.attempts) == [1, 2, 3, 4])
+        fakes.validator.release("A")
+        fakes.validator.release("B")
+    }
+
+    /// The stored token is replaced without the engine seeing it: the next refresh drops the identity and
+    /// may validate another person, while `userID` still names the previous one.
+    @Test(arguments: [true, false])
+    func aReplacedTokenShowsNoNameBesideTheOldID(offline: Bool) async {
+        let fakes = FakePlatform()
+        let api = API()  // answers user 1, "Ada Lovelace"
+        fakes.validator.answer("TOK", .success(Self.info(7, name: "Tom", functions: ["a"])))
+        let recorder = EventRecorder()
+        let published = Snapshots()
+        var platform = fakes.platform
+        platform.courseAPI = { _ in api }
+        let engine = BeepbarEngine(config: EngineConfig(), platform: platform, eventTap: { published.add($2) })
+        engine.setObserver { recorder.record($0, $1) }
+        _ = engine.submit(login("TOK"))
+        await until(engine, recorder) { $0.account.state == .connected }
+        await until(engine, recorder) { !$0.courses.isLoading }
+        #expect(engine.snapshot().account.displayName == "Tom")
+
+        try? fakes.credentials.save("OTHER")
+        if offline { api.fail(.network(.offline)) }
+        let generation = engine.snapshot().generation
+        _ = engine.submit(.refreshCourses)
+        await until(engine, recorder) { $0.generation > generation && !$0.courses.isLoading }
+        #expect(engine.snapshot().account.userID == 7)
+        #expect(engine.snapshot().account.displayName == nil && engine.snapshot().account.availableFunctions.isEmpty)
+        for account in published.all.map(\.account) where account.userID == 7 {
+            #expect(account.displayName == nil || account.displayName == "Tom")
+        }
     }
 
     /// The case `isAuthenticating`, `userID` and `accountEpoch` cannot tell: the first attempt ends

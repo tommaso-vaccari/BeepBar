@@ -354,7 +354,9 @@ public actor BeepbarEngine {
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
     /// The latest validation answer; what of it is published is decided at `publish`.
-    var accountInfo: WeBeepSiteInfo?
+    var accountInfo: WeBeepSiteInfo? { didSet { accountDisplayName = accountInfo?.displayName } }
+    /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
+    private(set) var accountDisplayName: String?
     var courseRuntime = CourseRuntime()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
@@ -618,6 +620,7 @@ public actor BeepbarEngine {
         var extra: [EngineEvent] = []
         var rejection: EngineStatus?
         let accountBefore = state.account
+        let signInBefore = state.signIn
         let coursesBefore = state.courses
         let syncBefore = state.sync
         switch command {
@@ -662,6 +665,7 @@ public actor BeepbarEngine {
             }
         case .completeLogin(let url, let cookies):
             state.signIn.attempts += 1
+            event = .account
             if state.isMovingFolders {
                 rejection = .busy
             } else if let factory = platform.accountValidator {
@@ -674,7 +678,6 @@ public actor BeepbarEngine {
                         "Accesso a \(name) annullato o callback non valido.",
                         "Sign-in to \(name) cancelled or invalid callback.")
                 }
-                event = .account
             } else {
                 rejection = .unsupported
             }
@@ -839,8 +842,8 @@ public actor BeepbarEngine {
             state.isShutDown = true
             event = .shutdownReady
         }
-        // `.account` only when the account snapshot really changed.
-        if event == .account, state.account == accountBefore { event = .status }
+        // `.account` only when the account snapshot really changed, or a sign-in attempt was counted.
+        if event == .account, state.account == accountBefore, state.signIn == signInBefore { event = .status }
         if event == .courses, state.courses == coursesBefore { event = .status }
         if event == .syncStatus, state.sync == syncBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
@@ -889,6 +892,8 @@ public actor BeepbarEngine {
         // A validating refresh, a revoked identity or an expiry can change them on a path with no `.account`.
         if state.account.displayName != published.account.displayName || state.account.availableFunctions != published.account.availableFunctions,
            !events.contains(.account) { events.append(.account) }
+        // Every attempt is announced, also one that leaves the account as it was (a repeated cancel, a busy refusal).
+        if state.signIn != published.signIn, !events.contains(.account) { events.append(.account) }
         // The files and the folder sheets are part of the course pages, and so of `.courses`, as is the folder.
         if !events.contains(.courses), state.root != published.root || state.materials != published.materials || state.organize != published.organize
             || state.moduleFolders != published.moduleFolders { events.append(.courses) }

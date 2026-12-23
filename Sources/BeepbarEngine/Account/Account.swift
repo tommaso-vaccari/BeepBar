@@ -27,7 +27,9 @@ public struct AccountSnapshot: Sendable, Equatable {
 
 /// Which `.completeLogin` the account comes from, so a host can keep what it passed with one (the
 /// cookies) until it knows that very attempt succeeded. Attempts are numbered from 1 in the order the
-/// engine runs them, which is the order of the host's accepted `submit` calls, refused ones included.
+/// engine runs them, which is the order of the `submit` calls that returned `.ok`. A `submit` that does not
+/// return `.ok` is not numbered; one accepted and then refused by the actor (`lastRejection`) is. So one
+/// place in the host must both submit sign-ins and count them.
 ///
 /// Attempt `n` succeeded when `succeeded == n`. It failed, or was superseded by a later one
 /// (`attempts > n`), when `attempts >= n`, `account.isAuthenticating` is false and `succeeded != n`.

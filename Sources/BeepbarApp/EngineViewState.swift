@@ -86,7 +86,7 @@ struct EngineViewState: Equatable {
         isAuthenticating = account.isAuthenticating
         authenticationFeedback = account.feedback
         accountFullName = account.displayName
-        userID = account.userID
+        userID = account.userID ?? account.validatedUserID
         availableFunctions = account.availableFunctions
         signIn = snapshot.signIn
 

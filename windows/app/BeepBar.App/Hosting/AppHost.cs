@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -8,9 +9,9 @@ using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
-using Microsoft.Windows.ApplicationModel.Resources;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -21,7 +22,7 @@ namespace BeepBar.App;
 internal sealed partial class AppHost
 {
     private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
-    private readonly ResourceLoader _strings = new();
+    private readonly AppText _strings;
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
@@ -83,9 +84,10 @@ internal sealed partial class AppHost
         _hostWindow.SessionEnding += EndSession;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
+        _look = ShellPreferences.Load(LookFile);
+        _strings = new AppText(_look.Language ?? AppText.OfWindows);
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
-        _look = ShellPreferences.Load(LookFile);
         Look.Use(_look.Palette);
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
@@ -103,7 +105,7 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
-        Updater.Start(Version, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Install(installer)));
+        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Install(installer)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -135,22 +137,7 @@ internal sealed partial class AppHost
         }
         if (_main is null)
         {
-            _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-            _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
-            _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
-            _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
-            _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
-            {
-                Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
-                SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
-                OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
-                SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
-                OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
-                Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
-            }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-            var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
-            _shell.Open();
-            _main = new MainWindow(view);
+            _main = new MainWindow(BuildView());
             _main.Activated += (_, e) =>
             {
                 bool active = e.WindowActivationState != WindowActivationState.Deactivated;
@@ -160,12 +147,43 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); _settings.Close(); (_main, _shell, _home, _news, _course, _settings) = (null, null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
             if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
         }
         if (page is { } target) _shell!.Go(target);
         Front(_main);
         then?.Invoke();
+    }
+
+    [MemberNotNull(nameof(_shell), nameof(_home), nameof(_news), nameof(_course), nameof(_settings))]
+    private ShellView BuildView()
+    {
+        _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
+        _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
+        {
+            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
+            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
+            OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
+            SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
+            OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
+            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
+        }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+        _shell.Open();
+        return view;
+    }
+
+    private void CloseSessions()
+    {
+        _shell?.Close();
+        _home?.Close();
+        _news?.Close();
+        _course?.Close();
+        _settings?.Close();
+        (_shell, _home, _news, _course, _settings) = (null, null, null, null, null);
     }
 
     private static void Front(Window window)
@@ -370,6 +388,36 @@ internal sealed partial class AppHost
         _settings?.Refresh(); // the View menu changes it too
     }
 
+    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts.</summary>
+    private void FollowLanguage(EngineHost host)
+    {
+        SettingsModel? settings = null;
+        try { host.Engine.Read(0, out settings); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        if (settings is null || _quitting) return;
+        string language = settings.Language == SettingsLanguage.It ? "it" : "en";
+        if (language == _strings.Language) return;
+        _strings.Use(language);
+        _look = _look with { Language = language };
+        _look.Save(LookFile);
+        host.ReadTray();
+        _recolourPanel?.Invoke();
+        if (_main is not null) Rebuild(_main);
+    }
+
+    /// <summary>As on the Mac, the window stays and everything in it is made again, on the same page.</summary>
+    private void Rebuild(MainWindow window)
+    {
+        var (page, tab) = (_shell!.Page, _settings!.Tab);
+        CloseSessions();
+        var view = BuildView();
+        _shell.Go(page);
+        _settings.Show(tab);
+        window.Show(view);
+        if (page.Kind != ShellPageKind.Settings) return;
+        view.Loaded += (_, _) => (Look.Below(view).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == SettingsView.LanguageId))?.Focus(FocusState.Programmatic);
+    }
+
     private void SetAutomaticUpdates(bool isAutomatic)
     {
         _look = _look with { ChecksForUpdates = isAutomatic };
@@ -512,7 +560,7 @@ internal sealed partial class AppHost
     {
         string data = DataDirectory;
         // Used only until the user has chosen a language: the engine's own setting wins.
-        string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en";
+        string language = AppText.OfWindows;
         string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = data, logDir = Path.Combine(data, "Logs"), language, channel = "stable" });
         var ui = new DispatcherQueueDispatcher(_queue);
         var (engine, status) = await Task.Run(() => (Engine.Create(Native(), ui, TimeProvider.System, config, out int result), result));
@@ -530,6 +578,8 @@ internal sealed partial class AppHost
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
         host.TrayChanged += _tray.Update;
+        FollowLanguage(host);
+        host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);

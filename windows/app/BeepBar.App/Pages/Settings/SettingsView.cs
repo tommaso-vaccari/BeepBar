@@ -25,6 +25,8 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>What makes the controls show a choice that was made elsewhere, such as in the panel.</summary>
     private Action<SettingsPage>? _follow;
     private int _rows;
+    /// <summary>Has the keyboard after a change of language, when the window is new.</summary>
+    public const string LanguageId = "settings.language";
     private Button? _choose;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
@@ -94,6 +96,14 @@ internal sealed partial class SettingsView : UserControl
         login.IsEnabled = page.Options.CanChangeLogin && !page.LoginNeedsWindows;
         login.Toggled += (_, _) => login.IsOn = _shown!.Options.Login == LoginItemStatus.Enabled; // a refusal turns it back
         Card("open_beepbar_at_login_4b4c8a", page.LoginDetail, page.LoginNeedsWindows ? Look.Line(12, Button("SettingsOpenWindows", "settings.login.windows", _session.OpenWindowsStartup), login) : login);
+
+        // Each language in its own name, for who cannot read this one.
+        var language = new ComboBox { MinWidth = 180, ItemsSource = new[] { "Italiano", "English" }, SelectedIndex = (int?)page.Language ?? -1, IsEnabled = page.Language is not null };
+        AutomationProperties.SetName(language, _text("language_ac3c6a"));
+        AutomationProperties.SetAutomationId(language, LanguageId);
+        language.SelectionChanged += (_, _) => { if (language.SelectedIndex >= 0 && language.SelectedIndex != (int?)_shown!.Language) _session.SetLanguage((SettingsLanguage)language.SelectedIndex); };
+        _follow += page => language.SelectedIndex = (int?)page.Language ?? -1;
+        Card("language_ac3c6a", null, language);
 
         Title("materials_folder_2802cb");
         var choose = Button(page.Folder is null ? "choose_folder_73a02e" : "change_1a6c2e", "settings.folder.choose", _session.ChooseFolder);

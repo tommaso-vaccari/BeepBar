@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -22,11 +21,11 @@ internal static class Updater
     private static bool s_isPeriodic;
 
     /// <param name="downloaded">Gets the verified MSI, on a WinSparkle thread.</param>
-    public static void Start(string version, bool isAutomatic, Action<string> downloaded)
+    public static void Start(string version, string language, bool isAutomatic, Action<string> downloaded)
     {
         s_downloaded = downloaded;
         // Off the UI thread: loading the DLL is not part of the start (B1).
-        s_started = Task.Run(() => Init(version, isAutomatic));
+        s_started = Task.Run(() => Init(version, language, isAutomatic));
     }
 
     /// <summary>False before it has started, in a development build, and if WinSparkle could not be loaded.</summary>
@@ -64,13 +63,13 @@ internal static class Updater
 
     private static string Setting(string key) => typeof(Updater).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().First(a => a.Key == key).Value!;
 
-    private static unsafe void Init(string version, bool isAutomatic)
+    private static unsafe void Init(string version, string language, bool isAutomatic)
     {
         // Without a key WinSparkle accepts unsigned downloads: then it must not run at all.
         if (WinSparkle.SetPublicKey(Setting("BeepBarUpdateKey")) != 1) throw new InvalidOperationException("Bad update key");
         WinSparkle.SetAppcastUrl(Setting("BeepBarUpdateFeed"));
         WinSparkle.SetAppDetails("BeepBar", "BeepBar", version);
-        WinSparkle.SetLanguage(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en");
+        WinSparkle.SetLanguage(language); // its windows keep it until the next start
         // Set, not left unset: WinSparkle would otherwise ask on the second start.
 #if BEEPBAR_UPDATE_TEST
         WinSparkle.SetAutomaticChecks(0); // only the check below: a periodic one would open a second window

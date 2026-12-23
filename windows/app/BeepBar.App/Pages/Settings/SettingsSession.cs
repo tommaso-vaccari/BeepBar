@@ -48,8 +48,9 @@ internal sealed record SettingsUpdates(string Version, string Detail, bool CanCh
 
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
+/// <param name="Language">Null while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -134,6 +135,13 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         _loginFailed = host.SetLogin(enabled) == LoginItemChange.Failed;
         Refresh();
+    }
+
+    /// <summary>The engine publishes it, and the app makes its window again.</summary>
+    public void SetLanguage(SettingsLanguage language)
+    {
+        bool taken = engine()?.SetLanguage(language == SettingsLanguage.It ? "it" : "en") == Status.Ok;
+        if (!taken && _shown is { } page) _draw?.Invoke(page); // the control already shows it
     }
 
     public void SetPanel(PanelPreferences panel) => Do(() => host.SetPanel(panel));
@@ -229,7 +237,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }

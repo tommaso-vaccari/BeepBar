@@ -125,6 +125,27 @@ public sealed class SettingsSessionTests : IDisposable
     }
 
     [Fact]
+    public void The_language_is_the_engines()
+    {
+        var session = Session();
+        Assert.Equal(SettingsLanguage.It, Shown.Language);
+        string asked = "";
+        int status = Status.Unsupported;
+        _native.SetLanguage = language => { asked = language; return status; };
+        int drawn = _drawn.Count;
+        session.SetLanguage(SettingsLanguage.En); // refused: the control goes back
+        Assert.Equal(("en", drawn + 1, SettingsLanguage.It), (asked, _drawn.Count, Shown.Language));
+        status = Status.Ok;
+        session.SetLanguage(SettingsLanguage.En);
+        Assert.Equal(drawn + 1, _drawn.Count);
+        Change(Model.Settings, "language", "en");
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal(SettingsLanguage.En, Shown.Language);
+        session.Show(SettingsTab.Look);
+        Assert.Null(Shown.Language); // another tab is not made again for it
+    }
+
+    [Fact]
     public void Only_one_picker_is_open_at_a_time()
     {
         var open = new TaskCompletionSource<string?>();

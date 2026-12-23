@@ -19,6 +19,8 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
     private bool _open;
 
     public event Action<ShellContent>? Changed;
+    /// <summary>The open page.</summary>
+    public ShellPage Page => _shown?.Page ?? ShellPage.Home;
 
     public void Open()
     {

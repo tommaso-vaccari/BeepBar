@@ -95,7 +95,17 @@ internal sealed partial class ShellView : UserControl
         view.Loaded += (_, _) =>
         {
             FitSystemButtons();
-            view.XamlRoot.Changed += (_, _) => FitSystemButtons();
+            var root = view.XamlRoot;
+            root.Changed += Fit;
+            view.Unloaded += Leave;
+
+            void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => FitSystemButtons();
+            // Another view may take its place in the window, in another language.
+            void Leave(object sender, RoutedEventArgs e)
+            {
+                root.Changed -= Fit;
+                view.Unloaded -= Leave;
+            }
         };
 
         // Windows App SDK 2.7.2: the TitleBar control takes the width of the system buttons in physical pixels, so at 150%

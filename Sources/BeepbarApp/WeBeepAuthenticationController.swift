@@ -31,39 +31,6 @@ enum AccountState: Equatable {
     }
 }
 
-/// How one materials run ended, named after the app's own code paths, so each path records what
-/// happened and the mapping to `RecordingsMaterialsOutcome` stays one pure, table-tested function
-/// (`WeBeepAuthenticationController.recordingsOutcome(for:)`). A run that never ended for its own
-/// operation (superseded, never started) records nothing at all: there is deliberately no case
-/// that a forgotten path could fall into by default.
-enum MaterialsRunEnd: Equatable, Sendable {
-    /// `completeSync` finished and published its result.
-    case completed(conflicts: Int, failures: Int)
-    /// `completeSync`: `finishReconciliation` threw (the pending choices couldn't be read).
-    case pendingChoicesUnreadable
-    /// `cancelledSync`, from any path ("Annulla", a cancelled task, quit).
-    case cancelled
-    /// `failedSync` with a WeBeep error.
-    case serviceFailure(SyncServiceFailure)
-    /// A local failure: `failedSync(error: nil)`, `busySync`, the enabled scopes unreadable.
-    case localFailure
-    /// `pausedMidRun`: Data Saver stopped an automatic run midway.
-    case pausedMidRun(DataSaverPause)
-    /// `runAutomaticSync`: `AutomaticSyncPolicy.decision` held the run back.
-    case notRun(AutomaticSyncDecision)
-    /// `runAutomaticSync`: the schedule was rebuilt while the network was read.
-    case scheduleChanged
-    /// Nothing to sync with: no root or database, no enabled course, nothing selected, no folder.
-    case unconfigured
-    /// `deferredAutomaticSync`: the folder was busy (`RootOperationGateError`) for an automatic run.
-    case deferredWhileBusy
-    /// `handleCredentialStorageError`, from a manual or an automatic run.
-    case credentialUnavailable
-    /// Superseded (sign-out, site or folder change mid-run) or never started (another operation
-    /// was active): nothing ended for this operation.
-    case superseded
-}
-
 @MainActor final class WeBeepAuthenticationController: NSObject, ObservableObject {
     // Plain, non-isolated, single-writer/single-reader-on-main-thread cache of the menu bar's
     // derived text. StatusItemController's NSMenuDelegate/target-action methods are invoked by
@@ -171,7 +138,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var coursesLoadTrace: OSSignpostIntervalState?
     /// Set when the app starts quitting: a sync wound down by the quit must not start a course
     /// refresh on its way out (`runFinished`).
-    private var isTerminating = false
+    var isTerminating = false
     /// True once the launch bootstrap has finished (always, in a test controller): until then the
     /// account isn't known, so an opening window shows the loading state, not a sign-in prompt.
     private var hasBootstrapped = false
@@ -327,7 +294,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             }
             // A recordings follow-up belongs to the account it started for (its owner namespace
             // and keys): another account, or none, stops it and publishes nothing.
-            cancelRecordingsFollowUp()
+            followUp.cancel()
             // The previous account's enrolled courses must not name the new account's menu lines.
             if oldValue != nil { lastRunCourses = [] }
             // The account is each recordings line's click owner (`RecordingMenuTarget.owner`):
@@ -476,7 +443,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     let engineHost: EngineHost
     private var apiClient: WeBeepAPIClient
     private let credentialVault: CredentialVault
-    private let notificationCoordinator: SyncNotificationCoordinator
+    let notificationCoordinator: SyncNotificationCoordinator
     /// How long a scheduler callback keeps the system activity open for the recordings follow-up
     /// before calling `completion` anyway (#187). The follow-up's listings queue behind a Play in
     /// the Recordings worker, and a Play can wait for an interactive Webex sign-in with no
@@ -487,6 +454,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomaticSync() ?? .finished }
     private lazy var terminal = TerminalService(host: self)
     private lazy var menu = MenuBarPresenter(host: self)
+    private lazy var followUp = RecordingsFollowUp(host: self)
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -507,34 +475,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
     private var previewSyncTask: Task<Void, Never>?
 #endif
-    /// The Recordings listings refresh that follows a sync run (owner decision 2026-10-12, see
-    /// `RecordingsSyncPolicy`). Deliberately OUTSIDE the run: "Esci" and a quit from outside
-    /// wait for the engine's shutdown (`prepareForTermination`), and a WebKit listing must never hold a quit
-    /// (AGENTS.md, quit path). For the same reason `prepareForTermination` neither returns nor
-    /// touches it: the process simply exits under it. It never calls `setSyncState`, never touches
-    /// `activeOperationID` and never notifies a failure, so the menu and Home keep showing the
-    /// materials result only. At most one runs: a sync ending while it runs merges into it.
-    /// Cancelled with the identity it was started for (`cancelRecordingsFollowUp`).
-    private var recordingsFollowUp: Task<Void, Never>?
-    /// Identifies `recordingsFollowUp`, so a finishing task clears only itself.
-    private var recordingsFollowUpID: UUID?
-    /// Whether a "Sincronizza ora" relies on `recordingsFollowUp` (started it or merged into it),
-    /// so dropping the schedule never stops it (RB-001 of #188). Replaced with each new follow-up.
-    private var recordingsFollowUpReliance = FollowUpReliance()
-    /// Bumped by `cancelRecordingsFollowUp`: a follow-up that resumes under an older value belongs
-    /// to an account, site or folder that is gone and publishes nothing.
-    private var recordingsFollowUpGeneration = 0
-    /// The "sign-in expired" notification of a skipped follow-up (`announceRecordingsSessionExpiry`).
-    private var recordingsExpiryAnnouncement: Task<Void, Never>?
-    /// How the last recordings follow-up ended, memory only (for the "N nuove registrazioni"
-    /// notification and the menu, package D). Nil until one ends, and again with the account.
-    private(set) var lastRecordingsOutcome: RecordingsSyncOutcome?
-    /// Refreshes the Recordings listings of `keys` for a sync follow-up; the Bool is `force`
-    /// (ignore the 300 s freshness window: manual sync only). A seam so the integration is tested
-    /// with a fake, without WebKit.
-    /// Nil in production: the follow-up then calls `recordings.refreshForSync(keys, force:)`.
-    /// Tests set it to a fake so no WebKit or Polimi request is involved.
-    var recordingsRefresh: (@MainActor (Set<RecmanCourseKey>, Bool) async -> RecordingsSyncOutcome)?
     private var scopeWriteTask: Task<Void, Never>?
     // Published because views read it through `isSyncActive` / `canSynchronize` (Annulla vs
     // Sincronizza ora). An operation often ends after a suspension (the new-materials notification,
@@ -549,7 +489,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var engineAccountEpoch: UInt64 { engineHost.engine.snapshot().account.accountEpoch }
     /// The state before the run on screen: the icon shows success only for a new result.
     var stateBeforeSync: AppSyncState?
-    private let automaticSyncEnvironment: AutomaticSyncEnvironment
+    let automaticSyncEnvironment: AutomaticSyncEnvironment
     var rootID: UUID? {
         didSet {
             if rootID != oldValue {
@@ -762,7 +702,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             recoveryBlocked = state.recoveryBlocked
             hasPendingModuleMoves = false
             // Started for the previous folder's run: the new folder's next sync decides again.
-            cancelRecordingsFollowUp()
+            followUp.cancel()
             activityItemProblems = [:]
             dataSaverPause = nil
             courseFolders = [:]
@@ -1230,8 +1170,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
 
     /// The running recordings follow-up, nil when none runs.
-    var recordingsFollowUpForTesting: Task<Void, Never>? { recordingsFollowUp }
-    var recordingsExpiryAnnouncementForTesting: Task<Void, Never>? { recordingsExpiryAnnouncement }
+    var recordingsFollowUpForTesting: Task<Void, Never>? { followUp.task }
+    var recordingsExpiryAnnouncementForTesting: Task<Void, Never>? { followUp.expiryAnnouncement }
 
     var isMenuQuitInProgressForTesting: Bool { menuQuitInProgress }
 
@@ -2715,9 +2655,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         terminal.forgetRuns()
         // The account goes: its recordings follow-up, its last fetched enrollments and the last
         // follow-up's result go with it (memory only).
-        cancelRecordingsFollowUp()
+        followUp.cancel()
         lastRunCourses = []
-        lastRecordingsOutcome = nil
+        followUp.lastOutcome = nil
         isPreparingCourseList = false
         courseListVisibilityDeferred = false
         if keepingList {
@@ -2934,17 +2874,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // refresh. With an `await` in between, that test would pass even without the merge (#243).
         let systemAsksToDefer = ended != nil && (backgroundScheduler.shouldDefer)
         if systemAsksToDefer { BeepbarLog.sync.notice("Recordings follow-up skipped reason=scheduler-defer") }
-        if let followUp = startRecordingsFollowUp(after: ended != nil && (Task.isCancelled || systemAsksToDefer) ? .cancelled : end, trigger: .automatic) {
+        if let refresh = followUp.start(after: ended != nil && (Task.isCancelled || systemAsksToDefer) ? .cancelled : end, trigger: .automatic) {
             let hold = followUpActivityHold
             // Read in the same turn that returned `followUp`, so it is that follow-up's.
-            let reliance = recordingsFollowUpReliance
+            let reliance = self.followUp.reliance
             // The schedule dropped (#188) ends the hold at once, and stops the refresh only when
             // no "Sincronizza ora" relies on it: this run may have merged into a manual refresh,
             // or a manual sync into this one, and the user's refresh must not stop with the
             // schedule (RB-001). The handler is synchronous and off the main actor, hence the lock.
             await withTaskCancellationHandler {
-                await Self.waitReleasingTimer(for: followUp, atMost: hold)
-            } onCancel: { if !reliance.servesManualSync { followUp.cancel() } }
+                await Self.waitReleasingTimer(for: refresh, atMost: hold)
+            } onCancel: { if !reliance.servesManualSync { refresh.cancel() } }
         }
         return outcome
     }
@@ -3054,9 +2994,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 lastRunCourses = engineHost.viewState.courses
             }
             if run.trigger == .manual {
-                startRecordingsFollowUp(after: end, trigger: .manual)
+                followUp.start(after: end, trigger: .manual)
             } else if !schedulerAwaitsRun {
-                startRecordingsFollowUp(after: end, trigger: .automatic)
+                followUp.start(after: end, trigger: .automatic)
             }
             // A run refuses the acknowledgement of an excluded update: asked again now.
             deliverNotifications()
@@ -3094,169 +3034,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         engineHost.submit(.acknowledgeExcludedUpdates(shown))
     }
 
-    /// The mapping table of `RecordingsMaterialsOutcome`, as one pure function. nil means nothing
-    /// ended for the operation: no follow-up, not even a skipping one.
-    nonisolated static func recordingsOutcome(for end: MaterialsRunEnd) -> RecordingsMaterialsOutcome? {
-        switch end {
-        case .completed(let conflicts, let failures):
-            if conflicts > 0 { return .conflicts }
-            return failures > 0 ? .partial : .synced
-        case .pendingChoicesUnreadable, .localFailure: return .localFailure
-        case .cancelled, .scheduleChanged: return .cancelled
-        case .serviceFailure(let failure): return .failed(failure)
-        case .pausedMidRun(let pause): return .pausedByDataSaver(pause)
-        case .notRun(let decision): return .notRun(decision)
-        case .unconfigured: return .notRun(.skipUnconfigured)
-        case .deferredWhileBusy: return .notRun(.deferWhileBusy)
-        case .credentialUnavailable: return .accountUnavailable
-        case .superseded: return nil
-        }
-    }
-
-    /// The Recman keys the follow-up refreshes: the selected courses, deduplicated. A manual sync
-    /// has loaded `courses` by now; an automatic one uses what its refresh returned
-    /// (`lastRunCourses`), so no extra WeBeep request is made.
-    private func recordingsSyncKeys(trigger: RecordingsSyncTrigger) -> Set<RecmanCourseKey> {
-        let source = trigger == .manual ? courses : lastRunCourses
-        return Set(RecordingsPresentation.syncedCourses(source, enabledIDs: enabledCourseIDs).compactMap { RecmanCourseKey(course: $0) })
-    }
-
-    /// The gate's inputs, read without creating `RecordingsController`: with no controller the
-    /// switch is read from defaults and access can only be `.ready` (a missing session is found
-    /// by the refresh itself, never here).
-    private func recordingsSyncDecision(after outcome: RecordingsMaterialsOutcome, trigger: RecordingsSyncTrigger, network: NetworkPathConditions?) -> (RecordingsSyncDecision, Set<RecmanCourseKey>) {
-        let switchedOn = recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)
-        let access: RecordingsSyncAccess
-        switch recordingsStorage?.access {
-        case nil, .ready?: access = switchedOn ? .ready : .off
-        case .off?: access = .off
-        case .signingIn?: access = .signingIn
-        case .needsSignIn?: access = .needsSignIn
-        }
-        // The keys are only computed when the cheap standing reasons don't already skip.
-        let keys = switchedOn && selectedSite.university == .polimi ? recordingsSyncKeys(trigger: trigger) : []
-        let decision = RecordingsSyncPolicy.decision(switchedOn: switchedOn, university: selectedSite.university, ownerKnown: recordingsOwnerUserID != nil, courseKeys: keys, outcome: outcome, trigger: trigger, dataSaverEnabled: dataSaverEnabled, currentNetwork: network, access: access)
-        return (decision, keys)
-    }
-
-    /// Starts the Recordings listings refresh that follows a materials run, or nothing when the
-    /// gate skips it (silently: a skip is never a failure). Returns the running task (new, or the
-    /// one it merges into), nil when skipped.
-    ///
-    /// Never calls `setSyncState`, never touches `activeOperationID`, never notifies a failure and
-    /// is not returned by `prepareForTermination`: the materials result stays what the menu and
-    /// Home show, and a quit never waits for WebKit (AGENTS.md, quit path). The decision is taken
-    /// twice: now without the network (cheap skips, and the merge), and again inside the task right
-    /// before the refresh, for an automatic run with Data Saver on with the network read then,
-    /// since the Mac may have moved to a hotspot during the run. Merge: a refresh already running
-    /// serves this request too (a manual request does not upgrade a running automatic one to
-    /// `force`; the next manual sync will).
-    @discardableResult
-    private func startRecordingsFollowUp(after end: MaterialsRunEnd, trigger: RecordingsSyncTrigger) -> Task<Void, Never>? {
-        // A run that ends while the app quits (a quit from outside waits for the run, which can
-        // still finish successfully) must not start WebKit listings on the way out.
-        guard !isTerminating else { return nil }
-        guard let materials = Self.recordingsOutcome(for: end) else { return nil }
-        let early = recordingsSyncDecision(after: materials, trigger: trigger, network: nil).0
-        guard case .refresh = early else {
-            // The skip because the Polimi session is already expired is the common ending of #295:
-            // announce it (once per expiry), with no refresh task and nothing to merge into.
-            if case .skip(.needsSignIn) = early, RecordingsSessionExpiryNotice.allowsSkipAnnouncement(after: materials),
-               RecordingsSessionExpiryNotice.shouldNotify(for: .skipped(.needsSignIn), record: RecordingsController.expiryNotice(in: operationDefaults), owner: recordingsOwnerUserID, notificationsEnabled: true) {
-                // Only when the record says it could notify: no task otherwise (principle 3).
-                announceRecordingsSessionExpiry(.skipped(.needsSignIn))
-            }
-            return nil
-        }
-        // A follow-up the dropped schedule already cancelled can still be unwinding (a refresh
-        // that ignores cancellation for a while): merging into it would leave this request with no
-        // refresh at all, so it counts as absent. The old task's `defer` compares ids, so it
-        // clears only itself (RB-104 of #225).
-        if let recordingsFollowUp, !recordingsFollowUp.isCancelled {
-            if trigger == .manual { recordingsFollowUpReliance.markManual() }
-            return recordingsFollowUp
-        }
-        let generation = recordingsFollowUpGeneration
-        let id = UUID()
-        recordingsFollowUpID = id
-        recordingsFollowUpReliance = FollowUpReliance()
-        if trigger == .manual { recordingsFollowUpReliance.markManual() }
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            defer { if self.recordingsFollowUpID == id { self.recordingsFollowUp = nil; self.recordingsFollowUpID = nil } }
-            // Only an automatic run with Data Saver on cares about the network now; a nil network
-            // (unknown) never pauses.
-            let network: NetworkPathConditions? = trigger == .automatic && self.dataSaverEnabled ? await self.automaticSyncEnvironment.currentNetwork() : nil
-            guard !Task.isCancelled, self.recordingsFollowUpGeneration == generation else { return }
-            let (decision, keys) = self.recordingsSyncDecision(after: materials, trigger: trigger, network: network)
-            guard case .refresh(let force) = decision else {
-                // The session lapsed while this task waited (the network read): same as the early skip.
-                if case .skip(.needsSignIn) = decision, RecordingsSessionExpiryNotice.allowsSkipAnnouncement(after: materials) { await self.sendRecordingsSessionExpiry(.skipped(.needsSignIn), generation: generation) }
-                return
-            }
-            let result: RecordingsSyncOutcome
-            if let refresh = self.recordingsRefresh {
-                result = await refresh(keys, force)
-            } else {
-                result = await self.recordings.refreshForSync(keys, force: force)
-            }
-            // An account, site or folder change meanwhile: the result belongs to a world that is gone.
-            guard self.recordingsFollowUpGeneration == generation else { return }
-            self.lastRecordingsOutcome = result
-            // One aggregated notification for the lectures first seen by this refresh, including those
-            // published before an outage or an expired session cut it short (#190); nothing for a
-            // baseline or a cancellation. The coordinator applies the Notifiche switch.
-            await self.notificationCoordinator.announceRecordingsRefresh(result, isCurrent: { [weak self] in self?.recordingsFollowUpGeneration == generation })
-            // And, separately, the one "Polimi sign-in expired" notice when the refresh met an
-            // expired session (#295); the pure rules decide, so it is at most once per expiry.
-            await self.sendRecordingsSessionExpiry(result, generation: generation)
-        }
-        recordingsFollowUp = task
-        return task
-    }
-
-    /// Runs `sendRecordingsSessionExpiry` for a skipped follow-up, which has no task of its own.
-    /// Kept in `recordingsExpiryAnnouncement` (not merged into `recordingsFollowUp`): the follow-up
-    /// the caller waits on is unchanged. A stale generation (account change) stops it at send time.
-    private func announceRecordingsSessionExpiry(_ outcome: RecordingsSyncOutcome) {
-        let generation = recordingsFollowUpGeneration
-        recordingsExpiryAnnouncement = Task { @MainActor [weak self] in
-            await self?.sendRecordingsSessionExpiry(outcome, generation: generation)
-        }
-    }
-
-    /// The "Polimi sign-in expired" notification of #295 for a follow-up that ended with `outcome`.
-    /// The record lives in UserDefaults (`RecordingsController.expiryNoticeKey`), read here without
-    /// creating `RecordingsController`; a follow-up from another account (`generation`) sends nothing.
-    private func sendRecordingsSessionExpiry(_ outcome: RecordingsSyncOutcome, generation: Int) async {
-        guard RecordingsSessionExpiryNotice.isExpiry(outcome), let owner = recordingsOwnerUserID else { return }
-        let defaults = operationDefaults
-        await notificationCoordinator.announceRecordingsSessionExpiry(
-            outcome, owner: owner,
-            record: { RecordingsController.expiryNotice(in: defaults) },
-            markNotified: { RecordingsController.setExpiryNotice(RecordingsSessionExpiryNotice.afterNotified(RecordingsController.expiryNotice(in: defaults), owner: owner), in: defaults) },
-            isCurrent: { [weak self] in
-                guard let self, self.recordingsFollowUpGeneration == generation, self.recordingsOwnerUserID == owner else { return false }
-                // A quick sign-in (or the switch turned off) while macOS's permission was read
-                // makes "expired" stale. No controller (a test seam) means nothing to contradict.
-                switch self.recordingsStorage?.access {
-                case .ready?, .signingIn?, .off?: return false
-                case .needsSignIn?, nil: return true
-                }
-            })
-    }
-
-    /// Stops the follow-up of a context that no longer exists (sign-out, site, account, folder
-    /// change): it publishes nothing and the seam is told through task cancellation.
-    private func cancelRecordingsFollowUp() {
-        recordingsFollowUpGeneration += 1
-        recordingsFollowUp?.cancel()
-        recordingsFollowUp = nil
-        recordingsFollowUpID = nil
-        recordingsExpiryAnnouncement?.cancel()
-        recordingsExpiryAnnouncement = nil
-    }
-
     /// Recordings a course publishes as links on its WeBeep page (`WeBeepLinkedRecordings`): the
     /// run's contents requests already returned them, so this costs no request. Dropped when the
     /// account changed since the run started, so it never writes into another account's lessons.
@@ -3264,17 +3041,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// that the page no longer links forgotten (`ManualWebexLessons.adopt`).
     func adoptLinkedRecordings(_ lessons: [ManualWebexLesson], completeCourses: Set<Int64>, accountEpoch: UInt64) {
         let owner = recordingsOwnerUserID
-        guard Self.mayAdoptLinkedRecordings(operationIsCurrent: accountEpoch == engineAccountEpoch, university: selectedSite.university,
+        guard RecordingsFollowUp.mayAdoptLinkedRecordings(operationIsCurrent: accountEpoch == engineAccountEpoch, university: selectedSite.university,
                                             startOwner: owner, currentOwner: owner),
               let recordings = recordingsIfCreated else { return }
         // A switched-off Recordings feature drops the batch itself (`adoptLinkedLessons`).
         recordings.adoptLinkedLessons(lessons, coursesRead: completeCourses)
-    }
-
-    /// Whether a sync run's linked-recordings batch may be written: the run's account is still the
-    /// current one, the site is Polimi's, and the owner is known.
-    nonisolated static func mayAdoptLinkedRecordings(operationIsCurrent: Bool, university: MoodleUniversity, startOwner: Int?, currentOwner: Int?) -> Bool {
-        operationIsCurrent && university == .polimi && startOwner != nil && startOwner == currentOwner
     }
 
     nonisolated static func unreadableMoveMessage(_ path: RelativePath) -> BilingualText { SyncCopy.unreadableMoveMessage(path) }
@@ -3380,15 +3151,6 @@ private enum LaunchCredential: Sendable {
     }
 }
 
-/// Whether a "Sincronizza ora" relies on a recordings follow-up: marked when a manual run starts
-/// it or merges into it, never cleared. Read by the automatic run's cancellation handler, which
-/// runs synchronously off the main actor, hence the lock (RB-001 of #188).
-private final class FollowUpReliance: Sendable {
-    private let manual = OSAllocatedUnfairLock(initialState: false)
-    func markManual() { manual.withLock { $0 = true } }
-    var servesManualSync: Bool { manual.withLock { $0 } }
-}
-
 /// Resumes one continuation once, whichever caller comes first (`WeBeepAuthenticationController.wait`).
 private final class FirstResume: Sendable {
     private let continuation = OSAllocatedUnfairLock<CheckedContinuation<Void, Never>?>(initialState: nil)
@@ -3437,4 +3199,18 @@ extension WeBeepAuthenticationController: MenuBarSource {
         menu.markRecordingDoneFromMenuPanel(courseID: courseID, key: key, recordingID: recordingID)
     }
     func undoAttendedFromMenuPanel(courseID: Int64) { menu.undoAttendedFromMenuPanel(courseID: courseID) }
+}
+
+extension WeBeepAuthenticationController: RecordingsFollowUpSource {
+    var lastRecordingsOutcome: RecordingsSyncOutcome? { followUp.lastOutcome }
+    var recordingsRefresh: (@MainActor (Set<RecmanCourseKey>, Bool) async -> RecordingsSyncOutcome)? {
+        get { followUp.refresh }
+        set { followUp.refresh = newValue }
+    }
+    nonisolated static func recordingsOutcome(for end: MaterialsRunEnd) -> RecordingsMaterialsOutcome? {
+        RecordingsFollowUp.recordingsOutcome(for: end)
+    }
+    nonisolated static func mayAdoptLinkedRecordings(operationIsCurrent: Bool, university: MoodleUniversity, startOwner: Int?, currentOwner: Int?) -> Bool {
+        RecordingsFollowUp.mayAdoptLinkedRecordings(operationIsCurrent: operationIsCurrent, university: university, startOwner: startOwner, currentOwner: currentOwner)
+    }
 }

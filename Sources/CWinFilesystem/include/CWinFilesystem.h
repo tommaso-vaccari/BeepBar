@@ -90,6 +90,9 @@ int32_t beepbar_private_replace(const uint16_t *source, const uint16_t *destinat
    inherited from a private folder. */
 int32_t beepbar_private_is_user_only(const uint16_t *path);
 int64_t beepbar_ntfs_size(void *handle);
+/* Writes the mark of the web (Zone.Identifier, internet zone, no URL) on the file at `path`.
+   BEEPBAR_NTFS_IO where the volume has no alternate data streams. */
+int32_t beepbar_mark_downloaded(const uint16_t *path);
 
 int32_t beepbar_ntfs_rename_new(void *source, void *parent, const uint16_t *name, uint16_t length);
 

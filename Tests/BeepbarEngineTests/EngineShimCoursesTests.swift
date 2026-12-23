@@ -43,6 +43,9 @@ struct EngineShimCoursesTests {
         let (harness, engine, events) = try await signedIn()
         let other = shimRoot + " di un'altra è"
         harness.scopes.give(other, to: try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 999)))
+        // Ownership is checked against a validated identity: without one the folder would only be noted.
+        try #require(beepbarCourseRefresh(engine) == ok)
+        try await harness.until(engine, events, .courses) { $0["freshness"] as? String == "current" }
 
         try #require(beepbarRootSet(engine, other) == ok)
         try await harness.until(engine, events, .courses) { $0["rootError"] as? String != nil }

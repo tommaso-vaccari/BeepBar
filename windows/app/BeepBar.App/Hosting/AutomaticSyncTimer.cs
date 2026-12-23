@@ -19,6 +19,7 @@ internal sealed class AutomaticSyncTimer : IDisposable
     private DateTimeOffset? _ticked;
     private bool _retry;
     private bool _lowPower;
+    private bool _started;
 
     public AutomaticSyncTimer(TimeProvider time, IUiDispatcher ui, Func<int> tick)
     {
@@ -40,6 +41,13 @@ internal sealed class AutomaticSyncTimer : IDisposable
         Arm();
     }
 
+    /// <summary>Nothing is offered before this: the engine takes a network it has not heard of for one without limits.</summary>
+    public void Start()
+    {
+        _started = true;
+        Arm();
+    }
+
     /// <summary>The engine defers every automatic run in energy saver, so a retry waits for it to end.</summary>
     public void SetLowPower(bool lowPower)
     {
@@ -52,7 +60,7 @@ internal sealed class AutomaticSyncTimer : IDisposable
     public void Arm()
     {
         TimeSpan wait = Timeout.InfiniteTimeSpan;
-        if (_due is { } due && !(_retry && _lowPower))
+        if (_started && _due is { } due && !(_retry && _lowPower))
             // Whole milliseconds, rounded up: a timer that fires a fraction early would only be armed again.
             wait = TimeSpan.FromMilliseconds(Math.Max(0, Math.Ceiling((due - _time.GetUtcNow()).TotalMilliseconds)));
         _timer.Change(wait, Timeout.InfiniteTimeSpan);

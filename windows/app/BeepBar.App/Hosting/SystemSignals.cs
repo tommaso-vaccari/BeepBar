@@ -25,8 +25,8 @@ internal sealed class SystemSignals : IDisposable
         {
             NetworkInformation.NetworkStatusChanged += OnNetworkChanged;
             PowerManager.EnergySaverStatusChanged += OnPowerChanged;
-            OnNetworkChanged(null!);
             OnPowerChanged(null, null!);
+            OnNetworkChanged(null!); // last: the first report lets a due sync start
         });
     }
 

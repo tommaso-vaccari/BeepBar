@@ -193,7 +193,7 @@ extension BeepbarEngine {
             guard !intake.isShuttingDown, !state.isShutDown else { return .rejected(.state) }
             // A rebuilt schedule has its own dates and, if it wants a run, its own tick to come.
             guard generation == scheduleRuntime.generation, state.sync.schedule.isWanted else { return .rejected(.state) }
-            if isAutomaticRunActive { return .rejected(.busy) }
+            // No run can have started meanwhile: only a command starts one, and the queue is held.
             // Another account or folder, or its permission changed: decided again by the next tick. No
             // watch for it: `retryPending` and the host's timer are what bring that tick.
             guard stamp == courseStamp, rootID == state.settings.rootID else {

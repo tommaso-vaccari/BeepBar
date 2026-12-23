@@ -260,6 +260,7 @@ struct EngineNetworkTests {
             h.engine.requestShutdown()
             await h.until { $0.isShutDown }
         }
+        if reason != .shutdown { try #require(await !h.engine.watchesSchedule) }
         await network.waitForWatchers(0)
         #expect(network.subscriptionCount == 1)
     }
@@ -337,7 +338,8 @@ struct EngineNetworkTests {
         await h.fakes.network.waitForReads(1)
         await h.engine.changeWhileReading(change)
         read.open()
-        await h.until { $0.lastRejection == .state }
+        await drain(h)
+        try #require(h.snapshot.lastRejection == .state)
         #expect(h.runner.requests.isEmpty && !h.snapshot.sync.isActive)
         #expect(h.fakes.network.subscriptionCount == 0)
         // A permission that moved with the schedule unchanged leaves a retry for the host.
@@ -493,13 +495,13 @@ struct EngineNetworkTests {
         case .userRefresh:
             h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]), hold: true)
             await h.run(.refreshCourses)
-        case .expiredCredential:
-            await h.run(.expireCredential(epoch: h.snapshot.account.accountEpoch))
-            try #require(await !h.engine.watchesCourses)
+        case .expiredCredential: await h.run(.expireCredential(epoch: h.snapshot.account.accountEpoch))
         case .newSignIn: await signIn(h, "again", user: 1)
         case .signOut: await h.run(.signOut)
         case .shutdown: h.engine.requestShutdown()
         }
+        // The server error and the shutdown end it later; the others before their publish.
+        if reason != .serverError, reason != .shutdown { try #require(await !h.engine.watchesCourses) }
         await network.waitForWatchers(0)
         #expect(network.subscriptionCount == 1)
     }

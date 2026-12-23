@@ -101,6 +101,12 @@ with tempfile.TemporaryDirectory(prefix="beepbar-c-abi-") as directory:
                     raise RuntimeError(f"{mode} did not reach the fixture")
             if followed.is_set():
                 raise RuntimeError("Redirect target received a request")
+        # 0.2 engine lifecycle (#463 slice 1). Links every 0.2 export, so a missing one fails here.
+        engine_exe = temp / ("engine-smoke.exe" if os.name == "nt" else "engine-smoke")
+        subprocess.run(["clang", "-I", str(repo / "Sources/BeepbarHeadless/include"),
+                        str(Path(__file__).with_name("engine_smoke.c")), *link, "-o", str(engine_exe)], check=True)
+        subprocess.run([str(engine_exe), str(temp / "engine-app"), str(temp / "engine-logs")],
+                       env=env, check=True, timeout=20)
         if database.exists() or root.exists():
             raise RuntimeError("Cancellation created the database or root")
     finally:

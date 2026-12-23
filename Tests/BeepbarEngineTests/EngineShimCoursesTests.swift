@@ -64,8 +64,12 @@ struct EngineShimCoursesTests {
         #expect(beepbarCourseSetEnabled(engine, 0, 1) == invalid)
         #expect(beepbarCourseSetEnabled(engine, 1, 2) == invalid)
         #expect(beepbarCourseRenameFolder(engine, 1, nil) == invalid)
+        #expect(beepbarCourseRenameFolder(engine, 1, ".beepbar") == invalid)
+        // The ABI's name rule. Elsewhere the engine follows 4.0.2 and refuses a path later, as a failed rename.
+#if os(Windows)
         #expect(beepbarCourseRenameFolder(engine, 1, "a/b") == invalid)
         #expect(beepbarCourseRenameFolder(engine, 1, "..") == invalid)
+#endif
         await harness.destroyAndWaitForRelease(engine)
     }
 

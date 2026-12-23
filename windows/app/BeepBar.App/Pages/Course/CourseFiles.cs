@@ -29,6 +29,10 @@ internal static class CourseFiles
         return Clutter.Contains(parts[^1]) || parts[^1].StartsWith("._", StringComparison.Ordinal) || parts.SkipLast(1).Any(ClutterFolders.Contains);
     }
 
+    /// <summary>The folder a file is in, "" for the course's own.</summary>
+    /// <param name="path">As the engine writes it, with '/'.</param>
+    public static string Folder(string path) => path.LastIndexOf('/') is > 0 and var at ? path[..at] : "";
+
     /// <summary>The full path, null when it is outside the folder of the course or there is no folder.</summary>
     /// <param name="root">The courses folder.</param>
     /// <param name="course">The folder of the course in it.</param>

@@ -1,4 +1,5 @@
 using System.Globalization;
+using BeepBar.Core.Interop;
 using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
@@ -14,6 +15,23 @@ internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, F
     public Values<string> Folded { get; init; } = new(["Esami"]);
 }
 
+/// <summary>What is under way with a file of the page, besides what the engine tells.</summary>
+/// <param name="Renaming">The file whose name is a field, by its id.</param>
+/// <param name="IsListing">The engine was asked for the files.</param>
+/// <param name="Refused">The status of a command that the engine did not take.</param>
+/// <param name="Hidden">A failure that the user has put away.</param>
+internal sealed record CourseEdits(string? Renaming = null, bool IsListing = false, int Refused = Status.Ok, CourseMaterialsStatusProblem? Hidden = null, CourseEdits.Done? Last = null)
+{
+    /// <param name="FileId">The file that went to the Recycle Bin, null for any other action.</param>
+    internal sealed record Done(string Text, string? FileId);
+}
+
+/// <summary>What the button of the message does.</summary>
+internal enum CourseToastAction { None, Undo, DownloadAgain }
+
+/// <summary>What has just been done to a file.</summary>
+internal sealed record CourseToast(string Text, CourseToastAction Action, bool IsTrash);
+
 /// <param name="Meta">«10 da guardare · ~15 h», «14 di 24 fatte», the folder.</param>
 /// <param name="Play">«Riprendi la lezione 15», null without a lesson to play.</param>
 internal sealed record CourseCover(string Title, long Hue, CourseCountsStatus? Status, string? StatusText, Values<string> Meta, string? Play, string? Mark);
@@ -24,7 +42,14 @@ internal sealed record CourseLessonRow(string? Id, string Title, string Detail, 
 
 /// <summary>A line of the list of files: a folder, when it has no <paramref name="Id"/>, or a file.</summary>
 /// <param name="Path">Inside the folder of the course.</param>
-internal sealed record CourseFileRow(string? Id, string Path, string Name, int Depth, bool IsOpen, string Badge, CourseMaterialState State, string Time, string Size, string Note);
+internal sealed record CourseFileRow(string? Id, string Path, string Name, int Depth, bool IsOpen, string Badge, CourseMaterialState State, string Time, string Size, string Note)
+{
+    /// <summary>Its name is a field. The text is in the session: here it would draw the row again at every letter.</summary>
+    public bool IsRenaming { get; init; }
+    /// <summary>Under the name of an excluded file.</summary>
+    public string Detail { get; init; } = "";
+    public bool IsAway => State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
+}
 
 /// <param name="Sentence">What to do, under what is missing.</param>
 internal sealed record CourseEmpty(string Title, string? Sentence);
@@ -35,6 +60,10 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
     bool ShowsLessons, string LessonsNote, bool LessonsLoading, Values<CourseLessonRow> Lessons, CourseEmpty? LessonsEmpty, bool NeedsSignIn,
     string FilesNote, bool FilesLoading, Values<CourseFileRow> Files, string? FilesEmpty, bool OffersFolder, string Footer, string? ExcludedLink, Values<CourseFileRow> Excluded, string? Problem)
 {
+    /// <summary>The engine takes an action on a file: one at a time.</summary>
+    public bool CanEdit { get; init; }
+    public CourseToast? Toast { get; init; }
+
     internal sealed record Source(CourseModel? Course, HomeModel? Home, TrayModel? Tray, SettingsModel? Settings);
 }
 
@@ -42,9 +71,10 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
 internal sealed class CourseBuilder(EngineText text, string home)
 {
     /// <summary>Null for a course the engine does not have.</summary>
-    public CoursePage? Build(CoursePage.Source source, CourseChoices choices)
+    public CoursePage? Build(CoursePage.Source source, CourseChoices choices, CourseEdits? edits = null)
     {
         if (source.Course is not { } model) return null;
+        edits ??= new();
         var card = source.Home?.Cards.FirstOrDefault(card => card.CourseId == model.Course.Id);
         var state = card?.LessonsState;
         bool signedOut = card is null ? source.Tray?.ShellState == TrayShellState.Polimi : PanelModelBuilder.NeedsSignIn(card, source.Tray);
@@ -59,13 +89,13 @@ internal sealed class CourseBuilder(EngineText text, string home)
             _ => true,
         }).ToArray();
         // An engine that has not read the folder has no files: nothing to count.
-        bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && model.Materials.IsLoading;
+        bool unread = all.Length == 0 && !model.Materials.IsLoaded, loading = unread && (model.Materials.IsLoading || edits.IsListing && model.Materials.Problem is null);
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
         string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
         return new CoursePage(choices, Cover(model, source, signedOut),
             HomeBuilder.ShowsLessons(source.Home, source.Tray, source.Settings) || model.Lessons.Length > 0, LessonCount(model.Counts),
             model.Lessons.Length == 0 && state == HomeCardsItemLessonsState.Loading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, state, signedOut), signedOut,
-            unread ? "" : count, loading, new(Rows(shown, choices)),
+            unread ? "" : count, loading, new(Rows(shown, choices, edits.Renaming)),
             loading || shown.Length > 0 ? null : unread ? text["CourseFilesUnread"] : text[choices.Files switch
             {
                 FileFilter.New => "no_new_files_94188f",
@@ -73,8 +103,27 @@ internal sealed class CourseBuilder(EngineText text, string home)
                 _ => "no_materials_in_this_course_e66a9b",
             }], unread && !loading,
             unread ? "" : EngineText.Join(count, source.Tray?.LastSyncAt is { } at ? text.IsToday(at) ? text.Format("synced_at_e1b3f4", text.Clock(at)) : text.Format("CourseSynced", text.When(at)) : null, link), link,
-            new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), model.Materials.Problem?.Text);
+            new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), Problem(model.Materials.Problem, edits))
+        {
+            CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
+            Toast = edits.Last is not { } done ? null : new(done.Text, done.FileId is null ? CourseToastAction.Undo
+                : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None, done.FileId is not null), // Windows does not say where a file went in the bin
+        };
     }
+
+    private string? Problem(CourseMaterialsStatusProblem? problem, CourseEdits edits) => edits.Refused switch
+    {
+        Status.Ok => problem is { Kind: CourseMaterialsStatusProblemKind.Failed } && problem != edits.Hidden ? problem.Text : null,
+        Status.NotFound => text["it_s_no_longer_where_beepbar_put_it_you_may_have_228011"],
+        Status.NotSignedIn => text.Format("sign_in_to_815ec5", "WeBeep"),
+        Status.State => text["choose_the_materials_folder_in_settings_91e53a"],
+        _ => text["course_could_not_be_read_6c104a"],
+    };
+
+    /// <summary>Where a file can go, as on the Mac: the folder of the course and every other one with files in it.</summary>
+    public IReadOnlyList<(string Path, string Name)> Folders(CourseModel model, string from) =>
+        [.. new[] { "" }.Concat(model.Files.Where(file => !IsExcluded(file) && !CourseFiles.IsClutter(file.Path)).Select(file => CourseFiles.Folder(file.Path)))
+            .Distinct().Where(folder => folder != from).Select(folder => (folder, folder.Length == 0 ? text["course_folder_b6afcc"] : folder))];
 
     private static bool IsExcluded(CourseMaterial file) => file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
 
@@ -167,7 +216,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
     // ----- Files -----
 
     /// <summary>The folders as the engine lists them, each with its files in the chosen order. With a filter every folder is open.</summary>
-    private IEnumerable<CourseFileRow> Rows(CourseMaterial[] files, CourseChoices choices, string folder = "", int depth = 0)
+    private IEnumerable<CourseFileRow> Rows(CourseMaterial[] files, CourseChoices choices, string? renaming, string folder = "", int depth = 0)
     {
         foreach (var inside in files.Where(file => file.Path.IndexOf('/', folder.Length) > folder.Length).GroupBy(file => file.Path[folder.Length..file.Path.IndexOf('/', folder.Length)]))
         {
@@ -175,9 +224,9 @@ internal sealed class CourseBuilder(EngineText text, string home)
             bool open = choices.Files != FileFilter.All || !choices.Folded.Contains(path);
             yield return new CourseFileRow(null, path, inside.Key, depth, open, "", CourseMaterialState.Synced, text.Plural("file_de516f_one", "file_de516f_other", inside.Count()), "", "");
             if (!open) continue;
-            foreach (var row in Rows([.. inside], choices, path + "/", depth + 1)) yield return row;
+            foreach (var row in Rows([.. inside], choices, renaming, path + "/", depth + 1)) yield return row;
         }
-        foreach (var file in Sorted(files.Where(file => file.Path.IndexOf('/', folder.Length) <= folder.Length), choices)) yield return File(file, depth);
+        foreach (var file in Sorted(files.Where(file => file.Path.IndexOf('/', folder.Length) <= folder.Length), choices)) yield return File(file, depth) with { IsRenaming = file.Id == renaming };
     }
 
     /// <summary>«Lab 2» comes before «Lab 10».</summary>
@@ -204,5 +253,8 @@ internal sealed class CourseBuilder(EngineText text, string home)
             _ => IsExcluded(file) && file.IsLocallyModified ? text["your_edits_are_in_the_trash_1574b1"] : "",
         }, file.State,
         // The engine has no size for a file that is gone, and the time is when it was excluded. A time that the disk does not tell is year 1.
-        IsExcluded(file) ? "" : file.Modified.Year == 1 ? "—" : text.File(file.Modified), IsExcluded(file) ? "" : text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "");
+        IsExcluded(file) ? "" : file.Modified.Year == 1 ? "—" : text.File(file.Modified), IsExcluded(file) ? "" : text.Size(file.Bytes), file.UpdatedOnMoodle ? text["updated_on_webeep_c5704a"] : "")
+    {
+        Detail = IsExcluded(file) ? text["excluded_returns_at_the_next_sync_with_download_83b8ac"] : "",
+    };
 }

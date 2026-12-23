@@ -3,6 +3,13 @@
 import Foundation
 import Testing
 
+private final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func withLock<Result>(_ body: (inout Value) -> Result) -> Result { lock.withLock { body(&value) } }
+}
+
 private func materialID(_ name: String) -> String {
     MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:\(name)")
 }
@@ -98,6 +105,34 @@ struct AgentCLIDownloadTests {
         #expect(try cliCode(await cli.execute(["download", materialID("a.pdf")])) == "limit_exceeded")
         world.advance(86_401)
         #expect(await cli.execute(["download", materialID("a.pdf"), "--wait"]).exitCode == 0)
+    }
+
+    /// The bytes of each usage entry, as the CLI saved them.
+    private func used(_ world: World) throws -> [Int] {
+        let data = try #require(world.usageRecords)
+        let entries = try #require(try JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        return entries.compactMap { $0["bytes"] as? Int }
+    }
+
+    @Test func bytesAreChargedBeforeTheFirstOneArrives() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        // What a quit at this point would leave behind.
+        let atFirstByte = Locked<Data?>(nil)
+        world.duringDownload = { atFirstByte.withLock { $0 = $0 ?? world.usageRecords } }
+        _ = await world.makeCLI().execute(["download", materialID("a.pdf"), materialID("b.pdf"), "--wait"])
+        let saved = try #require(atFirstByte.withLock { $0 })
+        #expect(String(decoding: saved, as: UTF8.self).contains("\"bytes\":20"))
+        #expect(try used(world) == [20])
+    }
+
+    @Test func whatWasNeverTransferredIsGivenBack() async throws {
+        let world = makeWorld(["a.pdf", "b.pdf", "c.pdf"])
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.duringDownload = { world.context.account = .notConnected }
+        _ = await world.makeCLI().execute(["download", materialID("a.pdf"), materialID("b.pdf"), materialID("c.pdf"), "--wait"])
+        // The first file crossed the network, though it was not kept; the other two never started.
+        #expect(try used(world) == [10])
     }
 
     @Test func aFileTooBigForAnOperationIsRefused() async throws {

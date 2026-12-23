@@ -67,7 +67,11 @@ final class World: @unchecked Sendable {
     private let lock = NSLock()
     private var current = AgentCLIContext(
         language: .english, isAllowed: true, siteID: "polimi", account: .connected, accountEpoch: 1, root: nil)
-    private var time = Date(timeIntervalSinceReferenceDate: 0)
+    let clock = FakeClock(now: Date(timeIntervalSinceReferenceDate: 0))
+    /// What the engine answers to `courses enable|disable`.
+    var selection: (EngineStatus, changed: Bool) = (.ok, true)
+    var selections: [String] = []
+    var enrolmentHost: AgentCLIEnrolmentHost?
     private var rejected: [UInt64] = []
     let moodle = FakeMoodle()
     var synced: [String: Baseline] = [:]
@@ -98,16 +102,21 @@ final class World: @unchecked Sendable {
         set { lock.withLock { current = newValue } }
     }
     var rejectedEpochs: [UInt64] { lock.withLock { rejected } }
-    func advance(_ seconds: TimeInterval) { lock.withLock { time += seconds } }
+    func advance(_ seconds: TimeInterval) { clock.advance(by: seconds) }
 
     func makeCLI() -> AgentCLI {
         AgentCLI(dependencies: AgentCLIDependencies(
-            context: { self.context }, token: { "secret-token" }, now: { self.lock.withLock { self.time } },
+            context: { self.context }, token: { "secret-token" }, now: { self.clock.now() },
             moodle: { _ in self.moodle }, syncedFiles: { _ in self.synced }, registeredRoots: { self.registered },
             tokenRejected: { epoch in self.lock.withLock { self.rejected.append(epoch) } },
             exportFolder: { self.exports.appendingPathComponent("files", isDirectory: true) },
             downloader: { _ in self.downloader }, loadUsage: { self.usageRecords }, saveUsage: { self.usageRecords = $0 },
-            logFile: logFile))
+            logFile: logFile,
+            selectCourse: { id, enabled, epoch, apply in
+                self.lock.withLock { self.selections.append("\(id) \(enabled) \(epoch) \(apply)") }
+                return self.selection
+            },
+            enrolmentHost: enrolmentHost))
     }
 }
 

@@ -415,7 +415,9 @@ Known limit: a folder recorded before owners existed that a different person con
 - The download folder cannot be inside the synced folder, contain it or be it; when that cannot be ruled out (the synced folder is unreachable, or on Windows a network path) nothing is downloaded.
 - No existing file is overwritten: a taken name gets a number. Each file is marked as downloaded from the internet.
 - A file that is already in the synced folder, unchanged by you and by Moodle, is not downloaded again: the command answers where it is.
-- At most 200 files or 1 GiB per operation and 5 GiB per day, one operation at a time. Signing out, changing account, university or synced folder, or turning agents off stops the operation before its next file appears.
+- At most 200 files or 1 GiB per operation and 5 GiB per day, one operation at a time. A download counts against the day as soon as it starts; what was never transferred is given back when it ends. Signing out, changing account, university or synced folder, or turning agents off stops the operation before its next file appears.
+
+An agent can also turn a course's sync on or off, under the same rules as the menu: the course list must be confirmed by Moodle, nothing changes while a sync is running, and turning a course off keeps its files.
 
 ## Privacy and deletion
 

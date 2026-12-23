@@ -202,4 +202,110 @@ struct EngineCourseListVisibilityTests {
         await show(h)
         #expect(h.snapshot.courses.recoveryBlocked && fetches(h) == before && !h.snapshot.courses.isLoading)
     }
+
+    // MARK: an account connects while the list is visible
+
+    private func signIn(_ h: RunHarness, _ token: String, user: Int) async {
+        h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
+        let callback = URL(string: "moodlemobile://token=" + Data("site:::\(token)".utf8).base64EncodedString())!
+        let epoch = h.snapshot.account.accountEpoch
+        #expect(h.engine.submit(.completeLogin(callbackURL: callback, cookies: [])) == .ok)
+        await h.until { $0.account.accountEpoch > epoch && !$0.courses.isLoading }
+        await h.engine.courseRuntime.rootTask?.value
+        await h.until { !$0.courses.isLoading }
+        await h.engine.awaitScopeWrites()
+    }
+
+    @Test func signingInWithTheListVisibleAsksOnce() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        await apply(h, .signOut)
+        await show(h)
+        let before = fetches(h)
+        h.install.api.answer("again", userID: 1, .success(courses))
+        await signIn(h, "again", user: 1)
+        #expect(fetches(h) == before + 1 && h.snapshot.courses.freshness == .current)
+    }
+
+    @Test func signingInWithTheListNotVisibleAsksNothing() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        await apply(h, .signOut)
+        let before = fetches(h)
+        await signIn(h, "again", user: 1)
+        #expect(fetches(h) == before && h.snapshot.courses.freshness == .unknown)
+    }
+
+    /// A renewal, and another account over the first: each connection is one request.
+    @Test(arguments: [1, 2]) func signingInAgainAfterExpiryAsksOnce(user: Int) async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        await show(h)
+        await apply(h, .expireCredential(epoch: h.snapshot.account.accountEpoch))
+        let before = fetches(h)
+        h.install.api.answer("again", userID: user, .success(courses))
+        await signIn(h, "again", user: user)
+        #expect(fetches(h) == before + 1 && h.snapshot.courses.freshness == .current)
+        #expect(h.install.api.fetchedUserID("again") == user)
+    }
+
+    /// Moodle accepting the old token again is a reconnection that has just confirmed the list.
+    @Test func anExpiredTokenAcceptedAgainAsksNothingMore() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        await show(h)
+        let before = fetches(h)
+        // A refresh already on the way when the expiry is reported: its success reconnects.
+        h.install.api.answer(RunHarness.token, .success(courses), hold: true)
+        let generation = h.snapshot.generation
+        #expect(h.engine.submit(.refreshCourses) == .ok)
+        await h.until { $0.generation > generation && $0.courses.isLoading }
+        #expect(h.engine.submit(.expireCredential(epoch: h.snapshot.account.accountEpoch)) == .ok)
+        await h.until { $0.account.state == .expired }
+        h.install.api.release(RunHarness.token)
+        await h.until { $0.account.state == .connected && !$0.courses.isLoading }
+        await h.engine.awaitScopeWrites()
+        #expect(fetches(h) == before + 1)
+    }
+
+    /// #98: the old account's answer, still on the way, does not stand in for the new account's.
+    @Test func signingInDuringARefreshOfTheOldAccountAsksForTheNewOne() async throws {
+        let h = try await make()
+        defer { h.remove() }
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(9, "Vecchio")]), hold: true)
+        let generation = h.snapshot.generation
+        #expect(h.engine.submit(.setCourseListVisible(true)) == .ok)
+        await h.until { $0.generation > generation && $0.courses.isLoading }
+        let before = fetches(h)
+        h.install.api.answer("second", userID: 2, .success(courses))
+        await signIn(h, "second", user: 2)
+        h.install.api.release(RunHarness.token)
+        await h.engine.awaitScopeWrites()
+        #expect(fetches(h) == before + 1 && h.snapshot.courses.courses.map(\.id).sorted() == [1, 2])
+    }
+
+    /// The watch's own request while recovery is blocked: none (4.0.x `loadCourses`).
+    @Test func theWatchAsksNothingWhileRecoveryIsBlocked() async throws {
+        let h = try await make(confirmed: true)
+        defer { h.remove() }
+        offline(h)
+        h.install.fakes.network.update(reachable: false, constraint: .none)
+        h.install.fakes.clock.advance(by: 301)
+        await show(h)
+        await h.install.fakes.network.waitForWatchers(1)
+        online(h)
+        h.runner.script { _, _ in throw PendingCourseFolderRenameError() }
+        await h.runToEnd(ends: 1)
+        await h.until { !$0.courses.isLoading }
+        try #require(h.snapshot.courses.recoveryBlocked)
+        // The sync's end may not leave a watch: without one there is nothing to check.
+        try #require(h.install.fakes.network.watcherCount == 1)
+        let before = fetches(h)
+        let pulls = h.install.fakes.network.pullCount
+        h.install.fakes.network.update(reachable: true, constraint: .none)
+        await h.install.fakes.network.waitForPulls(pulls + 1)
+        // A retry would be queued ahead of this command.
+        await apply(h, .acknowledgeNotifications(upToID: 0))
+        #expect(fetches(h) == before && !h.snapshot.courses.isLoading)
+    }
 }

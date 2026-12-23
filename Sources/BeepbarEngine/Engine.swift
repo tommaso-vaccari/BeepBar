@@ -996,6 +996,8 @@ extension BeepbarEngine {
                     accountEpoch: state.account.accountEpoch + 1)
                 recordIdentity(userID: info.userID, token: token)
                 forgetCourses()
+                // 4.0.x `completeLogin` loads the list: due now if it is on screen (`startDueCourseRefresh`).
+                listVisibility.wantsRefresh = listVisibility.visible
                 clearFailureRecords()
                 purgeNotifications()
                 storedCookies = cookies

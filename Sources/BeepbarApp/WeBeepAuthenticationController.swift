@@ -1173,7 +1173,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let previewing = Self.isUIPreview || Self.isUIPreviewOnboarding
         let applicationSupport = previewing
             ? FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-\(UUID().uuidString)", isDirectory: true)
-            : URL.applicationSupportDirectory
+            // Refused only in a test process, which never builds this controller.
+            : try! InstalledData.applicationSupport()
         let database = LazySyncDatabase(url: Self.installedDatabaseDirectory(applicationSupport: applicationSupport).appendingPathComponent("sync.sqlite"))
         let gate = RootOperationGate()
         var dependencies = EngineHost.Dependencies(defaults: Self.defaults, applicationSupport: applicationSupport)
@@ -1312,17 +1313,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
     init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), reachabilityChanges: @escaping @Sendable () -> AsyncStream<Bool> = { AsyncStream { $0.finish() } }, recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil) {
-        // Without a vault of its own a test controller keeps its token in memory: the engine reads
-        // the store at construction and must never reach the real file.
-        let vault: CredentialVault
-        if let credentialVault { vault = credentialVault } else {
-            let memory = OSAllocatedUnfairLock<String?>(initialState: nil)
-            vault = CredentialVault(
+        // The token file only for a test that redirected the store; otherwise it stays in memory,
+        // as the engine reads the store at construction.
+        let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
+        let memory = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let vault = credentialVault ?? (redirected
+            ? CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
+            : CredentialVault(
                 read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
-                write: { token in memory.withLock { $0 = token } })
-        }
-        // No default ever touches a file: a test that needs a deletion passes it.
-        let store = credentials ?? VaultCredentialStore(vault: vault, remove: deleteCredential ?? {})
+                write: { token in memory.withLock { $0 = token } }))
+        let remove: () throws -> Void = deleteCredential ?? (redirected ? { try FileTokenStore.delete() } : { memory.withLock { $0 = nil } })
+        let store = credentials ?? VaultCredentialStore(vault: vault, remove: remove)
         let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
         recordingsStoreForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         // Without a store of its own a test controller saves nothing anywhere: no folder is left
@@ -4296,7 +4297,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// separate suite, wiped at launch except for the watchlist demo, which keeps choices
     /// so manual testing can verify restoration after relaunch.
     private static let defaults: UserDefaults = {
-        guard isUIPreview || isUIPreviewOnboarding else { return .standard }
+        guard isUIPreview || isUIPreviewOnboarding else {
+            precondition(!InstalledData.isTestProcess, "A test must inject its own preferences")
+            return .standard
+        }
         let watchlistPreview = isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview")
         let suiteName = watchlistPreview ? "io.github.tvaccari.beepbar.preview.watchlist" : "io.github.tvaccari.beepbar.preview"
         let store = UserDefaults(suiteName: suiteName) ?? .standard
@@ -4421,7 +4425,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             return FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-preview-course-list", isDirectory: true)
         }
         // Through `installedDatabaseDirectory(applicationSupport:)`, which `ProductNameTests` pins (#56).
-        return try? installedDatabaseDirectory(applicationSupport: FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
+        return try? installedDatabaseDirectory(applicationSupport: InstalledData.applicationSupport())
     }
 
     /// Where an installed BeepBar keeps `sync.sqlite`: the same Application Support folder as the

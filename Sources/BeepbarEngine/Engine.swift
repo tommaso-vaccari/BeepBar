@@ -122,6 +122,13 @@ public enum EngineCommand: Sendable, Equatable {
     /// Gives up the module moves recovery cannot finish, then recovers again (4.0.x `abandonPendingModuleMoves`).
     /// `.state` unless the folder is blocked with such moves pending.
     case abandonPendingMoves
+    /// Asks Moodle about the stored token again, without a new sign-in (4.0.x `validateConnection`). The
+    /// outcome is `account.credentialCheck`: accepted, the account is connected again; rejected, expired;
+    /// another user's token is taken over as a new sign-in would. An answer that arrives after a sign-out
+    /// or a sign-in is dropped. `.notSignedIn` without an account, `.busy` during a sign-in, a check or a move.
+    case verifyCredential
+    /// Dismisses the error of the course's last folder rename or selection save.
+    case clearRenameError(id: Int64)
     /// Same as `requestShutdown()`, through the command path.
     case shutdown
 }
@@ -393,6 +400,8 @@ public actor BeepbarEngine {
     var state: EngineSnapshot
     /// Bumped by every accepted `.completeLogin`; a validation that finishes under an older value is discarded.
     private var loginSerial: UInt64 = 0
+    /// Bumped by every started `.verifyCredential` and by what overtakes it: a sign-in or an account reset.
+    var verifySerial: UInt64 = 0
     /// Opaque until Recordings (#446) reads them; cleared with the account.
     private(set) var storedCookies: [EngineCookie] = []
     /// Whether the last successful sign-in kept the saved sync results, for a host that holds its own
@@ -518,6 +527,10 @@ public actor BeepbarEngine {
             // The selection and the root belong to the course and root commands.
             guard !changes.contains(where: Self.isCourseOwned) else { return .invalidArgument }
             guard !(Self.changesAutomaticSync(changes) && box.read().sync.isActive) else { return .busy }
+            // As on the Mac, the university is not changed under a run or a folder change.
+            if changes.contains(where: { if case .moodleSite = $0 { true } else { false } }) {
+                guard !box.read().sync.isActive, !rootChange.isPending else { return .busy }
+            }
         case .resolveChoice(let id, let option):
             guard platform.syncRunner != nil else { return .unsupported }
             guard option >= 0 else { return .invalidArgument }
@@ -544,6 +557,13 @@ public actor BeepbarEngine {
             guard !current.sync.isActive, !current.isMovingFolders else { return .busy }
         case .expireCredential, .credentialStorageFailed:
             break
+        case .verifyCredential:
+            guard platform.accountValidator != nil else { return .unsupported }
+            let current = box.read()
+            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard !current.account.isAuthenticating, current.account.credentialCheck != .running, !current.isMovingFolders else { return .busy }
+        case .clearRenameError(let id):
+            guard id > 0 else { return .invalidArgument }
         case .loadSavedCourses:
             guard platform.courseListCache != nil else { return .unsupported }
         case .refreshCourses:
@@ -722,12 +742,13 @@ public actor BeepbarEngine {
             // A double optional: `.moodleSite(nil)` names the default site and is not "no site".
             var newSite: String?? = nil
             for case .moodleSite(let v) in changes { newSite = .some(v) }
-            let changesSite = newSite.map { MoodleSite.site(id: $0).id != MoodleSite.site(id: state.settings.moodleSite).id } ?? false
+            let previousSite = MoodleSite.site(id: state.settings.moodleSite).id
+            let changesSite = newSite.map { MoodleSite.site(id: $0).id != previousSite } ?? false
             if changesSite, state.account.state != .notConnected || state.account.isAuthenticating {
                 rejection = .state
             } else if updateSettings(changes) {
                 event = .settings
-                if changesSite { extra = siteChanged() }
+                if changesSite { extra = siteChanged(from: previousSite) }
             }
         case .wait(let deadline):
             let clock = platform.clock
@@ -798,6 +819,14 @@ public actor BeepbarEngine {
                 loseAccount()
                 event = .account
             }
+        case .verifyCredential:
+            let outcome = beginVerification()
+            rejection = outcome.rejection
+            extra = outcome.extra
+            event = .account
+        case .clearRenameError(let id):
+            state.courses.renameErrors[id] = nil
+            event = .courses
         case .loadSavedCourses:
             readSavedCourseList()
         case .refreshCourses:
@@ -1062,6 +1091,8 @@ extension BeepbarEngine {
     private func beginLogin(token: String, cookies: [EngineCookie], validator: any AccountValidator) {
         loginSerial += 1
         let serial = loginSerial
+        verifySerial += 1
+        state.account.credentialCheck = nil
         let attempt = state.signIn.attempts
         state.account.isAuthenticating = true
         state.account.feedback = nil
@@ -1162,6 +1193,7 @@ extension BeepbarEngine {
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.
     func resetAccount() {
+        verifySerial += 1
         state.account = AccountSnapshot(
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
             accountEpoch: state.account.accountEpoch + 1)
@@ -1220,6 +1252,8 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .signOut: "signOut"
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"
+        case .verifyCredential: "verifyCredential"
+        case .clearRenameError: "clearRenameError"
         case .shutdown: "shutdown"
         }
     }

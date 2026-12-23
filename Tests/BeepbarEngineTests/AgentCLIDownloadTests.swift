@@ -230,7 +230,7 @@ struct AgentCLIDownloadTests {
         let folder = world.exports.appendingPathComponent("root", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data("0123456789".utf8).write(to: folder.appendingPathComponent("a.pdf"))
-        let database = try SyncDatabase(url: world.exports.appendingPathComponent("sync.sqlite"))
+        let database = try SyncDatabase(url: world.exports.appendingPathComponent("sync.sqlite"), durability: .unflushed)
         try await database.migrate()
         let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: folder.path)

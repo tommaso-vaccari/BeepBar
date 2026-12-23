@@ -523,6 +523,7 @@ extension BeepbarEngine {
            let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID) {
             // Without the database the list would show folder names it does not have: nothing then,
             // and the next time the host asks it is read again.
+            await awaitScopeWrites()
             do {
                 if try await store.rootOwner(rootID: rootID) == owner { scopes = try await store.scopes(rootID: rootID) }
             } catch {

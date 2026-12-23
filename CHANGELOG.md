@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The Watchlist shows roughly how much time you still have to watch.
+- The materials folder now belongs to the account it was set up with. If another account, or a folder BeepBar cannot confirm, is in use, BeepBar says so in the menu bar panel and in Settings, asks what to do and changes nothing until you answer.
+- Every sync checks your course list on Moodle before it starts.
 - Lesson progress and time left now follow where you stopped, also after going back. A lesson counts as watched, and leaves the Watchlist, only if you close the player near its end.
 
 ## 2026-12-20

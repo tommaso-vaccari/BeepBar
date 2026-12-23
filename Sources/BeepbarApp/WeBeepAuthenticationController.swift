@@ -614,7 +614,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// The window opened during a run: the engine cannot see the controller's runs, so it is told
     /// the list is visible when the run ends.
     private var courseListVisibilityDeferred = false
-    private var coursesLoadTrace: PerformanceTrace.State?
+    private var coursesLoadTrace: OSSignpostIntervalState?
     /// Set when the app starts quitting: a sync wound down by the quit must not start a course
     /// refresh on its way out (`endOperation`).
     private var isTerminating = false

@@ -84,7 +84,8 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         return result
     }
 
-    /// How many components of `path` are symbolic links. Windows opens no folder through one.
+    /// How many components of `path` are symbolic links. Always 0 on Windows, where the recorded spelling
+    /// wins: a folder that is itself a link is never opened there, and no 4.0.x record needs moving.
     private static func links(in path: String) -> Int {
 #if os(Windows)
         return 0

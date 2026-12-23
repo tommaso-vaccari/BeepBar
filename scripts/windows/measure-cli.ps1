@@ -44,3 +44,5 @@ $report = @(
 )
 $report | Out-Host
 if ($env:GITHUB_STEP_SUMMARY) { $report | Add-Content $env:GITHUB_STEP_SUMMARY }
+# Every start above ends with 1 (the app is not there to answer), and the step would take the last one as its own.
+exit 0

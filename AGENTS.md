@@ -21,7 +21,7 @@ Work runs as one **lead agent** and several **implementing agents**.
 - Implementing agents only implement. Each works in its own git worktree and branch (`git worktree add ../beepbar-<topic> -b <type>/<issue>-<topic> <base>`), never in another agent's worktree. When a choice comes up, they stop and report it to the lead with options; they do not decide.
 - Targeted tests during development: run only the tests related to the change (`swift test --filter <Suite>`, `dotnet test --filter <Class>`). The full suite runs once, on the integration branch, before pushing it. After a failure, re-run only what failed while fixing it.
 - Every finished issue ends with verification steps the owner can follow on a built app. A bug is closed only when the owner has verified it there.
-- Report build warnings with every build result, as a count. Do not add warnings.
+- Report build warnings with every build result, as a count. Do not add warnings: `scripts/check-warnings.sh` fails a build that exceeds `scripts/warnings-allowlist.txt`, and only a maintainer raises a count.
 
 ## Performance
 

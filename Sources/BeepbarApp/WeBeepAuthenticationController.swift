@@ -17,25 +17,6 @@ extension DataSaverPause {
     var detail: String { SchedulePauseCopy.detail(.dataSaver(self)).text }
 }
 
-/// What an automatic run reads about the Mac before it starts. Injected so tests can stand in for
-/// Low Power Mode, a phone hotspot or a network change midway without depending on the Mac that
-/// runs them; no test may reach the real `NWPathMonitor`.
-struct AutomaticSyncEnvironment: Sendable {
-    var isLowPowerModeEnabled: @Sendable () -> Bool
-    /// Read only while "Risparmio dati" is on; `nil` when macOS gives no answer.
-    var currentNetwork: @Sendable () async -> NetworkPathConditions?
-
-    static let system = AutomaticSyncEnvironment(
-        isLowPowerModeEnabled: { ProcessInfo.processInfo.isLowPowerModeEnabled },
-        currentNetwork: { await NetworkPathReader.current() }
-    )
-
-    /// A Mac on mains power and an ordinary network, whatever the real one is doing.
-    static func fixed(lowPowerMode: Bool = false, network: NetworkPathConditions? = .unrestricted) -> AutomaticSyncEnvironment {
-        AutomaticSyncEnvironment(isLowPowerModeEnabled: { lowPowerMode }, currentNetwork: { network })
-    }
-}
-
 enum AccountState: Equatable {
     case notConnected
     case connected
@@ -520,7 +501,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var apiClient: WeBeepAPIClient
     private let credentialVault: CredentialVault
     private let notificationCoordinator: SyncNotificationCoordinator
-    private var backgroundScheduler: BackgroundActivityRegistration?
     /// How long a scheduler callback keeps the system activity open for the recordings follow-up
     /// before calling `completion` anyway (#187). The follow-up's listings queue behind a Play in
     /// the Recordings worker, and a Play can wait for an interactive Webex sign-in with no
@@ -528,22 +508,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// automatic sync was scheduled. Past the hold the follow-up goes on by itself and still
     /// publishes its result; a later automatic run merges into it rather than starting another.
     private var followUpActivityHold: Duration = .seconds(120)
-    /// The automatic run of the scheduler callback in progress (#188). Kept so that dropping the
-    /// schedule it belongs to (`configureBackgroundScheduler`: automatic sync turned off, Frequenza
-    /// changed, signed out…) cancels it: a follow-up still inside the activity then stops, and a
-    /// materials run still going (the engine's, not cancelled) starts none. Without a
-    /// handle nothing could ever cancel it, and the follow-up's cancellation path was dead code.
-    private var schedulerCallbackTask: Task<AutomaticSyncOutcome, Never>?
-    /// Owns the real registration; tests replace it with a clock-backed registration, never macOS activity.
-    private var scheduleBackgroundActivity: (TimeInterval, @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration = { interval, callback in
-        let scheduler = NSBackgroundActivityScheduler(identifier: "io.github.tvaccari.beepbar.auto-sync")
-        scheduler.repeats = true
-        scheduler.interval = interval
-        scheduler.tolerance = interval * 0.5
-        scheduler.qualityOfService = .utility
-        scheduler.schedule(callback)
-        return BackgroundActivityRegistration(invalidate: { scheduler.invalidate() }, shouldDefer: { scheduler.shouldDefer })
-    }
+    private lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomaticSync() ?? .finished }
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -620,8 +585,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     }
     /// The synthetic Trash of a test; `nil` in the app.
     private var materialsFileStore: FileStore?
-    private var scheduledInterval: Int?
-    private var schedulerRegistrationGeneration = 0
 #if DEBUG
     func setMaterialsAccountForTesting(_ userID: Int) {
         siteInfo = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL, availableFunctions: [])
@@ -639,9 +602,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var courseLoadTaskForTesting: Task<Void, Never>?
     private(set) var courseListPruneForTesting: Task<Void, Never>?
     private var testDefaults: UserDefaults?
-    /// Off in every test controller, so a test can turn automatic sync on, as users have it,
-    /// without registering a real background activity on the Mac running the tests.
-    private var registersBackgroundActivity = true
 #endif
     /// What the engine holds. A setter that assigns at once is corrected here when the engine refused
     /// or decided otherwise (`EngineHost` withholds the older value until the command has run). The
@@ -1134,7 +1094,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         enabledCourseIDs = [1]
         automaticSyncEnabled = false
         automaticSyncInterval = 28_800
-        registersBackgroundActivity = false
         dataSaverEnabled = AppPreferences.storedDataSaverEnabled(in: isolatedDefaults)
         self.automaticSyncEnvironment = automaticSyncEnvironment
         self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
@@ -1143,6 +1102,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         hasBootstrapped = true
         super.init()
         linked.controller = self
+        backgroundScheduler.disableForTesting()
         rootAuthorization = engineHost.viewState.rootAuthorization
         rootPrompt = engineHost.viewState.rootPrompt
         self.materialsFileStore = materialsFileStore
@@ -1268,8 +1228,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func setFollowUpActivityHoldForTesting(_ hold: Duration) { followUpActivityHold = hold }
 
     func setBackgroundSchedulerForTesting(_ register: @escaping (TimeInterval, @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration) {
-        scheduleBackgroundActivity = register
-        registersBackgroundActivity = true
+        backgroundScheduler.setRegistrationForTesting(register)
     }
 
     func setRecoveryBlockedForTesting(_ blocked: Bool) { recoveryBlocked = blocked }
@@ -2838,9 +2797,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// dangerous on the menu path).
     func prepareForTermination() -> Task<Void, Never>? {
         isTerminating = true
-        backgroundScheduler?.invalidate()
-        backgroundScheduler = nil
-        scheduledInterval = nil
+        backgroundScheduler.invalidate()
         if isSyncActive { publishSyncState(.cancelling) }
         return engineHost.stop()
     }
@@ -3326,45 +3283,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     private func configureBackgroundScheduler() {
         let schedule = engineHost.engine.snapshot().sync.schedule
-        let interval = schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil
-        guard interval != scheduledInterval else { return }
-        backgroundScheduler?.invalidate()
-        backgroundScheduler = nil
-        // Invalidating the scheduler does not stop a callback already running (#188). Its
-        // follow-up stops too, unless "Sincronizza ora" relies on it (RB-001).
-        schedulerCallbackTask?.cancel()
-        schedulerCallbackTask = nil
-        scheduledInterval = interval
-        schedulerRegistrationGeneration += 1
-        guard let interval else {
-            BeepbarLog.scheduler.notice("Scheduler disabled")
-            return
-        }
-#if DEBUG
-        guard registersBackgroundActivity else { return }
-#endif
-        BeepbarLog.scheduler.notice("Scheduler configured intervalSeconds=\(interval, privacy: .public)")
-        let registrationGeneration = schedulerRegistrationGeneration
-        let scheduler = scheduleBackgroundActivity(TimeInterval(interval)) { [weak self] completion in
-            Task { @MainActor [weak self] in
-                guard let self, self.schedulerRegistrationGeneration == registrationGeneration,
-                      self.backgroundScheduler != nil else {
-                    completion(.finished)
-                    return
-                }
-                BeepbarLog.scheduler.notice("Scheduler callback started")
-                let trace = PerformanceTrace.shared.begin("scheduler.callback", category: .scheduler)
-                defer { PerformanceTrace.shared.end("scheduler.callback", category: .scheduler, state: trace) }
-                // A task of its own, so `configureBackgroundScheduler` can cancel it (#188).
-                let run = Task { @MainActor [weak self] in await self?.runAutomaticSync() ?? .finished }
-                self.schedulerCallbackTask = run
-                let outcome = await run.value
-                if self.schedulerCallbackTask == run { self.schedulerCallbackTask = nil }
-                BeepbarLog.scheduler.notice("Scheduler callback completed outcome=\(outcome.diagnosticName, privacy: .public)")
-                completion(outcome.schedulerResult)
-            }
-        }
-        backgroundScheduler = scheduler
+        backgroundScheduler.configure(intervalSeconds: schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil)
     }
 
     /// One scheduler callback: the tick, the run it may start and the recordings follow-up that the
@@ -3397,7 +3316,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // hold below: `RecordingsSyncFollowUpTests.droppingTheScheduleKeepsAManualRefreshTheAutomaticRunJoined`
         // takes the call as the signal that the automatic run has already merged into the manual
         // refresh. With an `await` in between, that test would pass even without the merge (#243).
-        let systemAsksToDefer = ended != nil && (backgroundScheduler?.shouldDefer() ?? false)
+        let systemAsksToDefer = ended != nil && (backgroundScheduler.shouldDefer)
         if systemAsksToDefer { BeepbarLog.sync.notice("Recordings follow-up skipped reason=scheduler-defer") }
         if let followUp = startRecordingsFollowUp(after: ended != nil && (Task.isCancelled || systemAsksToDefer) ? .cancelled : end, trigger: .automatic) {
             let hold = followUpActivityHold
@@ -3809,14 +3728,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
 }
 
-/// A registration can be invalidated without coupling schedule identity to an enabled-course count.
-struct BackgroundActivityRegistration {
-    let invalidate: () -> Void
-    /// The system's `NSBackgroundActivityScheduler.shouldDefer`: true when it wants background
-    /// work to yield. Registrations that never defer (tests) keep the default.
-    var shouldDefer: () -> Bool = { false }
-}
-
 
 /// The running sync's progress, apart from the controller so that only the views that show it redraw.
 /// The engine throttles the updates.
@@ -3877,30 +3788,6 @@ private final class FirstResume: Sendable {
             return value
         }
         pending?.resume()
-    }
-}
-
-enum AutomaticSyncOutcome: Equatable {
-    case finished, deferred, cancelled
-
-    var diagnosticName: String {
-        switch self {
-        case .finished: "finished"
-        case .deferred: "deferred"
-        case .cancelled: "cancelled"
-        }
-    }
-
-    var isDeferred: Bool {
-        if case .deferred = self { true } else { false }
-    }
-
-    var schedulerResult: NSBackgroundActivityScheduler.Result {
-        switch self {
-        case .finished: .finished
-        case .deferred: .deferred
-        case .cancelled: .finished
-        }
     }
 }
 

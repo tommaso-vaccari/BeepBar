@@ -190,7 +190,7 @@ extension EngineSnapshot {
     /// Why no command about the files or folders of a course can run now, whatever its arguments.
     var courseFilesRefusal: EngineStatus? {
         guard account.state != .notConnected else { return .notSignedIn }
-        guard !courses.recoveryBlocked, settings.rootID != nil, settings.rootPath != nil else { return .state }
+        guard !courses.recoveryBlocked, root.state == .authorized, settings.rootID != nil, settings.rootPath != nil else { return .state }
         return nil
     }
 }
@@ -243,8 +243,8 @@ extension BeepbarEngine {
 
     /// Reads the listing on screen again, if there is one. The caller publishes.
     func refreshOpenMaterials() {
-        guard let courseID = materialsRuntime.openCourseID, state.courseFilesRefusal == nil, !state.isShutDown,
-              let store = platform.materials, let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return }
+        guard let courseID = materialsRuntime.openCourseID, state.account.state != .notConnected, !state.courses.recoveryBlocked,
+              !state.isShutDown, let store = platform.materials, let (rootID, rootPath) = authorizedRoot else { return }
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
         state.materials.loadingCourseID = courseID
@@ -304,9 +304,9 @@ extension BeepbarEngine {
 
     private func beginMaterials(_ action: MaterialsAction, courseID: Int64) -> CourseOutcome {
         guard let store = platform.materials else { return .rejected(.unsupported) }
-        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
+        guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
+        guard !state.courses.recoveryBlocked, let (rootID, rootPath) = authorizedRoot else { return .rejected(.state) }
         guard !state.materials.isBusy else { return .rejected(.busy) }
-        guard let rootID = state.settings.rootID, let rootPath = state.settings.rootPath else { return .rejected(.state) }
         // A listing read before the action must not be shown after it.
         if state.materials.loadingCourseID == courseID { cancelMaterialsRead() }
         state.materials.isBusy = true

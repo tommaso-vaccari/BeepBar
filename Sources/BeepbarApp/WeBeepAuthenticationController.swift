@@ -717,7 +717,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         didSet {
             if rootURL != oldValue {
                 clearTerminalRuns()
-                resetCourseMaterials(forgetExclusions: false)
+                resetCourseMaterials()
                 // A never-synced folder must not inherit the previous folder's success or retry
                 // while its persisted state is restored, or in later failed states (#347).
                 panelLastSuccess = nil
@@ -813,8 +813,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
             courseArtwork.reset()
-            resetCourseMaterials(forgetExclusions: oldValue != nil)
-            if let userID = siteInfo?.userID { bindAcceptedMaterialsAccount(userID) }
+            resetCourseMaterials()
             if oldValue != nil {
                 clearTerminalRuns()
                 clearPanelIdentity()
@@ -925,7 +924,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private(set) var menuRebuildCountForTesting = 0
 #endif
     private var database: SyncDatabase? {
-        didSet { resetCourseMaterials(forgetExclusions: false) }
+        didSet { resetCourseMaterials() }
     }
     /// A snapshot only; views never query the filesystem or database while drawing (#348).
     @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
@@ -949,8 +948,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     #endif
     @Published private(set) var courseMaterialsUpdates: [ExcludedUpdate] = []
     private var courseMaterialsRepository: CourseMaterialsRepository?
-    private var courseMaterialsCleanup: CourseMaterialsCleanup?
-    private var courseMaterialsAcceptedAccountStore: CourseMaterialsAcceptedAccountStore?
     private var courseMaterialsWorker: Task<CourseMaterialsUndo?, Error>?
     private var courseMaterialsRead: Task<[Int64: [CourseMaterialsFile]], Error>?
     private var courseMaterialsReadID = UUID()
@@ -1068,7 +1065,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var rootID: UUID? {
         didSet {
             if rootID != oldValue {
-                resetCourseMaterials(forgetExclusions: false)
+                resetCourseMaterials()
                 clearTerminalRuns()
                 notificationGeneration += 1
                 conflictChoiceFeedback = nil
@@ -1088,15 +1085,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     var beforeMaterialsReadPublicationForTesting: (@MainActor () async -> Void)?
     /// Injects a synthetic Trash so action tests never access the user's Trash.
     func setMaterialsFileStoreForTesting(_ store: FileStore) {
-        resetCourseMaterials(forgetExclusions: false)
+        resetCourseMaterials()
         materialsFileStoreForTesting = store
-    }
-    func waitForMaterialsCleanupForTesting() async throws { try await courseMaterialsCleanup?.run() }
-    func saveMaterialsCredentialForTesting(_ token: String, accountID: Int) async throws {
-        try await saveValidatedMaterialsCredential(token, accountID: accountID)
-    }
-    func failMaterialsCleanupForTesting() {
-        courseMaterialsCleanup = CourseMaterialsCleanup { throw SyncDatabaseError.execution }
     }
     func makeMaterialsRepositoryForTesting() -> CourseMaterialsRepository? { materialsRepository() }
 
@@ -1375,9 +1365,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         self.downloader = downloader ?? RemoteDownloader(policy: self.apiClient.policy)
         self.database = database
         self.rootID = rootID
-        self.courseMaterialsAcceptedAccountStore = CourseMaterialsAcceptedAccountStore {
-            testRootURL.appendingPathComponent(".beepbar/materials-account-identity", isDirectory: true)
-        }
         hasBootstrapped = true
         super.init()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
@@ -1673,7 +1660,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // An expired list is pruned at every launch with a credential, blocked recovery included:
         // no sync runs then, so nothing else would enforce the age limit.
         if Self.credentialIsGone(result.credential) {
-            resetCourseMaterials(forgetExclusions: true)
+            resetCourseMaterials()
             clearSavedSyncResults(); forgetCourseList()
         } else { pruneExpiredCourseList() }
         if result.recoveryBlocked {
@@ -2002,7 +1989,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             setSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
             return
         }
-        resetCourseMaterials(forgetExclusions: true)
+        resetCourseMaterials()
         queueStatementCacheClear()
         await credentialVault.invalidate()
         notificationCoordinator.clearFailure()
@@ -3083,8 +3070,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
         configureBackgroundScheduler()
     }
     /// Root/account changes invalidate publications before cancelling work. Atomic Core changes
-    /// already in progress finish under the lease; cleanup waits behind them (#348).
-    private func resetCourseMaterials(forgetExclusions: Bool) {
+    /// already in progress finish under the lease (#348). Only memory is cleared: Undo, listings
+    /// and pending actions must not reach the next account, while the exclusions in the database
+    /// stay with the folder.
+    private func resetCourseMaterials() {
         courseMaterialsIdentity = UUID()
         courseMaterialsWorker?.cancel(); courseMaterialsWorker = nil
         courseMaterialsRead?.cancel(); courseMaterialsRead = nil
@@ -3095,10 +3084,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         courseMaterialsFiles = [:]; materialsHistory = []; courseMaterialsUpdates = []
         homeMaterialsReadMarker = nil
         courseMaterialsProblem = nil; courseMaterialsBusy = false; courseMaterialsReadFailed = false
-        if forgetExclusions, let database {
-            courseMaterialsCleanup = CourseMaterialsRepository.forget(database: database,
-                gate: operationGate, after: courseMaterialsCleanup)
-        }
     }
 
     /// What Home's batched read last completed for, so the next appearance can skip when nothing
@@ -3173,66 +3158,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let store: FileStore? = nil
         #endif
         let repository = CourseMaterialsRepository(rootID: rootID, rootURL: rootURL,
-            database: database, gate: operationGate, cleanup: courseMaterialsCleanup, fileStore: store)
+            database: database, gate: operationGate, fileStore: store)
         courseMaterialsRepository = repository
         return repository
-    }
-
-    /// All consumers of exclusion state, including sync, wait for account retirement before
-    /// competing for the gate. Sharing the gate alone does not order two waiting consumers.
-    private func awaitMaterialsCleanup() async throws {
-        let identity = courseMaterialsIdentity
-        do { try await courseMaterialsCleanup?.run() }
-        catch { throw CourseMaterialsCleanupError() }
-        try Task.checkCancellation()
-        guard identity == courseMaterialsIdentity else { throw CancellationError() }
-    }
-
-    /// Retire the previous account before its replacement credential becomes durable. If cleanup
-    /// fails, a restart still sees the previous credential (or none after sign-out), never the
-    /// new account paired with old exclusions. Same-account token renewal keeps exclusions/Undo.
-    private func saveValidatedMaterialsCredential(_ token: String, accountID: Int) async throws {
-        let store = materialsAcceptedAccountStore()
-        let siteID = selectedSite.id
-        let identity = courseMaterialsIdentity
-        let storedOwner = try await store.account(siteID: siteID)
-        guard identity == courseMaterialsIdentity, siteID == selectedSite.id else { throw CancellationError() }
-        if (siteInfo?.userID ?? storedOwner) != accountID { resetCourseMaterials(forgetExclusions: true) }
-        try await awaitMaterialsCleanup()
-        try await store.save(accountID: accountID, siteID: siteID)
-        try Task.checkCancellation()
-        try await credentialVault.save(token)
-    }
-
-    private func materialsAcceptedAccountStore() -> CourseMaterialsAcceptedAccountStore {
-        if let courseMaterialsAcceptedAccountStore { return courseMaterialsAcceptedAccountStore }
-        let store: CourseMaterialsAcceptedAccountStore
-        if Self.isUIPreview || Self.isUIPreviewOnboarding {
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("materials-preview-owner-\(UUID())")
-            store = CourseMaterialsAcceptedAccountStore { folder }
-        } else { store = .installed() }
-        courseMaterialsAcceptedAccountStore = store
-        return store
-    }
-
-    /// First validation after launch has no in-memory siteInfo. Compare its durable owner before
-    /// any listing/sync can use exclusions, then remember it. An unchanged record writes nothing.
-    private func bindAcceptedMaterialsAccount(_ accountID: Int) {
-        let store = materialsAcceptedAccountStore()
-        let siteID = selectedSite.id
-        let previous = courseMaterialsCleanup
-        let database = self.database
-        let gate = operationGate
-        courseMaterialsCleanup = CourseMaterialsCleanup {
-            try await previous?.run()
-            let owner = try await store.account(siteID: siteID)
-            if owner != accountID, let database {
-                try await gate.withLeaseWhenFree(.movingLocalFile(UUID())) {
-                    try await database.forgetAllExclusions()
-                }
-            }
-            try await store.save(accountID: accountID, siteID: siteID)
-        }
     }
 
     /// The page receives closures bound to this root/account epoch, never a mutable root path.
@@ -3626,8 +3554,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 let targets = selected.map { SyncTarget(courseID: $0.id, localFolder: self.folder(for: $0)) }
                 let token = try await self.credentialVault.load()
                 guard self.currentOperation(operationID) else { return }
-                try await self.awaitMaterialsCleanup()
-                guard self.currentOperation(operationID) else { return }
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: self.operationGate, apiClient: self.apiClient, downloader: self.downloader, platformName: self.selectedSite.platformName, linkedContent: self.linkedContentSink(operationID, owner: self.recordingsOwnerUserID))
                 let run = self.beginTransfer(operationID, automatic: false)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .manual, networkAccess: .unrestricted, progress: self.progressSink(operationID, run: run))
@@ -3641,8 +3567,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.recordRunEnd(operationID, .credentialUnavailable)
                 await self.handleCredentialStorageError(error)
                 self.endOperation(operationID)
-            } catch is CourseMaterialsCleanupError {
-                await self?.failedSync(operationID, error: nil, automatic: false, materialsCleanupFailed: true)
             } catch is RootOperationGateError {
                 self?.busySync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -3954,7 +3878,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     func selectSite(_ site: MoodleSite) {
         guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress, !isSigningOut, site != selectedSite,
               engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else { return }
-        resetCourseMaterials(forgetExclusions: true)
+        resetCourseMaterials()
         clearSavedSyncResults()
         selectedSite = site
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
@@ -3991,6 +3915,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.siteInfo = siteInfo
                 self.bootstrapCredentialAwaitingRecovery = nil
                 self.accountState = .connected
+                // S1 gap until S2: the engine has no un-expire command, so it keeps the account expired and
+                // does not save a later expiry after this revalidation.
                 self.operationDefaults.removeObject(forKey: Self.credentialExpiredKey)
                 self.notificationCoordinator.clearFailure()
                 self.setSyncState(self.recoveryBlocked ? .recoveryBlocked : (self.rootURL == nil ? .needsFolder : .readyUnchecked))
@@ -4106,6 +4032,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
         stopWatchingForNetworkReturn()
         courseListConfirmation = CourseListConfirmation(at: courseListClock(), epoch: epoch, siteID: selectedSite.id)
         accountState = .connected
+        // S1 gap until S2: the engine has no un-expire command, so it keeps the account expired and
+        // does not save a later expiry after this revalidation.
         operationDefaults.removeObject(forKey: Self.credentialExpiredKey)
         saveConfirmedCourseList(courses, token: token)
     }
@@ -5104,8 +5032,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 if self.lastRunCourses != enrolledCourses { self.lastRunCourses = enrolledCourses }
                 let enrolled = Set(enrolledCourses.map(\.id))
                 let targets = Self.automaticTargets(scopes: automaticScopes, enrolledCourseIDs: enrolled)
-                try await self.awaitMaterialsCleanup()
-                guard self.currentOperation(operationID) else { return }
                 let coordinator = try SyncCoordinator(rootID: rootID, rootURL: rootURL, database: database, gate: gate, apiClient: apiClient, downloader: downloader, platformName: platformName, linkedContent: self.linkedContentSink(operationID, owner: self.recordingsOwnerUserID))
                 let run = self.beginTransfer(operationID, automatic: true)
                 let summary = try await coordinator.synchronize(targets: targets, token: token, mode: .automatic, networkAccess: networkAccess, progress: self.progressSink(operationID, run: run))
@@ -5126,8 +5052,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.recordRunEnd(operationID, .credentialUnavailable)
                 await self.handleCredentialStorageError(error)
                 self.endOperation(operationID)
-            } catch is CourseMaterialsCleanupError {
-                await self?.failedSync(operationID, error: nil, automatic: true, materialsCleanupFailed: true)
             } catch is RootOperationGateError {
                 self?.deferredAutomaticSync(operationID)
             } catch let error as RemoteMoveRecoveryError {
@@ -5616,7 +5540,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     ///
     /// `pendingFolderRename`: the run refused because a course-folder rename is unfinished
     /// (`PendingCourseFolderRenameError`, #183); the retry action recovers it before more work.
-    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false, materialsCleanupFailed: Bool = false) async {
+    private func failedSync(_ operationID: UUID, error: WeBeepAPIError?, automatic: Bool, unreadableMove: RelativePath? = nil, pendingFolderRename: Bool = false) async {
         guard currentOperation(operationID) else { return }
         recordRunEnd(operationID, error.map(MaterialsRunEnd.serviceFailure) ?? .localFailure)
         BeepbarLog.sync.error("Synchronization failed automatic=\(automatic, privacy: .public) errorType=\(error.map { String(reflecting: type(of: $0)) } ?? (unreadableMove != nil ? "unreadableMove" : pendingFolderRename ? "pendingFolderRename" : "unknown"), privacy: .public)")
@@ -5630,7 +5554,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 recoveryBlocked = true
                 setSyncState(.recoveryBlocked)
             }
-            else if materialsCleanupFailed { setSyncState(.failed(.local(CourseMaterialsCleanupError.message))) }
             else { setSyncState(.failed(.partialSync)) }
             issue = automatic ? .partialSync : nil
         }
@@ -5698,7 +5621,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard courseListEpoch == epoch else { return }
         switch error {
         case .absent, .corrupt:
-            resetCourseMaterials(forgetExclusions: true)
+            resetCourseMaterials()
             siteInfo = nil
             hasStoredCredential = false
             accountState = .notConnected

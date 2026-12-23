@@ -59,7 +59,9 @@ struct EngineAdapterTests {
         let support = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: support) }
         let directory = WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: support)
-        try await CourseMaterialsAcceptedAccountStore { directory }.save(accountID: 7, siteID: "polimi")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try Data(#"{"version":1,"siteID":"polimi","accountID":7}"#.utf8)
+            .write(to: directory.appendingPathComponent("materials-accepted-account-v1.json"))
         let before = try contents(of: support)
 
         let prior = MacPriorAccount.provider(applicationSupport: { support })()

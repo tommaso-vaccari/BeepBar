@@ -394,7 +394,8 @@ private func originMark(of file: URL) -> String? {
 #elseif os(Windows)
 private func originMark(of file: URL) -> String? {
     let path = file.withUnsafeFileSystemRepresentation { String(cString: $0!) }
-    guard let stream = fopen(path + ":Zone.Identifier", "rb") else { return nil }
+    var opened: UnsafeMutablePointer<FILE>?
+    guard fopen_s(&opened, path + ":Zone.Identifier", "rb") == 0, let stream = opened else { return nil }
     defer { fclose(stream) }
     var buffer = [UInt8](repeating: 0, count: 1_024)
     let length = fread(&buffer, 1, buffer.count, stream)

@@ -435,13 +435,24 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         await refreshed(engine, recorder)
         let tooLong = String(repeating: "x", count: 256)
-        for bad in ["", "  ", ".", "..", "a/b", "a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", ".beepbar", ".BeepBar-x", "tab\tname", tooLong] {
+        for bad in ["", "  ", ".beepbar", ".BeepBar-x"] {
             #expect(engine.submit(.renameCourseFolder(id: 1, name: bad)) == .invalidArgument, "accepted \(bad.debugDescription)")
         }
-        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
-            #expect(CourseFolders.validatedName(good) != nil, "refused \(good.debugDescription)")
+        let onlyWindowsRefuses = ["a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", "tab\tname", tooLong]
+        for bad in ["", "  ", ".", "..", "a/b", ".beepbar", ".BeepBar-x"] + onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(bad, rules: .windows) == nil, "accepted \(bad.debugDescription)")
         }
-        #expect(CourseFolders.validatedName("  trimmed  ") == "trimmed")
+        for name in onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(name, rules: .posix) == name, "refused \(name.debugDescription)")
+        }
+        for bad in ["", "  ", ".beepbar", " .BeepBar-backup "] {
+            #expect(CourseFolders.validatedName(bad, rules: .posix) == nil, "accepted \(bad.debugDescription)")
+        }
+        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
+            #expect(CourseFolders.validatedName(good, rules: .windows) != nil, "refused \(good.debugDescription)")
+        }
+        #expect(CourseFolders.validatedName("  trimmed  ", rules: .windows) == "trimmed")
+        #expect(CourseFolders.validatedName("  CON. ", rules: .posix) == "CON.")
         #expect(engine.submit(.renameCourseFolder(id: 0, name: "x")) == .invalidArgument)
         #expect(engine.submit(.renameCourseFolder(id: 99, name: "x")) == .notFound)
         #expect(engine.submit(.setCourseEnabled(id: 99, enabled: true)) == .notFound)

@@ -13,11 +13,13 @@ internal sealed class OnboardingHost
     public required Func<Task<string?>> PickFolder { get; init; }
     public required Func<string, Task<bool>> HasFiles { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
+    /// <summary>The university changed: a sign-in that is still open belongs to the one before, and so would its token.</summary>
+    public required Action LeaveSignIn { get; init; }
     public required Action Done { get; init; }
 }
 
 /// <param name="Folder">Without the user's own folder in front, null when none is chosen.</param>
-/// <param name="FolderProblem">Why the last folder was not taken.</param>
+/// <param name="FolderProblem">Why the last folder was not taken, or may not be once there is an account.</param>
 internal sealed record OnboardingPage(int Step, MoodleSite Site, bool CanChooseSite, string? Folder, string? FolderProblem,
     bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem)
 {
@@ -38,12 +40,16 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     /// <summary>A reason that the engine gave for the folder before this one.</summary>
     private string? _old;
     private string? _root, _rootError;
+    /// <summary>The folder was taken before the engine could know whose files are in it.</summary>
+    private bool _isTooEarly;
     private bool _picking, _signInFailed;
 
     /// <summary>As on the Mac: nobody with a folder is asked again, and it is not remembered as missing if the folder goes away.</summary>
-    public static bool IsNeeded(Engine? engine)
+    /// <returns>Null when the engine cannot say.</returns>
+    public static bool? IsNeeded(Engine? engine)
     {
-        if (Read<SettingsModel>(engine) is not { OnboardingCompleted: false } settings) return false;
+        if (Read<SettingsModel>(engine) is not { } settings) return null;
+        if (settings.OnboardingCompleted) return false;
         if (settings.RootPath is not { Length: > 0 }) return true;
         engine!.Set(EngineSetting.OnboardingCompleted, 1);
         return false;
@@ -61,6 +67,7 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     public void Published(int kind)
     {
         if (kind == EngineEventKind.Account) _signInFailed = false;
+        if (kind == EngineEventKind.Courses) _old = null; // from here on it speaks of the folder just picked, even with the same words
         if (kind is EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.Account) Refresh();
     }
 
@@ -91,7 +98,10 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     public bool ChooseSite(string id)
     {
         if (_shown is not { CanChooseSite: true } page) return false;
-        return page.Site.Id == id || engine()?.SetMoodleSite(id) == Status.Ok;
+        if (page.Site.Id == id) return true;
+        if (engine()?.SetMoodleSite(id) != Status.Ok) return false;
+        host.LeaveSignIn();
+        return true;
     }
 
     /// <summary>The engine publishes the folder, or why it cannot be used.</summary>
@@ -105,9 +115,12 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
             int status = engine()?.SetRoot(folder) ?? Status.State;
             (_picked, _old) = (folder, _rootError);
             _notTaken = status switch { Status.Ok => null, Status.Busy => FolderBusy, _ => FolderUnusable };
+            _picking = false; // a drive that does not answer must not hold the button
             Refresh();
-            // The engine does not take a folder with files that are not its own, and says nothing (#621).
-            if (status == Status.Ok && await host.HasFiles(folder) && _picked == folder) _notTaken = "OnboardingFolderHasFiles";
+            // The engine does not take a folder with files that are not its own, and says nothing (#621). Before the sign-in it
+            // takes every folder, and only then finds out.
+            bool isTooEarly = _shown?.IsConnected != true;
+            if (status == Status.Ok && await host.HasFiles(folder) && _picked == folder && _notTaken is null) (_notTaken, _isTooEarly) = (FolderHasFiles, isTooEarly);
         }
         catch (Exception error) when (error is COMException or ArgumentException or UnauthorizedAccessException) // what the dialog of Windows fails with
         {
@@ -132,7 +145,7 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         Refresh();
     }
 
-    private const string FolderBusy = "another_operation_is_running_on_the_folder_try_a_8fbae6", FolderUnusable = "this_folder_couldn_t_be_used_choose_another_one_cb3b4e";
+    private const string FolderHasFiles = "OnboardingFolderHasFiles", FolderBusy = "another_operation_is_running_on_the_folder_try_a_8fbae6", FolderUnusable = "this_folder_couldn_t_be_used_choose_another_one_cb3b4e";
 
     private void Refresh()
     {
@@ -140,9 +153,8 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         var settings = Read<SettingsModel>(engine());
         var account = Read<AccountModel>(engine());
         (_root, _rootError) = (settings?.RootPath is { Length: > 0 } root ? root : null, Read<CoursesModel>(engine())?.RootError);
-        if (_rootError != _old) _old = null;
         bool connected = account?.State == AccountState.Connected, busy = account?.IsAuthenticating == true;
-        var page = new OnboardingPage(_step, MoodleSite.With(settings?.MoodleSite), !connected && !busy, _root is null ? null : Short(_root), FolderProblem(), connected, busy,
+        var page = new OnboardingPage(_step, MoodleSite.With(settings?.MoodleSite), account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(), connected, busy,
             !connected ? T("needed_to_download_your_materials_598721") : account!.DisplayName is { Length: > 0 } name ? text("connected_as_fff934", [name]) : T("account_connected_ec2ace"),
             connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null);
         if (page == _shown) return;
@@ -152,8 +164,10 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     private string? FolderProblem()
     {
         if (_notTaken == FolderBusy) return T(FolderBusy);
-        if (_picked is not null && string.Equals(_picked, _root, StringComparison.OrdinalIgnoreCase)) return null;
-        string? reason = _rootError is { Length: > 0 } error && error != _old ? error : _notTaken is { } key ? T(key) : null;
+        string? said = _rootError is { Length: > 0 } error && error != _old ? error : null;
+        if (_picked is not null && string.Equals(_picked, _root, StringComparison.OrdinalIgnoreCase))
+            return said ?? (_notTaken == FolderHasFiles && _isTooEarly ? T(FolderHasFiles) : null);
+        string? reason = said ?? (_notTaken is { } key ? T(key) : null);
         return reason is not null && _picked is not null ? $"{_picked}: {reason}" : reason;
     }
 

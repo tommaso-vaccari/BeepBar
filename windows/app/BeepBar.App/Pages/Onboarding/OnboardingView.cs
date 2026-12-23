@@ -74,10 +74,11 @@ internal sealed partial class OnboardingView : UserControl
     private void Draw(OnboardingPage page)
     {
         int before = _shown?.Step ?? page.Step;
-        string? problem = page.Step == 2 ? page.FolderProblem : page.AccountProblem;
-        bool isNews = _shown is { } last && (problem, page.AccountDetail) != (last.Step == 2 ? last.FolderProblem : last.AccountProblem, last.AccountDetail) && page.Step == last.Step && page.Step > 1;
+        string? problem = Problem(page);
+        bool isNews = _shown is { } last && (problem, page.Folder, page.AccountDetail) != (Problem(last), last.Folder, last.AccountDetail) && page.Step == last.Step && page.Step > 1;
         // The control in use is made again: the keyboard stays on it.
         var focused = XamlRoot is null ? null : FocusManager.GetFocusedElement(XamlRoot) as Control;
+        bool isNext = focused is not null && focused == _next;
         string? id = focused is not null && Look.Below(this).Contains(focused) ? AutomationProperties.GetAutomationId(focused) : null;
         var state = focused?.FocusState ?? FocusState.Unfocused;
         (_shown, _look) = (page, Look.Of(this));
@@ -123,9 +124,12 @@ internal sealed partial class OnboardingView : UserControl
         UpdateLayout();
         var controls = Look.Below(this).OfType<Control>().Where(control => control.IsEnabled && control.IsTabStop).ToLookup(AutomationProperties.GetAutomationId);
         // A button that has done its work goes away, and so does «Back» on the first step.
-        var next = controls[id].Concat([_next!]).Concat(controls["onboarding.folder.choose"]).Concat(controls["onboarding.guide"]).First(control => control.IsEnabled);
+        // The button that goes on is the first of the footer on one step and the second on the others.
+        var next = (isNext ? [] : controls[id]).Concat([_next!]).Concat(controls["onboarding.folder.choose"]).Concat(controls["onboarding.guide"]).First(control => control.IsEnabled);
         next.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
     }
+
+    private static string? Problem(OnboardingPage page) => page.Step switch { 1 => null, 2 => page.FolderProblem, _ => page.AccountProblem ?? page.FolderProblem };
 
     private void Say(string words) => (FrameworkElementAutomationPeer.FromElement(this) ?? FrameworkElementAutomationPeer.CreatePeerForElement(this))
         ?.RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, words, "onboarding");

@@ -495,8 +495,8 @@
     "comment": "The installer of an update failed or was cancelled"
   },
   "OnboardingFolderHasFiles": {
-    "it": "Questa cartella contiene già dei file. Scegline una vuota, o creane una nuova dalla finestra di scelta.",
-    "en": "This folder already has files in it. Choose an empty one, or create a new one from the picker.",
+    "it": "Questa cartella contiene già dei file. Se non è una cartella di BeepBar, scegline una vuota: in una con altri file BeepBar non sincronizza.",
+    "en": "This folder already has files in it. Unless it is one of BeepBar’s own, choose an empty one: BeepBar does not sync into a folder with other files.",
     "comment": "First run: the engine does not take a folder with files that are not its own (#621)"
   },
   "OnboardingGuideTray": {

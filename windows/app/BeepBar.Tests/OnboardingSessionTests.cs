@@ -16,7 +16,7 @@ public sealed class OnboardingSessionTests : IDisposable
     private readonly OnboardingSession _session;
     private Task<string?> _pick = Task.FromResult<string?>(@"D:\Corsi");
     private bool _hasFiles;
-    private int _status = Status.Ok, _done;
+    private int _status = Status.Ok, _left, _done;
 
     public OnboardingSessionTests()
     {
@@ -28,7 +28,7 @@ public sealed class OnboardingSessionTests : IDisposable
         }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
         _session = new OnboardingSession(() => _engine, (key, values) => values.Length == 0 ? key : $"{key} {string.Join(' ', values)}", new OnboardingHost
         {
-            PickFolder = () => _pick, HasFiles = _ => Task.FromResult(_hasFiles), SignIn = _signIns.Add, Done = () => _done++,
+            PickFolder = () => _pick, HasFiles = _ => Task.FromResult(_hasFiles), SignIn = _signIns.Add, LeaveSignIn = () => _left++, Done = () => _done++,
         }, @"C:\Users\studente");
         Settings(settings => (settings["rootPath"], settings["onboardingCompleted"]) = (null, false));
         Account("notConnected");
@@ -88,7 +88,7 @@ public sealed class OnboardingSessionTests : IDisposable
     }
 
     [Fact]
-    public void Without_an_engine_there_is_nothing_to_set_up() => Assert.False(OnboardingSession.IsNeeded(null));
+    public void Without_an_engine_nobody_can_say_yet() => Assert.Null(OnboardingSession.IsNeeded(null));
 
     // ----- Steps -----
 
@@ -157,11 +157,13 @@ public sealed class OnboardingSessionTests : IDisposable
         Assert.Empty(_sent);
         _status = Status.State;
         Assert.False(_session.ChooseSite("polimi"));
+        Assert.Equal(1, _left); // only a change ends the sign-in to the university before
     }
 
     [Theory]
     [InlineData("connected", false)]
     [InlineData("notConnected", true)]
+    [InlineData("expired", false)] // the engine refuses while a credential is stored
     public void An_account_holds_its_university(string state, bool busy)
     {
         Open();
@@ -197,6 +199,9 @@ public sealed class OnboardingSessionTests : IDisposable
         _session.ChooseFolder();
         Refuse("Il disco non è NTFS.");
         _session.ChooseFolder();
+        Refuse("Il disco non è NTFS."); // cleared and set again before anybody read it
+        Assert.Equal(@"D:\Corsi: Il disco non è NTFS.", Shown.FolderProblem);
+        _session.ChooseFolder();
         Refuse(null); // the engine clears it when it begins
         Refuse("Il disco non è NTFS.");
         Assert.Equal(@"D:\Corsi: Il disco non è NTFS.", Shown.FolderProblem);
@@ -206,11 +211,30 @@ public sealed class OnboardingSessionTests : IDisposable
     public void A_folder_with_files_that_the_engine_does_not_take_is_explained()
     {
         _hasFiles = true;
+        Account("connected");
         Open(2);
         _session.ChooseFolder();
         Assert.Equal((@"D:\Corsi: OnboardingFolderHasFiles", false), (Shown.FolderProblem, Shown.CanContinue)); // #621: the engine is silent about it
         Settings(settings => settings["rootPath"] = @"D:\Corsi"); // one of BeepBar's own
         Assert.Equal((null, true), (Shown.FolderProblem, Shown.CanContinue));
+    }
+
+    [Fact]
+    public void Before_the_sign_in_a_folder_with_files_is_taken_with_a_warning()
+    {
+        _hasFiles = true;
+        Open(2);
+        _session.ChooseFolder();
+        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        Assert.Equal(("OnboardingFolderHasFiles", true), (Shown.FolderProblem, Shown.CanContinue));
+        _session.Next();
+        Account("connected");
+        Assert.Equal("OnboardingFolderHasFiles", Shown.FolderProblem); // now the engine has looked, and does not say
+        Refuse("La cartella non è più disponibile.");
+        Assert.Equal("La cartella non è più disponibile.", Shown.FolderProblem);
+        (_hasFiles, _pick) = (false, Task.FromResult<string?>(@"D:\Vuota"));
+        _session.ChooseFolder();
+        Assert.Null(Shown.FolderProblem);
     }
 
     [Theory]

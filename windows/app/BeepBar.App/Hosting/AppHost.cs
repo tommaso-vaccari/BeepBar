@@ -117,7 +117,8 @@ internal sealed partial class AppHost
     public void OpenWindow() => OpenWindow(null);
 
     /// <param name="page">The page to show; the open one, or Home in a new window, when null.</param>
-    private void OpenWindow(ShellPage? page)
+    /// <param name="then">What else the click asked for, once the window is there. Not when the first run comes in between.</param>
+    private void OpenWindow(ShellPage? page, Action? then = null)
     {
         if (_finished) return;
         Program.Launches.Handled();
@@ -127,9 +128,10 @@ internal sealed partial class AppHost
         if (_main is null && !_look.IsSetUp)
         {
             // Only the engine knows whether this is the first run. Once it is over, nothing waits here.
-            if (!_engine.IsCompleted) { OpenWhenReady(page); return; }
-            if (OnboardingSession.IsNeeded(LiveEngine)) { OpenOnboarding(); return; }
-            if (LiveEngine is not null) EndOnboarding();
+            if (!_engine.IsCompleted) { OpenWhenReady(page, then); return; }
+            var isNeeded = OnboardingSession.IsNeeded(LiveEngine);
+            if (isNeeded == true) { OpenOnboarding(); return; }
+            if (isNeeded == false) EndOnboarding(); // unknown is asked again the next time
         }
         if (_main is null)
         {
@@ -162,6 +164,7 @@ internal sealed partial class AppHost
         }
         if (page is { } target) _shell!.Go(target);
         Front(_main);
+        then?.Invoke();
     }
 
     private static void Front(Window window)
@@ -171,10 +174,10 @@ internal sealed partial class AppHost
         SetForegroundWindow(WindowNative.GetWindowHandle(window));
     }
 
-    private async void OpenWhenReady(ShellPage? page)
+    private async void OpenWhenReady(ShellPage? page, Action? then)
     {
         await Task.WhenAny(_engine);
-        _queue.TryEnqueue(() => { if (!_quitting) OpenWindow(page); });
+        _queue.TryEnqueue(() => { if (!_quitting) OpenWindow(page, then); });
     }
 
     // ----- First run -----
@@ -183,7 +186,7 @@ internal sealed partial class AppHost
     {
         _onboarding = new OnboardingSession(() => LiveEngine, (key, values) => values.Length == 0 ? _strings.GetString(key) : _texts.Format(key, values), new OnboardingHost
         {
-            PickFolder = PickFolder, HasFiles = HasFiles, SignIn = SignIn,
+            PickFolder = PickFolder, HasFiles = HasFiles, SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(),
             // Not inside the click of a button that goes away with its window.
             Done = () => _queue.TryEnqueue(() =>
             {
@@ -227,7 +230,7 @@ internal sealed partial class AppHost
     /// </summary>
     private void ReleaseMemory() => _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
     {
-        if (_main is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
+        if (Current is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
     });
 
     private Engine? LiveEngine => !_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine } ? engine.Engine : null;
@@ -256,23 +259,18 @@ internal sealed partial class AppHost
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
             case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
             case PanelCommand.Resolve:
-                OpenWindow(new(ShellPageKind.News));
-                _news?.Show(NewsTab.Resolve);
+                OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.Resolve));
                 return true;
             case PanelCommand.OpenCourse or PanelCommand.OpenCourseFiles: OpenWindow(ShellPage.Course(action.CourseId)); return true;
             case PanelCommand.OpenApp: OpenWindow(); return true;
             // The Core has no command for these yet: BeepBar opens where the user can go on.
             case PanelCommand.Play or PanelCommand.MarkDone: OpenWindow(ShellPage.Course(action.CourseId)); return false;
             case PanelCommand.SignInWeBeep:
-                OpenWindow(new(ShellPageKind.Settings));
-                _settings?.Show(SettingsTab.Account);
-                _settings?.SignIn();
+                OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });
                 return true;
             case PanelCommand.ChooseFolder:
                 if (_quitting) return false;
-                OpenWindow(new(ShellPageKind.Settings));
-                _settings?.Show(SettingsTab.General);
-                _settings?.ChooseFolder();
+                OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.General); _settings?.ChooseFolder(); });
                 return true;
             case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
@@ -287,18 +285,16 @@ internal sealed partial class AppHost
         {
             case NotificationTarget.Conflicts: Perform(new PanelAction(PanelCommand.Resolve)); break;
             case NotificationTarget.Activity:
-                Perform(new PanelAction(PanelCommand.OpenNews));
-                _news?.Show(NewsTab.All); // it may have been left on the choices to make
+                OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.All)); // it may have been left on the choices to make
                 break;
             case NotificationTarget.Recordings: OpenWindow(new(ShellPageKind.Watchlist)); break;
-            case NotificationTarget.SignIn: SignInAgain(); break;
+            case NotificationTarget.SignIn: OpenWindow(new(ShellPageKind.Settings), SignInAgain); break;
             default: OpenWindow(new(ShellPageKind.Home)); break;
         }
     }
 
     private async void SignInAgain()
     {
-        OpenWindow(new(ShellPageKind.Settings));
         _settings?.Show(SettingsTab.Account);
         await Task.WhenAny(_engine); // the click may have started BeepBar
         // An old notification: signed in since then, there is nothing to sign in to.
@@ -453,7 +449,7 @@ internal sealed partial class AppHost
     {
         if (_quitting) return;
         _quitting = true;
-        bool hadWindow = _main?.AppWindow.IsVisible == true;
+        bool hadWindow = Current?.AppWindow.IsVisible == true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();

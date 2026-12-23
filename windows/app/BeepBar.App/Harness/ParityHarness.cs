@@ -161,8 +161,9 @@ internal static partial class ParityHarness
         {
             view.Slides = false;
             check.Restore(session, isConnected: step == 3);
-            while (view.Step < step) session.Next();
-            while (view.Step > step) session.Back();
+            for (int i = 0; i < OnboardingPage.Steps && view.Step != step; i++)
+                if (view.Step < step) session.Next(); else session.Back();
+            if (view.Step != step) throw new InvalidOperationException($"The first run stays at step {view.Step}");
             if (refused) await check.RefuseAsync(session);
             await OnboardingCheck.Later();
         };

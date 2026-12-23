@@ -17,12 +17,12 @@ internal sealed class OnboardingCheck(ParityContext context)
     private const string Refusal = "BeepBar non può usare una cartella di OneDrive.";
     private readonly Dictionary<(int Model, long Argument), string> _documents = new(context.Documents);
     private readonly List<string> _failures = [];
-    private int _signIns, _done;
+    private int _signIns, _left, _done;
 
     public OnboardingHost Host => new()
     {
         PickFolder = () => Task.FromResult<string?>(@"C:\Users\studente\OneDrive\Corsi"), HasFiles = _ => Task.FromResult(false),
-        SignIn = _ => _signIns++, Done = () => _done++,
+        SignIn = _ => _signIns++, LeaveSignIn = () => _left++, Done = () => _done++,
     };
 
     /// <summary>The state of the board, after the check has changed it.</summary>
@@ -52,6 +52,7 @@ internal sealed class OnboardingCheck(ParityContext context)
         Expect(view.Step == 1 && !Has("onboarding.area"), "it starts at the university, and Polimi has no areas");
         Press("onboarding.university[1]");
         await Later();
+        Expect(_left == 1, "a choice goes to the engine, and ends a sign-in to the university before");
         Edit(Model.Settings, settings => settings["moodleSite"] = "unipd-law");
         Tell(session);
         await Later();
@@ -66,7 +67,7 @@ internal sealed class OnboardingCheck(ParityContext context)
         long took = clock.ElapsedMilliseconds;
         await Later();
         Expect(view.Step == 2 && !Find<Button>("onboarding.button[1]").IsEnabled, "without a folder there is no going on");
-        Expect(Focused() is Button, "the keyboard is on a button of the new step");
+        Expect(ReferenceEquals(Focused(), Find<Button>("onboarding.folder.choose")), $"the keyboard is on the button that chooses the folder, not on {Focused()}");
         Press("onboarding.folder.choose");
         await Later();
         Edit(Model.Courses, courses => courses["rootError"] = Refusal);
@@ -78,8 +79,10 @@ internal sealed class OnboardingCheck(ParityContext context)
         Tell(session);
         await Later();
         Expect(!Has("onboarding.problem") && Find<Button>("onboarding.button[1]").IsEnabled, "with a folder it goes on");
+        Find<Button>("onboarding.button[1]").Focus(FocusState.Keyboard);
         Press("onboarding.button[1]");
         await Later();
+        Expect(ReferenceEquals(Focused(), Find<Button>("onboarding.button[1]")), "Enter after Enter goes on, and never back");
 
         Expect(view.Step == 3 && Find<Button>("onboarding.button[1]").IsEnabled, "the account can wait");
         var signIn = Find<Button>("onboarding.account.signIn");

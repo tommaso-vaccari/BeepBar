@@ -1,3 +1,4 @@
+import BeepbarEngine
 import Foundation
 import BeepbarCore
 

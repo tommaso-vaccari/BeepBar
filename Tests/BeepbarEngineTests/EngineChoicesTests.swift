@@ -176,6 +176,24 @@ struct EngineChoicesTests {
         #expect(h.phase == .readyUnchecked)
     }
 
+    /// The saved result's read was discarded by the resolution (#697 review): ending it restores.
+    @Test func resolvingTheLastConflictWhileReadyRestoresTheSavedResult() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 2, conflicts: 1) }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        await h.engine.dropShownResultForTesting()
+        #expect(h.phase == .readyUnchecked)
+
+        #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
+        await h.until { $0.choices.resolvingID == nil && $0.sync.phase != .readyUnchecked }
+        guard case .synced(let restored) = h.phase else {
+            Issue.record("Resolution did not restore the result: \(h.phase)")
+            return
+        }
+        #expect(restored.added == 2)
+    }
+
     @Test func anOldPendingReadCannotReplaceTheResultOfANewerRun() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
@@ -644,6 +662,24 @@ struct EngineChoicesTests {
         #expect(h.engine.submit(.retryRecovery) == .state)
     }
 
+    /// Without the network the recovered names still hold, and a refresh that fails keeps them.
+    @Test(arguments: [false, true]) func theFolderNamesAfterARecoveryNeedNoNetwork(throughTheEngine: Bool) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        h.install.api.answer(RunHarness.token, .failure(WeBeepAPIError.network(.offline)))
+        if throughTheEngine { await block(h) }
+        // What a recovery leaves in the records.
+        try await h.install.database.upsertScope(SyncScope(rootID: h.install.rootID, courseID: 1, displayName: "Analisi", localFolder: "Renamed", enabled: true))
+        if throughTheEngine {
+            h.runner.setRecoveredScopes([SyncScope(rootID: h.install.rootID, courseID: 1, displayName: "Analisi", localFolder: "Renamed", enabled: true)])
+            #expect(await h.run(.retryRecovery) == .ok)
+            await h.until { !$0.choices.isRecovering && !$0.courses.recoveryBlocked }
+        }
+        #expect(await h.run(.refreshCourses) == .ok)
+        await h.until { !$0.courses.isLoading && $0.courses.loadError != nil }
+        #expect(h.snapshot.courses.courses.first { $0.id == 1 }?.folder == "Renamed")
+    }
+
     /// The snapshot says the recovery is over before the saved result is read: a sync started in
     /// that moment runs, it is not refused as busy.
     @Test func aSyncStartsWhileTheResultIsStillReadAfterARecovery() async throws {
@@ -740,4 +776,9 @@ private extension BeepbarEngine {
         resetAccount()
         publish([.account], rejection: nil)
     }
+}
+
+extension BeepbarEngine {
+    /// The state a discarded restore leaves: choices listed, no result on screen.
+    fileprivate func dropShownResultForTesting() { state.sync.phase = .readyUnchecked }
 }

@@ -248,8 +248,13 @@ extension BeepbarEngine {
             state.choices.items = counts.choices
             if let next = Self.phase(state.sync.phase, conflicts: counts.conflicts) {
                 state.sync.phase = next
-            } else if counts.conflicts == 0, case .conflicts = state.sync.phase {
-                restore = true
+            } else if counts.conflicts == 0 {
+                // `.readyUnchecked` too: a resolution accepted while the saved result was still being
+                // read discards that read, and nothing else would put the last result back.
+                switch state.sync.phase {
+                case .conflicts, .readyUnchecked: restore = true
+                default: break
+                }
             }
         case .failure:
             state.sync.phase = .failed(.local(SyncCopy.pendingChoicesUnreadable))

@@ -255,6 +255,7 @@ extension BeepbarEngine {
             state.courses.freshness = .current
             state.courses.isLoading = false
             state.courses.loadError = nil
+            courseListConfirmed()
             rebuildCourseSnapshot()
             if state.account.state == .expired {
                 // Moodle accepted the token again.
@@ -298,6 +299,8 @@ extension BeepbarEngine {
                 replayMissedChange(.courses)
             } else if !forRun {
                 startCourseWatch()
+            } else if listVisibility.visible {
+                listVisibility.wantsRefresh = true
             }
         }
         events.append(.courses)
@@ -427,6 +430,10 @@ extension BeepbarEngine {
     /// has already bumped the account epoch.
     func forgetCourses() {
         stopCourseWatch()
+        listVisibility.wantsRefresh = false
+        listVisibility.replacementDue = false
+        listVisibility.askedByHost = false
+        listVisibility.confirmation = nil
         courseRuntime.refreshSerial += 1
         courseRuntime.list = []
         courseRuntime.folders = [:]
@@ -455,7 +462,8 @@ extension BeepbarEngine {
     }
 
     /// Local work at start, never the network: ages out an expired file and deletes the list of an
-    /// account that is gone. Showing the saved list waits for the host (`.loadSavedCourses`).
+    /// account that is gone. Showing the saved list waits for the host
+    /// (`.loadSavedCourses`, `.setCourseListVisible`).
     func launchCourses() async {
         guard platform.courseListCache != nil else { return }
         let now = platform.clock.now()
@@ -463,6 +471,16 @@ extension BeepbarEngine {
         if state.account.state == .notConnected {
             let epoch = Int(state.account.accountEpoch)
             _ = enqueueCourseListIO { store in try? await store.delete(retiringEpochsBelow: epoch) }
+        }
+    }
+
+    /// The saved list, asked for by `.loadSavedCourses` or by the list becoming visible. Not awaited:
+    /// the commands behind it must be able to make the read stale.
+    func readSavedCourseList() {
+        let previous = courseRuntime.savedListTask
+        courseRuntime.savedListTask = Task { [weak self] in
+            await previous?.value
+            await self?.restoreSavedCourseList()
         }
     }
 

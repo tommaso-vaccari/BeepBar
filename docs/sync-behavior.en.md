@@ -400,13 +400,22 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 | You choose a folder while signed out or offline | The folder is only remembered | It is checked at the next sign-in or refresh |
 | BeepBar restarts offline | With the same stored sign-in as the last confirmed one, the saved course list shows your folder names; otherwise default names. Sync, pending choices, recovery and changes wait for Moodle. The last sync result also shows only after that | Refresh the courses when online |
 
-Changing university leaves the folder's sync records as they were: courses are not turned off in it. An automatic sync is not scheduled for a folder that is closed to the current account. A confirmation is valid only for the folder and sign-in it was asked for. It still works if that same folder moved meanwhile, and it never applies to another folder put in its place.
+Changing university leaves the folder's sync records as they were: courses are not turned off in it. Known limit: if the folder never got an owner (for example, you upgraded while signed out), and you then changed university and confirmed it, a course of the new university with the same number as one enabled before starts enabled, and you can turn it off. An automatic sync is not scheduled for a folder that is closed to the current account. A confirmation is valid only for the folder and sign-in it was asked for. It still works if that same folder moved meanwhile, and it never applies to another folder put in its place.
 
 **[Unreleased, #464]** On the shared engine, exclusions (section 2.2) belong to the folder and its owner. Signing out, changing account, changing university or a missing or unreadable stored sign-in never deletes them, and the engine does not record an accepted account (`materials-accepted-account-v1.json`) of its own. When the owner is confirmed again in that folder, the excluded files are still excluded. Another account is refused the folder, so it neither sees nor changes them, and they do not follow it to its own folder. Once the Mac app runs on the engine, this replaces two statements of section 2.2: the table row «You change university» and the paragraph beginning «Signing out, changing account or changing university forgets exclusions»; until then both describe the current app.
 
 Going back to BeepBar 4.0.2 can forget exclusions, so excluded files may be downloaded again; local files are not deleted.
 
 Known limit: a folder recorded before owners existed that a different person confirms as theirs keeps the exclusions made in it earlier.
+
+## Downloads by an agent
+
+**[Unreleased, #600]** The agent command line (off unless you allow agents) can copy course files into a download folder of its own, `~/Downloads/BeepBar/<site>/<course>/<section>/` unless you choose another one in the app. These files are never tracked: sync does not record, update, move or delete them, and changing or deleting them has no effect on the synced folder or on Moodle.
+
+- The download folder cannot be inside the synced folder, contain it or be it; when that cannot be ruled out (the synced folder is unreachable, or on Windows a network path) nothing is downloaded.
+- No existing file is overwritten: a taken name gets a number. Each file is marked as downloaded from the internet.
+- A file that is already in the synced folder, unchanged by you and by Moodle, is not downloaded again: the command answers where it is.
+- At most 200 files or 1 GiB per operation and 5 GiB per day, one operation at a time. Signing out, changing account, university or synced folder, or turning agents off stops the operation before its next file appears.
 
 ## Privacy and deletion
 

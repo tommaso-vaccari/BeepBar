@@ -373,7 +373,8 @@ struct EngineCoursesTests {
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { if install.api.fetchCount == 2 { break } }
-        #expect(engine.snapshot().courses.isLoading)
+        // The request can start before the snapshot that says so is published.
+        await until(engine, recorder) { $0.courses.isLoading }
         let generation = engine.snapshot().generation
         _ = engine.submit(.setCourseEnabled(id: 1, enabled: false))
         await recorder.waitForGeneration(generation + 1)
@@ -445,13 +446,24 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         await refreshed(engine, recorder)
         let tooLong = String(repeating: "x", count: 256)
-        for bad in ["", "  ", ".", "..", "a/b", "a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", ".beepbar", ".BeepBar-x", "tab\tname", tooLong] {
+        for bad in ["", "  ", ".beepbar", ".BeepBar-x"] {
             #expect(engine.submit(.renameCourseFolder(id: 1, name: bad)) == .invalidArgument, "accepted \(bad.debugDescription)")
         }
-        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
-            #expect(CourseFolders.validatedName(good) != nil, "refused \(good.debugDescription)")
+        let onlyWindowsRefuses = ["a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", "tab\tname", tooLong]
+        for bad in ["", "  ", ".", "..", "a/b", ".beepbar", ".BeepBar-x"] + onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(bad, rules: .windows) == nil, "accepted \(bad.debugDescription)")
         }
-        #expect(CourseFolders.validatedName("  trimmed  ") == "trimmed")
+        for name in onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(name, rules: .posix) == name, "refused \(name.debugDescription)")
+        }
+        for bad in ["", "  ", ".beepbar", " .BeepBar-backup "] {
+            #expect(CourseFolders.validatedName(bad, rules: .posix) == nil, "accepted \(bad.debugDescription)")
+        }
+        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
+            #expect(CourseFolders.validatedName(good, rules: .windows) != nil, "refused \(good.debugDescription)")
+        }
+        #expect(CourseFolders.validatedName("  trimmed  ", rules: .windows) == "trimmed")
+        #expect(CourseFolders.validatedName("  CON. ", rules: .posix) == "CON.")
         #expect(engine.submit(.renameCourseFolder(id: 0, name: "x")) == .invalidArgument)
         #expect(engine.submit(.renameCourseFolder(id: 99, name: "x")) == .notFound)
         #expect(engine.submit(.setCourseEnabled(id: 99, enabled: true)) == .notFound)
@@ -587,15 +599,21 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { break }
+        let first = try #require(install.api.gate("A"))
+        // The new folder gets the list asked for again (#464): it is held apart from the old answer.
+        install.api.answer("A", .success([remoteCourse(2, "Fisica")]), hold: true)
         let newRoot = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-new-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: newRoot) }
         #expect(engine.submit(.setRoot(newRoot.path)) == .ok)
         await until(engine, recorder) { $0.courses.rootEpoch == 1 }
-        install.api.release("A")
+        first.open()
         await staleMessage(install, "stale course refresh discarded")
         #expect(engine.snapshot().courses.courses.isEmpty)
         #expect(engine.snapshot().courses.freshness == .unknown)
+        install.api.release("A")
+        await until(engine, recorder) { !$0.courses.isLoading }
+        #expect(engine.snapshot().courses.courses.map(\.id) == [2] && install.api.fetchCount == 2)
     }
 
     /// New: a refresh that answers after the site changed is dropped (site epoch). The site can only

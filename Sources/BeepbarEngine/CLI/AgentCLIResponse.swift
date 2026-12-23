@@ -49,6 +49,13 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     /// The account or the site changed while the command ran; nothing of the old one is answered.
     case stateChanged
     case cancelled
+    /// One download operation runs at a time.
+    case busy
+    /// The operation asks for more files or bytes than allowed, or the day's bytes are used up.
+    case limitExceeded
+    /// The download folder is inside or around the sync folder, or that cannot be ruled out.
+    case destinationRefused(ExportDestinationError)
+    case folderUnavailable
 
     public var code: String {
         switch self {
@@ -66,6 +73,10 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .incompatibleResponse: "incompatible_response"
         case .stateChanged: "state_changed"
         case .cancelled: "cancelled"
+        case .busy: "busy"
+        case .limitExceeded: "limit_exceeded"
+        case .destinationRefused: "destination_refused"
+        case .folderUnavailable: "folder_unavailable"
         }
     }
 
@@ -90,12 +101,27 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .enrolmentUnavailable: BilingualText(
             "L’iscrizione richiede una conferma in BeepBar, non ancora disponibile.",
             "Enrolling needs a confirmation in BeepBar, which isn't available yet.")
-        case .rateLimited: BilingualText("Troppe richieste. Riprova più tardi.", "Too many requests. Try again later.")
+        // Said to agents too: starting over with `--refresh` could keep a long listing from ever finishing.
+        case .rateLimited: BilingualText(
+            "Troppe richieste. Attendi e ripeti lo stesso comando senza --refresh: quanto già letto resta in memoria per qualche minuto.",
+            "Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.")
         case .offline: BilingualText("Connessione assente o non riuscita.", "No connection, or it failed.")
         case .serviceUnavailable: BilingualText("Il sito non offre o non sta fornendo questo servizio.", "The site doesn't offer or isn't serving this.")
         case .incompatibleResponse: BilingualText("Risposta del sito non riconosciuta.", "Unrecognised answer from the site.")
         case .stateChanged: BilingualText("L’account è cambiato durante il comando.", "The account changed while the command ran.")
         case .cancelled: BilingualText("Comando annullato.", "Command cancelled.")
+        case .busy: BilingualText("È già in corso un download.", "A download is already running.")
+        case .limitExceeded: BilingualText(
+            "Troppi file o troppi dati: al massimo 200 file o 1 GiB per operazione e 5 GiB al giorno.",
+            "Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day.")
+        case .destinationRefused(.insideSyncRoot): BilingualText(
+            "La cartella dei download è dentro la cartella sincronizzata.", "The download folder is inside the synced folder.")
+        case .destinationRefused(.containsSyncRoot): BilingualText(
+            "La cartella dei download contiene la cartella sincronizzata.", "The download folder contains the synced folder.")
+        case .destinationRefused(.unverifiable): BilingualText(
+            "Impossibile verificare la cartella dei download: controlla che la cartella sincronizzata sia raggiungibile. Su Windows i percorsi di rete non sono supportati.",
+            "The download folder can't be verified: check that the synced folder is reachable. Windows network paths aren't supported.")
+        case .folderUnavailable: BilingualText("Impossibile usare la cartella dei download.", "The download folder couldn't be used.")
         }
     }
 
@@ -119,6 +145,13 @@ public enum AgentCLIError: Error, Sendable, Equatable {
             // The site refused the call itself, e.g. a function its mobile service does not allow.
             case .refused: self = .serviceUnavailable
             case .keyRequired, .wrongKey, .outcomeUnknown: self = .incompatibleResponse
+            }
+        case let error as MaterialExportError:
+            switch error {
+            case .destination(let reason): self = .destinationRefused(reason)
+            case .limitExceeded: self = .limitExceeded
+            case .busy: self = .busy
+            case .folderUnavailable: self = .folderUnavailable
             }
         default: self = .incompatibleResponse
         }

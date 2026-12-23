@@ -382,6 +382,7 @@ extension BeepbarEngine {
         ownership.grant = nil
         // The new root starts a new epoch first: anything still running for the old one is dropped.
         state.courses.rootEpoch += 1
+        replaceDroppedCourseRefresh()
         courseRuntime.refreshSerial += 1
         state.courses.isLoading = false
         courseRuntime.folders = [:]

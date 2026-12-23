@@ -28,22 +28,45 @@ struct FakeAccount: Sendable {
 }
 
 extension BeepbarEngine {
-    /// The refresh in flight and the scope writes it queued.
+    /// The refresh and folder change in flight and the saved-list and scope writes they queued.
     func finishCourseWorkForTesting() async {
+        await courseRuntime.rootTask?.value
         await courseRuntime.refreshTask?.value
+        await settleCourseListIO()
         await awaitScopeWrites()
     }
 }
 
 extension WeBeepAuthenticationController {
+    /// Waits for what the engine was told to do, until it is mirrored by the controller.
+    func settleCoursesForTesting() async {
+        let host = engineHostForTesting
+        await host.settle()
+        await host.engine.finishCourseWorkForTesting()
+        await host.settle()
+        await waitForRootChangeForTesting()
+    }
+
+    func waitForCourseListWriteForTesting() async { await settleCoursesForTesting() }
+
+    /// The saved list read again, as a window that opens during a run reads it.
+    func restoreSavedCourseListForTesting() async {
+        _ = engineHostForTesting.submit(.loadSavedCourses)
+        await settleCoursesForTesting()
+    }
+
+    /// What picking `url` in the panel does.
+    func useRootForTesting(_ url: URL) async {
+        await useRoot(url.standardizedFileURL)
+        await settleCoursesForTesting()
+    }
+
     /// Asks the engine, not the controller, for Moodle's list, and waits for the answer to be applied.
     @discardableResult
     func loadEngineCoursesForTesting(sourceLocation: SourceLocation = #_sourceLocation) async -> EngineSnapshot {
         let host = engineHostForTesting
         #expect(host.submit(.refreshCourses) == .ok, sourceLocation: sourceLocation)
-        await host.settle()
-        await host.engine.finishCourseWorkForTesting()
-        await host.settle()
+        await settleCoursesForTesting()
         return host.engine.snapshot()
     }
 }

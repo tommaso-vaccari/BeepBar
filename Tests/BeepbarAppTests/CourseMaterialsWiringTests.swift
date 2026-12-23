@@ -599,10 +599,7 @@ private struct MaterialsWiringFixture: Sendable {
             database: fixture.database, rootID: fixture.rootID, apiClient: MoodleRecordingProtocol.makeClient(),
             downloader: MoodleRecordingProtocol.makeDownloader(),
             credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {})
-        let course = RemoteCourseSummary(id: 1, shortName: "Course", displayName: "Course",
-            isVisible: true, startDate: nil, endDate: nil)
-        controller.setCoursesForTesting([course])
-        try await controller.restoreScopesForTesting([course])
+        await controller.loadEngineCoursesForTesting()
         controller.setMaterialsAccountForTesting(2)
         let repository = try #require(controller.makeMaterialsRepositoryForTesting())
         let pause = MaterialsListingPause()

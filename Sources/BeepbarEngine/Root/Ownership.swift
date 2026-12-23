@@ -134,6 +134,8 @@ struct OwnershipRuntime {
     /// The folder stored at launch belongs to the same sign-in as before: automatic sync may stay
     /// scheduled until the first run validates it.
     var scheduledAtLaunch: (path: String, siteID: String)?
+    /// The folder last found, in this process, to be recorded for a validated account.
+    var ownerMatched: (rootID: UUID, path: String, owner: SyncRootOwner)?
 }
 
 enum RootOwnershipMessages {
@@ -251,12 +253,23 @@ extension BeepbarEngine {
     var rootAllowsSchedule: Bool {
         switch rootAuthorization {
         case .authorized: return true
-        // Not checked, or not openable now: the launch's schedule stays, and each run tries again.
-        case .unverified, .unavailable:
-            guard let launch = ownership.scheduledAtLaunch else { return false }
-            return state.account.accountEpoch == 0 && launch.path == state.settings.rootPath && launch.siteID == courseSite.id
+        // Not checked: the launch's schedule stays, and each run checks the folder first.
+        case .unverified: return launchScheduleHolds
+        // Not openable now: each run tries again. After a new sign-in (4.0.x keeps the schedule) only
+        // for a folder already found to be this account's; one whose owner was never read, as when
+        // the database does not open, waits for a refresh or a manual run.
+        case .unavailable:
+            if launchScheduleHolds { return true }
+            guard let matched = ownership.ownerMatched else { return false }
+            return matched.owner == validatedIdentity?.owner && matched.rootID == state.settings.rootID
+                && matched.path == state.settings.rootPath
         default: return false
         }
+    }
+
+    private var launchScheduleHolds: Bool {
+        guard let launch = ownership.scheduledAtLaunch else { return false }
+        return state.account.accountEpoch == 0 && launch.path == state.settings.rootPath && launch.siteID == courseSite.id
     }
 
     var currentConfirmation: RootConfirmation? {
@@ -315,6 +328,7 @@ extension BeepbarEngine {
             return false
         }
         ownership.grant = (id, path, identity.owner, identity.accountEpoch)
+        ownership.ownerMatched = (id, path, identity.owner)
         ownership.verdict = nil
         ownership.pending = nil
         if let error = state.courses.rootError,
@@ -461,6 +475,7 @@ extension BeepbarEngine {
     private func recoverThenGrant(
         rootID: UUID, path: String, identity: ValidatedIdentity, store: any CourseScopeStore, isLive: () -> Bool
     ) async {
+        ownership.ownerMatched = (rootID, path, identity.owner)
         if !ownership.recoveredRoots.contains(rootID) {
             guard !intake.isClosing else { return }
             let resolved: Bool

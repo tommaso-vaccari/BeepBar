@@ -1323,7 +1323,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
                 write: { token in memory.withLock { $0 = token } }))
         let remove: () throws -> Void = deleteCredential ?? (redirected ? { try FileTokenStore.delete() } : { memory.withLock { $0 = nil } })
-        let store = credentials ?? VaultCredentialStore(vault: vault, remove: remove)
+        // Over the default vault the engine starts signed in, as the controller says it is.
+        let store = credentials ?? VaultCredentialStore(vault: vault, remove: remove, signedInAtLaunch: credentialVault == nil && !redirected)
         let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
         recordingsStoreForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         // Without a store of its own a test controller saves nothing anywhere: no folder is left
@@ -4359,7 +4360,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         loginWindow = nil
         authenticationFeedback = nil
         // A cancelled or failed login leaves the current account and its course list untouched.
-        guard case let .success(callback) = result, LoginCallback.parse(callback) != nil else {
+        guard case let .success(callback) = result, let token = LoginCallback.parse(callback) else {
             isAuthenticating = false
             authenticationFeedback = BilingualText("Accesso a \(selectedSite.platformName) annullato o callback non valido.", "Sign-in to \(selectedSite.platformName) cancelled or invalid callback.")
             return nil
@@ -4377,7 +4378,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
                 self.authenticationFeedback = account.authenticationFeedback
                 return
             }
-            await self.credentialVault.invalidate()
+            // This attempt's token is the one the engine stored.
+            await self.credentialVault.adopt(token)
             let siteInfo = WeBeepSiteInfo(userID: userID, siteURL: self.selectedSite.baseURL,
                                           availableFunctions: account.availableFunctions, fullName: account.accountFullName)
             self.queueStatementCacheClear()

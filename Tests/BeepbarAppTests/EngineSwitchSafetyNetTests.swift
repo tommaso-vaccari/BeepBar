@@ -113,7 +113,7 @@ import Testing
         #expect(harness.install.defaults.stringArray(forKey: enabledKey) == [])
         #expect(harness.install.defaults.string(forKey: harness.install.key("moodle-site.v1")) == other.id)
         let scopes = try await database.scopes(rootID: Upgrade402Fixture.rootID)
-        #expect(scopes.filter(\.enabled).isEmpty)
+        #expect(Set(scopes.filter(\.enabled).map(\.courseID)) == Upgrade402Fixture.enabledCourseIDs)
         #expect(Dictionary(uniqueKeysWithValues: scopes.map { ($0.courseID, $0.localFolder) }) == Upgrade402Fixture.folders)
         #expect(try await database.scopes(rootID: otherRoot).map(\.enabled) == [true])
     }

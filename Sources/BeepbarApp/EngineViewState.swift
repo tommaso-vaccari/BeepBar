@@ -32,7 +32,6 @@ struct EngineViewState: Equatable {
     var userID: Int?
     var availableFunctions: Set<String>
     var signIn: SignInSnapshot
-    var accountEpoch: UInt64
 
     // MARK: Folder
 
@@ -84,7 +83,6 @@ struct EngineViewState: Equatable {
         userID = account.userID
         availableFunctions = account.availableFunctions
         signIn = snapshot.signIn
-        accountEpoch = account.accountEpoch
 
         rootID = settings.rootID
         rootURL = snapshot.root.state == .unavailable(.folderNotReachable)
@@ -131,7 +129,6 @@ struct EngineViewState: Equatable {
         add(\.userID, EngineViewChange.userID)
         add(\.availableFunctions, EngineViewChange.availableFunctions)
         add(\.signIn, EngineViewChange.signIn)
-        add(\.accountEpoch, EngineViewChange.accountEpoch)
         add(\.rootID, EngineViewChange.rootID)
         add(\.rootURL, EngineViewChange.rootURL)
         add(\.rootPrompt, EngineViewChange.rootPrompt)
@@ -168,7 +165,6 @@ enum EngineViewChange: Equatable {
     case userID(Int?)
     case availableFunctions(Set<String>)
     case signIn(SignInSnapshot)
-    case accountEpoch(UInt64)
     case rootID(UUID?)
     case rootURL(URL?)
     case rootPrompt(RootPrompt?)

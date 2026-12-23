@@ -294,6 +294,9 @@ struct SyncFinalizationTests {
             await EncodedSyncSummary.encode(SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: time), added: added, updated: 0, unchanged: 40, preservedLocal: 0, conflicts: 0, failures: 0))
         }
 
+        // What building the controller's engine stores is not part of a result.
+        await controller.settleEngineForTesting()
+        defaults.resetWrites()
         controller.setSyncStateForTesting(synced: await run(at: 100))
         #expect(Set(defaults.writes) == [timeKey, summaryKey], "the first result saves both keys")
         defaults.resetWrites()

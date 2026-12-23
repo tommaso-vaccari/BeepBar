@@ -35,6 +35,11 @@ public actor CredentialVault {
     public nonisolated func readStored(_ access: CredentialAccess) throws -> String { try read(access) }
     public nonisolated func writeStored(_ token: String) throws { try write(token) }
 
+    /// Takes a token its other owner has already stored: nothing is written or read.
+    public func adopt(_ token: String) {
+        cachedToken = token
+    }
+
     public func invalidate() {
         cachedToken = nil
     }

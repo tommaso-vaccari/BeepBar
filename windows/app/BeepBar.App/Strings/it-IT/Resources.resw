@@ -117,6 +117,10 @@
   <data name="OrganizeMoving_other" xml:space="preserve"><value>Sposto {0} file di {1} nelle nuove cartelle.</value><comment>Organize folders, step 3, as on the Mac; {0=files; 1=course}</comment></data>
   <data name="OrganizeRestoreLayout" xml:space="preserve"><value>Ripristina il layout di WeBeep…</value><comment>Course page, menu «…»: named by the last step of Organize folders</comment></data>
   <data name="OrganizeStep" xml:space="preserve"><value>Passaggio {0} di 4: {1}</value><comment>Organize folders, said by Narrator at each step; {0=step number; 1=step name}</comment></data>
+  <data name="QuickLookNone" xml:space="preserve"><value>Per vedere il contenuto, apri il file.</value><comment>Preview of a file that Windows cannot show</comment></data>
+  <data name="QuickLookPage" xml:space="preserve"><value>Pagina {0} di {1}</value><comment>Preview of a file, screen reader; {0=page} {1=pages}</comment></data>
+  <data name="QuickLookPages" xml:space="preserve"><value>Pagine</value><comment>Preview of a file, screen reader: the list of its pages</comment></data>
+  <data name="QuickLookPosition" xml:space="preserve"><value>{0} di {1}</value><comment>Preview of a file: which file of the list; {0=file} {1=files}</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Resta nell’area di notifica e controlla le novità.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

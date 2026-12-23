@@ -136,6 +136,16 @@ internal sealed partial class CourseList : ListView
         };
     }
 
+    /// <summary>Selects a row and gives it the keyboard, if it is in the list.</summary>
+    public void Go(string key)
+    {
+        if (_lines.FirstOrDefault(line => line.Row.Key == key) is not { } line) return;
+        SelectedItem = line;
+        ScrollIntoView(line);
+        UpdateLayout();
+        (ContainerFromItem(line) as Control)?.Focus(FocusState.Programmatic);
+    }
+
     /// <summary>What Enter does on a row, for the checks.</summary>
     internal void Enter(object data) => Entered?.Invoke(data);
 
@@ -216,7 +226,7 @@ internal sealed partial class CourseList : ListView
         _target = target;
     }
 
-    private static VirtualKeyModifiers Modifiers()
+    internal static VirtualKeyModifiers Modifiers()
     {
         var down = VirtualKeyModifiers.None;
         foreach (var (key, modifier) in new[] { (VirtualKey.Control, VirtualKeyModifiers.Control), (VirtualKey.Menu, VirtualKeyModifiers.Menu), (VirtualKey.Shift, VirtualKeyModifiers.Shift) })

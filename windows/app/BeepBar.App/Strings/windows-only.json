@@ -369,6 +369,26 @@
     "en": "Lilac, peach and mint pastels",
     "comment": "Settings, Appearance"
   },
+  "QuickLookPage": {
+    "it": "Pagina {0} di {1}",
+    "en": "Page {0} of {1}",
+    "comment": "Preview of a file, screen reader; {0=page} {1=pages}"
+  },
+  "QuickLookPages": {
+    "it": "Pagine",
+    "en": "Pages",
+    "comment": "Preview of a file, screen reader: the list of its pages"
+  },
+  "QuickLookPosition": {
+    "it": "{0} di {1}",
+    "en": "{0} of {1}",
+    "comment": "Preview of a file: which file of the list; {0=file} {1=files}"
+  },
+  "QuickLookNone": {
+    "it": "Per vedere il contenuto, apri il file.",
+    "en": "To see what is inside, open the file.",
+    "comment": "Preview of a file that Windows cannot show"
+  },
   "ShellPageMissing": {
     "it": "Questa pagina non è ancora pronta.",
     "en": "This page is not ready yet.",

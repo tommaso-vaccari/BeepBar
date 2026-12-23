@@ -117,6 +117,10 @@
   <data name="OrganizeMoving_other" xml:space="preserve"><value>Moving {0} files of {1} into the new folders.</value><comment>Organize folders, step 3, as on the Mac; {0=files; 1=course}</comment></data>
   <data name="OrganizeRestoreLayout" xml:space="preserve"><value>Restore WeBeep Layout…</value><comment>Course page, menu «…»: named by the last step of Organize folders</comment></data>
   <data name="OrganizeStep" xml:space="preserve"><value>Step {0} of 4: {1}</value><comment>Organize folders, said by Narrator at each step; {0=step number; 1=step name}</comment></data>
+  <data name="QuickLookNone" xml:space="preserve"><value>To see what is inside, open the file.</value><comment>Preview of a file that Windows cannot show</comment></data>
+  <data name="QuickLookPage" xml:space="preserve"><value>Page {0} of {1}</value><comment>Preview of a file, screen reader; {0=page} {1=pages}</comment></data>
+  <data name="QuickLookPages" xml:space="preserve"><value>Pages</value><comment>Preview of a file, screen reader: the list of its pages</comment></data>
+  <data name="QuickLookPosition" xml:space="preserve"><value>{0} of {1}</value><comment>Preview of a file: which file of the list; {0=file} {1=files}</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Use this folder</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Stays in the notification area and checks for news.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

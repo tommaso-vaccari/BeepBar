@@ -201,6 +201,21 @@ public sealed class CourseFileActionTests : IDisposable
         Assert.Equal("Ad", _session.RenameText);
     }
 
+    // ----- Quick look -----
+
+    [Fact]
+    public void The_preview_goes_through_every_file_that_the_filter_shows()
+    {
+        Open();
+        string[] all = [.. _session.Previews().Select(file => file.Name)];
+        Assert.Equal((14, "Lecture 05 - Principal component analysis.pdf"), (all.Length, all[0]));
+        Assert.Contains("Exam rules 2025.pdf", all); // its folder is closed
+        _session.Fold(Page.Files.First(row => row is { Id: null, Name: "Slide" }));
+        Assert.Equal(all, _session.Previews().Select(file => file.Name));
+        _session.Show(FileFilter.Mine);
+        Assert.Equal(["Lecture 15 - Gradient descent.pdf", "Appunti L15.md"], _session.Previews().Select(file => file.Name));
+    }
+
     // ----- Move, trash, download again -----
 
     [Fact]

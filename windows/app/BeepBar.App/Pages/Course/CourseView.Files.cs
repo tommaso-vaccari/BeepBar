@@ -21,6 +21,8 @@ internal sealed partial class CourseView
     private readonly Border _toast = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(20, 0, 20, 32) };
     private DispatcherQueueTimer? _toastEnd;
     private bool _toastHeld;
+    private QuickLook? _preview;
+    internal QuickLook? Shown => _preview;
 
     /// <summary>The message is about to go, for the checks.</summary>
     internal bool IsToastRunning => _toastEnd?.IsRunning == true;
@@ -37,7 +39,11 @@ internal sealed partial class CourseView
         _toast.PointerExited += (_, _) => HoldToast(false);
         _toast.GettingFocus += (_, _) => HoldToast(true);
         _toast.LostFocus += (_, _) => HoldToast(false);
-        Unloaded += (_, _) => _toastEnd?.Stop();
+        Unloaded += (_, _) =>
+        {
+            _toastEnd?.Stop();
+            _preview?.Close();
+        };
 
         var undo = new KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = VirtualKeyModifiers.Control };
         undo.Invoked += (_, e) =>
@@ -56,12 +62,25 @@ internal sealed partial class CourseView
         if (row is not CourseFileRow { Id: not null } file) return false;
         switch (key, modifiers)
         {
+            case (VirtualKey.Space, VirtualKeyModifiers.None): Preview(file); return true;
             case (VirtualKey.F2, VirtualKeyModifiers.None): _session.StartRename(file); return true;
             case (VirtualKey.Delete, VirtualKeyModifiers.None): _session.Trash(file); return true;
             case (VirtualKey.R, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu): _session.Reveal(file); return true;
             case (VirtualKey.C, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift): Copy(file); return true;
             default: return false;
         }
+    }
+
+    internal void Preview(CourseFileRow file)
+    {
+        if (_preview is not null || file.IsAway || _shown is not { } page) return;
+        _preview = new QuickLook(this, _session, file, page.Cover.ShortName, _scale, _text);
+        _preview.Closed += last =>
+        {
+            _preview = null;
+            if (_shown is not null && IsLoaded) _fileList.Go($"file {last.Id}");
+        };
+        _preview.Open();
     }
 
     /// <summary>The menu of a file, made when it opens: null for a folder.</summary>
@@ -152,10 +171,10 @@ internal sealed partial class CourseView
         void Show()
         {
             if (buttons is not null) return;
-            buttons = Look.Line(2, Button("\uE70F", "rename_4133b8", "rename", () => _session.StartRename(file)), Button("\uE74D", "move_to_trash_c226bf", "trash", () => _session.Trash(file)));
+            buttons = Look.Line(2, Button("\uE7B3", "quick_look_space_6ee486", "preview", () => Preview(file)), Button("\uE70F", "rename_4133b8", "rename", () => _session.StartRename(file)), Button("\uE74D", "move_to_trash_c226bf", "trash", () => _session.Trash(file)));
             Button more = null!;
             more = Button("\uE712", "more_actions_8b9a91", "more", () => Menu(file)?.ShowAt(more));
-            Look.Enable(more, true);
+            foreach (var always in new[] { (Button)buttons.Children[0], more }) Look.Enable(always, true);
             buttons.Children.Add(more);
             buttons.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetColumn(buttons, 1);

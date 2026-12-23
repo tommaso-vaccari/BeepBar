@@ -61,6 +61,9 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         await FilesAsync(files);
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
+        await PreviewAsync(files);
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
 
         ((Button)Find("course.materials.sort[2]")!).Focus(FocusState.Keyboard);
         session.Sort(FileSort.Size);
@@ -176,6 +179,49 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         Expect(page.IsToastRunning, "and goes some time after");
         session.HideToast();
         Expect(Find("course.toast") is not Border { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
+    }
+
+    /// <summary>The preview of a file (Space).</summary>
+    private async Task PreviewAsync(CourseList files)
+    {
+        string settings = context.Documents[(Model.Settings, 0)];
+        using (var samples = new PreviewSamples(context))
+        {
+            session.Published(EngineEventKind.Settings);
+            var page = Below(view).OfType<CourseView>().Single();
+            Expect(files.Press!(session.Shown!.Files.First(file => file.Id == "l15"), VirtualKey.Space, VirtualKeyModifiers.None) && page.Shown is not null, "Space opens the preview");
+            var look = page.Shown!;
+            await look.Loaded;
+            await Later();
+            Expect(look.Page.Content is Image { ActualWidth: > 500 } && look.Thumbs.Items.Count == 3, $"a slide is shown with its pages at the side, not {look.Page.Content}");
+            Expect(ReferenceEquals(Focused(), look.Page), $"the keyboard is in the preview, not on {Focused()}");
+            look.Turn(1);
+            await look.Loaded;
+            Expect(look.Thumbs.SelectedIndex == 1 && Name(look.Page) == "Lecture 15 - Gradient descent.pdf, Pagina 2 di 3", $"Page Down turns the page, not to {Name(look.Page)}");
+
+            long started = Stopwatch.GetTimestamp();
+            look.Step(1);
+            await look.Loaded;
+            Console.Error.WriteLine($"Preview: a PDF of 300 pages in {Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms");
+            await Later();
+            look.Panel.UpdateLayout();
+            Expect(look.Current.Id == "l16" && look.Thumbs.Items.Count == 300 && Below(look.Thumbs).OfType<ListViewItem>().Count() < 40, "the arrow goes to the next file, and only the pages on screen are drawn");
+            Expect(look.Page.ScrollableHeight > 0, "an upright page scrolls");
+            File.Delete(samples.Path("Slide/Lecture 16 - Adam.pdf"));
+            Expect(!File.Exists(samples.Path("Slide/Lecture 16 - Adam.pdf")), "a file that is shown can be deleted");
+            look.Step(1);
+            look.Step(1);
+            await look.Loaded;
+            Expect(look.Current.Id == "l23" && look.Page.Content is StackPanel, "a file that is not there has its name instead");
+            while (look.Current.Name != "Appunti L15.md") look.Step(1);
+            await look.Loaded;
+            Expect(look.Page.Content is TextBlock { Text: var text } && text.StartsWith("# Appunti", StringComparison.Ordinal), "a text is read");
+            look.Close();
+            await Later();
+            Expect(page.Shown is null && files.SelectedItem is not null && Focused() is ListViewItem row && Name(row).StartsWith("Appunti L15.md", StringComparison.Ordinal), $"closing it leaves the keyboard on the file that was shown, not on {Focused()}");
+        }
+        context.Documents[(Model.Settings, 0)] = settings;
+        session.Published(EngineEventKind.Settings);
     }
 
     private Task Later()

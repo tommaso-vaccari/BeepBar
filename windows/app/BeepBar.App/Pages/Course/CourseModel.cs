@@ -34,7 +34,7 @@ internal sealed record CourseToast(string Text, CourseToastAction Action, bool I
 
 /// <param name="Meta">«10 da guardare · ~15 h», «14 di 24 fatte», the folder.</param>
 /// <param name="Play">«Riprendi la lezione 15», null without a lesson to play.</param>
-internal sealed record CourseCover(string Title, long Hue, CourseCountsStatus? Status, string? StatusText, Values<string> Meta, string? Play, string? Mark);
+internal sealed record CourseCover(string Title, long Hue, CourseCountsStatus? Status, string? StatusText, Values<string> Meta, string? Play, string? Mark, string ShortName = "");
 
 /// <summary>A line of the list of lessons: a week, when it has no <paramref name="Id"/>, or a lesson.</summary>
 /// <param name="Amount">«1 da fare» of a week; «36 min rimasti» or «1 h 31» of a lesson.</param>
@@ -150,7 +150,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
                 (false, null) => text.Format("start_ee3066", target.Title),
             };
         return new CourseCover(course.DisplayName, course.HueIndex, counts.Status, counts.Status is { } status ? text[Key(status)] : null, new(meta), play,
-            Named(model.MarkTargetLessonId) is { } latest ? text.Format("attended_in_class_mark_as_done_58c3d9", latest.Title) : null);
+            Named(model.MarkTargetLessonId) is { } latest ? text.Format("attended_in_class_mark_as_done_58c3d9", latest.Title) : null, course.ShortName);
     }
 
     private static string Key(CourseCountsStatus status) => PanelModelBuilder.Key(Enum.Parse<HomeCardsItemStatus>(status.ToString()));

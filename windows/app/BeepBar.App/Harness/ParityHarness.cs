@@ -115,6 +115,8 @@ internal static partial class ParityHarness
             files.Mark(page.DropOn(course.Shown!.Files.First(file => file.Id == "l16"), course.Shown.Files.First(file => file is { Id: null, Name: "Esercitazioni" })));
             return Task.CompletedTask;
         }),
+        ["WinQuickLook"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: LookAsync),
+        ["WinQuickLookDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: LookAsync),
         ["WinMenuFile"] = Shell(state: "WinCourse", page: ShellPage.Course(101), menu: (101, 720, 98)),
         ["WinUnsync"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
         ["WinUnsyncDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
@@ -252,6 +254,30 @@ internal static partial class ParityHarness
         flyout.ShowAt(view, new Windows.Foundation.Point(x, y));
         await shown.Task;
         var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<MenuFlyoutPresenter>().Single();
+        await LayAsync(view, presenter, x, y);
+        flyout.Hide();
+    }
+
+    /// <summary>The preview of a file, open on a real PDF.</summary>
+    private static async Task LookAsync(ShellView view, CourseSession course, ParityContext context)
+    {
+        using var samples = new PreviewSamples(context);
+        course.Published(EngineEventKind.Settings);
+        var page = Look.Below(view).OfType<CourseView>().Single();
+        page.Preview(course.Shown!.Files.First(file => file.Id == "l15"));
+        var preview = page.Shown!;
+        await preview.Loaded;
+        var pages = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, pages.SetResult);
+        await pages.Task;
+        await preview.Thumbnails;
+        var place = preview.Panel.TransformToVisual(null).TransformPoint(new(0, 0));
+        await LayAsync(view, preview.Panel, place.X, place.Y);
+        preview.Close();
+    }
+
+    private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y)
+    {
         var picture = new RenderTargetBitmap();
         await picture.RenderAsync(presenter);
         var look = Look.Of(view);
@@ -260,7 +286,6 @@ internal static partial class ParityHarness
             Child = new Image { Source = picture, Width = presenter.ActualWidth, Height = presenter.ActualHeight }, Background = look.Brush("LayerSolid"), CornerRadius = Look.Radius,
             BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(x, y, 0, 0),
         };
-        flyout.Hide();
         Grid.SetRowSpan(over, 2);
         ((Panel)view.Content).Children.Add(over);
         view.UpdateLayout();

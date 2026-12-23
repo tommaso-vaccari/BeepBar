@@ -124,6 +124,9 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public string? Find(CourseFileRow file) =>
         file.IsAway ? null : CourseFiles.Find(_source.Settings?.RootPath, _source.Course?.Course.Folder, file.Path);
 
+    /// <summary>The files that the preview goes through: those of the filter in the order of the list, also of folders that are closed.</summary>
+    public IReadOnlyList<CourseFileRow> Previews() => builder.Build(_source, _choices with { Folded = new([]), Excluded = false })?.Files.Where(row => row.Id is not null).ToArray() ?? [];
+
     // ----- What is done to a file. The engine does it, and publishes what came of it. -----
 
     /// <summary>What is in the field of the file that is being renamed.</summary>

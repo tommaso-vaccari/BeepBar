@@ -198,6 +198,7 @@ internal sealed partial class CourseView : UserControl
         if (redraw || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending) DrawColumns(page.Choices);
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);
         Arrange();
+        _preview?.Refresh();
     }
 
     private void Fill()

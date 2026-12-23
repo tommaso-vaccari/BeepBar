@@ -1277,7 +1277,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
     init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), reachabilityChanges: @escaping @Sendable () -> AsyncStream<Bool> = { AsyncStream { $0.finish() } }, recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian) {
-        deleteCredentialForTesting = deleteCredential
+        // The token file only for a test that redirected the store; otherwise it stays in memory.
+        let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
+        let memory = OSAllocatedUnfairLock<String?>(initialState: nil)
+        deleteCredentialForTesting = deleteCredential ?? (redirected ? nil : { memory.withLock { $0 = nil } })
         let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
         recordingsStoreForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         // Without a store of its own a test controller saves nothing anywhere: no folder is left
@@ -1286,7 +1289,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         recordingsBrowserForTesting = recordingsBrowser
         recordingsOpenURLForTesting = recordingsOpenURL
         recordingsCopyForTesting = recordingsCopy
-        self.credentialVault = credentialVault ?? CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
+        self.credentialVault = credentialVault ?? (redirected
+            ? CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
+            : CredentialVault(
+                read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
+                write: { token in memory.withLock { $0 = token } }))
         self.fileOpener = fileOpener
         selectedSite = site
         hasStoredCredential = true
@@ -1634,7 +1641,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         switch result.credential {
         case .present:
             hasStoredCredential = true
-            if Self.defaults.bool(forKey: Self.credentialExpiredKey) {
+            if operationDefaults.bool(forKey: Self.credentialExpiredKey) {
                 accountState = .expired
                 setSyncState(.failed(.authenticationExpired))
             } else {
@@ -1940,7 +1947,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         resetCourseMaterials(forgetExclusions: true)
         queueStatementCacheClear()
         Task { await credentialVault.invalidate() }
-        Self.defaults.removeObject(forKey: Self.credentialExpiredKey)
+        operationDefaults.removeObject(forKey: Self.credentialExpiredKey)
         notificationCoordinator.clearFailure()
         siteInfo = nil
         clearSavedSyncResults()
@@ -2967,7 +2974,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard newLanguage != language else { return }
         AppLanguage.current = newLanguage
         language = newLanguage
-        Self.defaults.set(newLanguage.rawValue, forKey: Self.languageKey)
+        operationDefaults.set(newLanguage.rawValue, forKey: Self.languageKey)
         // The menu is drawn from a snapshot, so it has to be rebuilt in the new language too.
         refreshMenuBarSnapshot()
         // Inline rename errors come from Core already resolved; they're transient, so drop them
@@ -2977,7 +2984,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
 
     func completeOnboarding() {
         needsOnboarding = false
-        Self.defaults.set(true, forKey: Self.onboardingCompletedKey)
+        operationDefaults.set(true, forKey: Self.onboardingCompletedKey)
     }
 
     func isCourseEnabled(_ course: RemoteCourseSummary) -> Bool {
@@ -4235,7 +4242,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// separate suite, wiped at launch except for the watchlist demo, which keeps choices
     /// so manual testing can verify restoration after relaunch.
     private static let defaults: UserDefaults = {
-        guard isUIPreview || isUIPreviewOnboarding else { return .standard }
+        guard isUIPreview || isUIPreviewOnboarding else {
+            precondition(!InstalledData.isTestProcess, "A test must inject its own preferences")
+            return .standard
+        }
         let watchlistPreview = isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview")
         let suiteName = watchlistPreview ? "io.github.tvaccari.beepbar.preview.watchlist" : "io.github.tvaccari.beepbar.preview"
         let store = UserDefaults(suiteName: suiteName) ?? .standard
@@ -4373,7 +4383,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             return directory
         }
-        return installedDatabaseDirectory(applicationSupport: try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false))
+        return installedDatabaseDirectory(applicationSupport: try InstalledData.applicationSupport())
     }
 
     /// Where the saved course list lives (#98): next to `sync.sqlite` for the installed app, and in

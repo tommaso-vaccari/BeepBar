@@ -293,7 +293,9 @@ extension BeepbarEngine {
         let serial = organizeRuntime.serial
         state.organize?.isLoading = true
         if !keepingPlan { state.organize?.plan = nil }
-        organizeRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        organizeRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             guard let self, !Task.isCancelled else { return }
             await work(self, serial)

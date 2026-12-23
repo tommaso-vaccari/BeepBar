@@ -136,6 +136,8 @@ struct EngineAccountInfoTests {
 
         _ = engine.submit(login("B"))
         for await started in fakes.validator.started where started == "B" { break }
+        // The request can start before the snapshot that says so is published.
+        await until(engine, recorder) { $0.account.isAuthenticating }
         let validating = engine.snapshot().account
         #expect(validating.isAuthenticating && validating.userID == 1 && validating.displayName == "Ada")
 

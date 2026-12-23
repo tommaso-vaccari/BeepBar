@@ -117,10 +117,13 @@ package final class EngineHandle: @unchecked Sendable {
 }
 
 /// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
-/// After destroy the slot stays claimed until the old engine is really gone (`LeasedSettingsFile`), so two
+/// After destroy the slot stays claimed until nothing of the old engine can write (`EngineSlotLease`), so two
 /// engines never write the same data directory.
 package final class EngineSlot: @unchecked Sendable {
     package static let shared = EngineSlot()
+
+    package init() {}
+
     private let lock = NSLock()
     private var live = false
     private var waiters: [@Sendable () -> Void] = []

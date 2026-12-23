@@ -620,6 +620,8 @@ struct RecordingsWatchProgressTests {
         await play("a", on: controller)
         await controller.settleWatchProgress()
         #expect(try storedEntry("a")?.completed == nil, "Play again on the same lecture")
+        // Play again restarted from the last saved position; the student gets back to the end.
+        world.player.move(to: 5_700)
         await play("b", on: controller)
         await controller.settleWatchProgress()
         #expect(try storedEntry("a")?.completed == .playback, "replaced by another lecture")
@@ -858,6 +860,108 @@ struct RecordingsWatchProgressTests {
         #expect(try storedEntry("a")?.completed == .playback)
         #expect(try storedEntry("b") == RecordingWatchEntry(furthest: 0.1))
         #expect(controller.watchProgress.isCompleted(recording("a")))
+        controller.turnOff()
+    }
+
+    /// Skipping to the end to look and going back changes nothing: the row follows the last
+    /// position, the lecture is not done and keeps its bookmark (#635). Mutation: keep the
+    /// maximum in the session, or remove the bookmark on the tick.
+    @Test func seekingForwardThenBackThenClosingChangesNothingPermanent() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        controller.toggleWatchlist(recording("a"), courseName: "A")
+        await play("a", on: controller)
+        world.player.tick(at: 5_940)
+        world.player.tick(at: 0)
+        #expect(controller.watchProgress.fraction(for: recording("a")) == 0)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a")?.completed == nil)
+        #expect((try storedEntry("a")?.furthest ?? 0) == 0)
+        #expect(controller.study.contains(recording("a")))
+        controller.turnOff()
+    }
+
+    /// A failed close retried after a newer save of the same lecture keeps its completion but not
+    /// its older position. Mutation: drop `supersedePosition()` in `retryUnsavedCheckpoints`
+    /// (the last retry writes 95 % over 10 %).
+    @Test func aRetriedSaveNeverOverwritesANewerPosition() async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        try executeSQL("CREATE TRIGGER refuse BEFORE INSERT ON progress WHEN NEW.furthest > 0.9 BEGIN SELECT RAISE(ABORT, 'refused'); END")
+        await play("a", on: controller)
+        world.player.move(to: 5_700)
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a") == nil, "the first save failed")
+
+        await play("a", on: controller)
+        world.player.move(to: 600)
+        world.player.close()
+        await controller.settleWatchProgress()
+        try executeSQL("DROP TRIGGER refuse")
+        await play("b", on: controller)
+        world.player.pause(at: 600)
+        await controller.settleWatchProgress()
+        #expect(try storedEntry("a") == RecordingWatchEntry(furthest: 0.1, completed: .playback))
+        controller.turnOff()
+    }
+
+    enum Leaving: CaseIterable { case playerClosed, pageLeft, anotherLecture }
+
+    /// Paused near the end, cursor back to 0 while still paused, then the lecture is left: not
+    /// started, also when the save made on leaving fails (the seek already stored it).
+    @Test(arguments: Leaving.allCases, [false, true]) func leavingAfterAPausedSeekToTheStart(_ leaving: Leaving, closeSaveFails: Bool) async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        let route = LectureRoute.make(recording: recording("a"), preferredID: nil, courses: [], manual: controller.manualLessons, owner: controller.manualLessonOwner)
+        browser.streamResults["a"] = [.success(stream("a"))]
+        controller.playFromLecture(route)
+        await settle("a playing") { world.player.plays.count == 1 }
+        world.player.tick(at: 5_900)
+        world.player.pause(at: 5_900)
+        world.player.seekWhilePaused(to: 0)
+        await controller.settleWatchProgress()
+        #expect((try storedEntry("a")?.furthest ?? 0) == 0, "stored before the lecture is left")
+
+        fault.isFailing = closeSaveFails
+        switch leaving {
+        case .playerClosed: world.player.close()
+        case .pageLeft: controller.leaveInlineLecture(route)
+        case .anotherLecture: await play("b", on: controller)
+        }
+        await controller.settleWatchProgress()
+        fault.isFailing = false
+        #expect((try storedEntry("a")?.furthest ?? 0) == 0)
+        #expect(try storedEntry("a")?.completed == nil)
+        #expect(controller.watchProgress.fraction(for: recording("a")) == 0)
+        controller.turnOff()
+    }
+
+    /// A failed close keeps the live value, which is where the student left; it goes when the
+    /// retry lands or the account changes, so it can't hide a later stored value. Mutation: drop
+    /// `setLive(nil` in `commitProgress`, or `live` from `reset()`.
+    @Test(arguments: [false, true]) func theLiveValueOfAFailedCloseIsCleared(byAccountChange: Bool) async throws {
+        defer { cleanUp() }
+        let controller = await listedController()
+        await play("a", on: controller)
+        world.player.move(to: 5_700)
+        fault.isFailing = true
+        world.player.close()
+        await controller.settleWatchProgress()
+        #expect(controller.watchProgress.live[identity("a")] == 0.95)
+        fault.isFailing = false
+        if byAccountChange {
+            world.owner = 7
+            controller.webBeepAccountChanged(to: 7)
+            #expect(controller.watchProgress.live.isEmpty)
+        } else {
+            await play("b", on: controller)
+            world.player.pause(at: 600)
+            await controller.settleWatchProgress()
+            #expect(controller.watchProgress.live[identity("a")] == nil)
+            #expect(try storedEntry("a")?.furthest == 0.95)
+        }
         controller.turnOff()
     }
 

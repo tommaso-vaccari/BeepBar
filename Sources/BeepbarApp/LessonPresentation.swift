@@ -318,7 +318,7 @@ enum RecordingsPresentation {
         var checkboxEnabled: Bool { known && canEdit && !pending }
 
         /// The bar's value, nil when there is no bar (unknown state). Full once done, whatever the
-        /// furthest point: ticking a lecture attended in person completes it at 0 %.
+        /// position: ticking a lecture attended in person completes it at 0 %.
         var barValue: Double? {
             guard known else { return nil }
             return completed ? 1 : Self.clamped(fraction)
@@ -382,12 +382,12 @@ enum RecordingsPresentation {
 
         /// The row values of `recording`: `.unknown` when its stored state isn't known, whatever
         /// is in memory for it; otherwise the rules of `RecordingsWatchProgressModel`'s accessors
-        /// (`fraction(for:)`: the further of stored and live).
+        /// (`fraction(for:)`: the live position, else the stored one).
         func row(for recording: RecmanRecording) -> WatchRow {
             let identity = RecordingsStudyState.identity(recording)
             guard known.contains(identity) else { return .unknown }
             let entry = entries[identity] ?? .untouched
-            return WatchRow(known: true, fraction: max(entry.furthest, live[identity] ?? 0), completed: entry.isCompleted,
+            return WatchRow(known: true, fraction: RecordingWatchProgress.currentFraction(stored: entry.furthest, live: live[identity]), completed: entry.isCompleted,
                             pending: pending.contains(identity) || RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear).map(pendingCourses.contains) == true, canEdit: canEdit)
         }
 

@@ -14,8 +14,10 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private CoursePage.Source _source = Nothing;
     private CourseChoices _choices = new();
     private Action<CoursePage?>? _draw;
-    private CoursePage? _shown;
     private bool _drawn;
+
+    /// <summary>What is on the page now.</summary>
+    public CoursePage? Shown { get; private set; }
 
     /// <summary>The open course, 0 without a page.</summary>
     public long Id { get; private set; }
@@ -30,7 +32,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         Refresh();
     }
 
-    public void Close() => (Id, _draw, _source, _shown, _choices) = (0, null, Nothing, null, new());
+    public void Close() => (Id, _draw, _source, Shown, _choices) = (0, null, Nothing, null, new());
 
     /// <summary>The engine started after the page opened.</summary>
     public void EngineStarted()
@@ -106,8 +108,8 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     {
         if (_draw is null) return;
         var page = builder.Build(_source, _choices);
-        if (_drawn && page == _shown) return;
-        (_shown, _drawn) = (page, true);
+        if (_drawn && page == Shown) return;
+        (Shown, _drawn) = (page, true);
         _draw(page);
     }
 

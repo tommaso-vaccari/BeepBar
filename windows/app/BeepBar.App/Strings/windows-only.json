@@ -249,6 +249,26 @@
     "en": "File range",
     "comment": "Shortcuts, selecting files with Shift"
   },
+  "CourseSortedAscending": {
+    "it": "Ordine crescente",
+    "en": "Sorted ascending",
+    "comment": "Course page, the column that sorts the files, for a screen reader"
+  },
+  "CourseSortedDescending": {
+    "it": "Ordine decrescente",
+    "en": "Sorted descending",
+    "comment": "Course page, the column that sorts the files, for a screen reader"
+  },
+  "CourseFolderOpen": {
+    "it": "cartella aperta",
+    "en": "open folder",
+    "comment": "Course page, a folder of the files, for a screen reader"
+  },
+  "CourseFolderClosed": {
+    "it": "cartella chiusa",
+    "en": "closed folder",
+    "comment": "Course page, a folder of the files, for a screen reader"
+  },
   "ShellPageMissing": {
     "it": "Questa pagina non è ancora pronta.",
     "en": "This page is not ready yet.",

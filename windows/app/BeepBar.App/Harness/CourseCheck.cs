@@ -1,0 +1,137 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+using BeepBar.Core.Interop;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+
+namespace BeepBar.App;
+
+/// <summary>Clicks around the real page of a course. Runs before the capture of a board with --check-preview and leaves the page as it was.</summary>
+internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, CourseSession session, ParityContext context, List<(string Path, bool Open)> opened)
+{
+    private static readonly (int, long) Course = (Model.Course, 101);
+    private readonly List<string> _failures = [];
+
+    public Task RunAsync()
+    {
+        string before = context.Documents[Course];
+        var (lessons, files) = ((CourseList)Find("course.lessons.list")!, (CourseList)Find("course.materials.list")!);
+        Expect(Find("course.lessons.row[0]") is ListViewItem && Find("course.materials.row[0]") is ListViewItem, "both lists have rows");
+        foreach (var (id, height, says) in new[] { ("course.lessons.row[0]", 48, "36 min rimasti"), ("course.lessons.group[0]", 30, "1 da fare"), ("course.materials.row[1]", 36, "1,8 MB") })
+            Expect(Find(id) is ListViewItem { ActualHeight: var tall } item && tall >= height && Below(item).OfType<TextBlock>().Any(text => text.Text == says && text.ActualWidth > 0), $"{id} shows «{says}»");
+        Expect(Find("course.lessons.group[0]") is ListViewItem { IsEnabled: false }, "a week is a title, not a row");
+        Expect(Find("course.cover.button[0]") is Button { IsEnabled: false }, "nothing plays yet");
+
+        var filter = (SelectorBar)Find("course.lessons.filter")!;
+        filter.SelectedItem = filter.Items[1];
+        Expect(Name("course.lessons.row[0]").StartsWith("24 ·", StringComparison.Ordinal), "all the lessons start from the newest");
+        filter.SelectedItem = filter.Items[0];
+        Expect(Name("course.lessons.row[0]").StartsWith("15 ·", StringComparison.Ordinal), "what is to do starts from the oldest");
+
+        // A folder keeps the keyboard when it closes, and so does a file when others arrive over it.
+        var folder = (ListViewItem)Find("course.materials.row[0]")!;
+        folder.Focus(FocusState.Keyboard);
+        files.Enter(Row(0));
+        Expect(Find("course.materials.row[1]") is { } next && Name(next).StartsWith("Esercitazioni", StringComparison.Ordinal), "a closed folder hides its files");
+        Expect(ReferenceEquals(Focused(), Find("course.materials.row[0]")), "the folder keeps the keyboard when it closes");
+        files.Enter(Row(0));
+        Expect(Name("course.materials.row[1]").StartsWith("Lecture 05", StringComparison.Ordinal), "and shows them again");
+        ((Control)Find("course.materials.row[2]")!).Focus(FocusState.Keyboard);
+        string focused = Name("course.materials.row[2]");
+        Change(course =>
+        {
+            var newer = course["files"]![0]!.DeepClone();
+            (newer["id"], newer["name"], newer["path"]) = ("newer", "A.pdf", "Slide/A.pdf");
+            course["files"]!.AsArray().Add(newer);
+        });
+        Expect(Focused() is ListViewItem row && Name(row) == focused, "the keyboard stays on its file when another one arrives");
+
+        opened.Clear();
+        files.Enter(Row(2));
+        Expect(opened.Count == 1 && opened[0].Open, "Enter opens a file");
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
+
+        ((Button)Find("course.materials.sort[2]")!).Focus(FocusState.Keyboard);
+        session.Sort(FileSort.Size);
+        Expect(ReferenceEquals(Focused(), Find("course.materials.sort[2]")), "the title of a column keeps the keyboard");
+        session.Sort(FileSort.Name);
+
+        session.ToggleExcluded();
+        files.ScrollIntoView(files.Items[^1]);
+        Expect(Find("course.materials.excluded.title") is ListViewItem { IsEnabled: false }, "the excluded files are under their title");
+        session.ToggleExcluded();
+
+        Change(course => course["files"] = new JsonArray([.. Enumerable.Range(0, 3000).Select(i => { var file = course["files"]![0]!.DeepClone(); (file["id"], file["name"], file["path"]) = ($"f{i}", $"{i:0000}.pdf", $"Slide/{i:0000}.pdf"); return file; })]));
+        view.UpdateLayout();
+        int made = Below(files).OfType<ListViewItem>().Count();
+        Expect(files.Items.Count == 3001 && made < 100, $"of 3001 rows only those on screen are made, not {made}");
+
+        var page = Below(view).OfType<CourseView>().Single();
+        (page.Width, page.Height) = (600, 300); // what a small window at 200 % leaves
+        view.UpdateLayout();
+        foreach (string id in new[] { "course.cover", "course.lessons", "course.materials", "course.cover.button[0]" })
+        {
+            var part = (FrameworkElement)Find(id)!;
+            double left = part.TransformToVisual(page).TransformPoint(new(0, 0)).X;
+            Expect(left >= 0 && left + part.ActualWidth <= page.ActualWidth, $"{id} is inside a small window");
+        }
+        Expect(lessons.ActualHeight > 100 && files.ActualHeight > 100, "in a small window the lists are not flattened");
+        Expect(Below(files).OfType<ListViewItem>().Count() < 100, "nor do they make every row");
+        (page.Width, page.Height) = (double.NaN, double.NaN);
+
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
+        var (open, times) = (ShellPage.Course(101), new List<double>());
+        for (int i = 0; i < 5; i++)
+        {
+            shell.Go(new(ShellPageKind.Settings));
+            view.UpdateLayout();
+            long started = Stopwatch.GetTimestamp();
+            shell.Go(open);
+            view.UpdateLayout();
+            times.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        Console.Error.WriteLine($"Course: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms");
+        if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
+        return Task.CompletedTask;
+
+        object Row(int index) => session.Shown!.Files[index];
+    }
+
+    private object? Focused() => FocusManager.GetFocusedElement(view.XamlRoot);
+    private string Name(string id) => Find(id) is { } element ? Name(element) : "";
+    private static string Name(DependencyObject element) => AutomationProperties.GetName(element);
+
+    private void Change(Action<JsonNode> change)
+    {
+        var course = JsonNode.Parse(context.Documents[Course])!;
+        change(course);
+        context.Documents[Course] = course.ToJsonString();
+        session.Published(EngineEventKind.Courses);
+    }
+
+    private void Expect(bool holds, string what)
+    {
+        if (!holds) _failures.Add(what);
+    }
+
+    private DependencyObject? Find(string id)
+    {
+        view.UpdateLayout();
+        return Below(view).FirstOrDefault(element => AutomationProperties.GetAutomationId(element) == id && element is FrameworkElement { ActualHeight: > 0 });
+    }
+
+    private static IEnumerable<DependencyObject> Below(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            yield return child;
+            foreach (var inside in Below(child)) yield return inside;
+        }
+    }
+}

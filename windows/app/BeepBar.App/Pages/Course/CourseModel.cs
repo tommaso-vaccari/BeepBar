@@ -61,7 +61,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
         return new CoursePage(choices, Cover(model, source, signedOut),
             HomeBuilder.ShowsLessons(source.Home, source.Tray, source.Settings) || model.Lessons.Length > 0, LessonCount(model.Counts),
-            model.Lessons.Length == 0 && state == HomeCardsItemLessonsState.Loading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, state, signedOut), signedOut && model.Lessons.Length > 0,
+            model.Lessons.Length == 0 && state == HomeCardsItemLessonsState.Loading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, state, signedOut), signedOut,
             loading ? "" : count, loading, new(Rows(shown, choices)),
             loading || shown.Length > 0 ? null : text[choices.Files switch
             {

@@ -42,6 +42,10 @@
   <data name="AbiCoreMissing" xml:space="preserve"><value>BeepBar cannot start: the Core library (BeepbarCore.dll) was not found next to BeepBar.exe.</value><comment>Startup ABI check, Core DLL missing or not loadable</comment></data>
   <data name="AbiMismatch" xml:space="preserve"><value>BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.</value><comment>{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch</comment></data>
   <data name="AlreadyRunningElsewhere" xml:space="preserve"><value>BeepBar is already running from another folder. Quit that copy, then try again.</value><comment>A second copy of BeepBar was started while the first uses the same data</comment></data>
+  <data name="CourseFolderClosed" xml:space="preserve"><value>closed folder</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
+  <data name="CourseFolderOpen" xml:space="preserve"><value>open folder</value><comment>Course page, a folder of the files, for a screen reader</comment></data>
+  <data name="CourseSortedAscending" xml:space="preserve"><value>Sorted ascending</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>
+  <data name="CourseSortedDescending" xml:space="preserve"><value>Sorted descending</value><comment>Course page, the column that sorts the files, for a screen reader</comment></data>
   <data name="CrashReportBody" xml:space="preserve"><value>Do you want to report the problem? A prefilled GitHub page opens: you read it and decide whether to send it. BeepBar sends nothing by itself.</value><comment>Offered once, at the first window after a crash</comment></data>
   <data name="CrashReportOpen" xml:space="preserve"><value>Open the report</value><comment>Opens the prefilled GitHub issue</comment></data>
   <data name="CrashReportSkip" xml:space="preserve"><value>Not now</value><comment>Closes the crash report offer</comment></data>

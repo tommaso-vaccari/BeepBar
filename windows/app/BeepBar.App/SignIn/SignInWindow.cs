@@ -25,6 +25,8 @@ internal sealed partial class SignInWindow : Window
     private readonly WebView2 _web = new();
     private readonly Grid _waiting;
     private readonly TextBlock _words;
+    private readonly Button _reload;
+    private readonly Func<string, string> _text;
     /// <summary>The last navigation that was allowed: the others end as cancelled, and that says nothing.</summary>
     private ulong _navigation;
     private readonly DispatcherQueueTimer _retry;
@@ -45,27 +47,35 @@ internal sealed partial class SignInWindow : Window
         }
     }
 
+    /// <summary>The words around the page, again when the language changes.</summary>
+    public void Speak()
+    {
+        Title = string.Format(_text("sign_in_to_08856b"), _site.Name);
+        AutomationProperties.SetName(_web, Title);
+        _reload.Content = _text("reload_69954b");
+        _words.Text = string.Format(_text("waiting_for_to_respond_this_can_take_a_few_secon_bda217"), _site.Name);
+    }
+
     /// <param name="folder">Where the browser may keep its working files. It is deleted when the browser ends.</param>
     /// <param name="done">Takes the address with the token, at most once.</param>
     /// <param name="failed">The browser cannot run.</param>
     public SignInWindow(MoodleSite site, string folder, Func<string, string> text, ElementTheme theme, Action<string> done, Action failed)
     {
-        (_site, _flow, _folder, _done, _failed) = (site, new(site), folder, done, failed);
-        Title = string.Format(text("sign_in_to_08856b"), site.Name);
+        (_site, _flow, _folder, _text, _done, _failed) = (site, new(site), folder, text, done, failed);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
 
-        var reload = new Button { Content = text("reload_69954b"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12, 8, 12, 8) };
+        var reload = _reload = new Button { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(12, 8, 12, 8) };
         AutomationProperties.SetAutomationId(reload, "signin.reload");
         reload.Click += (_, _) => { _flow.Restart(); Load(); };
         AutomationProperties.SetAutomationId(_web, "signin.page");
-        AutomationProperties.SetName(_web, Title);
 
-        _words = new TextBlock { Text = string.Format(text("waiting_for_to_respond_this_can_take_a_few_secon_bda217"), site.Name), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 };
+        _words = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, MaxWidth = 340 };
         AutomationProperties.SetLiveSetting(_words, AutomationLiveSetting.Polite);
         _waiting = new Grid
         {
             Children = { new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Children = { new ProgressRing { IsActive = true }, _words } } },
         };
+        Speak();
         Grid.SetRow(_web, 1);
         Grid.SetRow(_waiting, 1);
         var root = new Grid { RequestedTheme = theme, RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { reload, _web, _waiting } };

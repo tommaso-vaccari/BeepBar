@@ -58,7 +58,7 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
-        if (!redraw && before is not null && before with { Options = page.Options, Sync = turned, Updates = page.Updates } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;

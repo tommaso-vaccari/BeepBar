@@ -141,7 +141,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     public void SetLanguage(SettingsLanguage language)
     {
         bool taken = engine()?.SetLanguage(language == SettingsLanguage.It ? "it" : "en") == Status.Ok;
-        if (!taken && _shown is { } page) _draw?.Invoke(page); // the control already shows it
+        if (_shown is { } page) _draw?.Invoke(_shown = taken ? page with { Language = language } : page); // as Set below
     }
 
     public void SetPanel(PanelPreferences panel) => Do(() => host.SetPanel(panel));

@@ -389,7 +389,7 @@ struct EngineOrganizeTests {
         let h = s.h
         let clock = h.install.fakes.clock
         let attempts = h.snapshot.signIn.attempts
-        let announced = h.tap.count(.account)
+        let announced = await h.eventCount(.account)
         s.folders.set {
             $0.beforeAdmission = {
                 let waiting = clock.requestedDeadlines.count
@@ -401,7 +401,7 @@ struct EngineOrganizeTests {
                 clock.advance(by: 6)
                 await h.until { $0.lastRejection == .busy }
                 #expect(h.snapshot.signIn.attempts == attempts + 1 && h.snapshot.signIn.succeeded == nil)
-                #expect(h.tap.count(.account) == announced + 1)
+                #expect(await h.eventCount(.account) == announced + 1)
             }
         }
         try await s.apply()

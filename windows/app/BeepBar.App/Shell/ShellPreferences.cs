@@ -5,18 +5,24 @@ internal enum ShellTheme { System, Light, Dark }
 /// <summary>The course pane of Home, as the boards of Windows have it. The Mac has three others beside the column.</summary>
 internal enum HomeLayout { Column, Strip, Rows, Grid }
 
-/// <summary>The colours the app ships, in the Mac's order. The names are those of the Theme/Palette.*.xaml files.</summary>
-internal enum Palette { Politecnico, Classica, Carta, Nebbia, Nitido, Aurora }
+/// <summary>The colours the app ships, in the Mac's order, and the user's own. The names are those of the Theme/Palette.*.xaml files.</summary>
+internal enum Palette { Politecnico, Classica, Carta, Nebbia, Nitido, Aurora, Custom }
 
 /// <summary>What the app itself remembers on this computer: how it looks, and what it does without the engine.</summary>
 /// <param name="IsSetUp">The first run is over: a window can open before the engine has said so.</param>
 /// <param name="Language">The engine's setting, null until the user has one: the first texts come before the engine.</param>
+/// <param name="Custom">The user's own palette, also while another one is used.</param>
 /// <param name="ChecksForUpdates">As on the Mac, until the user says otherwise.</param>
-internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false, bool ChecksForUpdates = true, string? Language = null)
+internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false, bool ChecksForUpdates = true, string? Language = null, CustomPalette? Custom = null)
 {
     /// <summary>A value that this version does not know falls back alone, and the others stay.</summary>
-    public static ShellPreferences Load(string path) => PreferenceFile.Load<ShellPreferences>(path) is { } saved
-        ? new(Known(saved.Theme), Known(saved.Home), Known(saved.Palette), saved.IsSetUp, saved.ChecksForUpdates, saved.Language is "it" or "en" ? saved.Language : null) : new();
+    public static ShellPreferences Load(string path)
+    {
+        if (PreferenceFile.Load<ShellPreferences>(path) is not { } saved) return new();
+        var custom = CustomPalette.Known(saved.Custom);
+        var palette = saved.Palette == Palette.Custom && custom is null ? default : Known(saved.Palette);
+        return new(Known(saved.Theme), Known(saved.Home), palette, saved.IsSetUp, saved.ChecksForUpdates, saved.Language is "it" or "en" ? saved.Language : null, custom);
+    }
 
     private static T Known<T>(T value) where T : struct, Enum => Enum.IsDefined(value) ? value : default;
 

@@ -33,6 +33,7 @@ extension BeepbarEngine {
     func finishCourseWorkForTesting() async {
         await courseRuntime.rootTask?.value
         await courseRuntime.refreshTask?.value
+        await courseRuntime.savedListTask?.value
         await settleCourseListIO()
         await awaitScopeWrites()
     }
@@ -48,7 +49,10 @@ extension WeBeepAuthenticationController {
         await waitForRootChangeForTesting()
     }
 
-    func waitForCourseListWriteForTesting() async { await settleCoursesForTesting() }
+    func waitForCourseListWriteForTesting() async {
+        await courseListPruneForTesting?.value
+        await settleCoursesForTesting()
+    }
 
     /// The saved list read again, as a window that opens during a run reads it.
     func restoreSavedCourseListForTesting() async {

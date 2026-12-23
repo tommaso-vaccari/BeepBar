@@ -1069,6 +1069,7 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private var beforeRestoredSummaryPublicationForTesting: (@MainActor () async -> Void)?
     private var beforePendingChoicesForTesting: (@MainActor () async -> Void)?
     private var courseLoadTaskForTesting: Task<Void, Never>?
+    private(set) var courseListPruneForTesting: Task<Void, Never>?
     private var testDefaults: UserDefaults?
     /// Off in every test controller, so a test can turn automatic sync on, as users have it,
     /// without registering a real background activity on the Mac running the tests.
@@ -4153,11 +4154,16 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// age limit holds for a user who never opens the window.
     private func pruneExpiredCourseList() {
         guard !Self.isUIPreview else { return }
-        Task.detached(priority: .utility) { [courseListStore] in
+        let task = Task.detached(priority: .utility) { [courseListStore] in
             if await courseListStore.removeIfExpired() {
                 BeepbarLog.lifecycle.notice("Saved course list removed reason=expired")
             }
         }
+#if DEBUG
+        courseListPruneForTesting = task
+#else
+        _ = task
+#endif
     }
 
     /// Drops what this controller keeps for an account that is going away (sign-out, another
@@ -5563,7 +5569,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // meanwhile (`loadCourses`) starts now too.
         if courseListVisibilityDeferred, isWindowOpen {
             let generation = windowGeneration
-            Task { [weak self] in await self?.showCourseList(generation: generation) }
+            let task = Task { [weak self] () -> Void in await self?.showCourseList(generation: generation) }
+#if DEBUG
+            courseLoadTaskForTesting = task
+#else
+            _ = task
+#endif
         } else if isPreparingCourseList {
             loadCourses()
         }

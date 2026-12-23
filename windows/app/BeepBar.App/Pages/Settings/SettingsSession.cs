@@ -19,6 +19,8 @@ internal sealed class SettingsHost
     public required Action<ShellTheme> SetTheme { get; init; }
     public required Action<Palette> SetPalette { get; init; }
     public required Action ShowFolder { get; init; }
+    /// <summary>Null when the user cancels.</summary>
+    public required Func<Task<string?>> PickFolder { get; init; }
     public required Action OpenWindowsStartup { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
 }
@@ -27,8 +29,9 @@ internal sealed class SettingsHost
 internal sealed record SettingsAccount(string Platform, string Name, string Detail, AccountState State, bool IsBusy, string? SignIn, bool CanSignOut);
 
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
+/// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -38,16 +41,16 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     private Action<SettingsPage>? _draw;
     private SettingsPage? _shown;
     public SettingsTab Tab { get; private set; }
-    private string? _root;
+    private string? _root, _rootError;
     private MoodleSite _site = MoodleSite.With(null);
-    private bool _loginFailed, _signOutHeld, _signInFailed;
+    private bool _loginFailed, _signOutHeld, _signInFailed, _folderHeld, _picking;
 
     /// <summary>This window has the keyboard.</summary>
     public bool IsActive { get; private set; } = true;
 
     public void Open(Action<SettingsPage> draw)
     {
-        (_draw, _shown, _loginFailed, _signOutHeld) = (draw, null, false, false); // a sign-in may have failed before the page was there
+        (_draw, _shown, _loginFailed, _signOutHeld, _folderHeld) = (draw, null, false, false, false); // a sign-in may have failed before the page was there
         ReadRoot();
         Refresh();
     }
@@ -60,8 +63,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
     public void Published(int kind)
     {
-        if (_draw is null || kind is not (EngineEventKind.Settings or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
-        if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
+        if (_draw is null || kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
+        if (kind == EngineEventKind.RunEnded) _signOutHeld = _folderHeld = false;
         if (kind == EngineEventKind.Account) _signInFailed = false;
         ReadRoot();
         Refresh();
@@ -78,7 +81,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed) = (tab, false, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _folderHeld) = (tab, false, false, false, false);
         Refresh();
     }
 
@@ -92,6 +95,20 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     public void SetTheme(ShellTheme theme) => Do(() => host.SetTheme(theme));
     public void SetPalette(Palette palette) => Do(() => host.SetPalette(palette));
     public void ShowFolder() => host.ShowFolder();
+
+    /// <summary>From the panel too. The engine publishes the folder, or why it cannot be used.</summary>
+    public async void ChooseFolder()
+    {
+        if (_picking) return;
+        _picking = true;
+        try
+        {
+            if (await host.PickFolder() is { } folder) _folderHeld = engine()?.SetRoot(folder) == Status.Busy;
+        }
+        finally { _picking = false; }
+        Refresh();
+    }
+
     /// <summary>From the panel too, before the page has read anything.</summary>
     public void SignIn()
     {
@@ -130,10 +147,15 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
+
+    private string FolderDetail() =>
+        _folderHeld ? text("stop_syncing_before_changing_folders_45263a")
+        : _rootError is { Length: > 0 } reason ? reason
+        : text(_root is { Length: > 0 } ? "SettingsFolderDetail" : "beepbar_will_create_a_subfolder_for_each_enabled_09ef28");
 
     private SettingsAccount ReadAccount()
     {
@@ -157,8 +179,9 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     private void ReadRoot()
     {
         SettingsModel? model = null;
-        try { engine()?.Read(0, out model); }
+        CoursesModel? courses = null;
+        try { engine()?.Read(0, out model); engine()?.Read(0, out courses); }
         catch (JsonException error) { Debug.WriteLine(error); }
-        (_root, _site) = (model?.RootPath, MoodleSite.With(model?.MoodleSite));
+        (_root, _rootError, _site) = (model?.RootPath, courses?.RootError, MoodleSite.With(model?.MoodleSite));
     }
 }

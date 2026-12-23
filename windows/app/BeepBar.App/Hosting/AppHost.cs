@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
 using Microsoft.Windows.ApplicationModel.Resources;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
 
 namespace BeepBar.App;
@@ -124,7 +125,7 @@ internal sealed partial class AppHost
                 Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
                 SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
                 OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
-                SignIn = SignIn,
+                SignIn = SignIn, PickFolder = PickFolder,
             }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
             var view = new ShellView(_shell, _home, _news, _course, _settings, _strings.GetString, Perform, _look, SetTheme, SetLayout);
             _shell.Open();
@@ -194,7 +195,12 @@ internal sealed partial class AppHost
                 _settings?.Show(SettingsTab.Account);
                 _settings?.SignIn();
                 return true;
-            case PanelCommand.SignInPolimi or PanelCommand.ChooseFolder: OpenWindow(new(ShellPageKind.Settings)); return false;
+            case PanelCommand.ChooseFolder:
+                OpenWindow(new(ShellPageKind.Settings));
+                _settings?.Show(SettingsTab.General);
+                _settings?.ChooseFolder();
+                return true;
+            case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
         }
     }
@@ -300,6 +306,17 @@ internal sealed partial class AppHost
     {
         _look = _look with { Home = layout };
         _look.Save(LookFile);
+    }
+
+    private async Task<string?> PickFolder()
+    {
+        if (_main is not { } window) return null;
+        try
+        {
+            var picker = new FolderPicker(window.AppWindow.Id) { CommitButtonText = _strings.GetString("SettingsFolderPick") };
+            return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
+        }
+        catch (COMException error) { Debug.WriteLine(error); return null; } // the window closed under it
     }
 
     private async void OpenFolder()

@@ -15,8 +15,11 @@ public sealed class SettingsSessionTests : IDisposable
     private readonly List<MoodleSite> _signIns = [];
     private SettingsOptions _options = new(LoginItemStatus.NotRegistered, true, new(), ShellTheme.System, Palette.Politecnico);
     private LoginItemChange _change = LoginItemChange.Done;
+    private Task<string?> _pick = Task.FromResult<string?>(@"D:\Corsi");
+    private readonly List<string> _roots = [];
+    private int _rootStatus = Status.Ok;
 
-    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { SetRoot = path => { _roots.Add(path); return _rootStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> FixtureDocuments()
@@ -41,6 +44,7 @@ public sealed class SettingsSessionTests : IDisposable
             ShowFolder = () => { },
             OpenWindowsStartup = () => { },
             SignIn = _signIns.Add,
+            PickFolder = () => _pick,
         }, @"C:\Users\studente");
         if (open) session.Open(_drawn.Add);
         return session;
@@ -58,6 +62,62 @@ public sealed class SettingsSessionTests : IDisposable
         _documents[(Model.Settings, 0)] = settings.ToJsonString();
         session.Published(EngineEventKind.Settings);
         Assert.Null(Shown.Folder);
+    }
+
+    private void Change(int model, string key, JsonNode? value)
+    {
+        var document = JsonNode.Parse(_documents[(model, 0)])!;
+        document[key] = value;
+        _documents[(model, 0)] = document.ToJsonString();
+    }
+
+    [Fact]
+    public void The_chosen_folder_goes_to_the_engine_as_it_is()
+    {
+        var session = Session();
+        Assert.Equal("SettingsFolderDetail", Shown.FolderDetail);
+        session.ChooseFolder();
+        _pick = Task.FromResult<string?>(null); // cancelled
+        session.ChooseFolder();
+        Assert.Equal([@"D:\Corsi"], _roots);
+        Assert.Single(_drawn);
+    }
+
+    [Fact]
+    public void Only_one_picker_is_open_at_a_time()
+    {
+        var open = new TaskCompletionSource<string?>();
+        _pick = open.Task;
+        var session = Session();
+        session.ChooseFolder();
+        _pick = Task.FromResult<string?>(@"E:\Altro");
+        session.ChooseFolder();
+        open.SetResult(@"D:\Corsi");
+        Assert.Equal([@"D:\Corsi"], _roots);
+    }
+
+    [Fact]
+    public void A_sync_holds_the_change_of_folder_until_it_ends()
+    {
+        _rootStatus = Status.Busy;
+        var session = Session();
+        session.ChooseFolder();
+        Assert.Equal("stop_syncing_before_changing_folders_45263a", Shown.FolderDetail);
+        session.Published(EngineEventKind.RunEnded);
+        Assert.Equal("SettingsFolderDetail", Shown.FolderDetail);
+    }
+
+    [Fact]
+    public void A_refused_folder_says_the_engine_s_reason()
+    {
+        var session = Session();
+        Change(Model.Courses, "rootError", "Serve un disco NTFS.");
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal("Serve un disco NTFS.", Shown.FolderDetail);
+        Change(Model.Courses, "rootError", null);
+        Change(Model.Settings, "rootPath", null);
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal((null, "beepbar_will_create_a_subfolder_for_each_enabled_09ef28"), (Shown.Folder, Shown.FolderDetail));
     }
 
     [Fact]

@@ -100,7 +100,8 @@
   <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Scegli una cartella di esempio per l’anteprima.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
   <data name="OnboardingPreviewRecordings" xml:space="preserve"><value>Collega le registrazioni di prova</value><comment>Confirmation for the optional recordings fixture</comment></data>
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?</value><comment>Windows device wording for first run</comment></data>
-  <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
+  <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
+  <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Resta nell’area di notifica e controlla le novità.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginFailed" xml:space="preserve"><value>Non è stato possibile cambiare l’avvio al login.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginNotInstalled" xml:space="preserve"><value>Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

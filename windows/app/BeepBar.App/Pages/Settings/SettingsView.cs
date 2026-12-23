@@ -96,7 +96,8 @@ internal sealed partial class SettingsView : UserControl
         Card("open_beepbar_at_login_4b4c8a", page.LoginDetail, page.LoginNeedsWindows ? Look.Line(12, Button("SettingsOpenWindows", "settings.login.windows", _session.OpenWindowsStartup), login) : login);
 
         Title("materials_folder_2802cb");
-        var folder = Card(null, page.Folder is null ? null : _text("SettingsFolderDetail"), page.Folder is null ? null : Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), page.Folder ?? _text("no_folder_chosen_2e61c6"));
+        var choose = Button(page.Folder is null ? "choose_folder_73a02e" : "change_1a6c2e", "settings.folder.choose", _session.ChooseFolder);
+        var folder = Card(null, page.FolderDetail, page.Folder is null ? choose : Look.Line(8, Button("show_fe2dfe", "settings.folder.show", _session.ShowFolder), choose), page.Folder ?? _text("no_folder_chosen_2e61c6"));
         ToolTipService.SetToolTip(folder, page.FolderPath);
 
         Title("SettingsPanel");

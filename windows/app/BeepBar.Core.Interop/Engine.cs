@@ -73,6 +73,8 @@ public sealed unsafe class Engine : IDisposable
     public int CompleteLogin(string callbackUrl) => _disposed ? Status.State : _native.AccountCompleteLogin(_handle.DangerousGetHandle(), callbackUrl);
     /// <summary>Forgets the token. E_BUSY while a sync runs.</summary>
     public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
+    /// <summary>Asks for another courses folder. E_BUSY while a sync runs. SETTINGS shows the folder once it is adopted, COURSES why it was not.</summary>
+    public int SetRoot(string absolutePath) => _disposed ? Status.State : _native.RootSet(_handle.DangerousGetHandle(), absolutePath);
     /// <summary>Every pending notification up to this id has been handed to Windows. The engine drops them.</summary>
     public int AcknowledgeNotifications(long upToId) => _disposed ? Status.State : _native.EngineNotificationsAck(_handle.DangerousGetHandle(), upToId);
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>

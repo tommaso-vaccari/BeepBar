@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "step": "preview",
+    "current": "webeep",
+    "target": "week",
+    "choices": [
+      {
+        "layout": "module",
+        "isCurrent": false,
+        "isRecommended": true,
+        "isEnabled": false
+      },
+      {
+        "layout": "week",
+        "isCurrent": false,
+        "isRecommended": false,
+        "isEnabled": true
+      },
+      {
+        "layout": "webeep",
+        "isCurrent": true,
+        "isRecommended": false,
+        "isEnabled": true
+      }
+    ],
+    "moduleNames": [],
+    "moveEditedFiles": true,
+    "isLoading": false,
+    "problem": "Il corso, la cartella o l'account sono cambiati nel frattempo: questo risultato non vale più. Riapri «Organizza le cartelle…».",
+    "plan": null,
+    "canApply": false,
+    "movedFiles": 0,
+    "previous": null,
+    "isCommitted": false
+  }
+}

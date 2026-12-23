@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "step": "moving",
+    "current": "webeep",
+    "target": "week",
+    "choices": [
+      {
+        "layout": "module",
+        "isCurrent": false,
+        "isRecommended": true,
+        "isEnabled": false
+      },
+      {
+        "layout": "week",
+        "isCurrent": false,
+        "isRecommended": false,
+        "isEnabled": false
+      },
+      {
+        "layout": "webeep",
+        "isCurrent": true,
+        "isRecommended": false,
+        "isEnabled": false
+      }
+    ],
+    "moduleNames": [
+      "Slides",
+      "Esercizi"
+    ],
+    "moveEditedFiles": true,
+    "isLoading": true,
+    "problem": null,
+    "plan": {
+      "id": 3,
+      "layout": "week",
+      "movingFiles": 5,
+      "trackedFiles": 8,
+      "summary": "5 di 8 file cambiano cartella. Nessun file viene riscaricato e restano tutti sincronizzati.",
+      "notes": [],
+      "before": [
+        {
+          "name": "Esercizi",
+          "count": 2
+        },
+        {
+          "name": "NAML",
+          "count": 1
+        },
+        {
+          "name": "Settimana 01",
+          "count": 1
+        },
+        {
+          "name": "Slides",
+          "count": 4
+        }
+      ],
+      "after": [
+        {
+          "name": "Esercizi",
+          "count": 1,
+          "files": [
+            {
+              "name": "miei appunti.md",
+              "isMoved": false
+            }
+          ],
+          "more": 0
+        },
+        {
+          "name": "NAML",
+          "count": 1,
+          "files": [
+            {
+              "name": "programma.pdf",
+              "isMoved": false
+            }
+          ],
+          "more": 0
+        },
+        {
+          "name": "Settimana 01",
+          "count": 5,
+          "files": [
+            {
+              "name": "lezione-1.pdf",
+              "isMoved": true
+            },
+            {
+              "name": "lezione-2.pdf",
+              "isMoved": true
+            },
+            {
+              "name": "es1.zip",
+              "isMoved": true
+            }
+          ],
+          "more": 2
+        },
+        {
+          "name": "Settimana 10",
+          "count": 1,
+          "files": [
+            {
+              "name": "lezione-10.pdf",
+              "isMoved": true
+            }
+          ],
+          "more": 0
+        }
+      ]
+    },
+    "canApply": false,
+    "movedFiles": 2,
+    "previous": null,
+    "isCommitted": true
+  }
+}

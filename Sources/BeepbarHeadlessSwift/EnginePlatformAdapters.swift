@@ -34,7 +34,7 @@ extension EngineEnvironment {
                 services.runner(
                     apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
             },
-            materials: services.materials())
+            materials: services.materials(), courseFolders: { services.folders(apiClient: WeBeepAPIClient(policy: $0.serverPolicy)) })
     }
 }
 

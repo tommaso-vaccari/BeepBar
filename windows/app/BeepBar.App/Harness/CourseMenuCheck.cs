@@ -23,7 +23,7 @@ internal sealed class CourseMenuCheck(ShellView view, ShellSession session, Cour
     public async Task RunAsync()
     {
         var before = new Dictionary<(int Model, long Argument), string>(context.Documents);
-        context.Folders = (name, arguments) => { _commands.Add($"{name}({string.Join(", ", arguments)})"); return Status.Ok; };
+        context.Folders = (name, arguments) => { if (name != "CourseShowFiles") _commands.Add($"{name}({string.Join(", ", arguments)})"); return Status.Ok; };
 
         var row = Row("Numerical Analysis for Machine Learning");
         var items = await MenuOf(row);

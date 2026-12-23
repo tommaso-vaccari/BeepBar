@@ -64,6 +64,9 @@ internal sealed partial class ShellView
         }
     }
 
+    /// <summary>The menu of a file on the page that is shown, for the boards.</summary>
+    internal MenuFlyout? FileMenu(CourseFileRow file) => Look.Below(this).OfType<CourseView>().Single().Menu(file);
+
     /// <summary>«Mostra in Esplora file» also without the menu, for the row that has the keyboard.</summary>
     private void AddRevealKey(NavigationViewItem item, long id)
     {
@@ -92,6 +95,14 @@ internal sealed partial class ShellView
             _session.Go(ShellPage.Course(id)); // Home until the engine has it
             return true;
         });
+
+    /// <summary>False when another dialog is open: the name goes back to its field.</summary>
+    private bool AskExtension(string name)
+    {
+        if (IsDialogOpen) return false;
+        Ask(_text("change_the_file_extension_640640"), _text("the_file_may_open_in_a_different_app_or_stop_ope_3d9707"), "change_extension_4219bf", () => _course.Shown?.CanEdit == true, _course.ConfirmExtension);
+        return true;
+    }
 
     private string Named(string key, string name) => string.Format(CultureInfo.CurrentCulture, _text(key), name);
 

@@ -58,6 +58,7 @@ internal sealed partial class ShellView : UserControl
     {
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
         (_organize, _modules, _menus) = (organize, modules, menus);
+        _course.AskExtension = AskExtension;
         InitializeComponent();
         ShowTheme(look.Theme);
 

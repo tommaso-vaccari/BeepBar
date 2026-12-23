@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace BeepBar.App;
 
@@ -57,6 +58,10 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
 
+        await FilesAsync(files);
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
+
         ((Button)Find("course.materials.sort[2]")!).Focus(FocusState.Keyboard);
         session.Sort(FileSort.Size);
         Expect(ReferenceEquals(Focused(), Find("course.materials.sort[2]")), "the title of a column keeps the keyboard");
@@ -65,10 +70,11 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         session.ToggleExcluded();
         files.ScrollIntoView(files.Items[^1]);
         Expect(Find("course.materials.excluded.title") is ListViewItem { IsEnabled: false }, "the excluded files are under their title");
+        Expect(Find("course.materials.again") is Button { IsEnabled: true, ActualWidth: > 60 }, "each with a button that downloads it again");
         session.ToggleExcluded();
 
-        Change(course => (course["files"], course["materials"]!["isLoaded"]) = (new JsonArray(), false));
-        Expect(Find("course.materials.openFolder") is Button && files.Items.Count == 0, "files that the engine did not list are in their folder");
+        Change(course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["problem"]) = (new JsonArray(), false, new JsonObject { ["kind"] = "failed", ["text"] = "Cartella non leggibile." }));
+        Expect(Find("course.materials.openFolder") is Button && files.Items.Count == 0, "files that the engine could not list are in their folder");
         context.Documents[Course] = before;
 
         Change(course => course["files"] = new JsonArray([.. Enumerable.Range(0, 3000).Select(i => { var file = course["files"]![0]!.DeepClone(); (file["id"], file["name"], file["path"]) = ($"f{i}", $"{i:0000}.pdf", $"Slide/{i:0000}.pdf"); return file; })]));
@@ -117,6 +123,59 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         if (_failures.Count > 0) throw new InvalidOperationException("The page of a course does not do this:\n" + string.Join('\n', _failures));
 
         object Row(int index) => session.Shown!.Files[index];
+    }
+
+    /// <summary>The name in its row, the keys, the menu, where a file can be dropped, and the message.</summary>
+    private async Task FilesAsync(CourseList files)
+    {
+        var page = Below(view).OfType<CourseView>().Single();
+        CourseFileRow File(string id) => session.Shown!.Files.First(file => file.Id == id);
+        ListViewItem Container(string name) => Below(files).OfType<ListViewItem>().First(item => Name(item).StartsWith(name, StringComparison.Ordinal));
+
+        Container("Lecture 16").Focus(FocusState.Keyboard);
+        Expect(files.Press!(File("l16"), VirtualKey.F2, VirtualKeyModifiers.None), "F2 is a key of a file");
+        await Later();
+        Expect(Find("course.materials.rename") is TextBox { SelectedText: "Lecture 16 - Adam" } && Focused() is TextBox, "F2 puts the keyboard in the name, on all but the extension");
+        session.CancelRename();
+        Expect(Find("course.materials.rename") is null && Focused() is ListViewItem back && Name(back).StartsWith("Lecture 16", StringComparison.Ordinal), $"Esc gives the keyboard back to the row, not to {Focused()}");
+        session.StartRename(File("l16"));
+        await Later();
+        ((TextBox)Find("course.materials.rename")!).Text = "Adam.pdf";
+        await Later();
+        session.SubmitRename();
+        Expect(session.RenameText == "Adam.pdf" && Find("course.materials.rename") is null && Focused() is ListViewItem, "Enter closes the field and leaves the keyboard in the list");
+        Change(course => (course["generation"], course["materials"]!["problem"]) = (99, new JsonObject { ["kind"] = "failed", ["text"] = "Esiste già." }));
+        await Later();
+        Expect(Find("course.materials.rename") is TextBox { Text: "Adam.pdf" } && Find("course.problem") is InfoBar { IsOpen: true, Message: "Esiste già." }, "a name that cannot be used comes back with the reason");
+        session.CancelRename();
+        session.HideProblem();
+        Expect(Find("course.problem") is not InfoBar { Visibility: Visibility.Visible }, "the reason can be put away");
+
+        var words = page.Menu(File("l22"))!.Items.OfType<MenuFlyoutItem>().Select(item => item.Text).ToArray();
+        Expect(words is ["Apri", "Mostra in Esplora file", "Rinomina", "Sposta in", "Cartella del corso", "Esercitazioni", "Problem set", "Esami", "I tuoi file", "Copia il percorso", "Sposta nel Cestino"], $"the menu of a file, not {string.Join(" | ", words)}");
+        var folder = session.Shown!.Files.First(file => file is { Id: null, Name: "Esercitazioni" });
+        Expect(page.DropOn(File("l22"), folder) is { Key: "folder Esercitazioni", Caption: "Sposta in Esercitazioni" } && page.DropOn(File("l22"), File("l23")) is null, "a file can be dropped on another folder, not on its own");
+        files.Mark(page.DropOn(File("l22"), folder));
+        Expect(Container("Esercitazioni").ContentTemplateRoot is Border { BorderThickness.Top: 1 }, "that folder is marked");
+        files.Mark(null);
+        Expect(Container("Esercitazioni").ContentTemplateRoot is Border { BorderThickness.Top: 0 }, "until the file is dropped");
+
+        Container("Lecture 16").Focus(FocusState.Keyboard);
+        Expect(files.Press(File("l16"), VirtualKey.Delete, VirtualKeyModifiers.None), "Canc is a key of a file");
+        Change(course =>
+        {
+            course["files"]!.AsArray().First(file => (string)file!["id"]! == "l16")!["state"] = "excluded";
+            (course["materials"]!["problem"], course["materials"]!["undo"]) = (null, new JsonObject { ["text"] = "nel Cestino", ["depth"] = 1 });
+        });
+        Expect(Find("course.toast.button") is Button button && Name(button) == "Scarica di nuovo" && page.IsToastRunning, "the message offers the file again, for a while");
+        Expect(Focused() is ListViewItem following && Name(following).StartsWith("Lecture 22", StringComparison.Ordinal), $"the keyboard goes to the file that follows, not to {Focused()}");
+        ((Button)Find("course.toast.button")!).Focus(FocusState.Keyboard);
+        Expect(!page.IsToastRunning, "the message stays while the keyboard is on it");
+        Container("Lecture 22").Focus(FocusState.Keyboard);
+        await Later();
+        Expect(page.IsToastRunning, "and goes some time after");
+        session.HideToast();
+        Expect(Find("course.toast") is not Border { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
     }
 
     private Task Later()

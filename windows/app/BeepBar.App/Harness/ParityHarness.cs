@@ -75,6 +75,46 @@ internal static partial class ParityHarness
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
         ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
         ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
+        ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
+        {
+            var flyout = new MenuFlyout();
+            var made = view.FileMenu(course.Shown!.Files.First(file => file.Id == "l22"))!;
+            foreach (var item in made.Items.ToArray())
+            {
+                made.Items.Remove(item);
+                flyout.Items.Add(item);
+            }
+            return ShowMenuAsync(view, flyout, 900, 330);
+        }),
+        ["WinCourseRename"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (_, course, _) =>
+        {
+            course.StartRename(course.Shown!.Files.First(file => file.Id == "l23"));
+            return Task.CompletedTask;
+        }),
+        ["WinCourseTrash"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (_, course, context) =>
+        {
+            Trashed(course, context);
+            return Task.CompletedTask;
+        }),
+        ["WinCourseTrashDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (_, course, context) =>
+        {
+            Trashed(course, context);
+            return Task.CompletedTask;
+        }),
+        // Under the fold on the boards.
+        ["CourseExcludedRows"] = Shell(state: "WinCourse", page: ShellPage.Course(101), excluded: true, files: (view, _, _) =>
+        {
+            var files = Look.Below(view).OfType<CourseList>().Last();
+            files.ScrollIntoView(files.Items[^1]);
+            return Task.CompletedTask;
+        }),
+        ["WinCourseDrag"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
+        {
+            var page = Look.Below(view).OfType<CourseView>().Single();
+            var files = Look.Below(page).OfType<CourseList>().Last();
+            files.Mark(page.DropOn(course.Shown!.Files.First(file => file.Id == "l16"), course.Shown.Files.First(file => file is { Id: null, Name: "Esercitazioni" })));
+            return Task.CompletedTask;
+        }),
         ["WinMenuFile"] = Shell(state: "WinCourse", page: ShellPage.Course(101), menu: (101, 720, 98)),
         ["WinUnsync"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
         ["WinUnsyncDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
@@ -110,7 +150,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, Action<ShellView>? question = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -168,6 +208,8 @@ internal static partial class ParityHarness
             view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, rows.SetResult);
             await rows.Task;
             view.UpdateLayout();
+            if (files is not null) await files(view, course, context);
+            view.UpdateLayout();
         };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
@@ -185,11 +227,29 @@ internal static partial class ParityHarness
     /// <summary>A menu is a window of its own, which a capture does not have: here its picture is laid over the page, on a plain ground.</summary>
     private static async Task ShowMenuAsync(ShellView view, (long Course, double X, double Y) menu, bool onPage)
     {
-        var flyout = new MenuFlyout { AreOpenCloseAnimationsEnabled = false };
+        var flyout = new MenuFlyout();
         flyout.Opening += (_, _) => view.FillCourseMenu(flyout, menu.Course, onPage);
+        await ShowMenuAsync(view, flyout, menu.X, menu.Y);
+    }
+
+    /// <summary>What the engine publishes when a file has gone to the Recycle Bin.</summary>
+    private static void Trashed(CourseSession session, ParityContext context)
+    {
+        var file = session.Shown!.Files.First(file => file.Name == "Problem set 8.pdf");
+        session.Trash(file);
+        var course = System.Text.Json.Nodes.JsonNode.Parse(context.Documents[(Model.Course, 101)])!;
+        course["files"]!.AsArray().First(other => (string)other!["id"]! == file.Id)!["state"] = "excluded";
+        course["materials"]!["undo"] = new System.Text.Json.Nodes.JsonObject { ["text"] = "«Problem set 8.pdf» nel Cestino · non verrà più scaricato", ["depth"] = 1 };
+        context.Documents[(Model.Course, 101)] = course.ToJsonString();
+        session.Published(EngineEventKind.Courses);
+    }
+
+    private static async Task ShowMenuAsync(ShellView view, MenuFlyout flyout, double x, double y)
+    {
+        flyout.AreOpenCloseAnimationsEnabled = false;
         var shown = new TaskCompletionSource();
         flyout.Opened += (_, _) => shown.TrySetResult();
-        flyout.ShowAt(view, new Windows.Foundation.Point(menu.X, menu.Y));
+        flyout.ShowAt(view, new Windows.Foundation.Point(x, y));
         await shown.Task;
         var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<MenuFlyoutPresenter>().Single();
         var picture = new RenderTargetBitmap();
@@ -198,7 +258,7 @@ internal static partial class ParityHarness
         var over = new Border
         {
             Child = new Image { Source = picture, Width = presenter.ActualWidth, Height = presenter.ActualHeight }, Background = look.Brush("LayerSolid"), CornerRadius = Look.Radius,
-            BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(menu.X, menu.Y, 0, 0),
+            BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(x, y, 0, 0),
         };
         flyout.Hide();
         Grid.SetRowSpan(over, 2);

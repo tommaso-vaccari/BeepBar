@@ -14,7 +14,8 @@ struct EngineShimAccountTests {
 
     @Test func completeLoginStoresTheTokenAndSignOutForgetsIt() async throws {
         let harness = ShimHarness()
-        harness.fakes.validator.answer("fake-token", .success(FakeAccountValidator.info(userID: 7)))
+        harness.fakes.validator.answer("fake-token", .success(WeBeepSiteInfo(
+            userID: 7, siteURL: URL(string: "https://example.invalid")!, availableFunctions: [], fullName: "Mario Rossi")))
         let engine = try harness.create()
         try await harness.settle(engine)
         let events = try harness.record(engine)
@@ -24,6 +25,7 @@ struct EngineShimAccountTests {
         try await harness.until(engine, events, .account) { $0["state"] as? String == "connected" }
         #expect(harness.fakes.credentials.stored == "fake-token")
         #expect(harness.read(engine, .account)?["userId"] as? Int == 7)
+        #expect(harness.read(engine, .account)?["displayName"] as? String == "Mario Rossi")
 
         #expect(beepbarAccountSignOut(engine) == ok)
         try await harness.until(engine, events, .account) { $0["state"] as? String == "notConnected" }

@@ -46,11 +46,45 @@ internal static class Updater
         WinSparkle.SetAppDetails("BeepBar", "BeepBar", version);
         WinSparkle.SetLanguage(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en");
         // Set, not left unset: WinSparkle would otherwise ask on the second start. The Mac checks by default.
+#if BEEPBAR_UPDATE_TEST
+        WinSparkle.SetAutomaticChecks(0); // only the check below: a periodic one would open a second window
+#else
         WinSparkle.SetAutomaticChecks(1);
+#endif
         WinSparkle.SetCheckInterval(IntervalSeconds);
         WinSparkle.SetRunInstallerCallback(&OnDownloaded);
         WinSparkle.Init();
+#if BEEPBAR_UPDATE_TEST
+        StartTest();
+#endif
     }
+
+#if BEEPBAR_UPDATE_TEST
+    /// <summary>One check that installs what it finds; its outcomes are appended to the file the test watches.</summary>
+    private static unsafe void StartTest()
+    {
+        // The version relaunched after a failed install must not try the same feed again.
+        if (s_testLog is null || Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal)) return;
+        WinSparkle.SetErrorCallback(&OnError);
+        WinSparkle.SetNoUpdateCallback(&OnNoUpdate);
+        Report("check");
+        WinSparkle.CheckAndInstall();
+    }
+
+    private static readonly string? s_testLog = Environment.GetEnvironmentVariable("BEEPBAR_TEST_UPDATE_LOG");
+
+    private static void Report(string outcome)
+    {
+        try { File.AppendAllText(s_testLog!, $"{outcome} {typeof(Updater).Assembly.GetName().Version!.ToString(3)} {Environment.ProcessId}{Environment.NewLine}"); }
+        catch (Exception error) { Debug.WriteLine(error); }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnError() => Report("error");
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnNoUpdate() => Report("no-update");
+#endif
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static unsafe int OnDownloaded(char* path)
@@ -58,6 +92,9 @@ internal static class Updater
         try
         {
             if (s_downloaded is not { } downloaded) return -1;
+#if BEEPBAR_UPDATE_TEST
+            if (s_testLog is not null) Report("downloaded");
+#endif
             downloaded(new string(path));
             return 1; // WinSparkle must not run it: the app is still running
         }

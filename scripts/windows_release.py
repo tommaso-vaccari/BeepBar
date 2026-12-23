@@ -292,7 +292,7 @@ def appcast(args: argparse.Namespace) -> None:
         verify(public, path, signature)
         items.append({
             "arch": arch, "signature": signature, "length": path.stat().st_size,
-            "url": f"https://github.com/{args.repository}/releases/download/{args.tag}/{path.name}",
+            "url": f"{args.download_base or f'https://github.com/{args.repository}/releases/download/{args.tag}'}/{path.name}",
             "installer_arguments": args.installer_arguments,
         })
     if len({item["arch"] for item in items}) != len(items):
@@ -329,6 +329,7 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--key-env", help="environment variable holding the Sparkle private key; omit for an ephemeral key")
     a.add_argument("--info-plist", default=str(Path(__file__).resolve().parents[1] / "App/Info.plist"))
     a.add_argument("--installer-arguments", help="sparkle:installerArguments, once the enclosure is an installer")
+    a.add_argument("--download-base", help="URL the archives are served from, for the update test's local feed")
     a.add_argument("--output", required=True)
     a.set_defaults(run=appcast)
     args = parser.parse_args(argv)

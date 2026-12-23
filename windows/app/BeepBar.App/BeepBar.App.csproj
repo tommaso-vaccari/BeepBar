@@ -24,6 +24,8 @@
     <BeepBarUpdateKey Condition="'$(BeepBarUpdateKey)' == ''">MuhLUDcKP0PlrwcTowmYFg4oouSn9FVcfs2L19x0X7E=</BeepBarUpdateKey>
     <!-- Hosting/Program.cs is the entry point: single instance before XAML loads. -->
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Only the update test (scripts/windows/smoke-update.ps1) sets this: the app checks and installs on its own. -->
+    <DefineConstants Condition="'$(BeepBarUpdateTest)' == 'true'">$(DefineConstants);BEEPBAR_UPDATE_TEST</DefineConstants>
     <DefineConstants Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_STANDALONE_PREVIEW</DefineConstants>
     <DefineConstants Condition="'$(BeepBarHybridPreview)' == 'true' and '$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_HYBRID_PREVIEW</DefineConstants>
     <!-- BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll must sit next to the exe. Nothing copies them yet: until #463 do it by hand (or the CI step that prepares BEEPBAR_CORE_DIR for the tests). -->

@@ -5,7 +5,9 @@
 param(
     [ValidateSet('x64', 'arm64')] [string]$Arch = 'x64',
     [Parameter(Mandatory)] [string[]]$Version,
-    [Parameter(Mandatory)] [string]$OutputDir
+    [Parameter(Mandatory)] [string]$OutputDir,
+    # Extra MSBuild properties of the app, "Name=value": the update test's feed and key.
+    [string[]]$Property = @()
 )
 
 Set-StrictMode -Version Latest
@@ -27,7 +29,7 @@ swift build -c release --product BeepbarCore @swiftFlags
 $core = swift build -c release --show-bin-path @swiftFlags
 
 $platform = $Arch -eq 'arm64' ? 'ARM64' : 'x64'
-dotnet publish windows/app/BeepBar.App -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) -o $payload
+dotnet publish windows/app/BeepBar.App -p:Platform=$platform -c Release -r "win-$Arch" -p:Version=$($Version[0]) @($Property | ForEach-Object { "-p:$_" }) -o $payload
 
 # Restarts BeepBar after an update (#475). Static CRT: it runs from a folder with nothing else in it.
 $helperObjects = New-Item -ItemType Directory -Force (Join-Path $out 'helper-obj') | ForEach-Object FullName

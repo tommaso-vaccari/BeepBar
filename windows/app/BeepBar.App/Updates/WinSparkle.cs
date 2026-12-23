@@ -42,6 +42,20 @@ internal static unsafe partial class WinSparkle
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Init();
 
+#if BEEPBAR_UPDATE_TEST
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_error_callback")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetErrorCallback(delegate* unmanaged[Cdecl]<void> callback);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_set_did_not_find_update_callback")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void SetNoUpdateCallback(delegate* unmanaged[Cdecl]<void> callback);
+
+    [LibraryImport(Library, EntryPoint = "win_sparkle_check_update_with_ui_and_install")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void CheckAndInstall();
+#endif
+
     [LibraryImport(Library, EntryPoint = "win_sparkle_cleanup")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Cleanup();

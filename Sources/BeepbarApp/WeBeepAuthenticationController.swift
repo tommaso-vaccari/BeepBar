@@ -1122,7 +1122,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         _ = recordings
         accountState = hasStoredCredential ? .connected : .notConnected
         setSyncState(.starting)
-        let rootURL = self.rootURL
         let credential: LaunchCredential = settings.hasStoredCredential ? .present
             : (settings.credentialUnavailable ? .unavailable(.write) : .absent)
         bootstrapTask = Task { [weak self] in
@@ -1453,6 +1452,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             // Written by the engine.
             accountState = operationDefaults.bool(forKey: Self.credentialExpiredKey) ? .expired : .connected
             publishSyncState(engineHost.engine.snapshot().sync.phase)
+            // What the engine already holds sends no change: choices and their rows.
+            applyChoices(engineHost.engine.snapshot().choices)
             configureBackgroundScheduler()
         case .absent:
             siteInfo = nil

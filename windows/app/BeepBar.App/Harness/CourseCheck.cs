@@ -48,6 +48,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         string[] Menu() => ShellCheck.Menu(shellView);
         string[] filters = ["Lezioni", "Da fare *", "Tutte", "Materiali", "Tutti *", "Nuovi", "Tuoi", "Mostra i file esclusi", "Tema dell'app"];
         Expect(Menu().Take(filters.Length).SequenceEqual(filters) && !Menu().Contains("Disposizione dei corsi"), $"the view menu of a course: {string.Join(", ", Menu())}");
+        Expect(shellView.VisibleMenu.Items.OfType<RadioMenuFlyoutItem>().Take(3).Select(Name).SequenceEqual(["Lezioni: Da fare", "Lezioni: Tutte", "Materiali: Tutti"]), "a filter says of what: the title over it is not read");
         foreach (string filterName in new[] { "Tutte", "Nuovi", "Mostra i file esclusi" })
         {
             await ShellCheck.ChooseAsync(shellView, filterName);

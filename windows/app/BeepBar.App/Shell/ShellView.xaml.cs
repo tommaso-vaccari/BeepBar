@@ -426,24 +426,20 @@ internal sealed partial class ShellView : UserControl
         {
             if (course.ShowsLessons)
             {
-                Header("lessons_fd7e5a");
-                Filter("Lessons", course.Choices.Lessons, _course.Show, (LessonFilter.ToDo, "to_do_a08145"), (LessonFilter.All, "all_cdafc0"));
+                Filter("Lessons", "lessons_fd7e5a", course.Choices.Lessons, _course.Show, (LessonFilter.ToDo, "to_do_a08145"), (LessonFilter.All, "all_cdafc0"));
             }
-            Header("materials_c1d7e8");
-            Filter("Files", course.Choices.Files, _course.Show, (FileFilter.All, "all_4a237e"), (FileFilter.New, "new_8a5281"), (FileFilter.Mine, "yours_11edd9"));
+            Filter("Files", "materials_c1d7e8", course.Choices.Files, _course.Show, (FileFilter.All, "all_4a237e"), (FileFilter.New, "new_8a5281"), (FileFilter.Mine, "yours_11edd9"));
             var excluded = new ToggleMenuFlyoutItem { Text = _text("show_excluded_files_027171"), IsChecked = course.Choices.Excluded, IsEnabled = course.ExcludedLink is not null };
             excluded.Click += (_, _) => _course.ToggleExcluded();
             ViewMenu.Items.Add(excluded);
             ViewMenu.Items.Add(new MenuFlyoutSeparator());
         }
-        Header("ShellTheme");
-        Filter("Theme", _theme, _setTheme, (ShellTheme.Light, "light_ed9da6"), (ShellTheme.Dark, "dark_3854a6"), (ShellTheme.System, "ShellThemeSystem"));
+        Filter("Theme", "ShellTheme", _theme, _setTheme, (ShellTheme.Light, "light_ed9da6"), (ShellTheme.Dark, "dark_3854a6"), (ShellTheme.System, "ShellThemeSystem"));
         Add("palette_and_colours_2efc47", null, () => { _settings.Show(SettingsTab.Look); _session.Go(new(ShellPageKind.Settings)); });
         ViewMenu.Items.Add(new MenuFlyoutSeparator());
         if (PageHost.Content is HomeView) // as on the Mac: only where it applies
         {
-            Header("course_layout_107b94");
-            Filter("HomeLayout", _layout, ShowLayout, (HomeLayout.Column, "one_card_per_course_1f62c4"), (HomeLayout.Strip, "HomeLayoutStrip"), (HomeLayout.Rows, "HomeLayoutRows"), (HomeLayout.Grid, "grid_a1b9db"));
+            Filter("HomeLayout", "course_layout_107b94", _layout, ShowLayout, (HomeLayout.Column, "one_card_per_course_1f62c4"), (HomeLayout.Strip, "HomeLayoutStrip"), (HomeLayout.Rows, "HomeLayoutRows"), (HomeLayout.Grid, "grid_a1b9db"));
             ViewMenu.Items.Add(new MenuFlyoutSeparator());
         }
         Header("ShellGoTo");
@@ -451,11 +447,13 @@ internal sealed partial class ShellView : UserControl
         if (_content?.Model.HasWatchlist == true) Add("watchlist_c24fbf", "Ctrl+2", () => _session.Go(new(ShellPageKind.Watchlist)));
         Add("what_s_new_4e976d", "Ctrl+3", () => _session.Go(new(ShellPageKind.News)));
 
-        void Filter<T>(string group, T now, Action<T> choose, params ReadOnlySpan<(T Value, string Key)> all)
+        void Filter<T>(string group, string title, T now, Action<T> choose, params ReadOnlySpan<(T Value, string Key)> all)
         {
+            Header(title);
             foreach (var (value, key) in all)
             {
                 var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
+                AutomationProperties.SetName(item, $"{_text(title)}: {item.Text}"); // the keyboard passes over the title
                 item.Click += (_, _) => choose(value);
                 ViewMenu.Items.Add(item);
             }

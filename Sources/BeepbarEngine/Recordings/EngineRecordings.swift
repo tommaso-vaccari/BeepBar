@@ -14,7 +14,7 @@ struct RecordingsRuntime {
     var identity: RecordingsIdentity?
     /// Whom Moodle once named for the very sign-in the saved course list belongs to: enough to show what is saved while Moodle
     /// does not answer.
-    var savedOwner: (owner: SyncRootOwner, stamp: CourseStamp)?
+    var savedOwner: (owner: SyncRootOwner, fingerprint: String, stamp: CourseStamp)?
     /// The last one known in this process, also while nobody is.
     var lastOwner: Int?
     /// Bumped whenever what is going on belongs to nobody any more: a new identity, off, a sign-in, shutdown.
@@ -88,7 +88,7 @@ extension BeepbarEngine {
         stopRecordingsWork()
         state.recordings = RecordingsSnapshot()
         recordingsRuntime.playback = nil
-        recordingsRuntime.checkpoints = CheckpointRuntime() // never written for another account
+        recordingsRuntime.checkpoints.forget() // never written for another account
         recordingsRuntime.links.removeAll()
         recordingsRuntime.email = nil
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
@@ -158,6 +158,7 @@ extension BeepbarEngine {
 
     func stopRecordings() async {
         leavePlayback(closes: false)
+        saveAgain() // the last chance
         recordingsRuntime.followUp?.cancel()
         stopRecordingsWork()
         await settleRecordings()
@@ -213,7 +214,7 @@ extension BeepbarEngine {
         previous?.invalidate()
         let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         recordingsRuntime.history = current
-        recordingsRuntime.checkpoints = CheckpointRuntime() // part of what is forgotten
+        recordingsRuntime.checkpoints.forget() // part of what is forgotten
         if let owner { forgetAddedProgress(owner: owner) }
         discardRecordingsSession()
         discardCachedListings()
@@ -776,7 +777,6 @@ extension BeepbarEngine {
     private func setDone(_ identity: String, _ done: Bool, leavesWatchlist: Bool) -> CourseOutcome {
         if !done {
             forgetCrossing([identity])
-            recordingsRuntime.removals[identity] = nil
         }
         if let lesson = addedLesson(identity) {
             return changeAdded { lessons in
@@ -814,10 +814,13 @@ extension BeepbarEngine {
         return CourseOutcome()
     }
 
-    /// The lecture in the player is not done any more: only passing the end again makes it so.
+    /// They are not done any more: only passing the end again makes them so, and until then they stay on the Watchlist.
     private func forgetCrossing(_ identities: [String]) {
         if let playing = recordingsRuntime.playback?.identity, identities.contains(playing) { recordingsRuntime.playback?.session.resetCrossing() }
-        for identity in identities { recordingsRuntime.checkpoints.unticked[identity] = recordingsRuntime.checkpoints.count }
+        for identity in identities {
+            recordingsRuntime.checkpoints.unticked[identity] = recordingsRuntime.checkpoints.count
+            recordingsRuntime.removals[identity] = nil
+        }
     }
 
     /// The Watchlist changes once the tick is saved. What the user chooses for this lesson meanwhile is newer (4.0.x `pendingWatchlistTickRemoval`).

@@ -1,6 +1,7 @@
 // The lecture recordings (#488), over the engine's recordings slice. Same precedence as EngineCommands.swift.
 // What they change is in COURSE, HOME, WATCHLIST and SETTINGS.
 
+import BeepbarCore
 import BeepbarEngine
 import Foundation
 
@@ -70,6 +71,25 @@ public func beepbarRecordingsDeleteLesson(_ engine: UnsafeMutableRawPointer?, _ 
 @_cdecl("beepbar_recordings_find_link")
 public func beepbarRecordingsFindLink(_ engine: UnsafeMutableRawPointer?, _ lessonID: UnsafePointer<CChar>?) -> Int32 {
     submit(to: engine) { EngineFactory.string(fromC: lessonID).map { .recordings(.findLink(lessonID: $0)) } }
+}
+
+@_cdecl("beepbar_recordings_show_account")
+public func beepbarRecordingsShowAccount(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.recordings(.showAccount), to: engine)
+}
+
+@_cdecl("beepbar_recordings_set_email")
+public func beepbarRecordingsSetEmail(_ engine: UnsafeMutableRawPointer?, _ email: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) {
+        guard let text = email == nil ? "" : EngineFactory.string(fromC: email) else { return nil }
+        if text.allSatisfy(\.isWhitespace) { return .recordings(.setEmail(nil)) }
+        return PolimiEmail(text).map { .recordings(.setEmail($0)) }
+    }
+}
+
+@_cdecl("beepbar_recordings_forget_study_data")
+public func beepbarRecordingsForgetStudyData(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.recordings(.forgetStudyData), to: engine)
 }
 
 // MARK: Playback

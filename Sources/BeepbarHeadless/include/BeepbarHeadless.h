@@ -312,6 +312,15 @@ int32_t beepbar_recordings_add_lesson(beepbar_engine_t engine, const char *link,
 int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *lesson_id);
 /* The lesson's page on Webex, to open it in the browser or to copy it: PLAYBACK's `link`, once it is found. */
 int32_t beepbar_recordings_find_link(beepbar_engine_t engine, const char *lesson_id);
+/* The page with SETTINGS' `recordings.email` and `recordings.sessionExpiresAt` has appeared: they are read, and an
+   address nobody has given is asked of WeBeep, once. */
+int32_t beepbar_recordings_show_account(beepbar_engine_t engine);
+/* The Polimi address for the Webex sign-in. NULL or blank removes it, for good. INVALID_ARGUMENT: not
+   name@mail.polimi.it or name@polimi.it. Personal data: never log it. */
+int32_t beepbar_recordings_set_email(beepbar_engine_t engine, const char *email);
+/* What this account has seen, its progress and places, the Watchlist and the added lessons. The files, the Polimi
+   session and the address stay. Also with the recordings off. Not undoable: the host asks first. */
+int32_t beepbar_recordings_forget_study_data(beepbar_engine_t engine);
 
 /* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
    While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the

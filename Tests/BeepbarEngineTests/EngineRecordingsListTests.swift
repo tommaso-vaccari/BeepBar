@@ -225,7 +225,7 @@ extension EngineRecordingsTests {
         }
     }
 
-    enum LateChange: CaseIterable { case deleted, forgotten }
+    enum LateChange: CaseIterable { case deleted, forgotten, signedOut }
 
     @Test(arguments: LateChange.allCases) func aLateAnswerForAnAddedLessonIsDropped(_ change: LateChange) async throws {
         try await with { setup in
@@ -236,10 +236,19 @@ extension EngineRecordingsTests {
             setup.archive.clear()
             let (_, id) = try await added(engine, recorder)
             await setup.archive.wait(for: "quiet")
-            #expect(await run(change == .deleted ? .deleteLesson(lessonID: id) : .forgetStudyData, engine, recorder) == nil)
+            let saved = setup.install.fakes.settings.value(RecordingsKey.added(1))
+            switch change {
+            case .deleted: #expect(await run(.deleteLesson(lessonID: id), engine, recorder) == nil)
+            case .forgotten: #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            case .signedOut:
+                #expect(engine.submit(.signOut) == .ok)
+                await until(engine, recorder) { $0.access == .off }
+            }
             gate.open()
             await engine.settleRecordings()
             #expect(engine.snapshot().recordings.added.lessons.isEmpty)
+            // Signing out keeps the lesson under its account, as it was.
+            if change == .signedOut { #expect(setup.install.fakes.settings.value(RecordingsKey.added(1)) == saved) }
         }
     }
 
@@ -259,6 +268,50 @@ extension EngineRecordingsTests {
             let saved = try #require(second.snapshot().recordings.added.lessons.first)
             #expect(saved.title == (title.isEmpty ? "Webex name" : title) && saved.title != (title.isEmpty ? lesson.title : ""))
             #expect(saved.recordedAt == recorded && saved.recording.minutes == 140)
+        }
+    }
+
+    /// Copy link answers from the lesson itself: the archive has no row for it.
+    @Test func theLinkOfAnAddedLessonIsItsOwn() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let (lesson, id) = try await added(engine, recorder)
+            await engine.settleRecordings()
+            setup.archive.clear()
+            #expect(await run(.findLink(lessonID: id), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.link?.url == ManualWebexLesson.playerLink(for: lesson.recording))
+            #expect(setup.archive.seen.isEmpty)
+        }
+    }
+
+    @Test func aLessonWithoutALengthTakesItFromThePlayer() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let (_, id) = try await added(engine, recorder)
+            await engine.settleRecordings()
+            setup.archive.answerStream(.success(RecordingStream(url: Self.stream().url, title: nil, duration: nil, player: Self.playerLink)))
+            #expect(await run(.play(lessonID: id, courseID: 1), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.phase == .ready }
+            let stream = try #require(engine.snapshot().recordings.playback?.streamID)
+            #expect(await run(.report(.closed, streamID: stream, position: 60, duration: 8_400), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.added.lessons.first?.recording.minutes == 140)
+        }
+    }
+
+    /// The links of a course page are not written under an account whose recordings are off.
+    @Test func linkedRecordingsAreNotKeptWhileTheRecordingsAreOff() async throws {
+        try await with { setup in
+            let url = try #require(URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/1123456789abcdef0123456789abcdef/playback"))
+            setup.runner.setLinks([1: RemoteCourseLinks(links: [RemoteContentLink(moduleID: 1, moduleName: "Lecture 01", sectionName: "Recordings", url: url)], isComplete: true)])
+            let (engine, recorder) = await setup.launch()
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            #expect(engine.submit(.startSync(.all)) == .ok)
+            while engine.snapshot().sync.recentRuns.isEmpty || engine.snapshot().sync.isActive, !Task.isCancelled {
+                await recorder.waitForGeneration(engine.snapshot().generation + 1)
+            }
+            await engine.settleRecordings()
+            #expect(setup.install.fakes.settings.value(RecordingsKey.added(1)) == nil)
         }
     }
 }

@@ -906,7 +906,7 @@ private extension BeepbarEngine {
         callbacks.append(callback)
         deadline = now + interval
         active = true
-        return BackgroundActivityRegistration { self.active = false; self.deadline = nil }
+        return BackgroundActivityRegistration(invalidate: { self.active = false; self.deadline = nil }, shouldDefer: { false })
     }
     func fire(_ index: Int) async -> NSBackgroundActivityScheduler.Result {
         let callback = callbacks[index]

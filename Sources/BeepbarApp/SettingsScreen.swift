@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 import BeepbarCore
+import BeepbarEngine
 
 // Slice 3h (#345): Settings in its own window, opened with ⌘, from the app menu, the sidebar gear,
 // the account menu and the menu bar. Five tabs as in the mockup (`SettingsTab`); every control binds
@@ -592,6 +593,7 @@ struct SettingsScreen: View {
         }
         ComponentSettingsGroup(title: tr("Terminale", "Terminal")) {
             terminalRows
+            AgentSettingsRows(host: authentication.engineHost)
         }
         // The bundled notice remains reachable without retaining a separate Privacy section.
         HStack {
@@ -645,6 +647,51 @@ struct SettingsScreen: View {
         let info = Bundle.main.infoDictionary
         guard let version = info?["CFBundleShortVersionString"] as? String else { return tr("Sviluppo", "Development") }
         return version
+    }
+}
+
+/// "Allow agents" and the folder agents download into (#601). Both are changed here only, so the
+/// rows keep their own copy instead of observing the engine.
+private struct AgentSettingsRows: View {
+    let host: EngineHost
+    @State private var allowed: Bool
+    @State private var folder: URL
+
+    init(host: EngineHost) {
+        self.host = host
+        _allowed = State(initialValue: host.engine.snapshot().settings.agentAccess)
+        _folder = State(initialValue: host.agentDownloadFolder)
+    }
+
+    var body: some View {
+        ComponentFormRow(title: tr("Consenti agli agenti", "Allow agents"),
+                         subtitle: tr("Un assistente AI può usare il comando «beepbar» per cercare corsi, scaricare materiali e avviare la sincronizzazione.",
+                                      "An AI assistant can use the “beepbar” command to search courses, download material and start a sync.")) {
+            ComponentToggle(label: tr("Consenti agli agenti", "Allow agents"),
+                            isOn: Binding(get: { allowed }, set: { value in
+                                if host.submit(.updateSettings([.agentAccess(value)])) == .ok { allowed = value }
+                            }))
+        }.accessibilityIdentifier(SettingsFeature.agentAccess.rawValue)
+        ComponentFormRow(title: tr("Cartella dei download degli agenti", "Agent download folder"),
+                         subtitle: (folder.path as NSString).abbreviatingWithTildeInPath) {
+            ComponentButton(title: tr("Cambia…", "Change…"), kind: .regular, action: chooseFolder)
+        }.accessibilityIdentifier(SettingsFeature.agentDownloads.rawValue)
+    }
+
+    /// A sheet on the Settings window, so the panel has the keyboard. A folder inside the materials
+    /// folder is refused by the download itself.
+    private func chooseFolder() {
+        guard let window = NSApp.keyWindow else { return }
+        let panel = NSOpenPanel()
+        panel.message = tr("Scegli dove salvare i file scaricati dagli agenti.", "Choose where files downloaded by agents are saved.")
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.beginSheetModal(for: window) { response in
+            guard response == .OK, let url = panel.url else { return }
+            host.agentDownloadFolder = url.standardizedFileURL
+            folder = host.agentDownloadFolder
+        }
     }
 }
 

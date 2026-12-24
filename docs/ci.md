@@ -7,7 +7,7 @@ Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows
 | Event | macOS (`ci.yml`) | Windows (`windows-core.yml`) |
 |---|---|---|
 | PR into `dev` | `Build tests`, then `Test shard (parallel)` and `Test shard (serial)`; the stable check is **`Test (dev)`**. Skipped, and passing, if no macOS-relevant path changed | **`Windows Core x64`**, skipped (passing) if no Windows-relevant path changed. arm64 does not run on ordinary PRs |
-| push to `dev` (a PR merged) | `Build tests` only: compiles all targets and tests, no tests run (the PR already ran them on the same tree), and refreshes the build cache | none |
+| push to `dev` (a PR merged) | `Build tests` only: compiles all targets and tests, no tests run (the PR already ran them on the same tree), and refreshes the build cache | `Windows build cache` only: compiles the tests and the DLL, runs nothing, saves the build cache |
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
@@ -37,6 +37,12 @@ Compiler warnings: `Build tests` (and `verify.sh`) fails when a Swift file print
 Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
 Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps every GitHub Action together (`ci:` prefix, at most 2 open). Only the `github-actions` ecosystem is enabled; SHA-pinned actions are bumped too.
+
+### Windows build cache
+
+`Windows Core x64` restores `.build` and vcpkg's SQLite archives before building. The key holds the runner image and its version (MSVC, Windows SDK), the architecture, the Swift version, the hash of `Package.swift`, `Package.resolved`, the build scripts and the workflow, and the commit; it falls back to the newest cache with the same key except the commit. `scripts/ci-swift-inputs.py` gives a tracked Swift or C input its old mtime only if its content and mode are those of the cached build, so a changed file is recompiled. If any input was added or removed, no mtime is restored: our modules compile again and only the dependencies (BoringSSL) are reused.
+
+Only pushes (`dev`, `windows`, `feature/new-ui`) and manual runs save; pull requests only read, from their base branch. The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use, so a PR may find nothing and build from scratch. arm64 is not cached. To discard a bad cache, bump `winbuild-v1` in the workflow.
 
 ## Run the same thing locally
 
@@ -74,6 +80,7 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 - **A serial-pass test times out**: reproduce with `scripts/ci-local.sh test serial`. Never raise a timeout: fix the wait (injectable clock).
 - **Unsupported macOS SDK**: edit the allowlist in `scripts/check-toolchain.sh` deliberately.
 - **Node 20 deprecation warnings**: all first-party actions are on Node 24 releases; `compnerd/gha-setup-swift` (SHA-pinned) still calls `actions/upload-artifact@v4` inside, which only upstream can fix.
+- **`Windows Core x64` builds from scratch**: no cache for this key (new runner image, changed manifest or script, or evicted). The next push to the base branch saves one.
 - Linux Core is not in CI. `bash scripts/linux-core-tests.sh` still works by hand.
 
 ## Not implemented: self-hosted runners (proposal)

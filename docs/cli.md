@@ -46,23 +46,26 @@ For a transport error or wait timeout after a request was sent, check `status` b
 
 # Agent commands
 
-The shared engine carries a second, wider command set for AI agents. **None of it works in the Mac app yet**: the commands above are the only ones the Mac CLI accepts until the app moves to the engine ([#601](https://github.com/tommaso-vaccari/BeepBar/issues/601)). Where both sets have a command of the same name (`status`, `sync`, `runs`, `courses`, `conflicts`), outcomes and exit codes keep their meaning, but the grammar and fields below are the engine's.
+The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
 
-Every command needs "Allow agents" turned on in BeepBar (off by default) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
+**Shared names.** Where both sets have a command of the same name, the commands of the first table win: whatever their grammar accepts (`status`, `sync [--wait]`, `runs [RUN_ID]`, `courses [COURSE_ID]`, `conflicts [CONFLICT_ID]`) answers exactly as documented above, with agents allowed or not, and is not counted in the agent limits below. Everything else goes to the engine: `courses search|info|enrol|leave|joined|enable|disable`, `conflicts list|resolve`, `sync --course`, `sync cancel`, `materials`, `download`, `operations` and `settings`. The `status` and `runs` of the engine's set are therefore not reachable on the Mac.
+
+Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Settings.
 
 | Command | Result |
 | --- | --- |
 | `courses search TEXT [--offset N] [--limit N]` | Courses of the site, with `enrolled` and enrolment methods. |
 | `courses info COURSE_ID` | One course and its enrolment methods. |
-| `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. |
+| `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. See [Enrolling and leaving](#enrolling-and-leaving). |
+| `courses leave COURSE_ID [--dry-run]` | Opens in the browser the page where the user leaves the course. BeepBar never unenrols: `changed` is always `false`, `state` is `page_opened`, `url` is the page. |
+| `courses joined` | Courses enrolled through the CLI, newest first: `courseId`, `joinedAt`, `url`, `enrolled` (false once left) and `name` while enrolled. The last 200, per site and user. |
 | `courses enable COURSE_ID [--dry-run]`, `courses disable COURSE_ID [--dry-run]` | Selects or deselects a course for sync, by the rules of the menu. Disabling keeps the local files. |
 | `materials (--course ID... \| --all-enrolled) [--match TEXT]... [--ext EXT]... [--kind file\|link] [--since DATE] [--refresh] [--offset N] [--limit N]` | Files and links of enrolled courses, with `id`, `localPath` and `matchedIn`. |
 | `download ID... [--dry-run] [--wait]` | Downloads the listed files into the download folder, outside the sync. |
 | `operations [OPERATION_ID] [--wait]` | Downloads and enrolments of this run of the app. |
 | `sync [--course COURSE_ID] [--wait]` | The menu's "Sync now", for every selected course or one of them. `outcome` is `started` or `already_running` with `runId`; with `--wait`, the result of the run. |
 | `sync cancel RUN_ID` | Stops that run, if it is the one going. |
-| `status` | `state`, `runId`, `progress`, `pendingChoiceCount`, `lastRun`. |
-| `runs [RUN_ID]` | The last 8 finished runs of this app session for the current account and folder, newest first. |
+| `status`, `runs [RUN_ID]` | On Windows. On the Mac these names answer as in the first table. |
 | `conflicts list` | Open file conflicts. |
 | `conflicts resolve ID --keep-both [--dry-run]` | Keeps your file and saves the new one beside it. |
 | `settings` | The settings an agent may see: `key`, `value`, and the `values` it may set. |
@@ -71,6 +74,14 @@ Every command needs "Allow agents" turned on in BeepBar (off by default) and a c
 A run's `outcome` is `completed`, `completed_with_issues`, `cancelled`, `failed`, `paused` or `blocked`, with `reason` where there is one; `sync --wait` answers `superseded` when the folder changed under the run. Interrupting the command leaves the sync running.
 
 Only the user can settle pending choices, confirm the folder, act on files removed or moved on the site, sign in or out, and change the university, the download folder or "Allow agents". `status` reports that something is pending; the app settles it.
+
+## Enrolling and leaving
+
+Every enrolment is confirmed by the user in a BeepBar dialog that names the course, the site and the teachers. An enrolment key is typed there only: it is never an argument, stored or logged. Cancel, Escape, closing the window, ten minutes without an answer, another account or site, and "Allow agents" turned off all end the request without sending anything.
+
+Where the site does not let BeepBar enrol (teacher approval, another method), `--dry-run` answers `method` `site_page`: confirming opens the site's enrolment page in the browser and the operation ends as `pending_approval`. No key passes through BeepBar. `operations OPERATION_ID` reads the course list again and answers `enrolled` once the course is there; after BeepBar quits, the operation is gone and the course list is the answer. `courses joined` lists a course enrolled this way only if BeepBar saw it arrive in the same run.
+
+Enrolment is visible to teachers and other participants, and BeepBar cannot undo it. You are responsible for enrolling only where the site's terms allow.
 
 ## Exit codes
 
@@ -88,9 +99,9 @@ Only the user can settle pending choices, confirm the folder, act on files remov
 - Requests to the site go one at a time, at most 60 a minute and 600 an hour; over that, `rate_limited` with `retryAfter` (seconds). Answers are kept in memory for 5 minutes: after waiting, repeat the command without `--refresh`.
 - `materials` returns 50 rows by default, 200 at most.
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
-- One enrolment waits for confirmation at a time, for up to 10 minutes; at most 10 are asked in an hour.
+- One enrolment waits for confirmation at a time, for up to 10 minutes. Confirmation dialogs and pages opened by `courses leave` are at most 10 an hour together.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
-- `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited.
+- `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited, and neither is the Mac's `sync [--wait]` of the first table.
 
 ## Safety
 

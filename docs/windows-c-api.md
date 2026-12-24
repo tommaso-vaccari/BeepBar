@@ -185,7 +185,7 @@ int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json,
 - `request_shutdown` and `destroy` answer `cancelled` to the commands still in flight and stop their downloads. These callbacks can arrive after `SHUTDOWN_READY`. `destroy` returns only when no callback is running or still to come.
 - `E_INVALID_ARGUMENT` (NULL engine, arguments or callback, malformed UTF-8) and `E_STATE` (after shutdown, inside a callback) call nothing.
 - With "Allow agents" off, every command answers `agent_access_disabled`.
-- Confirming or denying an operation is not reachable through this function. `courses enrol` answers `enrolment_unavailable` until the shell can ask the user (#602).
+- Confirming or denying an operation is not reachable through this function. `courses enrol` and `courses leave` answer `enrolment_unavailable` until the shell can ask the user and show a page (#602).
 - Commands are recorded in `agent.log` in `logDir`, without tokens, keys or names from the site.
 
 ## Recordings page (0.3)

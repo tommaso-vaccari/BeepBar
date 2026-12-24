@@ -33,6 +33,7 @@
 		B46400000000000000000001 /* BeepbarEngine in Frameworks */ = {isa = PBXBuildFile; productRef = B46400000000000000000002 /* BeepbarEngine */; };
 		B62100000000000000000001 /* RootPromptPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B62100000000000000000002 /* RootPromptPresenter.swift */; };
 		B62100000000000000000003 /* RootPromptDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B62100000000000000000004 /* RootPromptDialog.swift */; };
+		B60200000000000000000001 /* AgentEnrolmentDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60200000000000000000002 /* AgentEnrolmentDialog.swift */; };
 		B46400000000000000000003 /* UserDefaultsSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000004 /* UserDefaultsSettingsStore.swift */; };
 		B46400000000000000000005 /* SystemEngineClock.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000006 /* SystemEngineClock.swift */; };
 		B46400000000000000000007 /* EngineSnapshotMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000008 /* EngineSnapshotMirror.swift */; };
@@ -181,6 +182,7 @@
 		A10000000000000000000093 /* CredentialStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CredentialStorage.swift; sourceTree = "<group>"; };
 		B62100000000000000000002 /* RootPromptPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootPromptPresenter.swift; sourceTree = "<group>"; };
 		B62100000000000000000004 /* RootPromptDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootPromptDialog.swift; sourceTree = "<group>"; };
+		B60200000000000000000002 /* AgentEnrolmentDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentEnrolmentDialog.swift; sourceTree = "<group>"; };
 		B46400000000000000000004 /* UserDefaultsSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDefaultsSettingsStore.swift; sourceTree = "<group>"; };
 		B46400000000000000000006 /* SystemEngineClock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemEngineClock.swift; sourceTree = "<group>"; };
 		B46400000000000000000008 /* EngineSnapshotMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineSnapshotMirror.swift; sourceTree = "<group>"; };
@@ -375,6 +377,7 @@
 				A10000000000000000000093 /* CredentialStorage.swift */,
 				B62100000000000000000002 /* RootPromptPresenter.swift */,
 				B62100000000000000000004 /* RootPromptDialog.swift */,
+				B60200000000000000000002 /* AgentEnrolmentDialog.swift */,
 				B46400000000000000000004 /* UserDefaultsSettingsStore.swift */,
 				B46400000000000000000006 /* SystemEngineClock.swift */,
 				B46400000000000000000008 /* EngineSnapshotMirror.swift */,
@@ -613,6 +616,7 @@
 				A10000000000000000000092 /* CredentialStorage.swift in Sources */,
 				B62100000000000000000001 /* RootPromptPresenter.swift in Sources */,
 				B62100000000000000000003 /* RootPromptDialog.swift in Sources */,
+				B60200000000000000000001 /* AgentEnrolmentDialog.swift in Sources */,
 				B46400000000000000000003 /* UserDefaultsSettingsStore.swift in Sources */,
 				B46400000000000000000005 /* SystemEngineClock.swift in Sources */,
 				B46400000000000000000007 /* EngineSnapshotMirror.swift in Sources */,

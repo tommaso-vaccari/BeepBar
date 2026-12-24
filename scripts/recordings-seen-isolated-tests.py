@@ -61,13 +61,19 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
     account = (root / "Sources/BeepbarApp/WeBeepAuthenticationController.swift").read_text()
     policy = section(account, "    /// What `chooseRoot` does with the activation policy once its folder panel is closed.\n", "    func chooseRoot() {")
     defaults = section(account, "    /// in that folder. Tests that need a second handle on the same suite open it by this name.\n", "    var apiHostForTesting:")
+    installed = section((root / "Sources/BeepbarApp/CredentialStorage.swift").read_text(),
+        "enum InstalledData {\n", "/// File-backed storage for the revocable Moodle mobile token.")
     cleanup = section((root / "Tests/BeepbarAppTests/SyncNotificationTests.swift").read_text(), "func removeTestDefaults(_ suitePath: String) {", "/// Test defaults must not pile up")
     (app / "FixtureSupport.swift").write_text('''import AppKit
 import BeepbarCore
 // App settings providers only: fixtures never use installed data or UI.
 enum PreviewMode { static let isActive = true }
-enum FileTokenStore { static let directoryName = "isolated-never-production" }
-enum WeBeepAuthenticationController {
+enum FileTokenStore {
+    static let applicationSupportDirectoryName = "Beepbar"
+    static let directoryName = "isolated-never-production"
+}
+enum InstalledData {
+''' + installed + '''enum WeBeepAuthenticationController {
 ''' + defaults + policy + "}\n")
     # Window roles and the title setter are small exact sections of otherwise SwiftUI-heavy files.
     roles = section((root / "Sources/BeepbarApp/ShellCommands.swift").read_text(),

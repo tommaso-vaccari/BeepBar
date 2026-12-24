@@ -68,19 +68,19 @@ public enum WebexTransportError: Error, Equatable {
 
 /// What the resolver needs from the Recman web view, bound to one operation of
 /// `RecmanWebSession` (tests pass their own).
-@MainActor public struct WebexSignInDriver {
+@PageActor public struct WebexSignInDriver {
     /// Every cookie of the Recman store; the resolver picks the Webex ones.
-    public var cookies: @MainActor () async -> [HTTPCookie]
+    public var cookies: @PageActor () async -> [HTTPCookie]
     /// Deletes the store's Webex `ticket`, which the API just refused, so the sign-in can't count
     /// the stale one as done.
-    public var forgetTicket: @MainActor () async -> Void
+    public var forgetTicket: @PageActor () async -> Void
     /// Signs in through the login URL; returns once a ticket is in the store.
-    public var signIn: @MainActor (URL) async throws -> Void
+    public var signIn: @PageActor (URL) async throws -> Void
     /// Throws `CancellationError` once a newer operation, `close()` or a cancelled task took over.
-    public var ensureCurrent: @MainActor () throws -> Void
+    public var ensureCurrent: @PageActor () throws -> Void
 
-    public init(cookies: @escaping @MainActor () async -> [HTTPCookie], forgetTicket: @escaping @MainActor () async -> Void,
-                signIn: @escaping @MainActor (URL) async throws -> Void, ensureCurrent: @escaping @MainActor () throws -> Void) {
+    public init(cookies: @escaping @PageActor () async -> [HTTPCookie], forgetTicket: @escaping @PageActor () async -> Void,
+                signIn: @escaping @PageActor (URL) async throws -> Void, ensureCurrent: @escaping @PageActor () throws -> Void) {
         self.cookies = cookies
         self.forgetTicket = forgetTicket
         self.signIn = signIn
@@ -115,16 +115,16 @@ public enum WebexTransportError: Error, Equatable {
 /// `WebexStreamAPI.diagnosticFlags`, `WebexPlayerLink.diagnosticLocation`): never an address, a
 /// uuid, a cookie, a title or the email. Lines are written only while a lookup runs: a Play, or the
 /// quiet lookup made when a lesson is added by link (`RecmanWebSession.quietStream`, #289).
-@MainActor public struct WebexStreamResolver {
+@PageActor public struct WebexStreamResolver {
     public let transport: WebexHTTPTransport
     /// Where the loader's answer (the playback page) is remembered, so the next Play of the same
     /// player link skips the `ldr.php` round trip. Nil: always ask the loader.
     public var pageMemory: WebexPlaybackPageMemory?
-    public var trace: @MainActor (String) -> Void
-    public var diagnose: @MainActor (String) -> Void
+    public var trace: @PageActor (String) -> Void
+    public var diagnose: @PageActor (String) -> Void
 
     public init(transport: WebexHTTPTransport, pageMemory: WebexPlaybackPageMemory? = nil,
-                trace: @escaping @MainActor (String) -> Void = { _ in }, diagnose: @escaping @MainActor (String) -> Void = { _ in }) {
+                trace: @escaping @PageActor (String) -> Void = { _ in }, diagnose: @escaping @PageActor (String) -> Void = { _ in }) {
         self.transport = transport
         self.pageMemory = pageMemory
         self.trace = trace
@@ -277,14 +277,14 @@ public enum WebexTransportError: Error, Equatable {
 /// different account's browser starts empty). Memory only, bounded, expiring; a playback page is
 /// an identifier the stream API needs a ticket for, not a credential, and is never logged. The
 /// resolver forgets a page the API refuses and asks the loader once more (`stream(player:...)`).
-@MainActor public final class WebexPlaybackPageMemory {
+@PageActor public final class WebexPlaybackPageMemory {
     public static let capacity = 16
     public static let defaultTimeToLive: TimeInterval = 30 * 60
     private var entries: [URL: (page: WebexPlaybackPage, at: Date)] = [:]
     private let timeToLive: TimeInterval
-    private let now: @MainActor () -> Date
+    private let now: @PageActor () -> Date
 
-    public init(timeToLive: TimeInterval = WebexPlaybackPageMemory.defaultTimeToLive, now: @escaping @MainActor () -> Date = { Date() }) {
+    public init(timeToLive: TimeInterval = WebexPlaybackPageMemory.defaultTimeToLive, now: @escaping @PageActor () -> Date = { Date() }) {
         self.timeToLive = timeToLive
         self.now = now
     }

@@ -396,9 +396,38 @@ public sealed record PendingChoicesModel(
     int SchemaVersion,
     ulong Generation,
     long Count,
-    PendingChoicesItemsItem[] Items) : IReadModel
+    PendingChoicesItemsItem[] Items,
+    string? ResolvingId,
+    bool IsRecovering,
+    bool HasPendingModuleMoves,
+    string? Feedback) : IReadModel
 {
     public static int ModelId => Model.PendingChoices;
+}
+
+public enum RootState { NoRoot, Unverified, Authorized, NeedsConfirmation, DifferentOwner, ConflictingEvidence, Unusable, Unavailable }
+
+public enum RootPromptActionsItemKind { Confirm, ChooseAnotherFolder, ChooseFolder, SignInWithOriginalAccount, Retry }
+
+public sealed record RootPromptActionsItem(
+    RootPromptActionsItemKind Kind,
+    string Title);
+
+public sealed record RootPrompt(
+    string Title,
+    string Message,
+    string? MenuLine,
+    RootPromptActionsItem[] Actions,
+    long? ConfirmationId,
+    string? Question);
+
+public sealed record RootModel(
+    int SchemaVersion,
+    ulong Generation,
+    RootState State,
+    RootPrompt? Prompt) : IReadModel
+{
+    public static int ModelId => Model.Root;
 }
 
 public enum SettingsLanguage { It, En }

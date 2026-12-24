@@ -69,6 +69,9 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int EngineSyncStart(nint engine, int scope, long courseId) => Folders?.Invoke(nameof(EngineSyncStart), [scope, courseId]) ?? Status.Ok;
     public int EngineSyncCancel(nint engine) => Status.Ok;
     public int ChoiceResolve(nint engine, string choiceId, int option) => Resolve?.Invoke(choiceId, option) ?? Status.Ok;
+    public int RecoveryRetry(nint engine) => Folders?.Invoke(nameof(RecoveryRetry), []) ?? Status.Ok;
+    public int RecoveryAbandonMoves(nint engine) => Folders?.Invoke(nameof(RecoveryAbandonMoves), []) ?? Status.Ok;
+    public int RootConfirm(nint engine, long confirmationId) => Folders?.Invoke(nameof(RootConfirm), [confirmationId]) ?? Status.Ok;
     /// <summary>What the commands of a course, its folders and its files do, by name and arguments; Ok when null.</summary>
     public Func<string, object?[], int>? Folders { get; set; }
     public int OrganizeOpen(nint engine, long courseId, bool restore) => Folders?.Invoke(nameof(OrganizeOpen), [courseId, restore]) ?? Status.Ok;

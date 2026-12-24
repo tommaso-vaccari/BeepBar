@@ -54,10 +54,10 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
+    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
     {
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
-        (_organize, _modules, _menus) = (organize, modules, menus);
+        (_organize, _modules, _menus, _folder) = (organize, modules, menus, folder);
         _course.AskExtension = AskExtension;
         InitializeComponent();
         ShowTheme(look.Theme);
@@ -87,7 +87,13 @@ internal sealed partial class ShellView : UserControl
         _courseMenu.Opening += (_, _) => { if (_courseMenu.Target is { Tag: ShellPage page }) FillCourseMenu(_courseMenu, page.CourseId, onPage: false); };
         organize.Changed += _ => DrawSheets();
         modules.Changed += _ => DrawSheets();
-        Loaded += (_, _) => DrawSheets();
+        FolderBarButton.Content = text("manage_8becc5");
+        Loaded += (_, _) =>
+        {
+            folder.Changed += DrawSheets; // it outlives this view
+            DrawSheets();
+        };
+        Unloaded += (_, _) => folder.Changed -= DrawSheets;
 
         AddShortcuts();
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
@@ -483,6 +489,7 @@ internal sealed partial class ShellView : UserControl
     /// </summary>
     private void DrawSheets()
     {
+        DrawFolder();
         if (XamlRoot is not null && (_organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
         {
             _awaited = other;

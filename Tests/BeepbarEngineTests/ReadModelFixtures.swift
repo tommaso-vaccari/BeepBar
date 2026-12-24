@@ -80,6 +80,10 @@ enum Fx {
         inputs.lessons = lessons
         inputs.recordingsEnabled = true
         inputs.lastSyncAt = ago(2)
+        inputs.newFiles = materials.mapValues { files in
+            let new = files.filter { $0.state == .new }
+            return NewFiles(count: new.count, first: new)
+        }
         count(&inputs)
         return inputs
     }
@@ -231,6 +235,7 @@ enum Fx {
         // HOME: AppHome / WinHome; HomeNoNew: WinHomeNoNew; Marked: AppMarked / WinMarked (#405 tick, #438 watchlist).
         out.append(entry(.home, "Home", snapshot(), homeInputs))
         var noNew = homeInputs
+        noNew.newFiles = [:]
         noNew.recentFiles = [101: [material("r1", "Slide/lezione-2.pdf", ageHours: 30), material("r2", "Esercizi/es1.zip", ageHours: 52)],
                              102: [material("r3", "Dispense/notes.pdf", ageHours: 26)]]
         noNew.lessons = noNew.lessons.map { var l = $0; l.isNew = false; return l }
@@ -272,12 +277,25 @@ enum Fx {
         // NEWS: AppNews / WinNews.
         var news = PresentationInputs()
         news.news = [
-            NewsInput(id: "n1", courseID: 101, kind: .lesson, title: "Graph neural networks", detail: "Lezione 3", date: ago(5)),
             NewsInput(id: "n2", courseID: 101, kind: .added, title: "lezione-1.pdf", folder: "Slide", detail: "Slide", date: ago(5)),
+            NewsInput(id: "n1", courseID: 101, kind: .lesson, title: "Graph neural networks", detail: "Lezione 3", date: ago(5)),
             NewsInput(id: "n3", courseID: 102, kind: .updated, title: "notes.pdf", folder: "Dispense", detail: "Dispense", date: ago(27)),
             NewsInput(id: "n4", courseID: 103, kind: .failed, title: "main.cpp", folder: "Lab", detail: "Download non riuscito", date: ago(30)),
         ]
         out.append(entry(.news, "News", snapshot { $0.choices.items = choices }, news))
+        // NewsSynced, HomeSynced: no board; as the engine fills them from the result of a sync, 101's listing read and 102's not.
+        let synced = snapshot(phase: .partial(SyncCompletionSummary(
+            completedAt: ago(2), added: 2, updated: 1, unchanged: 120, preservedLocal: 0, conflicts: 0, failures: 2, perCourse: [
+                CourseSyncCount(courseID: 101, courseFolder: "NAML", added: 1, updated: 1, items: [
+                    SyncedItem(id: "f1", name: "lezione-1.pdf", kind: .added), SyncedItem(id: "f2", name: "lezione-2.pdf", kind: .updated),
+                ], failedItems: [FailedSyncItem(id: "f6", name: "lezione-3.pdf", reason: "Download non riuscito")],
+                movedItems: [MovedSyncItem(id: "f3", name: "es1.zip", folder: "Esercizi", outcome: .moved),
+                             MovedSyncItem(id: "f7", name: "es2.zip", folder: "Esercizi", outcome: .keptEdited)]),
+                CourseSyncCount(courseID: 102, courseFolder: "AMSC", added: 1, updated: 0, items: [SyncedItem(id: "f8", name: "notes.pdf", kind: .added)]),
+                CourseSyncCount(courseID: 103, courseFolder: "PC", added: 0, updated: 0, courseFailure: "Corso non accessibile su WeBeep."),
+            ]))) { $0.materials.files[102] = nil }
+        out.append(entry(.news, "NewsSynced", synced, PresentationInputs(synced, for: .news)))
+        out.append(entry(.home, "HomeSynced", synced, PresentationInputs(synced, for: .home)))
         // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
         out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices }))
         out.append(entry(.pendingChoices, "Empty", snapshot()))

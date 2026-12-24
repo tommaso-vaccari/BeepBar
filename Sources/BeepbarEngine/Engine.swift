@@ -52,6 +52,9 @@ public enum EngineCommand: Sendable, Equatable {
     /// for the network after a connection failure. A folder change may ask for the list while hidden
     /// (`CourseListVisibility`).
     case setCourseListVisible(Bool)
+    /// Whether Home is on screen; not until told. While it is, the files of the enabled courses are read in the
+    /// background when a listing is missing (`HomeMaterials.swift`).
+    case showHome(Bool)
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
@@ -428,6 +431,7 @@ public actor BeepbarEngine {
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
     var materialsRuntime = MaterialsRuntime()
+    var homeMaterials = HomeMaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
     var moduleFoldersRuntime = ModuleFoldersRuntime()
     var recordingsRuntime = RecordingsRuntime()
@@ -603,6 +607,8 @@ public actor BeepbarEngine {
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
         case .resetCourseColors:
             guard box.read().account.state != .notConnected else { return .notSignedIn }
+        case .showHome:
+            guard platform.materials != nil else { return .unsupported }
         case .showMaterials(let id):
             guard platform.materials != nil else { return .unsupported }
             guard let id else { break }
@@ -904,6 +910,8 @@ public actor BeepbarEngine {
         case .resetCourseColors:
             rejection = resetCourseColors().rejection
             event = .courses
+        case .showHome(let visible):
+            showHome(visible)
         case .showMaterials(let id):
             rejection = showMaterials(id).rejection
         case .changeMaterial(let courseID, let id, let change):
@@ -1001,6 +1009,7 @@ public actor BeepbarEngine {
             await stopOrganize()
             await stopModuleFolders()
             await stopMaterials()
+            await stopHomeMaterials()
             await stopRecordings()
             await choiceRuntime.task?.value
             await choiceRuntime.reload?.value
@@ -1058,6 +1067,7 @@ public actor BeepbarEngine {
         reconcileRecordings()
         reconcileIdlePhase()
         reconcileWatches()
+        reconcileHomeMaterials()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
@@ -1264,6 +1274,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"
         case .resetCourseColors: "resetCourseColors"
+        case .showHome: "showHome"
         case .showMaterials: "showMaterials"
         case .changeMaterial: "changeMaterial"
         case .undoMaterialChange: "undoMaterialChange"

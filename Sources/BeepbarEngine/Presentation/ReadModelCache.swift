@@ -31,13 +31,13 @@ public final class ReadModelCache: @unchecked Sendable {
         let key = (generation: snapshot.generation, revision: inputs?.revision ?? 0)
         if let current, (key.generation, key.revision) < (current.generation, current.revision) {
             encodes += 1
-            return ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs ?? PresentationInputs(snapshot))?.compact()
+            return ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs ?? PresentationInputs(snapshot, for: model))?.compact()
         }
         if current == nil || current! != key { entries.removeAll(keepingCapacity: true); current = key }
         let entry = Key(model: model.rawValue, arg: arg)
         if let hit = entries[entry] { return hit }
         encodes += 1
-        let json = ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs ?? PresentationInputs(snapshot))?.compact()
+        let json = ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs ?? PresentationInputs(snapshot, for: model))?.compact()
         entries[entry] = .some(json)
         return json
     }

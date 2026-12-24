@@ -3,9 +3,8 @@ import Foundation
 
 // Everything a presentation read model needs that is not in `EngineSnapshot` (notifications and the schedule
 // pause are, since #458; pending choices, since #459). The builders are pure functions of (snapshot, inputs):
-// the engine has no source yet for lessons, news or recordings, so the host or a later slice fills these. The files of
-// a course come from the engine (`MaterialsSnapshot`, #460).
-// Each field is marked with the issue that will provide it. All defaults are empty.
+// `init(_:for:)` works them out from the snapshot (lessons in `RecordingsModel`, the last sync in `SyncNewsModel`), and
+// a test or a host can give its own. All defaults are empty.
 
 public struct LessonInput: Sendable, Equatable {
     public var id: String
@@ -104,7 +103,9 @@ public struct PresentationInputs: Sendable, Equatable {
     /// the cache through this number. The document's own `generation` stays the snapshot's.
     public var revision: UInt64 = 0
     public var lessons: [LessonInput] = []
-    /// The files the last syncs added, per course, for Home's fallback when nothing is new (the Mac's `recentFiles`).
+    /// What the last sync added, per course, for Home.
+    public var newFiles: [Int64: NewFiles] = [:]
+    /// The latest files, per course, for Home's fallback when nothing is new (the Mac's `recentFiles`).
     public var recentFiles: [Int64: [MaterialInput]] = [:]
     /// Missing means `.loaded`.
     public var lessonsStates: [Int64: LessonsState] = [:]
@@ -116,6 +117,8 @@ public struct PresentationInputs: Sendable, Equatable {
     public var trayUnknown: Set<Int64> = []
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
+    /// The last sync course by course, then the lessons course by course. NEWS sorts by exact date, newest first,
+    /// and keeps this order between equal dates.
     public var news: [NewsInput] = []
     public var recordingsEnabled = false
     public var polimiSignInNeeded = false

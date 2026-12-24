@@ -78,6 +78,8 @@ struct PlaybackRuntime {
     var recording: RecmanRecording
     var identity: String
     var session = RecordingWatchSession(start: nil)
+    /// The number of `session`: playing the same lecture again goes on with it.
+    var watch: UInt64
     /// The last place reported, for a lecture that goes without a word.
     var position: TimeInterval?
     var duration: TimeInterval?
@@ -91,6 +93,28 @@ struct PlaybackRuntime {
     var awaitedStart: TimeInterval?
 }
 
+/// The progress of a lecture whose save failed, for the next checkpoint (4.0.x `unsavedCheckpoints`).
+struct UnsavedCheckpoint: Sendable {
+    let recording: RecmanRecording
+    let key: RecmanCourseKey
+    let watch: UInt64
+    var session: RecordingWatchSession
+    let closes: Bool
+    /// It takes the lecture off the Watchlist.
+    var removal: UInt64?
+}
+
+struct CheckpointRuntime {
+    /// Enough for a disk that keeps failing: each lecture that ends adds one, and all are tried again at each checkpoint.
+    static let limit = 20
+    /// How many checkpoints there were: the number of the last one.
+    var count = 0
+    /// Per lecture, its last checkpoint and the last one before the student took its tick away.
+    var last: [String: Int] = [:], unticked: [String: Int] = [:]
+    /// Oldest first, at most one per watch session.
+    var unsaved: [UnsavedCheckpoint] = []
+}
+
 extension BeepbarEngine {
     // MARK: Commands
 
@@ -100,11 +124,11 @@ extension BeepbarEngine {
         guard let recording = manual?.recording ?? state.recordings.recording(identity) else { return .rejected(.notFound) }
         // Play again on the same lecture does not end it.
         let isSame = recordingsRuntime.playback?.identity == identity
-        let session = isSame ? recordingsRuntime.playback?.session : nil
+        let watched = isSame ? recordingsRuntime.playback : nil
         leavePlayback(closes: !isSame)
         recordingsRuntime.streams += 1
-        recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity, firstStream: recordingsRuntime.streams)
-        if let session { recordingsRuntime.playback?.session = session }
+        recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity, watch: watched?.watch ?? recordingsRuntime.streams, firstStream: recordingsRuntime.streams)
+        if let watched { recordingsRuntime.playback?.session = watched.session }
         state.recordings.playback = PlaybackSnapshot(
             lessonID: identity, courseID: manual?.courseID ?? courseID, title: RecmanPresentation.title(recording), streamID: recordingsRuntime.streams)
         findStream(at: nil)
@@ -184,11 +208,12 @@ extension BeepbarEngine {
         if phase == .opening || phase == .recovering, recordingsRuntime.isFindingStream { resumeLists(interruptRecordings()) }
     }
 
-    /// The place is saved at once. The progress goes through the history, and unlike on the Mac a write that fails is
-    /// not kept for later: it is shown as a problem of the course, and the next checkpoint writes where the student is.
+    /// The place is saved at once. The progress goes through the history; what cannot be saved waits for the next checkpoint.
     private func checkpoint(closes: Bool) {
         guard var playback = recordingsRuntime.playback, let position = playback.position, let owner = recordingsRuntime.identity?.owner else { return }
         if let fraction = playback.fraction { playback.session.observe(fraction) }
+        recordingsRuntime.checkpoints.count += 1
+        playback.session.stamp(recordingsRuntime.checkpoints.count)
         recordingsRuntime.playback = playback
         let (recording, session, identity) = (playback.recording, playback.session, playback.identity)
         let leavesWatchlist = RecordingWatchProgress.removesFromWatchlist(session, closes: closes)
@@ -199,15 +224,40 @@ extension BeepbarEngine {
                 if leavesWatchlist, lesson.courseID != nil { lesson.isWatchlisted = false }
             }
         } else if let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) {
-            let removal = leavesWatchlist ? planRemoval(identity) : nil
-            write([recording], in: key, event: .checkpoint(session: session, closes: closes)) { engine in
-                if let removal { engine.takeOffWatchlist(identity, removal) }
-            }
+            recordingsRuntime.checkpoints.last[identity] = session.sequence
+            recordingsRuntime.checkpoints.unsaved.removeAll { $0.watch == playback.watch } // this one includes it
+            saveAgain()
+            save(UnsavedCheckpoint(recording: recording, key: key, watch: playback.watch, session: session, closes: closes,
+                                   removal: leavesWatchlist ? planRemoval(identity) : nil))
         }
         let update = RecordingPlaybackProgress.update(position: position, duration: playback.duration)
         var points = resumePoints(owner: owner)
         if points.apply(update, for: identity) {
             platform.settings.set(points.entries.isEmpty ? nil : (try? PropertyListEncoder().encode(points)).map { .data($0) }, for: RecordingsKey.resume)
+        }
+    }
+
+    private func save(_ checkpoint: UnsavedCheckpoint) {
+        write([checkpoint.recording], in: checkpoint.key, event: .checkpoint(session: checkpoint.session, closes: checkpoint.closes), failed: { engine in
+            engine.recordingsRuntime.checkpoints.unsaved.append(checkpoint)
+            if engine.recordingsRuntime.checkpoints.unsaved.count > CheckpointRuntime.limit { engine.recordingsRuntime.checkpoints.unsaved.removeFirst() }
+        }) { engine in
+            if let removal = checkpoint.removal { engine.takeOffWatchlist(RecordingsStudyState.identity(checkpoint.recording), removal) }
+        }
+    }
+
+    /// They come after what was written since they failed: a tick taken away meanwhile stays away, and a newer place stays.
+    private func saveAgain() {
+        let waiting = recordingsRuntime.checkpoints.unsaved
+        recordingsRuntime.checkpoints.unsaved = []
+        for var checkpoint in waiting {
+            let identity = RecordingsStudyState.identity(checkpoint.recording)
+            if checkpoint.session.sequence <= recordingsRuntime.checkpoints.unticked[identity, default: 0] { checkpoint.session.resetCrossing() }
+            if checkpoint.session.sequence < recordingsRuntime.checkpoints.last[identity, default: 0] {
+                checkpoint.session.supersedePosition()
+                checkpoint.removal = nil
+            }
+            save(checkpoint)
         }
     }
 

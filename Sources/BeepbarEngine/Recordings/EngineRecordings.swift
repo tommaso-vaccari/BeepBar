@@ -12,6 +12,9 @@ struct RecordingsIdentity: Equatable {
 
 struct RecordingsRuntime {
     var identity: RecordingsIdentity?
+    /// Whom Moodle once named for the very sign-in the saved course list belongs to: enough to show what is saved while Moodle
+    /// does not answer.
+    var savedOwner: (owner: SyncRootOwner, stamp: CourseStamp)?
     /// The last one known in this process, also while nobody is.
     var lastOwner: Int?
     /// Bumped whenever what is going on belongs to nobody any more: a new identity, off, a sign-in, shutdown.
@@ -39,6 +42,7 @@ struct RecordingsRuntime {
     /// The files of an identity that is gone.
     var cleanup: Task<Void, Never>?
     var playback: PlaybackRuntime?
+    var checkpoints = CheckpointRuntime()
     /// The wait before another try at a stream.
     var retry: Task<Void, Never>?
     /// The worker is looking for a stream, not reading lists.
@@ -88,6 +92,7 @@ extension BeepbarEngine {
         recordingsRuntime.audio.failed = []
         state.recordings = RecordingsSnapshot()
         recordingsRuntime.playback = nil
+        recordingsRuntime.checkpoints = CheckpointRuntime() // never written for another account
         recordingsRuntime.links.removeAll()
         recordingsRuntime.email = nil
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
@@ -104,11 +109,12 @@ extension BeepbarEngine {
         courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected && platform.settings.value(RecordingsKey.enabled) != .bool(false)
     }
 
-    /// `nil` until Moodle has vouched for the account in this process: nothing personal is read or written for nobody.
-    /// `account.userID` is not enough, it can still name the previous person.
+    /// `nil` until Moodle has vouched for the account, in this process or for this very token before: nothing personal is
+    /// read or written for nobody. `account.userID` is not enough, it can still name the previous person.
     private var wantedRecordingsIdentity: RecordingsIdentity? {
-        guard areRecordingsOn, let owner = validatedIdentity.map({ Int($0.owner.userID) }) else { return nil }
-        return RecordingsIdentity(owner: owner, site: courseSite.id)
+        let saved = recordingsRuntime.savedOwner.flatMap { $0.stamp.account == state.account.accountEpoch && $0.stamp.site == courseSite.id && $0.stamp.authorization == ownership.generation ? $0.owner : nil }
+        guard areRecordingsOn, let owner = validatedIdentity?.owner ?? saved else { return nil }
+        return RecordingsIdentity(owner: Int(owner.userID), site: courseSite.id)
     }
 
     /// Whatever is going on ends without a result. What it was asked to write is written.
@@ -212,6 +218,7 @@ extension BeepbarEngine {
         previous?.invalidate()
         let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         recordingsRuntime.history = current
+        recordingsRuntime.checkpoints = CheckpointRuntime() // part of what is forgotten
         if let owner { forgetAddedProgress(owner: owner) }
         discardRecordingsSession()
         discardCachedListings()
@@ -777,7 +784,7 @@ extension BeepbarEngine {
 
     private func setDone(_ identity: String, _ done: Bool, leavesWatchlist: Bool) -> CourseOutcome {
         if !done {
-            forgetCrossing { $0 == identity }
+            forgetCrossing([identity])
             recordingsRuntime.removals[identity] = nil
         }
         if let lesson = addedLesson(identity) {
@@ -802,7 +809,7 @@ extension BeepbarEngine {
         guard let key = recordingsKeys[courseID] else { return .rejected(.notFound) }
         // A list of the last launch can lack lectures: «all» must be all of them.
         guard let listing = state.recordings.listings[key], !listing.isCached, let recordings = listing.recordings else { return .rejected(.state) }
-        if !done { forgetCrossing { identity in recordings.contains { RecordingsStudyState.identity($0) == identity } } }
+        if !done { forgetCrossing(recordings.map(RecordingsStudyState.identity)) }
         write(recordings, in: key, event: .manual(done: done)) { engine in
             let ids = Set(engine.state.recordings.visibleLessons.recordings(courseID: courseID).map(\.id))
             guard !ids.isEmpty else { return }
@@ -817,8 +824,9 @@ extension BeepbarEngine {
     }
 
     /// The lecture in the player is not done any more: only passing the end again makes it so.
-    private func forgetCrossing(of isIt: (String) -> Bool) {
-        if let playing = recordingsRuntime.playback?.identity, isIt(playing) { recordingsRuntime.playback?.session.resetCrossing() }
+    private func forgetCrossing(_ identities: [String]) {
+        if let playing = recordingsRuntime.playback?.identity, identities.contains(playing) { recordingsRuntime.playback?.session.resetCrossing() }
+        for identity in identities { recordingsRuntime.checkpoints.unticked[identity] = recordingsRuntime.checkpoints.count }
     }
 
     /// The Watchlist changes once the tick is saved. What the user chooses for this lesson meanwhile is newer (4.0.x `pendingWatchlistTickRemoval`).
@@ -842,11 +850,13 @@ extension BeepbarEngine {
         }
     }
 
-    func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
+    /// `failed`: instead of showing it as a problem of the course.
+    func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, failed: (@Sendable (isolated BeepbarEngine) -> Void)? = nil, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
         writeHistory { engine, history, owner in
             let results: [RecordingProgressResult]
             do { results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: event) } catch {
                 guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
+                if let failed { return failed(engine) }
                 engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable
                 engine.publish([.recordings], rejection: nil)
                 return

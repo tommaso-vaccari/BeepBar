@@ -393,8 +393,8 @@ internal sealed partial class SettingsView : UserControl
 
         // The board's button installs a command: here beepbar-cli.exe comes with BeepBar, and the choice is who may use it.
         Title("SettingsCommandLine");
-        var agents = Toggle("SettingsAgents", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
-        Card("SettingsAgents", _text("SettingsAgentsDetail"), agents);
+        var agents = Toggle("allow_agents_254638", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
+        Card("allow_agents_254638", _text("SettingsAgentsDetail"), agents);
         agents.IsEnabled = _shown!.Agents is not null;
         _follow += page => agents.IsEnabled = page.Agents is not null;
     }

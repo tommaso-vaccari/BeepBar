@@ -622,7 +622,7 @@ struct WindowsFileStoreTests {
 
         do {
             let directory = try WindowsNTFSRoot(root)
-            withExtendedLifetime(directory) {
+            _ = withExtendedLifetime(directory) {
                 #expect(throws: (any Error).self) { try fm.moveItem(at: root, to: moved) }
             }
         }

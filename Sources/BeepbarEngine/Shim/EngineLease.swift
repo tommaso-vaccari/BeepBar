@@ -191,8 +191,9 @@ package struct EngineEnvironment: Sendable {
     package var database: SyncDatabase?
     /// Over the host's browser; nil: the recordings are unsupported.
     package var recordings: (@Sendable (HostedPages) -> RecordingsPlatform)?
-    /// The site as the agent CLI reads it, and the one write it makes there.
+    /// The site as the agent CLI reads it, its files, and the one write it makes there.
     package var agentMoodle: @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) }
+    package var agentDownloader: @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) }
     package var agentEnrolment: @Sendable (MoodleSite) -> any AgentCLIEnrolment = { WeBeepAPIClient(policy: $0.serverPolicy) }
 
     package init(
@@ -258,6 +259,15 @@ package enum EngineFactory {
         }
     }
 
+    /// The path as the user knows it: with backslashes on Windows, where `URL.path` has slashes.
+    private static func shownPath(_ folder: URL) -> String {
+#if os(Windows)
+        folder.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } ?? folder.path }.replacingOccurrences(of: "/", with: "\\")
+#else
+        folder.path
+#endif
+    }
+
     /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
     /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
     package static func make(
@@ -268,14 +278,16 @@ package enum EngineFactory {
         let lease = EngineSlotLease(slot)
         guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
         let pages = HostedPages()
-        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease, pages: pages))
+        let downloads = downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true)
+        let config = EngineConfig(language: language, agentDownloadsDefault: shownPath(downloads))
+        let engine = BeepbarEngine(config: config, platform: environment.platform(leasedBy: lease, pages: pages))
         let gate = EngineObserverGate()
         let enrolment = HostedEnrolment()
         // It holds the leased settings, so the slot stays claimed while a command still runs.
         let cli = AgentCLI(
             engine: engine, database: environment.database,
-            downloadsFolder: downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true),
-            logFile: logFile, moodle: environment.agentMoodle,
+            downloadsFolder: downloads,
+            logFile: logFile, moodle: environment.agentMoodle, downloader: environment.agentDownloader,
             confirmationsChanged: { enrolment.refresh() }, openPage: { await enrolment.openPage($0) },
             canConfirm: { enrolment.isAttached }, enrolment: environment.agentEnrolment)
         enrolment.serve(cli)

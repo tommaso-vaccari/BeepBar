@@ -90,6 +90,7 @@ static int32_t on_open_page(void *context, const char *url) {
 /* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
 static void *const exported[] = {
     (void *)beepbar_cli_execute, (void *)beepbar_settings_set_agent_access,
+    (void *)beepbar_settings_set_agent_downloads,
     (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
@@ -361,6 +362,19 @@ int main(int argc, char **argv) {
     CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &off) == BEEPBAR_OK);
     CHECK(wait_for_reply(&off));
     CHECK(off.exit_code == 1 && strstr(off.json, "\"agent_access_disabled\"") != NULL);
+    CHECK(beepbar_settings_set_agent_downloads(NULL, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_downloads(again, "relative") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_downloads(again, "\xff") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_downloads(again, "C:\\agent-smoke") == BEEPBAR_OK);
+    int moved = 0;
+    for (int i = 0; i < 1000 && !moved; ++i) {
+        CHECK(beepbar_engine_read(again, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
+        moved = strstr(json, "\"agentDownloadsDir\":\"C:\\\\agent-smoke\"") != NULL;
+        beepbar_string_free(json);
+        if (!moved) pause_short();
+    }
+    CHECK(moved);
+    CHECK(beepbar_settings_set_agent_downloads(again, NULL) == BEEPBAR_OK);
     CHECK(beepbar_settings_set_agent_access(again, 2) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_settings_set_agent_access(again, 1) == BEEPBAR_OK);
     int allowed = 0;

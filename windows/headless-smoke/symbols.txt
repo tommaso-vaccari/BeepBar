@@ -64,6 +64,7 @@ beepbar_recovery_retry
 beepbar_root_confirm
 beepbar_root_set
 beepbar_settings_set_agent_access
+beepbar_settings_set_agent_downloads
 beepbar_settings_set_auto_sync_enabled
 beepbar_settings_set_auto_sync_interval
 beepbar_settings_set_data_saver

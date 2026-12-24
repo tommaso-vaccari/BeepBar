@@ -1,5 +1,5 @@
-import BeepbarCore
-import BeepbarEngine
+@testable import BeepbarCore
+@testable import BeepbarEngine
 import Foundation
 import Testing
 
@@ -39,6 +39,64 @@ struct EngineShimSettingsTests {
         try await harness.until(engine, events, .settings) { $0["moodleSite"] as? String == "unipd-law" }
         try #require(beepbarSettingsSetOnboardingCompleted(engine, 1) == ok)
         try await harness.until(engine, events, .settings) { $0["onboardingCompleted"] as? Bool == true }
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// The document of one agent command.
+    private func agent(_ engine: UnsafeMutableRawPointer, _ arguments: [String]) async throws -> [String: Any] {
+        let bridge = try #require(engineHandle(engine)).cli
+        let json = await withCheckedContinuation { continuation in
+            if !bridge.execute(Data(HostedCookie.encode(arguments).utf8), completion: { continuation.resume(returning: $1) }) {
+                continuation.resume(returning: Data())
+            }
+        }
+        return try #require(try JSONSerialization.jsonObject(with: json) as? [String: Any])
+    }
+
+    @Test func theFolderOfAgentDownloads() async throws {
+        let (harness, engine, events) = try await make(token: "fake")
+        harness.moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: [pageFile("a.pdf")])
+        let file = MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:a.pdf")
+        let key = EngineSettings.Key.agentDownloadsDir
+        // Read each time: whoever keeps the store keeps the slot.
+        func saved() async throws -> SettingValue? { await (try #require(engineHandle(engine))).engine.platform.settings.value(key) }
+        func shown() -> String? { harness.read(engine, .settings)?["agentDownloadsDir"] as? String }
+        func native(_ url: URL) -> String {
+#if os(Windows)
+            url.withUnsafeFileSystemRepresentation { String(cString: $0!) }.replacingOccurrences(of: "/", with: "\\")
+#else
+            url.path
+#endif
+        }
+        let standard = native(harness.agentDownloads)
+        let chosen = harness.directory.appendingPathComponent("chosen", isDirectory: true)
+        func files(_ folder: URL) -> [String] {
+            (FileManager.default.enumerator(atPath: folder.path)?.allObjects as? [String] ?? []).filter { $0.hasSuffix("a.pdf") }
+        }
+        try #require(beepbarSettingsSetAgentAccess(engine, 1) == ok)
+        try await harness.until(engine, events, .settings) { $0["agentAccess"] as? Bool == true }
+        #expect(shown() == standard)
+
+        try #require(beepbarSettingsSetAgentDownloads(engine, native(chosen)) == ok)
+        try await harness.until(engine, events, .settings, on: .settings) { $0["agentDownloadsDir"] as? String == native(chosen) }
+        #expect(try await saved() == .string(native(chosen)))
+        let started = try await agent(engine, ["download", file, "--wait"])
+        #expect(started["error"] == nil, "\(started)")
+        #expect(files(chosen).count == 1 && files(harness.agentDownloads).isEmpty)
+
+        for refused in ["relative", "..\\up"] { #expect(beepbarSettingsSetAgentDownloads(engine, refused) == invalid) }
+        #expect([CChar(bitPattern: 0xff), 0].withUnsafeBufferPointer { beepbarSettingsSetAgentDownloads(engine, $0.baseAddress) } == invalid)
+        #expect(beepbarSettingsSetAgentDownloads(nil, nil) == invalid)
+        #expect(shown() == native(chosen))
+
+        try #require(beepbarSettingsSetAgentDownloads(engine, nil) == ok)
+        try await harness.until(engine, events, .settings) { $0["agentDownloadsDir"] as? String == standard }
+        #expect(try await saved() == nil)
+        try #require(beepbarSettingsSetAgentDownloads(engine, native(chosen)) == ok)
+        try #require(beepbarSettingsSetAgentDownloads(engine, "") == ok)
+        try #require(beepbarSettingsSetDataSaver(engine, 1) == ok)
+        try await harness.until(engine, events, .settings) { $0["dataSaver"] as? Bool == true }
+        #expect(shown() == standard)
         await harness.destroyAndWaitForRelease(engine)
     }
 
@@ -91,6 +149,7 @@ struct EngineShimSettingsTests {
         #expect(beepbarSettingsSetAutoSyncEnabled(engine, 1) == state)
         #expect(beepbarSettingsSetAutoSyncInterval(engine, 30) == state)
         #expect(beepbarSettingsSetDataSaver(engine, 1) == state)
+        #expect(beepbarSettingsSetAgentDownloads(engine, nil) == state)
         #expect(beepbarSettingsSetNotificationsEnabled(engine, 1) == state)
         #expect(beepbarSettingsSetMoodleSite(engine, "polimi") == state)
         #expect(beepbarSettingsSetOnboardingCompleted(engine, 1) == state)

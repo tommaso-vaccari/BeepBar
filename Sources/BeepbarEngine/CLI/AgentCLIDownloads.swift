@@ -6,7 +6,7 @@ import Foundation
 
 extension AgentCLI {
     /// Settings key of the download folder, chosen in the app only: no command argument names it.
-    public static let exportFolderSettingsKey = EngineSettings.Key.prefix + "agent-export-folder.v1"
+    public static let exportFolderSettingsKey = EngineSettings.Key.agentDownloadsDir
     static let usageSettingsKey = EngineSettings.Key.prefix + "agent-downloads.v1"
     static let maximumBytesPerDay: Int64 = 5 * 1_073_741_824
     static let keptOperations = 32

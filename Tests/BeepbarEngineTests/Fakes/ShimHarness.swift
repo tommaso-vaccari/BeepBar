@@ -1,6 +1,9 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 
 import BeepbarHeadlessSwift
@@ -53,14 +56,20 @@ final class ShimHarness: @unchecked Sendable {
             syncRunner: { [runner] _ in runner }, materials: materials,
             courseFolders: folders)
         environment.agentMoodle = { [moodle] _ in moodle }
+        environment.agentDownloader = { _ in
+            RemoteDownloader(transport: FixtureHTTPTransport(response: { request in
+                (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!, Data("0123456789".utf8))
+            }))
+        }
         environment.agentEnrolment = { [enrolment] _ in enrolment }
         return environment
     }
 
+    var agentDownloads: URL { directory.appendingPathComponent("downloads", isDirectory: true) }
     var agentLog: URL { directory.appendingPathComponent("agent.log") }
 
     func create() throws -> UnsafeMutableRawPointer {
-        let handle = try EngineFactory.make(language: .italian, slot: slot, logFile: agentLog) { environment }.get()
+        let handle = try EngineFactory.make(language: .italian, slot: slot, downloadsFolder: agentDownloads, logFile: agentLog) { environment }.get()
         return Unmanaged.passRetained(handle).toOpaque()
     }
 

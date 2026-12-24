@@ -105,17 +105,19 @@ struct AgentCLIBridgeTests {
         #expect(replies.received.map(\.code) == Array(repeating: "cancelled", count: AgentCLIBridge.maximumInFlight))
     }
 
-    /// "Allow agents" is a setting of the app: no command reaches it.
-    @Test func noCommandChangesAgentAccess() async throws {
+    /// "Allow agents" and the download folder are settings of the app: no command reaches them.
+    @Test func noCommandChangesAgentAccessOrTheDownloadFolder() async throws {
         let fakes = FakePlatform(token: "t")
         let engine = BeepbarEngine(config: EngineConfig(language: .english), platform: fakes.platform)
         let cli = AgentCLI(engine: engine, database: nil, downloadsFolder: FileManager.default.temporaryDirectory, logFile: nil)
-        for line in ["settings set agent-access true", "settings set agentAccess true", "agents allow", "courses enable 1 --allow-agents"] {
+        for line in ["settings set agent-access true", "settings set agentAccess true", "agents allow", "courses enable 1 --allow-agents",
+                     "settings set agent-downloads C:/x", "settings set agentDownloadsDir C:/x", "settings set agent-export-folder C:/x"] {
             let response = await cli.execute(line.split(separator: " ").map(String.init))
             #expect(try cliCode(response) == "invalid_arguments", "\(line)")
         }
         #expect(try cliCode(await cli.execute(["operations"])) == "agent_access_disabled")
         #expect(fakes.settings.value(EngineSettings.Key.agentAccess) == nil)
+        #expect(fakes.settings.value(EngineSettings.Key.agentDownloadsDir) == nil)
     }
 }
 

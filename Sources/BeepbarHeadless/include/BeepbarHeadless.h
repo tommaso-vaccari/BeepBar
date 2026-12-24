@@ -269,6 +269,8 @@ int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *si
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
 /* 0.3. "Allow agents", off by default. Only this changes it; no agent CLI command does. */
 int32_t beepbar_settings_set_agent_access(beepbar_engine_t engine, int32_t enabled);
+/* 0.3. Where agent downloads go: an absolute path, or NULL for the default. Only this changes it; no agent CLI command does. */
+int32_t beepbar_settings_set_agent_downloads(beepbar_engine_t engine, const char *path);
 
 /* 0.3. Agent CLI (#595): runs one command. argv_json is a JSON array of strings, the arguments after
    the program name. OK means accepted: callback is then called exactly once, on a Core thread, with

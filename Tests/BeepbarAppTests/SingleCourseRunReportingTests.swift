@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BeepbarApp
+@testable import BeepbarEngine
 @testable import BeepbarCore
 
 /// Exercises the macOS and terminal surfaces together when the engine bridge replaces the

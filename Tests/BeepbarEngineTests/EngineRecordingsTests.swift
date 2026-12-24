@@ -111,7 +111,7 @@ struct EngineRecordingsTests {
         /// Locked, nothing of the history can be read or written.
         let disk = Box()
 
-        func launch() async -> (BeepbarEngine, EventRecorder) {
+        func launch(refreshes: Bool = true) async -> (BeepbarEngine, EventRecorder) {
             var platform = install.platform()
             let folder = install.storeFolder
             let (archive, session, listings, runner, disk) = (archive, session, listings, runner, disk)
@@ -128,7 +128,7 @@ struct EngineRecordingsTests {
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }
-            await EngineCoursesTests().refreshed(engine, recorder)
+            if refreshes { await EngineCoursesTests().refreshed(engine, recorder) }
             return (engine, recorder)
         }
     }
@@ -1107,6 +1107,33 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.studyProblem != nil && !engine.snapshot().recordings.canEditStudy)
             #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == .state)
             #expect(setup.install.fakes.settings.value(RecordingsKey.study(1)) == garbage)
+        }
+    }
+
+    /// The next launch without Moodle: what is saved is shown, but only to the sign-in it was saved for.
+    @Test(arguments: ["A", "B"]) func withoutTheNetworkWhatIsSavedIsShownToTheSameSignIn(token: String) async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            await engine.settleCourseListIO()
+
+            setup.install.api.answer("A", .failure(URLError(.notConnectedToInternet)))
+            setup.install.api.answer("B", .failure(URLError(.notConnectedToInternet)))
+            try setup.install.fakes.credentials.save(token)
+            let (second, secondRecorder) = await setup.launch(refreshes: false)
+            await EngineCoursesTests().askForSavedCourses(second, secondRecorder)
+            #expect(second.submit(.refreshCourses) == .ok)
+            while second.snapshot().courses.loadError == nil { await secondRecorder.waitForGeneration(second.snapshot().generation + 1) }
+            await second.settleCourseListIO()
+            _ = second.submit(.recordings(.refresh(courseIDs: [], force: false)))
+            if token == "A" {
+                await until(second, secondRecorder) { $0.listings[Self.key]?.recordings?.count == 3 }
+                #expect(second.snapshot().recordings.listings[Self.key]?.isCached == true)
+            }
+            await second.settleRecordings()
+            #expect(second.snapshot().recordings.study.bookmarks.count == (token == "A" ? 1 : 0))
+            #expect(second.snapshot().recordings.listings.isEmpty == (token == "B"))
         }
     }
 

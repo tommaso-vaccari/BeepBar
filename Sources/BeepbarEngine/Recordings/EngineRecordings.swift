@@ -12,6 +12,9 @@ struct RecordingsIdentity: Equatable {
 
 struct RecordingsRuntime {
     var identity: RecordingsIdentity?
+    /// Whom Moodle once named for the very sign-in the saved course list belongs to: enough to show what is saved while Moodle
+    /// does not answer.
+    var savedOwner: (owner: SyncRootOwner, stamp: CourseStamp)?
     /// The last one known in this process, also while nobody is.
     var lastOwner: Int?
     /// Bumped whenever what is going on belongs to nobody any more: a new identity, off, a sign-in, shutdown.
@@ -102,11 +105,12 @@ extension BeepbarEngine {
         courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected && platform.settings.value(RecordingsKey.enabled) != .bool(false)
     }
 
-    /// `nil` until Moodle has vouched for the account in this process: nothing personal is read or written for nobody.
-    /// `account.userID` is not enough, it can still name the previous person.
+    /// `nil` until Moodle has vouched for the account, in this process or for this very token before: nothing personal is
+    /// read or written for nobody. `account.userID` is not enough, it can still name the previous person.
     private var wantedRecordingsIdentity: RecordingsIdentity? {
-        guard areRecordingsOn, let owner = validatedIdentity.map({ Int($0.owner.userID) }) else { return nil }
-        return RecordingsIdentity(owner: owner, site: courseSite.id)
+        let saved = recordingsRuntime.savedOwner.flatMap { $0.stamp.account == state.account.accountEpoch && $0.stamp.site == courseSite.id && $0.stamp.authorization == ownership.generation ? $0.owner : nil }
+        guard areRecordingsOn, let owner = validatedIdentity?.owner ?? saved else { return nil }
+        return RecordingsIdentity(owner: Int(owner.userID), site: courseSite.id)
     }
 
     /// Whatever is going on ends without a result. What it was asked to write is written.

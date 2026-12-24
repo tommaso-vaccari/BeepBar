@@ -206,6 +206,8 @@ struct EngineHomeMaterialsTests {
         await store.waitForHeld()
         let task = await h.engine.homeMaterials.task
         #expect(h.engine.submit(.shutdown) == .ok)
+        await store.waitForCancel()
+        #expect(!h.snapshot.isShutDown, "shutdown did not wait for the read")
         gate.open()
         await h.until(\.isShutDown)
         #expect(task?.isCancelled == true && store.log == [1] && h.snapshot.materials.files.isEmpty)
@@ -255,6 +257,7 @@ private final class HomeStore: MaterialsStore, @unchecked Sendable {
     private var held: [Int64: PlainGate] = [:]
     private var action: PlainGate?
     private let heldStream = AsyncStream.makeStream(of: Void.self)
+    private let cancelStream = AsyncStream.makeStream(of: Void.self)
 
     var files: [Int64: [MaterialInput]] { get { lock.withLock { _files } } set { lock.withLock { _files = newValue } } }
     var failing: Set<Int64> { get { lock.withLock { _failing } } set { lock.withLock { _failing = newValue } } }
@@ -268,6 +271,8 @@ private final class HomeStore: MaterialsStore, @unchecked Sendable {
     }
     func holdAction(_ gate: PlainGate) { lock.withLock { action = gate } }
     func waitForHeld() async { for await _ in heldStream.stream { return } }
+    /// Returns once a held listing was cancelled.
+    func waitForCancel() async { for await _ in cancelStream.stream { return } }
 
     func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
         let (files, fails, gate) = lock.withLock { () -> ([MaterialInput], Bool, PlainGate?) in
@@ -276,7 +281,7 @@ private final class HomeStore: MaterialsStore, @unchecked Sendable {
         }
         if let gate {
             heldStream.continuation.yield()
-            await gate.wait()
+            await withTaskCancellationHandler { await gate.wait() } onCancel: { cancelStream.continuation.yield() }
         }
         if fails { throw Injected() }
         return files

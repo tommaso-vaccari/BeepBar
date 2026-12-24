@@ -86,7 +86,11 @@ struct TerminalAPITests {
             // identity under a waiting command is the account going away.
             #expect(controller.engineHostForTesting.submit(.setRoot(fixture.root.path)) == .busy)
             await controller.handleCredentialStorageErrorForTesting(.corrupt)
-        } else { controller.cancelSynchronization() }
+        } else {
+            controller.cancelSynchronization()
+            // The cancel is a command: the engine takes it before the run is let finish.
+            await controller.settleEngineForTesting()
+        }
         release.open()
         let result = await waiter.value
         let json = try payload(result)

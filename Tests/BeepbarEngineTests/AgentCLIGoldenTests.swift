@@ -3,24 +3,20 @@
 import Foundation
 import Testing
 
-// One document per command and per error code (#600). The schema is version 1 and only grows: a
-// change here is a change agents see. `materials` has its own in `AgentCLITests.materialsDocument`.
+// The bytes of every command and every code of the schema (#600). The schema is version 1 and only
+// grows: a change here is a change agents see. More of `materials` is in
+// `AgentCLITests.materialsDocument`. The exhaustive switches make a new command, error, state or
+// failure stop the build of this file until it has a document.
 
-/// The document as text, with what differs from run to run replaced.
-private func golden(_ response: AgentCLIResponse) throws -> String {
-    func redacted(_ value: Any) -> Any {
-        if let array = value as? [Any] { return array.map(redacted) }
-        guard var object = value as? [String: Any] else { return value }
-        for (key, entry) in object { object[key] = redacted(entry) }
-        if object["operationId"] is String { object["operationId"] = "ID" }
-        if object["path"] is String { object["path"] = "PATH" }
-        return object
-    }
-    let object = redacted(try JSONSerialization.jsonObject(with: response.json))
-    return String(decoding: try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)
+/// The document as it was written, with only what differs from run to run replaced: parsing and
+/// encoding it again would hide a change of key order or escaping.
+private func golden(_ response: AgentCLIResponse) -> String {
+    String(decoding: response.json, as: UTF8.self)
+        .replacingOccurrences(of: #""operationId":"[0-9A-F-]{36}""#, with: #""operationId":"ID""#, options: .regularExpression)
+        .replacingOccurrences(of: #""path":"(\\.|[^"\\])*""#, with: #""path":"PATH""#, options: .regularExpression)
 }
 
-private struct NeverSent: AgentCLIEnrolment {
+private struct Scripted: AgentCLIEnrolment {
     func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
         Issue.record("nothing was confirmed")
     }
@@ -33,77 +29,305 @@ private func makeWorld() -> World {
     world.moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: [pageFile("a.pdf")])
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in NeverSent() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+        api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
     return world
+}
+
+private let fetched = #""fetchedAt":"2001-01-01T00:00:00Z""#
+private let course = #""enrolled":false,"enrolmentMethods":[],"id":"3","name":"Course 3","shortName":"C3","teachers":["T"]"#
+private let courseURL = #""url":"https://webeep.polimi.it/course/view.php?id=3""#
+
+private func fileID(_ name: String) -> String {
+    MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:\(name)")
+}
+
+private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> String {
+    (ambiguous ? #"{"ambiguous":true,"courseId":"1","downloadable":false,"# : #"{"courseId":"1","downloadable":true,"#)
+        + #""fileName":"\#(name)","folderPath":"/","id":"\#(id)","kind":"file","localPath":null,"matchedIn":[],"#
+        + #""modifiedAt":"2023-11-14T22:13:20Z","module":"Temi d'esame","section":"Esami","size":10,"type":"pdf"}"#
+}
+
+/// One per case of `AgentCLICommand`.
+private enum Command: CaseIterable {
+    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations
+
+    init(_ command: AgentCLICommand) {
+        switch command {
+        case .searchCourses: self = .searchCourses
+        case .courseInfo: self = .courseInfo
+        case .enrol: self = .enrol
+        case .selectCourse: self = .selectCourse
+        case .materials: self = .materials
+        case .download: self = .download
+        case .operations: self = .operations
+        }
+    }
+
+    var example: (arguments: [String], document: String) {
+        switch self {
+        case .searchCourses:
+            (["courses", "search", "course"], #"{\#(fetched),"items":[{\#(course)}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
+        case .courseInfo:
+            (["courses", "info", "3"],
+             #"{"course":{\#(course),\#(courseURL)},"enrolment":[{"available":true,"keyRequired":true,"method":"self"}],\#(fetched),"schemaVersion":1}"#)
+        case .enrol:
+            (["courses", "enrol", "3"],
+             #"{"courseId":"3","kind":"enrolment","operationId":"ID","schemaVersion":1,"state":"awaiting_confirmation"}"#)
+        case .selectCourse:
+            (["courses", "disable", "1"], #"{"changed":true,"courseId":"1","enabled":false,"schemaVersion":1}"#)
+        case .materials:
+            (["materials", "--course", "2"], #"{\#(fetched),"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+        case .download:
+            (["download", fileID("a.pdf"), "--dry-run"],
+             #"{"bytes":10,"confirmationRequired":false,"dryRun":true,"items":[{"id":"\#(fileID("a.pdf"))","path":"PATH","size":10,"status":"planned"}],"schemaVersion":1}"#)
+        case .operations:
+            (["operations"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+        }
+    }
+}
+
+/// Each case names the next one, so the chain from the first visits all of them.
+private func document(of error: AgentCLIError) -> (code: String, message: String, exitCode: Int32, next: AgentCLIError?) {
+    switch error {
+    case .invalidArguments: ("invalid_arguments", "Invalid command or arguments.", 2, .tooManyArguments)
+    case .tooManyArguments: ("limit_exceeded", "Too many arguments.", 2, .agentAccessDisabled)
+    case .agentAccessDisabled: ("agent_access_disabled", "Agent access is turned off in BeepBar's settings.", 1, .signInExpired)
+    case .signInExpired: ("sign_in_expired", "Sign in again from BeepBar.", 1, .credentialUnavailable)
+    case .credentialUnavailable: ("credential_unavailable", "Couldn't read the saved credential.", 1, .notFound)
+    case .notFound: ("not_found", "Not found.", 1, .notEnrolled)
+    case .notEnrolled: ("not_enrolled", "You aren't enrolled in this course.", 1, .enrolmentUnavailable)
+    case .enrolmentUnavailable:
+        ("enrolment_unavailable",
+         "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.",
+         1, .rateLimited(retryAfter: 7))
+    case .rateLimited:
+        ("rate_limited",
+         "Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.",
+         1, .offline)
+    case .offline: ("offline", "No connection, or it failed.", 1, .serviceUnavailable)
+    case .serviceUnavailable: ("service_unavailable", "The site doesn't offer or isn't serving this.", 1, .incompatibleResponse)
+    case .incompatibleResponse: ("incompatible_response", "Unrecognised answer from the site.", 1, .stateChanged)
+    case .stateChanged: ("state_changed", "The account changed while the command ran.", 4, .cancelled)
+    case .cancelled: ("cancelled", "Command cancelled.", 4, .busy)
+    case .busy:
+        ("busy", "Another operation is running (download, enrolment or sync). Try again when it has finished.", 1, .limitExceeded)
+    case .limitExceeded:
+        ("limit_exceeded", "Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day.",
+         1, .destinationRefused(.insideSyncRoot))
+    case .destinationRefused(.insideSyncRoot):
+        ("destination_refused", "The download folder is inside the synced folder.", 1, .destinationRefused(.containsSyncRoot))
+    case .destinationRefused(.containsSyncRoot):
+        ("destination_refused", "The download folder contains the synced folder.", 1, .destinationRefused(.unverifiable))
+    case .destinationRefused(.unverifiable):
+        ("destination_refused",
+         "The download folder can't be verified: check that the synced folder is reachable. Windows network paths aren't supported.",
+         1, .folderUnavailable)
+    case .folderUnavailable: ("folder_unavailable", "The download folder couldn't be used.", 1, .notReady)
+    case .notReady:
+        ("not_ready", "BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again.", 1, .saveFailed)
+    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, nil)
+    }
+}
+
+private func document(of state: AgentCLIEnrolmentState) -> (fields: String, exitCode: Int32, next: AgentCLIEnrolmentState?) {
+    switch state {
+    case .awaitingConfirmation: (#""state":"awaiting_confirmation""#, 0, .enrolling)
+    case .enrolling: (#""state":"enrolling""#, 0, .enrolled)
+    case .enrolled: (#""state":"enrolled""#, 0, .denied)
+    case .denied: (#""state":"denied""#, 4, .expired)
+    case .expired: (#""state":"expired""#, 4, .cancelled)
+    case .cancelled: (#""state":"cancelled""#, 4, .failed("wrong_key"))
+    case .failed: (#""state":"failed""#, 1, nil)
+    }
+}
+
+private func reason(of error: CourseDiscoveryError) -> (code: String, next: CourseDiscoveryError?) {
+    switch error {
+    case .unknownCourse: ("not_found", .unknownMethod)
+    case .unknownMethod: ("not_found", .keyRequired)
+    case .keyRequired: ("key_required", .wrongKey)
+    case .wrongKey: ("wrong_key", .refused(.notYetOpen))
+    case .refused(.notYetOpen): ("not_yet_open", .refused(.closed))
+    case .refused(.closed): ("closed", .refused(.full))
+    case .refused(.full): ("full", .refused(.notPermitted))
+    case .refused(.notPermitted): ("not_permitted", .refused(.unspecified))
+    case .refused(.unspecified): ("not_permitted", .outcomeUnknown)
+    // `confirmEnrolment` handles this one itself and answers `outcome_unknown`.
+    case .outcomeUnknown: ("incompatible_response", nil)
+    }
+}
+
+private func reason(of block: EnrolmentBlock) -> (code: String, next: EnrolmentBlock?) {
+    switch block {
+    case .notYetOpen: ("not_yet_open", .closed)
+    case .closed: ("closed", .full)
+    case .full: ("full", .notPermitted)
+    case .notPermitted: ("not_permitted", .unspecified)
+    case .unspecified: ("unspecified", nil)
+    }
+}
+
+private func code(of failure: MaterialExportFailure) -> (code: String, next: MaterialExportFailure?) {
+    switch failure {
+    case .invalidName: ("invalid_name", .missingURL)
+    case .missingURL: ("missing_url", .invalidSize)
+    case .invalidSize: ("invalid_size", .unsafeURL)
+    case .unsafeURL: ("unsafe_url", .unexpectedRedirect)
+    case .unexpectedRedirect: ("unexpected_redirect", .server(500))
+    case .server: ("service_unavailable", .network(.offline))
+    case .network: ("offline", .invalidResponse)
+    case .invalidResponse: ("incompatible_response", .tooLarge)
+    case .tooLarge: ("too_large", .disk)
+    case .disk: ("disk", .noFreeName)
+    case .noFreeName: ("no_free_name", nil)
+    }
 }
 
 @Suite(.timeLimit(.minutes(1)))
 struct AgentCLIGoldenTests {
-    private let course = #""enrolled":false,"enrolmentMethods":[],"id":"3","name":"Course 3","shortName":"C3","teachers":["T"]"#
+    @Test(arguments: Command.allCases)
+    private func everyCommand(_ command: Command) async throws {
+        let world = makeWorld()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let example = command.example
+        let parsed = try AgentCLICommand(example.arguments)
+        #expect(Command(parsed) == command)
+        let response = await world.makeCLI().execute(example.arguments)
+        #expect(golden(response) == example.document)
+        #expect(response.exitCode == 0)
+    }
 
-    @Test func courses() async throws {
+    @Test func courseSearchPagesAndOptionalFields() async {
+        let world = makeWorld()
+        world.moodle.found = [
+            DiscoveredCourse(
+                id: 3, shortName: "C3", displayName: "Course 3", categoryName: "Cat", teachers: ["T", "U"],
+                enrolmentMethods: ["self", "manual"], startDate: Date(timeIntervalSince1970: 1_700_000_000),
+                endDate: Date(timeIntervalSince1970: 1_700_003_600)),
+            DiscoveredCourse(id: 4, shortName: "C4", displayName: "Course 4"),
+        ]
+        let full = #""category":"Cat","endDate":"2023-11-14T23:13:20Z","enrolled":false,"enrolmentMethods":["self","manual"],"id":"3","name":"Course 3","shortName":"C3","startDate":"2023-11-14T22:13:20Z","teachers":["T","U"]"#
+        let cli = world.makeCLI()
+        #expect(golden(await cli.execute(["courses", "search", "course", "--limit", "1"]))
+            == #"{\#(fetched),"items":[{\#(full)}],"nextOffset":1,"schemaVersion":1,"total":2}"#)
+        #expect(golden(await cli.execute(["courses", "info", "3"]))
+            == #"{"course":{\#(full),\#(courseURL)},"enrolment":[{"available":true,"keyRequired":true,"method":"self"}],\#(fetched),"schemaVersion":1}"#)
+        world.moodle.found = []
+        #expect(golden(await cli.execute(["courses", "search", "nothing"]))
+            == #"{\#(fetched),"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+    }
+
+    @Test func unavailableEnrolmentMethods() async {
+        for block in sequence(first: EnrolmentBlock.notYetOpen, next: { reason(of: $0).next }) {
+            let world = makeWorld()
+            world.moodle.methods = [EnrolmentMethod(id: 12, courseID: 3, type: "manual", name: "N", availability: .unavailable(block))]
+            #expect(golden(await world.makeCLI().execute(["courses", "info", "3"]))
+                == #"{"course":{\#(course),\#(courseURL)},"enrolment":[{"available":false,"keyRequired":null,"method":"manual","name":"N","reason":"\#(reason(of: block).code)"}],\#(fetched),"schemaVersion":1}"#)
+        }
+    }
+
+    @Test func dryRunsAndAlreadyEnrolled() async {
         let cli = makeWorld().makeCLI()
-        #expect(try golden(await cli.execute(["courses", "search", "course"]))
-            == #"{"fetchedAt":"2001-01-01T00:00:00Z","items":[{\#(course)}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
-        #expect(try golden(await cli.execute(["courses", "info", "3"]))
-            == #"{"course":{\#(course),"url":"https://webeep.polimi.it/course/view.php?id=3"},"enrolment":[{"available":true,"keyRequired":true,"method":"self"}],"fetchedAt":"2001-01-01T00:00:00Z","schemaVersion":1}"#)
-        #expect(try golden(await cli.execute(["courses", "disable", "1"]))
-            == #"{"changed":true,"courseId":"1","enabled":false,"schemaVersion":1}"#)
-        #expect(try golden(await cli.execute(["courses", "enable", "1", "--dry-run"]))
+        #expect(golden(await cli.execute(["courses", "enable", "1", "--dry-run"]))
             == #"{"changed":true,"confirmationRequired":false,"courseId":"1","dryRun":true,"enabled":true,"schemaVersion":1}"#)
-    }
-
-    @Test func enrolment() async throws {
-        let cli = makeWorld().makeCLI()
-        #expect(try golden(await cli.execute(["courses", "enrol", "1"]))
+        #expect(golden(await cli.execute(["courses", "enrol", "1"]))
             == #"{"changed":false,"courseId":"1","schemaVersion":1,"state":"enrolled"}"#)
-        #expect(try golden(await cli.execute(["courses", "enrol", "3", "--dry-run"]))
+        #expect(golden(await cli.execute(["courses", "enrol", "3", "--dry-run"]))
             == #"{"confirmationRequired":true,"courseId":"3","dryRun":true,"keyRequired":true,"method":"self","schemaVersion":1}"#)
-        #expect(try golden(await cli.execute(["courses", "enrol", "3"]))
-            == #"{"courseId":"3","kind":"enrolment","operationId":"ID","schemaVersion":1,"state":"awaiting_confirmation"}"#)
     }
 
-    @Test func downloadAndOperations() async throws {
+    @Test func materialPagesLinksAndAmbiguousRows() async {
+        let world = makeWorld()
+        world.moodle.contents[1] = RemoteCourseContents(
+            sections: [], issueCount: 0,
+            links: [RemoteContentLink(moduleID: 6, moduleName: "Archivio", sectionName: "Esami", url: URL(string: "https://example.com/slides.PDF")!)],
+            pageFiles: [pageFile("a.pdf"), pageFile("b.pdf"), pageFile("b.pdf")])
+        let cli = world.makeCLI()
+        #expect(golden(await cli.execute(["materials", "--course", "1", "--limit", "1"]))
+            == #"{\#(fetched),"items":[\#(fileRow("a.pdf", id: fileID("a.pdf")))],"nextOffset":1,"schemaVersion":1,"total":4}"#)
+        let twins = [1, 2].map { fileRow("b.pdf", id: "\(fileID("b.pdf"))~\($0)", ambiguous: true) }.joined(separator: ",")
+        let link = MaterialCatalog.shortID(courseID: 1, moduleID: 6, identity: "1:6:https://example.com/slides.PDF")
+        #expect(golden(await cli.execute(["materials", "--course", "1", "--offset", "1"]))
+            == #"{\#(fetched),"items":[\#(twins),{"courseId":"1","downloadable":false,"fileName":null,"folderPath":"/","id":"\#(link)","kind":"link","localPath":null,"matchedIn":[],"modifiedAt":null,"module":"Archivio","section":"Esami","size":null,"type":"pdf","url":"https://example.com/slides.PDF"}],"nextOffset":null,"schemaVersion":1,"total":4}"#)
+    }
+
+    @Test func downloadFromStartToListing() async throws {
         let world = makeWorld()
         defer { try? FileManager.default.removeItem(at: world.exports) }
         let cli = world.makeCLI()
-        let id = MaterialCatalog.shortID(courseID: 1, moduleID: 5, identity: "1:5:/:a.pdf")
-        #expect(try golden(await cli.execute(["download", id, "--dry-run"]))
-            == #"{"bytes":10,"confirmationRequired":false,"dryRun":true,"items":[{"id":"\#(id)","path":"PATH","size":10,"status":"planned"}],"schemaVersion":1}"#)
-        #expect(try golden(await cli.execute(["download", id, "--wait"]))
-            == #"{"bytes":10,"items":[{"id":"\#(id)","path":"PATH","size":10,"status":"downloaded"}],"kind":"download","operationId":"ID","schemaVersion":1,"state":"done"}"#)
-        #expect(try golden(await cli.execute(["operations"]))
-            == #"{"items":[{"bytes":10,"files":1,"kind":"download","operationId":"ID","state":"done"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
+        let id = fileID("a.pdf")
+        func report(_ status: String, bytes: Int, state: String) -> String {
+            #"{"bytes":\#(bytes),"items":[{"id":"\#(id)","path":"PATH","size":10,"status":"\#(status)"}],"kind":"download","operationId":"ID","schemaVersion":1,"state":"\#(state)"}"#
+        }
+        let started = await cli.execute(["download", id])
+        #expect(golden(started) == report("pending", bytes: 10, state: "running"))
+        let operation = try #require(try cliObject(started)["operationId"] as? String)
+        #expect(golden(await cli.execute(["operations", operation, "--wait"])) == report("downloaded", bytes: 10, state: "done"))
+        #expect(golden(await cli.execute(["download", id, "--wait"])) == report("already_present", bytes: 0, state: "done"))
+        _ = await cli.execute(["courses", "enrol", "3"])
+        let listed = #"{"bytes":0,"files":1,"kind":"download","operationId":"ID","state":"done"},{"bytes":10,"files":1,"kind":"download","operationId":"ID","state":"done"}"#
+        #expect(golden(await cli.execute(["operations"]))
+            == #"{"items":[{"courseId":"3","kind":"enrolment","operationId":"ID","state":"awaiting_confirmation"},\#(listed)],"nextOffset":null,"schemaVersion":1,"total":3}"#)
+    }
+
+    @Test func everyDownloadState() {
+        // `status` of an item and `state` of its operation are strings in the code, not an enum.
+        for (state, exitCode) in [("running", Int32(0)), ("done", 0), ("partial", 3), ("failed", 1), ("cancelled", 4)] {
+            let operation = AgentCLI.DownloadOperation(
+                id: UUID(), items: [AgentCLI.Item(id: "m", status: state, path: nil, size: 10)], bytes: 10, state: state)
+            let response = AgentCLIResponse.success(operation.fields, exitCode: operation.exitCode)
+            #expect(golden(response)
+                == #"{"bytes":10,"items":[{"id":"m","path":null,"size":10,"status":"\#(state)"}],"kind":"download","operationId":"ID","schemaVersion":1,"state":"\#(state)"}"#)
+            #expect(response.exitCode == exitCode)
+        }
+    }
+
+    @Test func everyFailedFileCode() {
+        var codes = ["not_downloadable"]
+        for failure in sequence(first: MaterialExportFailure.invalidName, next: { code(of: $0).next }) {
+            #expect(AgentCLI.code(failure) == code(of: failure).code)
+            codes.append(code(of: failure).code)
+        }
+        for value in codes {
+            let item = AgentCLI.Item(id: "m", status: "failed", path: nil, size: 10, error: value)
+            #expect(golden(.success(AgentCLI.fields(item)))
+                == #"{"error":"\#(value)","id":"m","path":null,"schemaVersion":1,"size":10,"status":"failed"}"#)
+        }
+    }
+
+    @Test func everyEnrolmentState() {
+        let request = AgentCLIPendingEnrolment(
+            id: UUID(), courseID: 3, courseName: "Course 3", teachers: [], keyRequired: false,
+            expiresAt: Date(timeIntervalSinceReferenceDate: 600))
+        for state in sequence(first: AgentCLIEnrolmentState.awaitingConfirmation, next: { document(of: $0).next }) {
+            let enrolment = AgentCLI.Enrolment(request: request, instanceID: 11, siteID: "polimi", accountEpoch: 1, state: state)
+            let error: String? = switch state {
+            case .denied: "confirmation_denied"
+            case .expired: "confirmation_expired"
+            case .failed: "wrong_key"
+            default: nil
+            }
+            let expected = #"{"courseId":"3",\#(error.map { #""error":"\#($0)","# } ?? "")"kind":"enrolment","operationId":"ID","schemaVersion":1,\#(document(of: state).fields)}"#
+            let response = AgentCLIResponse.success(enrolment.fields, exitCode: state.exitCode)
+            #expect(golden(response) == expected)
+            #expect(response.exitCode == document(of: state).exitCode)
+        }
+    }
+
+    @Test func everyEnrolmentRefusal() {
+        for error in sequence(first: CourseDiscoveryError.unknownCourse, next: { reason(of: $0).next }) {
+            #expect(AgentCLI.reason(error) == reason(of: error).code)
+        }
     }
 
     @Test func everyError() {
-        let documents: [(AgentCLIError, String)] = [
-            (.invalidArguments, #"{"error":{"code":"invalid_arguments","message":"Invalid command or arguments."},"schemaVersion":1}"#),
-            (.tooManyArguments, #"{"error":{"code":"limit_exceeded","message":"Too many arguments."},"schemaVersion":1}"#),
-            (.agentAccessDisabled, #"{"error":{"code":"agent_access_disabled","message":"Agent access is turned off in BeepBar's settings."},"schemaVersion":1}"#),
-            (.signInExpired, #"{"error":{"code":"sign_in_expired","message":"Sign in again from BeepBar."},"schemaVersion":1}"#),
-            (.credentialUnavailable, #"{"error":{"code":"credential_unavailable","message":"Couldn't read the saved credential."},"schemaVersion":1}"#),
-            (.notFound, #"{"error":{"code":"not_found","message":"Not found."},"schemaVersion":1}"#),
-            (.notEnrolled, #"{"error":{"code":"not_enrolled","message":"You aren't enrolled in this course."},"schemaVersion":1}"#),
-            (.enrolmentUnavailable, #"{"error":{"code":"enrolment_unavailable","message":"Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available."},"schemaVersion":1}"#),
-            (.rateLimited(retryAfter: 7), #"{"error":{"code":"rate_limited","message":"Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.","retryAfter":7},"schemaVersion":1}"#),
-            (.offline, #"{"error":{"code":"offline","message":"No connection, or it failed."},"schemaVersion":1}"#),
-            (.serviceUnavailable, #"{"error":{"code":"service_unavailable","message":"The site doesn't offer or isn't serving this."},"schemaVersion":1}"#),
-            (.incompatibleResponse, #"{"error":{"code":"incompatible_response","message":"Unrecognised answer from the site."},"schemaVersion":1}"#),
-            (.stateChanged, #"{"error":{"code":"state_changed","message":"The account changed while the command ran."},"schemaVersion":1}"#),
-            (.cancelled, #"{"error":{"code":"cancelled","message":"Command cancelled."},"schemaVersion":1}"#),
-            (.busy, #"{"error":{"code":"busy","message":"Another operation is running (download, enrolment or sync). Try again when it has finished."},"schemaVersion":1}"#),
-            (.notReady, #"{"error":{"code":"not_ready","message":"BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again."},"schemaVersion":1}"#),
-            (.saveFailed, #"{"error":{"code":"save_failed","message":"Couldn't save the course selection."},"schemaVersion":1}"#),
-            (.limitExceeded, #"{"error":{"code":"limit_exceeded","message":"Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day."},"schemaVersion":1}"#),
-            (.destinationRefused(.insideSyncRoot), #"{"error":{"code":"destination_refused","message":"The download folder is inside the synced folder."},"schemaVersion":1}"#),
-            (.destinationRefused(.containsSyncRoot), #"{"error":{"code":"destination_refused","message":"The download folder contains the synced folder."},"schemaVersion":1}"#),
-            (.destinationRefused(.unverifiable), #"{"error":{"code":"destination_refused","message":"The download folder can't be verified: check that the synced folder is reachable. Windows network paths aren't supported."},"schemaVersion":1}"#),
-            (.folderUnavailable, #"{"error":{"code":"folder_unavailable","message":"The download folder couldn't be used."},"schemaVersion":1}"#),
-        ]
-        for (error, document) in documents {
+        for error in sequence(first: AgentCLIError.invalidArguments, next: { document(of: $0).next }) {
+            let expected = document(of: error)
+            let retry = expected.code == "rate_limited" ? #","retryAfter":7"# : ""
             let response = AgentCLIResponse.failure(error, language: .english)
-            #expect(String(decoding: response.json, as: UTF8.self) == document)
+            #expect(golden(response)
+                == #"{"error":{"code":"\#(expected.code)","message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
+            #expect(response.exitCode == expected.exitCode)
         }
     }
 }

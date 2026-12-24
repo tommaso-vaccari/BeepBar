@@ -28,7 +28,7 @@ Tests/BeepbarAppTests/RecordingStreamRecoveryPlayerTests.swift:2
 Tests/BeepbarAppTests/RecordingsControllerTests.swift:7
 Tests/BeepbarAppTests/RecordingsMenuBarTests.swift:4
 Tests/BeepbarAppTests/RecordingsMenuPlayTests.swift:2
-Tests/BeepbarAppTests/RecordingsSyncFollowUpTests.swift:15
+Tests/BeepbarAppTests/RecordingsSyncFollowUpTests.swift:13
 Tests/BeepbarAppTests/RecordingsSyncRefreshTests.swift:2
 Tests/BeepbarAppTests/RecordingsWebBeepSessionTests.swift:1
 Tests/BeepbarAppTests/SavedCourseListTests.swift:1
@@ -37,8 +37,7 @@ Tests/BeepbarAppTests/ShellAuraTests.swift:14
 Tests/BeepbarAppTests/ShellGeometryTests.swift:11
 Tests/BeepbarAppTests/ShellNavigationTests.swift:5
 Tests/BeepbarAppTests/ShellSnapshotTests.swift:5
-Tests/BeepbarAppTests/SyncFinalizationTests.swift:2
-Tests/BeepbarAppTests/SyncProgressStoreTests.swift:3
+Tests/BeepbarAppTests/SyncFinalizationTests.swift:1
 Tests/BeepbarAppTests/UIContentReadinessTests.swift:1
 Tests/BeepbarAppTests/UIFixtureTests.swift:1
 Tests/BeepbarAppTests/UIPublicationTests.swift:5

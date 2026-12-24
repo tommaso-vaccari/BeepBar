@@ -667,7 +667,9 @@ struct RecordingNowPlayingTests {
     @Test(.timeLimit(.minutes(2))) func theRecordIsRepublishedOnlyWhenItChanges() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
-        let controller = makeController(publisher: publisher)
+        // A view without a video layer: with AVKit's, never on screen here, the completion of the
+        // paused seek below was still pending after 10 s.
+        let controller = makeController(publisher: publisher, makePlayerView: { FakePlayerView() })
         controller.play(media, title: "1", cookies: [], startAt: nil, recordingID: "1", metadata: nil)
         await Self.waitUntil { controller.isCurrentItemReady }
         controller.pause()

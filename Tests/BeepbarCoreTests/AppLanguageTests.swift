@@ -102,6 +102,3 @@ struct AppLanguageTests {
         #expect(text != BilingualText("Errore", "Download failed"))
     }
 }
-
-// Temporary CI measurement probe. Reverted before merge.
-// Second temporary probe line.

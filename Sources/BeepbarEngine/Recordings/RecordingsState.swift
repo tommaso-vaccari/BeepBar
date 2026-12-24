@@ -186,6 +186,7 @@ enum RecordingsKey {
     /// Where the student stopped in each lecture.
     static let resume = prefix + "recordings-resume.v1"
     static let summaries = prefix + "recordings-watch-summary.v1"
+    static let expiryNotice = prefix + "recordings-expiry-notice.v1"
     static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
     static func added(_ owner: Int) -> String { prefix + "recordings-manual.v1.\(owner)" }
 }

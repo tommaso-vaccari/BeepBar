@@ -335,6 +335,11 @@ enum Fx {
         let third = notification(3, .conflicts, "Serve una tua scelta", "Your choice is needed", destination: .conflicts)
         out.append(entry(.notifications, "Pending", snapshot { s in s.notifications.items = [first]; s.notifications.lastID = 1 }))
         out.append(entry(.notifications, "Multiple", snapshot { s in s.notifications.items = [first, second, third]; s.notifications.lastID = 3 }))
+        out.append(entry(.notifications, "Recordings", snapshot { s in
+            s.notifications.items = [notification(4, .newRecordings, "2 nuove registrazioni", "2 new recordings", destination: .recordings),
+                                     notification(5, .recordingsSignInExpired, "Accesso al Politecnico scaduto", "Polimi sign-in expired", destination: .recordings)]
+            s.notifications.lastID = 5
+        }))
         // After the host acknowledged ids 1 and 2: the engine drops them and keeps `lastId`.
         out.append(entry(.notifications, "Acknowledged", snapshot { s in s.notifications.items = [third]; s.notifications.lastID = 3 }))
         // ORGANIZE (#658): the steps of AppSheetOrganize and AppOrganize2 to 4. No board shows a closed sheet, the

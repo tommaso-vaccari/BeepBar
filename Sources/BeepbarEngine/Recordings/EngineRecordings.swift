@@ -49,6 +49,9 @@ struct RecordingsRuntime {
     var email: PolimiEmail?
     /// Lists only a sync waits for: when Polimi does not answer, nobody is told at once.
     var quiet: Set<RecmanCourseKey> = []
+    /// The lists a sync asked for and has not got yet, and the new lectures in those it got: announced together at the end.
+    var synced: Set<RecmanCourseKey> = []
+    var published = 0
     /// Refreshes of that kind in a row that Polimi did not answer.
     var unanswered = 0
     /// The network is being asked whether an automatic refresh may go on.
@@ -82,6 +85,7 @@ extension BeepbarEngine {
         recordingsRuntime.links.removeAll()
         recordingsRuntime.email = nil
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
+        (recordingsRuntime.synced, recordingsRuntime.published) = ([], 0)
         recordingsRuntime.identity = identity
         recordingsRuntime.cacheLoaded = false
         guard let identity else { return }
@@ -192,6 +196,7 @@ extension BeepbarEngine {
         settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         settings.set(nil, for: RecordingsKey.summaries)
+        settings.set(nil, for: RecordingsKey.expiryNotice)
         if !keepsPlaces { settings.set(nil, for: RecordingsKey.resume) }
         let namespace = UUID()
         let previous = recordingsHistory()
@@ -369,6 +374,9 @@ extension BeepbarEngine {
         let isFresh = state.recordings.access == .needsSignIn
         stopLoading()
         stopRecordingsWork()
+        (recordingsRuntime.synced, recordingsRuntime.published) = ([], 0)
+        // Who starts the sign-in knows that the session is over, also when nothing comes of it.
+        if isFresh { changeExpiryNotice(RecordingsSessionExpiryNotice.afterUserStartedSignIn) }
         // Also between two attempts, when nothing is being asked: the next one has just been cancelled.
         if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { stopPlayback(Self.signInToPlay) }
         state.recordings.access = .signingIn
@@ -391,6 +399,7 @@ extension BeepbarEngine {
         guard epoch == recordingsRuntime.epoch else { return }
         state.recordings.access = .ready
         recordingsRuntime.browserHasSession = true
+        sessionWorks()
         await saveRecordingsSession(browser, epoch: epoch)
         guard epoch == recordingsRuntime.epoch else { return }
         queueRecordings(selectedArchives, force: true)
@@ -467,7 +476,42 @@ extension BeepbarEngine {
         recordingsRuntime.queue = []
         recordingsRuntime.running = nil
         closeRecordingsBrowser()
-        publish([.recordings], rejection: nil)
+        let expiry = recordingsRuntime.synced.isEmpty ? [] : announceExpiry()
+        publish([.recordings] + endSynced(recordingsRuntime.synced) + expiry, rejection: nil)
+    }
+
+    private var expiryNotice: RecordingsSessionExpiryNotice.Record? {
+        guard case .data(let data)? = platform.settings.value(RecordingsKey.expiryNotice) else { return nil }
+        return try? JSONDecoder().decode(RecordingsSessionExpiryNotice.Record.self, from: data)
+    }
+
+    private func changeExpiryNotice(_ change: (RecordingsSessionExpiryNotice.Record?, Int) -> RecordingsSessionExpiryNotice.Record?) {
+        guard let owner = recordingsRuntime.identity?.owner else { return }
+        let (old, new) = (expiryNotice, change(expiryNotice, owner))
+        guard new != old, let new, let data = try? JSONEncoder().encode(new) else { return }
+        platform.settings.set(.data(data), for: RecordingsKey.expiryNotice)
+    }
+
+    /// The archive answered: the next time it wants a sign-in is news.
+    private func sessionWorks() {
+        changeExpiryNotice { RecordingsSessionExpiryNotice.afterSignIn(owner: $1) }
+    }
+
+    /// Once per expiry, and never to who had no session (4.0.x, #295).
+    private func announceExpiry() -> [EngineEvent] {
+        guard RecordingsSessionExpiryNotice.shouldNotify(for: .needsSignIn(newlyPublished: 0), record: expiryNotice, owner: recordingsRuntime.identity?.owner,
+                                                         notificationsEnabled: state.settings.notificationsEnabled) else { return [] }
+        changeExpiryNotice(RecordingsSessionExpiryNotice.afterNotified)
+        return notifyRecordings(.recordingsSignInExpired)
+    }
+
+    /// The sync got its answer for `keys`. With the last one, all it found is announced at once (4.0.x, #190).
+    private func endSynced(_ keys: some Sequence<RecmanCourseKey>) -> [EngineEvent] {
+        guard !recordingsRuntime.synced.isEmpty else { return [] }
+        recordingsRuntime.synced.subtract(Array(keys))
+        guard recordingsRuntime.synced.isEmpty else { return [] }
+        defer { recordingsRuntime.published = 0 }
+        return recordingsRuntime.published > 0 ? notifyRecordings(.newRecordings, count: recordingsRuntime.published) : []
     }
 
     private func stopLoading() {
@@ -477,16 +521,19 @@ extension BeepbarEngine {
     // MARK: Lists
 
     /// After a sync that reached WeBeep (`RecordingsSyncPolicy`). Apart from the run: it changes neither its outcome nor its end.
-    func refreshRecordings(after outcome: RunOutcome, trigger: RunTrigger) {
+    /// Returns the events for the caller to publish.
+    @discardableResult func refreshRecordings(after outcome: RunOutcome, trigger: RunTrigger) -> [EngineEvent] {
         switch outcome {
         case .completed, .serviceFailure(.serviceUnavailable), .serviceFailure(.incompatibleResponse): break
-        default: return
+        default: return []
         }
+        if recordingsRuntime.identity != nil, state.recordings.access == .needsSignIn { return announceExpiry() }
         guard trigger == .automatic, state.settings.dataSaver else {
-            return enqueueRecordings(selectedArchives, force: trigger == .manual, quiet: true)
+            enqueueSynced(force: trigger == .manual)
+            return []
         }
         // The network can have changed while the run went.
-        guard let identity = recordingsRuntime.identity, state.recordings.access == .ready else { return }
+        guard let identity = recordingsRuntime.identity, state.recordings.access == .ready else { return [] }
         let network = platform.network
         recordingsRuntime.followUp?.cancel()
         intake.beginWork()
@@ -496,11 +543,18 @@ extension BeepbarEngine {
             guard !Task.isCancelled else { return }
             await self?.refreshRecordings(on: now, for: identity)
         }
+        return []
+    }
+
+    private func enqueueSynced(force: Bool) {
+        let keys = selectedArchives
+        enqueueRecordings(keys, force: force, quiet: true)
+        recordingsRuntime.synced.formUnion(keys.filter { $0 == recordingsRuntime.running || recordingsRuntime.queue.contains($0) })
     }
 
     private func refreshRecordings(on network: NetworkSnapshot, for identity: RecordingsIdentity) {
         guard identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) else { return }
-        enqueueRecordings(selectedArchives, force: false, quiet: true)
+        enqueueSynced(force: false)
         publish([.recordings], rejection: nil)
     }
 
@@ -599,7 +653,9 @@ extension BeepbarEngine {
                 fail(key, RecordingsProblem(error))
             }
             recordingsRuntime.running = nil
-            publish([.recordings], rejection: nil)
+            // Those that still wait are in the queue; a list that was not read has nothing to announce.
+            let answered = recordingsRuntime.synced.subtracting(recordingsRuntime.queue)
+            publish([.recordings] + endSynced(answered), rejection: nil)
         }
         guard epoch == recordingsRuntime.epoch else { return }
         if succeeded, let browser = recordingsRuntime.browser { await saveRecordingsSession(browser, epoch: epoch) }
@@ -645,6 +701,12 @@ extension BeepbarEngine {
         }
         recordingsRuntime.unanswered = 0
         recordingsRuntime.quiet.remove(key)
+        sessionWorks()
+        if recordingsRuntime.synced.contains(key) {
+            recordingsRuntime.published += RecordingsSyncPolicy.newlyPublishedCount(
+                previousIDs: state.recordings.listings[key]?.recordings.map { Set($0.map(\.id)) }, currentIDs: Set(recordings.map(\.id)),
+                seenIDs: snapshot.seen, isBaseline: false, storedTotal: state.recordings.summaries[key]?.total)
+        }
         let now = platform.clock.now()
         state.recordings.listings[key] = CourseRecordings(
             recordings: recordings, seenIDs: snapshot.seen, isLoading: recordingsRuntime.queue.contains(key), updatedAt: now)

@@ -10,6 +10,7 @@ import WinSDK
 #endif
 
 /// The pipeline of enhanced audio with a Webex and an ffmpeg made up here.
+@Suite(.timeLimit(.minutes(1)))
 struct LiveAudioTests {
     private static let playlistURL = URL(string: "https://example.invalid/lecture/index.m3u8?token=synthetic")!
 
@@ -24,7 +25,16 @@ struct LiveAudioTests {
         init(segments: Int = 8) { self.segments = segments }
 
         var seen: [String] { lock.withLock { log } }
-        func note(_ line: String) { lock.withLock { log.append(line) } }
+        private let noted = AsyncStream.makeStream(of: String.self)
+        func note(_ line: String) {
+            lock.withLock { log.append(line) }
+            noted.continuation.yield(line)
+        }
+        /// Returns once `line` is noted; one waiter at a time. The suite's time limit ends the wait for one that never is.
+        func until(_ line: String) async {
+            if seen.contains(line) { return }
+            for await next in noted.stream where next == line { return }
+        }
         func refuse(_ what: String, _ error: (any Error)?) { lock.withLock { refusals[what] = error } }
         func hold(_ what: String, _ gate: PlainGate?) { lock.withLock { gates[what] = gate } }
         func ask(_ path: String) async -> LoopbackHTTP.Response { await lock.withLock { served }!(path) }
@@ -117,7 +127,7 @@ struct LiveAudioTests {
             let gate = PlainGate()
             world.hold("out5", gate)
             async let left = world.ask(root + "seg5.ts")
-            while !world.seen.contains("out5") { await Task.yield() }
+            await world.until("out5")
             #expect(await world.ask(root + "seg30.ts").status == 200)
             gate.open()
             #expect(await left.status == 502, "nobody waits for it any more")
@@ -148,10 +158,10 @@ struct LiveAudioTests {
             let gate = PlainGate()
             world.hold("out0", gate)
             async let left = world.ask(root + "seg0.ts")
-            while !world.seen.contains("out0") { await Task.yield() }
+            await world.until("out0")
             let stopping = Task { await session.stop(); world.note("stopped") }
             // The server stops first: only once the held program is cancelled has the pipeline begun to stop.
-            while !world.seen.contains("cancelled out0") { await Task.yield() }
+            await world.until("cancelled out0")
             world.note("program ends")
             gate.open()
             await stopping.value
@@ -168,12 +178,16 @@ struct LiveAudioTests {
             let gate = PlainGate()
             world.hold("out5", gate)
             async let left = world.ask(root + "seg5.ts")
-            while !world.seen.contains("out5") { await Task.yield() }
+            await world.until("out5")
             // The last one: nothing is made ahead of it.
             #expect(await world.ask(root + "seg39.ts").status == 200)
             let stopping = Task { await session.stop(); world.note("stopped") }
             // The first refusal comes after stopping has ended, or while it waits.
-            while await world.ask(root + "index.m3u8").status == 200 { await Task.yield() }
+            let deadline = ContinuousClock.now + .seconds(10)
+            while await world.ask(root + "index.m3u8").status == 200 {
+                guard ContinuousClock.now < deadline else { Issue.record("stopping never refused a request"); break }
+                await Task.yield()
+            }
             #expect(!world.seen.contains("stopped"))
             let held = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
             #expect(!held.isEmpty)

@@ -180,9 +180,12 @@
       "rootPath": "C:\\Users\\studente\\Documenti\\Polimi",
       "onboardingCompleted": true,
       "credentialExpired": false,
-      "enabledCourseIds": [101, 102, 103, 104]
+      "enabledCourseIds": [101, 102, 103, 104],
+      "recordings": {"isEnabled": true, "access": "ready", "signInProblem": null}
     },
-    "pendingChoices": {"schemaVersion": 1, "generation": 1, "count": 0, "items": []},
+    "watchlist": {"schemaVersion": 1, "generation": 1, "isEnabled": true, "access": "ready", "signInProblem": null, "problem": null, "canEdit": true, "canAddLessons": true, "remainingText": null, "lessons": []},
+    "playback": {"schemaVersion": 1, "generation": 1, "playback": null},
+    "pendingChoices": {"schemaVersion": 1, "generation": 1, "count": 0, "items": [], "resolvingId": null, "isRecovering": false, "hasPendingModuleMoves": false, "feedback": null},
     "course:101": {
       "schemaVersion": 1,
       "generation": 1,
@@ -235,6 +238,7 @@
       ],
       "files": [],
       "materials": {"isLoaded": false, "isLoading": false, "isBusy": false, "problem": null, "undo": null},
+      "recordings": {"isEnabled": true, "access": "ready", "hasArchive": true, "isListed": true, "isLoading": false, "problem": null, "updatedAt": "2026-12-02T09:42:00Z", "canAddLessons": true, "canMarkAll": true, "allDone": false},
       "targetLessonId": "l101-15",
       "markTargetLessonId": "l101-24"
     },
@@ -290,6 +294,7 @@
       ],
       "files": [],
       "materials": {"isLoaded": false, "isLoading": false, "isBusy": false, "problem": null, "undo": null},
+      "recordings": {"isEnabled": true, "access": "ready", "hasArchive": true, "isListed": true, "isLoading": false, "problem": null, "updatedAt": "2026-12-02T09:42:00Z", "canAddLessons": true, "canMarkAll": true, "allDone": false},
       "targetLessonId": "l102-17",
       "markTargetLessonId": "l102-20"
     },
@@ -345,6 +350,7 @@
       ],
       "files": [],
       "materials": {"isLoaded": false, "isLoading": false, "isBusy": false, "problem": null, "undo": null},
+      "recordings": {"isEnabled": true, "access": "ready", "hasArchive": true, "isListed": true, "isLoading": false, "problem": null, "updatedAt": "2026-12-02T09:42:00Z", "canAddLessons": true, "canMarkAll": true, "allDone": false},
       "targetLessonId": "l103-21",
       "markTargetLessonId": "l103-22"
     },
@@ -400,6 +406,7 @@
       ],
       "files": [],
       "materials": {"isLoaded": false, "isLoading": false, "isBusy": false, "problem": null, "undo": null},
+      "recordings": {"isEnabled": true, "access": "ready", "hasArchive": true, "isListed": true, "isLoading": false, "problem": null, "updatedAt": "2026-12-02T09:42:00Z", "canAddLessons": true, "canMarkAll": true, "allDone": false},
       "targetLessonId": "l104-5",
       "markTargetLessonId": "l104-16"
     }
@@ -541,6 +548,15 @@
           {"id": "excluded1", "path": "Slide/Lecture 01 - Introduction.pdf", "name": "Lecture 01 - Introduction.pdf", "folder": "Slide", "extension": "pdf", "iconKey": "pdf", "modified": "2026-10-02T07:00:00Z", "bytes": 0, "state": "excluded", "updatedOnMoodle": false, "isLocallyModified": false}
         ]
       }
+    },
+    "WinWatchlist": {
+      "watchlist": {"lessons": [
+        {"lesson": {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and momentum", "kind": "Lezione", "date": "2026-10-29T09:15:00Z", "minutes": 96, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": 0.62}, "courseId": 101, "courseName": "NUMERICAL ANALYSIS FOR MACHINE LEARNING", "group": "continuing", "addedAt": null, "isUnavailable": false, "canLeave": true},
+        {"lesson": {"id": "l102-17", "courseId": 102, "number": 17, "title": "MPI collective operations", "kind": "Lezione", "date": "2026-11-18T09:15:00Z", "minutes": 110, "fraction": 0.38, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": 0.38}, "courseId": 102, "courseName": "ADVANCED METHODS FOR SCIENTIFIC COMPUTING", "group": "continuing", "addedAt": null, "isUnavailable": false, "canLeave": true},
+        {"lesson": {"id": "l103-21", "courseId": 103, "number": 21, "title": "CUDA streams", "kind": "Lezione", "date": "2026-11-24T09:15:00Z", "minutes": 91, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}, "courseId": 103, "courseName": "PARALLEL COMPUTING", "group": "queued", "addedAt": null, "isUnavailable": false, "canLeave": true},
+        {"lesson": {"id": "l104-8", "courseId": 104, "number": 8, "title": "Mesh generation", "kind": "Lezione", "date": "2026-11-02T09:15:00Z", "minutes": 105, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}, "courseId": 104, "courseName": "NUMERICAL METHODS FOR PARTIAL DIFFERENTIAL EQUATIONS", "group": "queued", "addedAt": null, "isUnavailable": false, "canLeave": true},
+        {"lesson": {"id": "webex-seminar", "courseId": 101, "number": null, "title": "Seminario: Scientific Machine Learning", "kind": "", "date": "2026-11-28T09:15:00Z", "minutes": 72, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": true, "progress": null}, "courseId": 101, "courseName": "NUMERICAL ANALYSIS FOR MACHINE LEARNING", "group": "added", "addedAt": null, "isUnavailable": false, "canLeave": true}
+      ]}
     },
     "WinLoading": {
       "course:101": {"lessons": [], "files": [], "materials": {"isLoaded": false, "isLoading": true, "isBusy": false, "problem": null, "undo": null}},

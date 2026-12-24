@@ -28,6 +28,9 @@ public class ContractTests
         Check<SyncStatusModel>("syncStatus");
         Check<TourModel>("tour");
         Check<TrayModel>("tray");
+        Check<PlaybackModel>("playback");
+        Check<RootModel>("root");
+        Check<WatchlistModel>("watchlist");
 
         Assert.Equal(Directory.GetFiles(FixtureRoot, "*.json", SearchOption.AllDirectories).Order(), checkedPaths.Order());
 

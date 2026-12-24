@@ -288,6 +288,46 @@ int32_t beepbar_host_tick(beepbar_engine_t engine);
  * mode is off. A network report can start a run that was waiting for it. */
 int32_t beepbar_host_set_network(beepbar_engine_t engine, int32_t reachable, int32_t metered);
 int32_t beepbar_host_set_power(beepbar_engine_t engine, int32_t low_power);
+
+/* 0.3. The host's browser for the recordings (#489). The engine says what to do; the host owns the
+   browser and its thread, and reports back. Every command has a number, ascending; `text` is what it
+   needs (or NULL), valid only during the callback. The callback must return at once: it hands the
+   command to the browser's thread, in order, and calls no beepbar_* function. */
+#define BEEPBAR_PAGE_OPEN           1  /* a new, empty browser without saved data */
+#define BEEPBAR_PAGE_LOAD           2  /* text = address */
+#define BEEPBAR_PAGE_STOP           3
+#define BEEPBAR_PAGE_RUN            4  /* text = a JavaScript expression; answer = the string it gives, or NULL */
+#define BEEPBAR_PAGE_COOKIES        5  /* answer = JSON array of cookies */
+#define BEEPBAR_PAGE_SET_COOKIES    6  /* text = JSON array of cookies; answer when done */
+#define BEEPBAR_PAGE_DELETE_COOKIE  7  /* text = one cookie; answer when done */
+#define BEEPBAR_PAGE_SHOW           8  /* to the user, in a window */
+#define BEEPBAR_PAGE_HIDE           9
+#define BEEPBAR_PAGE_CLOSE         10  /* discards the browser and its data */
+typedef void (*beepbar_page_callback_t)(void *context, int32_t command, uint64_t number, const char *text);
+/* NULL when the host has no browser any more. Returns once no callback is running or still to come. */
+int32_t beepbar_host_set_page(beepbar_engine_t engine, beepbar_page_callback_t callback, void *context);
+/* In the calls below `command` is the number of the last command the browser had carried out, and `url`
+   (or NULL) and `is_loading` are the browser's at that moment. What belongs to a load that has been
+   replaced is dropped. `navigation` numbers the browser's main-frame loads. */
+#define BEEPBAR_PAGE_LOAD_STARTED     1
+#define BEEPBAR_PAGE_LOAD_REDIRECTED  2
+#define BEEPBAR_PAGE_LOAD_FINISHED    3
+#define BEEPBAR_PAGE_LOAD_FAILED      4  /* the network failed; not a load stopped or refused */
+#define BEEPBAR_PAGE_PROCESS_ENDED    5
+#define BEEPBAR_PAGE_COOKIES_CHANGED  6
+#define BEEPBAR_PAGE_WINDOW_CLOSED    7  /* by the user */
+int32_t beepbar_host_page_event(beepbar_engine_t engine, int32_t event, uint64_t command, uint64_t navigation,
+                                const char *url, int32_t is_loading);
+/* `request` is the number of the command answered. The first answer counts. */
+int32_t beepbar_host_page_answer(beepbar_engine_t engine, uint64_t request, const char *text, const char *url,
+                                 int32_t is_loading);
+/* Whether the browser goes on: 1 yes, 0 no, negative status when it could not be asked (no). The only
+   page call that waits for the engine, never for long; call it from the browser's thread. */
+#define BEEPBAR_PAGE_ASK_NAVIGATION    1  /* value = 1 for the main frame */
+#define BEEPBAR_PAGE_ASK_SERVER_ERROR  2  /* value = HTTP status of a main-frame response, 500 and above */
+#define BEEPBAR_PAGE_ASK_NEW_WINDOW    3  /* value = 1 when the page named a frame; yes = load it here */
+int32_t beepbar_host_page_decide(beepbar_engine_t engine, int32_t question, uint64_t command, const char *url,
+                                 int32_t value);
 #ifdef __cplusplus
 }
 #endif

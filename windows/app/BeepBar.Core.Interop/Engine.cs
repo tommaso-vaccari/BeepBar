@@ -119,6 +119,26 @@ public sealed unsafe class Engine : IDisposable
     public int SetCourseColor(long courseId, int hue) => _disposed ? Status.State : _native.CourseSetColor(_handle.DangerousGetHandle(), courseId, hue);
     /// <summary>The synced courses go back to their automatic colour.</summary>
     public int ResetCourseColors() => _disposed ? Status.State : _native.CourseResetColors(_handle.DangerousGetHandle());
+    /// <summary>Off forgets the Polimi session, the lists and the progress; the Watchlist and the added lessons stay. On starts the sign-in.</summary>
+    public int SetRecordingsEnabled(bool enabled) => _disposed ? Status.State : _native.RecordingsSetEnabled(_handle.DangerousGetHandle(), enabled);
+    public int SignInToRecordings() => _disposed ? Status.State : _native.RecordingsSignIn(_handle.DangerousGetHandle());
+    /// <summary>0: all the synced courses. Without <paramref name="force"/> a list younger than five minutes stays.</summary>
+    public int RefreshRecordings(long courseId, bool force) => _disposed ? Status.State : _native.RecordingsRefresh(_handle.DangerousGetHandle(), courseId, force);
+    public int MarkRecordingsSeen(long courseId) => _disposed ? Status.State : _native.RecordingsMarkSeen(_handle.DangerousGetHandle(), courseId);
+    /// <summary><paramref name="leavesWatchlist"/>: a tick given in the Watchlist also takes the lesson off it.</summary>
+    public int SetLessonDone(string lessonId, bool done, bool leavesWatchlist) => _disposed ? Status.State : _native.RecordingsSetDone(_handle.DangerousGetHandle(), lessonId, done, leavesWatchlist);
+    public int SetAllLessonsDone(long courseId, bool done) => _disposed ? Status.State : _native.RecordingsSetAllDone(_handle.DangerousGetHandle(), courseId, done);
+    public int SetLessonWatchlisted(string lessonId, long courseId, bool on) => _disposed ? Status.State : _native.RecordingsSetWatchlisted(_handle.DangerousGetHandle(), lessonId, courseId, on);
+    /// <summary>0: without a course, in the Watchlist only. Busy: the link is already there.</summary>
+    public int AddLesson(string link, string title, long courseId) => _disposed ? Status.State : _native.RecordingsAddLesson(_handle.DangerousGetHandle(), link, title, courseId);
+    /// <summary>Only a lesson added from a link.</summary>
+    public int DeleteLesson(string lessonId) => _disposed ? Status.State : _native.RecordingsDeleteLesson(_handle.DangerousGetHandle(), lessonId);
+    /// <summary>The engine finds the stream: <see cref="Model.Playback"/>. 0: the course is not known.</summary>
+    public int OpenPlayback(string lessonId, long courseId) => _disposed ? Status.State : _native.PlaybackOpen(_handle.DangerousGetHandle(), lessonId, courseId);
+    /// <summary>Seconds. What is said of an earlier stream is ignored. Playing is for every few seconds and publishes nothing.</summary>
+    public int ReportPlayback(long streamId, PlaybackReportKind kind, double position, double duration) => _disposed ? Status.State : _native.PlaybackReport(_handle.DangerousGetHandle(), streamId, (int)kind, position, duration);
+    /// <summary>A negative position: it never started.</summary>
+    public int ReportPlaybackFailure(long streamId, PlaybackFailure cause, double position) => _disposed ? Status.State : _native.PlaybackFailed(_handle.DangerousGetHandle(), streamId, (int)cause, position);
     /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
     public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
     /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>

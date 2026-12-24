@@ -79,6 +79,18 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int CourseRenameFolder(nint engine, long courseId, string name) { Signals.Add($"CourseRenameFolder {courseId} {name}"); return Status.Ok; }
     public int CourseSetColor(nint engine, long courseId, int hue) { Signals.Add($"CourseSetColor {courseId} {hue}"); return Status.Ok; }
     public int CourseResetColors(nint engine) { Signals.Add("CourseResetColors"); return Status.Ok; }
+    public int RecordingsSetEnabled(nint engine, bool enabled) { Signals.Add($"RecordingsSetEnabled {enabled}"); return Status.Ok; }
+    public int RecordingsSignIn(nint engine) { Signals.Add($"RecordingsSignIn"); return Status.Ok; }
+    public int RecordingsRefresh(nint engine, long courseId, bool force) { Signals.Add($"RecordingsRefresh {courseId} {force}"); return Status.Ok; }
+    public int RecordingsMarkSeen(nint engine, long courseId) { Signals.Add($"RecordingsMarkSeen {courseId}"); return Status.Ok; }
+    public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) { Signals.Add($"RecordingsSetDone {lessonId} {done} {leavesWatchlist}"); return Status.Ok; }
+    public int RecordingsSetAllDone(nint engine, long courseId, bool done) { Signals.Add($"RecordingsSetAllDone {courseId} {done}"); return Status.Ok; }
+    public int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on) { Signals.Add($"RecordingsSetWatchlisted {lessonId} {courseId} {on}"); return Status.Ok; }
+    public int RecordingsAddLesson(nint engine, string link, string title, long courseId) { Signals.Add($"RecordingsAddLesson {link} {title} {courseId}"); return Status.Ok; }
+    public int RecordingsDeleteLesson(nint engine, string lessonId) { Signals.Add($"RecordingsDeleteLesson {lessonId}"); return Status.Ok; }
+    public int PlaybackOpen(nint engine, string lessonId, long courseId) { Signals.Add($"PlaybackOpen {lessonId} {courseId}"); return Status.Ok; }
+    public int PlaybackReport(nint engine, long streamId, int kind, double position, double duration) { Signals.Add($"PlaybackReport {streamId} {kind} {position} {duration}"); return Status.Ok; }
+    public int PlaybackFailed(nint engine, long streamId, int cause, double position) { Signals.Add($"PlaybackFailed {streamId} {cause} {position}"); return Status.Ok; }
     public int CourseShowFiles(nint engine, long courseId) { Signals.Add($"CourseShowFiles {courseId}"); return Status.Ok; }
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) { Signals.Add($"FileRename {courseId} {fileId} {name} {extensionConfirmed}"); return Status.Ok; }
     public int FileMove(nint engine, long courseId, string fileId, string folder) { Signals.Add($"FileMove {courseId} {fileId} {folder}"); return Status.Ok; }

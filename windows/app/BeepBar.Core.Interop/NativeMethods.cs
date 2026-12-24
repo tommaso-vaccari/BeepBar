@@ -71,6 +71,23 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_module_folders_close(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_course_set_color(nint engine, long courseId, int hue);
     [LibraryImport(Dll)] internal static partial int beepbar_course_reset_colors(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_set_enabled(nint engine, int enabled);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_sign_in(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_refresh(nint engine, long courseId, int force);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_mark_seen(nint engine, long courseId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_recordings_set_done(nint engine, string lessonId, int done, int leavesWatchlist);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_set_all_done(nint engine, long courseId, int done);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_recordings_set_watchlisted(nint engine, string lessonId, long courseId, int on);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_recordings_add_lesson(nint engine, string link, string title, long courseId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_recordings_delete_lesson(nint engine, string lessonId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_playback_open(nint engine, string lessonId, long courseId);
+    [LibraryImport(Dll)] internal static partial int beepbar_playback_report(nint engine, long streamId, int kind, double position, double duration);
+    [LibraryImport(Dll)] internal static partial int beepbar_playback_failed(nint engine, long streamId, int cause, double position);
     [LibraryImport(Dll)] internal static partial int beepbar_course_show_files(nint engine, long courseId);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_file_rename(nint engine, long courseId, string fileId, string name, int extensionConfirmed);

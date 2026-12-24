@@ -49,6 +49,7 @@ internal sealed partial class AppHost
     private OnboardingWindow? _setup;
     private OnboardingSession? _onboarding;
     private SignInWindow? _signIn;
+    private RecordingsPage? _recordings;
     private CrashReport? _crash;
     private bool _quitting;
     private bool _relaunch;
@@ -117,7 +118,7 @@ internal sealed partial class AppHost
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
-        Task.Run(() => SignInWindow.Forget(BrowserFolder)); // what a crash or a quit left
+        Task.Run(() => PrivateBrowser.Forget(BrowserFolder)); // what a crash or a quit left
     }
 
     public static bool IsBackground(string? arguments) => arguments?.Contains(LaunchAtLogin.BackgroundArgument, StringComparison.Ordinal) == true;
@@ -530,6 +531,7 @@ internal sealed partial class AppHost
         try
         {
             if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync();
+            _recordings?.Stop();
             // After the engine: it has answered "cancelled" to every command, and these answers still go out.
             if (_cli is not null) await _cli.DisposeAsync();
         }
@@ -600,6 +602,8 @@ internal sealed partial class AppHost
         var host = new EngineHost(engine, ui, TimeProvider.System);
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        _recordings = new RecordingsPage(engine, BrowserFolder, () => _strings.GetString("polimi_sign_in_for_recordings_f6fb3a"));
+        _recordings.Start();
         // Null when the pipe's name is taken: BeepBar then runs without the CLI.
         _cli = CliServer.Start(CliWire.PipeName(data), _commands = new CliEngine(host.Engine, ui), TimeProvider.System);
         host.TrayChanged += _tray.Update;

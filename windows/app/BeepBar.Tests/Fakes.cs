@@ -87,6 +87,19 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int FileUndo(nint engine) { Signals.Add($"FileUndo"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
+    private delegate* unmanaged<nint, int, ulong, nint, void> _page;
+    public int Decision = 1;
+    public int HostSetPage(nint engine, delegate* unmanaged<nint, int, ulong, nint, void> callback, nint context) { _page = callback; return Status.Ok; }
+    public int HostPageEvent(nint engine, int what, ulong command, ulong navigation, string? url, bool isLoading) { Signals.Add($"page event {what} command={command} navigation={navigation} {url} {isLoading}"); return Status.Ok; }
+    public int HostPageAnswer(nint engine, ulong request, string? text, string? url, bool isLoading) { Signals.Add($"page answer {request} {text ?? "null"} {isLoading}"); return Status.Ok; }
+    public int HostPageDecide(nint engine, int question, ulong command, string? url, int value) { Signals.Add($"page ask {question} {url} {value}"); return Decision; }
+    public void Page(int command, ulong number, string? text)
+    {
+        nint copy = Marshal.StringToCoTaskMemUTF8(text);
+        _page(_context, command, number, copy);
+        Marshal.FreeCoTaskMem(copy);
+    }
+
     public int CliStatus = Status.Ok;
     public readonly List<string> CliRequests = [];
     private readonly List<(nint Callback, nint Context)> _commands = [];

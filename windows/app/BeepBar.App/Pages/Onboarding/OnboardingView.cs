@@ -290,6 +290,6 @@ internal sealed partial class OnboardingWindow : Window
         view.Attach(this);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
         if (AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsMaximizable = false;
-        MainWindow.Place(this, OnboardingView.Wide, OnboardingView.High);
+        MainWindow.Place(AppWindow, OnboardingView.Wide, OnboardingView.High);
     }
 }

@@ -27,6 +27,15 @@ public enum LayoutChoice { Webeep = 0, Module = 1, Week = 2 }
 /// <summary>The settings the engine takes as a number; a switch is 0 or 1.</summary>
 public enum EngineSetting { AutoSync, AutoSyncMinutes, DataSaver, Notifications, OnboardingCompleted, AgentAccess }
 
+/// <summary>BEEPBAR_PAGE_*: what the engine tells the browser of the recordings.</summary>
+public enum PageCommand { Open = 1, Load = 2, Stop = 3, Run = 4, Cookies = 5, SetCookies = 6, DeleteCookie = 7, Show = 8, Hide = 9, Close = 10 }
+
+/// <summary>What the browser of the recordings reports.</summary>
+public enum PageEvent { LoadStarted = 1, LoadRedirected = 2, LoadFinished = 3, LoadFailed = 4, ProcessEnded = 5, CookiesChanged = 6, WindowClosed = 7 }
+
+/// <summary>BEEPBAR_PAGE_ASK_*.</summary>
+public enum PageQuestion { Navigation = 1, ServerError = 2, NewWindow = 3 }
+
 /// <summary>Event ids passed to the observer.</summary>
 public static class EngineEventKind
 {

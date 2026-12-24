@@ -35,6 +35,14 @@ internal static unsafe partial class NativeMethods
     // ----- 0.3 -----
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_cli_execute(nint engine, string argvJson, delegate* unmanaged<nint, int, nint, void> callback, nint context);
+    [LibraryImport(Dll)]
+    internal static partial int beepbar_host_set_page(nint engine, delegate* unmanaged<nint, int, ulong, nint, void> callback, nint context);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_host_page_event(nint engine, int what, ulong command, ulong navigation, string? url, int isLoading);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_host_page_answer(nint engine, ulong request, string? text, string? url, int isLoading);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_host_page_decide(nint engine, int question, ulong command, string? url, int value);
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_account_complete_login(nint engine, string callbackUrl);

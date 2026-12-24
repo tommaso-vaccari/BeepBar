@@ -33,6 +33,15 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
         catch (EntryPointNotFoundException) { return Status.Unsupported; }
     }
 
+    public int HostSetPage(nint engine, delegate* unmanaged<nint, int, ulong, nint, void> callback, nint context)
+        => Guard(() => NativeMethods.beepbar_host_set_page(engine, callback, context));
+    public int HostPageEvent(nint engine, int what, ulong command, ulong navigation, string? url, bool isLoading)
+        => Guard(() => NativeMethods.beepbar_host_page_event(engine, what, command, navigation, url, isLoading ? 1 : 0));
+    public int HostPageAnswer(nint engine, ulong request, string? text, string? url, bool isLoading)
+        => Guard(() => NativeMethods.beepbar_host_page_answer(engine, request, text, url, isLoading ? 1 : 0));
+    public int HostPageDecide(nint engine, int question, ulong command, string? url, int value)
+        => Guard(() => NativeMethods.beepbar_host_page_decide(engine, question, command, url, value));
+
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Guard(() => NativeMethods.beepbar_account_complete_login(engine, callbackUrl));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));
     public int RootSet(nint engine, string absolutePath) => Guard(() => NativeMethods.beepbar_root_set(engine, absolutePath));

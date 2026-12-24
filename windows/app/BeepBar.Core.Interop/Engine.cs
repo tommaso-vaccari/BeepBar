@@ -19,6 +19,7 @@ public sealed unsafe class Engine : IDisposable
     private readonly EngineHandle _handle;
     private GCHandle _context;
     private volatile bool _disposed;
+    private Action<PageCommand, ulong, string?>? _page;
     // Continuations never run on the Core thread that completes it.
     private readonly TaskCompletionSource _shutdownReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -157,6 +158,38 @@ public sealed unsafe class Engine : IDisposable
             var completion = (Action<int, string>)handle.Target!;
             handle.Free();
             completion(exitCode, Marshal.PtrToStringUTF8(json) ?? "{}"); // the buffer is the Core's, valid only here
+        }
+        catch { /* an exception must not cross into native code */ }
+    }
+
+    /// <summary>
+    /// From here on the engine has a browser for the recordings. <paramref name="carryOut"/> gets its commands on the UI
+    /// thread, in order: what it is, its number and the text it needs. E_UNSUPPORTED with a Core that has none.
+    /// </summary>
+    public int HostPage(Action<PageCommand, ulong, string?> carryOut)
+    {
+        if (_disposed) return Status.State;
+        _page = carryOut;
+        return _native.HostSetPage(_handle.DangerousGetHandle(), &OnPage, GCHandle.ToIntPtr(_context));
+    }
+
+    public int ReportPage(PageEvent what, ulong command, ulong navigation, string? url, bool isLoading)
+        => _disposed ? Status.State : _native.HostPageEvent(_handle.DangerousGetHandle(), (int)what, command, navigation, url, isLoading);
+    public int AnswerPage(ulong request, string? text, string? url, bool isLoading)
+        => _disposed ? Status.State : _native.HostPageAnswer(_handle.DangerousGetHandle(), request, text, url, isLoading);
+    /// <summary>Whether the browser goes on. Waits for the engine, for a moment: a browser wants to know before its event returns.</summary>
+    public bool AskPage(PageQuestion question, ulong command, string? url, int value)
+        => !_disposed && _native.HostPageDecide(_handle.DangerousGetHandle(), (int)question, command, url, value) == 1;
+
+    // Runs on a Core thread, like OnEvent.
+    [UnmanagedCallersOnly]
+    private static void OnPage(nint context, int command, ulong number, nint text)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(context).Target is not Engine engine) return;
+            string? copy = Marshal.PtrToStringUTF8(text); // the buffer is the Core's, valid only here
+            engine._dispatcher.TryEnqueue(() => { if (!engine._disposed) engine._page?.Invoke((PageCommand)command, number, copy); });
         }
         catch { /* an exception must not cross into native code */ }
     }

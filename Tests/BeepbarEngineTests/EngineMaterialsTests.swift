@@ -260,6 +260,10 @@ struct EngineMaterialsTests {
         #expect(f.h.engine.submit(.cancelMaterialChange) == .ok, "with nothing running it does nothing")
         let lease = try await f.gate.acquire(.syncing(UUID()))
         #expect(await f.h.run(.changeMaterial(courseID: 1, id: "remote", .rename("Never.pdf"))) == .ok)
+        // `run` returns at any publish, the first cancel's included: wait for this command itself.
+        let waits = f.h.snapshot.waitsCompleted
+        #expect(f.h.engine.submit(.wait(until: .distantPast)) == .ok)
+        await f.h.until { $0.waitsCompleted > waits }
         #expect(f.materials.isBusy)
         #expect(f.h.engine.submit(.cancelMaterialChange) == .ok)
         await f.h.until { !$0.materials.isBusy }

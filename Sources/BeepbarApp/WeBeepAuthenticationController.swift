@@ -149,10 +149,9 @@ enum AccountState: Equatable {
     @Published private(set) var rootError: BilingualText?
     /// The folder's question or notice (#621).
     private(set) var rootPrompt: RootPrompt?
-    private var rootDialog: RootPromptDialog?
     /// The configured folder that was not there at launch: shown as no folder, as 4.0.x does,
     /// until the engine opens it.
-    private var missingRootAtLaunch: URL?
+    var missingRootAtLaunch: URL?
     private var rootChangeTask: Task<Void, Never>?
     /// Whether the window shows the list saved at an earlier launch: its switches and renames are
     /// off until Moodle confirms it, so a saved list never records anything (#98).
@@ -445,6 +444,7 @@ enum AccountState: Equatable {
     private lazy var session = AccountSession(host: self)
     lazy var notifications = NotificationDelivery(host: self)
     private let runs: SyncRuns
+    private lazy var rootFolder = RootFolderActions(host: self)
     var bootstrapTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
     var scopeWriteTask: Task<Void, Never>?
@@ -498,17 +498,17 @@ enum AccountState: Equatable {
             if automaticSyncInterval != value { automaticSyncInterval = value; configureBackgroundScheduler() }
         case .dataSaverEnabled(let value): if dataSaverEnabled != value { dataSaverEnabled = value }
         case .notificationsEnabled(let value): if notificationsEnabled != value { notificationsEnabled = value }
-        case .accountState(let value): applyAccountState(value); rootDialog?.refresh()
+        case .accountState(let value): applyAccountState(value); rootFolder.refresh()
         case .userID, .accountFullName, .availableFunctions: applyAccountInfo()
         case .root:
             rootChanged()
-            rootDialog?.refresh()
+            rootFolder.refresh()
             choices.reload()
         case .rootMessage(let value): rootMessage = value
         case .rootError(let value): applyRootError(value)
         case .rootPrompt(let value):
             rootPrompt = value
-            rootDialog?.refresh()
+            rootFolder.refresh()
             refreshMenuBarSnapshot()
         // Only the block: who lifts it is whoever recovered (`rootChanged`, `recoverAndReload`).
         case .recoveryBlocked(true):
@@ -693,42 +693,9 @@ enum AccountState: Equatable {
         }
     }
 
-    /// The student's answer to the folder's question (#621), passed to the engine unchanged.
-    func confirmRootOwnership(_ confirmation: RootConfirmation) {
-        guard !isSyncActive, !organizeMoveInProgress,
-              engineHost.submit(.confirmRootOwnership(confirmation)) == .ok else {
-            publishSyncState(.failed(.local(Self.unusableFolderMessage)))
-            return
-        }
-    }
-
-    private nonisolated static let unusableFolderMessage = BilingualText(
-        "Non è stato possibile usare questa cartella. Scegline un'altra.", "This folder couldn't be used. Choose another one.")
-
-    /// Production only: a test controller installs its own, with a screen that shows nothing.
-    private func makeRootPromptDialog(screen: RootPromptDialog.Screen = .system) {
-        rootDialog = RootPromptDialog(
-            latest: { [weak self] in self?.rootPrompt },
-            mainWindow: { ConfigurationWindowController.shared.promptWindow },
-            actions: .init(
-                confirm: { [weak self] in self?.confirmRootOwnership($0) },
-                chooseFolder: { [weak self] in self?.chooseRoot() },
-                signInWithOriginalAccount: { [weak self] in self?.startLogin() },
-                other: { [weak self] action in
-                    if case .retry = action { self?.retryRecovery() }
-                }),
-            screen: screen)
-    }
-
     /// A chosen folder the engine will not work in (D13): course choices are off, and
     /// `rootMessage` says why.
     var folderRefusesCourseChanges: Bool { rootID != nil && rootAuthorization != .authorized }
-
-    /// The folder's question, asked from the menu or the folder page.
-    func openFolderPrompt() { rootDialog?.open() }
-
-    /// The main window came on screen: a question that waited for it is asked now.
-    func mainWindowShown() { rootDialog?.windowShown() }
 
     nonisolated static func resolveNeedsOnboarding(existingRootURL: URL?, onboardingAlreadyCompleted: Bool) -> Bool {
         AppPreferences.resolveNeedsOnboarding(existingRootURL: existingRootURL, onboardingAlreadyCompleted: onboardingAlreadyCompleted)
@@ -810,7 +777,7 @@ enum AccountState: Equatable {
         linked.controller = self
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
-        if !previewing { makeRootPromptDialog() }
+        if !previewing { rootFolder.makeDialog() }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")
@@ -1098,7 +1065,7 @@ enum AccountState: Equatable {
     func forgetCourseListForTesting() { retireAccount() }
 
     /// The folder's dialog over an inert screen.
-    func installRootPromptDialogForTesting(_ screen: RootPromptDialog.Screen) { makeRootPromptDialog(screen: screen) }
+    func installRootPromptDialogForTesting(_ screen: RootPromptDialog.Screen) { rootFolder.makeDialog(screen: screen) }
 
     func waitForRootChangeForTesting() async { await rootChangeTask?.value }
 
@@ -1565,76 +1532,6 @@ enum AccountState: Equatable {
         guard windowGeneration == generation else { return }
         applyCourseState()
         if activeOperationID == nil { isPreparingCourseList = false }
-    }
-
-    /// What `chooseRoot` does with the activation policy once its folder panel is closed.
-    enum PanelPolicyOutcome: Equatable {
-        /// Put `previous` back: the panel raised BeepBar and nothing else has since.
-        case restore
-        /// A lecture window is open: leave BeepBar regular and let the player restore `previous`
-        /// when it closes.
-        case handToPlayer
-        /// Not ours to change: the panel didn't raise BeepBar, or someone else changed the policy
-        /// since.
-        case leave
-    }
-
-    /// Pure, so it is tested without a panel. Restores only if BeepBar is still `.regular` (the
-    /// state `chooseRoot` itself set), never over a policy someone else chose meanwhile, and never
-    /// under an open lecture window (#148).
-    nonisolated static func panelPolicyOutcome(previous: NSApplication.ActivationPolicy, current: NSApplication.ActivationPolicy, playerOpen: Bool) -> PanelPolicyOutcome {
-        guard previous != .regular, current == .regular else { return .leave }
-        return playerOpen ? .handToPlayer : .restore
-    }
-
-    func chooseRoot() {
-        guard !organizeMoveInProgress else { return }
-        let panel = NSOpenPanel()
-        panel.title = tr("Scegli la cartella dei materiali BeepBar", "Choose the BeepBar materials folder")
-        panel.message = tr("BeepBar creerà una sottocartella per ogni corso abilitato.", "BeepBar will create a subfolder for each enabled course.")
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = true
-        panel.allowsMultipleSelection = false
-        // An accessory (menu-bar-only) app can show the panel without it owning keyboard focus, so
-        // typing the name of a "New Folder" (or anywhere else in the panel) is silently swallowed.
-        // Activating alone is not enough on recent macOS: while the panel is open Beepbar runs as a
-        // regular app, then goes back to living in the menu bar.
-        let previousPolicy = NSApp.activationPolicy()
-        if previousPolicy != .regular { NSApp.setActivationPolicy(.regular) }
-        NSApp.activate(ignoringOtherApps: true)
-        let response = panel.runModal()
-        // `runModal` keeps servicing main-actor jobs, so a Lecture Play can open the native
-        // player meanwhile. Putting `.accessory` back unconditionally would then drop the Dock
-        // icon from under the lecture window (#148).
-        let lectureOpen = recordingsIfCreated?.isPlayerOpen ?? false
-        switch Self.panelPolicyOutcome(previous: previousPolicy, current: NSApp.activationPolicy(), playerOpen: lectureOpen) {
-        case .restore:
-            NSApp.setActivationPolicy(previousPolicy)
-            NSApp.activate(ignoringOtherApps: true)
-        case .handToPlayer:
-            // The player restores it when the lecture closes.
-            recordingsIfCreated?.keepPolicyAfterLecture(previousPolicy)
-        case .leave:
-            break
-        }
-        guard response == .OK, let url = panel.url else { return }
-        let picked = url.standardizedFileURL
-        Task { [weak self] in await self?.useRoot(picked) }
-    }
-
-    /// Hands the folder chosen in the open panel to the engine, which resolves, registers, recovers
-    /// and decides whose it is. Its outcome arrives as changes of the snapshot.
-    func useRoot(_ url: URL) async {
-        await bootstrapTask?.value
-        // The engine cannot see the controller's runs: the folder never changes under one (#167).
-        guard !isSyncActive, !organizeMoveInProgress else { return }
-        rootDialog?.folderPicked()
-        missingRootAtLaunch = nil
-        guard engineHost.submit(.setRoot(url.path)) == .ok else {
-            publishSyncState(.failed(.local(Self.unusableFolderMessage)))
-            return
-        }
     }
 
     /// The configuration window closed: a course list load still waiting for a sync to end is no
@@ -2194,4 +2091,18 @@ extension WeBeepAuthenticationController: SyncRunsHost {
     /// Read by a test: a leftover would let «Interrompi» through at rest.
     var pendingManualStartsForTesting: Int { runs.pendingManualStarts }
 #endif
+}
+
+extension WeBeepAuthenticationController: RootFolderHost {
+    typealias PanelPolicyOutcome = RootFolderActions.PanelPolicyOutcome
+    nonisolated static func panelPolicyOutcome(previous: NSApplication.ActivationPolicy, current: NSApplication.ActivationPolicy, playerOpen: Bool) -> PanelPolicyOutcome {
+        RootFolderActions.panelPolicyOutcome(previous: previous, current: current, playerOpen: playerOpen)
+    }
+    func chooseRoot() { rootFolder.chooseRoot() }
+    func useRoot(_ url: URL) async { await rootFolder.useRoot(url) }
+    func confirmRootOwnership(_ confirmation: RootConfirmation) { rootFolder.confirmRootOwnership(confirmation) }
+    /// The folder's question, asked from the menu or the folder page.
+    func openFolderPrompt() { rootFolder.openPrompt() }
+    /// The main window came on screen: a question that waited for it is asked now.
+    func mainWindowShown() { rootFolder.mainWindowShown() }
 }

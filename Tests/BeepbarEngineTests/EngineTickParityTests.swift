@@ -130,7 +130,7 @@ struct EngineTickParityTests {
         h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         #expect(h.engine.submit(.startSync(.all)) == .ok)
-        await h.until { $0.lastRejection == .busy }
+        await h.untilRefused(.busy)
         #expect(h.snapshot.sync.isActive)
         gate.open()
         await h.untilRuns(1)

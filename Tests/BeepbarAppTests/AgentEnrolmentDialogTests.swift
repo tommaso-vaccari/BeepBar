@@ -8,6 +8,33 @@ import Testing
 extension ProbeHostedUI {
     /// The real `NSAlert` of an agent's enrolment request (#602), never put on screen.
     @Suite @MainActor struct AgentEnrolmentDialogTests {
+        /// The dialog's one second, ended by the test.
+        @MainActor private final class ArmSleeper {
+            private(set) var requests: [Duration] = []
+            private var isOpen = false
+            private var waiting: [AsyncStream<Void>.Continuation] = []
+
+            /// A stream also ends when the dialog cancels the second.
+            func sleep(_ duration: Duration) async throws {
+                requests.append(duration)
+                if !isOpen {
+                    let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+                    waiting.append(continuation)
+                    for await _ in stream {}
+                }
+                try Task.checkCancellation()
+            }
+
+            /// Lets the second under way pass.
+            func elapse(_ second: Task<Void, Never>?) async {
+                isOpen = true
+                waiting.forEach { $0.finish() }
+                waiting = []
+                await second?.value
+                isOpen = false
+            }
+        }
+
         /// Reports itself on screen without being ordered in.
         private final class VisibleWindow: NSWindow {
             override var isVisible: Bool { true }
@@ -22,6 +49,13 @@ extension ProbeHostedUI {
             /// One entry per alert on screen: whether it is a sheet.
             var onScreen: [ObjectIdentifier: Bool] = [:]
             var window: NSWindow?
+            let sleeper = ArmSleeper()
+
+            /// Lets the dialog's second pass, once a re-arm posted by AppKit has been taken.
+            func elapse(_ dialog: AgentEnrolmentDialog) async {
+                await drainMainQueue()
+                await sleeper.elapse(dialog.arming)
+            }
 
             func makeDialog() -> AgentEnrolmentDialog {
                 AgentEnrolmentDialog(
@@ -38,7 +72,8 @@ extension ProbeHostedUI {
                     mainWindow: { self.window }, language: { .italian }, activate: {},
                     screen: .init(
                         show: { alert, parent in self.onScreen[ObjectIdentifier(alert)] = parent != nil },
-                        hide: { alert, _ in self.onScreen[ObjectIdentifier(alert)] = nil }))
+                        hide: { alert, _ in self.onScreen[ObjectIdentifier(alert)] = nil }),
+                    sleep: { [sleeper] in try await sleeper.sleep($0) })
             }
         }
 
@@ -70,6 +105,7 @@ extension ProbeHostedUI {
             #expect(alert.buttons.map(\.keyEquivalent) == ["", "\u{1b}"])
             #expect(!alert.window.preventsApplicationTerminationWhenModal)
             // Nothing to send without the key.
+            await host.elapse(dialog)
             #expect(!alert.buttons[0].isEnabled)
             try await press(0, of: dialog)
             #expect(host.confirmed.isEmpty && dialog.alertForTesting === alert)
@@ -78,10 +114,42 @@ extension ProbeHostedUI {
             try #require(dialog.keyFieldForTesting).stringValue = "hunter2"
             await dialog.refresh()
             #expect(dialog.alertForTesting === alert)
-            alert.buttons[0].isEnabled = true
+            dialog.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+            await drainMainQueue()
+            #expect(alert.buttons[0].isEnabled)
             try await press(0, of: dialog)
             #expect(host.confirmed == ["hunter2"] && host.denied.isEmpty)
             #expect(dialog.alertForTesting == nil && host.onScreen.isEmpty)
+        }
+
+        /// A click already on its way when the dialog comes up, or back to the front, enrols nobody.
+        @Test(.timeLimit(.minutes(2))) func theConfirmButtonWaitsOneSecond() async throws {
+            _ = NSApplication.shared
+            let host = Host()
+            let dialog = host.makeDialog()
+            host.pending = Self.request()
+            await dialog.refresh()
+            let alert = try #require(dialog.alertForTesting)
+            let confirm = alert.buttons[0]
+            #expect(!confirm.isEnabled && alert.buttons[1].isEnabled)
+            try await press(0, of: dialog)
+            #expect(host.confirmed.isEmpty)
+            await host.elapse(dialog)
+            #expect(confirm.isEnabled && confirm.isAccessibilityEnabled())
+            #expect(host.sleeper.requests.allSatisfy { $0 == .seconds(1) })
+
+            for (name, object) in [(NSWindow.didBecomeKeyNotification, alert.window as AnyObject?),
+                                   (NSApplication.didBecomeActiveNotification, nil)] {
+                NotificationCenter.default.post(name: name, object: object)
+                // Refused at once, even before the button has been greyed.
+                _ = NSApp.sendAction(try #require(confirm.action), to: confirm.target, from: confirm)
+                await drainMainQueue()
+                #expect(host.confirmed.isEmpty && !confirm.isEnabled && alert.buttons[1].isEnabled)
+                await host.elapse(dialog)
+                #expect(confirm.isEnabled)
+            }
+            try await press(0, of: dialog)
+            #expect(host.confirmed == [""])
         }
 
         @Test(.timeLimit(.minutes(2))) func cancelAndAClosedWindowRefuse() async throws {

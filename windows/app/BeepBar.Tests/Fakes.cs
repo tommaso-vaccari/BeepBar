@@ -60,6 +60,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int CourseRefresh(nint engine) { Signals.Add("refresh"); return Status.Ok; }
     public int SettingsSet(nint engine, EngineSetting setting, int value) { Signals.Add($"{setting} {value}"); return Status.Ok; }
     public int SettingsSetMoodleSite(nint engine, string site) { Signals.Add($"site {site}"); return Status.Ok; }
+    public int SettingsSetAgentDownloads(nint engine, string? path) { Signals.Add($"agent downloads {path ?? "null"}"); return Status.Ok; }
     public int SettingsSetLanguage(nint engine, string language) { Signals.Add($"language {language}"); return Status.Ok; }
     public int AccountSignOut(nint engine) { Signals.Add("sign out"); return Status.Ok; }
     public int EngineSyncStart(nint engine, int scope, long courseId) { Signals.Add($"sync scope={scope} course={courseId}"); return Status.Ok; }
@@ -118,6 +119,23 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
         nint copy = Marshal.StringToCoTaskMemUTF8(text);
         _page(_context, command, number, copy);
         Marshal.FreeCoTaskMem(copy);
+    }
+
+    private delegate* unmanaged<nint, nint, void> _enrolment;
+    private delegate* unmanaged<nint, nint, int> _openPage;
+    public int HostSetEnrolment(nint engine, delegate* unmanaged<nint, nint, void> changed, delegate* unmanaged<nint, nint, int> openPage, nint context) { _enrolment = changed; _openPage = openPage; return Status.Ok; }
+    public int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key) { Signals.Add($"enrolment {id} {confirmed} {Marshal.PtrToStringUTF8(key) ?? "null"}"); return Status.Ok; }
+    public void Enrolment(string? json)
+    {
+        nint copy = Marshal.StringToCoTaskMemUTF8(json);
+        _enrolment(_context, copy);
+        Marshal.FreeCoTaskMem(copy);
+    }
+    public int OpenPage(string? url)
+    {
+        nint copy = Marshal.StringToCoTaskMemUTF8(url);
+        try { return _openPage(_context, copy); }
+        finally { Marshal.FreeCoTaskMem(copy); }
     }
 
     public int CliStatus = Status.Ok;

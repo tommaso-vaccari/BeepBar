@@ -43,6 +43,11 @@ internal static unsafe partial class NativeMethods
     internal static partial int beepbar_host_page_answer(nint engine, ulong request, string? text, string? url, int isLoading);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_host_page_decide(nint engine, int question, ulong command, string? url, int value);
+    [LibraryImport(Dll)]
+    internal static partial int beepbar_host_set_enrolment(nint engine, delegate* unmanaged<nint, nint, void> changed, delegate* unmanaged<nint, nint, int> openPage, nint context);
+    // The key is the caller's buffer, not a string: the marshaller would leave a copy behind.
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_enrolment_answer(nint engine, string id, int confirmed, nint key);
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_account_complete_login(nint engine, string callbackUrl);
@@ -119,6 +124,8 @@ internal static unsafe partial class NativeMethods
     internal static partial int beepbar_settings_set_moodle_site(nint engine, string site);
     [LibraryImport(Dll)] internal static partial int beepbar_settings_set_onboarding_completed(nint engine, int completed);
     [LibraryImport(Dll)] internal static partial int beepbar_settings_set_agent_access(nint engine, int enabled);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_settings_set_agent_downloads(nint engine, string? path);
 
     [LibraryImport(Dll)] internal static partial int beepbar_host_tick(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_host_set_network(nint engine, int reachable, int metered);

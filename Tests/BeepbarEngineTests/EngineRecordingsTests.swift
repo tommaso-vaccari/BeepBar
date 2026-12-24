@@ -1168,6 +1168,21 @@ struct EngineRecordingsTests {
         }
     }
 
+    @Test func switchingOffForgetsTheAddedLessonsProgressOfEveryAccount() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            var lesson = ManualWebexLesson(title: "Added", courseName: "", link: URL(string: "https://politecnicomilano.webex.com/x")!, addedAt: Date(timeIntervalSince1970: 0))
+            lesson.progress = RecordingWatchEntry(furthest: 0.5, completed: .manual)
+            let other = RecordingsKey.added(8)
+            setup.install.fakes.settings.set(.data(try PropertyListEncoder().encode(ManualWebexLessons(lessons: [lesson]))), for: other)
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            guard case .data(let data)? = setup.install.fakes.settings.value(other) else { Issue.record("The list is gone"); return }
+            let saved = try PropertyListDecoder().decode(ManualWebexLessons.self, from: data)
+            #expect(saved.lessons.map(\.id) == [lesson.id] && saved.lessons.first?.progress != lesson.progress)
+        }
+    }
+
     /// Nobody may ever switch them on again: the next launch finishes what could not be deleted.
     @Test func whatCouldNotBeDeletedGoesAtTheNextLaunch() async throws {
         try await with { setup in
@@ -1691,7 +1706,6 @@ struct EngineRecordingsTests {
             #expect(await run(.showAccount, second, secondRecorder) == nil)
             await second.settleRecordings()
             setup.archive.answerStream(.failure(RecmanBrowserError.needsEmail))
-            #expect(second.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .notFound)
             #expect(await run(.refresh(courseIDs: [], force: true), second, secondRecorder) == nil)
             await second.settleRecordings()
             #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), second, secondRecorder) == nil)

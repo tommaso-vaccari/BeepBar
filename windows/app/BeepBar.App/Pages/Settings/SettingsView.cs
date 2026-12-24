@@ -78,7 +78,7 @@ internal sealed partial class SettingsView : UserControl
         var polimi = before?.Polimi is { } old && page.Polimi?.HasEmail == old.HasEmail ? page.Polimi : before?.Polimi;
         // Another colour is painted on the row it has; other courses are other rows.
         var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
-        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured, Lessons = lessons, Polimi = polimi } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Downloads = page.Downloads, DownloadsPath = page.DownloadsPath, Colours = coloured, Lessons = lessons, Polimi = polimi } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -398,10 +398,21 @@ internal sealed partial class SettingsView : UserControl
 
         // The board's button installs a command: here beepbar-cli.exe comes with BeepBar, and the choice is who may use it.
         Title("SettingsCommandLine");
-        var agents = Toggle("SettingsAgents", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
-        Card("SettingsAgents", _text("SettingsAgentsDetail"), agents);
+        var agents = Toggle("allow_agents_254638", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
+        Card("allow_agents_254638", _text("SettingsAgentsDetail"), agents);
         agents.IsEnabled = _shown!.Agents is not null;
         _follow += page => agents.IsEnabled = page.Agents is not null;
+        var choose = Button("change_1a6c2e", "settings.agents.folder.choose", _session.ChooseDownloads);
+        var folder = Card("agent_download_folder_0e598f", _shown.Downloads ?? "", choose, live: page => page.Downloads ?? "");
+        Offer(_shown);
+        _follow += Offer;
+
+        void Offer(SettingsPage page)
+        {
+            choose.IsEnabled = page.Downloads is not null;
+            AutomationProperties.SetHelpText(choose, $"{_text("agent_download_folder_0e598f")}. {page.DownloadsPath}");
+            ToolTipService.SetToolTip(folder, page.DownloadsPath);
+        }
     }
 
     // ----- Appearance -----

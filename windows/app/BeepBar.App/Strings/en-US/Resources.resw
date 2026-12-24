@@ -65,6 +65,15 @@
   <data name="CrashReportSkip" xml:space="preserve"><value>Not now</value><comment>Closes the crash report offer</comment></data>
   <data name="CrashReportTitle" xml:space="preserve"><value>BeepBar closed unexpectedly</value><comment>Offered once, at the first window after a crash</comment></data>
   <data name="EngineStartFailed" xml:space="preserve"><value>BeepBar cannot open its data (code {0}). Check your disk space and try again.</value><comment>{0=Core status code} The engine refused to start</comment></data>
+  <data name="EnrolAsker" xml:space="preserve"><value>An agent asked for this from the terminal.</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
+  <data name="EnrolConfirm" xml:space="preserve"><value>Enrol</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
+  <data name="EnrolKey" xml:space="preserve"><value>Enrolment key</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
+  <data name="EnrolOnSite" xml:space="preserve"><value>BeepBar will open the enrolment page in your browser: you finish enrolling on the site.</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
+  <data name="EnrolOpenPage" xml:space="preserve"><value>Open the page</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
+  <data name="EnrolSite" xml:space="preserve"><value>Site: {0} ({1})</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its university or area</comment></data>
+  <data name="EnrolTeachers" xml:space="preserve"><value>Teachers: {0}</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is a list of names</comment></data>
+  <data name="EnrolTitle" xml:space="preserve"><value>Enrol in “{0}”?</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is the course</comment></data>
+  <data name="EnrolWarning" xml:space="preserve"><value>Your name will appear among the course participants. BeepBar cannot undo the enrolment.</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
   <data name="HomeLayoutRows" xml:space="preserve"><value>Rows</value><comment>View menu, layout of the courses on Home: the lesson to resume and a list</comment></data>
   <data name="HomeLayoutStrip" xml:space="preserve"><value>Strip</value><comment>View menu, layout of the courses on Home: a row of covers</comment></data>
   <data name="HybridSettingsAutomatic" xml:space="preserve"><value>Automatic sync</value><comment>Settings preview with live Core values</comment></data>
@@ -142,7 +151,6 @@
   <data name="QuickLookPage" xml:space="preserve"><value>Page {0} of {1}</value><comment>Preview of a file, screen reader; {0=page} {1=pages}</comment></data>
   <data name="QuickLookPages" xml:space="preserve"><value>Pages</value><comment>Preview of a file, screen reader: the list of its pages</comment></data>
   <data name="QuickLookPosition" xml:space="preserve"><value>{0} of {1}</value><comment>Preview of a file: which file of the list; {0=file} {1=files}</comment></data>
-  <data name="SettingsAgents" xml:space="preserve"><value>Allow agents</value><comment>Settings, Advanced: the switch of #594</comment></data>
   <data name="SettingsAgentsDetail" xml:space="preserve"><value>An assistant or a script can use beepbar-cli.exe to search for courses, choose which ones are synced and download their material. When this is off, BeepBar refuses every command.</value><comment>Settings, Advanced: under the switch</comment></data>
   <data name="SettingsAudioDetail" xml:space="preserve"><value>Evens out the volume of the teacher's voice.</value><comment>Settings, Lessons: the Mac's text names voice isolation and an ffmpeg of the user's, which Windows does not have (#491)</comment></data>
   <data name="SettingsColoursDetail" xml:space="preserve"><value>Ten colours per palette: when you change palette the courses follow it, and your choices stay.</value><comment>Board WinSettingsAspetto</comment></data>

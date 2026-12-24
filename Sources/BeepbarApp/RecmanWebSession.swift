@@ -80,7 +80,11 @@ extension RecmanBrowsing {
 @MainActor final class RecmanWebSession: RecmanBrowsing {
     /// Receives one line per step, with addresses reduced to host and path. The probe prints these;
     /// the app leaves it nil and they go to the unified log.
-    var traceHandler: ((String) -> Void)?
+    var traceHandler: ((String) -> Void)? {
+        get { trace.handler }
+        set { trace.handler = newValue }
+    }
+    private let trace = RecmanWebTrace()
     /// Starts the Webex sign-in's first load. Tests load a local fixture at the login address
     /// instead, so nothing reaches Webex.
     var startWebexLogin: @MainActor (WKWebView, URL) -> Void = { webView, url in webView.load(URLRequest(url: url)) }
@@ -108,7 +112,7 @@ extension RecmanBrowsing {
         },
         transport: WebexURLSessionTransport(),
         clock: SystemEngineClock(),
-        log: RecmanWebLog { [weak self] in self?.traceHandler?($0) })
+        log: RecmanWebLog(trace: trace))
 
     var isOpen: Bool { session.isOpen }
     /// Readable so `scripts/recman-probe` can inspect the live page; only the session drives it.
@@ -221,16 +225,27 @@ extension RecmanBrowsing {
     }
 }
 
+/// The probe's and the tests' `traceHandler`, where the engine's nonisolated log can reach it
+/// without asking the runtime which executor it is on: that check, under an AppKit or WebKit
+/// callback, is the wake-from-sleep crash (#30, #241). Set and called on the main thread only, which
+/// is what `@unchecked` stands for; nil in the app.
+final class RecmanWebTrace: @unchecked Sendable {
+    var handler: ((String) -> Void)?
+
+    func send(_ line: String) {
+        guard let handler else { return }
+        assert(Thread.isMainThread)
+        handler(line)
+    }
+}
+
 /// The session's lines on the unified log: the `recordings` category, and `playback` at notice level
 /// (#148, package F diagnostics), so a Play that ended in the browser says which step sent it there
-/// without debug logging turned on. The engine only logs from the main actor.
+/// without debug logging turned on. The engine only logs from the main actor, and the trace gets the
+/// lines synchronously, in that order.
 struct RecmanWebLog: EngineLog {
     private static let recordings = Logger(subsystem: "io.github.tvaccari.beepbar", category: "recordings")
-    private let trace: @MainActor @Sendable (String) -> Void
-
-    init(trace: @escaping @MainActor @Sendable (String) -> Void) {
-        self.trace = trace
-    }
+    let trace: RecmanWebTrace
 
     func log(_ level: LogLevel, _ message: String) {
         let line = message.split(separator: " ", maxSplits: 1).last.map(String.init) ?? message
@@ -243,7 +258,7 @@ struct RecmanWebLog: EngineLog {
             Self.recordings.notice("\(line, privacy: .public)")
             return
         }
-        MainActor.assumeIsolated { trace(line) }
+        trace.send(line)
     }
 }
 

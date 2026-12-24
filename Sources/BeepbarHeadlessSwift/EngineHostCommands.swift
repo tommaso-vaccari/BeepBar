@@ -31,7 +31,7 @@ public func beepbarHostSetPower(_ engine: UnsafeMutableRawPointer?, _ lowPower: 
 
 /// The handle checks every command makes, for the reports that do not go through the command queue:
 /// the value must be in place before the tick the host sends next.
-private func report(to engine: UnsafeMutableRawPointer?, _ apply: (EngineHandle) -> EngineStatus) -> Int32 {
+func report(to engine: UnsafeMutableRawPointer?, _ apply: (EngineHandle) -> EngineStatus) -> Int32 {
     guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
     if handle.gate.isInsideCallback() || handle.isShuttingDown { return EngineStatus.state.rawValue }
     return apply(handle).rawValue

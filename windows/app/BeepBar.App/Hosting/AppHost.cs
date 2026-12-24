@@ -28,6 +28,7 @@ internal sealed partial class AppHost
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
     private readonly FolderSession _folder;
+    private readonly EnrolmentSession _enrolment;
     private readonly WindowsNotifications _notifications;
     private NotificationDelivery? _delivery;
     private readonly EngineText _texts;
@@ -105,6 +106,8 @@ internal sealed partial class AppHost
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
+        _enrolment = new EnrolmentSession(() => LiveEngine, _strings.GetString, () => _queue.TryEnqueue(AskToEnrol), // not inside the event of a window that closes
+            TimeProvider.System, new DispatcherQueueDispatcher(_queue));
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
@@ -166,9 +169,10 @@ internal sealed partial class AppHost
                 _home?.Activated(active);
                 _course?.Activated(active);
                 _settings?.Activated(active);
+                _enrolment.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { var shell = Shell; _main = null; shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { var shell = Shell; _main = null; shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _enrolment.WindowClosed(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
         if (page is not null || then is not null) Shell?.EndTour(back: false); // something else was asked for
@@ -247,14 +251,14 @@ internal sealed partial class AppHost
             SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = SavePlayer, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
-            SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
+            SignIn = SignIn, PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
             Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show)
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _enrolment, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show)
         {
             TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, Ui = new DispatcherQueueDispatcher(_queue) },
         };
@@ -289,6 +293,17 @@ internal sealed partial class AppHost
         if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
         window.Activate();
         SetForegroundWindow(WindowNative.GetWindowHandle(window));
+    }
+
+    /// <summary>The user is in a terminal, and Windows may leave the focus there: the window comes above it all the same.</summary>
+    private void AskToEnrol()
+    {
+        if (_quitting || _enrolment.Dialog is null) return; // while quitting it would start BeepBar again
+        OpenWindow();
+        Shell?.EndTour(back: true); // the question would wait behind it
+        if (Current?.AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        presenter.IsAlwaysOnTop = true;
+        presenter.IsAlwaysOnTop = false;
     }
 
     private async void OpenWhenReady(ShellPage? page, Action? then)
@@ -583,11 +598,16 @@ internal sealed partial class AppHost
 
     private async Task<string?> PickFolder()
     {
-        if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
-        var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
-        if ((await picker.PickSingleFolderAsync())?.Path is not { Length: > 0 } path || _quitting) return null;
-        _folder.FolderPicked();
+        string? path = await PickFolder("choose_the_beepbar_materials_folder_290ef8");
+        if (path is not null) _folder.FolderPicked();
         return path;
+    }
+
+    private async Task<string?> PickFolder(string title)
+    {
+        if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
+        var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString(title), CommitButtonText = _strings.GetString("SettingsFolderPick") };
+        return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
     }
 
     private async void OpenFolder()
@@ -735,6 +755,7 @@ internal sealed partial class AppHost
         _recordings.Start();
         // Null when the pipe's name is taken: BeepBar then runs without the CLI.
         _cli = CliServer.Start(CliWire.PipeName(data), _commands = new CliEngine(host.Engine, ui), TimeProvider.System);
+        engine.HostEnrolment(_enrolment.Received, address => EnrolmentSession.WebPage(address) is { } page && Start(new ProcessStartInfo(page) { UseShellExecute = true }));
         host.TrayChanged += _tray.Update;
         FollowLanguage(host);
         host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text

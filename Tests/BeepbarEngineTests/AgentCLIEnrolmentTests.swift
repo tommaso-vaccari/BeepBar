@@ -15,6 +15,7 @@ private final class FakeEnrolment: AgentCLIEnrolment, @unchecked Sendable {
     func refreshed() { lock.withLock { refreshCount += 1 } }
     private var openedPages: [String] = []
     var opens = true
+    var isAttached = true
     var pages: [String] { lock.withLock { openedPages } }
     func open(_ url: URL) -> Bool {
         lock.withLock { openedPages.append(url.absoluteString) }
@@ -36,7 +37,7 @@ private func makeWorld(_ api: FakeEnrolment) -> World {
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
         api: { _ in api }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: { api.refreshed() },
-        openPage: { api.open($0) })
+        openPage: { api.open($0) }, isAvailable: { api.isAttached })
     return world
 }
 
@@ -245,6 +246,21 @@ struct AgentCLIEnrolmentTests {
         #expect(joined.map { $0["courseId"] as? String } == ["3"])
     }
 
+    /// The shell may have gone when the course arrives: the course list is read again all the same.
+    @Test func aCourseThatArrivesWithoutAShellIsStillRead() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.methods = [EnrolmentMethod(id: 12, courseID: 3, type: "apply", availability: .available)]
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        #expect(await cli.confirmEnrolment(id, key: nil) == .pendingApproval)
+        api.isAttached = false
+        world.moodle.enrolled = [1, 2, 3]
+        #expect(try cliObject(await cli.execute(["operations", id.uuidString]))["state"] as? String == "enrolled")
+        #expect(api.refreshes == 1)
+    }
+
     @Test func aPageThatCannotBeOpenedFails() async throws {
         let api = FakeEnrolment()
         api.opens = false
@@ -317,6 +333,44 @@ struct AgentCLIEnrolmentTests {
         for _ in 0..<10 { #expect(await cli.execute(["courses", "leave", "1"]).exitCode == 0) }
         #expect(try cliCode(await cli.execute(enrol)) == "rate_limited")
         #expect(try cliCode(await cli.execute(["courses", "leave", "1"])) == "rate_limited")
+    }
+
+    /// A name cannot write lines of the dialog, reorder them or hide text in it (#602).
+    @Test(arguments: [
+        ("Ada\n\nBeepBar can undo the enrolment", "Ada BeepBar can undo the enrolment"),
+        ("Ada\u{2028}Love\u{2029}lace\r\n\t!", "Ada Love lace !"),
+        ("Ada \u{202E}ecalevoL\u{202C}", "Ada ecalevoL"),
+        ("\u{FEFF}  Ada\u{200B}\u{00A0}\u{3000} L\u{E0041}  ", "Ada L"),
+        ("Niccolò D’Alò", "Niccolò D’Alò"),
+        ("Zoe\u{0308} Łukasz 王秀英", "Zoe\u{0308} Łukasz 王秀英"),
+        // Joiners: kept where emoji and scripts need them, a space where they only hide.
+        ("Lab 👩\u{200D}💻 🏳\u{FE0F}\u{200D}🌈", "Lab 👩\u{200D}💻 🏳\u{FE0F}\u{200D}🌈"),
+        ("می\u{200C}شود", "می\u{200C}شود"),
+        ("En\u{200D}rol\u{200C}", "En rol"),
+        ("\n\u{202E}", ""),
+    ])
+    func namesOfTheSiteAreOneLineOfPlainText(_ name: String, _ cleaned: String) {
+        #expect(Array(AgentCLI.displayName(name).unicodeScalars) == Array(cleaned.unicodeScalars))
+    }
+
+    @Test func theDialogAndTheAnswersCarryCleanedNames() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.found = [DiscoveredCourse(
+            id: 3, shortName: "C\n3", displayName: "Course\u{202E} 3", teachers: ["Ada\n\nProf", "\u{200B}", "Niccolò"])]
+        let cli = world.makeCLI()
+        _ = await cli.execute(enrol)
+        let pending = try #require(await cli.pendingEnrolment())
+        #expect(pending.courseName == "Course 3" && pending.teachers == ["Ada Prof", "Niccolò"])
+        let course = try #require(try cliObject(await cli.execute(["courses", "info", "3"]))["course"] as? [String: Any])
+        #expect(course["name"] as? String == "Course 3" && course["shortName"] as? String == "C 3")
+        #expect(course["teachers"] as? [String] == ["Ada Prof", "Niccolò"])
+    }
+
+    @Test(arguments: [("Short", "Short"), ("\u{202E}", "3")])
+    func theDialogAlwaysNamesACourse(_ shortName: String, _ named: String) {
+        #expect(AgentCLI.dialogName(DiscoveredCourse(id: 3, shortName: shortName, displayName: "\u{200B}\n")) == named)
     }
 
     /// The only place outside Core that can call `enrolSelf` is the confirmed path (#600).

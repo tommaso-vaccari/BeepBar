@@ -17,6 +17,8 @@ public enum SettingsChange: Sendable, Equatable {
     case notificationsEnabled(Bool)
     /// "Allow agents": whether the agent CLI answers. Only a settings screen changes it.
     case agentAccess(Bool)
+    /// Where agent downloads go; nil or empty is the host's default. Only a settings screen changes it.
+    case agentDownloadsDir(String?)
 }
 
 /// The settings 4.0.x keeps in `UserDefaults`, typed. Key strings and stored formats are byte-for-byte
@@ -43,6 +45,8 @@ public struct EngineSettings: Sendable, Equatable {
         public static let notificationsEnabled = prefix + "notifications-enabled.v1"
         /// "Allow agents" (#595): absent means off.
         public static let agentAccess = prefix + "agent-access.v1"
+        /// The folder of agent downloads, a plain path, as the Mac app writes it: absent means the default.
+        public static let agentDownloadsDir = prefix + "agent-export-folder.v1"
         /// Per-folder: the key is the prefix followed by the root folder's UUID string.
         public static let lastSuccessfulReconciliationPrefix = prefix + "last-successful-reconciliation.v1."
         public static let lastSuccessfulSummaryPrefix = prefix + "last-successful-summary.v1."
@@ -83,6 +87,8 @@ public struct EngineSettings: Sendable, Equatable {
     public private(set) var notificationsEnabled = true
     /// Absent means off.
     public private(set) var agentAccess = false
+    /// Never empty; nil is the host's default.
+    public private(set) var agentDownloadsDir: String?
 
     public init() {}
 
@@ -101,6 +107,7 @@ public struct EngineSettings: Sendable, Equatable {
         if case .string(let v)? = store.value(Key.language) { language = AppLanguage(rawValue: v) }
         if case .bool(let v)? = store.value(Key.notificationsEnabled) { notificationsEnabled = v }
         if case .bool(let v)? = store.value(Key.agentAccess) { agentAccess = v }
+        if case .string(let v)? = store.value(Key.agentDownloadsDir), !v.isEmpty { agentDownloadsDir = v }
     }
 
     public mutating func apply(_ change: SettingsChange) {
@@ -117,6 +124,7 @@ public struct EngineSettings: Sendable, Equatable {
         case .language(let v): language = v
         case .notificationsEnabled(let v): notificationsEnabled = v
         case .agentAccess(let v): agentAccess = v
+        case .agentDownloadsDir(let v): agentDownloadsDir = v?.isEmpty == true ? nil : v
         }
     }
 
@@ -139,6 +147,7 @@ public struct EngineSettings: Sendable, Equatable {
         if language != old.language { store.set(language.map { .string($0.rawValue) }, for: Key.language) }
         if notificationsEnabled != old.notificationsEnabled { store.set(.bool(notificationsEnabled), for: Key.notificationsEnabled) }
         if agentAccess != old.agentAccess { store.set(.bool(agentAccess), for: Key.agentAccess) }
+        if agentDownloadsDir != old.agentDownloadsDir { store.set(agentDownloadsDir.map(SettingValue.string), for: Key.agentDownloadsDir) }
     }
 
     // MARK: Per-folder keys (not part of the snapshot)

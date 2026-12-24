@@ -513,6 +513,7 @@ public sealed record SettingsModel(
     bool DataSaver,
     bool NotificationsEnabled,
     bool AgentAccess,
+    string AgentDownloadsDir,
     string? MoodleSite,
     string? RootPath,
     bool OnboardingCompleted,

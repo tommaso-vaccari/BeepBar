@@ -55,11 +55,11 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
+    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, EnrolmentSession enrolment, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
     {
         (_lecture, _video) = (lecture, video);
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
-        (_organize, _modules, _menus, _folder) = (organize, modules, menus, folder);
+        (_organize, _modules, _menus, _folder, _enrolment) = (organize, modules, menus, folder, enrolment);
         _course.AskExtension = AskExtension;
         _watched = watchlist;
         _watched.AskDelete = lesson => AskToDelete(lesson.Title, () => _watched.Delete(lesson));
@@ -105,10 +105,15 @@ internal sealed partial class ShellView : UserControl
         FolderBarButton.Content = text("manage_8becc5");
         Loaded += (_, _) =>
         {
-            folder.Changed += DrawSheets; // it outlives this view
+            folder.Changed += DrawSheets; // they outlive this view
+            enrolment.Changed += DrawSheets;
             DrawSheets();
         };
-        Unloaded += (_, _) => folder.Changed -= DrawSheets;
+        Unloaded += (_, _) =>
+        {
+            folder.Changed -= DrawSheets;
+            enrolment.Changed -= DrawSheets;
+        };
 
         AddShortcuts();
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
@@ -126,6 +131,7 @@ internal sealed partial class ShellView : UserControl
     public void Attach(Window window)
     {
         _window = window;
+        window.Closed += (_, _) => _isClosed = true;
         Attach(window, this, Bar);
     }
 
@@ -541,7 +547,8 @@ internal sealed partial class ShellView : UserControl
     private void DrawSheets()
     {
         DrawFolder();
-        if (XamlRoot is not null && (_organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
+        DrawEnrolment();
+        if (XamlRoot is not null && (_enrolment.Dialog is not null || _organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
         {
             _awaited = other;
             other.Closed += (_, _) => DispatcherQueue.TryEnqueue(DrawSheets);

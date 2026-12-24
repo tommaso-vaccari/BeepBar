@@ -122,7 +122,9 @@ public struct AgentCLIDependencies: Sendable {
     /// true only its preview. Throws `AgentCLIError`.
     public var keepBoth: @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult
     /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
-    public var enrolmentHost: AgentCLIEnrolmentHost?
+    public var enrolmentHost: AgentCLIEnrolmentHost? { registeredHost.flatMap { $0.isAvailable() ? $0 : nil } }
+    /// The same host, also while it cannot ask: for what is not a question to the user.
+    let registeredHost: AgentCLIEnrolmentHost?
     /// The courses joined through the CLI, as the CLI itself wrote them.
     public var loadJoined: @Sendable () -> Data?
     public var saveJoined: @Sendable (Data) -> Void
@@ -171,7 +173,7 @@ public struct AgentCLIDependencies: Sendable {
         self.sync = sync
         self.conflicts = conflicts
         self.keepBoth = keepBoth
-        self.enrolmentHost = enrolmentHost
+        registeredHost = enrolmentHost
         self.loadJoined = loadJoined
         self.saveJoined = saveJoined
         self.player = player
@@ -655,10 +657,10 @@ public actor AgentCLI {
 
     private static func fields(_ course: DiscoveredCourse, enrolled: Bool) -> [String: Any] {
         var fields: [String: Any] = [
-            "id": String(course.id), "shortName": course.shortName, "name": course.displayName,
-            "teachers": course.teachers, "enrolmentMethods": course.enrolmentMethods, "enrolled": enrolled,
+            "id": String(course.id), "shortName": displayName(course.shortName), "name": displayName(course.displayName),
+            "teachers": displayNames(course.teachers), "enrolmentMethods": course.enrolmentMethods, "enrolled": enrolled,
         ]
-        fields["category"] = course.categoryName
+        fields["category"] = course.categoryName.map(displayName)
         fields["startDate"] = course.startDate.map(text)
         fields["endDate"] = course.endDate.map(text)
         return fields
@@ -666,7 +668,7 @@ public actor AgentCLI {
 
     private static func fields(_ detail: EnrolmentDetail) -> [String: Any] {
         var fields: [String: Any] = ["method": detail.method.type, "keyRequired": detail.keyRequired.map { $0 as Any } ?? NSNull()]
-        fields["name"] = detail.method.name
+        fields["name"] = detail.method.name.map(displayName)
         switch detail.method.availability {
         case .available:
             fields["available"] = true

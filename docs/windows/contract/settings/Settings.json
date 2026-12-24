@@ -9,6 +9,7 @@
   "dataSaver": false,
   "notificationsEnabled": true,
   "agentAccess": false,
+  "agentDownloadsDir": "C:\\Users\\student\\Downloads\\BeepBar",
   "moodleSite": "polimi",
   "rootPath": "C:\\Users\\student\\BeepBar",
   "onboardingCompleted": true,

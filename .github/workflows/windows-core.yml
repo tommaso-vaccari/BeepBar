@@ -87,7 +87,9 @@ jobs:
           restore-keys: ${{ steps.cache-key.outputs.prefix }}
       # SwiftPM compares mtimes, and a checkout makes every file new. Only a tracked input with the
       # content and mode it had in the cached build gets its old mtime back; any other keeps the
-      # checkout's, so it is recompiled.
+      # checkout's, so it is recompiled. Added Swift files are allowed (they are compiled like any
+      # new input); after a removed or renamed input, or another kind of added one, nothing is
+      # restored.
       # Nothing restored (a miss, or a download or extraction that failed, which only warns) means a
       # clean build, with no half-extracted .build left in the way.
       - name: Restore and save Swift input timestamps
@@ -96,7 +98,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           if (-not '${{ steps.restore.outputs.cache-matched-key }}' -and (Test-Path .build)) { Remove-Item .build -Recurse -Force }
           python scripts/test_ci_swift_inputs.py
-          python scripts/ci-swift-inputs.py restore
+          python scripts/ci-swift-inputs.py restore --allow-added-swift
           python scripts/ci-swift-inputs.py save
       - name: Windows Core x64 (scripts/ci-local.ps1)
         shell: pwsh

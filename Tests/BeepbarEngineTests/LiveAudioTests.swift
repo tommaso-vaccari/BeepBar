@@ -1,4 +1,4 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 import Testing
@@ -10,6 +10,7 @@ import WinSDK
 #endif
 
 /// The pipeline of enhanced audio with a Webex and an ffmpeg made up here.
+@Suite(.timeLimit(.minutes(1)))
 struct LiveAudioTests {
     private static let playlistURL = URL(string: "https://example.invalid/lecture/index.m3u8?token=synthetic")!
 
@@ -24,7 +25,16 @@ struct LiveAudioTests {
         init(segments: Int = 8) { self.segments = segments }
 
         var seen: [String] { lock.withLock { log } }
-        func note(_ line: String) { lock.withLock { log.append(line) } }
+        private let noted = AsyncStream.makeStream(of: String.self)
+        func note(_ line: String) {
+            lock.withLock { log.append(line) }
+            noted.continuation.yield(line)
+        }
+        /// Returns once `line` is noted; one waiter at a time. The suite's time limit ends the wait for one that never is.
+        func until(_ line: String) async {
+            if seen.contains(line) { return }
+            for await next in noted.stream where next == line { return }
+        }
         func refuse(_ what: String, _ error: (any Error)?) { lock.withLock { refusals[what] = error } }
         func hold(_ what: String, _ gate: PlainGate?) { lock.withLock { gates[what] = gate } }
         func ask(_ path: String) async -> LoopbackHTTP.Response { await lock.withLock { served }!(path) }
@@ -117,7 +127,7 @@ struct LiveAudioTests {
             let gate = PlainGate()
             world.hold("out5", gate)
             async let left = world.ask(root + "seg5.ts")
-            while !world.seen.contains("out5") { await Task.yield() }
+            await world.until("out5")
             #expect(await world.ask(root + "seg30.ts").status == 200)
             gate.open()
             #expect(await left.status == 502, "nobody waits for it any more")
@@ -148,10 +158,10 @@ struct LiveAudioTests {
             let gate = PlainGate()
             world.hold("out0", gate)
             async let left = world.ask(root + "seg0.ts")
-            while !world.seen.contains("out0") { await Task.yield() }
+            await world.until("out0")
             let stopping = Task { await session.stop(); world.note("stopped") }
             // The server stops first: only once the held program is cancelled has the pipeline begun to stop.
-            while !world.seen.contains("cancelled out0") { await Task.yield() }
+            await world.until("cancelled out0")
             world.note("program ends")
             gate.open()
             await stopping.value
@@ -159,6 +169,78 @@ struct LiveAudioTests {
             #expect(await left.status == 502)
             let files = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
             #expect(files.isEmpty)
+        }
+    }
+
+    /// A seek ends a program that stopping must still wait for.
+    @Test func stoppingAlsoWaitsForTheProgramThatASeekEnded() async throws {
+        try await with(World(segments: 40)) { world, session, root, _ in
+            let gate = PlainGate()
+            world.hold("out5", gate)
+            async let left = world.ask(root + "seg5.ts")
+            await world.until("out5")
+            // The last one: nothing is made ahead of it.
+            #expect(await world.ask(root + "seg39.ts").status == 200)
+            let stopping = Task { await session.stop(); world.note("stopped") }
+            // The first refusal comes after stopping has ended, or while it waits.
+            let deadline = ContinuousClock.now + .seconds(10)
+            while await world.ask(root + "index.m3u8").status == 200 {
+                guard ContinuousClock.now < deadline else { Issue.record("stopping never refused a request"); break }
+                await Task.yield()
+            }
+            #expect(!world.seen.contains("stopped"))
+            let held = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
+            #expect(!held.isEmpty)
+            gate.open()
+            await stopping.value
+            #expect(await left.status == 502)
+            let files = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
+            #expect(files.isEmpty)
+        }
+    }
+
+    /// A session is stopped later than it is replaced: its playlist can still arrive meanwhile.
+    @Test func aReplacedSessionLeavesTheFilesOfTheNewOneAlone() async throws {
+        let world = World()
+        defer { try? FileManager.default.removeItem(at: world.directory) }
+        let folders = ["old", "new"].map { world.directory.appendingPathComponent($0, isDirectory: true) }
+        let pipelines = folders.map {
+            LiveAudioPipeline(stream: Self.playlistURL, ffmpeg: URL(fileURLWithPath: "ffmpeg"), folder: $0, platform: world.platform) { _ in }
+        }
+        let gate = PlainGate()
+        world.hold("playlist", gate)
+        let replaced = Task { try await pipelines[0].playlist() }
+        await world.until("playlist")
+        world.hold("playlist", nil)
+        _ = try await pipelines[1].segment(0)
+        gate.open()
+        _ = try await replaced.value
+        let files = try FileManager.default.contentsOfDirectory(atPath: folders[1].path)
+        #expect(files.contains("init.mp4") && files.contains("frag0.m4s"))
+        for pipeline in pipelines { await pipeline.stop() }
+    }
+
+    /// A seek backwards drops the output of segment 10 and keeps its fragment, so it wakes up and would fetch
+    /// fragment 11, dropped by then, with a download nobody cancels and `stop` waits for.
+    @Test func anOutputThatASeekEndedFetchesNothingMore() async throws {
+        try await with(World(segments: 40)) { world, session, root, _ in
+            let gate = PlainGate()
+            world.hold("fetch 11", gate)
+            async let left = world.ask(root + "seg10.ts")
+            await world.until("fetch 11")
+            #expect(await world.ask(root + "seg7.ts").status == 200)
+            gate.open()
+            let folder = try #require(try FileManager.default.contentsOfDirectory(at: world.directory, includingPropertiesForKeys: nil).first)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !FileManager.default.fileExists(atPath: folder.appendingPathComponent("frag10.m4s").path) {
+                guard ContinuousClock.now < deadline else { Issue.record("fragment 10 never arrived"); break }
+                await Task.yield()
+            }
+            // One more turn of the pipeline: what waited for the fragment has run before the stop.
+            _ = await world.ask(root + "index.m3u8")
+            await session.stop()
+            #expect(await left.status == 502)
+            #expect(world.seen.filter { $0 == "fetch 12" }.count == 1, "\(world.seen)")
         }
     }
 
@@ -199,6 +281,17 @@ struct LiveAudioTests {
         address.sin_addr.S_un.S_addr = UInt32(0x7F00_0001).bigEndian
         let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(client, $0, Int32(MemoryLayout<sockaddr_in>.size)) } }
         #expect(connected != 0)
+    }
+
+    /// What the refusal of a piece that starts elsewhere reads.
+    @Test func theTransportHandsOverContentRange() async throws {
+        let server = try WindowsLoopbackServer { _ in .init(status: 200, body: Data("12345".utf8)) }
+        defer { server.stop() }
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/piece")!)
+        request.setValue("bytes=1-2", forHTTPHeaderField: "Range")
+        let receiver = BoundedMetadataResponse(limit: 16, acceptsAnyStatus: true, acceptsContentType: { _ in true })
+        #expect(try await receiver.run(request, using: WindowsHTTPTransport(defaultTimeout: 30)) == Data("23".utf8))
+        #expect(receiver.response?.value(forHTTPHeaderField: "Content-Range") == "bytes 1-2/5")
     }
 
     /// The time on the first audio packet (stream C0): the minimal ffmpeg does not read what it writes.

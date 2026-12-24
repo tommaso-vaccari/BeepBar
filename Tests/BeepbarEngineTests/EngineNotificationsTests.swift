@@ -35,14 +35,15 @@ struct EngineNotificationsTests {
         #expect(item.title == BilingualText("Nuovi materiali disponibili", "New materials available"))
         #expect(item.body == SyncCopy.newMaterialsNotificationText(2))
         #expect(item.createdAt == h.fakes.clock.now())
-        #expect(h.tap.count(.notification) == 1, "one payload-free event for the run")
+        #expect(await h.eventCount(.notification) == 1, "one payload-free event for the run")
     }
 
     @Test func aRunWithNothingNewQueuesNothing() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await h.manualRun(added: 0, ends: 1)
-        #expect(h.items.isEmpty && h.lastNotificationID == 0 && h.tap.count(.notification) == 0)
+        #expect(h.items.isEmpty && h.lastNotificationID == 0)
+        #expect(await h.eventCount(.notification) == 0)
     }
 
     @Test func withTheSwitchOffNothingIsQueuedOrRecorded() async throws {
@@ -265,7 +266,7 @@ struct EngineNotificationsTests {
         #expect(h.items.map(\.id) == [2])
         await h.run(.acknowledgeNotifications(upToID: 1))
         #expect(h.items.map(\.id) == [2], "the acknowledgement is idempotent")
-        #expect(h.tap.count(.notification) == 2, "an acknowledgement announces nothing")
+        #expect(await h.eventCount(.notification) == 2, "an acknowledgement announces nothing")
     }
 
     @Test func theAcknowledgementIdRules() async throws {
@@ -361,8 +362,12 @@ struct EngineNotificationsTests {
         h.fakes.validator.release("NEW")
         await h.until { $0.account.accountEpoch > epoch }
         #expect(h.items.isEmpty, "the new account starts with no pending items")
+        // Commands run in order: once this wait has run, the acknowledgement has ended. Any other publish
+        // (the sign-in's own reads) could come before that.
+        let waits = h.snapshot.waitsCompleted
+        #expect(h.engine.submit(.wait(until: .distantPast)) == .ok)
         gate.open()
-        await h.run(.acknowledgeNotifications(upToID: 0))  // behind the first acknowledgement in the command queue
+        await h.until { $0.waitsCompleted > waits }
         #expect(h.snapshot.generation > before)
         #expect(h.runner.acknowledged == [[first]], "the second old item was recorded under the new account")
     }

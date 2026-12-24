@@ -75,7 +75,7 @@
   <data name="HybridSettingsReadOnly" xml:space="preserve"><value>Dal Core di BeepBar · Sola lettura</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsSchedule" xml:space="preserve"><value>Quando sincronizzare</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsSetup" xml:space="preserve"><value>Configurazione iniziale</value><comment>Settings preview with live Core values</comment></data>
-  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.3 e le sue dipendenze siano nella cartella dell’app.</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsUnset" xml:space="preserve"><value>Non configurato</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsYes" xml:space="preserve"><value>Sì</value><comment>Settings preview with live Core values</comment></data>
   <data name="KeyDelete" xml:space="preserve"><value>Canc</value><comment>Key cap</comment></data>

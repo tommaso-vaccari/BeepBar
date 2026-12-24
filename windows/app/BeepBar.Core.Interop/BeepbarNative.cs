@@ -27,6 +27,12 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
 
     public int EngineRequestShutdown(nint engine) => Guard(() => NativeMethods.beepbar_engine_request_shutdown(engine));
 
+    public int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context)
+    {
+        try { return NativeMethods.beepbar_cli_execute(engine, argumentsJson, callback, context); }
+        catch (EntryPointNotFoundException) { return Status.Unsupported; }
+    }
+
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Guard(() => NativeMethods.beepbar_account_complete_login(engine, callbackUrl));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));
     public int RootSet(nint engine, string absolutePath) => Guard(() => NativeMethods.beepbar_root_set(engine, absolutePath));

@@ -64,5 +64,6 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;
+    public int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context) => Status.Unsupported;
     public void EngineDestroy(nint engine) { }
 }

@@ -400,6 +400,7 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 | You choose a folder BeepBar already knows under another spelling (letter case, trailing slash, a link higher up in the path) | It is the same folder, with the same owner | — |
 | An earlier version recorded the folder through a link and you choose the folder itself | It is the same folder, with the same owner; the record follows the folder's own path | — |
 | You choose a link to a folder | It is refused and nothing is recorded | Choose the folder itself |
+| Windows only: you choose a folder on a drive that is not NTFS (FAT, exFAT), or one that a cloud service such as OneDrive manages | It is refused with the reason, nothing is written in it, and the folder in use stays | Choose a folder on an NTFS drive, outside the cloud folder |
 | You choose a folder while signed out or offline | The folder is only remembered | It is checked at the next sign-in or refresh |
 | BeepBar restarts offline | With the same stored sign-in as the last confirmed one, the saved course list shows your folder names; otherwise default names. Sync, pending choices, recovery and changes wait for Moodle. The last sync result also shows only after that | Refresh the courses when online |
 

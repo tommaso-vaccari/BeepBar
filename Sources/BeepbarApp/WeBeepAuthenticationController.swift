@@ -238,7 +238,7 @@ enum AccountState: Equatable {
     /// Frequenza changed, signed out, sign-in expired or renewed…), since each drops the retry.
     /// Selection changes also clear it and invalidate pending network checks without moving
     /// an eligible scheduler's deadline.
-    @Published private(set) var dataSaverPause: DataSaverPause? {
+    @Published var dataSaverPause: DataSaverPause? {
         didSet { refreshMenuBarSnapshot() }
     }
     @Published private(set) var recoveryBlocked = false {
@@ -435,14 +435,6 @@ enum AccountState: Equatable {
     var apiClient: WeBeepAPIClient
     let credentialVault: CredentialVault
     let notificationCoordinator: SyncNotificationCoordinator
-    /// How long a scheduler callback keeps the system activity open for the recordings follow-up
-    /// before calling `completion` anyway (#187). The follow-up's listings queue behind a Play in
-    /// the Recordings worker, and a Play can wait for an interactive Webex sign-in with no
-    /// deadline: awaiting it unbounded kept `completion` from ever being called, so no further
-    /// automatic sync was scheduled. Past the hold the follow-up goes on by itself and still
-    /// publishes its result; a later automatic run merges into it rather than starting another.
-    private var followUpActivityHold: Duration = .seconds(120)
-    private lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomaticSync() ?? .finished }
     lazy var terminal = TerminalService(host: self)
     lazy var menu = MenuBarPresenter(host: self)
     lazy var followUp = RecordingsFollowUp(host: self)
@@ -451,20 +443,10 @@ enum AccountState: Equatable {
     lazy var courseFiles = CourseFiles(host: self)
     private lazy var choices = ConflictChoices(host: self)
     private lazy var session = AccountSession(host: self)
-    private lazy var notifications = NotificationDelivery(host: self)
+    lazy var notifications = NotificationDelivery(host: self)
+    private let runs: SyncRuns
     var bootstrapTask: Task<Void, Never>?
-    /// The engine's sync model, as last delivered.
-    private var engineSync: SyncStatusSnapshot
-    /// Runs already recorded: `RunEnd.generation` only grows.
-    var lastRunEndGeneration: UInt64 = 0
-    /// «Sincronizza ora» sent to the engine and not yet taken.
-    private var pendingManualStarts = 0
-    /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
-    private var schedulerAwaitsRun = false
     private var recoveryTask: Task<Void, Never>?
-#if DEBUG
-    private var previewSyncTask: Task<Void, Never>?
-#endif
     var scopeWriteTask: Task<Void, Never>?
     // Published because views read it through `isSyncActive` / `canSynchronize` (Annulla vs
     // Sincronizza ora). An operation often ends after a suspension (the new-materials notification,
@@ -539,7 +521,7 @@ enum AccountState: Equatable {
         case .organize(let value): organizeSheet = value
         case .moduleFolders(let value): moduleFolders = value
         case .recoveryBlocked(false): recoveryLifted()
-        case .sync(let value): applySync(value)
+        case .sync(let value): runs.apply(value)
         case .choices(let value): choices.apply(value)
         case .notifications: notifications.deliver()
         case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
@@ -696,7 +678,7 @@ enum AccountState: Equatable {
             remoteChanges = []
         }
         // The engine shows the new folder's saved result when it has read it.
-        publishSyncState(engineSync.phase)
+        publishSyncState(runs.engineSync.phase)
         configureBackgroundScheduler()
     }
 
@@ -707,7 +689,7 @@ enum AccountState: Equatable {
         if let value {
             publishSyncState(.failed(.local(value)))
         } else if let previous, syncState == .failed(.local(previous)) {
-            publishSyncState(engineSync.phase)
+            publishSyncState(runs.engineSync.phase)
         }
     }
 
@@ -798,7 +780,7 @@ enum AccountState: Equatable {
 #if DEBUG
         operationGate = gate
 #endif
-        engineSync = engineHost.engine.snapshot().sync
+        runs = SyncRuns(sync: engineHost.engine.snapshot().sync)
         let settings = engineHost.viewState
         selectedSite = settings.selectedSite
         hasStoredCredential = false
@@ -824,6 +806,7 @@ enum AccountState: Equatable {
         apiClient = WeBeepAPIClient(policy: settings.selectedSite.serverPolicy)
         self.database = nil
         super.init()
+        runs.attach(self)
         linked.controller = self
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
@@ -966,7 +949,7 @@ enum AccountState: Equatable {
         if let network { dependencies.network = network }
         let engineHost = EngineHost(dependencies)
         self.engineHost = engineHost
-        engineSync = engineHost.engine.snapshot().sync
+        runs = SyncRuns(sync: engineHost.engine.snapshot().sync)
 #if DEBUG
         operationGate = gate
 #endif
@@ -987,12 +970,13 @@ enum AccountState: Equatable {
         self.rootID = rootID
         hasBootstrapped = !launching
         super.init()
+        runs.attach(self)
         recordingsHost.storeForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         recordingsHost.browserForTesting = recordingsBrowser
         recordingsHost.openURLForTesting = recordingsOpenURL
         recordingsHost.copyForTesting = recordingsCopy
         linked.controller = self
-        backgroundScheduler.disableForTesting()
+        runs.backgroundScheduler.disableForTesting()
         rootAuthorization = engineHost.viewState.rootAuthorization
         rootPrompt = engineHost.viewState.rootPrompt
         courseFiles.fileStore = materialsFileStore
@@ -1118,10 +1102,10 @@ enum AccountState: Equatable {
 
     func waitForRootChangeForTesting() async { await rootChangeTask?.value }
 
-    func setFollowUpActivityHoldForTesting(_ hold: Duration) { followUpActivityHold = hold }
+    func setFollowUpActivityHoldForTesting(_ hold: Duration) { runs.followUpActivityHold = hold }
 
     func setBackgroundSchedulerForTesting(_ register: @escaping (TimeInterval, @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration) {
-        backgroundScheduler.setRegistrationForTesting(register)
+        runs.backgroundScheduler.setRegistrationForTesting(register)
     }
 
     func setRecoveryBlockedForTesting(_ blocked: Bool) { recoveryBlocked = blocked }
@@ -1139,7 +1123,7 @@ enum AccountState: Equatable {
 
     func waitForScopeWritesForTesting() async { await scopeWriteTask?.value }
 
-    @discardableResult func runAutomaticSyncForTesting() async -> AutomaticSyncOutcome { await runAutomaticSync() }
+    @discardableResult func runAutomaticSyncForTesting() async -> AutomaticSyncOutcome { await runs.runAutomatic() }
 
     /// Waits for the sync `synchronizeNow()` started, which it does not return.
     func waitForSyncForTesting() async {
@@ -1156,7 +1140,7 @@ enum AccountState: Equatable {
     /// Waits for the course refresh `loadCourses()` started, which it does not return.
     func waitForCourseLoadForTesting() async { await courseLoadTaskForTesting?.value }
     func setOperationForTesting(_ operationID: UUID?) { activeOperationID = operationID }
-    func showProgressForTesting(_ progress: SyncProgress) { showProgress(progress) }
+    func showProgressForTesting(_ progress: SyncProgress) { runs.showProgress(progress) }
     func waitForNotificationDeliveryForTesting() async { await notifications.task?.value }
     func waitForRecoveryForTesting() async { await recoveryTask?.value }
 
@@ -1791,72 +1775,9 @@ enum AccountState: Equatable {
     /// course is one of the synced ones.
     func canSynchronizeCourse(_ courseID: Int64) -> Bool { canSynchronize && enabledCourseIDs.contains(courseID) }
 
-    private func startManualSync(requestNotificationPermission: Bool, onlyCourseID: Int64? = nil) {
-#if DEBUG
-        if AppPreferences.isUIPreview {
-            courses = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
-            simulatePreviewSync()
-            return
-        }
-#endif
-        guard !recoveryBlocked else { publishSyncState(.recoveryBlocked); return }
-        guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
-        // A rename or a folder change runs in the engine, which the run must not overlap.
-        guard renamingCourseID == nil else { publishSyncState(.failed(.local(Self.busyFolderMessage))); return }
-        // «Sincronizza ora» always downloads, on any network: nothing is paused any more.
-        guard engineHost.submit(.startSync(onlyCourseID.map(SyncRunScope.course) ?? .all)) == .ok else { return }
-        // Until the engine has taken the start, «Interrompi» must reach it although no run is shown yet.
-        pendingManualStarts += 1
-        Task {
-            await engineHost.settle()
-            pendingManualStarts -= 1
-        }
-        dataSaverPause = nil
-        pruneExpiredCourseList()
-        // Through the helper, not the coordinator directly: it also refreshes the Settings footer.
-        if requestNotificationPermission { Task { await requestNotificationPermissionIfNeeded() } }
-    }
-
     nonisolated static let busyFolderMessage = BilingualText(
         "Un'altra operazione è in corso sulla cartella. Riprova tra poco.", "Another operation is running on the folder. Try again shortly.")
 
-#if DEBUG
-    /// `--ui-preview` only: a few seconds of fake progress so the sync UI (progress line,
-    /// Annulla, menu bar detail, last-sync time) can be exercised without network or files.
-    private func simulatePreviewSync() {
-        guard activeOperationID == nil else { return }
-        let previous = lastSyncSummary
-        activeOperationID = UUID()
-        publishSyncState(.syncing)
-        previewSyncTask = Task { [weak self] in
-            guard let self else { return }
-            let total = 40
-            for completed in 1...total {
-                try? await Task.sleep(for: .milliseconds(90))
-                if Task.isCancelled { break }
-                self.showProgress(SyncProgress(completed: completed, total: total, added: completed / 8, updated: completed / 20, preservedLocal: 0, unchanged: completed, conflicts: 0, failures: 0))
-            }
-            let cancelled = Task.isCancelled
-            self.previewSyncTask = nil
-            if cancelled, let previous {
-                self.publishSyncState(.synced(previous))
-            } else {
-                self.publishSyncState(.synced(SyncCompletionSummary(completedAt: Date(), added: 5, updated: 2, unchanged: 93, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: previous?.perCourse ?? [])))
-            }
-            await Task.yield()
-            self.activeOperationID = nil
-        }
-    }
-#endif
-
-    func cancelSynchronization() {
-#if DEBUG
-        if AppPreferences.isUIPreview { previewSyncTask?.cancel(); return }
-#endif
-        // Commands run in order: a cancel sent behind a start cancels that run.
-        guard activeOperationID != nil || pendingManualStarts > 0 else { return }
-        engineHost.submit(.cancelSync)
-    }
 
     /// Stops what must not outlive the app: the background scheduler and the engine, which cancels a
     /// running sync. The returned task is what the caller can wait for; `nil` when nothing is pending.
@@ -1869,7 +1790,7 @@ enum AccountState: Equatable {
     /// dangerous on the menu path).
     func prepareForTermination() -> Task<Void, Never>? {
         isTerminating = true
-        backgroundScheduler.invalidate()
+        runs.invalidateSchedule()
         if isSyncActive { publishSyncState(.cancelling) }
         return engineHost.stop()
     }
@@ -1983,127 +1904,10 @@ enum AccountState: Equatable {
         CourseFolders.defaultFolders(for: courses, saved: saved)
     }
 
-    func configureBackgroundScheduler() {
-        let schedule = engineHost.engine.snapshot().sync.schedule
-        backgroundScheduler.configure(intervalSeconds: schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil)
-    }
-
-    /// One scheduler callback: the tick, the run it may start and the recordings follow-up that the
-    /// system activity covers too.
-    private func runAutomaticSync() async -> AutomaticSyncOutcome {
-        let lowPowerMode = automaticSyncEnvironment.isLowPowerModeEnabled()
-        let floor = lastRunEndGeneration
-        let before = engineHost.engine.snapshot().sync.activeOperationID
-        schedulerAwaitsRun = true
-        defer { schedulerAwaitsRun = false }
-        guard engineHost.submit(.hostTick) == .ok else { return .finished }
-        // A cancelled callback withdraws a tick still reading the network. The wait itself outlives the
-        // cancellation, so what follows reads the engine after it has decided.
-        let engine = engineHost.engine
-        await withTaskCancellationHandler {
-            await Task { await engineHost.settle() }.value
-        } onCancel: {
-            _ = engine.submit(.cancelHostTick)
-        }
-        let started = engine.snapshot().sync.activeOperationID.flatMap { $0 == before ? nil : $0 }
-        if let started { await engineHost.finishRun(started) }
-        let sync = engineHost.engine.snapshot().sync
-        let ended = sync.recentRuns.last { $0.generation > floor && $0.trigger == .automatic }
-        let ran = started != nil || ended != nil
-        let end = ended.map { Self.materialsEnd($0.outcome) }
-            ?? (Task.isCancelled && !ran ? .scheduleChanged : Self.skippedRunEnd(schedule: sync.schedule, lowPowerMode: lowPowerMode))
-        // As 4.0.x: a callback cancelled before any run started is finished, not cancelled.
-        let outcome: AutomaticSyncOutcome = (Task.isCancelled && ran) || end == .cancelled ? .cancelled
-            : sync.schedule.retryPending ? .deferred : .finished
-        // After the run and before the scheduler's `completion`: the system activity that ran the
-        // materials covers the recordings listings too. Held at most `followUpActivityHold`, so
-        // `completion` is always called and the next automatic run always scheduled (#187).
-        // The system asks background work to yield (heavy use, thermal or battery pressure): the
-        // materials are done, and the recordings refresh waits for the next run instead of
-        // starting now (#188). Read once, here, where nothing is under way: polling it during the
-        // follow-up would need a timer of our own.
-        // No suspension point (`await`) may come between this `shouldDefer()` call and entering the
-        // hold below: `RecordingsSyncFollowUpTests.droppingTheScheduleKeepsAManualRefreshTheAutomaticRunJoined`
-        // takes the call as the signal that the automatic run has already merged into the manual
-        // refresh. With an `await` in between, that test would pass even without the merge (#243).
-        let systemAsksToDefer = ended != nil && (backgroundScheduler.shouldDefer)
-        if systemAsksToDefer { BeepbarLog.sync.notice("Recordings follow-up skipped reason=scheduler-defer") }
-        if let refresh = followUp.start(after: ended != nil && (Task.isCancelled || systemAsksToDefer) ? .cancelled : end, trigger: .automatic) {
-            let hold = followUpActivityHold
-            // Read in the same turn that returned `followUp`, so it is that follow-up's.
-            let reliance = self.followUp.reliance
-            // The schedule dropped (#188) ends the hold at once, and stops the refresh only when
-            // no "Sincronizza ora" relies on it: this run may have merged into a manual refresh,
-            // or a manual sync into this one, and the user's refresh must not stop with the
-            // schedule (RB-001). The handler is synchronous and off the main actor, hence the lock.
-            await withTaskCancellationHandler {
-                await AppTermination.waitReleasingTimer(for: refresh, atMost: hold)
-            } onCancel: { if !reliance.servesManualSync { refresh.cancel() } }
-        }
-        return outcome
-    }
-
-    /// Why a tick started no run, from the schedule it left behind.
-    nonisolated static func skippedRunEnd(schedule: ScheduleSnapshot, lowPowerMode: Bool) -> MaterialsRunEnd {
-        guard schedule.isWanted else { return .scheduleChanged }
-        if let pause = schedule.pause { return .notRun(.pause(dataSaverPause(pause))) }
-        if schedule.retryPending { return .notRun(lowPowerMode ? .deferForLowPowerMode : .deferWhileBusy) }
-        return .notRun(.skipUnconfigured)
-    }
-
-    /// A metered network does not happen on a Mac; it reads as a hotspot.
-    nonisolated static func dataSaverPause(_ pause: SchedulePause) -> DataSaverPause {
-        switch pause {
-        case .dataSaver(let pause): pause
-        case .metered: .hotspot
-        }
-    }
-
-    nonisolated static func materialsEnd(_ outcome: RunOutcome) -> MaterialsRunEnd {
-        switch outcome {
-        case .completed(let conflicts, let failures): .completed(conflicts: conflicts, failures: failures)
-        case .pendingChoicesUnreadable: .pendingChoicesUnreadable
-        case .cancelled: .cancelled
-        case .serviceFailure(let failure): .serviceFailure(failure)
-        case .localFailure: .localFailure
-        case .unconfigured: .unconfigured
-        case .credentialUnavailable: .credentialUnavailable
-        case .pausedMidRun(let pause): .pausedMidRun(dataSaverPause(pause))
-        case .deferredWhileBusy: .deferredWhileBusy
-        }
-    }
-
-    // MARK: The engine's sync model
-
-    private func applySync(_ sync: SyncStatusSnapshot) {
-        let old = engineSync
-        engineSync = sync
-        if let started = sync.activeOperationID, started != activeOperationID {
-            stateBeforeSync = syncState
-            progressStore.clear()
-            activeOperationID = started
-        }
-        if let progress = sync.progress, progress != progressStore.progress { showProgress(progress) }
-        // The phase before the run is cleared: the icon reads a new result under the running one.
-        if sync.phase != old.phase { publishSyncState(sync.phase) }
-        if sync.activeOperationID == nil, activeOperationID != nil {
-            activeOperationID = nil
-            runFinished()
-        }
-        let pause = sync.schedule.pause.map(Self.dataSaverPause)
-        if pause != dataSaverPause { dataSaverPause = pause }
-        if menu.nextAttempt != sync.nextAutomaticRun {
-            menu.nextAttempt = sync.nextAutomaticRun
-            refreshMenuBarSnapshot()
-        }
-        if sync.schedule != old.schedule { configureBackgroundScheduler() }
-        // Kept after the acknowledgement, so a banner on screen stays until the next run ends.
-        if !sync.excludedUpdates.allSatisfy(courseMaterialsUpdates.contains) { courseMaterialsUpdates = sync.excludedUpdates }
-        recordRunEnds(sync.recentRuns)
-    }
+    // MARK: What waited for a run
 
     /// What waited for the run: the course pages' rows and a course list asked for meanwhile.
-    private func runFinished() {
+    func runFinished() {
         stateBeforeSync = nil
         // Quitting: nothing new starts on the way out (no Keychain or network work, #168).
         guard !isTerminating else { return }
@@ -2119,41 +1923,6 @@ enum AccountState: Equatable {
 #endif
         } else if isPreparingCourseList {
             loadCourses()
-        }
-    }
-
-    private func showProgress(_ progress: SyncProgress) {
-        progressStore.show(progress)
-        refreshMenuBarSnapshot()
-    }
-
-    /// One entry per run that ended, each with its own summary (#412), and its recordings follow-up.
-    private func recordRunEnds(_ runs: [RunEnd]) {
-        for run in runs where run.generation > lastRunEndGeneration {
-            lastRunEndGeneration = run.generation
-            let end = Self.materialsEnd(run.outcome)
-            if accountState == .connected, rootID != nil {
-                terminal.record(TerminalRun(id: run.operationID, end: end, summary: run.summary, pendingChoiceCount: run.pendingChoiceCount))
-            }
-            if case .completed = run.outcome {
-                courseMaterialsUpdates = engineSync.excludedUpdates
-                let ordered = Self.orderedForDisplay(courses, enabledCourseIDs: enabledCourseIDs)
-                if courses != ordered { courses = ordered }
-            }
-            BeepbarLog.sync.notice("Synchronization ended automatic=\(run.trigger == .automatic, privacy: .public)")
-            // Kept for the menu's recordings lines and the follow-up's keys in a launch where the
-            // window never loaded `courses`: no extra WeBeep request.
-            if run.trigger == .automatic, engineHost.viewState.courseListFreshness == .current,
-               lastRunCourses != engineHost.viewState.courses {
-                lastRunCourses = engineHost.viewState.courses
-            }
-            if run.trigger == .manual {
-                followUp.start(after: end, trigger: .manual)
-            } else if !schedulerAwaitsRun {
-                followUp.start(after: end, trigger: .automatic)
-            }
-            // A run refuses the acknowledgement of an excluded update: asked again now.
-            notifications.deliver()
         }
     }
 
@@ -2245,7 +2014,7 @@ extension WeBeepAuthenticationController: TerminalHost {
 }
 
 extension WeBeepAuthenticationController: MenuBarSource {
-    private func refreshMenuBarSnapshot() { menu.refresh() }
+    func refreshMenuBarSnapshot() { menu.refresh() }
     var menuBarTitle: String { menu.menuBarTitle }
     var menuBarActionTitle: String { menu.menuBarActionTitle }
     private var menuBarAction: MenuBarAction { menu.menuBarAction }
@@ -2408,3 +2177,21 @@ extension WeBeepAuthenticationController: AccountSessionHost {
 }
 
 extension WeBeepAuthenticationController: NotificationDeliveryHost {}
+
+extension WeBeepAuthenticationController: SyncRunsHost {
+    private func startManualSync(requestNotificationPermission: Bool, onlyCourseID: Int64? = nil) {
+        runs.startManual(requestNotificationPermission: requestNotificationPermission, onlyCourseID: onlyCourseID)
+    }
+    func cancelSynchronization() { runs.cancel() }
+    func configureBackgroundScheduler() { runs.configureBackgroundScheduler() }
+    var lastRunEndGeneration: UInt64 { runs.lastRunEndGeneration }
+    nonisolated static func skippedRunEnd(schedule: ScheduleSnapshot, lowPowerMode: Bool) -> MaterialsRunEnd {
+        SyncRuns.skippedRunEnd(schedule: schedule, lowPowerMode: lowPowerMode)
+    }
+    nonisolated static func dataSaverPause(_ pause: SchedulePause) -> DataSaverPause { SyncRuns.dataSaverPause(pause) }
+    nonisolated static func materialsEnd(_ outcome: RunOutcome) -> MaterialsRunEnd { SyncRuns.materialsEnd(outcome) }
+#if DEBUG
+    /// Read by a test: a leftover would let «Interrompi» through at rest.
+    var pendingManualStartsForTesting: Int { runs.pendingManualStarts }
+#endif
+}

@@ -48,9 +48,9 @@ private final class HeldNetwork: NetworkStatus {
 /// «Sincronizza ora», «Interrompi» and the scheduler's cancellation as in 4.0.x, through the controller.
 @Suite(.timeLimit(.minutes(1)))
 struct EngineRunParityAppTests {
-    /// Read by reflection: the count is private, and a leftover would let «Interrompi» through at rest.
+    /// A leftover count would let «Interrompi» through at rest.
     @MainActor private func pendingStarts(_ controller: WeBeepAuthenticationController) -> Int? {
-        Mirror(reflecting: controller).children.first { $0.label == "pendingManualStarts" }?.value as? Int
+        controller.pendingManualStartsForTesting
     }
 
     @Test @MainActor func aCancelRightAfterTheStartCancelsThatRun() async throws {

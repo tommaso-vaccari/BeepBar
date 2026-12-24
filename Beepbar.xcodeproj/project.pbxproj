@@ -42,6 +42,7 @@
 		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
 		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
 		B46400000000000000000011 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000012 /* EngineHost.swift */; };
+		B466000000000000000000F1 /* SyncRuns.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000F2 /* SyncRuns.swift */; };
 		B466000000000000000000E1 /* NotificationDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000E2 /* NotificationDelivery.swift */; };
 		B466000000000000000000D1 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000D2 /* AccountSession.swift */; };
 		B466000000000000000000C1 /* ConflictChoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000C2 /* ConflictChoices.swift */; };
@@ -182,6 +183,7 @@
 		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000012 /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
+		B466000000000000000000F2 /* SyncRuns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncRuns.swift; sourceTree = "<group>"; };
 		B466000000000000000000E2 /* NotificationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDelivery.swift; sourceTree = "<group>"; };
 		B466000000000000000000D2 /* AccountSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSession.swift; sourceTree = "<group>"; };
 		B466000000000000000000C2 /* ConflictChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConflictChoices.swift; sourceTree = "<group>"; };
@@ -368,6 +370,7 @@
 				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
 				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
 				B46400000000000000000012 /* EngineHost.swift */,
+				B466000000000000000000F2 /* SyncRuns.swift */,
 				B466000000000000000000E2 /* NotificationDelivery.swift */,
 				B466000000000000000000D2 /* AccountSession.swift */,
 				B466000000000000000000C2 /* ConflictChoices.swift */,
@@ -598,6 +601,7 @@
 				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
 				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,
 				B46400000000000000000011 /* EngineHost.swift in Sources */,
+				B466000000000000000000F1 /* SyncRuns.swift in Sources */,
 				B466000000000000000000E1 /* NotificationDelivery.swift in Sources */,
 				B466000000000000000000D1 /* AccountSession.swift in Sources */,
 				B466000000000000000000C1 /* ConflictChoices.swift in Sources */,

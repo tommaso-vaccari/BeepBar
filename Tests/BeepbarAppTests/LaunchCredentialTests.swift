@@ -117,6 +117,28 @@ import Testing
         #expect(controller.courses.map(\.id).sorted() == [1, 2, 3])
     }
 
+    @Test func offlineARetryWithAnExpiredSignInShowsTheSavedList() async throws {
+        let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        MoodleRecordingProtocol.setOffline(token: token, true)
+        let install = try Upgrade402Fixture.make(.expiredCredential, token: token)
+        defer { install.remove() }
+        let readable = OSAllocatedUnfairLock(initialState: false)
+        let controller = try await launch(install) {
+            guard readable.withLock({ $0 }) else { throw CredentialStorageError.write }
+            return token
+        }
+
+        readable.withLock { $0 = true }
+        await controller.validateConnection()?.value
+        await settle(controller)
+
+        #expect(controller.hasStoredCredential)
+        #expect(controller.accountState == .expired)
+        #expect(controller.courses.map(\.id).sorted() == [1, 2, 3])
+        if case .saved = controller.courseListFreshness {} else { Issue.record("expected the saved list: \(controller.courseListFreshness)") }
+    }
+
     /// Nothing of an account reaches the window or the menu, its recordings included.
     private func expectNoAccountOnScreen(_ controller: WeBeepAuthenticationController, sourceLocation: SourceLocation = #_sourceLocation) {
         #expect(controller.siteInfo == nil, sourceLocation: sourceLocation)

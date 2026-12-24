@@ -93,6 +93,18 @@ struct EngineReadOnlyFolderTests {
         #expect(try contents(install) == before)
     }
 
+    @Test func offlineARetryThatReadsTheCredentialOpensTheFiles() async throws {
+        let install = try await install()
+        defer { install.remove() }
+        install.fakes.credentials.failLoads(with: .write)
+        let (engine, recorder) = await launch(install)
+        #expect(engine.snapshot().root.readOnlyUserID == nil)
+        install.fakes.credentials.failLoads(with: nil)
+        #expect(engine.submit(.verifyCredential) == .ok)
+        await helpers.until(engine, recorder) { $0.root.readOnlyUserID == 1 }
+        await show(engine, recorder)
+    }
+
     @Test(arguments: [
         "no record", "another token", "another user", "another site", "unknown version", "unowned folder",
         "another path", "pending operation", "signed out",

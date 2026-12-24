@@ -781,6 +781,7 @@ enum AccountState: Equatable {
         runs.attach(self)
         linked.controller = self
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
+        seedRootFromEngine()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         if !previewing { rootFolder.makeDialog() }
         loadMenuPanelPreferences()
@@ -949,9 +950,7 @@ enum AccountState: Equatable {
         recordingsHost.copyForTesting = recordingsCopy
         linked.controller = self
         runs.backgroundScheduler.disableForTesting()
-        rootAuthorization = engineHost.viewState.rootAuthorization
-        readOnlyFolderUserID = engineHost.viewState.readOnlyFolderUserID
-        rootPrompt = engineHost.viewState.rootPrompt
+        seedRootFromEngine()
         courseFiles.fileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         if !launching { accountState = .connected }
@@ -962,6 +961,14 @@ enum AccountState: Equatable {
         }
     }
 #endif
+
+    /// What the engine already holds sends no change. Called from the initializers, where a method,
+    /// unlike a direct assignment, runs the properties' observers.
+    private func seedRootFromEngine() {
+        rootAuthorization = engineHost.viewState.rootAuthorization
+        readOnlyFolderUserID = engineHost.viewState.readOnlyFolderUserID
+        rootPrompt = engineHost.viewState.rootPrompt
+    }
 
     /// Re-runs the recovery of the current folder without picking it again.
     func retryRecovery() {

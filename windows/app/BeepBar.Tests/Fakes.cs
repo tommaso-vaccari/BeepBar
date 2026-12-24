@@ -117,6 +117,23 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
         Marshal.FreeCoTaskMem(copy);
     }
 
+    private delegate* unmanaged<nint, nint, void> _enrolment;
+    private delegate* unmanaged<nint, nint, int> _openPage;
+    public int HostSetEnrolment(nint engine, delegate* unmanaged<nint, nint, void> changed, delegate* unmanaged<nint, nint, int> openPage, nint context) { _enrolment = changed; _openPage = openPage; return Status.Ok; }
+    public int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key) { Signals.Add($"enrolment {id} {confirmed} {Marshal.PtrToStringUTF8(key) ?? "null"}"); return Status.Ok; }
+    public void Enrolment(string? json)
+    {
+        nint copy = Marshal.StringToCoTaskMemUTF8(json);
+        _enrolment(_context, copy);
+        Marshal.FreeCoTaskMem(copy);
+    }
+    public int OpenPage(string? url)
+    {
+        nint copy = Marshal.StringToCoTaskMemUTF8(url);
+        try { return _openPage(_context, copy); }
+        finally { Marshal.FreeCoTaskMem(copy); }
+    }
+
     public int CliStatus = Status.Ok;
     public readonly List<string> CliRequests = [];
     private readonly List<(nint Callback, nint Context)> _commands = [];

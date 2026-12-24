@@ -7,6 +7,9 @@ namespace BeepBar.Core.Interop;
 /// <summary>An observer event as the UI sees it, on the UI thread. <see cref="Latency"/> is callback to UI (budget B4: p95 at most 16 ms).</summary>
 public readonly record struct EngineEvent(int Kind, ulong Generation, TimeSpan Latency);
 
+/// <summary>An enrolment that an agent asked for and only the user can confirm. The names are written by others on the site.</summary>
+public sealed record EnrolmentRequest(string Id, string SiteName, string SiteAddress, long CourseId, string CourseName, IReadOnlyList<string> Teachers, bool KeyRequired, bool OnSite);
+
 /// <summary>
 /// One live engine (the Core allows one per process). Events arrive on a Core thread, are handed to the UI
 /// dispatcher without waiting, and are raised from there. Dispose destroys the engine, then frees the context.
@@ -20,6 +23,8 @@ public sealed unsafe class Engine : IDisposable
     private GCHandle _context;
     private volatile bool _disposed;
     private Action<PageCommand, ulong, string?>? _page;
+    private Action<EnrolmentRequest?>? _enrolment;
+    private Func<string, bool>? _openPage;
     // Continuations never run on the Core thread that completes it.
     private readonly TaskCompletionSource _shutdownReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -222,6 +227,54 @@ public sealed unsafe class Engine : IDisposable
             engine._dispatcher.TryEnqueue(() => { if (!engine._disposed) engine._page?.Invoke((PageCommand)command, number, copy); });
         }
         catch { /* an exception must not cross into native code */ }
+    }
+
+    /// <summary>
+    /// From here on an agent can ask for an enrolment. <paramref name="changed"/> gets the request to show on the UI thread,
+    /// null when there is none. <paramref name="openPage"/> runs on a Core thread: it opens the page in the user's browser and
+    /// says whether it did, without waiting for the UI. E_UNSUPPORTED with a Core that has no enrolments.
+    /// </summary>
+    public int HostEnrolment(Action<EnrolmentRequest?> changed, Func<string, bool> openPage)
+    {
+        if (_disposed) return Status.State;
+        (_enrolment, _openPage) = (changed, openPage);
+        return _native.HostSetEnrolment(_handle.DangerousGetHandle(), &OnEnrolment, &OnOpenPage, GCHandle.ToIntPtr(_context));
+    }
+
+    /// <summary>The user's answer. The key goes nowhere else, logs included.</summary>
+    public int AnswerEnrolment(string id, bool confirmed, string? key)
+    {
+        if (_disposed) return Status.State;
+        nint copy = Marshal.StringToCoTaskMemUTF8(key);
+        try { return _native.EnrolmentAnswer(_handle.DangerousGetHandle(), id, confirmed, copy); }
+        finally { Marshal.ZeroFreeCoTaskMemUTF8(copy); }
+    }
+
+    // Runs on a Core thread, like OnEvent.
+    [UnmanagedCallersOnly]
+    private static void OnEnrolment(nint context, nint json)
+    {
+        try
+        {
+            if (GCHandle.FromIntPtr(context).Target is not Engine engine) return;
+            string? copy = Marshal.PtrToStringUTF8(json); // the buffer is the Core's, valid only here
+            EnrolmentRequest? request = null;
+            try { if (copy is not null) request = JsonSerializer.Deserialize<EnrolmentRequest>(copy, ContractJson.Runtime); }
+            catch (JsonException) { } // nothing that can be asked: the one on screen is over all the same
+            engine._dispatcher.TryEnqueue(() => { if (!engine._disposed) engine._enrolment?.Invoke(request); });
+        }
+        catch { /* an exception must not cross into native code */ }
+    }
+
+    // Runs on a Core thread, which waits for the answer.
+    [UnmanagedCallersOnly]
+    private static int OnOpenPage(nint context, nint url)
+    {
+        try
+        {
+            return GCHandle.FromIntPtr(context).Target is Engine { _disposed: false, _openPage: { } open } && Marshal.PtrToStringUTF8(url) is { } page && open(page) ? 1 : 0;
+        }
+        catch { return 0; } // an exception must not cross into native code
     }
 
     public int RequestShutdown() => _disposed ? Status.State : _native.EngineRequestShutdown(_handle.DangerousGetHandle());

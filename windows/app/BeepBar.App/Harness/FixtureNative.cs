@@ -60,6 +60,8 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int HostPageEvent(nint engine, int what, ulong command, ulong navigation, string? url, bool isLoading) { PageReported?.Invoke((PageEvent)what, command, navigation, url, isLoading); return Status.Ok; }
     public int HostPageAnswer(nint engine, ulong request, string? text, string? url, bool isLoading) { PageAnswered?.Invoke(request, text); return Status.Ok; }
     public int HostPageDecide(nint engine, int question, ulong command, string? url, int value) => PageAsked?.Invoke((PageQuestion)question, url, value) == true ? 1 : 0;
+    public int HostSetEnrolment(nint engine, delegate* unmanaged<nint, nint, void> changed, delegate* unmanaged<nint, nint, int> openPage, nint context) => Status.Ok;
+    public int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key) => Folders?.Invoke(nameof(EnrolmentAnswer), [id, confirmed, Marshal.PtrToStringUTF8(key)]) ?? Status.Ok;
     /// <summary>The engine tells the browser of the recordings what to do.</summary>
     public void Page(PageCommand command, ulong number, string? text = null)
     {

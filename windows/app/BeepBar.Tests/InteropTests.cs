@@ -97,6 +97,51 @@ public class InteropTests
     }
 
     [Fact]
+    public void An_enrolment_reaches_the_ui_and_the_answer_goes_back()
+    {
+        const string json = """{"id":"a-1","siteName":"WeBeep","siteAddress":"webeep.polimi.it","courseId":7,"courseName":"Àlgebra «1»","teachers":["Ada"],"keyRequired":true,"onSite":false,"later":1}""";
+        var engine = NewEngine();
+        var seen = new List<EnrolmentRequest?>();
+        var pages = new List<string>();
+        Assert.Equal(Status.Ok, engine.HostEnrolment(seen.Add, page => { pages.Add(page); return page != "https://no/"; }));
+        _native.Enrolment(json);
+        _native.Enrolment(null);
+        _native.Enrolment("{}"); // nothing that can be asked
+        Assert.Empty(seen); // nothing runs on the Core thread
+        _ui.Pump();
+        Assert.Equal(3, seen.Count);
+        Assert.Equal(("a-1", "WeBeep", "webeep.polimi.it", 7, "Àlgebra «1»", true, false), (seen[0]!.Id, seen[0]!.SiteName, seen[0]!.SiteAddress, seen[0]!.CourseId, seen[0]!.CourseName, seen[0]!.KeyRequired, seen[0]!.OnSite));
+        Assert.Equal(["Ada"], seen[0]!.Teachers);
+        Assert.Null(seen[1]);
+        Assert.Null(seen[2]);
+
+        // The Core waits for this answer: it does not pass through the UI.
+        Assert.Equal((1, 0, 0), (_native.OpenPage("https://a/"), _native.OpenPage("https://no/"), _native.OpenPage(null)));
+        Assert.Equal(["https://a/", "https://no/"], pages);
+        Assert.Equal(0, _ui.Pending);
+
+        engine.AnswerEnrolment("a-1", true, "chiàve");
+        engine.AnswerEnrolment("a-2", false, null);
+        Assert.Equal(["enrolment a-1 True chiàve", "enrolment a-2 False null"], _native.Signals);
+
+        _native.Enrolment(json);
+        engine.Dispose();
+        _ui.Pump();
+        Assert.Equal(3, seen.Count);
+        Assert.Equal(Status.State, engine.AnswerEnrolment("a-1", true, null));
+    }
+
+    [Fact]
+    public void What_goes_wrong_while_a_page_opens_stays_out_of_the_core()
+    {
+        using var engine = NewEngine();
+        bool asked = false;
+        engine.HostEnrolment(_ => { }, _ => { asked = true; throw new InvalidOperationException(); });
+        Assert.Equal(0, _native.OpenPage("https://a/"));
+        Assert.True(asked);
+    }
+
+    [Fact]
     public void Event_queued_before_dispose_is_dropped()
     {
         var engine = NewEngine();

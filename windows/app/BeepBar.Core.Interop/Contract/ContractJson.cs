@@ -22,7 +22,7 @@ public static class ContractJson
     };
 
     // Schema-compatible additions can arrive as unknown members at runtime.
-    private static readonly JsonSerializerOptions Runtime = new(Strict)
+    internal static readonly JsonSerializerOptions Runtime = new(Strict)
     {
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
     };

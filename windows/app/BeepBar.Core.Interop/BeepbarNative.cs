@@ -41,6 +41,10 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
         => Guard(() => NativeMethods.beepbar_host_page_answer(engine, request, text, url, isLoading ? 1 : 0));
     public int HostPageDecide(nint engine, int question, ulong command, string? url, int value)
         => Guard(() => NativeMethods.beepbar_host_page_decide(engine, question, command, url, value));
+    public int HostSetEnrolment(nint engine, delegate* unmanaged<nint, nint, void> changed, delegate* unmanaged<nint, nint, int> openPage, nint context)
+        => Guard(() => NativeMethods.beepbar_host_set_enrolment(engine, changed, openPage, context));
+    public int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key)
+        => Guard(() => NativeMethods.beepbar_enrolment_answer(engine, id, confirmed ? 1 : 0, key));
 
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Guard(() => NativeMethods.beepbar_account_complete_login(engine, callbackUrl));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));

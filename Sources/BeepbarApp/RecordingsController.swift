@@ -2,7 +2,8 @@ import AppKit
 import Foundation
 import OSLog
 import BeepbarCore
-import BeepbarEngine
+import enum BeepbarEngine.AgentCLIError
+import struct BeepbarEngine.AgentCLIPlayedRecording
 
 /// Why the Recordings page can't show something, in words for the user. The message is resolved
 /// when shown, so a language switch changes it.

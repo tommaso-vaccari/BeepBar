@@ -3,7 +3,8 @@ import Foundation
 import Testing
 import BeepbarCore
 @testable import BeepbarApp
-import BeepbarEngine
+import enum BeepbarEngine.AgentCLIError
+import struct BeepbarEngine.AgentCLIPlayedRecording
 
 /// The controller side of "click a course's menu bar line to play its next lecture" (package P2):
 /// the saved summary's `next`, `playFromMenu`, `onMenuPlayNeedsPage`, closing the window during a

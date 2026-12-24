@@ -15,7 +15,7 @@ import Testing
     private static let newFolder = "Fisica appunti"
     private static var owner: String { "\(Upgrade402Fixture.rootID.uuidString)|\(Upgrade402Fixture.siteID)|\(Upgrade402Fixture.accountID)" }
     /// What validating the account may add to a 4.0.2 installation's preferences.
-    private static let newPreferences: Set<String> = [
+    static let newPreferences: Set<String> = [
         EngineSettings.Key.legacyRootRecord, EngineSettings.Key.verifiedIdentity,
         EngineSettings.Key.savedResultRoots, EngineSettings.Key.notificationQueue,
     ]

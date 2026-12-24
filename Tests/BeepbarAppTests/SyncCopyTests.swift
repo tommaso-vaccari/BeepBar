@@ -1,5 +1,6 @@
 import BeepbarCore
 import Foundation
+import BeepbarEngine
 import Testing
 @testable import BeepbarApp
 
@@ -43,17 +44,6 @@ struct SyncCopyTests {
         let json = #"{"completedAt":0,"added":1,"updated":0,"unchanged":0,"preservedLocal":0,"conflicts":0,"failures":0,"perCourse":[{"courseID":1,"courseFolder":"A","added":1,"updated":0}]}"#
         let summary = try JSONDecoder().decode(SyncCompletionSummary.self, from: Data(json.utf8))
         #expect(summary.perCourse.first?.courseFailure == nil)
-    }
-
-    @Test func automaticSyncOnlyTargetsCoursesStillEnrolled() {
-        let root = UUID()
-        let scopes = [
-            SyncScope(rootID: root, courseID: 1, displayName: "A", localFolder: "a", enabled: true),
-            SyncScope(rootID: root, courseID: 2, displayName: "B", localFolder: "b", enabled: true),
-            SyncScope(rootID: root, courseID: 3, displayName: "C", localFolder: "c", enabled: false),
-        ]
-        let targets = WeBeepAuthenticationController.automaticTargets(scopes: scopes, enrolledCourseIDs: [1, 3])
-        #expect(targets == [SyncTarget(courseID: 1, localFolder: "a")])
     }
 
     @Test func moduleFolderErrorsAreShownInItalian() {

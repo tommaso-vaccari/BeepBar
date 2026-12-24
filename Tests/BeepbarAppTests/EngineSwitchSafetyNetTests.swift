@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import BeepbarEngine
 import Testing
 @testable import BeepbarCore
 @testable import BeepbarApp
@@ -17,7 +18,7 @@ import Testing
         let database: SyncDatabase
         let controller: WeBeepAuthenticationController
 
-        @MainActor static func make() throws -> Harness {
+        @MainActor static func make(syncRunner: (any SyncRunner)? = nil) throws -> Harness {
             let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
             let install = try Upgrade402Fixture.make(.signedIn, token: token)
             let database = try SyncDatabase(url: install.databaseFile)
@@ -26,7 +27,7 @@ import Testing
                 testRootURL: install.syncFolder, database: database, rootID: Upgrade402Fixture.rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
                 credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {},
-                defaults: install.defaults, courseListStore: CourseListSnapshotStore { support }
+                defaults: install.defaults, courseListStore: CourseListSnapshotStore { support }, syncRunner: syncRunner
             )
             return Harness(install: install, token: token, database: database, controller: controller)
         }
@@ -39,20 +40,32 @@ import Testing
 
     // MARK: Launch recovery
 
-    /// Unresolved work found at launch keeps the automatic run off: nothing is asked of Moodle.
-    @Test func anAutomaticRunAfterALaunchWithUnresolvedRecoveryAsksNothing() async throws {
-        let harness = try Harness.make()
+    /// Unresolved work found at launch keeps the automatic run off. The account is checked and the
+    /// courses are listed, as folder ownership asks (docs/sync-behavior.en.md, "Folder ownership"),
+    /// but no course is read or downloaded and the folder is left as it was.
+    @Test func anAutomaticRunAfterALaunchWithUnresolvedRecoveryDownloadsNothing() async throws {
+        let runner = ScriptedSyncRunner()
+        runner.setAutomaticResult(.success(ScriptedSyncRunner.progress()))
+        let harness = try Harness.make(syncRunner: runner)
         defer { harness.remove() }
         let controller = harness.controller
+        try await leaveAnUnresolvedModuleMove(in: harness.database, root: harness.install.syncFolder, rootID: Upgrade402Fixture.rootID)
+        let folder = { try harness.install.contents().files.filter { $0.key.hasPrefix("Materiali/") } }
+        let before = try folder()
 
-        await controller.applyLaunchBootstrapForTesting(recoveryBlocked: true)
+        await controller.settleCoursesForTesting()
         let outcome = await controller.runAutomaticSyncForTesting()
+        await controller.settleRunsForTesting()
 
         #expect(outcome == .finished)
         #expect(controller.recoveryBlocked)
         #expect(controller.syncState == .recoveryBlocked)
         #expect(!controller.isSyncActive)
-        #expect(MoodleRecordingProtocol.requests(token: harness.token).isEmpty)
+        #expect(runner.requests.isEmpty)
+        let asked = MoodleRecordingProtocol.requests(token: harness.token).map(\.function)
+        #expect(!asked.contains("core_course_get_contents"))
+        #expect(!asked.contains(MoodleRecordingProtocol.downloadFunction))
+        #expect(try folder() == before)
     }
 
     // MARK: Saved course list
@@ -65,7 +78,6 @@ import Testing
         let controller = harness.controller
         MoodleRecordingProtocol.setOffline(token: harness.token, true)
 
-        await controller.applyBootstrapWithCredentialForTesting()
         await controller.waitForCourseListWriteForTesting()
 
         #expect(controller.courses.isEmpty)

@@ -116,6 +116,7 @@ struct EngineSavedResultPortTests {
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        await h.until { $0.sync.phase == .synced(saved) }  // the restore comes after the course list
         h.install.fakes.clock.advance(by: 100)
         h.runner.script { _, _ in FakeSyncRunner.progress(unchanged: 40) }
         let written = h.install.fakes.settings.writes.count

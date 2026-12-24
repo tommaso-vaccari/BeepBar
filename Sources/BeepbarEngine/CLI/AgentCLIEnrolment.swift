@@ -24,19 +24,23 @@ public struct AgentCLIEnrolmentHost: Sendable {
     public var enrolled: @Sendable () -> Void
     /// Shows a page of the site to the user; `false` if it could not be opened.
     public var openPage: @Sendable (URL) async -> Bool
+    /// Whether the user can be asked now: the shell of the C ABI may come later, or go.
+    public var isAvailable: @Sendable () -> Bool
 
     public init(
         api: @escaping @Sendable (MoodleSite) -> any AgentCLIEnrolment,
         sleep: @escaping @Sendable (Date) async throws -> Void,
         confirmationsChanged: @escaping @Sendable () -> Void,
         enrolled: @escaping @Sendable () -> Void,
-        openPage: @escaping @Sendable (URL) async -> Bool = { _ in false }
+        openPage: @escaping @Sendable (URL) async -> Bool = { _ in false },
+        isAvailable: @escaping @Sendable () -> Bool = { true }
     ) {
         self.api = api
         self.sleep = sleep
         self.confirmationsChanged = confirmationsChanged
         self.enrolled = enrolled
         self.openPage = openPage
+        self.isAvailable = isAvailable
     }
 }
 
@@ -334,7 +338,7 @@ extension AgentCLI {
         for enrolment in enrolments where enrolment.state == .pendingApproval && enrolled.contains(enrolment.request.courseID) {
             recordJoined(enrolment)
             settle(enrolment.request.id, .enrolled)
-            dependencies.enrolmentHost?.enrolled()
+            dependencies.registeredHost?.enrolled()
         }
     }
 

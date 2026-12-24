@@ -25,7 +25,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 | 0.0 | `create`, `start`, `state`, `cancel`, `destroy` (PR #317), no version function |
 | 0.1 | `beepbar_abi_version`, `beepbar_sync_set_observer` |
 | 0.2 | The engine (#463) |
-| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `config_json.downloadsDir` (#595). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS` (#488) |
+| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `beepbar_settings_set_agent_downloads`, `SETTINGS.agentDownloadsDir`, `config_json.downloadsDir` (#595). Confirming an enrolment: `beepbar_host_set_enrolment`, `beepbar_enrolment_answer` (#602). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS` (#488) |
 
 ## Ownership
 
@@ -185,8 +185,30 @@ int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json,
 - `request_shutdown` and `destroy` answer `cancelled` to the commands still in flight and stop their downloads. These callbacks can arrive after `SHUTDOWN_READY`. `destroy` returns only when no callback is running or still to come.
 - `E_INVALID_ARGUMENT` (NULL engine, arguments or callback, malformed UTF-8) and `E_STATE` (after shutdown, inside a callback) call nothing.
 - With "Allow agents" off, every command answers `agent_access_disabled`.
-- Confirming or denying an operation is not reachable through this function. `courses enrol` and `courses leave` answer `enrolment_unavailable` until the shell can ask the user and show a page (#602).
+- Confirming or denying an operation is not reachable through this function. `courses enrol` and `courses leave` answer `enrolment_unavailable` while no shell is registered to ask the user (next section).
 - Commands are recorded in `agent.log` in `logDir`, without tokens, keys or names from the site.
+
+### Confirming an enrolment
+
+`courses enrol` only asks. The shell shows the user a dialog, and nothing is sent to the site unless the user confirms there (#602).
+
+```c
+typedef void (*beepbar_enrolment_callback_t)(void *context, const char *json);
+typedef int32_t (*beepbar_open_page_callback_t)(void *context, const char *url);
+int32_t beepbar_host_set_enrolment(beepbar_engine_t engine, beepbar_enrolment_callback_t changed,
+                                   beepbar_open_page_callback_t open_page, void *context);
+int32_t beepbar_enrolment_answer(beepbar_engine_t engine, const char *id, int32_t confirmed, const char *key);
+```
+
+- `changed` gets the request to show now, or `NULL` when there is none: the user has answered (at once, before the site has), it expired after ten minutes, or the account, the site or "Allow agents" changed. The dialog then closes. It is called for each change, and once after registration if a request is pending. If several changes happen while it runs, only the newest state follows; an older one never comes after a newer one.
+- `json` (valid only during the callback): `{"id": UUID, "siteName": string, "siteArea": string, "courseId": string, "courseName": string, "teachers": [string], "keyRequired": bool, "onSite": bool}`. `siteArea` is the university or the area of the site, for the user to read; it is not an address. Names are written by others on the site and are not bounded: the shell shows them as plain text and cuts them. With `onSite`, confirming only opens the site's enrolment page.
+- `open_page` opens an `https` page of the site in the user's default browser and returns nonzero when it did. It is called after an `onSite` confirmation and by `courses leave`. The engine waits for its answer without holding a thread of its own pool.
+- Both callbacks run on a Core thread, one at a time, never inside a `beepbar_*` call and with no engine lock held. The observer's rules apply: no `beepbar_*` call (`E_STATE`), and no waiting for the shell's thread.
+- With either callback `NULL` the shell is unregistered. A request already pending stays until it expires, and the next registration gets it. `set_enrolment`, `request_shutdown` and `destroy` return only when no callback is running; after them the callbacks and `context` before are not used again, and no final `NULL` is sent.
+- `answer` returns at once. Nonzero `confirmed` confirms, 0 refuses. Only the request last given to `changed` can be answered, and the first answer counts: for any other id it returns `OK` and does nothing. The outcome is in the agent's `operations`.
+- `key` is the enrolment key the user typed, or `NULL`: at most 1024 bytes, used for this one request, never stored, logged or part of an error.
+- `E_INVALID_ARGUMENT`: NULL engine, an `id` that is not a UUID, malformed UTF-8, a longer key. `E_STATE`: after shutdown, inside a callback.
+- The shell calls `answer` only for a press of the user on its own dialog. Enrolling is visible to others and BeepBar cannot undo it.
 
 ## Recordings page (0.3)
 
@@ -281,6 +303,8 @@ Any command can also return:
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | none |
 | `beepbar_host_set_page(e, callback, context)` | yes | — | none |
+| `beepbar_host_set_enrolment(e, changed, open_page, context)` | yes | — | none |
+| `beepbar_enrolment_answer(e, id, confirmed, key)` | yes | — | none |
 | `beepbar_recordings_set_enabled(e, enabled)` | yes | `NOT_SIGNED_IN`, `STATE` (another university, or Moodle has not said whose account it is) | `RECORDINGS` |
 | `beepbar_recordings_sign_in(e)` | yes | `NOT_SIGNED_IN`, `STATE` (off, or the account is not known yet), `BUSY` (a sign-in is running) | `RECORDINGS` |
 | `beepbar_recordings_refresh(e, course_id, force)` | yes | as `sign_in`; nothing happens while a sign-in is needed | `RECORDINGS` |
@@ -345,6 +369,7 @@ These signatures were decided by the owner (2026-12-18). They cover engine setti
 | `beepbar_settings_set_data_saver(e, int32_t enabled)` | 0, 1 |
 | `beepbar_settings_set_notifications_enabled(e, int32_t enabled)` | 0, 1 |
 | `beepbar_settings_set_agent_access(e, int32_t enabled)` | 0, 1. "Allow agents", off by default. No CLI command changes it. |
+| `beepbar_settings_set_agent_downloads(e, const char *path)` | Where agent downloads go: an absolute path, as in `config_json`; `NULL` or empty is the default, `downloadsDir`. No CLI command changes it. A folder inside the materials folder, or on the network, is refused by the download, not here. |
 | `beepbar_settings_set_moodle_site(e, const char *site)` | `MoodleSite.id`. See below. |
 | `beepbar_settings_set_onboarding_completed(e, int32_t completed)` | 0, 1 |
 | root path | `beepbar_root_set` |
@@ -444,7 +469,7 @@ Read models contain no platform values: no colours, no SF Symbol or Fluent glyph
 
 Summary of the final shapes (all follow the encoding convention above):
 
-- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `agentAccess`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`, `recordings {isEnabled, access, signInProblem, email, sessionExpiresAt, canForgetStudyData}` (`email`, personal, and `sessionExpiresAt`, only while `access` is `ready`, are nullable; `canForgetStudyData` does not depend on the switch; `access`: `off|ready|signingIn|needsSignIn`; `off` with `isEnabled` true means that Moodle has not said yet whose account it is).
+- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `agentAccess`, `agentDownloadsDir` (the folder in effect, default included), `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`, `recordings {isEnabled, access, signInProblem, email, sessionExpiresAt, canForgetStudyData}` (`email`, personal, and `sessionExpiresAt`, only while `access` is `ready`, are nullable; `canForgetStudyData` does not depend on the switch; `access`: `off|ready|signingIn|needsSignIn`; `off` with `isEnabled` true means that Moodle has not said yet whose account it is).
 - **WATCHLIST:** `isEnabled`, `access` and `signInProblem` as in `SETTINGS`, `problem` (saved data that cannot be read or written, nullable localized text), `canEdit`, `canAddLessons`, `remainingText` (what is left to watch, nullable) and `lessons[] {lesson, courseId, courseName, group, addedAt, isUnavailable, canLeave}`, course by course as in the sidebar and the newest first in each. `lesson` is the lesson of `COURSE` (its `courseId` is 0 when the course is not known), `group` is `continuing|queued|added`, and a lesson with `canLeave` false can only be deleted.
 - **PLAYBACK:** `playback`, `null` when no lesson is in the player: `streamId`, `lessonId`, `courseId`, `title`, `phase` (`opening|ready|recovering|stopped|browser`), `streamUrl`, `startAt` and `duration` (seconds), `browserUrl`, `problem` (localized), `keepsPlace` (the stream replaces another of the same lesson: the host goes on where its player is, paused if it was, and uses `startAt` only without one), `audio` (`original|preparing|enhanced|failed`: with enhanced audio on, Webex's stream plays until the pieces around the lesson's place are ready, then `streamUrl` is an address of this computer), `fileIds` (the course's files that belong to the lesson, as in `COURSE.files`), nullable but for the first, `lessonId`, `title`, `phase` and `fileIds`. `link {lessonId, url, problem}` is the answer to `beepbar_recordings_find_link`: with neither `url` nor `problem` it is still being found, `null` when nothing was asked or the search was cut short. `streamUrl` is signed and short-lived: never log or save it.
 - **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable). `displayName` is the name Moodle gave when it validated the token, so it is `null` after a relaunch until Moodle answers. `userId` is `null` after a relaunch until Moodle answers.

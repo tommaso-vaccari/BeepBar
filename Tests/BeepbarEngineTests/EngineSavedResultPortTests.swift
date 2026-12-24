@@ -92,11 +92,14 @@ struct EngineSavedResultPortTests {
 
     /// Signed out or blocked by unfinished recovery at launch: a run is refused and a cancel changes nothing.
     @Test(arguments: [true, false]) func anEarlyRunKeepsTheLaunchFailure(_ recoveryBlocked: Bool) async throws {
-        let h = try await RunHarness.make(token: recoveryBlocked ? RunHarness.token : nil, confirm: false) { install in
-            if recoveryBlocked { install.scopes.failRecovery(true) }
+        let h = try await RunHarness.make(token: recoveryBlocked ? RunHarness.token : nil, confirm: false, withAccess: true) { install in
+            if recoveryBlocked { install.scopes.leaveRecoveryUnresolved() }
         }
         defer { h.remove() }
-        if recoveryBlocked { await h.run(.refreshCourses) }
+        if recoveryBlocked {
+            await h.run(.refreshCourses)
+            await h.until { $0.courses.recoveryBlocked }
+        }
         let expected: EngineSyncState = recoveryBlocked ? .recoveryBlocked : .loginRequired
         _ = h.engine.submit(.startSync(.all))
         _ = h.engine.submit(.cancelSync)

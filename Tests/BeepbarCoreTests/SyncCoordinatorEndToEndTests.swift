@@ -33,6 +33,9 @@ private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the 
 /// dates do not separate weeks (`WeekLayout.datesDoNotSeparateWeeks`). The test of scale passes its own number.
 private let courseFiles = 5
 
+// Serialized on purpose. Parallel was tried in #768: on the 4-core Windows x64 runner the fixtures starved each
+// other (three tests over the 10 s limit of `waitForDownloads`) and the Core pass did not get faster (143 s
+// against 140-170 s).
 @Suite(.serialized) struct SyncCoordinatorEndToEndTests {
     @Test(arguments: [false, true])
     func directorySyncFailureRetainsRemoteMoveJournalAndStopsPlanning(_ swap: Bool) async throws {

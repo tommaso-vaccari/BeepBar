@@ -120,7 +120,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.3` (0.2 plus the [agent CLI](#agent-cli-03)), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); lessons, news and recordings have no engine source yet, so their fields are empty, and `COURSE.files` stays empty because no command opens a course page yet. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.3` (0.2 plus the [agent CLI](#agent-cli-03)), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); lessons, news and recordings have no engine source yet, so their fields are empty. The files slice (#658) adds `beepbar_course_show_files`, `beepbar_course_set_list_visible` and the `beepbar_file_*` commands; `COURSE.files` is empty until `show_files` names that course. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -136,7 +136,7 @@ Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #
 
 *Decided (owner, 2026-12-18):* one live engine per process. A second `create` returns `NULL` with `E_BUSY`. #469 separately enforces a single app instance.
 
-`destroy` does not wait for engine work, so the old engine, or work it started, can outlive it for a moment. Until nothing of it can write the data directory any more (settings, course scopes, saved course list, a running sync), `create` returns `NULL` with `E_BUSY`; the host retries.
+`destroy` does not wait for engine work, so the old engine, or work it started, can outlive it for a moment. Until nothing of it can write the data directory any more (settings, course scopes, saved course list, a running sync, a file action), `create` returns `NULL` with `E_BUSY`; the host retries.
 
 ### `config_json`, schemaVersion 1
 
@@ -226,6 +226,13 @@ Any command can also return:
 | `beepbar_course_refresh(e)` | yes | `NOT_SIGNED_IN` | `COURSES` |
 | `beepbar_course_set_enabled(e, course_id, enabled)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND` | `COURSES` |
 | `beepbar_course_rename_folder(e, course_id, name)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` | `COURSES` |
+| `beepbar_course_set_list_visible(e, visible)` | yes | — | `COURSES`, if the saved list is shown or a refresh starts |
+| `beepbar_course_show_files(e, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (no usable folder) | `COURSES` |
+| `beepbar_file_rename(e, course_id, file_id, name, extension_confirmed)` | yes | as `show_files`, `BUSY` (another file action) | `COURSES` |
+| `beepbar_file_move(e, course_id, file_id, folder)` | yes | as `file_rename` | `COURSES` |
+| `beepbar_file_trash(e, course_id, file_id)` | yes | as `file_rename` | `COURSES` |
+| `beepbar_file_download_again(e, course_id, file_id)` | yes | as `file_rename`; `STATE` also for a file that is not excluded | `COURSES` |
+| `beepbar_file_undo(e)` | yes | `NOT_SIGNED_IN`, `STATE` (no usable folder, nothing to undo), `BUSY` | `COURSES` |
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` (also while a root change is pending), `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
@@ -242,6 +249,11 @@ Argument rules:
 - `scope` is `BEEPBAR_SCOPE_ALL` (0, with `course_id` 0) or `BEEPBAR_SCOPE_COURSE` (1, with `course_id > 0`).
 - `set_enabled` and `rename_folder` need a list confirmed in this session (`COURSES.freshness` is `current`); otherwise the engine ignores them after accepting them.
 - `rename_folder` `name` is one relative component. No separators, not `.` or `..`, not a reserved Windows name. Otherwise `E_INVALID_ARGUMENT`.
+- `course_show_files` names the course page on screen, so its files are read now and again after every sync. 0 means that no page is. Changing or leaving the page drops an action that was accepted but still waits for a sync to end, as does shutdown: the file is not touched and nothing is reported.
+- The `file_*` commands take an id of `COURSE.files`, looked up in the engine's current listing. If another file has taken its place on disk since that listing, the action fails and says so in `COURSE.materials.problem`; an edit of the same file does not stop it.
+- `file_rename` `name` is one file name. A name that cannot be used is accepted and reported in `materials.problem`. One that changes the extension gives `materials.problem.kind` `confirmExtension`: ask the student, then send the same name with `extension_confirmed` 1.
+- `file_move` `folder` is relative to the course, `/` separated; `""` is the course folder itself. A path that leaves the course is `E_INVALID_ARGUMENT`.
+- `file_undo` takes back the last file action of the session, of any course. `COURSE.materials.undo` has its text and how many are left. **Windows:** undoing `file_trash` always fails, because Windows does not say where the file went. `file_undo` returns `OK`, `materials.problem` explains it and the entry is dropped. Offer `file_download_again` for a synced file, or the Recycle Bin.
 - `root_set` is asynchronous: `SETTINGS.rootPath` shows an adopted folder and `COURSES.rootError` says why one was refused. A folder on a volume that is not NTFS, or inside OneDrive or another cloud files provider, is refused with its own reason. A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is the exception: `root_set` returns `OK`, `rootPath` does not change and `rootError` stays empty. No read model carries that state yet and the ABI has no confirm command (#621).
 - While a root change is pending (`root_set` accepted and not yet shown in `SETTINGS` or `COURSES`), `sync_start` and `choice_resolve` return `E_BUSY`, and no automatic run starts. A folder that never answers, such as a hung network drive, keeps it pending until the engine is restarted.
 - `choice_resolve` `option` is the index into that choice's `options` array in `PENDING_CHOICES` (#461).
@@ -395,7 +407,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 - **Errors.** On every error, if `out_json` is not `NULL`, `*out_json` is set to `NULL`.
 - **Freeing.** `beepbar_string_free(NULL)` is a no-op. Freeing twice is undefined.
 - **Free from anywhere.** `beepbar_string_free` may be called from any thread, at any time, concurrently with other calls, from inside the observer and after `destroy`. A buffer does not depend on the engine.
-- **Size cap.** A document is smaller than 1 MiB. A larger one gives `E_INTERNAL` and is logged.
+- **Size cap.** A document is smaller than 8 MiB (about 30,000 files in one `COURSE`; 1 MiB until #658). A larger one gives `E_INTERNAL` and is logged.
 - **Input validation.** The shim validates every input and uses no force unwrap. A Swift trap terminates the process.
 
 ## Threading and reentrancy

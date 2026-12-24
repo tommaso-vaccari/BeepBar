@@ -55,6 +55,20 @@ struct EngineLeaseTests {
             open: { gate.open() })
     }
 
+    @Test func aPendingFileActionHoldsTheSlot() async throws {
+        let store = FakeMaterialsStore(files: [], undo: EngineMaterialsTests.renamed)
+        let gate = PlainGate()
+        store.holdActions(gate)
+        try await holdsSlot(
+            write: { platform in
+                let materials = try #require(platform.materials)
+                return Task { _ = try? await materials.perform(.downloadAgain("id"), rootID: UUID(), rootPath: "/root") }
+            },
+            environment: { $0.materials = store },
+            entered: { for await _ in store.held { break } },
+            open: { gate.open() })
+    }
+
     @Test func aPendingSettingsWriteHoldsTheSlot() async throws {
         let file = BlockingSettingsFile()
         try await holdsSlot(

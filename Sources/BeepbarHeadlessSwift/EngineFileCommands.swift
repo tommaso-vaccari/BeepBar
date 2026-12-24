@@ -1,0 +1,57 @@
+// The files of a course (#658), over the engine's materials slice (#460). Same precedence as EngineCommands.swift.
+// The outcome of an action, and what undoes it, are in COURSE.materials.
+
+import BeepbarEngine
+import Foundation
+
+/// 0: no course page is on screen any more.
+@_cdecl("beepbar_course_show_files")
+public func beepbarCourseShowFiles(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64) -> Int32 {
+    submit(.showMaterials(courseID: courseID == 0 ? nil : courseID), to: engine)
+}
+
+@_cdecl("beepbar_course_set_list_visible")
+public func beepbarCourseSetListVisible(_ engine: UnsafeMutableRawPointer?, _ visible: Int32) -> Int32 {
+    submit(to: engine) { boolean(visible).map { .setCourseListVisible($0) } }
+}
+
+private func change(
+    _ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?, _ change: () -> MaterialChange?
+) -> Int32 {
+    submit(to: engine) {
+        guard let id = EngineFactory.string(fromC: fileID), let change = change() else { return nil }
+        return .changeMaterial(courseID: courseID, id: id, change)
+    }
+}
+
+@_cdecl("beepbar_file_rename")
+public func beepbarFileRename(
+    _ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?, _ name: UnsafePointer<CChar>?, _ extensionConfirmed: Int32
+) -> Int32 {
+    change(engine, courseID, fileID) {
+        guard let name = EngineFactory.string(fromC: name), let confirmed = boolean(extensionConfirmed) else { return nil }
+        return .rename(name, extensionConfirmed: confirmed)
+    }
+}
+
+@_cdecl("beepbar_file_move")
+public func beepbarFileMove(
+    _ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?, _ folder: UnsafePointer<CChar>?
+) -> Int32 {
+    change(engine, courseID, fileID) { EngineFactory.string(fromC: folder).map { .move(toFolder: $0) } }
+}
+
+@_cdecl("beepbar_file_trash")
+public func beepbarFileTrash(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?) -> Int32 {
+    change(engine, courseID, fileID) { .trash }
+}
+
+@_cdecl("beepbar_file_download_again")
+public func beepbarFileDownloadAgain(_ engine: UnsafeMutableRawPointer?, _ courseID: Int64, _ fileID: UnsafePointer<CChar>?) -> Int32 {
+    change(engine, courseID, fileID) { .downloadAgain }
+}
+
+@_cdecl("beepbar_file_undo")
+public func beepbarFileUndo(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.undoMaterialChange, to: engine)
+}

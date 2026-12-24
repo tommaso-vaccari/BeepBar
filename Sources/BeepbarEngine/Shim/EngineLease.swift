@@ -79,6 +79,17 @@ struct LeasedRootAccess: RootAccess {
     func resolve(pickedPath: String) async throws -> AccessibleRoot { try await access.value.resolve(pickedPath: pickedPath) }
 }
 
+struct LeasedMaterials: MaterialsStore {
+    let store: Leased<any MaterialsStore>
+
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+        try await store.value.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)
+    }
+    func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
+        try await store.value.perform(action, rootID: rootID, rootPath: rootPath)
+    }
+}
+
 struct LeasedSyncRunner: SyncRunner {
     let runner: Leased<any SyncRunner>
 
@@ -117,12 +128,14 @@ package struct EngineEnvironment: Sendable {
     package var courseScopes: any CourseScopeStore
     package var rootAccess: any RootAccess
     package var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
+    /// Shares the runner's gate; nil: the file commands are unsupported.
+    package var materials: (any MaterialsStore)?
     /// The sync database behind `courseScopes`, which the agent CLI reads and never writes.
     package var database: SyncDatabase?
 
     package init(
         clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner,
-        database: SyncDatabase? = nil
+        materials: (any MaterialsStore)? = nil, database: SyncDatabase? = nil
     ) {
         self.clock = clock
         self.log = log
@@ -136,6 +149,7 @@ package struct EngineEnvironment: Sendable {
         self.courseScopes = courseScopes
         self.rootAccess = rootAccess
         self.syncRunner = syncRunner
+        self.materials = materials
         self.database = database
     }
 
@@ -152,7 +166,8 @@ package struct EngineEnvironment: Sendable {
             courseListCache: CourseListSnapshotStore { try withExtendedLifetime(lease) { try directory() } },
             courseScopes: LeasedCourseScopes(store: Leased(courseScopes, lease)),
             rootAccess: LeasedRootAccess(access: Leased(rootAccess, lease)),
-            syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) })
+            syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) },
+            materials: materials.map { LeasedMaterials(store: Leased($0, lease)) })
     }
 }
 

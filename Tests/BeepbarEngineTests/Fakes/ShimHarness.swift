@@ -23,6 +23,8 @@ final class ShimHarness: @unchecked Sendable {
     var hostNetwork: HostNetworkStatus?
     var hostPower: HostPowerStatus?
     let runner = FakeSyncRunner()
+    /// Set before `create`; the file commands are unsupported otherwise.
+    var materials: (any MaterialsStore)?
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
     let settingsFile = CountingSettingsFile()
@@ -43,7 +45,7 @@ final class ShimHarness: @unchecked Sendable {
             clock: fakes.clock, log: fakes.log, network: hostNetwork ?? fakes.network, power: hostPower ?? fakes.power, credentials: fakes.credentials,
             settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
             courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
-            syncRunner: { [runner] _ in runner })
+            syncRunner: { [runner] _ in runner }, materials: materials)
     }
 
     func create() throws -> UnsafeMutableRawPointer {
@@ -57,19 +59,19 @@ final class ShimHarness: @unchecked Sendable {
     }
 
     /// The model's document, decoded, or nil when the read failed.
-    func read(_ engine: UnsafeMutableRawPointer, _ model: ReadModelID) -> [String: Any]? {
+    func read(_ engine: UnsafeMutableRawPointer, _ model: ReadModelID, arg: Int64 = 0) -> [String: Any]? {
         var out: UnsafeMutablePointer<CChar>?
-        guard beepbarEngineRead(engine, model.rawValue, 0, &out) == EngineStatus.ok.rawValue, let out else { return nil }
+        guard beepbarEngineRead(engine, model.rawValue, arg, &out) == EngineStatus.ok.rawValue, let out else { return nil }
         defer { beepbarStringFree(out) }
         return (try? JSONSerialization.jsonObject(with: Data(String(cString: out).utf8))) as? [String: Any]
     }
 
     /// Waits on delivered events (not on the clock) until the model satisfies `condition`.
     func until(
-        _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, _ model: ReadModelID, _ condition: ([String: Any]) -> Bool
+        _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, _ model: ReadModelID, arg: Int64 = 0, _ condition: ([String: Any]) -> Bool
     ) async throws {
         while true {
-            let document = try #require(read(engine, model))
+            let document = try #require(read(engine, model, arg: arg))
             if condition(document) { return }
             await events.waitForGeneration(UInt64(try #require(document["generation"] as? Int)) + 1)
             try Task.checkCancellation()

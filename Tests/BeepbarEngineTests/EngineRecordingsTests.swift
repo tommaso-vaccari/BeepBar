@@ -92,6 +92,13 @@ struct EngineRecordingsTests {
         private let lock = NSLock()
         private var data: Data?
         private var refusesDeletion = false
+        private var hold: DispatchSemaphore?
+        /// The next read waits for `signal`, on the reader's own queue.
+        func holdNextRead(_ gate: DispatchSemaphore) { lock.withLock { hold = gate } }
+        func read() -> Data? {
+            lock.withLock { let gate = hold; hold = nil; return gate }?.wait()
+            return value
+        }
         /// A file another program holds open.
         var isLocked: Bool { get { lock.withLock { refusesDeletion } } set { lock.withLock { refusesDeletion = newValue } } }
         func delete() throws {
@@ -118,7 +125,7 @@ struct EngineRecordingsTests {
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }),
+                session: .init(load: { session.read() }, save: { session.value = $0 }, delete: { try session.delete() }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
@@ -1316,6 +1323,51 @@ struct EngineRecordingsTests {
             let (second, _) = await refreshedList(setup)
             #expect(second.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
             #expect(settings.value(RecordingsKey.acknowledged) == nil)
+        }
+    }
+
+    /// The old keys go only once the history holds them.
+    @Test func anImportThatCannotBeWrittenIsTriedAgain() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            settings.set(.strings(["a", "b"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            setup.disk.isLocked = true
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.problem == .historyUnavailable }
+            await engine.settleRecordings()
+            #expect(settings.value(RecordingsKey.acknowledged) == .strings(["a", "b"]) && settings.value(RecordingsKey.baselined) != nil)
+            setup.disk.isLocked = false
+            let (second, _) = await refreshedList(setup)
+            #expect(second.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(settings.value(RecordingsKey.acknowledged) == nil)
+        }
+    }
+
+    /// The lists of the last launch are on screen before the session has said whose the old history is.
+    @Test func nothingIsCalledNewWhileTheOldHistoryIsClaimed() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            _ = await signedIn(setup)
+            // A history that knows nothing yet, as after 4.0.x builds without one.
+            settings.set(.string(UUID().uuidString), for: RecordingsKey.historyNamespace)
+            settings.set(nil, for: RecordingsKey.summaries)
+            settings.set(.strings(["a", "b"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            let gate = DispatchSemaphore(value: 0)
+            setup.session.holdNextRead(gate)
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.isCached == true }
+            let waiting = engine.snapshot().recordings
+            #expect(waiting.listings[Self.key]?.seenIDs == nil && waiting.summaries[Self.key]?.newCount == nil)
+            gate.signal()
+            await until(engine, recorder) { $0.listings[Self.key]?.isCached == false }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
         }
     }
 

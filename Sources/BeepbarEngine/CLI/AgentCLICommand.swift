@@ -28,6 +28,10 @@ enum AgentCLICommand: Equatable {
     case courseInfo(id: Int64)
     case enrol(id: Int64, dryRun: Bool)
     case selectCourse(id: Int64, enabled: Bool, dryRun: Bool)
+    case sync(courseID: Int64?, wait: Bool)
+    case cancelSync(runID: UUID)
+    case status
+    case runs(id: UUID?)
     case settings
     case setSetting(AgentCLISetting, value: String, dryRun: Bool)
     case materials(AgentCLIMaterialsRequest)
@@ -64,6 +68,14 @@ enum AgentCLICommand: Equatable {
         case "operations": self = try Self.operations(&rest)
         case "conflicts": self = try Self.conflicts(&rest)
         case "settings": self = try Self.settings(&rest)
+        case "sync": self = try Self.sync(&rest)
+        case "status":
+            guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
+            self = .status
+        case "runs":
+            let id = try rest.popFirst().map(Self.uuid)
+            guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
+            self = .runs(id: id)
         case "courses":
             switch rest.popFirst() {
             case "search": self = try Self.search(&rest)
@@ -189,6 +201,30 @@ enum AgentCLICommand: Equatable {
               let value = rest.popFirst(), rest.isEmpty, setting.change(to: value) != nil
         else { throw AgentCLIError.invalidArguments }
         return .setSetting(setting, value: value, dryRun: dryRun)
+    }
+
+    private static func uuid(_ text: String) throws -> UUID {
+        guard let id = UUID(uuidString: text) else { throw AgentCLIError.invalidArguments }
+        return id
+    }
+
+    /// `[--course ID] [--wait]`, or `cancel RUN_ID`.
+    private static func sync(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
+        if rest.first == "cancel" {
+            rest.removeFirst()
+            guard let text = rest.popFirst(), rest.isEmpty else { throw AgentCLIError.invalidArguments }
+            return .cancelSync(runID: try uuid(text))
+        }
+        var courseID: Int64?
+        var wait = false
+        while let argument = rest.popFirst() {
+            switch argument {
+            case "--course" where courseID == nil: courseID = try positiveID(rest.popFirst())
+            case "--wait" where !wait: wait = true
+            default: throw AgentCLIError.invalidArguments
+            }
+        }
+        return .sync(courseID: courseID, wait: wait)
     }
 
     private static func materials(_ rest: inout ArraySlice<String>) throws -> AgentCLIMaterialsRequest {

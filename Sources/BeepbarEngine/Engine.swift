@@ -428,6 +428,8 @@ public actor BeepbarEngine {
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
     var agentResolutions = AgentResolutionRuntime()
+    /// `sync --wait` of the agent CLI, by waiter.
+    var runWaiters: [UUID: (run: UUID, continuation: CheckedContinuation<Void, Never>)] = [:]
     var materialsRuntime = MaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
     var moduleFoldersRuntime = ModuleFoldersRuntime()
@@ -1079,6 +1081,7 @@ public actor BeepbarEngine {
         state.lastRejection = rejection
         box.publish(state)
         for event in events { queue(event) }
+        if !runWaiters.isEmpty { resumeRunWaiters() }
     }
 
     private func publish(_ event: EngineEvent, rejection: EngineStatus?) { publish([event], rejection: rejection) }

@@ -19,6 +19,10 @@ extension AgentCLI {
         case .materials(let request): log("materials", ids: request.courseIDs.map { String($0) }, outcome: outcome)
         case .download(let request): log(request.dryRun ? "download dry-run" : "download", ids: request.ids, outcome: outcome)
         case .operations(let id, _): log("operations", ids: id.map { [$0.uuidString] } ?? [], outcome: outcome)
+        case .sync(let courseID, _): log("sync", ids: courseID.map { [String($0)] } ?? [], outcome: outcome)
+        case .cancelSync(let id): log("sync cancel", ids: [id.uuidString], outcome: outcome)
+        case .status: log("status", ids: [], outcome: outcome)
+        case .runs(let id): log("runs", ids: id.map { [$0.uuidString] } ?? [], outcome: outcome)
         case .settings: log("settings", ids: [], outcome: outcome)
         case .setSetting(let setting, let value, let dryRun):
             log(dryRun ? "settings set dry-run" : "settings set", ids: [setting.rawValue, value], outcome: outcome)

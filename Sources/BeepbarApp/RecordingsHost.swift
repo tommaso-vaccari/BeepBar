@@ -73,7 +73,6 @@ import Foundation
         let controller = RecordingsController(
             engine: host.engineHost,
             defaults: host.operationDefaults,
-            ownerUserID: { [weak self] in self?.host.recordingsOwnerUserID },
             isAvailable: { [weak self] in self?.host.selectedSite.university == .polimi },
             openURL: openURL,
             copy: copy,

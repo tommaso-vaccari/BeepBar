@@ -107,6 +107,9 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var sessionExpiresAt: Date?
     /// The account is known, whatever the switch says: what it studied can be forgotten.
     public internal(set) var canForgetStudyData = false
+    /// Whose lists, study and playback these are. In the snapshot, so that a host drops what it holds of another
+    /// account in the same step that shows the new one (#97, #191).
+    public internal(set) var ownerUserID: Int?
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
     /// `nil`: no lecture prepared ahead.
@@ -166,7 +169,8 @@ public enum RecordingsCommand: Sendable, Equatable {
     case setDone(lessonID: String, Bool, leavesWatchlist: Bool)
     case setAllDone(courseID: Int64, Bool)
     case setWatchlisted(lessonID: String, courseID: Int64?, Bool)
-    case addLesson(link: String, title: String, courseID: Int64?)
+    /// `id`: the identity of the new lesson, when the host has to know it at the call.
+    case addLesson(link: String, title: String, courseID: Int64?, id: String? = nil)
     /// Only a lesson that was added. With its progress; the host asks first.
     case deleteLesson(lessonID: String)
     /// The page of the lesson on Webex, to open it in the browser or to copy it: `RecordingsSnapshot.link`.

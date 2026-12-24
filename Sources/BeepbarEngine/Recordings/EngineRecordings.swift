@@ -120,6 +120,7 @@ extension BeepbarEngine {
             state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
             state.recordings.historyID = recordingsRuntime.historyID
             state.recordings.canForgetStudyData = knownRecordingsOwner != nil
+            state.recordings.ownerUserID = knownRecordingsOwner
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
@@ -477,7 +478,7 @@ extension BeepbarEngine {
         case .setDone(let id, let done, let leaves): return setDone(id, done, leavesWatchlist: leaves)
         case .setAllDone(let id, let done): return setAllDone(courseID: id, done)
         case .setWatchlisted(let id, let courseID, let on): return setWatchlisted(id, courseID: courseID, on)
-        case .addLesson(let link, let title, let courseID): return addLesson(link: link, title: title, courseID: courseID)
+        case .addLesson(let link, let title, let courseID, let id): return addLesson(link: link, title: title, courseID: courseID, id: id)
         case .deleteLesson(let id):
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
             if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
@@ -509,7 +510,7 @@ extension BeepbarEngine {
         case .showAccount, .setEmail: return current.recordings.access == .off ? .state : nil
         default: break
         }
-        guard case .addLesson(let link, let title, let courseID) = command else { return nil }
+        guard case .addLesson(let link, let title, let courseID, _) = command else { return nil }
         if let courseID, !current.courses.courses.contains(where: { $0.id == courseID }) { return .notFound }
         var added = current.recordings.added
         do { _ = try added.add(link: link, title: title, courseName: "", courseID: courseID) }
@@ -1355,13 +1356,13 @@ extension BeepbarEngine {
         return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(removed ?? .init(recording: recording, courseName: name)) } }
     }
 
-    private func addLesson(link: String, title: String, courseID: Int64?) -> CourseOutcome {
+    private func addLesson(link: String, title: String, courseID: Int64?, id: String?) -> CourseOutcome {
         let course = courseRuntime.list.first { $0.id == courseID }
         if courseID != nil, course == nil { return .rejected(.notFound) }
         var updated = state.recordings.added
         let now = platform.clock.now()
         let lesson: ManualWebexLesson
-        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now) }
+        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now, id: id) }
         catch ManualWebexLessons.AddError.duplicate { return .rejected(.busy) }
         catch { return .rejected(.invalidArgument) }
         let outcome = changeAdded { $0 = updated }

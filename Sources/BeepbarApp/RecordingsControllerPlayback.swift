@@ -138,7 +138,10 @@ extension RecordingsController {
         Task { [weak self, engine] in
             await engine.settleRecordings()
             // Refused by the engine's actor: the spinner must not stay.
-            guard let self, self.openingAction(for: recording) == .play, self.snapshot.playback?.lessonID != identity else { return }
+            // Also over an earlier playback of this lecture that stopped or is still up: only one being
+            // looked up has something left to end the spinner.
+            guard let self, self.openingAction(for: recording) == .play,
+                  !(self.snapshot.playback?.lessonID == identity && self.snapshot.playback?.phase == .opening) else { return }
             self.opening = nil
         }
         return true

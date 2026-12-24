@@ -95,7 +95,6 @@ struct OpeningProblem: Equatable {
 
     let engine: any RecordingsEngineLink
     let defaults: UserDefaults
-    let ownerUserID: @MainActor () -> Int?
     private let isAvailable: @MainActor () -> Bool
     let courses: @MainActor () -> [RemoteCourseSummary]
     let openURL: @MainActor (URL) -> Void
@@ -119,7 +118,6 @@ struct OpeningProblem: Equatable {
     init(
         engine: any RecordingsEngineLink,
         defaults: UserDefaults,
-        ownerUserID: @escaping @MainActor () -> Int?,
         isAvailable: @escaping @MainActor () -> Bool,
         openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         copy: @escaping @MainActor (URL) -> Void = { url in
@@ -136,7 +134,6 @@ struct OpeningProblem: Equatable {
     ) {
         self.engine = engine
         self.defaults = defaults
-        self.ownerUserID = ownerUserID
         self.isAvailable = isAvailable
         self.openURL = openURL
         self.copy = copy
@@ -168,8 +165,12 @@ struct OpeningProblem: Equatable {
 
     func apply(_ next: RecordingsSnapshot) {
         let previous = snapshot
+        // What the screens compute from the snapshot and no published value carries.
+        if previous.ownerUserID != next.ownerUserID || previous.canEditStudy != next.canEditStudy
+            || previous.canAddLessons != next.canAddLessons || previous.canForgetStudyData != next.canForgetStudyData
+            || previous.keys != next.keys { objectWillChange.send() }
         snapshot = next
-        let currentOwner = ownerUserID()
+        let currentOwner = next.ownerUserID
         if historyID != next.historyID || owner != currentOwner {
             // Another account, or a history that was reset: nothing drawn for the old one stays.
             if historyID != nil {
@@ -245,14 +246,14 @@ struct OpeningProblem: Equatable {
 
     func listing(for key: RecmanCourseKey) -> RecordingsListing? { listings[key] }
 
-    var canTurnOn: Bool { isAvailable() && ownerUserID() != nil }
+    var canTurnOn: Bool { isAvailable() && snapshot.ownerUserID != nil }
     var canForgetStudyData: Bool { snapshot.canForgetStudyData }
     var canEditStudy: Bool { snapshot.canEditStudy }
     var canAddManualLesson: Bool { snapshot.canAddLessons }
-    var manualLessonOwner: Int? { ownerUserID() }
+    var manualLessonOwner: Int? { snapshot.ownerUserID }
     var canEditProgress: Bool { progressOwner != nil }
-    var progressOwner: Int? { isEnabled ? ownerUserID() : nil }
-    var canConfirmEmail: Bool { isEnabled && ownerUserID() != nil }
+    var progressOwner: Int? { isEnabled ? snapshot.ownerUserID : nil }
+    var canConfirmEmail: Bool { isEnabled && snapshot.ownerUserID != nil }
 
     /// Pure memory lookup: a list is published only with its matching membership snapshot.
     func isNew(_ recording: RecmanRecording) -> Bool {
@@ -354,7 +355,7 @@ struct OpeningProblem: Equatable {
         do { lesson = try updated.add(link: link, title: title, courseName: courseName, courseID: courseID) }
         catch ManualWebexLessons.AddError.duplicate { return .failure(.duplicate) }
         catch { return .failure(.invalidLink) }
-        switch engine.submit(.recordings(.addLesson(link: link, title: title, courseID: courseID))) {
+        switch engine.submit(.recordings(.addLesson(link: link, title: title, courseID: courseID, id: lesson.id))) {
         case .ok: return .success(lesson)
         case .busy: return .failure(.duplicate)
         case .invalidArgument: return .failure(.invalidLink)

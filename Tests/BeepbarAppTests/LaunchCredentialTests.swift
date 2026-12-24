@@ -142,14 +142,15 @@ import Testing
         _ install: Upgrade402Fixture, credential: @escaping @Sendable () throws -> String
     ) async throws -> WeBeepAuthenticationController {
         let support = install.support
-        let databaseFile = install.databaseFile
+        // One handle for the engine and the app's launch, as the app shares it.
+        let database = try SyncDatabase(url: install.databaseFile)
         let controller = WeBeepAuthenticationController(
-            testRootURL: install.syncFolder, rootID: Upgrade402Fixture.rootID,
+            testRootURL: install.syncFolder, database: database, rootID: Upgrade402Fixture.rootID,
             apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
             credentialVault: CredentialVault(read: { _ in try credential() }, write: { _ in }),
             deleteCredential: {}, defaults: install.defaults,
             courseListStore: CourseListSnapshotStore { support },
-            launchDatabase: { try SyncDatabase(url: databaseFile) }
+            launchDatabase: { database }
         )
         await controller.waitForBootstrap()
         await settle(controller)

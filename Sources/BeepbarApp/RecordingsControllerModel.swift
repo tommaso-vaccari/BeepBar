@@ -224,7 +224,8 @@ struct OpeningProblem: Equatable {
         }
         watchProgress.setEntries(entries, for: Array(entries.keys))
         for (key, summary) in next.summaries { watchProgress.setSummary(summary, for: key) }
-        for key in Set(watchProgress.live.isEmpty ? [] : next.listings.keys) { refreshLiveSummary(for: key) }
+        guard !watchProgress.live.isEmpty else { return }
+        for key in next.listings.keys { refreshLiveSummary(for: key) }
     }
 
     /// The course's summary including the positions of the lecture playing, which the engine has not saved yet.

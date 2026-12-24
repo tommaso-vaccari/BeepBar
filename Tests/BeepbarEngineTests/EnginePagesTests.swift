@@ -8,6 +8,7 @@ extension BeepbarEngine {
     fileprivate var heldCandidate: Bool { recordingsRuntime.candidate != nil }
     fileprivate var heldCookies: [String] { recordingsRuntime.candidate?.cookies.map(\.name) ?? [] }
     fileprivate var heldSerial: Int? { recordingsRuntime.candidate?.serial }
+    fileprivate var sessionEnd: Task<Void, Never>? { recordingsRuntime.sessionEnd }
     fileprivate func consume(_ serial: Int) { consumeCandidate(serial) }
 }
 
@@ -317,6 +318,62 @@ extension EngineRecordingsTests {
             let (engine, _) = await setup.launch()
             await engine.settleRecordings()
             #expect(setup.session.value == (expired ? nil : saved))
+        }
+    }
+
+    /// 4.0.x's one deadline, armed both by the save of a sign-in and by the first read of a saved session.
+    @Test(arguments: ["saved", "read"]) func atTheSessionsEndTheLectureIsLeftAndTheSignInAskedFor(armedBy: String) async throws {
+        try await with { setup in
+            let end = setup.install.fakes.clock.now().addingTimeInterval(5 * 86_400)
+            setup.session.expiry = end
+            var (engine, recorder) = await signedIn(setup)
+            if armedBy == "read" {
+                (engine, recorder) = await setup.launch()
+                await send(.refresh(courseIDs: [1], force: true), engine, recorder)
+            }
+            _ = try await playing("a", setup, engine, recorder)
+            let deadline = try #require(await engine.sessionEnd)
+            setup.install.fakes.clock.advance(by: 5 * 86_400)
+            await deadline.value
+            await engine.settleRecordings()
+            let after = engine.snapshot().recordings
+            #expect(after.access == .needsSignIn && after.playback == nil && after.sessionExpiresAt == nil)
+            #expect(setup.session.value == nil && !after.sessionDeletionFailed)
+        }
+    }
+
+    /// The menu says when the session ends before any page is opened, and WeBeep is not asked for anything.
+    @Test func theSessionsEndIsKnownFromTheLaunch() async throws {
+        try await with { setup in
+            let end = setup.install.fakes.clock.now().addingTimeInterval(5 * 86_400)
+            setup.session.expiry = end
+            _ = await signedIn(setup)
+            setup.archive.clear()
+            let (engine, _) = await setup.launch()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.sessionExpiresAt == end)
+            #expect(setup.archive.seen == [])
+        }
+    }
+
+    /// The places belong to the account, not to the switch: somebody else's go also with the recordings off.
+    @Test func anotherAccountForgetsThePlacesAlsoWithTheRecordingsOff() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let shown = try await playing("a", setup, engine, recorder)
+            #expect(await run(.report(.closed, streamID: shown.streamID, position: 900, duration: 5_400), engine, recorder) == nil)
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(setup.install.fakes.settings.value(RecordingsKey.resume) != nil)
+            // Signs in over the account already there, with no sign-out.
+            setup.install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 22)))
+            setup.install.api.answer("B", .success(Self.courses))
+            #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("B"), cookies: [])) == .ok)
+            while !Task.isCancelled, engine.snapshot().account.userID != 22 {
+                await recorder.waitForGeneration(engine.snapshot().generation + 1)
+            }
+            await engine.settleRecordings()
+            #expect(setup.install.fakes.settings.value(RecordingsKey.resume) == nil)
         }
     }
 }

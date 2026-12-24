@@ -7,7 +7,7 @@ namespace BeepBar.Tests;
 /// <summary>When the question about an enrolment is on screen, what it says and which answer goes to the engine.</summary>
 public sealed class EnrolmentSessionTests : IDisposable
 {
-    private static readonly EnrolmentRequest Request = new("a", "WeBeep", "webeep.polimi.it", 7, "Algebra", ["Ada Prova", "Leo Prova"], KeyRequired: false, OnSite: false);
+    private static readonly EnrolmentRequest Request = new("a", "WeBeep", "webeep.polimi.it", "Algebra", ["Ada Prova", "Leo Prova"], KeyRequired: false, OnSite: false);
     private readonly List<string> _sent = [];
     private readonly Engine _engine;
     private EnrolmentSession _session;

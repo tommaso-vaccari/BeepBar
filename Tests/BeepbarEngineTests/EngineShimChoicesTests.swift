@@ -49,15 +49,10 @@ struct EngineShimChoicesTests {
         #expect(beepbarChoiceResolve(engine, id, 2) == invalid)
         #expect(beepbarChoiceResolve(engine, id, -1) == invalid)
         #expect(beepbarChoiceResolve(engine, "conflict-none", 0) == EngineStatus.notFound.rawValue)
-        // A refresh of the list runs: accepted here, the engine would drop it without an event.
+        // A refresh of the list runs meanwhile: it refuses no choice.
         harness.api.answer("fake", .success([remoteCourse(1, "Analisi")]), hold: true)
         #expect(beepbarCourseRefresh(engine) == ok)
         try await harness.until(engine, events, .courses) { $0["isLoading"] as? Bool == true }
-        #expect(beepbarChoiceResolve(engine, id, 1) == EngineStatus.busy.rawValue)
-        harness.api.release("fake")
-        try await harness.until(engine, events, .courses) { $0["isLoading"] as? Bool == false }
-        #expect(harness.runner.resolutions.isEmpty)
-
         harness.runner.setConflictResult(.success(false)) // the file changed meanwhile
         let gate = PlainGate()
         harness.runner.holdResolve(gate)
@@ -68,6 +63,8 @@ struct EngineShimChoicesTests {
         gate.open()
         try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["feedback"] is String && $0["resolvingId"] is NSNull }
         #expect(harness.runner.resolutions == [.conflict(EngineChoicesTests.conflictA, .useRemote)])
+        harness.api.release("fake")
+        try await harness.until(engine, events, .courses) { $0["isLoading"] as? Bool == false }
         await harness.destroyAndWaitForRelease(engine)
     }
 

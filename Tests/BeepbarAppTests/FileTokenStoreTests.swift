@@ -148,10 +148,13 @@ final class FileTokenStoreTests: XCTestCase {
     func testSignOutFailureKeepsAccountConnected() async throws {
         try FileTokenStore.save("a-token")
 
+        let directory = try FileManager.default
+            .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent(testDirectoryName, isDirectory: true)
+        let controller = await WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory,
+            credentials: FileCredentialStore(directory: directory, removeFile: { _ in throw CocoaError(.fileWriteNoPermission) }))
+        await controller.signOut()
         await MainActor.run {
-            let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory)
-            controller.signOut(removeFile: { _ in throw CocoaError(.fileWriteNoPermission) })
-
             XCTAssertTrue(controller.hasStoredCredential)
             XCTAssertEqual(controller.accountState, .connected)
             if case .failed(.local) = controller.syncState {} else { XCTFail("Sign-out failure should be visible") }
@@ -292,6 +295,7 @@ struct LoginFeedbackTests {
         })
         let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, apiClient: WeBeepAPIClient(session: session), credentialVault: vault)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let login = Task { await controller.completeLoginForTesting(callback(token)) }
         var started = gate.started.stream.makeAsyncIterator()
         _ = await started.next()
@@ -337,7 +341,7 @@ struct LoginFeedbackTests {
         var started = gate.started.stream.makeAsyncIterator()
         _ = await started.next()
         #expect(controller.isVerifying)
-        controller.signOut()
+        await controller.signOut()
         #expect(!deletionAttempted)
         #expect(controller.hasStoredCredential)
         controller.startLogin()
@@ -354,7 +358,7 @@ struct LoginFeedbackTests {
         #expect(controller.accountState == (outcome == "success" ? .connected : .expired))
         #expect(controller.selectedSite == .polimi)
         // After the terminal result a disconnect reaches the injected deletion hook.
-        controller.signOut()
+        await controller.signOut()
         #expect(deletionAttempted)
         #expect(controller.hasStoredCredential)
     }
@@ -379,6 +383,7 @@ struct LoginFeedbackTests {
         let vault = CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in })
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), credentialVault: vault)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let release = AsyncStream<Void>.makeStream()
         defer { release.continuation.yield() }
         let write = Task {
@@ -434,6 +439,7 @@ struct LoginFeedbackTests {
         let vault = CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in Issue.record("Malformed callback must not save a token") })
         let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, credentialVault: vault)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         controller.startLogin()
         #expect(controller.isAuthenticating)
         controller.selectUniversity(.unipd)

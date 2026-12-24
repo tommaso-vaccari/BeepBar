@@ -1,5 +1,6 @@
 import BeepbarCore
 import Foundation
+import BeepbarEngine
 import Testing
 @testable import BeepbarApp
 
@@ -45,21 +46,10 @@ struct SyncCopyTests {
         #expect(summary.perCourse.first?.courseFailure == nil)
     }
 
-    @Test func automaticSyncOnlyTargetsCoursesStillEnrolled() {
-        let root = UUID()
-        let scopes = [
-            SyncScope(rootID: root, courseID: 1, displayName: "A", localFolder: "a", enabled: true),
-            SyncScope(rootID: root, courseID: 2, displayName: "B", localFolder: "b", enabled: true),
-            SyncScope(rootID: root, courseID: 3, displayName: "C", localFolder: "c", enabled: false),
-        ]
-        let targets = WeBeepAuthenticationController.automaticTargets(scopes: scopes, enrolledCourseIDs: [1, 3])
-        #expect(targets == [SyncTarget(courseID: 1, localFolder: "a")])
-    }
-
     @Test func moduleFolderErrorsAreShownInItalian() {
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(RootOperationGateError.busy(.syncing(UUID()))) == "Un'altra operazione è in corso sulla cartella. Riprova tra poco.")
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(ModulePathMigrationError.planChanged) == ModulePathMigrationError.planChanged.errorDescription)
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(WeBeepAPIError.network(.offline)) == "Connessione assente. Riprova quando sei online.")
-        #expect(WeBeepAuthenticationController.moduleFolderErrorMessage(SyncDatabaseError.execution) == "Operazione non riuscita. Riprova.")
+        #expect(engineModuleFolderMessage(RootOperationGateError.busy(.syncing(UUID()))) == "Un'altra operazione è in corso sulla cartella. Riprova tra poco.")
+        #expect(engineModuleFolderMessage(ModulePathMigrationError.planChanged) == ModulePathMigrationError.planChanged.errorDescription)
+        #expect(engineModuleFolderMessage(WeBeepAPIError.network(.offline)) == "Connessione assente. Riprova quando sei online.")
+        #expect(engineModuleFolderMessage(SyncDatabaseError.execution) == "Operazione non riuscita. Riprova.")
     }
 }

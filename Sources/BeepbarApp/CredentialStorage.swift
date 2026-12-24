@@ -1,5 +1,7 @@
 import Foundation
 import BeepbarCore
+import BeepbarEngine
+import os
 
 /// The installed app's data: its Application Support folder and its preferences. A test process
 /// never gets them: a path or preference that was not injected fails at once instead of reaching the
@@ -147,6 +149,52 @@ enum FileTokenStore {
     }
 }
 
+#if DEBUG
+/// The engine's store in a test controller: the same backing as the vault the test injected, so a
+/// token saved by one side is read by the other.
+struct VaultCredentialStore: CredentialStore, @unchecked Sendable {
+    let vault: CredentialVault
+    let remove: () throws -> Void
+    /// The token the engine finds at launch when the vault has none; gone at the first save or delete.
+    private let assumed: OSAllocatedUnfairLock<String?>
+
+    init(vault: CredentialVault, remove: @escaping () throws -> Void, signedInAtLaunch: Bool = false) {
+        self.vault = vault
+        self.remove = remove
+        assumed = OSAllocatedUnfairLock(initialState: signedInAtLaunch ? "synthetic-launch-token" : nil)
+    }
+
+    /// A saved token the vault's backing store did not keep (a test vault whose write does nothing),
+    /// with what that store answered instead. It stands until the store answers something else, as
+    /// the vault's own cache kept it when the vault was the token's only owner.
+    private let unkept = OSAllocatedUnfairLock<(token: String, stored: String?)?>(initialState: nil)
+
+    func load() throws -> String? {
+        if let unkept = unkept.withLock({ $0 }) {
+            if (try? vault.readStored(.nonInteractive)) == unkept.stored { return unkept.token }
+            self.unkept.withLock { $0 = nil }
+        }
+        do { return try vault.readStored(.nonInteractive) }
+        catch CredentialStorageError.absent { return assumed.withLock { $0 } }
+        catch CredentialStorageError.corrupt { throw CredentialStoreError.corrupt }
+        catch { throw CredentialStoreError.write }
+    }
+
+    func save(_ token: String) throws {
+        try vault.writeStored(token)
+        let stored = try? vault.readStored(.nonInteractive)
+        unkept.withLock { $0 = stored == token ? nil : (token, stored) }
+        assumed.withLock { $0 = nil }
+    }
+
+    func delete() throws {
+        try remove()
+        unkept.withLock { $0 = nil }
+        assumed.withLock { $0 = nil }
+    }
+}
+#endif
+
 enum PreviewMode {
     static var isActive: Bool {
 #if DEBUG
@@ -155,4 +203,10 @@ enum PreviewMode {
         false
 #endif
     }
+}
+
+enum CredentialStorageError: Error, Sendable, Equatable {
+    case write
+    case absent
+    case corrupt
 }

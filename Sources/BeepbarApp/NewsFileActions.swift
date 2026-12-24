@@ -1,3 +1,4 @@
+import BeepbarEngine
 import AppKit
 import SwiftUI
 import BeepbarCore

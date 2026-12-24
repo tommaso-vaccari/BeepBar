@@ -1,3 +1,4 @@
+import BeepbarEngine
 import SwiftUI
 import Combine
 import BeepbarCore
@@ -310,7 +311,8 @@ private struct NewsContent: View {
 #endif
                 ForEach(displayedPending) { entry in
                     NewsPendingCard(pending: entry, platform: authentication.selectedSite.platformName,
-                        locked: authentication.resolvingConflictID != nil || authentication.resolvingRemoteChangeID != nil,
+                        locked: authentication.resolvingConflictID != nil || authentication.resolvingRemoteChangeID != nil
+                            || authentication.renamingCourseID != nil || authentication.organizeMoveInProgress,
                         resolving: authentication.resolvingConflictID == entry.id || authentication.resolvingRemoteChangeID == entry.id,
                         resolveConflict: { record, action in if !sample { authentication.resolve(record, with: action) } },
                         resolveRemote: { record, action in if !sample { authentication.resolve(record, with: action) } },

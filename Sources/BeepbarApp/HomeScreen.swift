@@ -237,9 +237,11 @@ struct HomeObservedState: Equatable {
     let materialsIdentity: UUID
     let undoDepth: Int
     let latestUndo: CourseMaterialsUndo?
+    let materialsReady: Bool
     let materialsBusy: Bool
     let syncedAt: Date?
     let enabledCourses: Set<Int64>
+    var folderMessage: BilingualText?
 }
 
 /// Publishes `HomeObservedState` only when it changes. It subscribes to the controllers' own
@@ -311,8 +313,9 @@ struct HomeObservedState: Equatable {
                     hasStoredCredential: authentication.hasStoredCredential, dataSaverPause: authentication.visibleDataSaverPause,
                     interruptedMove: authentication.recoveryBlocked && authentication.hasPendingModuleMoves,
                     materialsIdentity: authentication.courseMaterialsIdentity, undoDepth: authentication.materialsUndoDepth,
-                    latestUndo: authentication.latestMaterialsUndo, materialsBusy: authentication.courseMaterialsBusy,
-                    syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs)
+                    latestUndo: authentication.latestMaterialsUndo, materialsReady: authentication.canLoadCourseMaterials, materialsBusy: authentication.courseMaterialsBusy,
+                    syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs,
+                    folderMessage: authentication.rootMessage)
             })
     }
 }
@@ -381,6 +384,7 @@ private struct HomeContent: View {
         let identity: UUID
         let syncedAt: Date?
         let courses: Set<Int64>
+        let ready: Bool
     }
     private struct Inputs: Equatable {
         let materialsIdentity: UUID
@@ -509,7 +513,7 @@ private struct HomeContent: View {
                       title: tr("Vuoi cambiare l’estensione del file?", "Change the file extension?"),
                       message: tr("Il file potrebbe aprirsi con un’app diversa o non aprirsi più.", "The file may open in a different app or stop opening."),
                       confirmTitle: tr("Cambia estensione", "Change extension")) { renameFile(confirmed: true) }
-        .task(id: MaterialsReadKey(identity: observed.materialsIdentity, syncedAt: observed.syncedAt, courses: observed.enabledCourses)) {
+        .task(id: MaterialsReadKey(identity: observed.materialsIdentity, syncedAt: observed.syncedAt, courses: observed.enabledCourses, ready: observed.materialsReady)) {
 #if DEBUG
             guard HomeSample.active == nil else { return }
 #endif
@@ -533,7 +537,7 @@ private struct HomeContent: View {
         .overlay(alignment: .bottom) {
             // Each mark gets a fresh presentation lifetime, even for the same lesson.
             if showsFileUndo, let record = authentication.latestMaterialsUndo {
-                UndoBanner(text: record.message, wraps: true) { undoFile(record) }
+                UndoBanner(text: record.message.text, wraps: true) { undoFile(record) }
                     .id(fileUndoID).padding(.bottom, ComponentMetrics.homeGap * 2)
                     .disabled(authentication.courseMaterialsBusy)
             } else if let mark = marks.bannerMark, mark.id != dismissedMarkID {
@@ -657,6 +661,10 @@ private struct HomeContent: View {
         if let error = authentication.courseLoadError {
             rows.append((tr("Elenco corsi non aggiornato", "Course list not refreshed"), error.text, tr("Riprova", "Retry"), { authentication.loadCourses() }))
         }
+        if let message = authentication.rootMessage {
+            let title = authentication.rootPrompt?.title.text ?? tr("Cartella dei materiali", "Materials folder")
+            rows.append((title, message.text, tr("Mostra", "Show"), { authentication.openFolderPrompt() }))
+        }
         if let feedback = authentication.authenticationFeedback {
             rows.append((tr("Accesso", "Sign-in"), feedback.text, tr("Account", "Account"), { open(.settings(.account)) }))
         }
@@ -778,7 +786,8 @@ private struct HomeContent: View {
             if let renameProblem { Text(renameProblem.message).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.bad.color) }
         } else {
             HomeFileRow(file: file, link: link, selected: selectedFileID == file.id,
-                        select: { selectedFileID = file.id; fileActions.select(file.id) }, perform: { performFile($0, file) })
+                        select: { selectedFileID = file.id; fileActions.select(file.id) }, perform: { performFile($0, file) },
+                        canChange: authentication.canChangeCourseFiles)
                 .dropdownContextMenu { fileMenu(file) }
         }
         if selectedFileID == file.id, let problem = fileActions.problem {
@@ -794,7 +803,8 @@ private struct HomeContent: View {
         var items: [ComponentMenu.Item] = []
         for action in [CourseMaterialsAction.preview, .open, .reveal, .rename, .move, .copyPath, .trash] {
             items.append(.init(id: action.rawValue, title: action.title, shortcut: action.shortcut,
-                               destructive: action == .trash, disabled: !live || authentication.courseMaterialsBusy,
+                               destructive: action == .trash,
+                               disabled: !live || authentication.courseMaterialsBusy || (action.changesSync && !authentication.canChangeCourseFiles),
                                separatorBefore: action == .rename || action == .trash,
                                action: { if action != .move { performFile(action, file) } }))
             if action == .move, let source, let material = file.material {
@@ -803,7 +813,7 @@ private struct HomeContent: View {
                                                    revision: authentication.courseMaterialsRevision) { source.files }.filter { $0 != current }
                 items += folders.map { folder in
                     .init(id: "move:" + folder, title: folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder,
-                          disabled: !live || source.busy, action: { moveFile(file, folder: folder) })
+                          disabled: !live || source.busy || source.mutate == nil, action: { moveFile(file, folder: folder) })
                 }
             }
         }
@@ -831,6 +841,7 @@ private struct HomeContent: View {
         selectedFileID = file.id
         fileActions.select(file.id)
         if action == .rename {
+            guard source.mutate != nil else { return }
             renamingFile = file; newFileName = material.name; renameProblem = nil
         } else if action == .trash {
             if !source.busy, let mutate = source.mutate {
@@ -1093,6 +1104,7 @@ private struct HomeFileRow: View {
     var selected = false
     var select: () -> Void = {}
     var perform: (CourseMaterialsAction) -> Void = { _ in }
+    var canChange = true
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -1124,7 +1136,9 @@ private struct HomeFileRow: View {
             HStack(spacing: 2) {
                 IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Quick Look (Space)")) { perform(.preview) }
                 IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
+                    .disabled(!canChange)
                 IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
+                    .disabled(!canChange)
             }.padding(.leading, 20).padding(.trailing, 6)
                 .background(LinearGradient(colors: [.clear, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing)
                     .allowsHitTesting(false)) // paint only: a click on the fade must reach the row

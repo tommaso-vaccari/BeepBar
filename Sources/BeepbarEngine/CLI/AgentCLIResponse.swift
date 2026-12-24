@@ -41,6 +41,8 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     case credentialUnavailable
     case notFound
     case notEnrolled
+    /// The course is not selected for sync.
+    case notSelected
     case enrolmentUnavailable
     case rateLimited(retryAfter: Int)
     case offline
@@ -77,6 +79,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .credentialUnavailable: "credential_unavailable"
         case .notFound: "not_found"
         case .notEnrolled: "not_enrolled"
+        case .notSelected: "not_selected"
         case .enrolmentUnavailable: "enrolment_unavailable"
         case .rateLimited: "rate_limited"
         case .offline: "offline"
@@ -115,6 +118,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .credentialUnavailable: BilingualText("Impossibile leggere le credenziali salvate.", "Couldn't read the saved credential.")
         case .notFound: BilingualText("Non trovato.", "Not found.")
         case .notEnrolled: BilingualText("Non sei iscritto a questo corso.", "You aren't enrolled in this course.")
+        case .notSelected: BilingualText("Questo corso non è selezionato per la sincronizzazione.", "This course isn't selected for sync.")
         case .enrolmentUnavailable: BilingualText(
             "Qui non è possibile iscriversi a questo corso: manca la conferma in BeepBar o l’iscrizione autonoma non è disponibile.",
             "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.")

@@ -74,7 +74,8 @@ import Testing
     }
 
     @Test func cancellationStopsReceptionAndAlreadyCancelledTaskDoesNotStart() async throws {
-        let fixture = MetadataFixture(total: 16 * 1_048_576)
+        // The producer holds after its first chunk, so the cancellation cannot lose to the end of the body.
+        let fixture = MetadataFixture(total: 16 * 1_048_576, cancellationBoundary: MetadataFixture.chunkSize)
         let transport = fixture.transport()
         let task = Task { try await WeBeepAPIClient(transport: transport).validateToken("token") }
         while fixture.sent == 0 { try await Task.sleep(for: .milliseconds(1)) }
@@ -279,7 +280,6 @@ private final class MetadataProtocol: FixtureHTTPProtocol, @unchecked Sendable {
             while let chunk = fixture.next() {
                 this.client?.urlProtocol(this, didLoad: chunk)
                 fixture.waitAtCancellationBoundary()
-                Thread.sleep(forTimeInterval: 0.001)
             }
             if !fixture.stopped { this.client?.urlProtocolDidFinishLoading(this) }
         }

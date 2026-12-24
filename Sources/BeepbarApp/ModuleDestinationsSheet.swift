@@ -1,22 +1,28 @@
 import SwiftUI
 import BeepbarCore
+import BeepbarEngine
 
 struct ModuleDestinationsSheet: View {
     @ObservedObject var authentication: WeBeepAuthenticationController
     let course: RemoteCourseSummary
     private let dismiss = SheetDismiss()
-    @State private var rows: [ModulePathRuleRow] = []
-    @State private var isLoading = true
-    @State private var isWorking = false
-    @State private var errorMessage: String?
     @State private var editingModuleID: Int64?
     @State private var folder = ""
-    @State private var preview: ModuleMovePreview?
+    /// The plan «Scarta» or a new edit put aside; the engine keeps it until the next one.
+    @State private var dismissedPlanID: UUID?
+    /// Set when the engine refuses a request; everything else it reports in its snapshot.
+    @State private var refusal: String?
     @State private var showApplyConfirmation = false
     @State private var ruleToDelete: ModulePathRuleRow?
     @State private var showDeleteConfirmation = false
     @FocusState private var fieldFocused: Bool
 
+    private var state: ModuleFoldersSnapshot? { authentication.moduleFolders.flatMap { $0.courseID == course.id ? $0 : nil } }
+    private var rows: [ModulePathRuleRow] { state?.rows ?? [] }
+    private var isLoading: Bool { state?.isLoading ?? (refusal == nil) }
+    private var isWorking: Bool { state?.isWorking ?? false }
+    private var errorMessage: String? { refusal ?? state?.problem?.text }
+    private var preview: ModuleMovePreview? { state?.plan.flatMap { $0.id == dismissedPlanID ? nil : $0 } }
     private var availableRows: [ModulePathRuleRow] { rows.filter(\.isAvailable) }
     private var unavailableRows: [ModulePathRuleRow] { rows.filter { !$0.isAvailable } }
     private var actionsDisabled: Bool { isWorking || authentication.recoveryBlocked }
@@ -32,7 +38,9 @@ struct ModuleDestinationsSheet: View {
         } actions: {
             ComponentButton(title: tr("Chiudi", "Close")) { dismiss() }.keyboardShortcut(.cancelAction)
         }
-        .task { await reload() }
+        .task { send(.openModuleFolders(courseID: course.id)) }
+        .onDisappear { authentication.submitFolders(.closeModuleFolders) }
+        .onChange(of: state?.plan?.id) { _, plan in if plan != nil { editingModuleID = nil } }
         .motionAnimation(BeepbarStyle.snappy, value: preview?.moduleID)
         .motionAnimation(BeepbarStyle.snappy, value: editingModuleID)
         .overlayAlert(isPresented: $showApplyConfirmation,
@@ -119,7 +127,7 @@ struct ModuleDestinationsSheet: View {
                     ComponentMenuButton.pill(title: tr("Modifica", "Edit"), items: {
                         [ComponentMenu.Item(id: "change", title: tr("Cambia destinazione…", "Change destination…"), symbol: "pencil", action: { beginEditing(row, folder: localFolder) }),
                          ComponentMenu.Item(id: "restore", title: tr("Ripristina layout Moodle", "Restore Moodle layout"), symbol: "arrow.uturn.backward", action: {
-                            requestPreview(for: row, action: .remove, folder: nil)
+                            send(.previewModuleFolder(moduleID: row.moduleID, folder: nil))
                         })]
                     })
                     .fixedSize()
@@ -135,7 +143,7 @@ struct ModuleDestinationsSheet: View {
                         .componentFieldStyle()
                         .focused($fieldFocused)
                         .onSubmit { submitPreview(for: row) }
-                    Button(tr("Annulla", "Cancel")) { editingModuleID = nil; preview = nil }.buttonStyle(BeepbarButtonStyle())
+                    Button(tr("Annulla", "Cancel")) { editingModuleID = nil; dismissedPlanID = state?.plan?.id }.buttonStyle(BeepbarButtonStyle())
                         .disabled(isWorking)
                     Button(tr("Anteprima", "Preview")) { submitPreview(for: row) }
                         .buttonStyle(BeepbarButtonStyle(kind: .primary))
@@ -186,7 +194,7 @@ struct ModuleDestinationsSheet: View {
             .foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button(tr("Scarta", "Discard")) { self.preview = nil }.buttonStyle(BeepbarButtonStyle())
+                Button(tr("Scarta", "Discard")) { dismissedPlanID = preview.id }.buttonStyle(BeepbarButtonStyle())
                     .disabled(isWorking)
                 Button(isWorking ? tr("Applicazione…", "Applying…") : tr("Conferma anteprima", "Confirm preview")) { showApplyConfirmation = true }
                     .buttonStyle(BeepbarButtonStyle(kind: .primary))
@@ -218,74 +226,32 @@ struct ModuleDestinationsSheet: View {
     private func beginEditing(_ row: ModulePathRuleRow, folder: String) {
         editingModuleID = row.moduleID
         self.folder = folder
-        preview = nil
+        dismissedPlanID = state?.plan?.id
         fieldFocused = true
     }
 
     private func submitPreview(for row: ModulePathRuleRow) {
         guard !isWorking, !folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        requestPreview(for: row, action: .set, folder: folder)
-    }
-
-    @MainActor private func reload() async {
-        isLoading = true
-        errorMessage = nil
-        do {
-            rows = try await authentication.modulePathRules(for: course)
-        } catch {
-            errorMessage = WeBeepAuthenticationController.moduleFolderErrorMessage(error)
-        }
-        isLoading = false
-    }
-
-    private func requestPreview(for row: ModulePathRuleRow, action: ModuleMoveAction, folder: String?) {
-        isWorking = true
-        errorMessage = nil
-        Task { @MainActor in
-            defer { isWorking = false }
-            do {
-                preview = try await authentication.previewModulePath(for: course, moduleID: row.moduleID, action: action, proposedFolder: folder)
-                editingModuleID = nil
-            } catch {
-                preview = nil
-                errorMessage = WeBeepAuthenticationController.moduleFolderErrorMessage(error)
-            }
-        }
+        send(.previewModuleFolder(moduleID: row.moduleID, folder: folder))
     }
 
     private func applyPreview() {
         guard let preview else { return }
-        isWorking = true
-        errorMessage = nil
-        Task { @MainActor in
-            defer { isWorking = false }
-            do {
-                try await authentication.applyModulePath(preview, for: course)
-                self.preview = nil
-                await reload()
-            } catch {
-                self.preview = nil
-                let message = WeBeepAuthenticationController.moduleFolderErrorMessage(error)
-                await reload()
-                errorMessage = message
-            }
-        }
+        send(.applyModuleFolder(planID: preview.id))
     }
 
     private func deleteRule() {
         guard let row = ruleToDelete else { return }
-        isWorking = true
-        errorMessage = nil
-        Task { @MainActor in
-            defer { isWorking = false; ruleToDelete = nil }
-            do {
-                try await authentication.deleteUnavailableModuleRule(for: course, moduleID: row.moduleID)
-                await reload()
-            } catch {
-                let message = WeBeepAuthenticationController.moduleFolderErrorMessage(error)
-                await reload()
-                errorMessage = message
-            }
+        send(.deleteModuleRule(moduleID: row.moduleID))
+        ruleToDelete = nil
+    }
+
+    private func send(_ command: EngineCommand) {
+        refusal = switch authentication.submitFolders(command) {
+        case .ok: nil
+        case .busy: tr("Un'altra operazione è in corso sulla cartella. Riprova tra poco.", "Another operation is running on the folder. Try again shortly.")
+        case .state where authentication.recoveryBlocked: ModulePathMigrationError.pendingRecovery.errorDescription
+        default: tr("Operazione non riuscita. Riprova.", "Operation failed. Try again.")
         }
     }
 }

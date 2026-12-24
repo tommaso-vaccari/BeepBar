@@ -182,6 +182,8 @@ struct OpeningProblem: Equatable {
             // Course identifiers can be shared by accounts; never carry their UI choices across owners.
             if owner != currentOwner {
                 collapsedWatchlistSections = []
+                // Course identifiers are shared: leaving the page later must not mark the next account's (#238).
+                openCourse = nil
                 if owner != nil {
                     closePlayer()
                     deck.enhancer?.removeAll()

@@ -109,7 +109,7 @@ struct EngineRecordingsTests {
         let session = Box(), listings = Box()
         let runner = FakeSyncRunner()
 
-        func launch() async -> (BeepbarEngine, EventRecorder) {
+        func launch(audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
             var platform = install.platform()
             let folder = install.storeFolder
             let (archive, session, listings, runner) = (archive, session, listings, runner)
@@ -121,7 +121,7 @@ struct EngineRecordingsTests {
                 historyDirectory: {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
-                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil })
+                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }
@@ -165,13 +165,96 @@ struct EngineRecordingsTests {
     }
 
     /// Signed in, with the list of the selected course: three lectures, all seen.
-    private func signedIn(_ setup: Setup) async -> (BeepbarEngine, EventRecorder) {
+    private func signedIn(_ setup: Setup, audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
         setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
-        let (engine, recorder) = await setup.launch()
+        let (engine, recorder) = await setup.launch(audio: audio)
         #expect(engine.submit(.recordings(.signIn)) == .ok)
         await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
         await engine.settleRecordings()
         return (engine, recorder)
+    }
+
+    // MARK: Enhanced audio
+
+    private func withAudio(_ body: (Setup, LiveAudioTests.World, BeepbarEngine, EventRecorder) async throws -> Void) async throws {
+        try await with { setup in
+            let world = LiveAudioTests.World()
+            defer { try? FileManager.default.removeItem(at: world.directory) }
+            setup.install.fakes.settings.set(.bool(true), for: RecordingsKey.enhancedAudio)
+            let (engine, recorder) = await signedIn(setup, audio: world.platform)
+            try await body(setup, world, engine, recorder)
+        }
+    }
+
+    @Test func enhancedAudioTakesOverWhereTheLectureIs() async throws {
+        try await withAudio { setup, world, engine, recorder in
+            #expect(engine.snapshot().recordings.enhancedAudio == EnhancedAudioChoice(kind: .levelled, kinds: [.levelled]))
+            #expect(engine.submit(.recordings(.setAudio(.isolated))) == .unsupported)
+            let gate = PlainGate()
+            world.hold("playlist", gate)
+            setup.archive.answerStream(.success(Self.stream()))
+            #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.phase == .ready }
+            let first = try #require(engine.snapshot().recordings.playback)
+            #expect(first.stream == Self.stream().url && first.audio == .preparing && !first.keepsPlace)
+            #expect(await run(.report(.paused, streamID: first.streamID, position: 100, duration: 240), engine, recorder) == nil)
+            gate.open()
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            let second = try #require(engine.snapshot().recordings.playback)
+            #expect(second.streamID > first.streamID && second.stream?.host == "127.0.0.1" && second.keepsPlace && second.startAt == 100)
+            #expect(world.seen.contains("out3"))
+            // Asked again for what is there already: the player is left alone.
+            #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.playback == second)
+
+            #expect(await run(.report(.paused, streamID: second.streamID, position: 130, duration: 240), engine, recorder) == nil)
+            #expect(await run(.setAudio(nil), engine, recorder) == nil)
+            await engine.settleRecordings()
+            let third = try #require(engine.snapshot().recordings.playback)
+            #expect(third.stream == first.stream && third.streamID > second.streamID && third.keepsPlace && third.startAt == 130 && third.audio == .original)
+            #expect(world.seen.last == "server stopped" && engine.snapshot().recordings.enhancedAudio?.kind == nil)
+            #expect(setup.archive.seen.filter { $0.hasSuffix(" a") }.count == 1, "Webex is not asked again")
+        }
+    }
+
+    @Test func audioThatCannotBeEnhancedStaysAsItIsUntilTheStudentAsksAgain() async throws {
+        try await withAudio { setup, world, engine, recorder in
+            world.refuse("playlist", ProgramFailed())
+            let first = try await playing("a", setup, engine, recorder)
+            await until(engine, recorder) { $0.playback?.audio == .failed }
+            let shown = try #require(engine.snapshot().recordings.playback)
+            #expect(shown.streamID == first.streamID && shown.stream == Self.stream().url)
+            world.refuse("playlist", nil)
+            #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            #expect(await run(.report(.closed, streamID: first.streamID, position: 100, duration: 240), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.playback == nil && world.seen.last == "server stopped")
+        }
+    }
+
+    /// A player that gives up on it goes on with Webex's stream; only an address Webex refuses needs a new one.
+    @Test func enhancedAudioThatBreaksOffGivesTheLectureBack() async throws {
+        try await withAudio { setup, world, engine, recorder in
+            _ = try await playing("a", setup, engine, recorder)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            var shown = try #require(engine.snapshot().recordings.playback)
+            #expect(await run(.playbackFailed(.recoverable, streamID: shown.streamID, position: 50), engine, recorder) == nil)
+            shown = try #require(engine.snapshot().recordings.playback)
+            #expect(shown.phase == .ready && shown.stream == Self.stream().url && shown.keepsPlace && shown.startAt == 50 && shown.audio == .original)
+
+            #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            shown = try #require(engine.snapshot().recordings.playback)
+            world.refuse("fetch 8", LiveAudioFetchError.refused(403))
+            #expect(await world.ask(shown.stream!.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
+            world.refuse("fetch 8", nil)
+            setup.archive.answerStream(.success(Self.stream("two")))
+            #expect(await run(.playbackFailed(.recoverable, streamID: shown.streamID, position: 60), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced && $0.playback?.streamID != shown.streamID }
+            #expect(setup.archive.seen.filter { $0 == "recover a" }.count == 1)
+            #expect(engine.snapshot().recordings.playback?.startAt == 60)
+        }
     }
 
     // MARK: Playback

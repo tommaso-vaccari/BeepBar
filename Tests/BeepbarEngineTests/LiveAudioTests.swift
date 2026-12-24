@@ -13,7 +13,7 @@ import WinSDK
 struct LiveAudioTests {
     private static let playlistURL = URL(string: "https://example.invalid/lecture/index.m3u8?token=synthetic")!
 
-    private final class World: @unchecked Sendable {
+    final class World: @unchecked Sendable {
         private let lock = NSLock()
         private var log: [String] = []
         private var refusals: [String: any Error] = [:]

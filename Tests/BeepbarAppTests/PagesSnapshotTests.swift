@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import SwiftUI
-import BeepbarEngine
+@testable import BeepbarEngine
 import Testing
 @testable import BeepbarCore
 @testable import BeepbarApp
@@ -15,8 +15,8 @@ extension ProbeHostedUI {
         ConflictRecord(id: UUID(), rootID: rootID, remoteID: path, relativePath: try RelativePath(path), incomingPath: try RelativePath(internal: ".beepbar/conflicts/\(UUID().uuidString)/x"), baseSHA256: "b", localSHA256: "l", remoteSHA256: "r", remoteRevision: "2", detectedAt: detectedAt, status: .open)
     }
 
-    private static func remoteChange(_ kind: RemoteChange.Kind, _ path: String, target: String?) throws -> RemoteChange {
-        RemoteChange(rootID: UUID(), courseID: 1, remoteID: path, kind: kind, relativePath: try RelativePath(path), targetPath: try target.map { try RelativePath($0) }, localSHA256: "l", isLocallyModified: true)
+    private static func remoteChange(_ kind: RemoteChange.Kind, _ path: String, target: String?, rootID: UUID = UUID()) throws -> RemoteChange {
+        RemoteChange(rootID: rootID, courseID: 1, remoteID: path, kind: kind, relativePath: try RelativePath(path), targetPath: try target.map { try RelativePath($0) }, localSHA256: "l", isLocallyModified: true)
     }
 
     private static func views<T: NSView>(of type: T.Type, in root: NSView) -> [T] {
@@ -69,8 +69,9 @@ extension ProbeHostedUI {
         let controller = shell.authentication
         let counts = [CourseSyncCount(courseID: 1, courseFolder: "Analisi", added: 1, updated: 0,
             items: [SyncedItem(id: "a", name: "Riepilogo.pdf", kind: .added)])]
-        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Date(),
-            added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)))
+        let summary = SyncCompletionSummary(completedAt: Date(),
+            added: 1, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0, perCourse: counts)
+        controller.setSyncStateForTesting(.synced(summary))
         let readsBefore = controller.choiceRecordReadsForTesting
         var refreshes: Int { controller.choiceRecordReadsForTesting - readsBefore }
         shell.router.go(.news)
@@ -81,8 +82,11 @@ extension ProbeHostedUI {
         #expect(refreshes == 1)
         #expect(shell.element(containing: "Riepilogo.pdf") != nil)
         #expect(Self.buttons(shell.window, titled: "Mantieni la mia").isEmpty)
-        controller.setConflictsForTesting([try Self.conflict("Analisi/Scelta.pdf"), try Self.conflict("Fisica/Note.pdf")],
-            remoteChanges: [try Self.remoteChange(.removed, "Chimica/Vecchio.pdf", target: nil)])
+        let rootID = shell.fixture.rootID
+        try await stagePendingChoices([try Self.conflict("Analisi/Scelta.pdf", rootID: rootID), try Self.conflict("Fisica/Note.pdf", rootID: rootID)],
+            changes: [try Self.remoteChange(.removed, "Chimica/Vecchio.pdf", target: nil, rootID: rootID)], in: shell.fixture)
+        // The engine's read set its own conflict state, without the injected summary.
+        controller.setSyncStateForTesting(.conflicts(2, summary))
         try await shell.settle { Self.buttons(shell.window, titled: "Mantieni la mia").count == 2 }
         let buttons = Self.buttons(shell.window, titled: "Mantieni la mia")
         #expect(buttons.count == 2)
@@ -165,9 +169,9 @@ extension ProbeHostedUI {
         let shell = try await MeasuredShell()
         defer { shell.close() }
         let controller = shell.authentication
-        let conflict = try Self.conflict("Analisi/esame.pdf")
-        let change = try Self.remoteChange(.moved, "Fisica/tema.pdf", target: "Fisica/Archivio/tema.pdf")
-        controller.setConflictsForTesting([conflict], remoteChanges: [change])
+        let conflict = try Self.conflict("Analisi/esame.pdf", rootID: shell.fixture.rootID)
+        let change = try Self.remoteChange(.moved, "Fisica/tema.pdf", target: "Fisica/Archivio/tema.pdf", rootID: shell.fixture.rootID)
+        try await stagePendingChoices([conflict], changes: [change], in: shell.fixture)
         let host = NSHostingView(rootView: NewsScreen(authentication: controller, router: shell.router))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -450,4 +454,17 @@ extension ProbeHostedUI {
         }
     }
 }
+}
+
+/// Real pending choices in the fixture's folder, read by the engine and then by the app: the engine
+/// refuses a choice it does not know.
+@MainActor func stagePendingChoices(_ conflicts: [ConflictRecord], changes: [RemoteChange], in fixture: UIFixture) async throws {
+    for conflict in conflicts { try await fixture.database.insertConflict(conflict) }
+    _ = try await fixture.database.reconcileRemoteChanges(rootID: fixture.rootID, courseIDs: Set(changes.map(\.courseID)), desired: changes)
+    let controller = fixture.controller
+    let engine = controller.engineHostForTesting.engine
+    await engine.reloadChoicesAfterRun()
+    await engine.choiceRuntime.reload?.value
+    await controller.settleEngineForTesting()
+    await controller.reloadPendingChoicesForTesting()
 }

@@ -19,6 +19,9 @@ extension AgentCLI {
         case .materials(let request): log("materials", ids: request.courseIDs.map { String($0) }, outcome: outcome)
         case .download(let request): log(request.dryRun ? "download dry-run" : "download", ids: request.ids, outcome: outcome)
         case .operations(let id, _): log("operations", ids: id.map { [$0.uuidString] } ?? [], outcome: outcome)
+        case .listConflicts: log("conflicts list", ids: [], outcome: outcome)
+        case .keepBoth(let id, let dryRun):
+            log(dryRun ? "conflicts resolve dry-run" : "conflicts resolve", ids: [PendingChoice.conflictID(id)], outcome: outcome)
         }
     }
 

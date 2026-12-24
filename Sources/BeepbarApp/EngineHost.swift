@@ -169,7 +169,7 @@ import Foundation
     /// Returns once the file action is over and the listing it asked for again has been read.
     func finishMaterialsAction() async {
         await settle()
-        await wait { !$0.materials.isBusy && $0.materials.loadingCourseID == nil }
+        await wait { !$0.materials.isBusy }
     }
 
     /// Returns once no journaled folder move is going.

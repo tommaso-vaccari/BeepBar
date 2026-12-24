@@ -193,6 +193,15 @@ public class TourTests
     }
 
     [Fact]
+    public void The_label_of_a_toolbar_is_under_it()
+    {
+        var hole = new RectangleF(272, 40, 1056, 80);
+        var places = Place(hole, TourStepsItemAnchor.Center, null, new TourLabel(new(1130, 60, 110, 40), new(170, 28), TourStepsItemTagsItemSide.Right, IsUnder: true));
+        Assert.Equal(new RectangleF(1130, 126, 170, 28), places.Labels.Single().Place);
+        Assert.False(places.Card.IntersectsWith(places.Labels.Single().Place));
+    }
+
+    [Fact]
     public void A_label_without_room_beside_its_element_goes_under_the_title_bar()
     {
         var (place, side) = Place(new(1096, 0, 44, 40), TourStepsItemAnchor.Leading, null, new TourLabel(new(1100, 4, 36, 32), new(190, 28), TourStepsItemTagsItemSide.Left)).Labels.Single();

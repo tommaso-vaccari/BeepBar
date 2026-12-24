@@ -366,7 +366,7 @@ internal sealed partial class TourOverlay : Grid
             threads[tag.Side == TourStepsItemTagsItemSide.Left ? 1 : 0].Visibility = Visibility.Collapsed;
             if (tag.Side == TourStepsItemTagsItemSide.Neutral) threads[1].Visibility = Visibility.Collapsed;
             view.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            labels.Add(new(target, new((float)view.DesiredSize.Width, (float)view.DesiredSize.Height), tag.Side, ByTarget: step.Scene == TourStepsItemScene.News));
+            labels.Add(new(target, new((float)view.DesiredSize.Width, (float)view.DesiredSize.Height), tag.Side, IsUnder: step.Scene is TourStepsItemScene.News or TourStepsItemScene.HelpMenu));
             there.Add((view, threads));
         }
         var places = TourLayout.Place(new((float)size.Width, (float)size.Height), hole, (float)(step.Kicker is null ? WideCard : CardWidth), Height, step.Anchor, labels);

@@ -14,7 +14,10 @@ namespace BeepBar.App;
 internal sealed class TourCheck
 {
     private readonly List<string> _failures = [];
+    private readonly List<bool> _demos = [];
     private int _opened;
+    private bool _isCalm = true;
+    private readonly TaskCompletionSource _demoOver = new();
 
     public TourHost Host { get; }
 
@@ -24,8 +27,8 @@ internal sealed class TourCheck
         context.Documents[(Model.Tour, 0)] = json.ReadToEnd();
         Host = new TourHost
         {
-            Read = () => context.Engine.Read<TourModel>(0, out var tour) == Status.Ok ? tour : null, Opened = () => _opened++, Demo = demo,
-            Ui = new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), Time = context.Time, IsCalm = true,
+            Read = () => context.Engine.Read<TourModel>(0, out var tour) == Status.Ok ? tour : null, Opened = () => _opened++, Demo = on => { demo(on); _demos.Add(on); if (!on) _demoOver.TrySetResult(); },
+            Ui = new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), Time = context.Time, IsCalm = () => _isCalm,
         };
     }
 
@@ -76,7 +79,20 @@ internal sealed class TourCheck
         Expect(pages.SequenceEqual([ShellPageKind.Home, ShellPageKind.Home, ShellPageKind.Home, ShellPageKind.Course, ShellPageKind.Course, ShellPageKind.Course, ShellPageKind.News, ShellPageKind.Settings, ShellPageKind.Home]), $"every step has its page: {string.Join(' ', pages)}");
         Expect(Find(view, "tour") is null && !view.IsDialogOpen, "at the end it is gone");
         Expect(session.Page == course && settings.Tab == SettingsTab.General, "the user is back on their page, with the settings as they were");
-        Expect(_opened == 1, "it says once that it opened");
+        Expect(_opened == 1, "it says that it opened");
+
+        // With its script, as long as the longest one: the palette that it shows and takes back.
+        _isCalm = false;
+        view.TryStartTour();
+        for (int step = 0; step < 7; step++) { await Quiet(view); Click(view, "tour.next"); }
+        await _demoOver.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Quiet(view);
+        Expect(_demos.SequenceEqual([true, false]) && settings.Shown!.Options.Palette == default, "the script shows another palette, and does not choose it");
+        Expect(Find(view, "tour.tag[1]") is { Opacity: 1, Visibility: Visibility.Visible }, "the labels have come");
+        (view.FindName("HelpButton") as Control)!.Focus(FocusState.Programmatic);
+        view.EndTour(back: true);
+        await Quiet(view);
+        _isCalm = true;
 
         view.TryStartTour();
         await Quiet(view);

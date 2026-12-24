@@ -4,8 +4,8 @@ using BeepBar.Core.Interop.Contract;
 namespace BeepBar.App;
 
 /// <summary>A label of the step: the element it speaks of, and its own size.</summary>
-/// <param name="ByTarget">Beside its element also when that is far from the edge of the cut-out.</param>
-internal readonly record struct TourLabel(RectangleF Target, SizeF Size, TourStepsItemTagsItemSide Side, bool ByTarget = false);
+/// <param name="IsUnder">Under the cut-out, below its element: a toolbar has no room beside it.</param>
+internal readonly record struct TourLabel(RectangleF Target, SizeF Size, TourStepsItemTagsItemSide Side, bool IsUnder = false);
 
 /// <param name="Labels">Where they are, and on which side of their element: neutral when there was no room beside it.</param>
 internal sealed record TourPlaces(RectangleF Card, IReadOnlyList<(RectangleF Place, TourStepsItemTagsItemSide Side)> Labels);
@@ -77,7 +77,8 @@ internal static class TourLayout
     private static (RectangleF Place, TourStepsItemTagsItemSide Side) Beside(TourLabel label, RectangleF? hole, RectangleF view)
     {
         var (target, size) = (label.Target, label.Size);
-        var edge = label.ByTarget || hole is null ? target : hole.Value;
+        var edge = hole ?? target;
+        if (label.IsUnder) return (Inside(new(new PointF(target.X, edge.Bottom + Gap), size), view), TourStepsItemTagsItemSide.Neutral);
         float y = target.Y + (target.Height - size.Height) / 2;
         if (label.Side == TourStepsItemTagsItemSide.Left && edge.Right + size.Width <= view.Right) return (Inside(new(new PointF(edge.Right, y), size), view), label.Side);
         if (label.Side == TourStepsItemTagsItemSide.Right && edge.X - size.Width >= view.X) return (Inside(new(new PointF(edge.X - size.Width, y), size), view), label.Side);

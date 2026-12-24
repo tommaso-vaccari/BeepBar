@@ -24,7 +24,7 @@ internal sealed class TourHost
     public required IUiDispatcher Ui { get; init; }
     public TimeProvider Time { get; init; } = TimeProvider.System;
     /// <summary>Null asks Windows whether it shows animations.</summary>
-    public bool? IsCalm { get; init; }
+    public Func<bool>? IsCalm { get; init; }
 }
 
 /// <summary>The guided tour in the window: its pages, the elements it points at, and the way back (#480).</summary>
@@ -52,7 +52,7 @@ internal sealed partial class ShellView
         _beforeTour = (page, _settings.Tab, FocusManager.GetFocusedElement(XamlRoot) is DependencyObject at ? AutomationProperties.GetAutomationId(at) : "");
         SearchFlyout.Hide();
         var windows = new UISettings();
-        _tour = new TourState(tour, host.Time, host.Ui, () => host.IsCalm ?? !windows.AnimationsEnabled);
+        _tour = new TourState(tour, host.Time, host.Ui, () => host.IsCalm?.Invoke() ?? !windows.AnimationsEnabled);
         _tourOverlay = new TourOverlay(_tour, (int)tour.FinaleIndex - 1, _text, Look.Of(this), TourTargets);
         _tour.Changed += frame =>
         {

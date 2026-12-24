@@ -4,8 +4,9 @@ import Foundation
 
 struct BackgroundActivityRegistration {
     let invalidate: () -> Void
-    /// The system asks background work to wait (`NSBackgroundActivityScheduler.shouldDefer`).
-    let shouldDefer: () -> Bool
+    /// The system's `NSBackgroundActivityScheduler.shouldDefer`: true when it wants background
+    /// work to yield. Registrations that never defer (tests) keep the default.
+    var shouldDefer: () -> Bool = { false }
 }
 
 typealias ScheduleBackgroundActivity = (TimeInterval, @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration

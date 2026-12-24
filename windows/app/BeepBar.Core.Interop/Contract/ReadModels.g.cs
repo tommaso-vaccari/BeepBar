@@ -306,7 +306,7 @@ public sealed record NewsModel(
     public static int ModelId => Model.News;
 }
 
-public enum NotificationsItemsItemKind { Conflicts, NewMaterials, ExcludedUpdates, AuthenticationExpired, ServiceUnavailable, IncompatibleResponse, PartialSync, NewRecordings, RecordingsSignInExpired }
+public enum NotificationsItemsItemKind { Conflicts, NewMaterials, ExcludedUpdates, AgentKeptBoth, AuthenticationExpired, ServiceUnavailable, IncompatibleResponse, PartialSync, NewRecordings, RecordingsSignInExpired }
 
 public enum NotificationsItemsItemDestination { Conflicts, Activity, Home, Recordings }
 

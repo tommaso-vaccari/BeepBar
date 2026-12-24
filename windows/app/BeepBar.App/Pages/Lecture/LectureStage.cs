@@ -339,12 +339,18 @@ internal sealed partial class LectureStage : UserControl
     private void FillAudio(MenuFlyout menu)
     {
         menu.Items.Clear();
-        if (_page?.Audio is not { } audio) return;
+        foreach (var item in AudioItems()) menu.Items.Add(item);
+    }
+
+    /// <summary>Off and the kinds this PC has, for the button here and for the menu of the page.</summary>
+    internal IEnumerable<RadioMenuFlyoutItem> AudioItems()
+    {
+        if (_page?.Audio is not { } audio) yield break;
         foreach (var kind in audio.Kinds.Prepend(AudioKind.Off))
         {
             var item = new RadioMenuFlyoutItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
             item.Click += (_, _) => _session.SetAudio(kind);
-            menu.Items.Add(item);
+            yield return item;
         }
     }
 

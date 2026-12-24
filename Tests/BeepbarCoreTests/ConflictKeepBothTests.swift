@@ -232,6 +232,36 @@ struct ConflictKeepBothTests {
         try await fixture.expectUntouched()
     }
 
+    @Test(arguments: [nil, "changed"] as [String?])
+    func aPreviewFailsAsTheRealRunWouldWithoutMoodlesStoredVersion(_ rewritten: String?) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let artifact = fixture.root.appending(path: fixture.conflict.incomingPath.value)
+        if let rewritten { try Data(rewritten.utf8).write(to: artifact) } else { try FileManager.default.removeItem(at: artifact) }
+        let resolver = fixture.resolver()
+        let hash = try #require(fixture.conflict.localSHA256)
+
+        await #expect(throws: FileStoreError.invalidStage) {
+            _ = try await resolver.previewKeepBoth(id: fixture.conflict.id, rootID: fixture.rootID, owner: fixture.owner, expectedLocalSHA256: hash)
+        }
+        await #expect(throws: FileStoreError.invalidStage) { _ = try await fixture.keepBoth(resolver) }
+        #expect(fixture.names() == ["notes.txt"])
+    }
+
+    @Test func aPreviewNeedsNoTurnAtTheFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let gate = RootOperationGate()
+        let resolver = ConflictResolver(database: fixture.database, fileStore: fixture.store, gate: gate)
+        let other = try await gate.acquire(.resolving(UUID()))
+        let hash = try #require(fixture.conflict.localSHA256)
+
+        let outcome = try await resolver.previewKeepBoth(id: fixture.conflict.id, rootID: fixture.rootID, owner: fixture.owner, expectedLocalSHA256: hash)
+
+        #expect(outcome == .kept(copies: [try RelativePath("Course/notes (1).txt")]))
+        await other.release()
+    }
+
     private struct Fixture {
         let root: URL
         let rootID = UUID()

@@ -90,6 +90,12 @@ struct RunHarness {
         }
     }
 
+    /// Returns once the actor has refused a command with `status`, also when a later publish (a run's progress)
+    /// already replaced the refusal: `until { $0.lastRejection == … }` would then wait for ever.
+    func untilRefused(_ status: EngineStatus) async {
+        await until { $0.lastRejection == status || tap.rejections.contains(status) }
+    }
+
     var snapshot: EngineSnapshot { engine.snapshot() }
     var phase: EngineSyncState { snapshot.sync.phase }
 

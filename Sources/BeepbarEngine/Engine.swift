@@ -557,6 +557,7 @@ public actor BeepbarEngine {
             defer { intake.endWork() }
             await self?.retireAfterGoneCredential()
             await self?.retryRecordingsDeletions()
+            await self?.sweepLeftoverAudio()
             await self?.launchCourses()
             await self?.restoreSyncResult()
         })

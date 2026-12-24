@@ -30,7 +30,6 @@ struct EnhancedAudioRuntime {
     var stopping: Task<Void, Never>?
     /// The lessons whose audio it could not enhance: only the student's choice tries again.
     var failed: Set<String> = []
-    var isSwept = false
 }
 
 /// The Mac's switch (`RecordingsController.runEnhancedSwitch`): Webex's own stream starts at once, the pieces around the
@@ -73,6 +72,17 @@ extension BeepbarEngine {
         return CourseOutcome()
     }
 
+    /// At launch: the pieces a BeepBar that was cut off, or could not delete them, left behind. Only what is there
+    /// now goes, and only while there has been no session: a later one makes a folder with a new name.
+    func sweepLeftoverAudio() {
+        guard let directory = platform.recordings?.liveAudio?.directory, recordingsRuntime.audio.session == nil, recordingsRuntime.audio.stopping == nil,
+              let left = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil), !left.isEmpty else { return }
+        // `stopping`, so that shutdown waits for it.
+        recordingsRuntime.audio.stopping = Task.detached(priority: .utility) {
+            for url in left { try? FileManager.default.removeItem(at: url) }
+        }
+    }
+
     /// Once Webex's stream is in the player.
     func startAudio() {
         guard let kind = enhancedAudioChoice?.kind, Self.enhancedAudioKinds.contains(kind), let platform = platform.recordings?.liveAudio,
@@ -80,11 +90,6 @@ extension BeepbarEngine {
         guard !recordingsRuntime.audio.failed.contains(playback.identity) else {
             state.recordings.playback?.audio = .failed
             return
-        }
-        if !recordingsRuntime.audio.isSwept {
-            // What a BeepBar that was cut off left behind.
-            try? FileManager.default.removeItem(at: platform.directory)
-            recordingsRuntime.audio.isSwept = true
         }
         recordingsRuntime.audio.serial += 1
         let serial = recordingsRuntime.audio.serial

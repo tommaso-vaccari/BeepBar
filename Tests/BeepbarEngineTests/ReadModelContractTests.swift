@@ -253,12 +253,14 @@ struct ReadModelContractTests {
             return items.count
         }
         var inputs = Fx.homeInputs
+        inputs.newFiles = [:]
         inputs.recentFiles = [101: (0..<8).map { Fx.material("r\($0)", "a/f\($0).pdf", ageHours: Double($0)) }]
         let none = ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [:] }, inputs: inputs)!
         #expect(rows(none, "fileRows") == 6 && rows(none, "otherFileRows") == 0)
         #expect(rows(ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [:]; $0.choices.items = Fx.choices }, inputs: inputs)!, "fileRows") == 5)
         // With one new file, the list tops up to 5 with recent files that are not new.
-        let some = ReadModels.build(.home, snapshot: Fx.snapshot { $0.materials.files = [101: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)]] }, inputs: inputs)!
+        inputs.newFiles = [101: NewFiles(count: 1, first: [Fx.material("r0", "a/f0.pdf", .new, ageHours: 1)])]
+        let some = ReadModels.build(.home, snapshot: Fx.snapshot(), inputs: inputs)!
         #expect(rows(some, "fileRows") == 1 && rows(some, "otherFileRows") == 4)
         #expect(!some.compact().contains("\"otherFileRows\":[{\"courseId\":101,\"file\":{\"id\":\"r0\""))
     }

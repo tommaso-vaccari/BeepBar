@@ -22,9 +22,9 @@
     "isEnabled": false,
     "access": "off",
     "signInProblem": null,
+    "enhancedAudio": null,
     "email": null,
     "sessionExpiresAt": null,
-    "canForgetStudyData": false,
-    "enhancedAudio": null
+    "canForgetStudyData": false
   }
 }

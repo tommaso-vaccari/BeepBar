@@ -101,12 +101,12 @@ extension ReadModels {
         .object([
             ("isEnabled", .bool(s.recordings.isEnabled)), ("access", .string(s.recordings.access.rawValue)),
             ("signInProblem", .string(s.recordings.signInProblem?.message.text(for: s.language))),
-            ("email", .string(s.recordings.email?.value)),
-            ("sessionExpiresAt", .date(s.recordings.access == .ready ? s.recordings.sessionExpiresAt : nil)),
-            ("canForgetStudyData", .bool(s.recordings.canForgetStudyData)),
             ("enhancedAudio", s.recordings.enhancedAudio.map { audio in
                 .object([("choice", .string(audio.kind?.rawValue ?? "off")), ("kinds", .array(audio.kinds.map { .string($0.rawValue) }))])
             } ?? .null),
+            ("email", .string(s.recordings.email?.value)),
+            ("sessionExpiresAt", .date(s.recordings.access == .ready ? s.recordings.sessionExpiresAt : nil)),
+            ("canForgetStudyData", .bool(s.recordings.canForgetStudyData)),
         ])
     }
 

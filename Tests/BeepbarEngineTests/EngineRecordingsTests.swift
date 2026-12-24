@@ -130,7 +130,11 @@ struct EngineRecordingsTests {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
-                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil }, liveAudio: audio)
+                }, profileEmail: { id, _ in
+                    archive.note("profile")
+                    await archive.profile?.wait()
+                    return id == 1 ? "nome.cognome@mail.polimi.it" : nil
+                }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }

@@ -123,6 +123,8 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var studyProblem: BilingualText?
     public internal(set) var canEditStudy = false
     public internal(set) var canAddLessons = false
+    /// `nil` without ffmpeg.
+    public internal(set) var enhancedAudio: EnhancedAudioChoice?
     /// The Polimi address for the Webex sign-in: the student's, or the one in the WeBeep profile. Personal: never logged.
     /// `nil` also until something needed it (`showAccount`).
     public internal(set) var email: PolimiEmail?
@@ -130,8 +132,6 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var sessionExpiresAt: Date?
     /// The account is known, whatever the switch says: what it studied can be forgotten.
     public internal(set) var canForgetStudyData = false
-    /// `nil` without ffmpeg.
-    public internal(set) var enhancedAudio: EnhancedAudioChoice?
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
     /// The last link asked for. `nil` again when the search was cut short.

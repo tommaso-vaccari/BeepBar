@@ -96,22 +96,14 @@ extension BeepbarEngine {
         guard platform.recordings != nil else { return }
         defer {
             state.recordings.isEnabled = areRecordingsOn
-            state.recordings.canForgetStudyData = knownRecordingsOwner != nil
             state.recordings.enhancedAudio = enhancedAudioChoice
+            state.recordings.canForgetStudyData = knownRecordingsOwner != nil
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
         guard identity != recordingsRuntime.identity else { return }
-        stopRecordingsWork()
-        stopAudio()
-        recordingsRuntime.audio.failed = []
-        state.recordings = RecordingsSnapshot()
-        recordingsRuntime.playback = nil
-        recordingsRuntime.checkpoints.forget() // never written for another account
-        recordingsRuntime.links.removeAll()
-        recordingsRuntime.email = nil
-        (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
-        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        clearRecordings()
+        forgetAddress()
         recordingsRuntime.identity = identity
         guard let identity else { return }
         if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
@@ -207,8 +199,8 @@ extension BeepbarEngine {
         while let worker = recordingsRuntime.worker { await worker.value }
         await recordingsRuntime.retired?.value
         await recordingsRuntime.closing?.value
-        await recordingsRuntime.lookup?.value
         await recordingsRuntime.audio.stopping?.value
+        await recordingsRuntime.lookup?.value
         // One write can ask for another: what is done is also seen.
         var last: Task<Void, Never>?
         while let write = recordingsRuntime.writes, write != last {

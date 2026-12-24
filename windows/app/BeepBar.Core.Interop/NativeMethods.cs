@@ -49,6 +49,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_engine_sync_cancel(nint engine);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_choice_resolve(nint engine, string choiceId, int option);
+    [LibraryImport(Dll)] internal static partial int beepbar_recovery_retry(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_recovery_abandon_moves(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_root_confirm(nint engine, long confirmationId);
     [LibraryImport(Dll)] internal static partial int beepbar_organize_open(nint engine, long courseId, int restore);
     [LibraryImport(Dll)] internal static partial int beepbar_organize_preview(nint engine, int layout, int moveEditedFiles);
     [LibraryImport(Dll)] internal static partial int beepbar_organize_back(nint engine);

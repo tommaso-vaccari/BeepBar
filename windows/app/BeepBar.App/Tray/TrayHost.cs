@@ -23,7 +23,8 @@ internal sealed partial class TrayHost : IDisposable
     private readonly DispatcherQueueTimer _retry;
     private readonly Func<string, string> _text;
     private readonly Func<TrayHost, FrameworkElement> _content;
-    private readonly Action _open, _sync, _quit;
+    private readonly Action _open, _sync, _quit, _ask;
+    private readonly Func<string?> _notice;
     private readonly IconClicks _clicks = new(TimeProvider.System);
     private int _attempts;
     private TrayModel? _model;
@@ -44,9 +45,9 @@ internal sealed partial class TrayHost : IDisposable
     /// <summary>The panel is about to show, or was dismissed: its content follows the engine only in between.</summary>
     public event Action? PanelOpening, PanelClosed;
 
-    public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit)
+    public TrayHost(nint window, Func<string, string> text, Func<TrayHost, FrameworkElement> content, Action open, Action sync, Action quit, Func<string?> notice, Action ask)
     {
-        (_text, _content, _open, _sync, _quit) = (text, content, open, sync, quit);
+        (_text, _content, _open, _sync, _quit, _notice, _ask) = (text, content, open, sync, quit, notice, ask);
         _icon = new NativeTrayIcon(window, "BeepBar", () => Queue(Clicked), () => _queue.TryEnqueue(ShowMenu), TrayState.IconFile(TrayIcon.Idle, null))
         {
             Lost = () => { _attempts = 0; _retry!.Start(); },
@@ -245,11 +246,12 @@ internal sealed partial class TrayHost : IDisposable
     {
         if (_disposed) return;
         Hide();
-        switch (_icon.ShowMenu(_text("open_beepbar_769d77"), _text("sync_now_875b23"), _text("quit_beepbar_337fc3"), TrayState.CanSync(_model)))
+        switch (_icon.ShowMenu(_text("open_beepbar_769d77"), _text("sync_now_875b23"), _text("quit_beepbar_337fc3"), TrayState.CanSync(_model), _notice()))
         {
             case 1: _open(); break;
             case 2: _sync(); break;
             case 3: _quit(); break;
+            case 4: _ask(); break;
         }
     }
 

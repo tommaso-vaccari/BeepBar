@@ -37,6 +37,7 @@ public class ParityFixtureTests
                     Model.PendingChoices => ContractJson.Parse<PendingChoicesModel>(json),
                     Model.Organize => ContractJson.Parse<OrganizeModel>(json),
                     Model.ModuleFolders => ContractJson.Parse<ModuleFoldersModel>(json),
+                    Model.Root => ContractJson.Parse<RootModel>(json),
                     Model.Notifications => ContractJson.Parse<NotificationsModel>(json),
                     _ => throw new InvalidOperationException($"Check model {model} here."),
                 };

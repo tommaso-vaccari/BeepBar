@@ -20,10 +20,9 @@ let package = Package(
         .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift", "CWinFilesystem"]),
         // Still excluded:
         //  - InstallHashReuseTests, TrashWithoutHardLinksTests: they test how the POSIX FileStore reuses a hash before
-        //    `RENAME_SWAP` and trashes through a hard link. The Windows FileStore does neither (#509);
-        //  - RemoteDownloaderTests: BSD-socket loopback fixture and POSIX file calls need a Winsock port (#510).
+        //    `RENAME_SWAP` and trashes through a hard link. The Windows FileStore does neither (#509).
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
-            "InstallHashReuseTests.swift", "RemoteDownloaderTests.swift", "TrashWithoutHardLinksTests.swift",
+            "InstallHashReuseTests.swift", "TrashWithoutHardLinksTests.swift",
         ]),
     ]
 )

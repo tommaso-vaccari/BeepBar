@@ -16,8 +16,9 @@ internal sealed record PanelContent(PanelModel Model, PanelDetail? Detail, long?
 /// <param name="load">Reads the preferences, when the panel first opens.</param>
 /// <param name="perform">Does what a click asks for; false when it could not and opened BeepBar instead.</param>
 /// <param name="hide">Closes the panel.</param>
+/// <param name="folder">What the courses folder needs from the user.</param>
 internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder builder, Func<PanelPreferences> load, Action<PanelPreferences> save,
-    Func<PanelAction, bool> perform, Action hide)
+    Func<PanelAction, bool> perform, Action hide, Func<FolderNotice?>? folder = null)
 {
     private readonly Dictionary<long, CourseModel?> _courses = [];
     private PanelPreferences? _look;
@@ -99,7 +100,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
 
     private void Refresh()
     {
-        var source = new PanelModel.Source(Read<TrayModel>(), Read<HomeModel>(), Read<SyncStatusModel>(), _settings, Course);
+        var source = new PanelModel.Source(Read<TrayModel>(), Read<HomeModel>(), Read<SyncStatusModel>(), _settings, Course, folder?.Invoke());
         var model = builder.Build(source, _undo);
         // A course that has nothing left to do here opens its page instead.
         if (_expanded is { } id && !model.Courses.Any(course => course.Id == id && !course.OpensPage)) _expanded = null;

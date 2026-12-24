@@ -11,6 +11,7 @@ internal sealed class OnboardingHost
 {
     /// <summary>Null when the user cancels.</summary>
     public required Func<Task<string?>> PickFolder { get; init; }
+    /// <summary>Only for a Core that cannot ask about the folder itself.</summary>
     public required Func<string, Task<bool>> HasFiles { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
     /// <summary>The university changed: a sign-in that is still open belongs to the one before, and so would its token.</summary>
@@ -20,7 +21,8 @@ internal sealed class OnboardingHost
 
 /// <param name="Folder">Without the user's own folder in front, null when none is chosen.</param>
 /// <param name="FolderProblem">Why the last folder was not taken, or may not be once there is an account.</param>
-internal sealed record OnboardingPage(int Step, MoodleSite Site, bool CanChooseSite, string? Folder, string? FolderProblem,
+/// <param name="Confirm">What the button says that answers the question in <paramref name="FolderProblem"/>, null without one.</param>
+internal sealed record OnboardingPage(int Step, MoodleSite Site, bool CanChooseSite, string? Folder, string? FolderProblem, string? Confirm,
     bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem)
 {
     public const int Steps = 3;
@@ -43,6 +45,8 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     /// <summary>The folder was taken before the engine could know whose files are in it.</summary>
     private bool _isTooEarly;
     private bool _picking, _signInFailed;
+    /// <summary>What the engine asks or says about the folder.</summary>
+    private RootModel? _asked;
 
     /// <summary>As on the Mac: nobody with a folder is asked again, and it is not remembered as missing if the folder goes away.</summary>
     /// <returns>Null when the engine cannot say.</returns>
@@ -127,8 +131,17 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         // The engine does not take a folder with files that are not its own, and says nothing (#621). Before the sign-in it
         // takes every folder, and only then finds out.
         bool isTooEarly = _shown?.IsConnected != true;
-        if (status != Status.Ok || !await host.HasFiles(folder) || _picked != folder || _notTaken is not null) return;
+        if (_asked is not null || status != Status.Ok || !await host.HasFiles(folder) || _picked != folder || _notTaken is not null) return;
         (_notTaken, _isTooEarly) = (FolderHasFiles, isTooEarly);
+        Refresh();
+    }
+
+    /// <summary>The folder with files in it is the right one.</summary>
+    public void ConfirmFolder()
+    {
+        if (_shown?.Confirm is null || _asked?.Prompt?.ConfirmationId is not { } id) return;
+        // An answer that came too late changes nothing: the page shows what is asked now.
+        _notTaken = engine()?.ConfirmRoot(id) == Status.Busy ? FolderBusy : null;
         Refresh();
     }
 
@@ -154,8 +167,10 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         var settings = Read<SettingsModel>(engine());
         var account = Read<AccountModel>(engine());
         (_root, _rootError) = (settings?.RootPath is { Length: > 0 } root ? root : null, Read<CoursesModel>(engine())?.RootError);
+        _asked = Read<RootModel>(engine());
         bool connected = account?.State == AccountState.Connected, busy = account?.IsAuthenticating == true;
-        var page = new OnboardingPage(_step, MoodleSite.With(settings?.MoodleSite), account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(), connected, busy,
+        var page = new OnboardingPage(_step, MoodleSite.With(settings?.MoodleSite), account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(),
+            _asked?.Prompt is { ConfirmationId: not null } question ? question.Actions.FirstOrDefault(action => action.Kind == RootPromptActionsItemKind.Confirm)?.Title : null, connected, busy,
             !connected ? T("needed_to_download_your_materials_598721") : account!.DisplayName is { Length: > 0 } name ? text("connected_as_fff934", [name]) : T("account_connected_ec2ace"),
             connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null);
         if (page == _shown) return;
@@ -163,6 +178,15 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
     }
 
     private string? FolderProblem()
+    {
+        string? refused = Refused();
+        if (_asked?.Prompt is not { } asked) return refused;
+        // The question names its folder, so it can stand under the reason of another one.
+        if (asked.ConfirmationId is not null) return refused is null ? asked.Message : $"{refused}\n{asked.Message}";
+        return refused ?? $"{asked.Title}. {asked.Message}";
+    }
+
+    private string? Refused()
     {
         bool isInUse = _picked is not null && string.Equals(_picked, _root, StringComparison.OrdinalIgnoreCase);
         // At the account only the folder in use matters, not another one that was refused.

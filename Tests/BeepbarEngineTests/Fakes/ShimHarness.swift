@@ -25,6 +25,8 @@ final class ShimHarness: @unchecked Sendable {
     let runner = FakeSyncRunner()
     /// Set before `create`; the file commands are unsupported otherwise.
     var materials: (any MaterialsStore)?
+    /// Set before `create`; the organize commands are unsupported otherwise.
+    var folders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
     let settingsFile = CountingSettingsFile()
@@ -45,7 +47,8 @@ final class ShimHarness: @unchecked Sendable {
             clock: fakes.clock, log: fakes.log, network: hostNetwork ?? fakes.network, power: hostPower ?? fakes.power, credentials: fakes.credentials,
             settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
             courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
-            syncRunner: { [runner] _ in runner }, materials: materials)
+            syncRunner: { [runner] _ in runner }, materials: materials,
+            courseFolders: folders)
     }
 
     func create() throws -> UnsafeMutableRawPointer {

@@ -82,6 +82,8 @@ static void *const exported[] = {
     (void *)beepbar_course_set_color, (void *)beepbar_course_reset_colors, (void *)beepbar_course_set_list_visible,
     (void *)beepbar_course_show_files, (void *)beepbar_file_rename,
     (void *)beepbar_file_move, (void *)beepbar_file_trash, (void *)beepbar_file_download_again, (void *)beepbar_file_undo,
+    (void *)beepbar_organize_open, (void *)beepbar_organize_preview, (void *)beepbar_organize_back,
+    (void *)beepbar_organize_apply, (void *)beepbar_organize_close,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
     (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
@@ -197,6 +199,19 @@ int main(int argc, char **argv) {
     CHECK(beepbar_file_trash(engine, 1, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_file_download_again(engine, 1, "id") == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_file_undo(engine) == BEEPBAR_E_NOT_SIGNED_IN);
+
+    /* Organize: supported here (the folders are wired), refused without an account, and no sheet is open. */
+    CHECK(beepbar_organize_open(engine, 1, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_organize_open(engine, 1, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_organize_preview(engine, 3, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_organize_preview(engine, BEEPBAR_LAYOUT_WEEK, 1) == BEEPBAR_E_STATE);
+    CHECK(beepbar_organize_back(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_organize_apply(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_organize_apply(engine, 1) == BEEPBAR_E_STATE);
+    CHECK(beepbar_organize_close(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_ORGANIZE, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"sheet\":null") != NULL);
+    beepbar_string_free(json);
 
     /* Sync runs: none can start without an account, and cancelling nothing is OK. */
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_OK && json != NULL);

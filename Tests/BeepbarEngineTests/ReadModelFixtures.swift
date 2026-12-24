@@ -1,4 +1,4 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 
@@ -127,6 +127,36 @@ enum Fx {
         Entry(model: model, state: state, arg: arg, json: ReadModels.build(model, arg: arg, snapshot: s, inputs: inputs)!)
     }
 
+    /// A plan of course 101 (folder NAML) by week. Paths are from the sync folder, as Core gives them.
+    static func organizePlan(
+        _ layout: CourseLayout = .week,
+        moves: [(from: String, to: String)] = [
+            ("Slides/lezione-1.pdf", "Settimana 01/lezione-1.pdf"), ("Slides/lezione-2.pdf", "Settimana 01/lezione-2.pdf"),
+            ("Esercizi/es1.zip", "Settimana 01/es1.zip"), ("Slides/note.ipynb", "Settimana 01/note.ipynb"), ("Slides/lezione-10.pdf", "Settimana 10/lezione-10.pdf"),
+        ],
+        unmoved: [String] = ["programma.pdf", "Esercizi/miei appunti.md", "Settimana 01/es0.pdf"], waiting: Int = 0, kept: Int = 0, sameWeek: Bool = false
+    ) -> CourseLayoutPreview {
+        func path(_ inside: String) -> RelativePath { try! RelativePath("NAML/" + inside) }
+        let rootID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        return CourseLayoutPreview(
+            rootID: rootID, courseID: 101, layout: layout, moveEditedFiles: true,
+            files: moves.enumerated().map { .init(remoteID: "r\($0.offset)", oldPath: path($0.element.from), newPath: path($0.element.to), isEdited: false) },
+            trackedCount: moves.count + unmoved.count, waitingForAChoice: (0..<waiting).map { path("w\($0).pdf") }, keptEdited: (0..<kept).map { path("k\($0).pdf") },
+            datesDoNotSeparateWeeks: sameWeek, unmoved: unmoved.map(path),
+            move: PendingLayoutMove(id: rootID, rootID: rootID, courseID: 101, layout: layout, files: []), weekFolders: [:], fingerprint: "")
+    }
+
+    static func organize(_ language: AppLanguage = .italian, _ edit: (inout OrganizeSnapshot) -> Void) -> EngineSnapshot {
+        snapshot(language: language) { s in
+            var sheet = OrganizeSnapshot(courseID: 101, folder: "NAML")
+            sheet.isLoading = false
+            sheet.canPlan = true
+            sheet.moduleNames = ["Slides", "Esercizi"]
+            edit(&sheet)
+            s.organize = sheet
+        }
+    }
+
     static var catalog: [Entry] {
         var out: [Entry] = []
         // HOME: AppHome / WinHome; HomeNoNew: WinHomeNoNew; Marked: AppMarked / WinMarked (#405 tick, #438 watchlist).
@@ -231,6 +261,21 @@ enum Fx {
         out.append(entry(.notifications, "Multiple", snapshot { s in s.notifications.items = [first, second, third]; s.notifications.lastID = 3 }))
         // After the host acknowledged ids 1 and 2: the engine drops them and keeps `lastId`.
         out.append(entry(.notifications, "Acknowledged", snapshot { s in s.notifications.items = [third]; s.notifications.lastID = 3 }))
+        // ORGANIZE (#658): the steps of AppSheetOrganize and AppOrganize2 to 4. No board shows a closed sheet, the
+        // first read or a problem.
+        out.append(entry(.organize, "Closed", snapshot()))
+        out.append(entry(.organize, "Loading", organize { $0.isLoading = true; $0.canPlan = false; $0.moduleNames = [] }))
+        out.append(entry(.organize, "SheetOrganize", organize { _ in }))
+        for (state, language) in [("Organize2", AppLanguage.italian), ("Organize2English", .english)] {
+            out.append(entry(.organize, state, organize(language) {
+                $0.step = .preview; $0.target = .week; $0.plan = organizePlan(waiting: 1, kept: 2, sameWeek: true); $0.planID = 3
+            }))
+        }
+        out.append(entry(.organize, "OrganizeProblem", organize { $0.step = .preview; $0.target = .week; $0.problem = OrganizeCopy.stale; $0.canPlan = false; $0.moduleNames = [] }))
+        out.append(entry(.organize, "Organize3", organize {
+            $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
+        }))
+        out.append(entry(.organize, "Organize4", organize { $0.step = .done; $0.current = .week; $0.target = .week; $0.movedFiles = 5; $0.previous = .webeep }))
         return out
     }
 }

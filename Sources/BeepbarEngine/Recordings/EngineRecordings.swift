@@ -243,7 +243,7 @@ extension BeepbarEngine {
             platform.settings.set(nil, for: RecordingsKey.emailDeclined)
         }
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
-        if let owner { forgetAddedProgress(owner: owner) }
+        forgetAddedProgress(owner: owner)
         forgetHistory(keepsPlaces: keepsPlaces)
         discardRecordingsSession()
     }
@@ -1194,11 +1194,17 @@ extension BeepbarEngine {
     }
 
     /// The progress of an added lesson is in the lesson, not in the history that is deleted.
-    private func forgetAddedProgress(owner: Int) {
-        guard case .data(let data)? = platform.settings.value(RecordingsKey.added(owner)),
-              let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { return }
-        let forgotten = saved.forgettingProgress()
-        guard forgotten != saved, let encoded = try? PropertyListEncoder().encode(forgotten) else { return }
-        platform.settings.set(.data(encoded), for: RecordingsKey.added(owner))
+    /// The progress saved inside every account's added lessons, keeping the lessons (4.0.x `forgetManualProgress`): it is not in
+    /// the history whose namespace rotates. `owner`'s also where the store cannot list its keys. What can't be read stays.
+    private func forgetAddedProgress(owner: Int?) {
+        var keys = Set(platform.settings.keys(withPrefix: RecordingsKey.addedPrefix) ?? [])
+        if let owner { keys.insert(RecordingsKey.added(owner)) }
+        for key in keys {
+            guard case .data(let data)? = platform.settings.value(key),
+                  let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { continue }
+            let forgotten = saved.forgettingProgress()
+            guard forgotten != saved, let encoded = try? PropertyListEncoder().encode(forgotten) else { continue }
+            platform.settings.set(.data(encoded), for: key)
+        }
     }
 }

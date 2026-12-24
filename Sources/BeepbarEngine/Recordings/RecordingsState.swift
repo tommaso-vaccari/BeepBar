@@ -197,7 +197,8 @@ enum RecordingsKey {
     /// The account whose student removed the address: the one of the WeBeep profile is not taken again.
     static let emailDeclined = prefix + "recordings-email-declined.v1"
     static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
-    static func added(_ owner: Int) -> String { prefix + "recordings-manual.v1.\(owner)" }
+    static let addedPrefix = prefix + "recordings-manual.v1."
+    static func added(_ owner: Int) -> String { addedPrefix + String(owner) }
 }
 
 /// One account's counts and next lectures, by "code-year" (4.0.x `StoredWatchSummaries`).

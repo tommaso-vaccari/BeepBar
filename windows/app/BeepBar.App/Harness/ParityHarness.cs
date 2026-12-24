@@ -149,6 +149,7 @@ internal static partial class ParityHarness
         ["EnrolQuestionDark"] = Shell(dark: true, state: "WinHome", enrol: EnrolmentCheck.Request),
         ["EnrolOnSite"] = Shell(state: "WinHome", enrol: EnrolmentCheck.Request with { KeyRequired = false, OnSite = true }),
         ["EnrolLongNames"] = Shell(dark: true, state: "WinHome", enrol: EnrolmentCheck.Longest),
+        ["WinSettingsAdvancedDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinOnboarding1"] = Onboarding(1),
         ["WinOnboarding2"] = Onboarding(2),
         ["WinOnboarding3"] = Onboarding(3),
@@ -213,7 +214,7 @@ internal static partial class ParityHarness
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
             SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), PickAgentDownloads = () => Task.FromResult<string?>(@"D:\Agenti"), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
             Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         settings.Show(tab);

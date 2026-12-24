@@ -176,6 +176,7 @@
       "dataSaver": false,
       "notificationsEnabled": true,
       "agentAccess": false,
+      "agentDownloadsDir": "C:\\Users\\studente\\Downloads\\BeepBar",
       "moodleSite": "polimi",
       "rootPath": "C:\\Users\\studente\\Documenti\\Polimi",
       "onboardingCompleted": true,

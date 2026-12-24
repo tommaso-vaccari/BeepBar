@@ -186,6 +186,19 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(agents.IsOn && ReferenceEquals(Find("settings.agents"), agents) && agents.FocusState == FocusState.Keyboard, "agents can be allowed");
         session.Refresh(); // the fixture's engine takes the change and still says no: the switch follows the engine
         Expect(!agents.IsOn && agents.FocusState == FocusState.Keyboard, "and the switch shows what the engine says");
+        var choose = (Button)Find("settings.agents.folder.choose")!;
+        string Folder() => Look.Below(Find("settings.row[3]")!).OfType<TextBlock>().ElementAt(1).Text;
+        Expect(choose.IsEnabled && Folder() == @"Downloads\BeepBar", $"the folder of the agents is under their switch, not {Folder()}");
+        choose.Focus(FocusState.Keyboard);
+        context.Folders = (_, _) => Status.InvalidArgument;
+        Press("settings.agents.folder.choose");
+        await Later();
+        Expect(Folder() == @"Downloads\BeepBar", "a folder that the engine refuses is not shown");
+        context.Folders = null;
+        Press("settings.agents.folder.choose");
+        await Later();
+        Expect(Folder() == @"D:\Agenti" && ReferenceEquals(Find("settings.agents.folder.choose"), choose) && choose.FocusState == FocusState.Keyboard, "another folder is shown at once, and the keyboard stays");
+        session.Refresh();
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);

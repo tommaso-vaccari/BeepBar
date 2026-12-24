@@ -201,7 +201,7 @@ internal sealed partial class AppHost
             SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = SavePlayer, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
-            SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
+            SignIn = SignIn, PickFolder = PickFolder, PickAgentDownloads = () => PickFolder("choose_where_files_downloaded_by_agents_are_save_c4ea28"), NotificationsBlocked = _notifications.BlockedAsync,
             OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
             Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
         }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -536,11 +536,16 @@ internal sealed partial class AppHost
 
     private async Task<string?> PickFolder()
     {
-        if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
-        var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
-        if ((await picker.PickSingleFolderAsync())?.Path is not { Length: > 0 } path || _quitting) return null;
-        _folder.FolderPicked();
+        string? path = await PickFolder("choose_the_beepbar_materials_folder_290ef8");
+        if (path is not null) _folder.FolderPicked();
         return path;
+    }
+
+    private async Task<string?> PickFolder(string title)
+    {
+        if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
+        var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString(title), CommitButtonText = _strings.GetString("SettingsFolderPick") };
+        return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
     }
 
     private async void OpenFolder()

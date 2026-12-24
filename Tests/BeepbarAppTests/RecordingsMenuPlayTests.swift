@@ -157,7 +157,7 @@ struct RecordingsMenuPlayTests {
     /// Mutation: pass the saved `watchSummaries[key]?.newCount` into `courseSummary` again (still 3).
     @Test func aStoredNewCountIsRecomputedByTheListing() async throws {
         defer { cleanUp() }
-        let stored = RecordingsController.StoredWatchSummaries(owner: 42, courses: ["058167-2026": CourseWatchSummary(done: 0, total: 1, remainingMinutes: 90, unknownDurationCount: 0, newCount: 3)])
+        let stored = StoredWatchSummaries(owner: 42, courses: ["058167-2026": CourseWatchSummary(done: 0, total: 1, remainingMinutes: 90, unknownDurationCount: 0, newCount: 3)])
         defaults.set(try PropertyListEncoder().encode(stored), forKey: RecordingsController.watchSummaryKey)
         let controller = await listedController([recording("a", daysAgo: 2), recording("b", daysAgo: 1)])
         let saved = try #require(RecordingsController.storedWatchSummaries(in: defaults, owner: 42)?[course])

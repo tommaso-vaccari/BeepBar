@@ -1119,7 +1119,7 @@ extension BeepbarEngine {
         guard let owner = recordingsRuntime.identity?.owner,
               state.recordings.summaries[key].map({ StoredCourseWatchSummary($0).persisted }) != StoredCourseWatchSummary(summary).persisted else { return }
         state.recordings.summaries[key] = summary
-        guard let data = try? PropertyListEncoder().encode(StoredRecordingSummaries(owner: owner, summaries: state.recordings.summaries)) else { return }
+        guard let data = try? PropertyListEncoder().encode(StoredWatchSummaries(owner: owner, summaries: state.recordings.summaries)) else { return }
         platform.settings.set(.data(data), for: RecordingsKey.summaries)
     }
 
@@ -1141,7 +1141,7 @@ extension BeepbarEngine {
             }
         }
         if case .data(let data)? = platform.settings.value(RecordingsKey.summaries),
-           let saved = try? PropertyListDecoder().decode(StoredRecordingSummaries.self, from: data), saved.owner == owner {
+           let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data), saved.owner == owner {
             state.recordings.summaries = saved.summaries
         }
         state.recordings.canEditStudy = !recordingsRuntime.studyUnreadable

@@ -780,7 +780,7 @@ struct WebBeepLoginSessionHandoverTests {
 
         let course = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
         let summary = CourseWatchSummary(done: 1, total: 3, remainingMinutes: 20, unknownDurationCount: 0)
-        let stored = RecordingsController.StoredWatchSummaries(owner: 7, courses: ["058167-2026": summary])
+        let stored = StoredWatchSummaries(owner: 7, courses: ["058167-2026": summary])
         defaults.set(try PropertyListEncoder().encode(stored), forKey: RecordingsController.watchSummaryKey)
         await controller.completeLoginForTesting(moodleLoginCallback(token: token), polimiCookies: cookie("SSO_AGAIN"))
         #expect(controller.recordings.isEnabled)

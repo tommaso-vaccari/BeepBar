@@ -70,7 +70,7 @@ extension BeepbarEngine {
         }
         guard state.sync.activeOperationID == nil, !state.courses.isLoading, !courseRuntime.adoptingRoot,
               state.courses.renamingCourseID == nil, choiceRuntime.task == nil else { return .rejected(.busy) }
-        guard state.settings.rootID != nil, state.settings.rootPath != nil, rootMayBeUsable else { return .rejected(.state) }
+        guard state.settings.rootPath != nil, rootMayBeUsable else { return .rejected(.state) }
         if case .course(let id) = scope, !state.courses.courses.contains(where: { $0.id == id }), !state.settings.enabledCourses.contains(id) {
             return .rejected(.notFound)
         }
@@ -662,7 +662,9 @@ extension BeepbarEngine {
             derived = .failed(.authenticationExpired)
         } else if state.account.state == .notConnected {
             derived = credentialUnreadable ? .failed(.credentialUnavailable) : .loginRequired
-        } else if state.settings.rootID == nil || state.settings.rootPath == nil {
+        } else if state.settings.rootPath == nil || (state.settings.rootID == nil && rootAuthorization != .unverified) {
+            // A folder chosen before Moodle confirmed the account has no id until it is checked: it
+            // is not missing.
             derived = .needsFolder
         } else {
             derived = nil
@@ -681,7 +683,7 @@ extension BeepbarEngine {
         switch account.state {
         case .notConnected: .loginRequired
         case .expired: .failed(.authenticationExpired)
-        case .connected: settings.rootID == nil || settings.rootPath == nil ? .needsFolder : .readyUnchecked
+        case .connected: settings.rootPath == nil ? .needsFolder : .readyUnchecked
         }
     }
 

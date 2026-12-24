@@ -618,6 +618,28 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.root.state == .unusable && app.snapshot.settings.rootID == nil)
     }
 
+    /// Moodle has not confirmed the stored sign-in yet. The chosen folder is only remembered, and the
+    /// status does not ask for a folder again, also after a restart; "Sync now" checks it (#581).
+    @Test func aFolderChosenBeforeTheAccountIsConfirmedIsNotAskedForAgain() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let empty = try folder("unconfirmed")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let first = await start(install)
+        await first.choose(empty)
+        #expect(first.snapshot.settings.rootPath == empty.path && first.snapshot.settings.rootID == nil)
+        #expect(first.snapshot.root.state == .unverified)
+        #expect(first.snapshot.sync.phase == .readyUnchecked)
+
+        let runner = FakeSyncRunner()
+        let app = await start(install, runner: runner)
+        #expect(app.snapshot.sync.phase == .readyUnchecked)
+        #expect(await app.run(.startSync(.all)) == .ok)
+        await app.until { !$0.sync.isActive && !$0.sync.recentRuns.isEmpty }
+        #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID != nil)
+        #expect(runner.requests.count == 1)
+    }
+
     // MARK: Offline restart
 
     @Test func anOfflineRestartShowsFolderNamesOnlyForTheSameSignIn() async throws {

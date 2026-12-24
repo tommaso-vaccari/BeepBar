@@ -1,6 +1,9 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import Testing
 
 import BeepbarHeadlessSwift
@@ -27,6 +30,9 @@ final class ShimHarness: @unchecked Sendable {
     var materials: (any MaterialsStore)?
     /// Set before `create`; the organize commands are unsupported otherwise.
     var folders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
+    /// The agent CLI's site: never the real one. An enrolment nobody set is a failure.
+    let moodle = FakeMoodle()
+    var enrolment: any AgentCLIEnrolment = NeverEnrols()
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
     let settingsFile = CountingSettingsFile()
@@ -43,16 +49,27 @@ final class ShimHarness: @unchecked Sendable {
 
     var environment: EngineEnvironment {
         let directory = directory
-        return EngineEnvironment(
+        var environment = EngineEnvironment(
             clock: fakes.clock, log: fakes.log, network: hostNetwork ?? fakes.network, power: hostPower ?? fakes.power, credentials: fakes.credentials,
             settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
             courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
             syncRunner: { [runner] _ in runner }, materials: materials,
             courseFolders: folders)
+        environment.agentMoodle = { [moodle] _ in moodle }
+        environment.agentDownloader = { _ in
+            RemoteDownloader(transport: FixtureHTTPTransport(response: { request in
+                (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "10"])!, Data("0123456789".utf8))
+            }))
+        }
+        environment.agentEnrolment = { [enrolment] _ in enrolment }
+        return environment
     }
 
+    var agentDownloads: URL { directory.appendingPathComponent("downloads", isDirectory: true) }
+    var agentLog: URL { directory.appendingPathComponent("agent.log") }
+
     func create() throws -> UnsafeMutableRawPointer {
-        let handle = try EngineFactory.make(language: .italian, slot: slot) { environment }.get()
+        let handle = try EngineFactory.make(language: .italian, slot: slot, downloadsFolder: agentDownloads, logFile: agentLog) { environment }.get()
         return Unmanaged.passRetained(handle).toOpaque()
     }
 
@@ -100,6 +117,12 @@ final class ShimHarness: @unchecked Sendable {
     func destroyAndWaitForRelease(_ engine: UnsafeMutableRawPointer) async {
         beepbarEngineDestroy(engine)
         await withCheckedContinuation { continuation in slot.whenFree { continuation.resume() } }
+    }
+}
+
+struct NeverEnrols: AgentCLIEnrolment {
+    func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
+        Issue.record("nothing was confirmed")
     }
 }
 

@@ -40,14 +40,18 @@ import Testing
 
     // MARK: Launch recovery
 
-    /// Unresolved work found at launch keeps the automatic run off: nothing is asked of Moodle.
-    @Test func anAutomaticRunAfterALaunchWithUnresolvedRecoveryAsksNothing() async throws {
+    /// Unresolved work found at launch keeps the automatic run off. The account is checked and the
+    /// courses are listed, as folder ownership asks (docs/sync-behavior.en.md, "Folder ownership"),
+    /// but no course is read or downloaded and the folder is left as it was.
+    @Test func anAutomaticRunAfterALaunchWithUnresolvedRecoveryDownloadsNothing() async throws {
         let runner = ScriptedSyncRunner()
         runner.setAutomaticResult(.success(ScriptedSyncRunner.progress()))
         let harness = try Harness.make(syncRunner: runner)
         defer { harness.remove() }
         let controller = harness.controller
         try await leaveAnUnresolvedModuleMove(in: harness.database, root: harness.install.syncFolder, rootID: Upgrade402Fixture.rootID)
+        let folder = { try harness.install.contents().files.filter { $0.key.hasPrefix("Materiali/") } }
+        let before = try folder()
 
         await controller.settleCoursesForTesting()
         let outcome = await controller.runAutomaticSyncForTesting()
@@ -58,7 +62,10 @@ import Testing
         #expect(controller.syncState == .recoveryBlocked)
         #expect(!controller.isSyncActive)
         #expect(runner.requests.isEmpty)
-        #expect(MoodleRecordingProtocol.requests(token: harness.token).isEmpty)
+        let asked = MoodleRecordingProtocol.requests(token: harness.token).map(\.function)
+        #expect(!asked.contains("core_course_get_contents"))
+        #expect(!asked.contains(MoodleRecordingProtocol.downloadFunction))
+        #expect(try folder() == before)
     }
 
     // MARK: Saved course list

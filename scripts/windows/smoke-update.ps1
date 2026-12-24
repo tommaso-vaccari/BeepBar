@@ -5,6 +5,8 @@
 param(
     [ValidateSet('x64', 'arm64')] [string]$Arch = 'x64',
     [Parameter(Mandatory)] [string]$WorkDir,
+    # As in build-msi.ps1.
+    [Parameter(Mandatory)] [string]$FFmpeg,
     # The restart after an install has failed only some of the time before (#640): one pass proves little.
     [int]$Repeat = 5
 )
@@ -14,6 +16,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'msi-common.ps1')
 
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$FFmpeg = (Resolve-Path $FFmpeg).Path
 $work = New-Item -ItemType Directory -Force $WorkDir | ForEach-Object FullName
 $feed = New-Item -ItemType Directory -Force (Join-Path $work 'feed') | ForEach-Object FullName
 $port = 8765
@@ -32,7 +35,7 @@ Set-Content $plist "<?xml version=`"1.0`" encoding=`"UTF-8`"?><plist version=`"1
 
 $msis = @{}
 foreach ($v in $old, $new) {
-    & (Join-Path $PSScriptRoot 'build-msi.ps1') -Arch $Arch -Version $v -OutputDir (Join-Path $work $v) `
+    & (Join-Path $PSScriptRoot 'build-msi.ps1') -Arch $Arch -Version $v -FFmpeg $FFmpeg -OutputDir (Join-Path $work $v) `
         -Property "BeepBarUpdateTest=true", "BeepBarUpdateFeed=$base/appcast.xml", "BeepBarUpdateKey=$public"
     $msis[$v] = Join-Path $work "$v\BeepBar-$v-windows-$Arch.msi"
 }

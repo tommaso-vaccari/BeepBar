@@ -13,6 +13,7 @@ internal sealed class RecordingsPage(Engine engine, string folder, Func<string> 
     private RecordingsBrowser? _browser;
     /// <summary>The engine asked for the user: a browser that takes the place of a lost one must be seen too.</summary>
     private bool _isShown;
+    private bool _isLeaving;
 
     /// <summary>For the check, which answers for the site.</summary>
     public Action<Microsoft.Web.WebView2.Core.CoreWebView2>? Prepare { get; init; }
@@ -29,10 +30,16 @@ internal sealed class RecordingsPage(Engine engine, string folder, Func<string> 
         _browser = null;
     }
 
-    public void Hide() => _browser?.Hide();
+    /// <summary>BeepBar is about to quit: from here on the user sees no window, also if the engine still asks for one.</summary>
+    public void Leave()
+    {
+        _isLeaving = true;
+        _browser?.Hide();
+    }
 
     private void CarryOut(PageCommand command, ulong number, string? text)
     {
+        if (_isLeaving && command == PageCommand.Show) return;
         switch (command)
         {
             case PageCommand.Open:

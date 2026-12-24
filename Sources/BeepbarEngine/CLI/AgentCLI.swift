@@ -97,6 +97,7 @@ public struct AgentCLIDependencies: Sendable {
     /// Writes one setting through the engine, or with the last argument false only says what would
     /// happen. The second is the account epoch the request belongs to.
     public var changeSetting: @Sendable (SettingsChange, UInt64, Bool) async -> (EngineStatus, changed: Bool)
+    public var sync: AgentCLISyncHost
     /// The open conflicts of the root, from the sync database.
     public var conflicts: @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict]
     /// Keep-both behind the engine's gates, for the account epoch given; with the last argument
@@ -121,6 +122,7 @@ public struct AgentCLIDependencies: Sendable {
         selectCourse: @escaping @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool),
         settings: @escaping @Sendable () -> EngineSettings,
         changeSetting: @escaping @Sendable (SettingsChange, UInt64, Bool) async -> (EngineStatus, changed: Bool),
+        sync: AgentCLISyncHost,
         conflicts: @escaping @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict],
         keepBoth: @escaping @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult,
         enrolmentHost: AgentCLIEnrolmentHost?
@@ -140,6 +142,7 @@ public struct AgentCLIDependencies: Sendable {
         self.selectCourse = selectCourse
         self.settings = settings
         self.changeSetting = changeSetting
+        self.sync = sync
         self.conflicts = conflicts
         self.keepBoth = keepBoth
         self.enrolmentHost = enrolmentHost
@@ -252,6 +255,10 @@ public actor AgentCLI {
             case .materials(let request): response = try await materials(request, in: current)
             case .download(let request): response = try await download(request, in: current)
             case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait)
+            case .sync(let courseID, let wait): response = try await sync(courseID: courseID, wait: wait, in: current)
+            case .cancelSync(let id): response = try await cancelSync(id, in: current)
+            case .status: response = status()
+            case .runs(let id): response = try runs(id: id)
             case .settings: response = settingsList()
             case .setSetting(let setting, let value, let dryRun):
                 response = try await setSetting(setting, to: value, dryRun: dryRun, in: current)
@@ -261,7 +268,12 @@ public actor AgentCLI {
             case .selectCourse(let id, let enabled, let dryRun):
                 response = try await selectCourse(id, enabled: enabled, dryRun: dryRun, in: current)
             }
-            try requireCurrent(current)
+            // A sync that ends by expiring the sign-in still answers how it ended.
+            if case .sync = command {
+                guard scope(of: dependencies.context()) == current.scope else { throw AgentCLIError.stateChanged }
+            } else {
+                try requireCurrent(current)
+            }
             log(command, outcome: "exit \(response.exitCode)", context: context)
             return response
         } catch {

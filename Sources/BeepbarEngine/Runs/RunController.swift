@@ -368,7 +368,8 @@ extension BeepbarEngine {
         if let outcome {
             state.sync.recentRuns.append(RunEnd(
                 operationID: operationID, trigger: trigger, outcome: outcome, generation: state.generation + 1, summary: summary,
-                pendingChoiceCount: pendingChoiceCount))
+                pendingChoiceCount: pendingChoiceCount, finishedAt: platform.clock.now(),
+                accountEpoch: state.account.accountEpoch, rootID: state.settings.rootID))
             if state.sync.recentRuns.count > SyncStatusSnapshot.recentRunLimit { state.sync.recentRuns.removeFirst() }
             events.append(.runEnded)
         }

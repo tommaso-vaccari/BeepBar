@@ -455,6 +455,11 @@ public actor BeepbarEngine {
     var queuedConflictFingerprint: String?
     var choiceRuntime = ChoiceRuntime()
     var agentResolutions = AgentResolutionRuntime()
+    /// Syncs an agent started (#386), so that a loop cannot keep the site busy. The user's own and
+    /// the scheduled ones are neither counted nor limited.
+    var agentSyncStarts = RollingHourLimit(12)
+    /// `sync --wait` of the agent CLI, by waiter.
+    var runWaiters: [UUID: (run: UUID, continuation: CheckedContinuation<Void, Never>)] = [:]
     var materialsRuntime = MaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
     var moduleFoldersRuntime = ModuleFoldersRuntime()
@@ -1155,6 +1160,7 @@ public actor BeepbarEngine {
         state.lastRejection = rejection
         box.publish(state)
         for event in events { queue(event) }
+        if !runWaiters.isEmpty { resumeRunWaiters() }
     }
 
     private func publish(_ event: EngineEvent, rejection: EngineStatus?) { publish([event], rejection: rejection) }

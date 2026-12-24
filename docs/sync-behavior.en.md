@@ -143,7 +143,7 @@ A conflict happens when a file was edited both by you and on Moodle. Moodle's ve
 | **Mantieni la mia** (keep mine) | Your version stays; Moodle's copy is discarded. A later update by the teacher opens a new conflict. |
 | **Usa la versione remota** (use the remote version) | Moodle's version replaces yours. If you edited the file again in the meantime, one updated conflict remains, never two. |
 
-**[Unreleased, #603]** **Keep both** is a third choice, for agents: they may use it and neither of the two above. It exists in the shared Core; no command or button offers it yet.
+**[Unreleased, #603]** **Keep both** is a third choice, for agents: they may use it and neither of the two above. An agent asks for it with `conflicts resolve ID --keep-both` ([Downloads and commands by an agent](#downloads-by-an-agent)); no button offers it.
 
 | Situation | What BeepBar does |
 |---|---|
@@ -434,6 +434,23 @@ Known limit: a folder recorded before owners existed that a different person con
 - At most 200 files or 1 GiB per operation and 5 GiB per day, one operation at a time. A download counts against the day as soon as it starts; what was never transferred is given back when it ends. Signing out, changing account, university or synced folder, or turning agents off stops the operation before its next file appears.
 
 An agent can also turn a course's sync on or off, under the same rules as the menu: the course list must be confirmed by Moodle, nothing changes while a sync is running, and turning a course off keeps its files.
+
+**[Unreleased, #603]** An agent can list the open conflicts (`conflicts list`: id, course, path inside the synced folder, when it was found) and keep both versions of one (`conflicts resolve ID --keep-both`, section 3). No other choice exists for an agent, and `--keep-both` has to be written. Resolving one conflict also settles the other open conflicts of the same file. `--dry-run` answers the names the copies would take and writes nothing. Resolving needs the folder confirmed for this account and waits for nothing: during a sync or another choice it answers `busy`.
+
+| Answer (`error.code`, exit code) | Meaning |
+|---|---|
+| exit 0 | Both versions are on disk and the conflict is closed |
+| `invalid_arguments`, 2 | Anything but `--keep-both`, or a malformed id |
+| `agent_access_disabled`, 1 | Agents are not allowed |
+| `sign_in_expired`, 1 | No connected account |
+| `not_ready`, 1 | The folder is not confirmed for this account, or recovery is pending |
+| `busy`, 1 | A sync, another choice or a folder operation is running |
+| `not_found`, 1 | No open conflict with this id: already resolved, or never there |
+| `local_changed`, 1 | Your file is missing or changed while the copies were made; the conflict stays open |
+| `copy_changed`, 1 | A copy changed before the choice was saved; the conflict stays open |
+| `download_unfinished`, 1 | A download of this file is unfinished; the conflict stays open |
+| `conflict_failed`, 1 | A file could not be read or written; the conflict stays open |
+| `state_changed`, 4 | The account or site changed during the command |
 
 ## Privacy and deletion
 

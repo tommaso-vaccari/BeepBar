@@ -43,6 +43,9 @@ struct EngineRecordingsTests {
         }
         /// Opens when the WeBeep profile is asked.
         let profileAsked = PlainGate()
+        /// The WeBeep profile has no address.
+        var profileIsBlank: Bool { get { lock.withLock { blank } } set { lock.withLock { blank = newValue } } }
+        private var blank = false
         /// Holds the answer of the WeBeep profile.
         var profile: PlainGate? { get { lock.withLock { profileGate } } set { lock.withLock { profileGate = newValue } } }
         private var linkAnswer: Result<URL, any Error> = .success(EngineRecordingsTests.playerLink)
@@ -154,6 +157,9 @@ struct EngineRecordingsTests {
         private let lock = NSLock()
         private var data: Data?
         private var refusesDeletion = false
+        private var refusesRead = false
+        /// A disk error: nothing can be read for now.
+        var isUnreadable: Bool { get { lock.withLock { refusesRead } } set { lock.withLock { refusesRead = newValue } } }
         private var hold: DispatchSemaphore?
         /// The next read waits for `signal`, on the reader's own queue.
         func holdNextRead(_ gate: DispatchSemaphore) { lock.withLock { hold = gate } }
@@ -190,7 +196,10 @@ struct EngineRecordingsTests {
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.read() }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
+                session: .init(load: {
+                    if session.isUnreadable { throw CocoaError(.fileReadUnknown) }
+                    return session.read()
+                }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
@@ -200,7 +209,7 @@ struct EngineRecordingsTests {
                     archive.note("profile")
                     archive.profileAsked.open()
                     await archive.profile?.wait()
-                    return id == 1 ? "nome.cognome@mail.polimi.it" : nil
+                    return id == 1 && !archive.profileIsBlank ? "nome.cognome@mail.polimi.it" : nil
                 }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()

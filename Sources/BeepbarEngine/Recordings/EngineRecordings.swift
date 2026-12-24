@@ -20,6 +20,9 @@ struct RecordingsAddress {
     var isFromProfile = false
     /// `showAccount` asks WeBeep once.
     var wasAsked = false
+    /// The one question to WeBeep of this account, per vault epoch: a Play and Settings share it while it runs, and
+    /// none asks again after it answered, also with nothing (4.0.x `suggestionAttempted`, #148).
+    var suggestion: (epoch: Int, task: Task<Void, Never>)?
 }
 
 struct RecordingsRuntime {
@@ -85,6 +88,9 @@ struct RecordingsRuntime {
     var sessionDeletionFailed = false
     var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
+    var candidatesOffered = 0
+    /// The one deadline at the saved session's end.
+    var sessionEnd: Task<Void, Never>?
     /// The open browser has the candidate's cookies and nothing has proved them yet.
     var browserHasCandidate = false
     /// The bookmarks taken off last, by identity. Forgotten with the account.
@@ -124,23 +130,35 @@ extension BeepbarEngine {
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
-        guard identity != recordingsRuntime.identity else { return }
+        guard identity != recordingsRuntime.identity else { return forgetAnotherAccount() }
         // A sign-in's cookies can come before Moodle has vouched for its account: they wait for it, unless a sign-out
         // moved the vault's epoch meanwhile.
         let held = recordingsRuntime.candidate.flatMap { $0.epoch == recordingsVault()?.epoch ? $0 : nil }
         clearRecordings()
         forgetAddress()
         recordingsRuntime.identity = identity
+        if held?.owner == identity?.owner { recordingsRuntime.candidate = held }
+        forgetAnotherAccount()
         guard let identity else { return }
-        if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
-        recordingsRuntime.lastOwner = identity.owner
-        // After the previous account's session went: that was not a sign-out of this one.
-        if var held, held.owner == identity.owner, let vault = recordingsVault() {
-            held.epoch = vault.epoch
-            recordingsRuntime.candidate = held
-        }
         loadStudy(owner: identity.owner)
         claimLegacyHistory(owner: identity.owner)
+        readSavedSession()
+    }
+
+    /// Somebody else's account: what the one before left goes, also with the recordings switched off, when there is no
+    /// identity to change (4.0.x `accountChanged`).
+    private func forgetAnotherAccount() {
+        guard let owner = knownRecordingsOwner else { return }
+        if let last = recordingsRuntime.lastOwner, last != owner {
+            // The newcomer's own cookies are not part of what goes: that was not a sign-out of theirs.
+            let kept = recordingsRuntime.candidate
+            forgetRecordings(owner: last)
+            if var kept, kept.owner == owner, let vault = recordingsVault() {
+                kept.epoch = vault.epoch
+                recordingsRuntime.candidate = kept
+            }
+        }
+        recordingsRuntime.lastOwner = owner
     }
 
     /// Nothing of the recordings stays in memory, and what is going on ends without a result.
@@ -232,6 +250,7 @@ extension BeepbarEngine {
         saveAgain() // the last chance
         recordingsRuntime.followUp?.cancel()
         recordingsRuntime.lookup?.cancel()
+        disarmSessionEnd()
         stopRecordingsWork()
         await settleRecordings()
     }
@@ -348,7 +367,11 @@ extension BeepbarEngine {
         guard platform.recordings != nil else { return }
         let settings = platform.settings
         adoptPendingSessionDeletion()
-        if settings.value(RecordingsKey.sessionDiscarded) == .bool(true), let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
+        if settings.value(RecordingsKey.sessionDiscarded) == .bool(true) {
+            if let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
+        } else {
+            discardExpiredSession()
+        }
         if settings.value(RecordingsKey.listingsDeletionPending) == .bool(true) { discardCachedListings() }
         if settings.value(RecordingsKey.historyDeletionPending) == .bool(true), let history = recordingsHistory() {
             deleteObsoleteHistory(after: nil, keeping: history)
@@ -384,7 +407,22 @@ extension BeepbarEngine {
         }
     }
 
+    /// As 4.0.x at launch: a session past its end does not wait on the disk for a first use that may never come. On
+    /// the vault's own queue, off the launch path.
+    private func discardExpiredSession() {
+        guard let vault = recordingsVault() else { return }
+        let deletion = vault.discardExpired(now: platform.clock.now())
+        cleanUpRecordings { engine in
+            guard case .failed(let type) = await deletion.value else { return }
+            engine.platform.log.log(.error, "expired Polimi session not deleted: \(type)")
+            engine.platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+            engine.recordingsRuntime.sessionDeletionFailed = true
+            engine.publish([.recordings], rejection: nil)
+        }
+    }
+
     private func discardRecordingsSession() {
+        disarmSessionEnd()
         guard let vault = recordingsVault() else { return }
         confirmDiscard(vault.discard(), of: vault)
     }
@@ -564,6 +602,7 @@ extension BeepbarEngine {
         state.recordings.access = .signingIn
         state.recordings.signInProblem = nil
         state.recordings.sessionExpiresAt = nil // the end of the session this one replaces
+        disarmSessionEnd()
         startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
         return CourseOutcome()
     }
@@ -577,7 +616,6 @@ extension BeepbarEngine {
             state.recordings.signInProblem = error is CancellationError ? nil : RecordingsProblem(error)
             closeRecordingsBrowser()
             publish([.recordings], rejection: nil)
-            returnToReadyForCandidate()
             return
         }
         guard epoch == recordingsRuntime.epoch else { return }
@@ -616,7 +654,7 @@ extension BeepbarEngine {
         recordingsRuntime.browser = browser
         recordingsRuntime.browserHasSession = !cookies.isEmpty
         recordingsRuntime.browserHasCandidate = candidate != nil && given?.isEmpty != false
-        if candidate != nil { recordingsRuntime.candidate = nil } // used once, whatever comes of it
+        if let candidate { consumeCandidate(candidate.serial) } // used once, whatever comes of it
         await browser.open(cookies: cookies)
         return epoch == recordingsRuntime.epoch ? browser : nil
     }
@@ -651,6 +689,8 @@ extension BeepbarEngine {
                 discardUnusableSession { forgetRecordings(owner: saved.ownerUserID) }
                 return []
             }
+            // Read, so its end is known from now on: it does not wait for Settings to ask.
+            if recordingsRuntime.sessionEnd == nil { cleanUpRecordings { await $0.readSessionEnd(owner: owner) } }
             return saved.cookies
         }
     }
@@ -692,22 +732,28 @@ extension BeepbarEngine {
 
     // MARK: The address for Webex and the end of the session (the Mac's Settings, #148)
 
+    /// 4.0.x read the saved session at launch: the menu says when it ends, and the deadline is armed, with no page
+    /// open. WeBeep is not asked. Off the launch path.
+    private func readSavedSession() {
+        cleanUpRecordings { await $0.lookUpAccount(asksProfile: false) }
+    }
+
     private func showRecordingsAccount() {
         let previous = recordingsRuntime.lookup
         intake.beginWork()
         recordingsRuntime.lookup = Task { [weak self, intake] in
             defer { intake.endWork() }
             await previous?.value
-            await self?.lookUpAccount()
+            await self?.lookUpAccount(asksProfile: true)
         }
     }
 
-    private func lookUpAccount() async {
+    private func lookUpAccount(asksProfile: Bool) async {
         guard !Task.isCancelled, let owner = recordingsRuntime.identity?.owner else { return }
         await loadEmail(owner: owner)
         if state.recordings.email != snapshot().recordings.email { publish([.recordings], rejection: nil) }
         if recordingsRuntime.address.isLoaded { await readSessionEnd(owner: owner) }
-        guard !Task.isCancelled, !recordingsRuntime.address.wasAsked, recordingsRuntime.identity?.owner == owner else { return }
+        guard asksProfile, !Task.isCancelled, !recordingsRuntime.address.wasAsked, recordingsRuntime.identity?.owner == owner else { return }
         recordingsRuntime.address.wasAsked = true
         await learnEmail(owner: owner)
     }
@@ -715,10 +761,19 @@ extension BeepbarEngine {
     /// Takes the address of the WeBeep profile, unless there is one or the student removed it. Without one nothing is said.
     func learnEmail(owner: Int) async {
         await loadEmail(owner: owner)
-        guard !Task.isCancelled, mayLearnEmail(owner: owner), let vault = recordingsVault(),
-              let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken() else { return }
+        guard !Task.isCancelled, mayLearnEmail(owner: owner), let vault = recordingsVault() else { return }
+        if let asked = recordingsRuntime.address.suggestion, asked.epoch == vault.epoch { return await asked.task.value }
+        guard let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken() else { return }
         let epoch = vault.epoch
-        let email = await fetch(owner, token).flatMap(PolimiEmail.init)
+        let question = Task { [weak self] in
+            let email = await fetch(owner, token).flatMap(PolimiEmail.init)
+            await self?.takeSuggestion(email, owner: owner, vault: vault, epoch: epoch)
+        }
+        recordingsRuntime.address.suggestion = (epoch, question)
+        await question.value
+    }
+
+    private func takeSuggestion(_ email: PolimiEmail?, owner: Int, vault: RecmanSessionVault, epoch: Int) {
         // A sign-out, or the student's own choice, came first.
         guard let email, vault.epoch == epoch, mayLearnEmail(owner: owner) else { return }
         state.recordings.email = email
@@ -777,21 +832,55 @@ extension BeepbarEngine {
     }
 
     private func forgetAddress() {
+        disarmSessionEnd() // the next account's session has an end of its own
+        recordingsRuntime.address.suggestion?.task.cancel()
         recordingsRuntime.address = RecordingsAddress()
         recordingsRuntime.lookup?.cancel()
         (state.recordings.email, state.recordings.sessionExpiresAt) = (nil, nil)
     }
 
     /// Only once the file is known to be this account's.
-    private func readSessionEnd(owner: Int) async {
+    func readSessionEnd(owner: Int) async {
         guard let vault = recordingsVault(), platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return }
         let epoch = vault.epoch
         let end = await vault.expirationDate().value
         guard vault.epoch == epoch, recordingsRuntime.identity?.owner == owner else { return }
         // Whoever is asking Polimi right now finds out by itself.
         if let end, end <= platform.clock.now(), state.recordings.access == .ready, recordingsRuntime.worker == nil { return sessionLapsed() }
+        armSessionEnd(end, vaultEpoch: epoch)
         guard end != state.recordings.sessionExpiresAt else { return }
         state.recordings.sessionExpiresAt = end
+        publish([.recordings], rejection: nil)
+    }
+
+    /// 4.0.x `scheduleSessionExpiration`: at the saved session's end the lecture is left, the file goes and the sign-in
+    /// is asked for, without waiting for Polimi to refuse something. One sleep to a date, nothing polled.
+    private func armSessionEnd(_ end: Date?, vaultEpoch: Int) {
+        disarmSessionEnd()
+        let clock = platform.clock
+        guard let end, end > clock.now() else { return }
+        recordingsRuntime.sessionEnd = Task { [weak self] in
+            do { try await clock.sleep(until: end) } catch { return }
+            await self?.savedSessionEnded(vaultEpoch: vaultEpoch)
+        }
+    }
+
+    private func disarmSessionEnd() {
+        recordingsRuntime.sessionEnd?.cancel()
+        recordingsRuntime.sessionEnd = nil
+    }
+
+    private func savedSessionEnded(vaultEpoch: Int) {
+        // Signed out, or somebody else, since it was armed.
+        guard !Task.isCancelled, recordingsVault()?.epoch == vaultEpoch, recordingsRuntime.identity != nil else { return }
+        leavePlayback(closes: true)
+        stopRecordingsWork()
+        sessionLapsed()
+        forgetAddress() // it lived in the file
+        // Said before the deletion, which can fail or be cut off.
+        platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+        discardUnusableSession { discardRecordingsSession() }
+        returnToReadyForCandidate()
         publish([.recordings], rejection: nil)
     }
 
@@ -945,6 +1034,8 @@ extension BeepbarEngine {
         findPendingLink()
         // Asked for while the session was being saved.
         if !recordingsRuntime.queue.isEmpty { enqueueRecordings([], force: false) }
+        // Cookies offered during a sign-in that was given up, or failed: only now is nothing running (#234).
+        returnToReadyForCandidate()
         startQuiet()
     }
 

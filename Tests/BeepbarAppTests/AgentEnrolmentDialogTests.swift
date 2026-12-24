@@ -9,52 +9,29 @@ extension ProbeHostedUI {
     /// The real `NSAlert` of an agent's enrolment request (#602), never put on screen.
     @Suite @MainActor struct AgentEnrolmentDialogTests {
         /// The dialog's one second, ended by the test.
-        private final class ArmSleeper: @unchecked Sendable {
-            private let lock = NSLock()
-            private var asked: [Duration] = []
-            private var waiting: [Int: CheckedContinuation<Void, any Error>] = [:]
-            private var arrivals: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
-            var requests: [Duration] { lock.withLock { asked } }
+        @MainActor private final class ArmSleeper {
+            private(set) var requests: [Duration] = []
+            private var isOpen = false
+            private var waiting: [AsyncStream<Void>.Continuation] = []
 
+            /// A stream also ends when the dialog cancels the second.
             func sleep(_ duration: Duration) async throws {
-                let index = lock.withLock { () -> Int in
-                    asked.append(duration)
-                    return asked.count
+                requests.append(duration)
+                if !isOpen {
+                    let (stream, continuation) = AsyncStream.makeStream(of: Void.self)
+                    waiting.append(continuation)
+                    for await _ in stream {}
                 }
-                try await withTaskCancellationHandler {
-                    try await withCheckedThrowingContinuation { continuation in
-                        let ready = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
-                            if Task.isCancelled { continuation.resume(throwing: CancellationError()) }
-                            else { waiting[index] = continuation }
-                            let ready = arrivals.filter { $0.count <= asked.count }.map(\.continuation)
-                            arrivals.removeAll { $0.count <= asked.count }
-                            return ready
-                        }
-                        ready.forEach { $0.resume() }
-                    }
-                } onCancel: {
-                    lock.withLock { waiting.removeValue(forKey: index) }?.resume(throwing: CancellationError())
-                }
+                try Task.checkCancellation()
             }
 
-            /// Returns once `count` seconds have been asked for.
-            func wait(for count: Int) async {
-                await withCheckedContinuation { continuation in
-                    let ready = lock.withLock { () -> Bool in
-                        if asked.count >= count { return true }
-                        arrivals.append((count, continuation))
-                        return false
-                    }
-                    if ready { continuation.resume() }
-                }
-            }
-
-            func release() {
-                let all = lock.withLock { () -> [CheckedContinuation<Void, any Error>] in
-                    defer { waiting = [:] }
-                    return Array(waiting.values)
-                }
-                all.forEach { $0.resume() }
+            /// Lets the second under way pass.
+            func elapse(_ second: Task<Void, Never>?) async {
+                isOpen = true
+                waiting.forEach { $0.finish() }
+                waiting = []
+                await second?.value
+                isOpen = false
             }
         }
 
@@ -74,12 +51,10 @@ extension ProbeHostedUI {
             var window: NSWindow?
             let sleeper = ArmSleeper()
 
-            /// Lets the dialog's second pass.
+            /// Lets the dialog's second pass, once a re-arm posted by AppKit has been taken.
             func elapse(_ dialog: AgentEnrolmentDialog) async {
                 await drainMainQueue()
-                await sleeper.wait(for: sleeper.requests.count)
-                sleeper.release()
-                await dialog.arming?.value
+                await sleeper.elapse(dialog.arming)
             }
 
             func makeDialog() -> AgentEnrolmentDialog {

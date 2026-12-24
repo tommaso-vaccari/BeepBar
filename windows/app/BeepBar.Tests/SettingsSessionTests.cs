@@ -644,7 +644,7 @@ public sealed class SettingsSessionTests : IDisposable
     [InlineData("2026-12-10T09:43:00Z", SettingsRecordingsAccess.Ready, false, "connected_726f71")]
     [InlineData("2026-12-10T09:42:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOther 7")]
     [InlineData("2026-12-03T09:43:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOne 1")]
-    [InlineData("2026-12-02T09:44:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresToday")]
+    [InlineData("2026-12-02T09:44:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresSoon")]
     [InlineData("2026-12-02T09:43:00Z", SettingsRecordingsAccess.NeedsSignIn, false, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
     [InlineData("2026-11-30T09:43:00Z", SettingsRecordingsAccess.NeedsSignIn, false, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
     public void The_end_of_the_polimi_session_is_said_in_the_last_week(string end, SettingsRecordingsAccess access, bool expiring, string says)
@@ -726,6 +726,85 @@ public sealed class SettingsSessionTests : IDisposable
         Change(Model.Settings, "moodleSite", "unipd-stem");
         session.Published(EngineEventKind.Settings);
         Assert.Null(Shown.Polimi);
+    }
+
+    private void User(long? id) => Change(Model.Account, "userId", id is { } user ? JsonValue.Create(user) : null);
+
+    [Theory]
+    [InlineData(1L, 2L)]
+    [InlineData(null, 2L)]
+    [InlineData(1L, null)]
+    public void A_yes_for_one_account_does_nothing_for_another(long? asked, long? answered)
+    {
+        User(asked);
+        var session = OnAccount();
+        int done = 0;
+        var yes = session.Guarded(() => done++);
+        User(answered);
+        yes();
+        Assert.Equal(0, done);
+        User(asked);
+        yes();
+        Assert.Equal(1, done);
+        Assert.Equal(asked, Shown.User);
+    }
+
+    [Fact]
+    public void The_typed_address_does_not_pass_to_another_account()
+    {
+        User(1);
+        Polimi("ready", "a@polimi.it");
+        var session = OnAccount();
+        session.TypeEmail("mine@polimi.it");
+        User(2);
+        session.Published(EngineEventKind.Account);
+        Assert.Equal("a@polimi.it", Shown.Polimi!.Draft);
+        session.TypeEmail("mine@polimi.it");
+        Polimi("off");
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal("", Shown.Polimi.Draft);
+    }
+
+    [Fact]
+    public void The_account_is_asked_again_once_when_it_is_confirmed()
+    {
+        Polimi("off");
+        var session = OnAccount();
+        _folders.Clear();
+        session.Published(EngineEventKind.Recordings);
+        Polimi("ready");
+        session.Published(EngineEventKind.Recordings);
+        session.Published(EngineEventKind.Settings);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal("RecordingsShowAccount()", Assert.Single(_folders));
+        session.Show(SettingsTab.General);
+        Polimi("off");
+        session.Published(EngineEventKind.Settings);
+        Polimi("ready");
+        session.Published(EngineEventKind.Settings);
+        Assert.Single(_folders);
+        session.Show(SettingsTab.Account);
+        Assert.Equal(2, _folders.Count);
+    }
+
+    [Fact]
+    public void The_case_of_an_address_changes_nothing()
+    {
+        Polimi("ready", "a@polimi.it");
+        var session = OnAccount();
+        session.TypeEmail("A@Polimi.it");
+        Assert.Null(Shown.Polimi!.Confirm);
+    }
+
+    [Fact]
+    public void An_address_that_could_not_be_saved_can_be_tried_again()
+    {
+        Polimi("ready", "a@polimi.it");
+        var session = OnAccount();
+        _native.Folders = (name, _) => name == "RecordingsSetEmail" ? Status.Busy : Status.Ok;
+        session.TypeEmail("b@polimi.it");
+        session.ConfirmEmail();
+        Assert.Equal(("b@polimi.it", "operation_failed_try_again_d9a59d", "confirm_da13d2"), (Shown.Polimi!.Draft, Shown.Polimi.Note, Shown.Polimi.Confirm));
     }
 
     [Fact]

@@ -33,6 +33,10 @@ internal sealed partial class SettingsView : UserControl
     private readonly Grid _page;
     private PaletteEditor? _editor;
     private CustomPalette? _own;
+    /// <summary>The question that is open, and the account it is about.</summary>
+    private (ContentDialog Dialog, long? User)? _asked;
+    /// <summary>A question is fully open: a button pressed earlier answers nothing.</summary>
+    internal Action? QuestionOpened { get; set; }
     private bool _coloursOpen;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
@@ -61,6 +65,7 @@ internal sealed partial class SettingsView : UserControl
     {
         var before = _shown;
         _shown = page;
+        if (_asked is { } asked && asked.User != page.User) asked.Dialog.Hide();
         if (_editor is not null && page.Tab != SettingsTab.Look) (_editor, Content) = (null, _page);
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
@@ -357,6 +362,7 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>Cancel is the default button. A second dialog cannot open over the first.</summary>
     private async void Ask(string title, string detail, string primary, string id, Action yes)
     {
+        if (_asked is not null) return;
         var dialog = new ContentDialog
         {
             XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title,
@@ -364,8 +370,12 @@ internal sealed partial class SettingsView : UserControl
             PrimaryButtonText = _text(primary), CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Close,
         };
         AutomationProperties.SetAutomationId(dialog, id);
-        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) yes(); }
+        dialog.Opened += (_, _) => QuestionOpened?.Invoke();
+        var guarded = _session.Guarded(yes);
+        _asked = (dialog, _shown?.User);
+        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) guarded(); }
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); } // another dialog is open
+        finally { _asked = null; }
     }
 
     // ----- Advanced -----

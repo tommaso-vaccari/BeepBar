@@ -249,10 +249,8 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         commands.Clear();
         foreach (bool yes in new[] { false, true })
         {
-            Press("settings.study.forget");
+            await Asked();
             Press("settings.study.forget"); // a second one does not open
-            await Later();
-            await Later();
             var open = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().ToList();
             Expect(open is [{ DefaultButton: ContentDialogButton.Close }], $"one question, with Cancel as the default button ({open.Count})");
             if (open.FirstOrDefault() is not { } dialog) break;
@@ -262,9 +260,42 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
             else dialog.Hide();
             await closed.Task;
             await Later();
+            // The answer reaches whoever asked after the dialog says it has closed.
+            for (int turn = 0; yes && !commands.Contains("RecordingsForgetStudyData") && turn < 100; turn++) await Later();
             Expect(commands.Count(name => name == "RecordingsForgetStudyData") == (yes ? 1 : 0), yes ? "yes forgets" : "Cancel forgets nothing");
         }
+
+        // Another account comes in while the question is open: it goes away and nothing is forgotten.
+        commands.Clear();
+        await Asked();
+        var asked = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().Single();
+        bool closing = false;
+        var gone = new TaskCompletionSource();
+        asked.Closing += (_, _) => closing = true;
+        asked.Closed += (_, _) => gone.TrySetResult();
+        string account = context.Documents[(AccountModel.ModelId, 0)];
+        var other = JsonNode.Parse(account)!;
+        other["userId"] = 2;
+        context.Documents[(AccountModel.ModelId, 0)] = other.ToJsonString();
+        session.Published(EngineEventKind.Account);
+        Expect(closing, "a question about one account closes when another comes in");
+        if (!closing) asked.Hide();
+        await gone.Task;
+        Expect(!commands.Contains("RecordingsForgetStudyData"), "and forgets nothing");
+        context.Documents[(AccountModel.ModelId, 0)] = account;
+        session.Published(EngineEventKind.Account);
         context.Folders = null;
+    }
+
+    /// <summary>Presses the button and waits until its question is open.</summary>
+    private async Task Asked()
+    {
+        var page = Below<SettingsView>().Single();
+        var opened = new TaskCompletionSource();
+        page.QuestionOpened = () => opened.TrySetResult();
+        Press("settings.study.forget");
+        await opened.Task;
+        page.QuestionOpened = null;
     }
 
     private void Press(string id) => ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer((Button)Find(id)!)).Invoke();

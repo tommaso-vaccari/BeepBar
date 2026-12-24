@@ -689,8 +689,15 @@ final class BoundedMetadataResponse: NSObject, HTTPReceiver, @unchecked Sendable
     /// image for `fetchCourseImage`. Anything else is refused before a byte is buffered.
     private let acceptsContentType: @Sendable (String?) -> Bool
 
-    init(limit: Int, acceptsContentType: @escaping @Sendable (String?) -> Bool = { $0?.lowercased().contains("application/json") == true }) {
+    /// Also what is not a 2xx is an answer: `response` says which.
+    private let acceptsAnyStatus: Bool
+    private var received: HTTPURLResponse?
+    var response: HTTPURLResponse? { lock.withLock { received } }
+
+    init(limit: Int, acceptsAnyStatus: Bool = false,
+         acceptsContentType: @escaping @Sendable (String?) -> Bool = { $0?.lowercased().contains("application/json") == true }) {
         self.limit = limit
+        self.acceptsAnyStatus = acceptsAnyStatus
         self.acceptsContentType = acceptsContentType
     }
 
@@ -733,7 +740,7 @@ final class BoundedMetadataResponse: NSObject, HTTPReceiver, @unchecked Sendable
     func accepts(_ response: URLResponse) -> Bool {
         let failure: WeBeepAPIError?
         if let http = response as? HTTPURLResponse {
-            if !(200...299).contains(http.statusCode) { failure = .transport(http.statusCode) }
+            if !acceptsAnyStatus, !(200...299).contains(http.statusCode) { failure = .transport(http.statusCode) }
             else if !acceptsContentType(http.value(forHTTPHeaderField: "Content-Type")) { failure = .invalidResponse }
             else if http.expectedContentLength > Int64(limit) { failure = .responseTooLarge }
             else { failure = nil }
@@ -741,6 +748,7 @@ final class BoundedMetadataResponse: NSObject, HTTPReceiver, @unchecked Sendable
         return lock.withLock { () -> Bool in
             guard !completed else { return false }
             receivedResponse = true
+            received = response as? HTTPURLResponse
             if let failure { rejection = failure }
             return failure == nil
         }

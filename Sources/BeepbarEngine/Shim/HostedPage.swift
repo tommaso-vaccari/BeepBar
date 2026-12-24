@@ -126,14 +126,28 @@ public enum HostedPageCommand: Int32, Sendable {
 
     func decides(_ command: UInt64) -> Bool { !isClosed && command >= current }
 
-    private func ask(_ command: HostedPageCommand, _ text: String?, _ answer: @escaping @PageActor (String?) -> Void) {
-        guard !isClosed, host.isAttached else { return answer(nil) }
+    /// The number of the question, `nil` when it was answered with nothing at once.
+    @discardableResult private func ask(_ command: HostedPageCommand, _ text: String?, _ answer: @escaping @PageActor (String?) -> Void) -> UInt64? {
+        guard !isClosed, host.isAttached else { answer(nil); return nil }
         // The host answers from its own thread, through this actor: never before this returns.
-        answers[host.send(command, text)] = answer
+        let request = host.send(command, text)
+        answers[request] = answer
+        return request
     }
 
+    /// Scripts and loads have a time limit in `RecmanSession`, the rest has it here: a host that never answers must not
+    /// keep a list loading for ever.
     private func answer(_ command: HostedPageCommand, _ text: String?) async -> String? {
-        await withCheckedContinuation { continuation in ask(command, text) { continuation.resume(returning: $0) } }
+        let sleep = host.sleep
+        var limit: Task<Void, Never>?
+        defer { limit?.cancel() }
+        return await withCheckedContinuation { continuation in
+            guard let request = ask(command, text, { continuation.resume(returning: $0) }) else { return }
+            limit = Task { @PageActor [weak self] in
+                do { try await sleep(HostedPages.answerLimit) } catch { return }
+                self?.answers.removeValue(forKey: request)?(nil)
+            }
+        }
     }
 }
 
@@ -143,9 +157,12 @@ public final class HostedPages: Sendable {
     /// Command, number, text. Called on the page's actor: it must return at once and not call back.
     public typealias Send = @Sendable (HostedPageCommand, UInt64, String?) -> Void
 
-    private let state = PageState()
+    static let answerLimit: Duration = .seconds(10)
 
-    public init() {}
+    private let state = PageState()
+    fileprivate let sleep: @Sendable (Duration) async throws -> Void
+
+    public init(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) { self.sleep = sleep }
 
     /// The host has a browser from now on. Another one before it is gone, with its page.
     /// Never call this or `detach` from `PageActor`: both wait for its queue.

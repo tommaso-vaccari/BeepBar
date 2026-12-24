@@ -58,12 +58,16 @@ public struct PendingChoiceCounts: Sendable, Equatable {
 /// `RemoteMoveRecoveryError`, `PendingCourseFolderRenameError`, `CourseMaterialsCleanupError`,
 /// `CancellationError`); anything else ends the run as incomplete.
 public protocol SyncRunner: Sendable {
+    typealias LinkSink = @Sendable ([Int64: RemoteCourseLinks]) async -> Void
     /// Waits for the previous account's exclusions to be retired (`awaitMaterialsCleanup`); throws
     /// `CourseMaterialsCleanupError` when that failed. Nothing to wait for in a host without Materials.
     func prepare() async throws
     /// One run over `request.targets`, holding the root's operation gate for its duration. It must
     /// not record an excluded file's revision as notified: the engine acknowledges after delivery.
-    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress
+    /// `links` gets, at most once, the links the course pages carry (`WeBeepLinkedRecordings`).
+    func synchronize(
+        _ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void
+    ) async throws -> SyncProgress
     /// Both lists form one snapshot: a failed second read must not hide the first.
     func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts
     /// Records `updates` as notified for `rootID` (#410): the host showed them.
@@ -90,8 +94,8 @@ public struct CoreSyncRunner: SyncRunner {
     private let gate: RootOperationGate
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
-    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
     private let fileStore: FileStore?
+    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
 
     /// Internal: a host gets its runner from `EngineRootServices.runner`, which shares the one gate with the scopes.
     init(
@@ -99,20 +103,27 @@ public struct CoreSyncRunner: SyncRunner {
         fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) {
         self.fileStore = fileStore
+        self.linkedContent = linkedContent
         lazyDatabase = database
         self.gate = gate
         self.apiClient = apiClient
         self.downloader = downloader
-        self.linkedContent = linkedContent
     }
 
     public func prepare() async throws {}
 
-    public func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    public func synchronize(
+        _ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void
+    ) async throws -> SyncProgress {
         let database = try await lazyDatabase.database()
+        let host = linkedContent
         let coordinator = try SyncCoordinator(
             rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
-            downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
+            downloader: downloader, platformName: request.platformName, fileStore: fileStore,
+            linkedContent: { found in
+                await links(found)
+                await host?(found)
+            }, acknowledgesExcludedUpdates: false)
         return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: request.mode, networkAccess: request.networkAccess, progress: progress)
     }
 
@@ -226,7 +237,8 @@ public struct EngineRootServices: Sendable {
         CoreCourseFolderStore(lazyDatabase: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
     }
 
-    /// The runner for one site's API client and downloader.
+    /// The runner for one site's API client and downloader. `linkedContent`: for a host with recordings of its own,
+    /// beside the engine's.
     public func runner(
         apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,
         linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil

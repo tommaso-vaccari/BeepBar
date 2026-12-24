@@ -84,6 +84,8 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_ORGANIZE        12  /* the open organize sheet, or null */
 #define BEEPBAR_MODEL_MODULE_FOLDERS  13  /* the open module folders sheet, or null */
 #define BEEPBAR_MODEL_ROOT            14  /* what the sync folder needs from the user */
+#define BEEPBAR_MODEL_WATCHLIST       15
+#define BEEPBAR_MODEL_PLAYBACK        16  /* holds a signed address: never log or save it */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run). */
@@ -96,6 +98,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_EVENT_PENDING_CHOICES  7
 #define BEEPBAR_EVENT_RUN_ENDED        8
 #define BEEPBAR_EVENT_SHUTDOWN_READY   9
+#define BEEPBAR_EVENT_RECORDINGS      10  /* COURSE, HOME, TRAY, WATCHLIST, PLAYBACK and SETTINGS may have changed */
 
 /* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0
@@ -288,6 +291,44 @@ int32_t beepbar_host_tick(beepbar_engine_t engine);
  * mode is off. A network report can start a run that was waiting for it. */
 int32_t beepbar_host_set_network(beepbar_engine_t engine, int32_t reachable, int32_t metered);
 int32_t beepbar_host_set_power(beepbar_engine_t engine, int32_t low_power);
+
+/* 0.3. The lecture recordings (#488), only for Polimi. They need the host's browser (below). `lesson_id` is the
+   `id` of a lesson in COURSE, HOME or WATCHLIST; `course_id` 0 means no course. Results are in those models
+   and in SETTINGS, with BEEPBAR_EVENT_RECORDINGS. */
+/* On also starts the sign-in. Off forgets the Polimi session, the lists and the progress, never the Watchlist. */
+int32_t beepbar_recordings_set_enabled(beepbar_engine_t engine, int32_t enabled);
+int32_t beepbar_recordings_sign_in(beepbar_engine_t engine);
+/* Reads lists that are old again, with `force` also the fresh ones. course_id 0: of every selected course. */
+int32_t beepbar_recordings_refresh(beepbar_engine_t engine, int64_t course_id, int32_t force);
+/* The course's lessons have been on screen: none of them is new any more. */
+int32_t beepbar_recordings_mark_seen(beepbar_engine_t engine, int64_t course_id);
+/* leaves_watchlist = 1 for the tick of the Watchlist page: done also takes the lesson off it. */
+int32_t beepbar_recordings_set_done(beepbar_engine_t engine, const char *lesson_id, int32_t done, int32_t leaves_watchlist);
+int32_t beepbar_recordings_set_all_done(beepbar_engine_t engine, int64_t course_id, int32_t done);
+int32_t beepbar_recordings_set_watchlisted(beepbar_engine_t engine, const char *lesson_id, int64_t course_id, int32_t on);
+/* `title` may be NULL. BUSY: the link is already there. */
+int32_t beepbar_recordings_add_lesson(beepbar_engine_t engine, const char *link, const char *title, int64_t course_id);
+/* Only a lesson that was added, with its progress. Not undoable: the host asks first. */
+int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *lesson_id);
+/* The lesson's page on Webex, to open it in the browser or to copy it: PLAYBACK's `link`, once it is found. */
+int32_t beepbar_recordings_find_link(beepbar_engine_t engine, const char *lesson_id);
+
+/* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
+   While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the
+   default browser, can play it. `playback` null: the player closes. */
+#define BEEPBAR_PLAYBACK_PLAYING 0  /* every few seconds: in memory only, no event */
+#define BEEPBAR_PLAYBACK_PAUSED  1
+#define BEEPBAR_PLAYBACK_CLOSED  2  /* the student is done with it. Not when the app quits: the engine saves the place itself */
+#define BEEPBAR_PLAYBACK_CAUSE_UNKNOWN     0
+#define BEEPBAR_PLAYBACK_CAUSE_RECOVERABLE 1  /* the network, HTTP 401, 403, 404, 410, 5xx */
+#define BEEPBAR_PLAYBACK_CAUSE_PERMANENT   2  /* the address cannot be played at all */
+#define BEEPBAR_PLAYBACK_CAUSE_STALE       3  /* Play after 10 minutes of pause or a sleep */
+int32_t beepbar_playback_open(beepbar_engine_t engine, const char *lesson_id, int64_t course_id);
+/* `stream_id` is the one in PLAYBACK; what is said of an earlier one is ignored, but CLOSED counts for every stream of
+   the lesson. Seconds. position < 0: not known, as until the player has reached `startAt`; duration <= 0: not known. */
+int32_t beepbar_playback_report(beepbar_engine_t engine, int64_t stream_id, int32_t kind, double position, double duration);
+/* The player gave up. position < 0: it never started. */
+int32_t beepbar_playback_failed(beepbar_engine_t engine, int64_t stream_id, int32_t cause, double position);
 
 /* 0.3. The host's browser for the recordings (#489). The engine says what to do; the host owns the
    browser and its thread, and reports back. Every command has a number, ascending; `text` is what it

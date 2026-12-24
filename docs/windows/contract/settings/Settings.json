@@ -17,5 +17,10 @@
     101,
     102,
     103
-  ]
+  ],
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "signInProblem": null
+  }
 }

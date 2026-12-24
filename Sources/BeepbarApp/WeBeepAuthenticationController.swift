@@ -959,7 +959,11 @@ enum AccountState: Equatable {
         seedRootFromEngine()
         courseFiles.fileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
-        if !launching { accountState = .connected }
+        if !launching {
+            accountState = .connected
+            // As the end of the app's launch does.
+            publishSyncState(runs.engineSync.phase)
+        }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         if let launchDatabase {

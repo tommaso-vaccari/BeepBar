@@ -237,6 +237,9 @@ import Foundation
         }
     }
 
+    /// Shows what the engine holds now, without waiting for the mirror.
+    func applyCurrent() { apply(engine.snapshot()) }
+
     func apply(_ snapshot: EngineSnapshot) {
         guard shutdown == nil else { return }
         let released = release(waitsCompleted: snapshot.waitsCompleted)

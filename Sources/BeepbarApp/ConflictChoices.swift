@@ -19,6 +19,7 @@ import Foundation
     var isSyncActive: Bool { get }
     var engineHost: EngineHost { get }
     var status: String { get set }
+    func publishSyncState(_ newState: AppSyncState)
 }
 
 /// The conflicts and moved or removed files waiting for the student: the rows the views show and
@@ -88,14 +89,22 @@ import Foundation
 #if DEBUG
             await self?.beforeReadForTesting?()
 #endif
-            guard let read = try? await PendingChoiceRecords.read(database, rootID: rootID) else { return }
+            let result: Result<(conflicts: [ConflictRecord], changes: [RemoteChange]), any Error>
+            do { result = .success(try await PendingChoiceRecords.read(database, rootID: rootID)) } catch { result = .failure(error) }
             guard !Task.isCancelled, let self, self.courseListEpoch == epoch, self.rootID == rootID,
                   self.hasStoredCredential, self.rootAuthorization == .authorized else { return }
+            guard case .success(let read) = result else { return self.reportReadFailure() }
             if self.conflicts != read.conflicts { self.conflicts = read.conflicts }
             if self.remoteChanges != read.changes { self.remoteChanges = read.changes }
         }
         readTask = task
         return task
+    }
+
+    /// The rows stay as they were; the failure is said, as 4.0.x. A run reports its own.
+    private func reportReadFailure() {
+        guard !isSyncActive else { return }
+        host.publishSyncState(.failed(.local(BilingualText("Impossibile leggere le scelte in sospeso. Riprova.", "Couldn't read pending choices. Try again."))))
     }
 
     func apply(_ choices: ChoicesSnapshot) {

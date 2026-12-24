@@ -347,11 +347,14 @@ import Testing
         let harness = try await Harness(networks: [.unrestricted], runner: runner)
         defer { harness.remove() }
         await harness.show(previous)
+        // The scripted runner does not read the database: the pending choices are given to it too.
+        if case .conflicts(let count, _) = previous { runner.setPending(.success(PendingChoiceCounts(conflicts: count, remoteChanges: 0))) }
         harness.controller.synchronizeNow()
         await harness.controller.settleEngineForTesting()
         #expect(await runner.nextRun() != nil)
         harness.controller.cancelSynchronization()
         await harness.controller.settleRunsForTesting()
+        await harness.settleChoicesReload()
         #expect(harness.controller.syncState == expected)
         #expect(!harness.controller.isSyncActive)
     }
@@ -403,6 +406,8 @@ import Testing
         #expect(harness.controller.conflicts.isEmpty)
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
+        // The engine reads the pending choices after the run has ended.
+        await harness.settleChoicesReload()
 
         #expect(outcome == .deferred)
         #expect(harness.controller.conflicts.count == 1)
@@ -801,7 +806,13 @@ private final class NetworkSequence: Sendable {
 /// States a test cannot reach quickly through commands: the exact previous result a run must put
 /// back, and a blocked recovery without a real interrupted move.
 private extension BeepbarEngine {
-    func showPhaseForDataSaverTest(_ phase: EngineSyncState) { state.sync.phase = phase }
+    func showPhaseForDataSaverTest(_ phase: EngineSyncState) {
+        state.sync.phase = phase
+        // Published, as a run's own end is: the app must not compare the next phase with an older one.
+        publish([.syncStatus], rejection: nil)
+    }
+
+    func settleChoicesReloadForDataSaverTest() async { await choiceRuntime.reload?.value }
 
     func blockRecoveryForDataSaverTest(_ blocked: Bool) {
         state.courses.recoveryBlocked = blocked
@@ -859,9 +870,25 @@ private extension BeepbarEngine {
 
     /// Puts a result on screen as the engine's own, which is what a later run puts back.
     func show(_ state: AppSyncState) async {
+        // A state that counts conflicts has them recorded: the engine reads them again after a run without a result.
+        if case .conflicts(let count, _) = state {
+            for index in 0..<count {
+                do {
+                    try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "seeded-\(index)",
+                        relativePath: try RelativePath("Course/seeded-\(index).pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/seeded-\(index).pdf"),
+                        baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+                } catch { Issue.record(error) }
+            }
+        }
         await controller.settleEngineForTesting()
         await controller.engineHostForTesting.engine.showPhaseForDataSaverTest(state)
+        await controller.settleEngineForTesting()
         controller.setSyncStateForTesting(state)
+    }
+
+    func settleChoicesReload() async {
+        await controller.engineHostForTesting.engine.settleChoicesReloadForDataSaverTest()
+        await controller.settleEngineForTesting()
     }
 
     func setRecoveryBlocked(_ blocked: Bool) async {

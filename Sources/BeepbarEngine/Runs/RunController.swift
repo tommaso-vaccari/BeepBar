@@ -294,7 +294,9 @@ extension BeepbarEngine {
             await withTaskCancellationHandler { await refresh.value } onCancel: { refresh.cancel() }
         }
         try Task.checkCancellation()
-        guard state.courses.freshness == .current else {
+        // A list confirmed earlier in the session does not stand in for the one this run asked for: it
+        // fails with what the request failed with, as 4.0.x. A blocked folder ends the run further on.
+        guard state.courses.freshness == .current, courseRuntime.lastRefreshError == nil || state.courses.recoveryBlocked else {
             throw courseRuntime.lastRefreshError ?? RunRefreshFailed()
         }
     }

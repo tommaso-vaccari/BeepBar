@@ -215,11 +215,14 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         for await _ in clock.held { break }
         #expect(!harness.host.engine.snapshot().settings.dataSaver)
         harness.host.apply(harness.host.engine.snapshot())
-        #expect(delivered == [])
+        // The sync model is the engine's own and arrives whole; only the values are held.
+        #expect(delivered == [.sync(harness.host.engine.snapshot().sync)])
+        delivered = []
 
         clock.release()
         await harness.host.settle()
-        #expect(delivered == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
+        let values = delivered.filter { if case .sync = $0 { false } else { true } }
+        #expect(values == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
         await harness.remove()
     }
 
@@ -264,7 +267,8 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(harness.host.submit(.updateSettings([.dataSaver(true)])) == .ok)
         for await _ in clock.held { break }
         harness.host.apply(harness.host.engine.snapshot())
-        #expect(delivered == [.automaticSyncInterval(interval)])
+        // The schedule follows the interval, in the sync model.
+        #expect(delivered == [.automaticSyncInterval(interval), .sync(harness.host.engine.snapshot().sync)])
 
         clock.release()
         await harness.host.settle()
@@ -441,7 +445,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         changes = []
         next.sync.phase = .failed(.credentialUnavailable)
         harness.host.apply(next)
-        #expect(changes == [.credentialUnavailable(true)])
+        #expect(changes == [.credentialUnavailable(true), .sync(next.sync)])
 
         changes = []
         // Read by the mapping, published by nothing.

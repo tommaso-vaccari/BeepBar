@@ -195,11 +195,14 @@ extension BeepbarEngine {
             settings: settings, account: state.account.state, recoveryBlocked: state.courses.recoveryBlocked,
             rootAllowed: rootAllowsSchedule)
         if configuration != scheduleRuntime.configuration {
+            // A run that finds its own folder blocked (recovery waits for the confirmed account) ends
+            // itself as unconfigured; it is not cancelled.
+            let blocksNow = configuration.recoveryBlocked && scheduleRuntime.configuration?.recoveryBlocked == false
             scheduleRuntime.configuration = configuration
             scheduleRuntime.generation += 1
             stopNetworkWatch()
             // The rebuilt schedule drops a running automatic run (#188); a manual run is never its business.
-            if state.sync.activeOperationID != nil, runtime.trigger == .automatic { runtime.task?.cancel() }
+            if state.sync.activeOperationID != nil, runtime.trigger == .automatic, !blocksNow { runtime.task?.cancel() }
             Self.apply(configuration, to: &state.sync, now: platform.clock.now())
         }
         return scheduleBefore != state.sync.schedule || nextBefore != state.sync.nextAutomaticRun

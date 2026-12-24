@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -18,10 +19,10 @@ class InputTests(unittest.TestCase):
         self.file = self.root / 'Sources' / 'a.swift'
         self.file.write_text('hello')
         subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
-        os.utime(self.file, ns=(1_600_000_000_123_456_789,) * 2)
+        os.utime(self.file, ns=(1_600_000_000_123_456_700,) * 2)
 
     def run_script(self, action):
-        subprocess.run(['python3', str(SCRIPT), action], cwd=self.root, check=True)
+        subprocess.run([sys.executable, str(SCRIPT), action], cwd=self.root, check=True)
 
     def test_restore_and_same_size_change(self):
         self.run_script('save')
@@ -67,6 +68,7 @@ class InputTests(unittest.TestCase):
         self.run_script('restore')
         self.assertEqual(target.stat().st_mtime_ns, before)
 
+    @unittest.skipIf(os.name == 'nt', 'Windows has no executable bit')
     def test_mode_change_with_same_mtime(self):
         self.run_script('save')
         old = self.file.stat().st_mtime_ns

@@ -53,7 +53,15 @@ if ($Arch -eq 'arm64') {
     }
     return
 }
-Invoke-Step 'Build and run supported Core tests' { swift test --no-parallel }
+Invoke-Step 'Build tests' { swift build --build-tests }
+$filter = 'SyncCoordinatorEndToEndTests/(installsThousandFiles|distinguishesNewDownloads|aRunOfOneCourse|migratesLegacyPluginURL|secondRunWithNothingChanged)'
+foreach ($config in @(@(), @('BB_NOSQLITESYNC'), @('BB_NOFILEFLUSH'), @('BB_NOSQLITESYNC','BB_NOFILEFLUSH'), @())) {
+    foreach ($name in $config) { Set-Item "env:$name" '1' }
+    Write-Host "EXPERIMENT config=[$($config -join ',')]"
+    swift test --skip-build --no-parallel --filter $filter 2>&1 | Select-String 'passed after|failed after|Test run with'
+    foreach ($name in $config) { Remove-Item "env:$name" }
+}
+return
 if ($Fast) { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }

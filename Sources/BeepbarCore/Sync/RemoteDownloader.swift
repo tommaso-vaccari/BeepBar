@@ -341,7 +341,7 @@ private final class DownloadRejectRedirects: NSObject, URLSessionTaskDelegate {
 /// Flush and close the staged file using the C runtime on each supported platform.
 private func syncDownloadStage(_ fd: Int32) -> Int32 {
     #if os(Windows)
-    return _commit(fd)
+    return ProcessInfo.processInfo.environment["BB_NOFILEFLUSH"] != nil ? 0 : _commit(fd)
     #else
     return fsync(fd)
     #endif

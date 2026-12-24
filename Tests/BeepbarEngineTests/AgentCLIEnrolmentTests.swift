@@ -291,6 +291,18 @@ struct AgentCLIEnrolmentTests {
         #expect(try cliCode(await cli.execute(["courses", "leave", "3"])) == "not_enrolled")
     }
 
+    /// What `leave` reads must not stand in for what `enrol` asks about the same course.
+    @Test func enrollingAgainRightAfterLeavingStillEnrolsDirectly() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.enrolled = [1, 2, 3]
+        let cli = world.makeCLI()
+        #expect(await cli.execute(["courses", "leave", "3"]).exitCode == 0)
+        world.moodle.enrolled = [1, 2]
+        #expect(try cliObject(await cli.execute(enrol + ["--dry-run"]))["method"] as? String == "self")
+    }
+
     @Test func leavingWithoutSelfEnrolmentOpensTheCourse() async throws {
         let api = FakeEnrolment()
         let world = makeWorld(api)

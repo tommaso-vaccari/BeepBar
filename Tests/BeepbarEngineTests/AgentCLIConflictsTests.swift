@@ -18,7 +18,7 @@ struct AgentCLIConflictsTests {
     }
 
     @Test func keepBothIsTheOnlyChoiceAndIsAlwaysSpelledOut() throws {
-        #expect(try AgentCLICommand(["conflicts", "list"]) == .listConflicts)
+        #expect(try AgentCLICommand(["conflicts", "list"]) == .listConflicts(AgentCLIPaging(offset: 0, limit: 50)))
         #expect(try AgentCLICommand(["conflicts", "resolve", name, "--keep-both"]) == .keepBoth(conflict: id, dryRun: false))
         #expect(try AgentCLICommand(["conflicts", "resolve", "--dry-run", "--keep-both", name]) == .keepBoth(conflict: id, dryRun: true))
         for arguments in [
@@ -34,7 +34,7 @@ struct AgentCLIConflictsTests {
 
     @Test func everyCoreResultHasItsCode() async throws {
         let answers: [(KeepBothOutcome, String)] = [
-            (.localChanged, "local_changed"), (.copyChanged, "copy_changed"), (.notOpen, "not_found"),
+            (.localChanged(), "local_changed"), (.copyChanged(), "copy_changed"), (.notOpen, "not_found"),
             (.unfinished, "download_unfinished"), (.notOwned, "not_ready"),
         ]
         for (outcome, code) in answers {
@@ -67,6 +67,53 @@ struct AgentCLIConflictsTests {
         let items = try #require(try cliObject(await world.makeCLI().execute(["conflicts", "list"]))["items"] as? [[String: Any]])
         #expect(items.compactMap { $0["id"] as? String } == [PendingChoice.conflictID(older), name])
         #expect(items[0]["courseId"] as? String == "1" && items[1]["courseId"] is NSNull)
+    }
+
+    @Test func theListIsPaged() async throws {
+        let world = World()
+        world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
+        world.openConflicts = (0..<3).map {
+            AgentCLIConflict(id: UUID(), courseID: nil, path: "\($0).pdf", detectedAt: Date(timeIntervalSince1970: Double($0)))
+        }
+        let cli = world.makeCLI()
+        func page(_ arguments: [String]) async throws -> (paths: [String], total: Int?, next: Int?) {
+            let object = try cliObject(await cli.execute(["conflicts", "list"] + arguments))
+            let items = try #require(object["items"] as? [[String: Any]])
+            return (items.compactMap { $0["path"] as? String }, object["total"] as? Int, object["nextOffset"] as? Int)
+        }
+        let first = try await page(["--limit", "2"])
+        #expect(first.paths == ["0.pdf", "1.pdf"] && first.total == 3 && first.next == 2)
+        let last = try await page(["--offset", "2", "--limit", "2"])
+        #expect(last.paths == ["2.pdf"] && last.total == 3 && last.next == nil)
+        #expect(try await page(["--offset", "9"]).paths.isEmpty)
+        for arguments in [["--limit", "0"], ["--limit", "201"], ["--offset", "-1"], ["--limit", "1", "--limit", "1"], ["--offset"]] {
+            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(["conflicts", "list"] + arguments) }
+        }
+    }
+
+    @Test(arguments: ["local_changed", "copy_changed"])
+    func aConflictLeftOpenNamesTheCopiesThatStay(_ code: String) async throws {
+        let world = World()
+        let copy = try RelativePath("Course/notes (1).txt")
+        let outcome: KeepBothOutcome = code == "local_changed" ? .localChanged(copies: [copy]) : .copyChanged(copies: [copy])
+        world.keepBothAnswer = .success(KeepBothResult(outcome: outcome, path: "Course/notes.txt"))
+        let error = try #require(try cliObject(await world.makeCLI().execute(["conflicts", "resolve", name, "--keep-both"]))["error"] as? [String: Any])
+        #expect(error["code"] as? String == code)
+        #expect(error["copies"] as? [String] == [copy.value])
+    }
+
+    @Test(arguments: [false, true])
+    func anAccountChangeDuringKeepBothDoesNotDenyWhatWasWritten(_ dryRun: Bool) async throws {
+        let world = World()
+        world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: []), path: "a.pdf", alsoClosed: ["conflict-other"]))
+        world.duringKeepBoth = { world.context.accountEpoch = 2 }
+        let response = await world.makeCLI().execute(["conflicts", "resolve", name, "--keep-both"] + (dryRun ? ["--dry-run"] : []))
+        if dryRun {
+            #expect(try cliCode(response) == "state_changed")
+        } else {
+            #expect(response.exitCode == 0)
+            #expect(try cliObject(response)["alsoClosed"] as? [String] == ["conflict-other"])
+        }
     }
 
     // MARK: Engine gates
@@ -186,9 +233,12 @@ struct AgentCLIConflictsTests {
         let h = try await RunHarness.make()
         defer { h.remove() }
         let cli = allow(h)
-        open(h, [EngineChoicesTests.conflict(id), EngineChoicesTests.conflict(UUID()), EngineChoicesTests.conflict(UUID())])
+        let others = [UUID(), UUID()]
+        open(h, ([id] + others).map { EngineChoicesTests.conflict($0) })
 
-        for _ in 0..<6 { #expect(await run(cli, id).exitCode == 0) }
+        let closed = try cliObject(await run(cli, id))["alsoClosed"] as? [String]
+        #expect(closed.map(Set.init) == Set(others.map { PendingChoice.conflictID($0) }))
+        for _ in 0..<5 { #expect(await run(cli, id).exitCode == 0) }
 
         #expect(try cliCode(await run(cli, id)) == "rate_limited", "18 closed, and 3 more would pass 20")
         #expect(h.runner.resolutions.count == 6)
@@ -200,7 +250,7 @@ struct AgentCLIConflictsTests {
         let cli = allow(h)
         open(h, [EngineChoicesTests.conflict(id)])
 
-        h.runner.setKeepBothOutcome(.localChanged)
+        h.runner.setKeepBothOutcome(.localChanged())
         for _ in 0..<25 { #expect(try cliCode(await run(cli, id)) == "local_changed") }
         h.runner.setKeepBothOutcome(.kept(copies: []))
         for _ in 0..<25 { #expect(await run(cli, id, dryRun: true).exitCode == 0) }

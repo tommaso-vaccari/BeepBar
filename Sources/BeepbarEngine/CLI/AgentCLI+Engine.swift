@@ -11,7 +11,8 @@ extension AgentCLI {
         engine: BeepbarEngine, database: SyncDatabase?, downloadsFolder: URL, logFile: URL?,
         moodle: @escaping @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) },
         downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) },
-        confirmationsChanged: (@Sendable () -> Void)? = nil
+        confirmationsChanged: (@Sendable () -> Void)? = nil,
+        player: AgentCLIPlayer? = nil
     ) {
         let settings = engine.platform.settings
         let credentials = engine.platform.credentials
@@ -79,9 +80,11 @@ extension AgentCLI {
             conflicts: { root in
                 guard let database else { return [] }
                 var found: [AgentCLIConflict] = []
-                for conflict in try await database.conflicts(rootID: root.id) {
-                    // A conflict has no course of its own: the file's baseline knows it.
-                    let course = try await database.baseline(rootID: root.id, remoteID: conflict.remoteID)?.courseID
+                let conflicts = try await database.conflicts(rootID: root.id)
+                // A conflict has no course of its own: the file's baseline knows it. All of them in one read.
+                let baselines = conflicts.isEmpty ? [:] : try await database.baselines(rootID: root.id)
+                for conflict in conflicts {
+                    let course = baselines[conflict.remoteID]?.courseID
                     found.append(AgentCLIConflict(
                         id: conflict.id, courseID: course, path: conflict.relativePath.value, detectedAt: conflict.detectedAt))
                 }
@@ -97,7 +100,8 @@ extension AgentCLI {
                     sleep: { try await clock.sleep(until: $0) },
                     confirmationsChanged: changed,
                     enrolled: { [weak engine] in _ = engine?.submit(.refreshCourses) })
-            }))
+            },
+            player: player))
     }
 }
 

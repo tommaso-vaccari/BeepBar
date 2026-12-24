@@ -79,7 +79,7 @@ struct ConflictKeepBothTests {
         defer { fixture.remove() }
         try fixture.write("local again", to: "notes.txt")
 
-        #expect(try await fixture.keepBoth() == .localChanged)
+        #expect(try await fixture.keepBoth() == .localChanged())
 
         #expect(fixture.names() == ["notes.txt"])
         try await fixture.expectUntouched()
@@ -91,7 +91,7 @@ struct ConflictKeepBothTests {
         let file = fixture.url("notes.txt")
         let racing = fixture.resolver { step in if step == .staged { try Data("typing".utf8).write(to: file) } }
 
-        #expect(try await fixture.keepBoth(racing) == .localChanged)
+        #expect(try await fixture.keepBoth(racing) == .localChanged())
 
         #expect(fixture.contents("notes.txt") == "typing")
         #expect(fixture.names() == ["notes.txt"])
@@ -129,7 +129,7 @@ struct ConflictKeepBothTests {
         let file = fixture.url("notes.txt")
         let racing = fixture.resolver { step in if step == .copied { try Data("typing".utf8).write(to: file) } }
 
-        #expect(try await fixture.keepBoth(racing) == .localChanged)
+        #expect(try await fixture.keepBoth(racing) == .localChanged())
 
         #expect(fixture.contents("notes.txt") == "typing")
         #expect(Set(try await fixture.database.conflicts(rootID: fixture.rootID).map(\.id)) == [fixture.conflict.id, newer.id])
@@ -142,7 +142,7 @@ struct ConflictKeepBothTests {
         let file = fixture.url("notes.txt")
         let racing = fixture.resolver { step in if step == .copied { try Data("typing".utf8).write(to: file) } }
 
-        #expect(try await fixture.keepBoth(racing) == .localChanged)
+        #expect(try await fixture.keepBoth(racing) == .localChanged())
         try await fixture.expectUntouched()
 
         let typed = try #require(try await fixture.hash("notes.txt"))
@@ -171,7 +171,7 @@ struct ConflictKeepBothTests {
         let copy = fixture.url("notes (1).txt")
         let racing = fixture.resolver { step in if step == .copied { try Data("edited".utf8).write(to: copy) } }
 
-        #expect(try await fixture.keepBoth(racing) == .copyChanged)
+        #expect(try await fixture.keepBoth(racing) == .copyChanged())
         try await fixture.expectUntouched()
 
         #expect(try await fixture.keepBoth() == .kept(copies: [try RelativePath("Course/notes (2).txt")]))
@@ -205,6 +205,19 @@ struct ConflictKeepBothTests {
 
         #expect(fixture.names() == ["notes.txt"])
         #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
+    }
+
+    /// What `existingCopy` looks through: the files beside the user's, not the course's whole subtree.
+    @Test func theSiblingListingStaysInItsFolder() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        try FileManager.default.createDirectory(at: fixture.url("sub"), withIntermediateDirectories: true)
+        try fixture.write("deep", to: "sub/deep.txt")
+
+        let folder = try RelativePath("Course")
+        let flat = try await fixture.store.regularFiles(under: folder, recursive: false).map(\.path.value)
+        #expect(flat == ["Course/notes.txt"])
+        #expect(try await fixture.store.regularFiles(under: folder).count == 2)
     }
 
     @Test func refusesAnotherAccountOrFolder() async throws {

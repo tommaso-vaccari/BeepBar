@@ -63,8 +63,9 @@ Every command needs "Allow agents" turned on in BeepBar (off by default) and a c
 | `sync cancel RUN_ID` | Stops that run, if it is the one going. |
 | `status` | `state`, `runId`, `progress`, `pendingChoiceCount`, `lastRun`. |
 | `runs [RUN_ID]` | The last 8 finished runs of this app session for the current account and folder, newest first. |
-| `conflicts list` | Open file conflicts. |
-| `conflicts resolve ID --keep-both [--dry-run]` | Keeps your file and saves the new one beside it. |
+| `conflicts list [--offset N] [--limit N]` | Open file conflicts, oldest first; 50 by default, 200 at most. |
+| `conflicts resolve ID --keep-both [--dry-run]` | Keeps your file and saves the new one beside it: `copies` are the files written, `alsoClosed` the other conflicts of the same file closed with this one. With `local_changed` or `copy_changed` the conflict stays open and `error.copies` lists the copies left beside your file. |
+| `recordings play ID [--at SECONDS]` | Opens a lecture in BeepBar's player, from `--at` or from where you stopped. `ID` is `year:course:id`, or a lecture's `id` while only one has it. `outcome` is `opening`: the video then loads in the app, which reports any failure there. `player_unavailable` where the app cannot open the player from here. |
 | `settings` | The settings an agent may see: `key`, `value`, and the `values` it may set. |
 | `settings set KEY VALUE [--dry-run]` | `auto-sync` `on\|off`; `sync-interval` `30\|60\|120\|240\|480` (minutes); `data-saver` `on\|off`; `notifications` `on` only. |
 
@@ -90,6 +91,7 @@ Only the user can settle pending choices, confirm the folder, act on files remov
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
 - One enrolment waits for confirmation at a time, for up to 10 minutes; at most 10 are asked in an hour.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
+- `recordings play` knows the lectures BeepBar has in memory: the lists it has read, your Watchlist and the lessons you added. It answers `not_found` for any other.
 - `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited.
 
 ## Safety

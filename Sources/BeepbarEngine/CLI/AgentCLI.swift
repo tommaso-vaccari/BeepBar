@@ -43,6 +43,24 @@ public struct AgentCLIConflict: Sendable, Equatable {
     }
 }
 
+/// The lecture `recordings play` asked the player to open.
+public struct AgentCLIPlayedRecording: Sendable, Equatable {
+    public var lessonID: String
+    public var courseID: Int64?
+    public var title: String
+
+    public init(lessonID: String, courseID: Int64?, title: String) {
+        self.lessonID = lessonID
+        self.courseID = courseID
+        self.title = title
+    }
+}
+
+/// Opens a lecture in the host's player, from the position given in seconds (nil: where the user
+/// stopped), for the account epoch given. It answers once the player has been asked, not once the
+/// video plays. Throws `AgentCLIError`.
+public typealias AgentCLIPlayer = @Sendable (_ id: String, _ at: TimeInterval?, _ accountEpoch: UInt64) async throws -> AgentCLIPlayedRecording
+
 /// The engine's state as one command sees it.
 public struct AgentCLIContext: Sendable, Equatable {
     public var language: AppLanguage
@@ -105,6 +123,8 @@ public struct AgentCLIDependencies: Sendable {
     public var keepBoth: @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult
     /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
     public var enrolmentHost: AgentCLIEnrolmentHost?
+    /// `nil`: the host has no player to open.
+    public var player: AgentCLIPlayer?
 
     public init(
         context: @escaping @Sendable () -> AgentCLIContext,
@@ -125,7 +145,8 @@ public struct AgentCLIDependencies: Sendable {
         sync: AgentCLISyncHost,
         conflicts: @escaping @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict],
         keepBoth: @escaping @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult,
-        enrolmentHost: AgentCLIEnrolmentHost?
+        enrolmentHost: AgentCLIEnrolmentHost?,
+        player: AgentCLIPlayer? = nil
     ) {
         self.context = context
         self.token = token
@@ -146,6 +167,7 @@ public struct AgentCLIDependencies: Sendable {
         self.conflicts = conflicts
         self.keepBoth = keepBoth
         self.enrolmentHost = enrolmentHost
+        self.player = player
     }
 }
 
@@ -262,17 +284,21 @@ public actor AgentCLI {
             case .settings: response = settingsList()
             case .setSetting(let setting, let value, let dryRun):
                 response = try await setSetting(setting, to: value, dryRun: dryRun, in: current)
-            case .listConflicts: response = try await conflictList(in: current)
+            case .listConflicts(let paging): response = try await conflictList(paging, in: current)
+            case .playRecording(let id, let at): response = try await play(id, at: at, in: current)
             case .keepBoth(let id, let dryRun): response = try await keepBoth(id, dryRun: dryRun, in: current)
             case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)
             case .selectCourse(let id, let enabled, let dryRun):
                 response = try await selectCourse(id, enabled: enabled, dryRun: dryRun, in: current)
             }
+            switch command {
             // A sync that ends by expiring the sign-in still answers how it ended.
-            if case .sync = command {
+            case .sync:
                 guard scope(of: dependencies.context()) == current.scope else { throw AgentCLIError.stateChanged }
-            } else {
-                try requireCurrent(current)
+            // The conflict is closed and the copies are written: saying anything else would be false,
+            // and a retry would only answer `not_found`.
+            case .keepBoth(_, false): break
+            default: try requireCurrent(current)
             }
             log(command, outcome: "exit \(response.exitCode)", context: context)
             return response
@@ -498,20 +524,31 @@ public actor AgentCLI {
     }
 
     /// Read from the database, so it answers during a sync too.
-    private func conflictList(in session: Session) async throws -> AgentCLIResponse {
+    private func conflictList(_ paging: AgentCLIPaging, in session: Session) async throws -> AgentCLIResponse {
         guard let root = session.context.root else { throw AgentCLIError.notReady }
         let conflicts: [AgentCLIConflict]
         do { conflicts = try await dependencies.conflicts(root) } catch { throw AgentCLIError.conflictFailed }
         guard dependencies.context().root == root else { throw AgentCLIError.stateChanged }
         let items: [[String: Any]] = conflicts
             .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) }
+            .dropFirst(paging.offset).prefix(paging.limit)
             .map {
                 [
                     "id": PendingChoice.conflictID($0.id), "courseId": $0.courseID.map { String($0) as Any } ?? NSNull(),
                     "path": $0.path, "detectedAt": Self.text($0.detectedAt),
                 ]
             }
-        return .success(["items": items, "total": items.count, "nextOffset": NSNull()])
+        let next = paging.offset + items.count
+        return .success(["items": items, "total": conflicts.count, "nextOffset": next < conflicts.count ? next as Any : NSNull()])
+    }
+
+    private func play(_ id: String, at: Int?, in session: Session) async throws -> AgentCLIResponse {
+        guard let player = dependencies.player else { throw AgentCLIError.playerUnavailable }
+        let played = try await player(id, at.map(TimeInterval.init), session.scope.accountEpoch)
+        return .success([
+            "outcome": "opening", "lessonId": played.lessonID, "courseId": played.courseID.map { String($0) as Any } ?? NSNull(),
+            "title": played.title, "startAt": at.map { $0 as Any } ?? NSNull(),
+        ])
     }
 
     private func keepBoth(_ id: UUID, dryRun: Bool, in session: Session) async throws -> AgentCLIResponse {
@@ -519,15 +556,15 @@ public actor AgentCLI {
         let copies: [RelativePath]
         switch result.outcome {
         case .kept(let paths): copies = paths
-        case .localChanged: throw AgentCLIError.localChanged
-        case .copyChanged: throw AgentCLIError.copyChanged
+        case .localChanged(let left): throw AgentCLIError.localChanged(copies: left.map(\.value))
+        case .copyChanged(let left): throw AgentCLIError.copyChanged(copies: left.map(\.value))
         case .notOpen: throw AgentCLIError.notFound
         case .unfinished: throw AgentCLIError.downloadUnfinished
         case .notOwned: throw AgentCLIError.notReady
         }
         var payload: [String: Any] = [
             "id": PendingChoice.conflictID(id), "path": result.path.map { $0 as Any } ?? NSNull(),
-            "copies": copies.map(\.value), "changed": true,
+            "copies": copies.map(\.value), "alsoClosed": result.alsoClosed, "changed": true,
         ]
         if dryRun {
             payload["dryRun"] = true

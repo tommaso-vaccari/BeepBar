@@ -5,9 +5,14 @@ extension BeepbarEngine {
     /// `.verifyCredential`: reads the stored token and asks about it off the actor.
     func beginVerification() -> CourseOutcome {
         guard let factory = platform.accountValidator else { return .rejected(.unsupported) }
-        guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
+        guard state.account.state != .notConnected || credentialUnreadable else { return .rejected(.notSignedIn) }
         guard !state.account.isAuthenticating, state.account.credentialCheck != .running, !state.isMovingFolders else {
             return .rejected(.busy)
+        }
+        var outcome = CourseOutcome()
+        if credentialUnreadable {
+            outcome.extra = [.courses]
+            guard restoreUnreadAccount() else { return outcome }
         }
         // Asked before the token is read: one replaced behind the engine drops the identity.
         let known = knownUserIDs()
@@ -17,7 +22,7 @@ extension BeepbarEngine {
         } catch {
             // As `.credentialStorageFailed`: anything but a failed write forgets the account.
             if (error as? CredentialStoreError) != .write { loseAccount() }
-            return CourseOutcome()
+            return outcome
         }
         state.account.credentialCheck = .running
         verifySerial += 1
@@ -31,7 +36,35 @@ extension BeepbarEngine {
             do { result = .success(try await validator.validateToken(token)) } catch { result = .failure(error) }
             await self?.finishVerification(serial: serial, stamp: stamp, known: known, token: token, result: result)
         }
-        return CourseOutcome()
+        return outcome
+    }
+
+    /// Reads again the credential the launch could not. With a token, the account and what the launch
+    /// derives from it are restored as that launch would have: same epoch, and the folder still waits
+    /// for Moodle to confirm the account. `false`: there is nothing to ask about.
+    private func restoreUnreadAccount() -> Bool {
+        let stored: String?
+        do { stored = try platform.credentials.load() } catch {
+            let known = error as? CredentialStoreError
+            guard known == .corrupt || known == .absent else {
+                state.account.credentialCheck = .failed(nil)
+                return false
+            }
+            stored = nil
+        }
+        guard let token = stored else {
+            loseAccount()
+            return false
+        }
+        credentialUnreadable = false
+        state.account.state = state.settings.credentialExpired ? .expired : .connected
+        ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: token)
+        ownership.scheduledAtLaunch = Self.launchSchedulePermission(
+            platform: platform, settings: state.settings, token: token, legacy: ownership.legacy)
+        state.sync.phase = Self.initialPhase(account: state.account, settings: state.settings)
+        listVisibility.wantsRefresh = listVisibility.visible
+        readSavedCourseList()
+        return true
     }
 
     /// Every user id held for this account on this site, in memory or recorded at the last validation.

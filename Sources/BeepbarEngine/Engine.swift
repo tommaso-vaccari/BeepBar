@@ -427,8 +427,11 @@ public actor BeepbarEngine {
     /// `accountInfo.displayName`, normalised once when the answer is recorded rather than at every publish.
     private(set) var accountDisplayName: String?
     var courseRuntime = CourseRuntime()
-    /// The launch found a credential it could not read, and no sign-in replaced it since.
-    var credentialUnreadable = false
+    /// The launch found a credential it could not read; cleared once the stored state is known.
+    var credentialUnreadable: Bool {
+        get { state.account.credentialUnreadable }
+        set { state.account.credentialUnreadable = newValue }
+    }
     /// The launch found no usable credential and what that account left is still on disk.
     private var launchCredentialGone = false
     var listVisibility = CourseListVisibility()
@@ -498,7 +501,6 @@ public actor BeepbarEngine {
         self.eventTap = eventTap
         state = initial
         ownership.legacy = legacy
-        credentialUnreadable = unreadable
         launchCredentialGone = account.state == .notConnected && !unreadable
         ownership.scheduledAtLaunch = launch
         scheduleRuntime = ScheduleRuntime(configuration: launchSchedule, selection: settings.enabledCourses, accountEpoch: account.accountEpoch)
@@ -589,7 +591,7 @@ public actor BeepbarEngine {
         case .verifyCredential:
             guard platform.accountValidator != nil else { return .unsupported }
             let current = box.read()
-            guard current.account.state != .notConnected else { return .notSignedIn }
+            guard current.account.state != .notConnected || current.account.credentialUnreadable else { return .notSignedIn }
             guard !current.account.isAuthenticating, current.account.credentialCheck != .running, !current.isMovingFolders else { return .busy }
         case .clearRenameError(let id):
             guard id > 0 else { return .invalidArgument }
@@ -1153,12 +1155,14 @@ extension BeepbarEngine {
             unreadable = known != .corrupt && known != .absent
         }
         let state: AccountState = token != nil ? (settings.credentialExpired ? .expired : .connected) : .notConnected
-        return (AccountSnapshot(state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0), token, unreadable)
+        let account = AccountSnapshot(
+            state: state, feedback: nil, isAuthenticating: false, userID: nil, accountEpoch: 0, credentialUnreadable: unreadable)
+        return (account, token, unreadable)
     }
 
     /// The stored folder and token are the pair last validated (or the one found at the upgrade):
     /// automatic sync stays scheduled; its first run validates before touching the folder.
-    fileprivate static func launchSchedulePermission(
+    static func launchSchedulePermission(
         platform: EnginePlatform, settings: EngineSettings, token: String?, legacy: LegacyRootRecord?
     ) -> (path: String, siteID: String)? {
         guard let token, let path = settings.rootPath, let rootID = settings.rootID else { return nil }
@@ -1287,6 +1291,7 @@ extension BeepbarEngine {
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.
     func resetAccount() {
+        let wasUnreadable = credentialUnreadable
         verifySerial += 1
         state.account = AccountSnapshot(
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
@@ -1299,6 +1304,8 @@ extension BeepbarEngine {
         state.signIn.succeeded = nil
         purgeMaterials()
         forgetCourses()
+        // The credential turned out to be gone: recorded as a launch that finds none records it.
+        if wasUnreadable { ownership.legacy = Self.loadLegacyRecord(platform: platform, settings: state.settings, token: nil) }
     }
 }
 

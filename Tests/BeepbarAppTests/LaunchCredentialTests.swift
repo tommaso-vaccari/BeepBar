@@ -1,5 +1,6 @@
 import BeepbarEngine
 import Foundation
+import os
 import Testing
 @testable import BeepbarCore
 @testable import BeepbarApp
@@ -88,6 +89,32 @@ import Testing
         #expect(controller.syncState == .failed(.credentialUnavailable))
         expectNoAccountOnScreen(controller)
         try expect(install, holds: before.afterOpening)
+    }
+
+    @Test func retryBringsBackTheAccountOnceTheCredentialIsReadable() async throws {
+        let token = MoodleRecordingProtocol.register(courses: Upgrade402Fixture.courses, userID: Upgrade402Fixture.accountID)
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let install = try Upgrade402Fixture.make(.signedIn, token: token)
+        defer { install.remove() }
+        let readable = OSAllocatedUnfairLock(initialState: false)
+        let controller = try await launch(install) {
+            guard readable.withLock({ $0 }) else { throw CredentialStorageError.write }
+            return token
+        }
+
+        await controller.validateConnection()?.value
+        #expect(controller.syncState == .failed(.credentialUnavailable))
+        #expect(controller.status == controller.syncState.detail)
+
+        readable.withLock { $0 = true }
+        await controller.validateConnection()?.value
+        await settle(controller)
+
+        #expect(controller.hasStoredCredential)
+        #expect(controller.accountState == .connected)
+        #expect(controller.syncState != .failed(.credentialUnavailable))
+        #expect(controller.status == controller.syncState.detail)
+        #expect(controller.courses.map(\.id).sorted() == [1, 2, 3])
     }
 
     /// Nothing of an account reaches the window or the menu, its recordings included.

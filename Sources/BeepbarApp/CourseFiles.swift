@@ -106,6 +106,8 @@ import Foundation
     /// identity, the last sync, the enabled courses and the loaded listings are all what the
     /// previous complete read saw. The engine never lets it replace a newer listing.
     func refreshHome() async {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         guard canLoad, !Task.isCancelled else { return }
         let identity = host.courseMaterialsIdentity
         let courses = host.enabledCourseIDs
@@ -159,6 +161,8 @@ import Foundation
 
     /// The page of a course appeared, or asks to read its files again.
     func refresh(courseID: Int64? = nil) async {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         guard let course = courseID ?? shownCourseID ?? host.enabledCourseIDs.sorted().first,
               canLoad, !Task.isCancelled else { return }
         shownCourseID = course
@@ -192,6 +196,8 @@ import Foundation
     /// One visible action at a time; the engine owns the wait, every point-of-action check and Undo.
     /// Cancellation is forwarded to the engine rather than merely hiding its eventual result.
     func perform(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         guard host.courseMaterialsIdentity == identity, !host.courseMaterialsBusy, !Task.isCancelled, canLoad else { return }
         func change(_ file: CourseMaterialsFile, _ change: MaterialChange) -> EngineCommand? {
             let owner = courseID ?? host.courseMaterialsFiles.first { $0.value.contains { $0.id == file.id } }?.key
@@ -245,6 +251,8 @@ import Foundation
     /// off the main actor and without following symbolic links; see `ActivityFilePolicy` for what
     /// opens and what is only shown in Finder.
     func open(id: String, name: String, showInFinder: Bool) async {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         // Captured together before any await, so a folder change during the lookup can't apply
         // one folder's path to another.
         guard let database = host.database, let rootID = host.rootID, let rootURL = host.rootURL else { report(.unavailable, for: id); return }

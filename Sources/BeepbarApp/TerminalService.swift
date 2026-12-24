@@ -62,6 +62,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
     /// The app is the only process allowed to observe or start an operation. Bootstrap and all
     /// admission checks run before the manual entry point claims the operation on the main actor.
     func response(_ arguments: [String]) async -> TerminalResponse {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         guard let command = TerminalCommand(arguments) else {
             return TerminalOutput.success(["error": ["code": "invalid_arguments", "message": tr("Usa uno dei comandi documentati.", "Use one of the documented commands.")],
                                            "commands": TerminalCommand.syntax], exitCode: 2)

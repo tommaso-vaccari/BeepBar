@@ -197,6 +197,9 @@ enum MaterialsRunEnd: Equatable, Sendable {
         if trigger == .manual { reliance.markManual() }
         let started = Task { @MainActor [weak self] in
             guard let self else { return }
+            // The app outlives the refresh it started.
+            let owner = self.host
+            defer { withExtendedLifetime(owner) {} }
             defer { if self.taskID == id { self.task = nil; self.taskID = nil } }
             // Only an automatic run with Data Saver on cares about the network now; a nil network
             // (unknown) never pauses.
@@ -235,7 +238,10 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private func announceRecordingsSessionExpiry(_ outcome: RecordingsSyncOutcome) {
         let generation = generationCount
         expiryAnnouncement = Task { @MainActor [weak self] in
-            await self?.sendRecordingsSessionExpiry(outcome, generation: generation)
+            guard let self else { return }
+            let owner = self.host
+            await self.sendRecordingsSessionExpiry(outcome, generation: generation)
+            withExtendedLifetime(owner) {}
         }
     }
 

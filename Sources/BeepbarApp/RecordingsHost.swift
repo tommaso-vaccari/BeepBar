@@ -157,6 +157,8 @@ import Foundation
     /// (bounded, no redirects, image only, token never logged). A picture that arrives after the
     /// account or the site changed is refused: it belongs to the previous identity.
     func courseImage(_ url: URL) async throws -> Data {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         let client = host.apiClient
         let userID = host.siteInfo?.userID
         try Task.checkCancellation()
@@ -173,6 +175,8 @@ import Foundation
     }
 
     func profileEmail() async -> String? {
+        let owner = host
+        defer { withExtendedLifetime(owner) {} }
         guard let info = host.siteInfo, info.availableFunctions.contains(WeBeepAPIClient.ownEmailFunction) else { return nil }
         do {
             let token = try await host.credentialVault.load(.nonInteractive)

@@ -183,6 +183,20 @@ public sealed class EnrolmentSessionTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_view_of_a_closed_window_hears_nothing_more(bool seen)
+    {
+        _session.Received(Request);
+        if (seen) _session.Seen("a");
+        _session.WindowClosed();
+        Assert.Equal(1, _changes);
+        _session.Received(Request with { Id = "b" });
+        _session.Received(null);
+        Assert.Equal(1, _changes);
+    }
+
+    [Theory]
     [InlineData("https://webeep.polimi.it/enrol/index.php?id=7", true)]
     [InlineData("http://moodle.test/", true)]
     [InlineData("file:///C:/Windows/System32/calc.exe", false)]

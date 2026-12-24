@@ -127,6 +127,7 @@ internal sealed partial class ShellView : UserControl
     public void Attach(Window window)
     {
         _window = window;
+        window.Closed += (_, _) => _isClosed = true;
         Attach(window, this, Bar);
     }
 

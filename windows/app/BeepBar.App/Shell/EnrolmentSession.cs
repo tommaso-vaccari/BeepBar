@@ -42,6 +42,7 @@ internal sealed class EnrolmentSession(Func<Engine?> engine, Func<string, string
 
     public void WindowClosed()
     {
+        Changed = null; // first: Windows does not always say that the view of a closed window is gone
         if (Dialog is not { } open) return;
         if (_seen == open.Id) Answer(open.Id, confirmed: false);
         else summon(); // it was waiting behind another dialog

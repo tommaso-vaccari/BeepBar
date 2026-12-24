@@ -14,8 +14,12 @@ internal sealed partial class ShellView
     private readonly EnrolmentSession _enrolment;
     private (string Id, ContentDialog View)? _enrolling;
 
+    /// <summary>A dialog that ends with its window still draws what is waiting. That is for the next window.</summary>
+    private bool _isClosed;
+
     private void DrawEnrolment()
     {
+        if (_isClosed) return;
         if (_enrolling is { } shown)
         {
             if (_enrolment.Dialog?.Id != shown.Id) shown.View.Hide(); // answered, withdrawn or replaced: the next one opens when it is gone

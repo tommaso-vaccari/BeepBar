@@ -639,6 +639,112 @@ struct EngineRecordingsTests {
         }
     }
 
+    private func sync(_ engine: BeepbarEngine, _ trigger: RunTrigger = .manual) async {
+        let events = await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: trigger)
+        await engine.publish(events, rejection: nil)
+        await engine.settleRecordings()
+    }
+
+    @Test func aSyncAnnouncesTheNewLecturesOnceAndThePagesDoNot() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(engine.snapshot().notifications.items.isEmpty, "the first list is not news")
+            let first = [Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]
+            setup.archive.answer(Self.key, .success(first + [Self.lecture("d", day: 4)]))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().notifications.items.isEmpty, "the user is looking at it")
+
+            setup.archive.answer(Self.key, .success(first + (4...6).map { Self.lecture("n\($0)", day: $0) }))
+            await sync(engine)
+            await sync(engine)
+            let items = engine.snapshot().notifications.items
+            #expect(items.map(\.kind) == [.newRecordings] && items.first?.destination == .recordings)
+            #expect(items.first?.title.english == "3 new recordings")
+
+            #expect(engine.submit(.updateSettings([.notificationsEnabled(false)])) == .ok)
+            #expect(await run(.markSeen(courseID: 1), engine, recorder) == nil)
+            setup.archive.answer(Self.key, .success(first + [Self.lecture("z", day: 9)]))
+            await sync(engine)
+            #expect(engine.snapshot().notifications.items.isEmpty)
+        }
+    }
+
+    /// Playing a lecture takes the browser from the lists; what the sync finds afterwards is still announced.
+    @Test func aStreamAskedDuringASyncDoesNotSwallowTheAnnouncement() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("d", day: 4)]))
+            let gate = PlainGate()
+            setup.archive.holdLists(gate)
+            setup.archive.clear()
+            await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: .manual)
+            setup.archive.answerStream(.success(Self.stream()))
+            #expect(engine.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .ok)
+            setup.archive.holdLists(nil)
+            gate.open()
+            await until(engine, recorder) { $0.playback?.phase == .ready }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().notifications.items.map(\.kind) == [.newRecordings])
+        }
+    }
+
+    @Test func anExpiredPolimiSignInIsAnnouncedOncePerExpiry() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            var kinds: [EngineNotificationKind] { engine.snapshot().notifications.items.map(\.kind) }
+            setup.archive.answer(Self.key, .failure(.needsSignIn))
+            await sync(engine)
+            #expect(engine.snapshot().recordings.access == .needsSignIn && kinds == [.recordingsSignInExpired])
+            await sync(engine)
+            #expect(kinds == [.recordingsSignInExpired], "the same expiry")
+
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.access == .ready && $0.listings[Self.key]?.isLoading == false }
+            await engine.settleRecordings()
+            setup.archive.answer(Self.key, .failure(.needsSignIn))
+            await sync(engine)
+            #expect(kinds == [.recordingsSignInExpired, .recordingsSignInExpired])
+
+            // Found by a page, where the user sees it only if they look: the next sync says so.
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.access == .ready && $0.listings[Self.key]?.isLoading == false }
+            await engine.settleRecordings()
+            setup.archive.answer(Self.key, .failure(.needsSignIn))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            await engine.settleRecordings()
+            #expect(kinds.count == 2)
+            await sync(engine)
+            #expect(kinds.count == 3)
+        }
+    }
+
+    /// Who never had a session, and who has started the sign-in, know.
+    @Test func aMissingSignInIsNoExpiry() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch()
+            await sync(engine)
+            #expect(engine.snapshot().recordings.access == .needsSignIn && engine.snapshot().notifications.items.isEmpty)
+
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
+            await engine.settleRecordings()
+            setup.archive.answer(Self.key, .failure(.needsSignIn))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            setup.archive.answerSignIn(.failure(CancellationError()))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            await engine.settleRecordings()
+            await sync(engine)
+            #expect(engine.snapshot().notifications.items.isEmpty)
+        }
+    }
+
     /// The network can have become a metered one while the sync ran.
     @Test func anAutomaticRefreshLooksAtTheNetworkAsItIsNow() async throws {
         try await with { setup in

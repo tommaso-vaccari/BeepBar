@@ -13,7 +13,7 @@ import Foundation
 //
 // DUPLICATION (#464): the texts of the four issues are the app's `AutomaticNotificationIssue`
 // (`SyncNotifications.swift`), same `tr` pairs; the conflicts and new-materials texts come from the
-// engine's `SyncCopy`. Recordings notifications (#446) are not here yet.
+// engine's `SyncCopy`, those of the recordings from the Core.
 
 public enum EngineNotificationKind: String, Sendable, Equatable, CaseIterable {
     case conflicts
@@ -26,6 +26,8 @@ public enum EngineNotificationKind: String, Sendable, Equatable, CaseIterable {
     case serviceUnavailable
     case incompatibleResponse
     case partialSync
+    case newRecordings
+    case recordingsSignInExpired
 }
 
 /// One pending notification.
@@ -97,6 +99,7 @@ enum NotificationCopy {
             count == 1 ? BilingualText("Nuovo materiale disponibile", "New material available") : BilingualText("Nuovi materiali disponibili", "New materials available")
         case .excludedUpdates:
             count == 1 ? BilingualText("Materiale escluso aggiornato", "Excluded material updated") : BilingualText("Materiali esclusi aggiornati", "Excluded materials updated")
+        case .newRecordings, .recordingsSignInExpired: recordings(kind, count: count).title
         }
     }
 
@@ -119,7 +122,12 @@ enum NotificationCopy {
             count == 1
                 ? BilingualText("«\(excluded.first?.fileName ?? "")» (escluso) è stato aggiornato su WeBeep", "“\(excluded.first?.fileName ?? "")” (excluded) was updated on WeBeep")
                 : BilingualText("Moodle ha nuove versioni di \(count) file che hai escluso.", "Moodle has new versions of \(count) files you excluded.")
+        case .newRecordings, .recordingsSignInExpired: recordings(kind, count: count).body
         }
+    }
+
+    private static func recordings(_ kind: EngineNotificationKind, count: Int) -> NotificationText {
+        (kind == .newRecordings ? NotificationPolicy.recordingsNotification(newCount: count) : nil) ?? RecordingsSessionExpiryNotice.text()
     }
 
     static func destination(_ kind: EngineNotificationKind) -> NotificationDestination {
@@ -127,6 +135,7 @@ enum NotificationCopy {
         case .conflicts: .conflicts
         case .newMaterials, .excludedUpdates: .activity
         case .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: .home
+        case .newRecordings, .recordingsSignInExpired: .recordings
         }
     }
 }
@@ -233,6 +242,13 @@ extension BeepbarEngine {
             }
         }
         return queued ? [.notification] : []
+    }
+
+    /// The new lectures a sync found, or that the Polimi session is over. The caller decides whether it is news.
+    func notifyRecordings(_ kind: EngineNotificationKind, count: Int = 1) -> [EngineEvent] {
+        guard state.settings.notificationsEnabled else { return [] }
+        enqueueNotification(kind, count: count)
+        return [.notification]
     }
 
     /// 4.0.x `clearFailure`: a good run, a sign-out or a new sign-in lets the issues be announced again.

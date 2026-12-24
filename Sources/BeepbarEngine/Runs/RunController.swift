@@ -369,7 +369,7 @@ extension BeepbarEngine {
             let end = outcome.map(Self.deferral(of:)) ?? (deferred: false, network: false)
             finishSchedule(generation: generation, deferred: end.deferred, watchNetwork: end.network)
         }
-        if let outcome { refreshRecordings(after: outcome, trigger: trigger) }
+        if let outcome { events += refreshRecordings(after: outcome, trigger: trigger) }
         publish(events, rejection: nil)
         let lacksResult = switch state.sync.phase {
         case .readyUnchecked, .conflicts(_, nil): true

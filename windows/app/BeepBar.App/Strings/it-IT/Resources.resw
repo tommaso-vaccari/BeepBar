@@ -147,6 +147,7 @@
   <data name="SettingsAudioDetail" xml:space="preserve"><value>Rende uniforme il volume della voce del docente.</value><comment>Settings, Lessons: the Mac's text names voice isolation and an ffmpeg of the user's, which Windows does not have (#491)</comment></data>
   <data name="SettingsColoursDetail" xml:space="preserve"><value>Dieci colori per palette: cambiando palette i corsi li seguono e le tue scelte restano.</value><comment>Board WinSettingsAspetto</comment></data>
   <data name="SettingsCommandLine" xml:space="preserve"><value>Riga di comando</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
+  <data name="SettingsEmailStays" xml:space="preserve"><value>Resta su questo PC e viene cancellata con l'accesso al Politecnico.</value><comment>The Mac says «on this Mac»</comment></data>
   <data name="SettingsExcludedDetail" xml:space="preserve"><value>File che hai spostato nel Cestino: non vengono più scaricati.</value><comment>Settings, Sync; the Mac says Trash</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
@@ -165,10 +166,13 @@
   <data name="SettingsPaletteNitido" xml:space="preserve"><value>Neutri puliti, contrasto alto</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPalettePolitecnico" xml:space="preserve"><value>Blu d’ateneo e cielo lombardo</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPanel" xml:space="preserve"><value>Pannello nell’area di notifica</value><comment>Settings, General</comment></data>
+  <data name="SettingsSessionExpiresOne" xml:space="preserve"><value>Scade tra {0} giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.</value><comment>{0=days, 1} Mac: SettingsScreen.swift; the Mac pair has an expression and cannot be converted</comment></data>
+  <data name="SettingsSessionExpiresOther" xml:space="preserve"><value>Scade tra {0} giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.</value><comment>{0=days, not 1} As SettingsSessionExpiresOne</comment></data>
   <data name="SettingsSignInFailed" xml:space="preserve"><value>Accesso non riuscito. Riprova.</value><comment>Settings, account: the browser did not start or the Core refused its answer</comment></data>
   <data name="SettingsSignOutDetail" xml:space="preserve"><value>Il token salvato viene eliminato da questo PC. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Avvio</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value><comment>Settings preview with live Core values</comment></data>
+  <data name="SettingsStudyDataLocal" xml:space="preserve"><value>Restano solo su questo PC.</value><comment>The Mac says «on this Mac»</comment></data>
   <data name="SettingsSyncShortcut" xml:space="preserve"><value>Sincronizza ora con Ctrl+R.</value><comment>Settings, Sync, after when the last sync was</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsUpdatesChecked" xml:space="preserve"><value>Ultimo controllo {0}.</value><comment>Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»</comment></data>

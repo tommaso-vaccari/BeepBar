@@ -31,6 +31,8 @@ public sealed class SettingsSessionTests : IDisposable
         "today_at_fb64e5" => "today {0}",
         "last_sync_on_at_594099" => "on {0} at {1}",
         "synced_not_turn_a_course_off_or_on_with_a_right_a21455" => "{0} on, {1} off",
+        "SettingsSessionExpiresOne" => "SettingsSessionExpiresOne {0}",
+        "SettingsSessionExpiresOther" => "SettingsSessionExpiresOther {0}",
         _ => key,
     }, CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
     private int _rootStatus = Status.Ok;
@@ -553,7 +555,7 @@ public sealed class SettingsSessionTests : IDisposable
     }
 
     private void Recordings(bool on, string access, string? problem = null, JsonObject? audio = null) =>
-        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = audio });
+        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = audio, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false });
 
     /// <summary>The engine says what changed of the recordings, also of their settings, with their own event.</summary>
     [Fact]
@@ -625,6 +627,119 @@ public sealed class SettingsSessionTests : IDisposable
         _folders.Clear();
         session.SignInToRecordings();
         Assert.StartsWith("RecordingsSignIn", Assert.Single(_folders));
+    }
+
+    private void Polimi(string access, string? email = null, string? expires = null, bool isOn = true, bool canForget = true) =>
+        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = isOn, ["access"] = access, ["signInProblem"] = null, ["enhancedAudio"] = null, ["email"] = email, ["sessionExpiresAt"] = expires, ["canForgetStudyData"] = canForget });
+
+    private SettingsSession OnAccount()
+    {
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        return session;
+    }
+
+    // The clock of the boards is 2026-12-02T09:43Z.
+    [Theory]
+    [InlineData("2026-12-10T09:43:00Z", SettingsRecordingsAccess.Ready, false, "connected_726f71")]
+    [InlineData("2026-12-10T09:42:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOther 7")]
+    [InlineData("2026-12-03T09:43:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOne 1")]
+    [InlineData("2026-12-02T09:44:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOther 0")]
+    [InlineData("2026-12-02T09:43:00Z", SettingsRecordingsAccess.NeedsSignIn, false, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
+    [InlineData("2026-11-30T09:43:00Z", SettingsRecordingsAccess.NeedsSignIn, false, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
+    public void The_end_of_the_polimi_session_is_said_in_the_last_week(string end, SettingsRecordingsAccess access, bool expiring, string says)
+    {
+        Polimi("ready", expires: end);
+        OnAccount();
+        Assert.Equal((access, expiring, says), (Shown.Lessons!.Access, Shown.Lessons.Expiring, Shown.Lessons.AccessDetail));
+    }
+
+    [Fact]
+    public void The_account_is_asked_for_each_time_its_page_appears()
+    {
+        var session = Session();
+        Assert.Empty(_folders);
+        session.Show(SettingsTab.Account);
+        session.Published(EngineEventKind.Recordings);
+        session.Activated(true);
+        Assert.Equal("RecordingsShowAccount()", Assert.Single(_folders));
+        session.Close();
+        session.Open(_drawn.Add);
+        Assert.Equal(2, _folders.Count);
+        session.Close();
+        session.Show(SettingsTab.Account); // the page is not there yet
+        Assert.Equal(2, _folders.Count);
+    }
+
+    [Fact]
+    public void The_address_is_shown_changed_and_removed()
+    {
+        Polimi("ready", "a@polimi.it");
+        var session = OnAccount();
+        Assert.Equal(("a@polimi.it", (string?)null, "to_recognise_the_recordings_courses_161e2b", true), (Shown.Polimi!.Draft, Shown.Polimi.Confirm, Shown.Polimi.Note, Shown.Polimi.CanEdit));
+        _folders.Clear();
+        session.TypeEmail(" b@polimi.it ");
+        Assert.Equal(("confirm_da13d2", "SettingsEmailStays"), (Shown.Polimi.Confirm, Shown.Polimi.Note));
+        session.ConfirmEmail();
+        Assert.Equal("RecordingsSetEmail(b@polimi.it)", Assert.Single(_folders));
+        Polimi("ready", "b@polimi.it");
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(("b@polimi.it", (string?)null), (Shown.Polimi.Draft, Shown.Polimi.Confirm));
+        session.TypeEmail("");
+        Assert.Equal("remove_246bfd", Shown.Polimi.Confirm);
+        _folders.Clear();
+        session.ConfirmEmail();
+        Assert.Equal("RecordingsSetEmail()", Assert.Single(_folders));
+    }
+
+    [Fact]
+    public void What_was_typed_stays_when_it_is_not_valid_or_the_engine_speaks()
+    {
+        Polimi("ready", "a@polimi.it");
+        var session = OnAccount();
+        _native.Folders = (name, _) => name == "RecordingsSetEmail" ? Status.InvalidArgument : Status.Ok;
+        session.TypeEmail("a@gmail.com");
+        session.ConfirmEmail();
+        Assert.Equal(("a@gmail.com", "a_polimi_address_is_needed_mail_polimi_it_or_pol_226405", (string?)null), (Shown.Polimi!.Draft, Shown.Polimi.Note, Shown.Polimi.Confirm));
+        Polimi("ready", "c@polimi.it"); // the profile's came meanwhile
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal("a@gmail.com", Shown.Polimi.Draft);
+        session.TypeEmail("a@gmail.co");
+        Assert.Equal("confirm_da13d2", Shown.Polimi.Confirm);
+        session.Show(SettingsTab.General);
+        session.Show(SettingsTab.Account);
+        Assert.Equal("c@polimi.it", Shown.Polimi.Draft);
+    }
+
+    [Fact]
+    public void The_address_waits_for_the_account_and_needs_the_recordings()
+    {
+        Polimi("off");
+        var session = OnAccount();
+        Assert.False(Shown.Polimi!.CanEdit);
+        Assert.Equal("sign_in_to_webeep_again_to_enter_the_address_5e9622", Shown.Polimi.Note);
+        session.TypeEmail("a@polimi.it");
+        Assert.Null(Shown.Polimi.Confirm);
+        Polimi("off", isOn: false);
+        session.Published(EngineEventKind.Recordings);
+        Assert.False(Shown.Polimi.HasEmail);
+        Change(Model.Settings, "moodleSite", "unipd-stem");
+        session.Published(EngineEventKind.Settings);
+        Assert.Null(Shown.Polimi);
+    }
+
+    [Fact]
+    public void The_study_data_is_forgotten_only_when_the_engine_can()
+    {
+        Polimi("off", isOn: false, canForget: false);
+        var session = OnAccount();
+        Assert.Equal((false, "connect_your_webeep_account_first_65f379"), (Shown.Polimi!.CanForget, Shown.Polimi.ForgetDetail));
+        Polimi("off", isOn: false);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal((true, "SettingsStudyDataLocal"), (Shown.Polimi.CanForget, Shown.Polimi.ForgetDetail));
+        _folders.Clear();
+        session.ForgetStudyData();
+        Assert.Equal("RecordingsForgetStudyData()", Assert.Single(_folders));
     }
 
     [Fact]

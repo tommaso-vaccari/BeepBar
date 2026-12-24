@@ -147,6 +147,7 @@
   <data name="SettingsAudioDetail" xml:space="preserve"><value>Evens out the volume of the teacher's voice.</value><comment>Settings, Lessons: the Mac's text names voice isolation and an ffmpeg of the user's, which Windows does not have (#491)</comment></data>
   <data name="SettingsColoursDetail" xml:space="preserve"><value>Ten colours per palette: when you change palette the courses follow it, and your choices stay.</value><comment>Board WinSettingsAspetto</comment></data>
   <data name="SettingsCommandLine" xml:space="preserve"><value>Command line</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
+  <data name="SettingsEmailStays" xml:space="preserve"><value>It stays on this PC and is deleted with the Polimi sign-in.</value><comment>The Mac says «on this Mac»</comment></data>
   <data name="SettingsExcludedDetail" xml:space="preserve"><value>Files you moved to the Recycle Bin are no longer downloaded.</value><comment>Settings, Sync; the Mac says Trash</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Use this folder</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
@@ -165,10 +166,13 @@
   <data name="SettingsPaletteNitido" xml:space="preserve"><value>Clean neutrals, high contrast</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPalettePolitecnico" xml:space="preserve"><value>University blue and Lombard sky</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPanel" xml:space="preserve"><value>Notification area panel</value><comment>Settings, General</comment></data>
+  <data name="SettingsSessionExpiresOne" xml:space="preserve"><value>Expires in {0} day. When it does, lessons stay, but to play them you need to sign in again.</value><comment>{0=days, 1} Mac: SettingsScreen.swift; the Mac pair has an expression and cannot be converted</comment></data>
+  <data name="SettingsSessionExpiresOther" xml:space="preserve"><value>Expires in {0} days. When it does, lessons stay, but to play them you need to sign in again.</value><comment>{0=days, not 1} As SettingsSessionExpiresOne</comment></data>
   <data name="SettingsSignInFailed" xml:space="preserve"><value>Sign-in failed. Try again.</value><comment>Settings, account: the browser did not start or the Core refused its answer</comment></data>
   <data name="SettingsSignOutDetail" xml:space="preserve"><value>The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value><comment>Settings preview with live Core values</comment></data>
+  <data name="SettingsStudyDataLocal" xml:space="preserve"><value>They stay on this PC only.</value><comment>The Mac says «on this Mac»</comment></data>
   <data name="SettingsSyncShortcut" xml:space="preserve"><value>Sync now with Ctrl+R.</value><comment>Settings, Sync, after when the last sync was</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Light, dark or like the rest of Windows. The pictures use the colours of the palette chosen below.</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsUpdatesChecked" xml:space="preserve"><value>Last checked {0}.</value><comment>Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»</comment></data>

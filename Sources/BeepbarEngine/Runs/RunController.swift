@@ -593,20 +593,17 @@ extension BeepbarEngine {
         }
     }
 
-    /// Results are keyed by reusable folder id, so retiring an account removes the results of the
-    /// current folder (the settings store cannot list keys, so another folder's stay until it is used).
+    /// Results are keyed by reusable folder id, so retiring an account removes every folder's, as
+    /// 4.0.x does. A store that cannot list its keys reaches only the indexed and the current folder.
     func clearSavedSyncResults() {
         runtime.lastSaved = nil
-        // Every folder that has a saved result (the index), as 4.0.x clears them all; without an index
-        // (results saved before it existed) the current folder is all that is known.
         var roots = Set(savedResultRoots())
         if let rootID = state.settings.rootID { roots.insert(rootID.uuidString) }
-        for root in roots {
-            for key in [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix] {
-                let name = key + root
-                if platform.settings.value(name) != nil { platform.settings.set(nil, for: name) }
-            }
-        }
+        let prefixes = [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix]
+        var names = Set(prefixes.flatMap { prefix in roots.map { prefix + $0 } })
+        // Also the results 4.0.x saved for other folders, which no index names.
+        for prefix in prefixes { names.formUnion(platform.settings.keys(withPrefix: prefix) ?? []) }
+        for name in names where platform.settings.value(name) != nil { platform.settings.set(nil, for: name) }
         if platform.settings.value(EngineSettings.Key.savedResultRoots) != nil { platform.settings.set(nil, for: EngineSettings.Key.savedResultRoots) }
     }
 
@@ -689,8 +686,11 @@ extension BeepbarEngine {
         let serial = choiceRuntime.serial
         let timestamp = EngineSettings.lastSuccessfulReconciliation(in: platform.settings, root: rootID)
         let savedSummary = EngineSettings.lastSuccessfulSummary(in: platform.settings, root: rootID)
-        // A result saved before the index existed (4.0.x) joins it, so retiring the account clears it.
-        if timestamp != nil || savedSummary != nil { recordSavedResultRoot(rootID) }
+        // A result saved before the index existed (4.0.x) joins it where the store cannot list keys,
+        // so retiring the account clears it; a store that lists finds it by its key.
+        if timestamp != nil || savedSummary != nil, platform.settings.keys(withPrefix: EngineSettings.Key.savedResultRoots) == nil {
+            recordSavedResultRoot(rootID)
+        }
         var summary: SyncCompletionSummary?
         if let data = savedSummary {
             // A large Activity summary can take more than a frame to decode: off the actor.
@@ -722,7 +722,13 @@ extension BeepbarEngine {
             // A run with nothing new saves only the time key: the later of the two is the last sync.
             restored = timestamp.map { summary.withCompletionTime(atLeast: $0) } ?? summary
         } else if let timestamp {
-            restored = SyncCompletionSummary(completedAt: timestamp, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+            let legacy = SyncCompletionSummary(completedAt: timestamp, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+            restored = legacy
+            // A timestamp-only install (4.0.x) is converted once, as 4.0.2 did; later restores read it.
+            if !unreadable, conflicts == 0, let data = try? JSONEncoder().encode(legacy) {
+                EngineSettings.setLastSuccessfulSummary(data, in: platform.settings, root: rootID)
+                runtime.lastSaved = (rootID, legacy)
+            }
         }
         let phase: EngineSyncState
         if unreadable {

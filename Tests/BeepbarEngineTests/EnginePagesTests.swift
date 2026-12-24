@@ -376,4 +376,57 @@ extension EngineRecordingsTests {
             #expect(setup.install.fakes.settings.value(RecordingsKey.resume) == nil)
         }
     }
+
+    // MARK: The refresh after a sync (#187, #188)
+
+    private func endRun(_ engine: BeepbarEngine, _ trigger: RunTrigger) async {
+        let events = await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: trigger)
+        await engine.publish([.recordings] + events, rejection: nil)
+    }
+
+    @Test(arguments: [false, true]) func theRefreshAfterASyncCanBeDroppedUnlessAManualSyncWaitsForIt(manualToo: Bool) async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.install.fakes.clock.advance(by: 3_600)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("d", day: 4)]))
+            let gate = PlainGate()
+            setup.archive.holdLists(gate)
+            setup.archive.clear()
+            await endRun(engine, .automatic)
+            #expect(engine.snapshot().recordings.isRefreshingAfterSync)
+            await setup.archive.wait(for: "list \(Self.key.courseCode)")
+            if manualToo { await endRun(engine, .manual) }
+            #expect(engine.submit(.recordings(.cancelSyncRefresh)) == .ok)
+            await until(engine, recorder) { manualToo ? $0.isRefreshingAfterSync : !$0.isRefreshingAfterSync }
+            setup.archive.holdLists(nil)
+            gate.open()
+            await engine.settleRecordings()
+            let after = engine.snapshot()
+            #expect(!after.recordings.isRefreshingAfterSync && after.recordings.listings[Self.key]?.isLoading == false)
+            #expect((after.recordings.listings[Self.key]?.recordings?.count == 2) == manualToo)
+            #expect(after.notifications.items.isEmpty != manualToo)
+        }
+    }
+
+    // MARK: One lookup per lecture
+
+    @Test func aSecondPlayOfTheSameLectureJoinsTheRunningLookup() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let gate = PlainGate()
+            setup.archive.holdStreams(gate)
+            setup.archive.answerStream(.success(Self.stream()))
+            setup.archive.answerStream(.success(Self.stream("two")))
+            setup.archive.clear()
+            let play = RecordingsCommand.play(lessonID: Self.identity("a"), courseID: 1)
+            #expect(await run(play, engine, recorder) == nil)
+            await setup.archive.wait(for: "stream a")
+            #expect(await run(play, engine, recorder) == nil)
+            setup.archive.holdStreams(nil)
+            gate.open()
+            await until(engine, recorder) { $0.playback?.phase == .ready }
+            await engine.settleRecordings()
+            #expect(setup.archive.seen.filter { $0.hasPrefix("stream") || $0.hasPrefix("recover") } == ["stream a"])
+        }
+    }
 }

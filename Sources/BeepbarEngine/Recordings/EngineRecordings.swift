@@ -74,6 +74,10 @@ struct RecordingsRuntime {
     var quiet: Set<RecmanCourseKey> = []
     /// The lists a sync asked for and has not got yet, and the new lectures in those it got: announced together at the end.
     var synced: Set<RecmanCourseKey> = []
+    /// A manual sync waits for `synced` too: a dropped schedule does not stop it (RB-001 of #188).
+    var syncedServesManual = false
+    /// The Data Saver look at the network before an automatic run's refresh is under way.
+    var isCheckingNetwork = false
     var published = 0
     /// The lesson whose link was asked for while a lecture was being opened, which goes first.
     var pendingLink: String?
@@ -123,6 +127,7 @@ extension BeepbarEngine {
             state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed
             state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
             state.recordings.historyID = recordingsRuntime.historyID
+            state.recordings.isRefreshingAfterSync = !recordingsRuntime.synced.isEmpty || recordingsRuntime.isCheckingNetwork
             state.recordings.canForgetStudyData = knownRecordingsOwner != nil
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
@@ -170,6 +175,8 @@ extension BeepbarEngine {
         forgetWarmState()
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
         (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.isCheckingNetwork = false
         recordingsRuntime.cacheLoaded = false
         recordingsRuntime.sessionChecked = false
         recordingsRuntime.undos = [:]
@@ -470,6 +477,8 @@ extension BeepbarEngine {
         if case .warmUp(let signal, let active, let visible) = command { warmUp(signal, appIsActive: active, pageIsVisible: visible); return CourseOutcome() }
         if case .intent(let intent, let id) = command { playbackIntent(intent, lessonID: id); return CourseOutcome() }
         if command == .forgetStudyData { return forgetStudyData() }
+        // Harmless with nothing under way.
+        if command == .cancelSyncRefresh { cancelSyncRefresh(); return CourseOutcome() }
         // From Settings, also with nobody signed in.
         if command == .retryStudyDeletion {
             if let history = recordingsHistory() { deleteObsoleteHistory(after: nil, keeping: history) }
@@ -486,7 +495,7 @@ extension BeepbarEngine {
         if case .offerSession(let cookies, let owner) = command { offerSession(cookies, owner: owner); return CourseOutcome() }
         guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
         switch command {
-        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion: break
+        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion, .cancelSyncRefresh: break
         case .undoDone(let id): return undoDone(id)
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
@@ -933,12 +942,15 @@ extension BeepbarEngine {
         }
         guard trigger == .automatic, state.settings.dataSaver else {
             enqueueSynced(force: trigger == .manual)
+            // The list a manual sync asks for can be the one already on its way.
+            if trigger == .manual, !recordingsRuntime.synced.isEmpty { recordingsRuntime.syncedServesManual = true }
             return []
         }
         // The network can have changed while the run went.
         guard let identity = recordingsRuntime.identity, state.recordings.access == .ready else { return [] }
         let network = platform.network
         recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.isCheckingNetwork = true
         intake.beginWork()
         recordingsRuntime.followUp = Task { [weak self, intake] in
             defer { intake.endWork() }
@@ -951,14 +963,33 @@ extension BeepbarEngine {
 
     private func enqueueSynced(force: Bool) {
         let keys = selectedArchives
+        if recordingsRuntime.synced.isEmpty { recordingsRuntime.syncedServesManual = false }
         enqueueRecordings(keys, force: force, quiet: true)
         recordingsRuntime.synced.formUnion(keys.filter { $0 == recordingsRuntime.running || recordingsRuntime.queue.contains($0) })
     }
 
     private func refreshRecordings(on network: NetworkSnapshot, for identity: RecordingsIdentity) {
-        guard identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) else { return }
-        enqueueSynced(force: false)
+        recordingsRuntime.isCheckingNetwork = false
+        if identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) { enqueueSynced(force: false) }
         publish([.recordings], rejection: nil)
+    }
+
+    /// The system wants background work to yield (#188), or the schedule was dropped: the lists an automatic sync
+    /// asked for are not read, and nothing is announced. Not while a manual sync waits for them (RB-001). What a page
+    /// asked for, and a lecture being opened, stay.
+    private func cancelSyncRefresh() {
+        recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.isCheckingNetwork = false
+        guard !recordingsRuntime.synced.isEmpty, !recordingsRuntime.syncedServesManual else { return }
+        let dropped = recordingsRuntime.synced.intersection(recordingsRuntime.quiet)
+        (recordingsRuntime.synced, recordingsRuntime.published) = ([], 0)
+        for key in recordingsRuntime.queue where dropped.contains(key) { state.recordings.listings[key]?.isLoading = false }
+        recordingsRuntime.queue.removeAll { dropped.contains($0) }
+        guard let running = recordingsRuntime.running, dropped.contains(running), recordingsRuntime.worker != nil,
+              !isOpeningPlayback, recordingsRuntime.pendingLink == nil else { return }
+        let rest = interruptRecordings().filter { $0 != running }
+        state.recordings.listings[running]?.isLoading = false
+        resumeLists(rest)
     }
 
     /// Also when a page that shows them appears.

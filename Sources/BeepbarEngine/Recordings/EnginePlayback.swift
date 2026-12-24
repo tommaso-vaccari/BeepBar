@@ -126,6 +126,12 @@ extension BeepbarEngine {
         // Play again on the same lecture does not end it.
         let isSame = recordingsRuntime.playback?.identity == identity
         let watched = isSame ? recordingsRuntime.playback : nil
+        // The same lecture already being looked up serves this Play too (a double click): starting over would only
+        // throw the first answer away (#194). Once the player has started, a Play starts the lecture again.
+        if watched != nil, state.recordings.playback?.phase == .opening, recordingsRuntime.isFindingStream {
+            if let startAt { recordingsRuntime.playback?.requestedStart = startAt }
+            return CourseOutcome()
+        }
         leavePlayback(closes: !isSame)
         // A preparation of this lecture is left to finish: the Play waits for it and finds it.
         recordingsRuntime.warm.dwell?.cancel()

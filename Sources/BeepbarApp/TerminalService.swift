@@ -31,6 +31,7 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
     var lastRunEndGeneration: UInt64 { get }
     var engineHost: EngineHost { get }
     var recordingsIfCreated: RecordingsController? { get }
+    var recordings: RecordingsController { get }
     func folder(for course: RemoteCourseSummary) -> String
     func waitForBootstrap() async
     func readSavedCourseList(site: MoodleSite, rootID: UUID) async -> SavedCourseListRead?
@@ -65,6 +66,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         let owner = host
         defer { withExtendedLifetime(owner) {} }
         guard let command = TerminalCommand(arguments) else {
+            // What the commands above refuse may be an agent command; they keep what they accept.
+            if AgentCLI.isAgentOnly(arguments) { return await agentResponse(arguments) }
             return TerminalOutput.success(["error": ["code": "invalid_arguments", "message": tr("Usa uno dei comandi documentati.", "Use one of the documented commands.")],
                                            "commands": TerminalCommand.syntax], exitCode: 2)
         }
@@ -111,6 +114,37 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
             return TerminalOutput.error("identity_changed", tr("L’account o la cartella dei materiali è cambiata. Riprova.", "The account or materials folder changed. Retry the query."))
         }
         return response
+    }
+
+    /// The engine parses, gates ("Allow agents") and answers these itself (#601).
+    private func agentResponse(_ arguments: [String]) async -> TerminalResponse {
+        // A quit under way has already stopped the engine, which would answer as if agents were off.
+        guard !host.menuQuitDrained else {
+            return TerminalOutput.error("shutting_down", tr("Attendi la chiusura di BeepBar e riprova.", "Wait for BeepBar to quit and retry."))
+        }
+        await host.waitForBootstrap()
+        host.engineHost.agentPlayer = agentPlayer
+        guard let cli = await host.engineHost.agentCLI() else {
+            return TerminalOutput.error("database_unavailable", tr("Riapri BeepBar per riprovare a preparare lo stato locale.", "Reopen BeepBar to retry preparing local storage."))
+        }
+        let response = await cli.execute(arguments)
+        return TerminalResponse(exitCode: response.exitCode, json: response.json)
+    }
+
+    /// The Mac plays through `RecordingsController` until playback moves to the engine. Then
+    /// this goes, for `engine.agentPlayer(show:)`.
+    private var agentPlayer: AgentCLIPlayer {
+        { [weak self] id, at, accountEpoch in
+            guard let self else { throw AgentCLIError.notReady }
+            return try await self.play(id, at: at, accountEpoch: accountEpoch)
+        }
+    }
+
+    private func play(_ id: String, at: TimeInterval?, accountEpoch: UInt64) throws -> AgentCLIPlayedRecording {
+        guard !host.menuQuitDrained, host.engineHost.engine.snapshot().account.accountEpoch == accountEpoch else {
+            throw AgentCLIError.stateChanged
+        }
+        return try host.recordings.agentPlay(id, at: at)
     }
 
     private func terminalSync(wait: Bool) async -> TerminalResponse {

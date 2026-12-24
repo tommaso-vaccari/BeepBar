@@ -63,7 +63,7 @@ struct CourseSelectionDuringRefreshTests {
         controller.setScopeWriteTaskForTesting(write)
         controller.selectSite(MoodleSite.unipd[0])
         #expect(controller.selectedSite == MoodleSite.unipd[0])
-        await controller.settleEngineForTesting()
+        await controller.waitForSiteChangeForTesting()
         #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == false)
         #expect(await database.statementCacheCounters().cached > 0)
         release.continuation.yield()

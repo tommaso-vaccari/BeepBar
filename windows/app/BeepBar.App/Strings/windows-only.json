@@ -758,5 +758,30 @@
     "it": "Più veloce · ora {0}",
     "en": "Faster · now {0}",
     "comment": "Board WinMenuLesson; {0} is the speed"
+  },
+  "SettingsSessionExpiresOne": {
+    "it": "Scade tra {0} giorno. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires in {0} day. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "{0=days, 1} Mac: SettingsScreen.swift, which still has the plural form «giorni»"
+  },
+  "SettingsSessionExpiresSoon": {
+    "it": "Scade tra meno di un giorno. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires in less than a day. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "Less than a day left, which can be tomorrow morning. The Mac still says «0 giorni» / «0 days»"
+  },
+  "SettingsSessionExpiresOther": {
+    "it": "Scade tra {0} giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires in {0} days. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "{0=days, not 1} As SettingsSessionExpiresOne"
+  },
+  "SettingsStudyDataLocal": {
+    "it": "Restano solo su questo PC.",
+    "en": "They stay on this PC only.",
+    "comment": "The Mac says «on this Mac»"
+  },
+  "SettingsEmailStays": {
+    "it": "Resta su questo PC e viene cancellata con l'accesso al Politecnico.",
+    "en": "It stays on this PC and is deleted with the Polimi sign-in.",
+    "comment": "The Mac says «on this Mac»"
   }
 }

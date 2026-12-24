@@ -7,20 +7,6 @@ import FoundationNetworking
 // What the engine keeps of the lecture recordings (#488): the non-UI half of the Mac's `RecordingsController`,
 // with the same stored formats and keys, so the two can be compared entry by entry. Playback: `EnginePlayback.swift`.
 
-/// The browser session behind the archive. `RecmanSession` in production.
-@PageActor public protocol RecordingsBrowser: AnyObject, Sendable {
-    func open(cookies: [HTTPCookie]) async
-    func cookies() async -> [HTTPCookie]
-    /// Returns once the archive is reached; the user may have had to sign in. `CancellationError`: they gave up.
-    func signIn() async throws
-    func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording]
-    /// These two may show the Webex sign-in.
-    func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream
-    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream
-    func playbackURL(for recording: RecmanRecording) async throws -> URL
-    func close()
-}
-
 public struct RecordingsPlatform: Sendable {
     public var makeBrowser: @PageActor @Sendable () -> any RecordingsBrowser
     /// The Polimi cookies between launches, private to the user.
@@ -94,6 +80,14 @@ public struct CourseRecordings: Sendable, Equatable {
     public internal(set) var isCached = false
 }
 
+/// The stream of the lecture the student is about to play, for the host to load ahead, paused. Signed and
+/// short-lived: never logged, never saved.
+public struct PreparedStream: Sendable, Equatable {
+    public internal(set) var lessonID: String
+    public internal(set) var stream: URL
+    public internal(set) var startAt: TimeInterval?
+}
+
 /// Neither a `url` nor a `problem`: it is being found.
 public struct LessonLink: Sendable, Equatable {
     public internal(set) var lessonID: String
@@ -123,8 +117,17 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var canAddLessons = false
     /// `nil` without ffmpeg.
     public internal(set) var enhancedAudio: EnhancedAudioChoice?
+    /// The Polimi address for the Webex sign-in: the student's, or the one in the WeBeep profile. Personal: never logged.
+    /// `nil` also until something needed it (`showAccount`).
+    public internal(set) var email: PolimiEmail?
+    /// When the saved Polimi session ends. `nil` also until `showAccount` or a sign-in.
+    public internal(set) var sessionExpiresAt: Date?
+    /// The account is known, whatever the switch says: what it studied can be forgotten.
+    public internal(set) var canForgetStudyData = false
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
+    /// `nil`: no lecture prepared ahead.
+    public internal(set) var prepared: PreparedStream?
     /// The last link asked for. `nil` again when the search was cut short.
     public internal(set) var link: LessonLink?
 
@@ -156,6 +159,13 @@ public enum RecordingsCommand: Sendable, Equatable {
     case setEnabled(Bool)
     /// «Accedi con Polimi».
     case signIn
+    /// The page with the address and the end of the session has appeared: `RecordingsSnapshot.email` and `sessionExpiresAt`.
+    case showAccount
+    /// `nil` removes the address, and the one of the WeBeep profile does not come back for this account.
+    case setEmail(PolimiEmail?)
+    /// «Dimentica i dati di studio»: what was seen, the progress, the places, the Watchlist and the added lessons of this account.
+    /// The Polimi session, the address and the files stay. Not undoable; the host asks first.
+    case forgetStudyData
     /// Reads the lists of these courses again if they are old, the first one first; none means every selected course.
     /// `force`: also the fresh ones.
     case refresh(courseIDs: [Int64], force: Bool)
@@ -172,6 +182,12 @@ public enum RecordingsCommand: Sendable, Equatable {
     case findLink(lessonID: String)
     /// Finds the stream of a lesson: `RecordingsSnapshot.playback`. The one in the player leaves it.
     case play(lessonID: String, courseID: Int64?)
+    /// The app came to the front, its menu or a recordings page appeared, the computer woke: gets the browser onto the
+    /// archive ahead of a Play and keeps it for a while (`BrowserWarmPolicy`). Never opens a window.
+    case warmUp(BrowserWarmSignal, appIsActive: Bool, pageIsVisible: Bool)
+    /// The pointer rests on a lecture (`.hover`, `lessonID` nil when it leaves) or its page is on screen: finds its
+    /// stream ahead (`RecordingsSnapshot.prepared`). Marks nothing.
+    case intent(PlaybackIntent, lessonID: String?)
     case report(PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?)
     /// `position` nil: the stream never started.
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)
@@ -194,6 +210,8 @@ enum RecordingsKey {
     static let enhancedAudio = prefix + "recordings-enhanced-audio"
     static let enhancedAudioKind = prefix + "recordings-enhanced-audio-kind"
     static let expiryNotice = prefix + "recordings-expiry-notice.v1"
+    /// The account whose student removed the address: the one of the WeBeep profile is not taken again.
+    static let emailDeclined = prefix + "recordings-email-declined.v1"
     static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
     static func added(_ owner: Int) -> String { prefix + "recordings-manual.v1.\(owner)" }
 }

@@ -27,6 +27,8 @@ enum AgentCLICommand: Equatable {
     case searchCourses(text: String, paging: AgentCLIPaging)
     case courseInfo(id: Int64)
     case enrol(id: Int64, dryRun: Bool)
+    case leaveCourse(id: Int64, dryRun: Bool)
+    case joinedCourses
     case selectCourse(id: Int64, enabled: Bool, dryRun: Bool)
     case sync(courseID: Int64?, wait: Bool)
     case cancelSync(runID: UUID)
@@ -38,9 +40,11 @@ enum AgentCLICommand: Equatable {
     case download(AgentCLIDownloadRequest)
     /// Without an id, every operation of this run of the app.
     case operations(id: UUID?, wait: Bool)
-    case listConflicts
+    case listConflicts(AgentCLIPaging)
     /// Keep-both is the only way an agent can settle a conflict, so it is not a value here.
     case keepBoth(conflict: UUID, dryRun: Bool)
+    /// `id` as a listing gives it; `at` in seconds, nil to resume where the user stopped.
+    case playRecording(id: String, at: Int?)
 
     /// Host transports cap the same way; the engine does not rely on them.
     static let maximumArguments = 256
@@ -48,6 +52,10 @@ enum AgentCLICommand: Equatable {
     static let defaultSearchLimit = 20
     static let maximumSearchLimit = WeBeepAPIClient.maxCourseSearchPageSize
     static let maximumSearchOffset = 100_000
+    static let defaultConflictLimit = 50
+    static let maximumConflictLimit = 200
+    /// A day: longer than any lecture.
+    static let maximumStartPosition = 86_400
 
     /// The arguments as a host forwards them: a JSON array of strings, without the program name.
     static func arguments(fromJSON data: Data) throws -> [String] {
@@ -68,6 +76,7 @@ enum AgentCLICommand: Equatable {
         case "operations": self = try Self.operations(&rest)
         case "conflicts": self = try Self.conflicts(&rest)
         case "settings": self = try Self.settings(&rest)
+        case "recordings": self = try Self.recordings(&rest)
         case "sync": self = try Self.sync(&rest)
         case "status":
             guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
@@ -83,6 +92,12 @@ enum AgentCLICommand: Equatable {
             case "enrol":
                 let dryRun = Self.flag("--dry-run", &rest)
                 self = .enrol(id: try Self.onlyID(&rest), dryRun: dryRun)
+            case "leave":
+                let dryRun = Self.flag("--dry-run", &rest)
+                self = .leaveCourse(id: try Self.onlyID(&rest), dryRun: dryRun)
+            case "joined":
+                guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
+                self = .joinedCourses
             case "enable":
                 let dryRun = Self.flag("--dry-run", &rest)
                 self = .selectCourse(id: try Self.onlyID(&rest), enabled: true, dryRun: dryRun)
@@ -181,8 +196,16 @@ enum AgentCLICommand: Equatable {
     private static func conflicts(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
         switch rest.popFirst() {
         case "list":
-            guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
-            return .listConflicts
+            var offset: Int?
+            var limit: Int?
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--offset" where offset == nil: offset = try number(rest.popFirst(), in: 0...maximumSearchOffset)
+                case "--limit" where limit == nil: limit = try number(rest.popFirst(), in: 1...maximumConflictLimit)
+                default: throw AgentCLIError.invalidArguments
+                }
+            }
+            return .listConflicts(AgentCLIPaging(offset: offset ?? 0, limit: limit ?? defaultConflictLimit))
         case "resolve":
             let dryRun = flag("--dry-run", &rest)
             guard flag("--keep-both", &rest), let text = rest.popFirst(), rest.isEmpty,
@@ -191,6 +214,20 @@ enum AgentCLICommand: Equatable {
             return .keepBoth(conflict: id, dryRun: dryRun)
         default: throw AgentCLIError.invalidArguments
         }
+    }
+
+    /// `play ID [--at SECONDS]`.
+    private static func recordings(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
+        guard rest.popFirst() == "play" else { throw AgentCLIError.invalidArguments }
+        var id: String?
+        var at: Int?
+        while let argument = rest.popFirst() {
+            if argument == "--at", at == nil { at = try number(rest.popFirst(), in: 0...maximumStartPosition) }
+            else if id == nil, !argument.isEmpty, !argument.hasPrefix("--"), argument.utf8.count <= 256 { id = argument }
+            else { throw AgentCLIError.invalidArguments }
+        }
+        guard let id else { throw AgentCLIError.invalidArguments }
+        return .playRecording(id: id, at: at)
     }
 
     /// Bare, or `set KEY VALUE [--dry-run]` with a key and a value of the allowlist.

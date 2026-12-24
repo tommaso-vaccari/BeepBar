@@ -13,6 +13,13 @@ private final class FakeEnrolment: AgentCLIEnrolment, @unchecked Sendable {
     var keys: [String?] { lock.withLock { sentKeys } }
     var refreshes: Int { lock.withLock { refreshCount } }
     func refreshed() { lock.withLock { refreshCount += 1 } }
+    private var openedPages: [String] = []
+    var opens = true
+    var pages: [String] { lock.withLock { openedPages } }
+    func open(_ url: URL) -> Bool {
+        lock.withLock { openedPages.append(url.absoluteString) }
+        return opens
+    }
 
     func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
         lock.withLock { sentKeys.append(key) }
@@ -28,7 +35,8 @@ private func makeWorld(_ api: FakeEnrolment) -> World {
     world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in api }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: { api.refreshed() })
+        api: { _ in api }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: { api.refreshed() },
+        openPage: { api.open($0) })
     return world
 }
 
@@ -208,6 +216,107 @@ struct AgentCLIEnrolmentTests {
         let world = makeWorld(api)
         world.moodle.methods = [EnrolmentMethod(id: 12, courseID: 3, type: "manual", availability: .available)]
         #expect(try cliCode(await world.makeCLI().execute(enrol)) == "enrolment_unavailable")
+    }
+
+    @Test func approvalByTheTeacherGoesThroughTheSitesPage() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.methods = []
+        world.moodle.found = [DiscoveredCourse(id: 3, shortName: "C3", displayName: "Course 3", enrolmentMethods: ["manual", "apply"])]
+        let cli = world.makeCLI()
+        #expect(try cliObject(await cli.execute(enrol + ["--dry-run"]))["method"] as? String == "site_page")
+        let id = try operationID(await cli.execute(enrol))
+        let pending = try #require(await cli.pendingEnrolment())
+        #expect(pending.onSite && !pending.keyRequired && pending.siteID == "polimi")
+        // Nothing is opened before the user confirms.
+        #expect(api.pages.isEmpty)
+        #expect(await cli.confirmEnrolment(id, key: "ignored") == .pendingApproval)
+        #expect(api.pages == ["https://webeep.polimi.it/enrol/index.php?id=3"])
+        #expect(api.keys.isEmpty)
+        let waiting = await cli.execute(["operations", id.uuidString, "--wait"])
+        #expect(waiting.exitCode == 0)
+        #expect(try cliObject(waiting)["state"] as? String == "pending_approval")
+        // The user finished on the site.
+        world.moodle.enrolled = [1, 2, 3]
+        #expect(try cliObject(await cli.execute(["operations", id.uuidString]))["state"] as? String == "enrolled")
+        #expect(api.refreshes == 1)
+        let joined = try #require(try cliObject(await cli.execute(["courses", "joined"]))["items"] as? [[String: Any]])
+        #expect(joined.map { $0["courseId"] as? String } == ["3"])
+    }
+
+    @Test func aPageThatCannotBeOpenedFails() async throws {
+        let api = FakeEnrolment()
+        api.opens = false
+        let world = makeWorld(api)
+        world.moodle.methods = []
+        world.moodle.found = [DiscoveredCourse(id: 3, shortName: "C3", displayName: "Course 3", enrolmentMethods: ["apply"])]
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        #expect(await cli.confirmEnrolment(id, key: nil) == .failed("page_not_opened"))
+    }
+
+    @Test func joinedCoursesAreKeptForTheAccountThatEnrolled() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        #expect(await cli.confirmEnrolment(id, key: "hunter2") == .enrolled)
+        let stored = String(decoding: try #require(world.joinedRecords), as: UTF8.self)
+        #expect(!stored.contains("hunter2") && !stored.contains("secret-token"))
+        world.moodle.enrolled = [1, 2, 3]
+        // Kept across a restart of the app.
+        let report = try cliObject(await world.makeCLI().execute(["courses", "joined"]))
+        let item = try #require((report["items"] as? [[String: Any]])?.first)
+        #expect(item["courseId"] as? String == "3" && item["enrolled"] as? Bool == true && item["name"] as? String == "Course 3")
+        #expect(item["url"] as? String == "https://webeep.polimi.it/course/view.php?id=3")
+        world.context.siteID = "unipd-math"
+        #expect(try cliObject(await world.makeCLI().execute(["courses", "joined"]))["total"] as? Int == 0)
+    }
+
+    @Test func leavingOnlyOpensTheUnenrolPage() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 1, type: "self", availability: .available)]
+        let cli = world.makeCLI()
+        let dry = try cliObject(await cli.execute(["courses", "leave", "1", "--dry-run"]))
+        #expect(dry["url"] as? String == "https://webeep.polimi.it/enrol/self/unenrolself.php?enrolid=11")
+        #expect(api.pages.isEmpty)
+        let done = try cliObject(await cli.execute(["courses", "leave", "1"]))
+        #expect(done["state"] as? String == "page_opened" && done["changed"] as? Bool == false)
+        #expect(api.pages == ["https://webeep.polimi.it/enrol/self/unenrolself.php?enrolid=11"])
+        #expect(api.keys.isEmpty)
+        #expect(try cliCode(await cli.execute(["courses", "leave", "3"])) == "not_enrolled")
+    }
+
+    /// What `leave` reads must not stand in for what `enrol` asks about the same course.
+    @Test func enrollingAgainRightAfterLeavingStillEnrolsDirectly() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.enrolled = [1, 2, 3]
+        let cli = world.makeCLI()
+        #expect(await cli.execute(["courses", "leave", "3"]).exitCode == 0)
+        world.moodle.enrolled = [1, 2]
+        #expect(try cliObject(await cli.execute(enrol + ["--dry-run"]))["method"] as? String == "self")
+    }
+
+    @Test func leavingWithoutSelfEnrolmentOpensTheCourse() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        world.moodle.methods = []
+        _ = await world.makeCLI().execute(["courses", "leave", "2"])
+        #expect(api.pages == ["https://webeep.polimi.it/course/view.php?id=2"])
+    }
+
+    @Test func pagesAndDialogsShareTheHourlyLimit() async throws {
+        let api = FakeEnrolment()
+        let cli = makeWorld(api).makeCLI()
+        for _ in 0..<10 { #expect(await cli.execute(["courses", "leave", "1"]).exitCode == 0) }
+        #expect(try cliCode(await cli.execute(enrol)) == "rate_limited")
+        #expect(try cliCode(await cli.execute(["courses", "leave", "1"])) == "rate_limited")
     }
 
     /// The only place outside Core that can call `enrolSelf` is the confirmed path (#600).

@@ -1,4 +1,7 @@
+#if canImport(BeepbarCore)
+// The Mac's probe scripts compile this file into one module with Core's sources.
 import BeepbarCore
+#endif
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -7,8 +10,9 @@ import FoundationNetworking
 /// The hidden browser session that reaches Polimi's lecture-recordings archive (Recman), reads it
 /// and finds a recording's Webex stream, over any `ScriptedPage`.
 ///
-/// It is the Mac's `RecmanWebSession` without WebKit (#488); until the Mac becomes an adapter of
-/// this class, a change to the flow has to be made in both. How an entry is going is decided by
+/// The one copy of the flow (#488): the Mac's `RecmanWebSession` is this class over a WKWebView, the
+/// Windows app over a WebView2. `@_spi(Testing)` members are for the hosts' tests and the probe.
+/// How an entry is going is decided by
 /// `RecmanEntryNavigator`, what result pages mean by `RecmanArchiveListing`, the stream lookup by
 /// `WebexStreamResolver`, all in Core.
 ///
@@ -43,12 +47,13 @@ import FoundationNetworking
     private static let renewalReturnPage = WebexPlayerLink.playbackPage(fromPlayerURL: URL(string: "https://\(WebexSite.host)/webappng/sites/\(WebexSite.name)/recording/playback/00000000000000000000000000000000")!)!
 
     private let makePage: @PageActor () -> any ScriptedPage
-    private let transport: any WebexHTTPTransport
+    /// Replaced only before `open`, by a host's tests.
+    @_spi(Testing) public var transport: any WebexHTTPTransport
     private let clock: any EngineClock
     private let log: any EngineLog
     public var timing: Timing
-    var listingAttempts = 2
-    var listingPageLimit = RecmanArchiveListing.maximumPages
+    @_spi(Testing) public var listingAttempts = 2
+    @_spi(Testing) public var listingPageLimit = RecmanArchiveListing.maximumPages
 
     private var browserPage: (any ScriptedPage)?
     /// Main-frame loads, numbered as `RecmanEntryNavigator` expects: a new number when a load
@@ -64,7 +69,12 @@ import FoundationNetworking
     /// Whether the last preview lookup ended because the archive answered with a 5xx.
     private var previewRejectedByServer = false
     private var pendingScripts: [BoundedScriptCall<String?>] = []
-    private let webexPages = WebexPlaybackPageMemory()
+    /// The most recent script call, kept after it ends so tests see what the browser delivered late.
+    @_spi(Testing) public private(set) var lastScriptCall: BoundedScriptCall<String?>?
+    @_spi(Testing) public var hasPendingScript: Bool { !pendingScripts.isEmpty }
+    /// Main-frame loads of a Webex playback page cancelled during a sign-in.
+    @_spi(Testing) public private(set) var cancelledPlaybackPages = 0
+    @_spi(Testing) public let webexPages = WebexPlaybackPageMemory()
     private var webexLogin: WebexLogin?
     private var streamWork: Task<RecordingStream, Error>?
 
@@ -263,7 +273,7 @@ import FoundationNetworking
     }
 
     /// The stream of the player link `player`, as an operation of its own.
-    func stream(player: URL, email: PolimiEmail?, interactive: Bool = true) async throws -> RecordingStream {
+    @_spi(Testing) public func stream(player: URL, email: PolimiEmail?, interactive: Bool = true) async throws -> RecordingStream {
         let operation = beginOperation()
         let resolver = WebexStreamResolver(
             transport: transport,
@@ -358,7 +368,7 @@ import FoundationNetworking
 
     /// Deletes the Webex `ticket`: the API just refused it, and leaving it there would make the
     /// next sign-in look done before it started.
-    private func forgetWebexTicket() async {
+    @_spi(Testing) public func forgetWebexTicket() async {
         guard let page = browserPage else { return }
         for cookie in await page.cookies() where WebexSignIn.isTicket(cookie) {
             await page.deleteCookie(cookie)
@@ -411,7 +421,7 @@ import FoundationNetworking
     }
 
     /// Runs a Webex sign-in as an operation of its own, for tests.
-    func runWebexSignIn(loginURL: URL, interactive: Bool) async throws {
+    @_spi(Testing) public func runWebexSignIn(loginURL: URL, interactive: Bool) async throws {
         let operation = beginOperation()
         try await signInToWebex(loginURL: loginURL, interactive: interactive, operation: operation)
     }
@@ -495,6 +505,7 @@ import FoundationNetworking
         let entry = Entry(mode: mode)
         self.entry = entry
         trace("entering (\(mode == .background ? "background" : "interactive"))")
+        note("Archive entry started mode=\(mode == .background ? "background" : "interactive")")
         entry.timers.append(after(RecmanEntryNavigator.deadline) { [weak self] in
             self?.feed(.deadlineElapsed, to: entry)
         })
@@ -542,6 +553,7 @@ import FoundationNetworking
                 })
             case .restartLoad(let attempt):
                 trace("entry load stalled; restarting (attempt \(attempt))")
+                note("Archive entry stalled, restarting attempt=\(attempt)")
                 guard let page = browserPage else { break }
                 page.stopLoading()
                 page.load(PolimiPage.entryURL)
@@ -554,6 +566,7 @@ import FoundationNetworking
                 browserPage?.showToUser()
             case .finish(let outcome):
                 trace("entry ended: \(outcome)")
+                note("Archive entry ended outcome=\(outcome)")
                 entry.timers.forEach { $0.cancel() }
                 entry.timers = []
                 self.entry = nil
@@ -731,6 +744,7 @@ import FoundationNetworking
         guard let page = browserPage else { throw CancellationError() }
         let call = BoundedScriptCall<String?>()
         pendingScripts.append(call)
+        lastScriptCall = call
         defer { pendingScripts.removeAll { $0 === call } }
         // The completion captures `call` and nothing else, so a callback the browser keeps forever
         // does not keep this session or its page alive.
@@ -752,8 +766,21 @@ import FoundationNetworking
         }
     }
 
+    /// Runs the archive check as an operation of its own, without going on to enter.
+    @_spi(Testing) public func probeArchive() async throws -> Bool {
+        let operation = beginOperation()
+        return try await isOnArchive(operation: operation)
+    }
+
+    /// Reaches the archive without the user, or throws as `recordings(for:)` would. For the probe,
+    /// which times a warm entry alone.
+    @_spi(Testing) public func reachArchive() async throws {
+        let operation = beginOperation()
+        try await enterInBackground(operation: operation)
+    }
+
     /// Runs `script` as an operation of its own, for tests.
-    func runScript(_ script: PageScript) async throws -> String {
+    @_spi(Testing) public func runScript(_ script: PageScript) async throws -> String {
         let operation = beginOperation()
         return try await evaluate(script, operation: operation)
     }
@@ -875,6 +902,9 @@ import FoundationNetworking
                 self.trace("loaded \(RecmanSessionRules.redacted(url)), page probe gave no answer")
                 return
             }
+            if case .loadFinished(_, _, let facts) = event {
+                self.trace("loaded \(RecmanSessionRules.redacted(url)), \(PolimiPage.classify(url, facts: facts)), archive form \(facts.hasArchiveForm), redirect form \(facts.hasAutomaticRedirectForm), asks credentials \(facts.asksForCredentials)")
+            }
             self.feed(event, to: entry)
         }
     }
@@ -947,6 +977,7 @@ import FoundationNetworking
         case .allow:
             return .allow
         case .playbackPage:
+            cancelledPlaybackPages += 1
             trace("Webex went back to the playback page: not loaded")
             login.reachedPlayback = true
             checkWebexTicket(login)
@@ -990,6 +1021,9 @@ import FoundationNetworking
     // MARK: Logging
 
     private func trace(_ line: String) { log.log(.debug, "recordings: \(line)") }
+
+    /// The few lines about an archive entry that are kept without debug logging.
+    private func note(_ line: String) { log.log(.info, "recordings: \(line)") }
 
     /// One step of a Play, at info level so it is kept without debug logging.
     private func diagnose(_ line: String) { log.log(.info, "playback: \(line)") }

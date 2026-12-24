@@ -294,6 +294,9 @@ enum Fx {
             settings.apply(.autoSync(false)); settings.apply(.dataSaver(true)); settings.apply(.notificationsEnabled(false)); settings.apply(.autoSyncInterval(28_800))
             s.settings = settings
         }))
+        out.append(entry(.settings, "SettingsRecordings", recordings { r in
+            (r.email, r.sessionExpiresAt, r.canForgetStudyData) = (PolimiEmail("mario.rossi@mail.polimi.it"), ago(-120), true)
+        }))
         // ACCOUNT: SettingsAccount, Onboarding1 (not connected), TrayWebeep (expired).
         var named = PresentationInputs()
         named.displayName = "Mario Rossi"

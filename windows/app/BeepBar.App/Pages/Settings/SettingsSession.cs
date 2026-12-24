@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using BeepBar.Core.Interop;
@@ -60,7 +61,13 @@ internal sealed record SettingsUpdates(string Version, string Detail, bool CanCh
 /// <summary>The recordings of the Polimi: their switch, and the sign-in they need.</summary>
 /// <param name="Detail">What the switch is for, or why it cannot be used now.</param>
 /// <param name="AccessDetail">The state of the sign-in, or what went wrong with the last one.</param>
-internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail, SettingsRecordingsAccess Access, string AccessDetail, LectureAudio? Audio);
+internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail, SettingsRecordingsAccess Access, string AccessDetail, LectureAudio? Audio, bool Expiring = false);
+
+/// <summary>The address Webex asks for and the study data, under the Polimi sign-in on the tab of the account.</summary>
+/// <param name="HasEmail">The row of the address is there only with the recordings on.</param>
+/// <param name="Draft">What the field holds: personal data, never logged.</param>
+/// <param name="Confirm">The button next to the field, null when there is nothing to confirm or remove.</param>
+internal sealed record SettingsPolimi(bool HasEmail, bool CanEdit, string Draft, string Note, string? Confirm, bool CanForget, string ForgetDetail);
 
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
@@ -69,7 +76,7 @@ internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail,
 /// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
 /// <param name="Lessons">Null for another university, which has no recordings, and while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -86,6 +93,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     private MoodleSite _site = MoodleSite.With(null);
     private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld;
     private SyncStatusPhase? _phase;
+    /// <summary>The engine's address as last seen, and what the field holds.</summary>
+    private string _email = "", _draft = "";
+    private bool _emailSent;
+    /// <summary>What the engine answered to the address it did not take, else Ok.</summary>
+    private int _emailRefusal;
+    /// <summary>The account the draft belongs to, and whether it was not confirmed when last seen.</summary>
+    private long? _user;
+    private bool _unconfirmed;
     private string Text(string key) => text[key];
 
     /// <summary>This window has the keyboard.</summary>
@@ -95,14 +110,27 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         (_draw, _shown, _loginFailed, _signOutHeld) = (draw, null, false, false); // a sign-in may have failed before the page was there
         ForgetPick();
+        ForgetDraft();
+        _unconfirmed = false;
         ReadRoot();
         Refresh();
+        AccountAppeared();
     }
 
     /// <summary>The page is gone. The open tab stays for the next time.</summary>
     public void Close() => (_draw, _shown) = (null, null);
 
-    public void EngineStarted() => Published(EngineEventKind.Settings);
+    public void EngineStarted()
+    {
+        Published(EngineEventKind.Settings);
+        AccountAppeared();
+    }
+
+    /// <summary>The engine reads the address and the end of the session only when the page that shows them asks.</summary>
+    private void AccountAppeared()
+    {
+        if (_draw is not null && Tab == SettingsTab.Account) engine()?.ShowRecordingsAccount();
+    }
 
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
     public void Published(int kind)
@@ -117,7 +145,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         // Published for each list that is read: only two pages show anything of theirs.
         if (kind == EngineEventKind.Recordings)
         {
-            if (Tab is SettingsTab.Lessons or SettingsTab.Account && ReadLessons() != _shown?.Lessons) Refresh();
+            if (Tab == SettingsTab.Lessons && ReadLessons() != _shown?.Lessons
+                || Tab == SettingsTab.Account && (ReadLessons() != _shown?.Lessons || ReadPolimi() != _shown?.Polimi)) Refresh();
             return;
         }
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
@@ -143,7 +172,10 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         (Tab, _loginFailed, _signOutHeld, _signInFailed, _refreshHeld) = (tab, false, false, false, false);
         ForgetPick();
+        ForgetDraft();
+        _unconfirmed = false;
         Refresh();
+        AccountAppeared();
         AskWindows();
     }
 
@@ -295,7 +327,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -374,15 +406,88 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         if (Read<SettingsModel>() is not { } settings || MoodleSite.With(settings.MoodleSite).Id != "polimi") return null;
         var recordings = settings.Recordings;
+        var access = recordings.Access;
+        TimeSpan? left = access == SettingsRecordingsAccess.Ready && DateTimeOffset.TryParse(recordings.SessionExpiresAt, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var end) ? end - text.Now : null;
+        // A session that has ended is not a good one, whatever the engine still says.
+        if (left <= TimeSpan.Zero) access = SettingsRecordingsAccess.NeedsSignIn;
+        // Whole days, as on the Mac: a week or less is said.
+        int? days = left is { } time && time > TimeSpan.Zero && time.Days <= 7 ? time.Days : null;
         bool canChange = recordings.IsEnabled || Read<AccountModel>()?.State == AccountState.Connected;
-        return new(recordings.IsEnabled, canChange, Text(canChange ? "needs_the_polimi_sign_in_see_account_without_it_33b2d4" : "connect_your_webeep_account_first_65f379"), recordings.Access,
-            recordings.Access switch
+        return new(recordings.IsEnabled, canChange, Text(canChange ? "needs_the_polimi_sign_in_see_account_without_it_33b2d4" : "connect_your_webeep_account_first_65f379"), access,
+            access switch
             {
+                SettingsRecordingsAccess.Ready when days == 0 => Text("SettingsSessionExpiresSoon"),
+                SettingsRecordingsAccess.Ready when days is { } n => text.Format(n == 1 ? "SettingsSessionExpiresOne" : "SettingsSessionExpiresOther", n),
                 SettingsRecordingsAccess.Ready => Text("connected_726f71"),
                 SettingsRecordingsAccess.SigningIn => Text("signing_in_to_polimi_88d6d7"),
                 SettingsRecordingsAccess.NeedsSignIn => recordings.SignInProblem is { Length: > 0 } problem ? problem : Text("polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45"),
                 _ => Text("turn_on_show_recorded_lectures_in_lessons_to_sig_bb408e"),
-            }, LectureAudio.Of(settings));
+            }, LectureAudio.Of(settings), days is not null);
+    }
+
+    private SettingsPolimi? ReadPolimi()
+    {
+        if (Read<SettingsModel>() is not { } settings || MoodleSite.With(settings.MoodleSite).Id != "polimi") return null;
+        var recordings = settings.Recordings;
+        // Off with the recordings on: Moodle has not said yet whose account it is, and the engine refuses to read it.
+        bool unconfirmed = recordings.Access == SettingsRecordingsAccess.Off;
+        if (_unconfirmed && !unconfirmed && _draw is not null) engine()?.ShowRecordingsAccount();
+        _unconfirmed = unconfirmed;
+        // What was typed for one account is not for the next.
+        long? user = UserId;
+        if (!recordings.IsEnabled || unconfirmed || user != _user) ForgetDraft();
+        _user = user;
+        string email = recordings.Email ?? "";
+        // What the student is typing is theirs: a new address fills only a field they left alone, or have just confirmed.
+        if (email != _email)
+        {
+            if (_emailSent || _draft == _email) _draft = email;
+            (_email, _emailSent) = (email, false);
+        }
+        bool canEdit = recordings.IsEnabled && !unconfirmed;
+        string typed = _draft.Trim();
+        bool changed = !string.Equals(typed, email, StringComparison.OrdinalIgnoreCase); // the engine lowercases
+        bool invalid = _emailRefusal == Status.InvalidArgument;
+        return new(recordings.IsEnabled, canEdit, _draft,
+            Text(!canEdit ? "sign_in_to_webeep_again_to_enter_the_address_5e9622"
+                : invalid ? "a_polimi_address_is_needed_mail_polimi_it_or_pol_226405"
+                : _emailRefusal != Status.Ok ? "operation_failed_try_again_d9a59d"
+                : changed ? "SettingsEmailStays" : "to_recognise_the_recordings_courses_161e2b"),
+            canEdit && changed && !invalid ? Text(typed.Length == 0 ? "remove_246bfd" : "confirm_da13d2") : null,
+            recordings.CanForgetStudyData, Text(recordings.CanForgetStudyData ? "SettingsStudyDataLocal" : "connect_your_webeep_account_first_65f379"));
+    }
+
+    private long? UserId => Read<AccountModel>()?.UserId;
+
+    /// <summary>A yes is for the account that was asked about: after another one has come in, it does nothing.</summary>
+    public Action Guarded(Action yes)
+    {
+        long? asked = UserId;
+        return () => { if (UserId == asked) yes(); };
+    }
+
+    private void ForgetDraft() => (_email, _draft, _emailSent, _emailRefusal) = ("", "", false, Status.Ok);
+
+    public void TypeEmail(string typed)
+    {
+        if (typed == _draft) return;
+        (_draft, _emailSent, _emailRefusal) = (typed, false, Status.Ok);
+        Refresh();
+    }
+
+    /// <summary>The engine says what a Polimi address is. An empty field removes the address.</summary>
+    public void ConfirmEmail()
+    {
+        if (_shown?.Polimi?.Confirm is null) return;
+        int status = engine()?.SetRecordingsEmail(_draft.Trim() is { Length: > 0 } address ? address : null) ?? Status.State;
+        (_emailSent, _emailRefusal) = (status == Status.Ok, status);
+        Refresh();
+    }
+
+    /// <summary>The user said yes. Home and Watchlist do not ask for the lists when they appear: they are asked for here.</summary>
+    public void ForgetStudyData()
+    {
+        if (engine() is { } live && live.ForgetStudyData() == Status.Ok) live.RefreshRecordings(0, force: false);
     }
 
     private SettingsAccount ReadAccount()

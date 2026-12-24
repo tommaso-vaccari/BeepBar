@@ -141,7 +141,7 @@ struct TerminalAPITests {
         let unavailable = await fixture.controller.terminalResponse(["recordings", "--course", "1"])
         #expect(unavailable.exitCode == 1)
         #expect((try payload(unavailable)["error"] as? [String: String])?["code"] == "unavailable")
-        let invalid = await fixture.controller.terminalResponse(["sync", "--course", "1"])
+        let invalid = await fixture.controller.terminalResponse(["sync", "--offset", "1"])
         #expect(invalid.exitCode == 2)
         #expect((try payload(invalid)["error"] as? [String: String])?["code"] == "invalid_arguments")
         #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)
@@ -206,6 +206,64 @@ struct TerminalAPITests {
         #expect(linkedRow["link"] == nil)
         #expect(browser.listCalls == calls)
         await controller.recordings.settleSessionFile()
+    }
+
+    /// What only the agent grammar has reaches the engine of the app (#601), which refuses all of it
+    /// until agents are allowed: no other part of the app answers `agent_access_disabled`.
+    @Test @MainActor func agentCommandsReachTheEngineAndAreRefusedWhileAgentsAreOff() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let run = UUID().uuidString
+        let commands = [
+            "courses search analisi", "courses info 1", "courses enrol 1", "courses enable 1", "courses disable 1",
+            "materials --all-enrolled", "download m:1:1:abc", "operations", "sync --course 1", "sync cancel \(run)",
+            "settings", "settings set auto-sync on", "conflicts list", "conflicts resolve conflict-\(run.lowercased()) --keep-both",
+        ]
+        for command in commands {
+            let response = await fixture.controller.terminalResponse(command.split(separator: " ").map(String.init))
+            let code = (try payload(response)["error"] as? [String: Any])?["code"] as? String
+            #expect(code == "agent_access_disabled", "\(command)")
+            #expect(response.exitCode == 1, "\(command)")
+        }
+    }
+
+    /// With agents allowed the engine answers, and the 4.0 commands answer byte for byte as before:
+    /// where both sets have a name, the 4.0 grammar wins.
+    @Test @MainActor func allowingAgentsChangesNoneOfTheExistingAnswers() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let controller = fixture.controller
+        await controller.loadEngineCoursesForTesting()
+        let existing = [["capabilities"], ["status"], ["doctor"], ["runs"], ["courses"], ["courses", "1"], ["conflicts"], ["bogus"]]
+        var before: [TerminalResponse] = []
+        for command in existing { before.append(await controller.terminalResponse(command)) }
+
+        #expect(controller.engineHost.submit(.updateSettings([.agentAccess(true)])) == .ok)
+        await controller.engineHost.settle()
+
+        for (command, old) in zip(existing, before) {
+            let new = await controller.terminalResponse(command)
+            #expect(new.exitCode == old.exitCode, "\(command)")
+            // Key order is not promised by the refusal of an unknown command.
+            #expect(try payload(new) as NSDictionary == payload(old) as NSDictionary, "\(command)")
+        }
+        let settings = try await payload(controller.terminalResponse(["settings", "--json"]))
+        #expect((settings["items"] as? [[String: Any]])?.isEmpty == false)
+        let materials = await controller.terminalResponse(["materials", "--course", "1"])
+        #expect(materials.exitCode == 0)
+        #expect(try payload(materials)["total"] as? Int == 2)
+    }
+
+    @Test func requestLimitsAndWaitsFollowTheCommand() {
+        #expect(TerminalLimits.allows(Array(repeating: "a", count: 256), encodedBytes: 65_536))
+        #expect(!TerminalLimits.allows(Array(repeating: "a", count: 257), encodedBytes: 100))
+        #expect(!TerminalLimits.allows(["a"], encodedBytes: 65_537))
+        #expect(TerminalLimits.responseTimeout(["status"]) == 60)
+        #expect(TerminalLimits.responseTimeout(["courses", "1"]) == 60)
+        #expect(TerminalLimits.responseTimeout(["materials", "--all-enrolled"]) == 600)
+        for command in [["sync", "--wait"], ["download", "m:1:1:a", "--wait"], ["operations", "x", "--wait"]] {
+            #expect(TerminalLimits.responseTimeout(command) == 3_600)
+        }
     }
 
     private func payload(_ response: TerminalResponse) throws -> [String: Any] {

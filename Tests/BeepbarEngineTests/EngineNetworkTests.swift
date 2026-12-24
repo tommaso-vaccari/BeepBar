@@ -62,10 +62,13 @@ struct EngineNetworkTests {
         for await message in h.install.fakes.log.messages where message.contains("expireCredential") { return }
     }
 
-    /// Returns once a pending tick is decided: the engine holds the barrier until then.
-    private func decided(_ h: RunHarness) async {
+    /// Lets the held read answer and returns once the pending tick is decided. The barrier is queued before
+    /// the read opens: the engine then holds it, and it publishes together with the decision. Queued after,
+    /// it could run behind the answer and publish over its rejection.
+    private func decided(_ h: RunHarness, opening read: RunGate) async {
         let waits = h.snapshot.waitsCompleted
         #expect(h.engine.submit(.wait(until: .distantPast)) == .ok)
+        read.open()
         await h.until { $0.waitsCompleted > waits }
     }
 
@@ -192,8 +195,7 @@ struct EngineNetworkTests {
         await network.waitForReads(3)
         network.update(reachable: true, constraint: .none)
         await network.waitForPulls(2)
-        read.open()
-        await decided(h)
+        await decided(h, opening: read)
         try #require(!h.tap.rejections.contains(.busy), "the change queued a tick behind the one reading")
         h.runner.script { _, _ in try await gate.wait(); throw WeBeepAPIError.network(.offline) }
         gate.open()
@@ -344,8 +346,7 @@ struct EngineNetworkTests {
         #expect(h.engine.submit(.hostTick) == .ok)
         await h.fakes.network.waitForReads(1)
         await h.engine.changeWhileReading(change)
-        read.open()
-        await decided(h)
+        await decided(h, opening: read)
         try #require(h.snapshot.lastRejection == .state)
         #expect(h.runner.requests.isEmpty && !h.snapshot.sync.isActive)
         #expect(h.fakes.network.subscriptionCount == 0)

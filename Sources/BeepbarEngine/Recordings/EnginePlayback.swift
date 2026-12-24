@@ -132,6 +132,9 @@ extension BeepbarEngine {
         let isSame = recordingsRuntime.playback?.identity == identity
         let watched = isSame ? recordingsRuntime.playback : nil
         leavePlayback(closes: !isSame)
+        // A preparation of this lecture is left to finish: the Play waits for it and finds it.
+        recordingsRuntime.warm.dwell?.cancel()
+        cancelPrepare(except: identity)
         recordingsRuntime.streams += 1
         recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity, watch: watched?.watch ?? recordingsRuntime.streams, firstStream: recordingsRuntime.streams)
         if let watched { recordingsRuntime.playback?.session = watched.session }
@@ -306,7 +309,7 @@ extension BeepbarEngine {
         return CourseOutcome()
     }
 
-    private var isOpeningPlayback: Bool {
+    var isOpeningPlayback: Bool {
         guard let phase = state.recordings.playback?.phase else { return false }
         return phase == .opening || phase == .recovering
     }
@@ -397,10 +400,15 @@ extension BeepbarEngine {
         guard let browser else { return stopPlayback(Self.signInToPlay) }
         do {
             let known = playback.player ?? recordingsRuntime.links.link(owner: owner, identity: identity, now: platform.clock.now())
-            let stream = try await askStream(of: recording, player: known, browser: browser, owner: owner)
+            // Never for a recovery: what broke off needs a fresh one.
+            var prepared: RecordingStream?
+            if position == nil { prepared = takePrepared(identity, owner: owner) }
+            let stream: RecordingStream
+            if let prepared { stream = prepared } else { stream = try await askStream(of: recording, player: known, browser: browser, owner: owner) }
             guard epoch == recordingsRuntime.epoch else { return }
             if let player = stream.player { recordingsRuntime.links.store(player, owner: owner, identity: identity, now: platform.clock.now()) }
-            show(stream, startAt: position ?? playback.requestedStart ?? RecordingPlaybackProgress.startAt(stored: resumePoints(owner: owner).position(for: identity)))
+            recordingsRuntime.warm.ticketConfirmedAt = platform.clock.now()
+            show(stream, startAt: position ?? playback.requestedStart ?? resumeStart(identity, owner: owner))
             if state.recordings.access == .ready, recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }
@@ -423,6 +431,10 @@ extension BeepbarEngine {
             try Task.checkCancellation()
             return try await ask(failure?.player ?? player, email)
         }
+    }
+
+    func resumeStart(_ identity: String, owner: Int) -> TimeInterval? {
+        RecordingPlaybackProgress.startAt(stored: resumePoints(owner: owner).position(for: identity))
     }
 
     private func show(_ stream: RecordingStream, startAt: TimeInterval?) {

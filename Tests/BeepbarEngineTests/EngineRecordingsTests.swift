@@ -10,19 +10,19 @@ import Testing
 /// an account leaves behind.
 @Suite(.timeLimit(.minutes(1)))
 struct EngineRecordingsTests {
-    private static let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
-    private static let other = RecmanCourseKey(courseCode: "089183", academicYear: 2026)!
-    private static let courses = [remoteCourse(1, "058167 - ANALISI [2026-27]"), remoteCourse(2, "089183 - FISICA [2026-27]")]
+    static let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
+    static let other = RecmanCourseKey(courseCode: "089183", academicYear: 2026)!
+    static let courses = [remoteCourse(1, "058167 - ANALISI [2026-27]"), remoteCourse(2, "089183 - FISICA [2026-27]")]
 
-    private static func lecture(_ id: String, _ key: RecmanCourseKey = key, day: Int = 1) -> RecmanRecording {
+    static func lecture(_ id: String, _ key: RecmanCourseKey = key, day: Int = 1) -> RecmanRecording {
         RecmanRecording(id: id, courseCode: key.courseCode, academicYear: key.academicYear, title: "Lezione \(id)",
                         recordedAt: Date(timeIntervalSince1970: 1_790_000_000 + Double(day) * 86_400), kind: "Lezione", duration: "1h 30m", size: nil,
                         previewURL: URL(string: "https://\(RecmanURLPolicy.archiveHost)\(RecmanURLPolicy.archivePath)?evn_preview_link&transfer_id=\(id)")!)
     }
-    private static func identity(_ id: String, _ key: RecmanCourseKey = key) -> String { RecordingsStudyState.identity(lecture(id, key)) }
+    static func identity(_ id: String, _ key: RecmanCourseKey = key) -> String { RecordingsStudyState.identity(lecture(id, key)) }
 
     /// The archive: what it answers, and what was asked of it.
-    private final class Archive: @unchecked Sendable {
+    final class Archive: @unchecked Sendable {
         private let lock = NSLock()
         private var answers: [RecmanCourseKey: Result<[RecmanRecording], RecmanBrowserError>] = [:]
         private var signIns: [Result<Void, any Error>] = []
@@ -52,7 +52,20 @@ struct EngineRecordingsTests {
         func answerLink(_ result: Result<URL, any Error>) { lock.withLock { linkAnswer = result } }
         func link(_ id: String) throws -> URL { note("link \(id)"); return try lock.withLock { linkAnswer }.get() }
         var seen: [String] { lock.withLock { log } }
-        func note(_ line: String) { lock.withLock { log.append(line) } }
+        private var expected: [String: PlainGate] = [:]
+        func note(_ line: String) {
+            lock.withLock { log.append(line); return expected.removeValue(forKey: line) }?.open()
+        }
+        /// Returns once `line` has been asked of the archive.
+        func wait(for line: String) async {
+            let gate = lock.withLock { () -> PlainGate? in
+                if log.contains(line) { return nil }
+                let gate = PlainGate()
+                expected[line] = gate
+                return gate
+            }
+            await gate?.wait()
+        }
         func clear() { lock.withLock { log = [] } }
         func answer(_ key: RecmanCourseKey, _ result: Result<[RecmanRecording], RecmanBrowserError>) { lock.withLock { answers[key] = result } }
         func answerSignIn(_ result: Result<Void, any Error>) { lock.withLock { signIns.append(result) } }
@@ -70,6 +83,36 @@ struct EngineRecordingsTests {
             await lock.withLock { listGate }?.wait()
             return try (lock.withLock { answers[key] } ?? .success([])).get()
         }
+        private var quietAnswer: Result<RecordingStream, any Error> = .failure(RecmanBrowserError.needsEmail)
+        private var prepareAnswer: Result<RecordingStream, any Error>?
+        private var warmAnswer: Result<Void, any Error> = .success(())
+        private var renewAnswer: Result<Void, any Error> = .success(())
+        private var warmGate: PlainGate?, prepareGate: PlainGate?, quietGate: PlainGate?
+        func answerQuiet(_ result: Result<RecordingStream, any Error>) { lock.withLock { quietAnswer = result } }
+        func answerPrepare(_ result: Result<RecordingStream, any Error>) { lock.withLock { prepareAnswer = result } }
+        func answerWarm(_ result: Result<Void, any Error>) { lock.withLock { warmAnswer = result } }
+        func answerRenewal(_ result: Result<Void, any Error>) { lock.withLock { renewAnswer = result } }
+        func holdWarm(_ gate: PlainGate?) { lock.withLock { warmGate = gate } }
+        func holdPrepare(_ gate: PlainGate?) { lock.withLock { prepareGate = gate } }
+        func holdQuiet(_ gate: PlainGate?) { lock.withLock { quietGate = gate } }
+        func warm() async throws {
+            note("warm")
+            await lock.withLock { warmGate }?.wait()
+            try lock.withLock { warmAnswer }.get()
+        }
+        func renew() async throws { note("renew"); try lock.withLock { renewAnswer }.get() }
+        func prepare(_ what: String) async throws -> RecordingStream {
+            note(what)
+            await lock.withLock { prepareGate }?.wait()
+            try Task.checkCancellation()
+            return try lock.withLock { prepareAnswer ?? .success(EngineRecordingsTests.stream("prepared")) }.get()
+        }
+        func quiet() async throws -> RecordingStream {
+            note("quiet")
+            await lock.withLock { quietGate }?.wait()
+            try Task.checkCancellation()
+            return try lock.withLock { quietAnswer }.get()
+        }
         func signIn() async throws {
             note("signIn")
             await lock.withLock { signInGate }?.wait()
@@ -77,7 +120,7 @@ struct EngineRecordingsTests {
         }
     }
 
-    @PageActor private final class Browser: RecordingsBrowser {
+    @PageActor final class Browser: RecordingsBrowser {
         let archive: Archive
         var held: [HTTPCookie] = []
         nonisolated init(_ archive: Archive) { self.archive = archive }
@@ -94,14 +137,20 @@ struct EngineRecordingsTests {
         func playbackURL(for recording: RecmanRecording) async throws -> URL {
             try archive.link(recording.id)
         }
+        func warmArchive() async throws { try await archive.warm() }
+        func renewWebexTicket(email: PolimiEmail) async throws { try await archive.renew() }
+        func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream {
+            try await archive.prepare("prepare \(recording.id)\(player == nil ? "" : " from its link")")
+        }
+        func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { try await archive.quiet() }
         func close() { archive.note("close") }
     }
 
-    private static func cookie(_ name: String) -> HTTPCookie {
+    static func cookie(_ name: String) -> HTTPCookie {
         HTTPCookie(properties: [.name: name, .value: "synthetic", .domain: ".polimi.it", .path: "/", .secure: "TRUE"])!
     }
 
-    private final class Box: @unchecked Sendable {
+    final class Box: @unchecked Sendable {
         private let lock = NSLock()
         private var data: Data?
         private var refusesDeletion = false
@@ -126,7 +175,7 @@ struct EngineRecordingsTests {
         var value: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
     }
 
-    private struct Setup {
+    struct Setup {
         let install: EngineCoursesTests.Install
         let archive = Archive()
         let session = Box(), listings = Box()
@@ -161,14 +210,14 @@ struct EngineRecordingsTests {
         }
     }
 
-    private func with(_ body: (Setup) async throws -> Void) async throws {
+    func with(_ body: (Setup) async throws -> Void) async throws {
         let install = try await EngineCoursesTests.Install.make()
         defer { install.remove() }
         install.api.answer("A", .success(Self.courses))
         try await body(Setup(install: install))
     }
 
-    private func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (RecordingsSnapshot) -> Bool) async {
+    func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (RecordingsSnapshot) -> Bool) async {
         while !Task.isCancelled {
             let snapshot = engine.snapshot()
             if condition(snapshot.recordings) { return }
@@ -176,7 +225,7 @@ struct EngineRecordingsTests {
         }
     }
 
-    private func run(_ command: RecordingsCommand, _ engine: BeepbarEngine, _ recorder: EventRecorder) async -> EngineStatus? {
+    func run(_ command: RecordingsCommand, _ engine: BeepbarEngine, _ recorder: EventRecorder) async -> EngineStatus? {
         let before = engine.snapshot()
         let waits = before.waitsCompleted
         let status = engine.submit(.recordings(command))
@@ -196,7 +245,7 @@ struct EngineRecordingsTests {
     }
 
     /// Signed in, with the list of the selected course: three lectures, all seen.
-    private func signedIn(_ setup: Setup, audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
+    func signedIn(_ setup: Setup, audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
         setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
         let (engine, recorder) = await setup.launch(audio: audio)
         #expect(engine.submit(.recordings(.signIn)) == .ok)
@@ -306,13 +355,13 @@ struct EngineRecordingsTests {
 
     // MARK: Playback
 
-    fileprivate static let playerLink = URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123")!
-    private static func stream(_ name: String = "one") -> RecordingStream {
+    static let playerLink = URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123")!
+    static func stream(_ name: String = "one") -> RecordingStream {
         RecordingStream(url: URL(string: "https://example.invalid/\(name).m3u8")!, title: nil, duration: 5_400, player: playerLink)
     }
 
     /// Plays `id` and returns the snapshot once the stream is there.
-    private func playing(_ id: String, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws -> PlaybackSnapshot {
+    func playing(_ id: String, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws -> PlaybackSnapshot {
         setup.archive.answerStream(.success(Self.stream()))
         #expect(await run(.play(lessonID: Self.identity(id), courseID: 1), engine, recorder) == nil)
         await until(engine, recorder) { $0.playback?.phase == .ready && $0.playback?.lessonID == Self.identity(id) }

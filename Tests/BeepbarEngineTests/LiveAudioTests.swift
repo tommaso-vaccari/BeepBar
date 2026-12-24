@@ -1,4 +1,4 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 import Testing
@@ -222,6 +222,17 @@ struct LiveAudioTests {
         address.sin_addr.S_un.S_addr = UInt32(0x7F00_0001).bigEndian
         let connected = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(client, $0, Int32(MemoryLayout<sockaddr_in>.size)) } }
         #expect(connected != 0)
+    }
+
+    /// What the refusal of a piece that starts elsewhere reads.
+    @Test func theTransportHandsOverContentRange() async throws {
+        let server = try WindowsLoopbackServer { _ in .init(status: 200, body: Data("12345".utf8)) }
+        defer { server.stop() }
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/piece")!)
+        request.setValue("bytes=1-2", forHTTPHeaderField: "Range")
+        let receiver = BoundedMetadataResponse(limit: 16, acceptsAnyStatus: true, acceptsContentType: { _ in true })
+        #expect(try await receiver.run(request, using: WindowsHTTPTransport(defaultTimeout: 30)) == Data("23".utf8))
+        #expect(receiver.response?.value(forHTTPHeaderField: "Content-Range") == "bytes 1-2/5")
     }
 
     /// The time on the first audio packet (stream C0): the minimal ffmpeg does not read what it writes.

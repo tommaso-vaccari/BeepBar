@@ -65,8 +65,8 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
-        // On the tab of the lessons only what the rows say changes.
-        var lessons = page.Tab == SettingsTab.Lessons && before?.Lessons is not null && page.Lessons is not null ? page.Lessons : before?.Lessons;
+        // On the tab of the lessons only what the rows say changes, unless there are other kinds of audio to choose from.
+        var lessons = page.Tab == SettingsTab.Lessons && before?.Lessons is not null && page.Lessons is not null && Equals(before.Lessons.Audio?.Kinds, page.Lessons.Audio?.Kinds) ? page.Lessons : before?.Lessons;
         // Another colour is painted on the row it has; other courses are other rows.
         var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
         if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured, Lessons = lessons } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)

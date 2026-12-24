@@ -18,6 +18,9 @@ on:
       - 'scripts/windows/smoke-msi.ps1'
       - 'scripts/windows_release.py'
       - '.github/workflows/windows-installer.yml'
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.*'
+      - 'windows/ffmpeg/**'
   push:
     branches: [windows]
     # What goes into the package, on top of the installer's own files. Only after a merge: too slow for every PR.
@@ -29,6 +32,9 @@ on:
       - 'scripts/windows/smoke-update.ps1'
       - 'scripts/windows_release.py'
       - '.github/workflows/windows-installer.yml'
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.*'
+      - 'windows/ffmpeg/**'
       - 'windows/app/**'
       - 'Package.swift'
       - 'Package.resolved'

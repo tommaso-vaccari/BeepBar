@@ -177,8 +177,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         }
         if (playback is not { Phase: PlaybackPlaybackPhase.Ready, StreamUrl: { } url } || playback.StreamId == _stream) return;
         Stop(ref _stall);
-        // The engine heard where the lecture was some seconds ago; the player knows.
-        double from = !playback.KeepsPlace || _stream == 0 ? playback.StartAt ?? 0 : _isThere ? player.Position : _startAt;
+        // The engine heard where the lecture was some seconds ago; the player knows, unless it has given up.
+        double from = !playback.KeepsPlace || _stream == 0 ? playback.StartAt ?? 0 : _isThere ? _isOpen ? player.Position : _position : _startAt;
         (_stream, _startAt, _isThere, _isOpen, _isPlaying, _isWaiting, _ran) = (playback.StreamId, from, from <= 0, false, false, false, false);
         var chosen = host.Read();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var stream) || stream.Scheme is not ("https" or "http")) { Broke(PlaybackFailure.Permanent); return; }

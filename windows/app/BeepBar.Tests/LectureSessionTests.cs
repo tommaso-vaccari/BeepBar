@@ -396,6 +396,17 @@ public sealed class LectureSessionTests : IDisposable
     }
 
     [Fact]
+    public void An_audio_that_breaks_off_gives_the_lecture_back_where_it_was()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ticked, 3700);
+        _player.Position = 0; // what a player that gave up can say
+        _player.Break(PlaybackFailure.Recoverable);
+        Playback("ready", stream: 2, startAt: 3700, keepsPlace: true, audio: "failed");
+        Assert.StartsWith("load /2.m3u8 3700 1.5 plays", Assert.Single(_player.Did));
+    }
+
+    [Fact]
     public void The_audio_is_chosen_by_the_engine_and_says_when_it_does_not_work()
     {
         OpenAndPlay();

@@ -68,9 +68,9 @@ public actor ConflictResolver {
     /// What `keepBoth` would answer now, with the names its copies would take. Writes nothing,
     /// not even the recovery of an interrupted rename.
     public func previewKeepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
-        try await gate.withLease(.resolving(id)) {
-            try await self.planKeepBoth(id: id, rootID: rootID, owner: owner, expectedLocalSHA256: expectedLocalSHA256)
-        }
+        // No lease: nothing is written, and a sync starting now must not find the folder busy.
+        // The answer is advisory anyway, since the folder can change before the real call.
+        try await planKeepBoth(id: id, rootID: rootID, owner: owner, expectedLocalSHA256: expectedLocalSHA256)
     }
 
     private func planKeepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
@@ -92,6 +92,10 @@ public actor ConflictResolver {
                    try await !fileStore.downloadDestinationIsOccupied(candidate) { planned = candidate }
             }
             guard let planned else { throw FileStoreError.destinationExists }
+            // What the real call would copy from has to be there and be that version.
+            guard try await fileStore.conflictArtifact(at: conflict.incomingPath)?.sha256 == conflict.remoteSHA256 else {
+                throw FileStoreError.invalidStage
+            }
             copies.append(planned)
         }
         return .kept(copies: copies)

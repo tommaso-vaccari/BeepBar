@@ -445,6 +445,7 @@ enum AccountState: Equatable {
     lazy var notifications = NotificationDelivery(host: self)
     private let runs: SyncRuns
     private lazy var rootFolder = RootFolderActions(host: self)
+    private lazy var courseColors = CourseColorChoices(host: self)
     private lazy var recordingMenu = RecordingMenu(host: self)
     var bootstrapTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
@@ -539,8 +540,7 @@ enum AccountState: Equatable {
             if courseRenameErrors != errors { courseRenameErrors = errors }
         case .renamingCourseID(let value): if renamingCourseID != value { renamingCourseID = value }
         case .courseHues:
-            courseColorCache = nil
-            courseColorRevision += 1
+            courseColors.forget()
         case .selectedSite, .hasStoredCredential, .credentialUnavailable, .isAuthenticating,
              .authenticationFeedback, .signIn: break
         }
@@ -1595,55 +1595,7 @@ enum AccountState: Equatable {
     // MARK: Course colours (slice 3g, the course menu's «Colore»)
 
     /// Bumped after the student picks a colour, so the sidebar and the tiles redraw.
-    @Published private(set) var courseColorRevision = 0
-    /// The stored choices of `courseColorScope`, read once per scope instead of on every body.
-    private var courseColorCache: (scope: CourseColorScope, preferences: CourseColorPreferences)?
-
-    /// Colours belong to one account on one site (`CourseColorStore`): nil while nobody is
-    /// signed in, so no choice can be read for, or written to, the wrong account.
-    var courseColorScope: CourseColorScope? {
-        siteInfo.map { CourseColorScope(siteID: selectedSite.id, accountID: $0.userID) }
-    }
-
-    /// The palette index the student chose for each of `courseIDs` (courses without a choice
-    /// are absent and keep their automatic colour).
-    func chosenCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
-        guard let scope = courseColorScope else { return [:] }
-        if courseColorCache?.scope != scope {
-            courseColorCache = (scope, CourseColorStore(defaults: operationDefaults).load(scope))
-        }
-        return courseColorCache?.preferences.chosen(for: courseIDs) ?? [:]
-    }
-
-    /// «Colore» in the course menu. Writes only when the choice changes (`CourseColorStore`).
-    func chooseCourseColor(_ paletteIndex: Int, for courseID: Int64) {
-        guard courseColorScope != nil,
-              engineHost.submit(.setCourseColor(id: courseID, hue: paletteIndex)) == .ok else { return }
-        redrawCourseColors()
-    }
-
-    /// The engine writes the choice; what is shown is read again once it has.
-    private func redrawCourseColors() {
-        Task { [weak self] in
-            await self?.engineHost.settle()
-            self?.courseColorCache = nil
-            self?.courseColorRevision += 1
-        }
-    }
-
-    /// The colour every course of `courseIDs` shows (chosen, else its automatic one), for Settings ›
-    /// Aspetto's per-course list. The engine resolves and records the automatic ones.
-    func resolvedCourseHues(for courseIDs: [Int64]) -> [Int64: Int] {
-        let hues = engineHost.viewState.courseHues
-        let chosen = chosenCourseHues(for: courseIDs)
-        return Dictionary(courseIDs.compactMap { id in (hues[id] ?? chosen[id]).map { (id, $0) } }, uniquingKeysWith: { first, _ in first })
-    }
-
-    /// «Ripristina i colori della palette»: every selected course goes back to its automatic colour.
-    func resetCourseColors(for courseIDs: [Int64]) {
-        guard courseColorScope != nil, !courseIDs.isEmpty, engineHost.submit(.resetCourseColors) == .ok else { return }
-        redrawCourseColors()
-    }
+    @Published var courseColorRevision = 0
 
 #if DEBUG
     /// Tests only: the gate every root operation of this controller takes, to prove that
@@ -1985,4 +1937,12 @@ extension WeBeepAuthenticationController: RecordingMenuHost {
     func showRecordingsWindow() { ConfigurationWindowController.shared.show(self, route: .recordings) }
     func playNextRecording(_ target: RecordingMenuTarget) { recordingMenu.playNextRecording(target) }
     func showRecordingsCourse(for key: RecmanCourseKey) { recordingMenu.showRecordingsCourse(for: key) }
+}
+
+extension WeBeepAuthenticationController: CourseColorHost {
+    var courseColorScope: CourseColorScope? { courseColors.scope }
+    func chosenCourseHues(for courseIDs: [Int64]) -> [Int64: Int] { courseColors.chosenHues(for: courseIDs) }
+    func resolvedCourseHues(for courseIDs: [Int64]) -> [Int64: Int] { courseColors.resolvedHues(for: courseIDs) }
+    func chooseCourseColor(_ paletteIndex: Int, for courseID: Int64) { courseColors.choose(paletteIndex, for: courseID) }
+    func resetCourseColors(for courseIDs: [Int64]) { courseColors.reset(courseIDs) }
 }

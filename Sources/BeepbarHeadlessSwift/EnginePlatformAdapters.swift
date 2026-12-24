@@ -33,7 +33,7 @@ extension EngineEnvironment {
                     session: recordingsSession, listings: RecordingsListingCache.fileStorage(directory: { appData }), historyDirectory: { appData },
                     profileEmail: { user, token in
                         (try? await WeBeepAPIClient(policy: MoodleSite.polimi.serverPolicy).fetchOwnEmail(userID: user, token: token)) ?? nil
-                    })
+                    }, liveAudio: .windows(directory: appData.appendingPathComponent("live-audio", isDirectory: true)))
             }
         }
 #endif

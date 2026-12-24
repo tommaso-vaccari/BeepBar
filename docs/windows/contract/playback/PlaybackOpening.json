@@ -12,6 +12,8 @@
     "duration": null,
     "browserUrl": null,
     "problem": null,
+    "keepsPlace": false,
+    "audio": "original",
     "fileIds": []
   },
   "link": {

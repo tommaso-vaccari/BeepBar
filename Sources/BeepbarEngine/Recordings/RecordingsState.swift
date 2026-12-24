@@ -33,15 +33,18 @@ public struct RecordingsPlatform: Sendable {
     public var historyDirectory: @Sendable () throws -> URL
     /// The address in the WeBeep profile of this user (id, token), for the Webex sign-in. Never logged.
     public var profileEmail: (@Sendable (Int, String) async -> String?)?
+    /// `nil`: no enhanced audio.
+    public var liveAudio: LiveAudioPlatform?
 
     public init(makeBrowser: @escaping @PageActor @Sendable () -> any RecordingsBrowser, session: RecmanSessionVault.Storage,
                 listings: RecordingsListingCache.Storage, historyDirectory: @escaping @Sendable () throws -> URL,
-                profileEmail: (@Sendable (Int, String) async -> String?)? = nil) {
+                profileEmail: (@Sendable (Int, String) async -> String?)? = nil, liveAudio: LiveAudioPlatform? = nil) {
         self.makeBrowser = makeBrowser
         self.session = session
         self.listings = listings
         self.historyDirectory = historyDirectory
         self.profileEmail = profileEmail
+        self.liveAudio = liveAudio
     }
 }
 
@@ -120,6 +123,8 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var studyProblem: BilingualText?
     public internal(set) var canEditStudy = false
     public internal(set) var canAddLessons = false
+    /// `nil` without ffmpeg.
+    public internal(set) var enhancedAudio: EnhancedAudioChoice?
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
     /// The last link asked for. `nil` again when the search was cut short.
@@ -172,6 +177,8 @@ public enum RecordingsCommand: Sendable, Equatable {
     case report(PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?)
     /// `position` nil: the stream never started.
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)
+    /// Enhanced audio, for the lecture in the player and the next ones; `nil` turns it off.
+    case setAudio(AudioEnhancementKind?)
 }
 
 /// The keys of 4.0.x. This file and `RecordingsController` are the only places that spell them.
@@ -186,6 +193,8 @@ enum RecordingsKey {
     /// Where the student stopped in each lecture.
     static let resume = prefix + "recordings-resume.v1"
     static let summaries = prefix + "recordings-watch-summary.v1"
+    static let enhancedAudio = prefix + "recordings-enhanced-audio"
+    static let enhancedAudioKind = prefix + "recordings-enhanced-audio-kind"
     static let expiryNotice = prefix + "recordings-expiry-notice.v1"
     static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
     static func added(_ owner: Int) -> String { prefix + "recordings-manual.v1.\(owner)" }

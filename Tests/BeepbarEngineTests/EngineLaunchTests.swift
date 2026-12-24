@@ -849,6 +849,70 @@ import Testing
         #expect(engine.snapshot().sync.phase == .recoveryBlocked)
     }
 
+    /// A download replacing a file, journaled and then cut off before or after the two were swapped.
+    /// Offline nothing is touched: journal, the file and the copy beside it wait for the account to be
+    /// confirmed, and that launch finishes the replacement.
+    @Test(arguments: [false, true]) func anInterruptedReplacementWaitsOutAnOfflineRestart(swapped: Bool) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let path = try RelativePath("Analisi I/notes.txt")
+        let destination = install.root.appendingPathComponent(path.value)
+        try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("base".utf8).write(to: destination)
+        let store = try FileStore(root: install.root)
+        guard case .present(let baseHash) = try await store.inspect(path) else {
+            Issue.record("the file to replace is missing")
+            return
+        }
+        try await install.database.upsertBaseline(
+            rootID: install.rootID, baseline: Baseline(remoteID: "file", relativePath: path, sha256: baseHash, remoteRevision: "1"))
+        let stage = try await store.createStage()
+        try await store.write(Data("remote".utf8), to: stage)
+        let artifact = try await store.finalize(stage)
+        let operation = PendingOperation(
+            rootID: install.rootID, remoteID: "file", destination: path, stagePath: artifact.stagePath,
+            expectedLocal: .present(sha256: baseHash), remoteSHA256: artifact.sha256, remoteRevision: "2")
+        try await install.database.beginOperation(operation)
+        if swapped {
+            guard case .installedReplacing = try await store.install(artifact, at: path, expectedLocal: operation.expectedLocal) else {
+                Issue.record("expected a replacement")
+                return
+            }
+        }
+        let staged = install.root.appendingPathComponent(artifact.stagePath.value)
+        let journal = try await install.database.pendingOperations(rootID: install.rootID)
+        let baselines = try await install.database.baselines(rootID: install.rootID)
+        let file = try Data(contentsOf: destination)
+        let copy = try Data(contentsOf: staged)
+        #expect(Set([file, copy]) == [Data("base".utf8), Data("remote".utf8)])
+
+        let offline = WeBeepAPIError.network(.offline)
+        install.api.answer("A", .failure(offline))
+        install.fakes.validator.answer("A", .failure(offline))
+        let (first, firstRecorder) = await start(install)
+        #expect(first.submit(.refreshCourses) == .ok)
+        await helpers.until(first, firstRecorder) { $0.courses.loadError != nil && !$0.courses.isLoading }
+        await first.courseRuntime.rootTask?.value
+        #expect(first.snapshot().root.state != .authorized)
+        first.requestShutdown()
+        await helpers.until(first, firstRecorder) { $0.isShutDown }
+        #expect(try await install.database.pendingOperations(rootID: install.rootID) == journal)
+        #expect(try await install.database.baselines(rootID: install.rootID) == baselines)
+        #expect(try Data(contentsOf: destination) == file)
+        #expect(try Data(contentsOf: staged) == copy)
+
+        answer(install)
+        install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+        let (engine, recorder) = await start(install)
+        await refreshed(engine, recorder)
+        #expect(engine.snapshot().root.state == .authorized)
+        #expect(!engine.snapshot().courses.recoveryBlocked)
+        #expect(try await install.database.pendingOperations(rootID: install.rootID).isEmpty)
+        #expect(try await install.database.baselines(rootID: install.rootID)["file"]?.sha256 == artifact.sha256)
+        #expect(try String(contentsOf: destination, encoding: .utf8) == "remote")
+        #expect(!FileManager.default.fileExists(atPath: staged.path))
+    }
+
     @Test func theSilentBindOfAnUpgradeRepairsTheFolderToo() async throws {
         let install = try await Install.make(owned: false)
         defer { install.remove() }

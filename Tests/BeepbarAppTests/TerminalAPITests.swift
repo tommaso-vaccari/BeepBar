@@ -1,27 +1,25 @@
 import Foundation
 import Testing
 import BeepbarCore
+@testable import BeepbarEngine
 @testable import BeepbarApp
 
 struct TerminalAPITests {
     /// A second caller gets the active run ID. The first caller gets that run's actual result and
     /// file changes, and a later query with a different root cannot read them.
     @Test @MainActor func waitReportsItsRunAndASecondRequestDoesNotStartAnother() async throws {
-        let fixture = try await Fixture()
+        let finishing = AsyncStream<Void>.makeStream()
+        let release = RunGate()
+        let fixture = try await Fixture(holding: (finishing.continuation, release))
         defer { fixture.remove() }
         let controller = fixture.controller
-        let finishing = AsyncStream<Void>.makeStream()
-        let release = AsyncStream<Void>.makeStream()
-        controller.setBeforeReconciliationStateForTesting {
-            finishing.continuation.yield()
-            for await _ in release.stream { break }
-        }
+        await controller.loadEngineCoursesForTesting()
         let waiter = Task {
             let response = await controller.terminalResponse(["sync", "--wait", "--json"])
             finishing.continuation.finish()
             return response
         }
-        defer { release.continuation.finish() }
+        defer { release.open() }
         var events = finishing.stream.makeAsyncIterator()
         guard await events.next() != nil else {
             Issue.record("The sync command returned before delivering a reconciliation.")
@@ -35,7 +33,7 @@ struct TerminalAPITests {
         let runID = try #require(duplicateJSON["runId"] as? String)
         let status = try await payload(controller.terminalResponse(["status"]))
         #expect(status["activeRunId"] as? String == runID)
-        release.continuation.finish()
+        release.open()
 
         let completed = await waiter.value
         let completedJSON = try payload(completed)
@@ -64,21 +62,18 @@ struct TerminalAPITests {
     /// A waiter only receives its own outcome when the run is cancelled or its folder changes.
     @Test(arguments: [true, false]) @MainActor
     func waitingRunReportsCancellationOrFolderChange(_ changeFolder: Bool) async throws {
-        let fixture = try await Fixture()
+        let finishing = AsyncStream<Void>.makeStream()
+        let release = RunGate()
+        let fixture = try await Fixture(holding: (finishing.continuation, release))
         defer { fixture.remove() }
         let controller = fixture.controller
-        let finishing = AsyncStream<Void>.makeStream()
-        let release = AsyncStream<Void>.makeStream()
-        controller.setBeforeReconciliationStateForTesting {
-            finishing.continuation.yield()
-            for await _ in release.stream { break }
-        }
+        await controller.loadEngineCoursesForTesting()
         let waiter = Task {
             let response = await controller.terminalResponse(["sync", "--wait"])
             finishing.continuation.finish()
             return response
         }
-        defer { release.continuation.finish() }
+        defer { release.open() }
         var events = finishing.stream.makeAsyncIterator()
         guard await events.next() != nil else {
             Issue.record("The run finished before the test could replace or cancel it.")
@@ -86,9 +81,13 @@ struct TerminalAPITests {
         }
         let before = try await payload(controller.terminalResponse(["status"]))
         let id = try #require(before["activeRunId"] as? String)
-        if changeFolder { controller.setRootIDForTesting(UUID()) }
-        else { controller.cancelSynchronization() }
-        release.continuation.finish()
+        if changeFolder {
+            // The engine refuses a new folder while a run is going, so what can replace the run's
+            // identity under a waiting command is the account going away.
+            #expect(controller.engineHostForTesting.submit(.setRoot(fixture.root.path)) == .busy)
+            await controller.handleCredentialStorageErrorForTesting(.corrupt)
+        } else { controller.cancelSynchronization() }
+        release.open()
         let result = await waiter.value
         let json = try payload(result)
         #expect(result.exitCode == 4)
@@ -222,7 +221,8 @@ struct TerminalAPITests {
         @MainActor init(setCurrentCourses: Bool = true,
                         enrollments: [(Int64, String)] = [(1, "CLI Course")],
                         defaults: UserDefaults? = nil,
-                        recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil) async throws {
+                        recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil,
+                        holding: (AsyncStream<Void>.Continuation, RunGate)? = nil) async throws {
             let root = FileManager.default.temporaryDirectory.appending(path: "BeepbarCLITest-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             let rootID = UUID()
@@ -235,11 +235,15 @@ struct TerminalAPITests {
             self.rootID = rootID
             self.token = token
             self.courses = courses
+            let runner = holding.map { finished, release in
+                HeldRunner(real: EngineRootServices(database: database).runner(apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader()),
+                           finished: finished, release: release)
+            }
             self.controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(), credentialVault: vault,
                 defaults: defaults ?? MemoryCountingDefaults.isolated(),
                 recordingsStore: RecordingsSessionStore { root.appending(path: "recordings") },
-                recordingsBrowser: recordingsBrowser, courseListStore: courses)
+                recordingsBrowser: recordingsBrowser, courseListStore: courses, syncRunner: runner)
             if setCurrentCourses {
                 controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: "LAB", displayName: "CLI Course", isVisible: true, startDate: nil, endDate: nil)])
             }
@@ -247,4 +251,31 @@ struct TerminalAPITests {
 
         func remove() { try? FileManager.default.removeItem(at: root) }
     }
+}
+
+/// The real runner, held after a run's work is done and before its result reaches the engine.
+private struct HeldRunner: SyncRunner {
+    let real: CoreSyncRunner
+    let finished: AsyncStream<Void>.Continuation
+    let release: RunGate
+
+    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+        let result = try await real.synchronize(request, progress: progress)
+        finished.yield()
+        try await release.wait()  // Throws when the run is cancelled.
+        return result
+    }
+
+    func prepare() async throws { try await real.prepare() }
+    func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts { try await real.pendingChoices(rootID: rootID) }
+    func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws { try await real.acknowledgeExcludedUpdates(updates, rootID: rootID) }
+    func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {
+        try await real.resolveConflict(id: id, resolution: resolution, rootPath: rootPath)
+    }
+    func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
+        try await real.resolveChange(id: id, action: action, rootID: rootID, rootPath: rootPath)
+    }
+    func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] { try await real.recover(rootID: rootID, rootPath: rootPath) }
+    func hasPendingModuleMoves(rootID: UUID) async -> Bool { await real.hasPendingModuleMoves(rootID: rootID) }
+    func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws { try await real.abandonPendingModuleMoves(rootID: rootID, rootPath: rootPath) }
 }

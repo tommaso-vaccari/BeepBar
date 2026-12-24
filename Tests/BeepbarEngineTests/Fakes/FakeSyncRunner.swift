@@ -124,6 +124,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     enum Resolution: Equatable {
         case conflict(UUID, ConflictResolution)
         case change(UUID, RemoteChangeAction)
+        case keepBoth(UUID, dryRun: Bool)
     }
     var resolutions: [Resolution] { lock.withLock { resolutionLog } }
     var recoverCount: Int { lock.withLock { recoveries } }
@@ -193,6 +194,15 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
             await gate.wait()
         }
         return try result.get()
+    }
+
+    func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        if let gate = lock.withLock({ resolveGate }) {
+            resolveHeldStream.continuation.yield()
+            await gate.wait()
+        }
+        lock.withLock { resolutionLog.append(.keepBoth(conflictID, dryRun: dryRun)) }
+        return KeepBothResult(outcome: .kept(copies: []), path: "a.pdf")
     }
 
     func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {

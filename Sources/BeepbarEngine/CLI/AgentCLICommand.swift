@@ -32,6 +32,9 @@ enum AgentCLICommand: Equatable {
     case download(AgentCLIDownloadRequest)
     /// Without an id, every operation of this run of the app.
     case operations(id: UUID?, wait: Bool)
+    case listConflicts
+    /// Keep-both is the only way an agent can settle a conflict, so it is not a value here.
+    case keepBoth(conflict: UUID, dryRun: Bool)
 
     /// Host transports cap the same way; the engine does not rely on them.
     static let maximumArguments = 256
@@ -57,6 +60,7 @@ enum AgentCLICommand: Equatable {
         case "materials": self = .materials(try Self.materials(&rest))
         case "download": self = .download(try Self.download(&rest))
         case "operations": self = try Self.operations(&rest)
+        case "conflicts": self = try Self.conflicts(&rest)
         case "courses":
             switch rest.popFirst() {
             case "search": self = try Self.search(&rest)
@@ -155,6 +159,23 @@ enum AgentCLICommand: Equatable {
         // There is nothing to wait for without naming the operation.
         guard id != nil || !wait else { throw AgentCLIError.invalidArguments }
         return .operations(id: id, wait: wait)
+    }
+
+    /// `list`, or `resolve ID --keep-both [--dry-run]`: without `--keep-both`, or with any other
+    /// choice, nothing is resolved.
+    private static func conflicts(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
+        switch rest.popFirst() {
+        case "list":
+            guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
+            return .listConflicts
+        case "resolve":
+            let dryRun = flag("--dry-run", &rest)
+            guard flag("--keep-both", &rest), let text = rest.popFirst(), rest.isEmpty,
+                  case .conflict(let id)? = PendingChoice(id: text, kind: .conflict, path: "", detectedAt: .distantPast, options: []).target
+            else { throw AgentCLIError.invalidArguments }
+            return .keepBoth(conflict: id, dryRun: dryRun)
+        default: throw AgentCLIError.invalidArguments
+        }
     }
 
     private static func materials(_ rest: inout ArraySlice<String>) throws -> AgentCLIMaterialsRequest {

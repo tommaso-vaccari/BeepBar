@@ -59,6 +59,14 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     /// BeepBar has not confirmed the course list or the sync folder, so nothing can change yet.
     case notReady
     case saveFailed
+    /// The user's file is missing or changed while keep-both ran; the conflict stays open.
+    case localChanged
+    /// A copy changed before the choice was saved; the conflict stays open.
+    case copyChanged
+    /// A download of the file is unfinished; recovery has to settle it first.
+    case downloadUnfinished
+    /// Keep-both could not read or write what it needed; the conflict stays open.
+    case conflictFailed
 
     public var code: String {
         switch self {
@@ -82,6 +90,10 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .folderUnavailable: "folder_unavailable"
         case .notReady: "not_ready"
         case .saveFailed: "save_failed"
+        case .localChanged: "local_changed"
+        case .copyChanged: "copy_changed"
+        case .downloadUnfinished: "download_unfinished"
+        case .conflictFailed: "conflict_failed"
         }
     }
 
@@ -122,6 +134,15 @@ public enum AgentCLIError: Error, Sendable, Equatable {
             "BeepBar non ha ancora confermato i corsi o la cartella. Apri BeepBar e riprova.",
             "BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again.")
         case .saveFailed: CourseMessages.saveSelectionFailed
+        case .localChanged: BilingualText(
+            "Il file è cambiato o manca: conflitto lasciato aperto. Riprova.", "The file changed or is missing: the conflict was left open. Try again.")
+        case .copyChanged: BilingualText(
+            "La copia è cambiata prima del salvataggio: conflitto lasciato aperto. Riprova.",
+            "The copy changed before it was saved: the conflict was left open. Try again.")
+        case .downloadUnfinished: BilingualText(
+            "Un download di questo file non è concluso. Aggiorna da BeepBar e riprova.",
+            "A download of this file is unfinished. Sync in BeepBar and try again.")
+        case .conflictFailed: SyncCopy.conflictFailed
         case .limitExceeded: BilingualText(
             "Troppi file o troppi dati: al massimo 200 file o 1 GiB per operazione e 5 GiB al giorno.",
             "Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day.")

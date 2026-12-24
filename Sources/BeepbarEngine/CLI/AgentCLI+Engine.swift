@@ -62,6 +62,21 @@ extension AgentCLI {
             selectCourse: { [weak engine] id, enabled, epoch, apply in
                 await engine?.agentSelectCourse(id, enabled: enabled, accountEpoch: epoch, apply: apply) ?? (.state, false)
             },
+            conflicts: { root in
+                guard let database else { return [] }
+                var found: [AgentCLIConflict] = []
+                for conflict in try await database.conflicts(rootID: root.id) {
+                    // A conflict has no course of its own: the file's baseline knows it.
+                    let course = try await database.baseline(rootID: root.id, remoteID: conflict.remoteID)?.courseID
+                    found.append(AgentCLIConflict(
+                        id: conflict.id, courseID: course, path: conflict.relativePath.value, detectedAt: conflict.detectedAt))
+                }
+                return found
+            },
+            keepBoth: { [weak engine] id, epoch, dryRun in
+                guard let engine else { throw AgentCLIError.notReady }
+                return try await engine.agentKeepBoth(id, accountEpoch: epoch, dryRun: dryRun)
+            },
             enrolmentHost: confirmationsChanged.map { changed in
                 AgentCLIEnrolmentHost(
                     api: { WeBeepAPIClient(policy: $0.serverPolicy) },

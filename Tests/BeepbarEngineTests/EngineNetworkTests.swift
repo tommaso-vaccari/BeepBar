@@ -322,7 +322,9 @@ struct EngineNetworkTests {
         await h.fakes.network.waitForReads(1)
         #expect(h.engine.submit(.hostTick) == .ok)
         read.open()
-        await h.until { $0.lastRejection == .busy }
+        // Not `until { lastRejection == .busy }`: the run's next publication replaces the refusal.
+        await drain(h)
+        #expect(h.tap.rejections.contains(.busy))
         runGate.open()
         await h.untilRuns(1)
         #expect(h.runner.requests.count == 1)

@@ -500,7 +500,10 @@ public sealed record SettingsRecordings(
     bool IsEnabled,
     SettingsRecordingsAccess Access,
     string? SignInProblem,
-    SettingsRecordingsEnhancedAudio? EnhancedAudio);
+    SettingsRecordingsEnhancedAudio? EnhancedAudio,
+    string? Email,
+    string? SessionExpiresAt,
+    bool CanForgetStudyData);
 
 public sealed record SettingsModel(
     int SchemaVersion,

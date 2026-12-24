@@ -789,7 +789,15 @@ enum AccountState: Equatable {
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         seedRootFromEngine()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
-        if !previewing { rootFolder.makeDialog() }
+        if !previewing {
+            rootFolder.makeDialog()
+            engineHost.confirmations.dialog = AgentEnrolmentDialog(
+                requests: .init(
+                    pending: { [weak engineHost] in await engineHost?.madeAgentCLI?.pendingEnrolment() },
+                    confirm: { [weak engineHost] id, key in _ = await engineHost?.madeAgentCLI?.confirmEnrolment(id, key: key) },
+                    deny: { [weak engineHost] id in await engineHost?.madeAgentCLI?.denyEnrolment(id) }),
+                mainWindow: { ConfigurationWindowController.shared.promptWindow })
+        }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
         BeepbarLog.lifecycle.notice("Controller initialized automaticSync=\(self.automaticSyncEnabled, privacy: .public) intervalSeconds=\(self.automaticSyncInterval, privacy: .public) dataSaver=\(self.dataSaverEnabled, privacy: .public)")

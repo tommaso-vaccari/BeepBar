@@ -156,6 +156,7 @@
   <data name="SettingsAudioDetail" xml:space="preserve"><value>Evens out the volume of the teacher's voice.</value><comment>Settings, Lessons: the Mac's text names voice isolation and an ffmpeg of the user's, which Windows does not have (#491)</comment></data>
   <data name="SettingsColoursDetail" xml:space="preserve"><value>Ten colours per palette: when you change palette the courses follow it, and your choices stay.</value><comment>Board WinSettingsAspetto</comment></data>
   <data name="SettingsCommandLine" xml:space="preserve"><value>Command line</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
+  <data name="SettingsEmailStays" xml:space="preserve"><value>It stays on this PC and is deleted with the Polimi sign-in.</value><comment>The Mac says «on this Mac»</comment></data>
   <data name="SettingsExcludedDetail" xml:space="preserve"><value>Files you moved to the Recycle Bin are no longer downloaded.</value><comment>Settings, Sync; the Mac says Trash</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Use this folder</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
@@ -174,10 +175,14 @@
   <data name="SettingsPaletteNitido" xml:space="preserve"><value>Clean neutrals, high contrast</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPalettePolitecnico" xml:space="preserve"><value>University blue and Lombard sky</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPanel" xml:space="preserve"><value>Notification area panel</value><comment>Settings, General</comment></data>
+  <data name="SettingsSessionExpiresOne" xml:space="preserve"><value>Expires in {0} day. When it does, lessons stay, but to play them you need to sign in again.</value><comment>{0=days, 1} Mac: SettingsScreen.swift, which still has the plural form «giorni»</comment></data>
+  <data name="SettingsSessionExpiresOther" xml:space="preserve"><value>Expires in {0} days. When it does, lessons stay, but to play them you need to sign in again.</value><comment>{0=days, not 1} As SettingsSessionExpiresOne</comment></data>
+  <data name="SettingsSessionExpiresSoon" xml:space="preserve"><value>Expires in less than a day. When it does, lessons stay, but to play them you need to sign in again.</value><comment>Less than a day left, which can be tomorrow morning. The Mac still says «0 giorni» / «0 days»</comment></data>
   <data name="SettingsSignInFailed" xml:space="preserve"><value>Sign-in failed. Try again.</value><comment>Settings, account: the browser did not start or the Core refused its answer</comment></data>
   <data name="SettingsSignOutDetail" xml:space="preserve"><value>The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Startup</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Startup preview</value><comment>Settings preview with live Core values</comment></data>
+  <data name="SettingsStudyDataLocal" xml:space="preserve"><value>They stay on this PC only.</value><comment>The Mac says «on this Mac»</comment></data>
   <data name="SettingsSyncShortcut" xml:space="preserve"><value>Sync now with Ctrl+R.</value><comment>Settings, Sync, after when the last sync was</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Light, dark or like the rest of Windows. The pictures use the colours of the palette chosen below.</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsUpdatesChecked" xml:space="preserve"><value>Last checked {0}.</value><comment>Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»</comment></data>
@@ -235,6 +240,7 @@
   <data name="advanced_f6d201" xml:space="preserve"><value>Advanced</value><comment>Mac: Sources/BeepbarApp/SettingsTabs.swift</comment></data>
   <data name="after_e0d5fc" xml:space="preserve"><value>After</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
   <data name="agent_access_is_turned_off_in_beepbar_s_settings_693b2d" xml:space="preserve"><value>Agent access is turned off in BeepBar's settings.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
+  <data name="agent_download_folder_0e598f" xml:space="preserve"><value>Agent download folder</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="all_12_lessons_done_2c676a" xml:space="preserve"><value>All 12 lessons done</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="all_4a237e" xml:space="preserve"><value>All</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsModel.swift, Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="all_b71433" xml:space="preserve"><value>All</value><comment>Mac: Sources/BeepbarApp/PagesModel.swift</comment></data>
@@ -248,6 +254,7 @@
   <data name="all_shortcuts_c5e124" xml:space="preserve"><value>All shortcuts</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift</comment></data>
   <data name="all_updates_6495e6" xml:space="preserve"><value>All updates ›</value><comment>Mac: Sources/BeepbarApp/HomeScreen.swift</comment></data>
   <data name="all_watched_8c4202" xml:space="preserve"><value>All watched</value><comment>Mac: Sources/BeepbarApp/StyleGallery.swift</comment></data>
+  <data name="allow_agents_254638" xml:space="preserve"><value>Allow agents</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="almost_caught_up_cc5166" xml:space="preserve"><value>Almost caught up</value><comment>Mac: Sources/BeepbarApp/ProgressStatus.swift</comment></data>
   <data name="also_move_files_with_your_notes_593553" xml:space="preserve"><value>Also move files with your notes</value><comment>Mac: Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
   <data name="always_dark_even_when_the_mac_is_in_light_mode_bd3c21" xml:space="preserve"><value>Always dark, even when the Mac is in light mode.</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
@@ -255,6 +262,7 @@
   <data name="an_agent_kept_both_versions_of_70cd14" xml:space="preserve"><value>An agent kept both versions of “{0}” ({1}).</value><comment>{0=file; 1=course} Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="an_agent_kept_both_versions_of_e29791" xml:space="preserve"><value>An agent kept both versions of “{0}”.</value><comment>{0=file} Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
   <data name="an_agent_kept_both_versions_of_files_70a22a" xml:space="preserve"><value>An agent kept both versions of {0} files.</value><comment>{0=count} Mac: Sources/BeepbarEngine/Notifications/Notifications.swift</comment></data>
+  <data name="an_ai_assistant_can_use_the_beepbar_command_to_s_4cca43" xml:space="preserve"><value>An AI assistant can use the “beepbar” command to search courses, download material and start a sync.</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="an_item_with_this_name_already_exists_3e6764" xml:space="preserve"><value>An item with this name already exists.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="another_file_is_in_its_place_now_9145f4" xml:space="preserve"><value>Another file is in its place now.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="another_operation_is_running_download_enrolment_26fddd" xml:space="preserve"><value>Another operation is running (download, enrolment or sync). Try again when it has finished.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
@@ -370,6 +378,7 @@
   <data name="choose_the_materials_folder_in_settings_91e53a" xml:space="preserve"><value>Choose the materials folder in Settings.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="choose_what_to_keep_2ffa54" xml:space="preserve"><value>· choose what to keep</value><comment>Mac: Sources/BeepbarApp/HomeScreen.swift</comment></data>
   <data name="choose_what_to_keep_bccf54" xml:space="preserve"><value>choose what to keep</value><comment>Mac: Sources/BeepbarApp/ShellSyncState.swift</comment></data>
+  <data name="choose_where_files_downloaded_by_agents_are_save_c4ea28" xml:space="preserve"><value>Choose where files downloaded by agents are saved.</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="choose_which_version_to_keep_e3b875" xml:space="preserve"><value>Choose which version to keep</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/MenuBarPresenter.swift</comment></data>
   <data name="choose_which_version_to_keep_under_to_resolve_in_bd3bc1" xml:space="preserve"><value>Choose which version to keep under To Resolve in What’s New.</value><comment>Mac: Sources/BeepbarEngine/Runs/SyncState.swift</comment></data>
   <data name="circle_marks_done_de1793" xml:space="preserve"><value>Circle: marks «Done»</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
@@ -1346,6 +1355,7 @@
   <data name="the_sections_of_the_course_page_797108" xml:space="preserve"><value>The sections of the course page</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
   <data name="the_semester_39ce9f" xml:space="preserve"><value>The semester</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="the_site_doesn_t_offer_or_isn_t_serving_this_75316b" xml:space="preserve"><value>The site doesn't offer or isn't serving this.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
+  <data name="the_site_s_page_couldn_t_be_opened_71014a" xml:space="preserve"><value>The site's page couldn't be opened.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="the_trash_cant_take_this_file_it_stayed_where_it_b66952" xml:space="preserve"><value>The Trash can’t take this file: it stayed where it was.</value><comment>Mac: Sources/BeepbarCore/Sync/LocalFileActions.swift</comment></data>
   <data name="the_watchlist_can_t_be_changed_right_now_sign_in_d0806b" xml:space="preserve"><value>The watchlist can't be changed right now. Sign in with your WeBeep account and try again.</value><comment>Mac: Sources/BeepbarApp/RecordingsController.swift</comment></data>
   <data name="theme_11ef4f" xml:space="preserve"><value>Theme</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
@@ -1398,6 +1408,7 @@
   <data name="today_at_fb64e5" xml:space="preserve"><value>today at {0}</value><comment>{0=time} Mac: Sources/BeepbarApp/NewsScreen.swift</comment></data>
   <data name="tomorrow_fff4b9" xml:space="preserve"><value>Tomorrow</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="too_many_arguments_aaa9b1" xml:space="preserve"><value>Too many arguments.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
+  <data name="too_many_arguments_split_the_command_a8f085" xml:space="preserve"><value>Too many arguments: split the command.</value><comment>Mac: Sources/BeepbarApp/TerminalTransport.swift</comment></data>
   <data name="too_many_files_or_too_much_data_at_most_200_file_e987ec" xml:space="preserve"><value>Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="too_many_requests_wait_and_run_the_same_command_9bd808" xml:space="preserve"><value>Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.</value><comment>Mac: Sources/BeepbarEngine/CLI/AgentCLIResponse.swift</comment></data>
   <data name="transparency_3b8898" xml:space="preserve"><value>Transparency</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>

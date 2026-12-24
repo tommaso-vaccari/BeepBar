@@ -105,6 +105,9 @@ public struct AgentCLIDependencies: Sendable {
     public var keepBoth: @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult
     /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
     public var enrolmentHost: AgentCLIEnrolmentHost?
+    /// The courses joined through the CLI, as the CLI itself wrote them.
+    public var loadJoined: @Sendable () -> Data?
+    public var saveJoined: @Sendable (Data) -> Void
 
     public init(
         context: @escaping @Sendable () -> AgentCLIContext,
@@ -125,7 +128,9 @@ public struct AgentCLIDependencies: Sendable {
         sync: AgentCLISyncHost,
         conflicts: @escaping @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict],
         keepBoth: @escaping @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult,
-        enrolmentHost: AgentCLIEnrolmentHost?
+        enrolmentHost: AgentCLIEnrolmentHost?,
+        loadJoined: @escaping @Sendable () -> Data? = { nil },
+        saveJoined: @escaping @Sendable (Data) -> Void = { _ in }
     ) {
         self.context = context
         self.token = token
@@ -146,6 +151,8 @@ public struct AgentCLIDependencies: Sendable {
         self.conflicts = conflicts
         self.keepBoth = keepBoth
         self.enrolmentHost = enrolmentHost
+        self.loadJoined = loadJoined
+        self.saveJoined = saveJoined
     }
 }
 
@@ -225,10 +232,27 @@ public actor AgentCLI {
 
     /// The engine is going: downloads stop and pending dialogs are cancelled. For good: a command
     /// still on the actor, or one that arrives later, starts nothing.
-    package func shutdown() {
+    public func shutdown() {
         isShutDown = true
         dropOperations()
         dropEnrolments()
+    }
+
+    /// For a host that already has a command set of its own (the Mac's 4.0 one): whether these
+    /// arguments name something only the agent grammar has. Arguments the host's grammar accepts
+    /// stay the host's, so it asks this after refusing them. Malformed ones count too: the engine
+    /// answers what is wrong with them.
+    public static func isAgentOnly(_ arguments: [String]) -> Bool {
+        let words = arguments.filter { $0 != "--json" }
+        guard let verb = words.first else { return false }
+        let next = words.dropFirst().first
+        return switch verb {
+        case "materials", "download", "operations", "settings": true
+        case "courses": ["search", "info", "enrol", "leave", "joined", "enable", "disable"].contains(next)
+        case "conflicts": ["list", "resolve"].contains(next)
+        case "sync": next == "cancel" || words.contains("--course")
+        default: false
+        }
     }
 
     /// `argvJSON` is a JSON array of strings, the arguments after the program name.
@@ -245,7 +269,11 @@ public actor AgentCLI {
             let command = try AgentCLICommand(arguments)
             guard context.isAllowed else { throw AgentCLIError.agentAccessDisabled }
             // Where the app cannot ask the user (#602) no enrolment is possible, whatever the account.
-            if case .enrol = command, dependencies.enrolmentHost == nil { throw AgentCLIError.enrolmentUnavailable }
+            switch command {
+            case .enrol, .leaveCourse:
+                if dependencies.enrolmentHost == nil { throw AgentCLIError.enrolmentUnavailable }
+            default: break
+            }
             let current = try open(context)
             session = current
             let response: AgentCLIResponse
@@ -254,7 +282,7 @@ public actor AgentCLI {
             case .courseInfo(let id): response = try await courseInfo(id, in: current)
             case .materials(let request): response = try await materials(request, in: current)
             case .download(let request): response = try await download(request, in: current)
-            case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait)
+            case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait, in: current)
             case .sync(let courseID, let wait): response = try await sync(courseID: courseID, wait: wait, in: current)
             case .cancelSync(let id): response = try await cancelSync(id, in: current)
             case .status: response = status()
@@ -265,6 +293,8 @@ public actor AgentCLI {
             case .listConflicts: response = try await conflictList(in: current)
             case .keepBoth(let id, let dryRun): response = try await keepBoth(id, dryRun: dryRun, in: current)
             case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)
+            case .leaveCourse(let id, let dryRun): response = try await leave(id, dryRun: dryRun, in: current)
+            case .joinedCourses: response = try await joinedCourses(in: current)
             case .selectCourse(let id, let enabled, let dryRun):
                 response = try await selectCourse(id, enabled: enabled, dryRun: dryRun, in: current)
             }
@@ -291,7 +321,7 @@ public actor AgentCLI {
     /// The host forwards each `.account` event of the engine here, so that a sign-out or another account
     /// stops the download in transfer at once instead of at the next file or command (#662). Events that
     /// leave the account and site as they were change nothing.
-    package func accountChanged() {
+    public func accountChanged() {
         // Before the first command there is nothing to stop.
         if scope != nil { move(to: scope(of: dependencies.context())) }
     }

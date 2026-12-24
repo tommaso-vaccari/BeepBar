@@ -133,6 +133,9 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>Off forgets the Polimi session, the lists and the progress; the Watchlist and the added lessons stay. On starts the sign-in.</summary>
     public int SetRecordingsEnabled(bool enabled) => _disposed ? Status.State : _native.RecordingsSetEnabled(_handle.DangerousGetHandle(), enabled);
     public int SignInToRecordings() => _disposed ? Status.State : _native.RecordingsSignIn(_handle.DangerousGetHandle());
+    public int ShowRecordingsAccount() => _disposed ? Status.State : _native.RecordingsShowAccount(_handle.DangerousGetHandle());
+    public int SetRecordingsEmail(string? email) => _disposed ? Status.State : _native.RecordingsSetEmail(_handle.DangerousGetHandle(), email);
+    public int ForgetStudyData() => _disposed ? Status.State : _native.RecordingsForgetStudyData(_handle.DangerousGetHandle());
     /// <summary>0: all the synced courses. Without <paramref name="force"/> a list younger than five minutes stays.</summary>
     public int RefreshRecordings(long courseId, bool force) => _disposed ? Status.State : _native.RecordingsRefresh(_handle.DangerousGetHandle(), courseId, force);
     public int MarkRecordingsSeen(long courseId) => _disposed ? Status.State : _native.RecordingsMarkSeen(_handle.DangerousGetHandle(), courseId);

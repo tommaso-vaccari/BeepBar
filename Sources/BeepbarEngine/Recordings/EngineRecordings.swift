@@ -10,6 +10,18 @@ struct RecordingsIdentity: Equatable {
     var site: String
 }
 
+/// What is known of `RecordingsSnapshot.email`. It is kept in the file of the Polimi session, and nowhere else.
+struct RecordingsAddress {
+    /// The file has said what it holds.
+    var isLoaded = false
+    /// The student's word of this launch wins over the file and the profile.
+    var isEdited = false
+    /// Not in the file yet, perhaps.
+    var isFromProfile = false
+    /// `showAccount` asks WeBeep once.
+    var wasAsked = false
+}
+
 struct RecordingsRuntime {
     var identity: RecordingsIdentity?
     /// Whom Moodle once named for the very sign-in the saved course list belongs to: enough to show what is saved while Moodle
@@ -52,7 +64,9 @@ struct RecordingsRuntime {
     /// How many streams were shown: the last one's name.
     var streams: UInt64 = 0
     var links = PlayerLinkMemory(capacity: 32)
-    var email: PolimiEmail?
+    var address = RecordingsAddress()
+    /// What `showAccount` started.
+    var lookup: Task<Void, Never>?
     /// Lists only a sync waits for: when Polimi does not answer, nobody is told at once.
     var quiet: Set<RecmanCourseKey> = []
     /// The lists a sync asked for and has not got yet, and the new lectures in those it got: announced together at the end.
@@ -85,22 +99,14 @@ extension BeepbarEngine {
         defer {
             state.recordings.isEnabled = areRecordingsOn
             state.recordings.enhancedAudio = enhancedAudioChoice
+            state.recordings.canForgetStudyData = knownRecordingsOwner != nil
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
         guard identity != recordingsRuntime.identity else { return }
-        stopRecordingsWork()
-        stopAudio()
-        recordingsRuntime.audio.failed = []
-        state.recordings = RecordingsSnapshot()
-        recordingsRuntime.playback = nil
-        recordingsRuntime.checkpoints.forget() // never written for another account
-        recordingsRuntime.links.removeAll()
-        recordingsRuntime.email = nil
-        (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
-        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        clearRecordings()
+        forgetAddress()
         recordingsRuntime.identity = identity
-        recordingsRuntime.cacheLoaded = false
         guard let identity else { return }
         if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
         recordingsRuntime.lastOwner = identity.owner
@@ -108,16 +114,34 @@ extension BeepbarEngine {
         claimLegacyHistory(owner: identity.owner)
     }
 
-    private var areRecordingsOn: Bool {
-        courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected && platform.settings.value(RecordingsKey.enabled) != .bool(false)
+    /// Nothing of the recordings stays in memory, and what is going on ends without a result.
+    private func clearRecordings() {
+        stopRecordingsWork()
+        stopAudio()
+        recordingsRuntime.audio.failed = []
+        state.recordings = RecordingsSnapshot()
+        recordingsRuntime.playback = nil
+        recordingsRuntime.checkpoints.forget() // never written for another account
+        recordingsRuntime.links.removeAll()
+        (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
+        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        recordingsRuntime.cacheLoaded = false
     }
+
+    private var areRecordingsOn: Bool { isRecordingsAccount && platform.settings.value(RecordingsKey.enabled) != .bool(false) }
+    private var isRecordingsAccount: Bool { courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected }
 
     /// `nil` until Moodle has vouched for the account, in this process or for this very token before: nothing personal is
     /// read or written for nobody. `account.userID` is not enough, it can still name the previous person.
-    private var wantedRecordingsIdentity: RecordingsIdentity? {
+    private var knownRecordingsOwner: Int? {
+        guard isRecordingsAccount else { return nil }
         let saved = recordingsRuntime.savedOwner.flatMap { $0.stamp.account == state.account.accountEpoch && $0.stamp.site == courseSite.id && $0.stamp.authorization == ownership.generation ? $0.owner : nil }
-        guard areRecordingsOn, let owner = validatedIdentity?.owner ?? saved else { return nil }
-        return RecordingsIdentity(owner: Int(owner.userID), site: courseSite.id)
+        return (validatedIdentity?.owner ?? saved).map { Int($0.userID) }
+    }
+
+    private var wantedRecordingsIdentity: RecordingsIdentity? {
+        guard areRecordingsOn, let owner = knownRecordingsOwner else { return nil }
+        return RecordingsIdentity(owner: owner, site: courseSite.id)
     }
 
     /// Whatever is going on ends without a result. What it was asked to write is written.
@@ -167,6 +191,7 @@ extension BeepbarEngine {
         leavePlayback(closes: false)
         saveAgain() // the last chance
         recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.lookup?.cancel()
         stopRecordingsWork()
         await settleRecordings()
     }
@@ -179,6 +204,7 @@ extension BeepbarEngine {
         await recordingsRuntime.closing?.value
         _ = await recordingsRuntime.legacyHistory?.isOwners.value
         await recordingsRuntime.audio.stopping?.value
+        await recordingsRuntime.lookup?.value
         // One write can ask for another: what is done is also seen.
         var last: Task<Void, Never>?
         while let write = recordingsRuntime.writes, write != last {
@@ -208,13 +234,46 @@ extension BeepbarEngine {
 
     /// `keepsPlaces`: they belong to the account, not to the switch.
     private func forgetRecordings(owner: Int?, keepsPlaces: Bool = false) {
+        guard platform.recordings != nil else { return }
+        // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
+        platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+        platform.settings.set(nil, for: RecordingsKey.expiryNotice)
+        // What the student here now said of the address outlives the traces of somebody else.
+        if owner == nil || platform.settings.value(RecordingsKey.emailDeclined) == owner.map({ .int($0) }) {
+            platform.settings.set(nil, for: RecordingsKey.emailDeclined)
+        }
+        if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
+        if let owner { forgetAddedProgress(owner: owner) }
+        forgetHistory(keepsPlaces: keepsPlaces)
+        discardRecordingsSession()
+    }
+
+    /// The Mac's `forgetStudyData`: this account's only, also with the recordings switched off. The Polimi session and the address stay.
+    private func forgetStudyData() -> CourseOutcome {
+        guard let owner = knownRecordingsOwner else { return .rejected(.state) }
+        let shown = state.recordings
+        platform.settings.set(nil, for: RecordingsKey.study(owner))
+        platform.settings.set(nil, for: RecordingsKey.added(owner))
+        forgetHistory(keepsPlaces: false)
+        // The lecture in the player goes without a checkpoint.
+        clearRecordings()
+        guard recordingsRuntime.identity != nil else { return CourseOutcome() }
+        loadStudy(owner: owner)
+        // A sign-in under way has just been ended.
+        state.recordings.access = shown.access == .signingIn ? .needsSignIn : shown.access
+        state.recordings.signInProblem = shown.signInProblem
+        state.recordings.email = shown.email
+        state.recordings.sessionExpiresAt = shown.sessionExpiresAt
+        state.recordings.enhancedAudio = shown.enhancedAudio
+        return CourseOutcome()
+    }
+
+    /// What was seen, the progress, the counts and the saved lists. A write still on its way finds its history gone.
+    private func forgetHistory(keepsPlaces: Bool) {
         guard let recordings = platform.recordings else { return }
         let settings = platform.settings
-        // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
-        settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         settings.set(nil, for: RecordingsKey.summaries)
-        settings.set(nil, for: RecordingsKey.expiryNotice)
         if !keepsPlaces { settings.set(nil, for: RecordingsKey.resume) }
         let namespace = UUID()
         let previous = recordingsHistory()
@@ -225,8 +284,6 @@ extension BeepbarEngine {
         recordingsRuntime.history = current
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
-        if let owner { forgetAddedProgress(owner: owner) }
-        discardRecordingsSession()
         discardCachedListings()
         deleteObsoleteHistory(after: previous, keeping: current)
     }
@@ -320,9 +377,12 @@ extension BeepbarEngine {
     func perform(_ command: RecordingsCommand) -> CourseOutcome {
         guard platform.recordings != nil else { return .rejected(.unsupported) }
         if case .setEnabled(let on) = command { return setRecordingsEnabled(on) }
+        if command == .forgetStudyData { return forgetStudyData() }
         guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
         switch command {
-        case .setEnabled: break
+        case .setEnabled, .forgetStudyData: break
+        case .showAccount: showRecordingsAccount()
+        case .setEmail(let email): setEmail(email)
         case .signIn: return beginRecordingsSignIn()
         case .refresh(let ids, let force):
             let keys = ids.isEmpty ? selectedArchives : ids.compactMap { recordingsKeys[$0] }
@@ -359,6 +419,8 @@ extension BeepbarEngine {
             guard let audio = current.recordings.enhancedAudio, kind.map(audio.kinds.contains) ?? true else { return .unsupported }
             return nil
         case .play(let id, _), .findLink(let id): return current.recordings.refusal(ofLesson: id)
+        case .forgetStudyData: return current.recordings.canForgetStudyData ? nil : .state
+        case .showAccount, .setEmail: return current.recordings.access == .off ? .state : nil
         default: break
         }
         guard case .addLesson(let link, let title, let courseID) = command else { return nil }
@@ -414,6 +476,7 @@ extension BeepbarEngine {
         if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { stopPlayback(Self.signInToPlay) }
         state.recordings.access = .signingIn
         state.recordings.signInProblem = nil
+        state.recordings.sessionExpiresAt = nil // the end of the session this one replaces
         startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
         return CourseOutcome()
     }
@@ -430,11 +493,12 @@ extension BeepbarEngine {
             return
         }
         guard epoch == recordingsRuntime.epoch else { return }
-        state.recordings.access = .ready
         recordingsRuntime.browserHasSession = true
         sessionWorks()
+        // Ready only once it is saved: `forgetStudyData` can end this work in between, and then there is no session to come back to.
         await saveRecordingsSession(browser, epoch: epoch)
         guard epoch == recordingsRuntime.epoch else { return }
+        state.recordings.access = .ready
         queueRecordings(selectedArchives, force: true)
         publish([.recordings], rejection: nil)
         await drainRecordings(epoch: epoch)
@@ -468,6 +532,7 @@ extension BeepbarEngine {
         }
         let outcome = await vault.load(now: platform.clock.now()).value
         guard epoch == recordingsRuntime.epoch else { return [] }
+        adoptEmail(outcome, owner: owner)
         switch outcome {
         case .none: return []
         case .unreadable:
@@ -494,12 +559,122 @@ extension BeepbarEngine {
         guard !cookies.isEmpty else { return }
         // The vault refuses by itself what was discarded meanwhile; this only spares it the work.
         guard epoch == recordingsRuntime.epoch else { return }
-        switch await vault.save(cookies, ownerUserID: owner, email: nil, keepingFileEmail: true, epoch: vaultEpoch, now: platform.clock.now()).value {
+        // An address nobody has read yet stays in the file, but not in one that should be gone.
+        let address = recordingsRuntime.address
+        let keepsEmail = !address.isLoaded && !address.isEdited && platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true)
+        let outcome = await vault.save(cookies, ownerUserID: owner, email: state.recordings.email?.value, keepingFileEmail: keepsEmail, epoch: vaultEpoch, now: platform.clock.now()).value
+        switch outcome {
         case .saved, .unchanged:
             if vault.epoch == vaultEpoch { forgetSessionDeletion() }
+            if outcome == .saved || state.recordings.sessionExpiresAt == nil { await readSessionEnd(owner: owner) }
         case .stale: break
         case .failed(let type): platform.log.log(.error, "Polimi session not saved: \(type)")
         }
+    }
+
+    // MARK: The address for Webex and the end of the session (the Mac's Settings, #148)
+
+    private func showRecordingsAccount() {
+        let previous = recordingsRuntime.lookup
+        intake.beginWork()
+        recordingsRuntime.lookup = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            await previous?.value
+            await self?.lookUpAccount()
+        }
+    }
+
+    private func lookUpAccount() async {
+        guard !Task.isCancelled, let owner = recordingsRuntime.identity?.owner else { return }
+        await loadEmail(owner: owner)
+        if state.recordings.email != snapshot().recordings.email { publish([.recordings], rejection: nil) }
+        if recordingsRuntime.address.isLoaded { await readSessionEnd(owner: owner) }
+        guard !Task.isCancelled, !recordingsRuntime.address.wasAsked, recordingsRuntime.identity?.owner == owner else { return }
+        recordingsRuntime.address.wasAsked = true
+        await learnEmail(owner: owner)
+    }
+
+    /// Takes the address of the WeBeep profile, unless there is one or the student removed it. Without one nothing is said.
+    func learnEmail(owner: Int) async {
+        await loadEmail(owner: owner)
+        guard !Task.isCancelled, mayLearnEmail(owner: owner), let vault = recordingsVault(),
+              let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken() else { return }
+        let epoch = vault.epoch
+        let email = await fetch(owner, token).flatMap(PolimiEmail.init)
+        // A sign-out, or the student's own choice, came first.
+        guard let email, vault.epoch == epoch, mayLearnEmail(owner: owner) else { return }
+        state.recordings.email = email
+        recordingsRuntime.address.isFromProfile = true
+        storeEmail()
+        publish([.recordings], rejection: nil)
+    }
+
+    private func mayLearnEmail(owner: Int) -> Bool {
+        recordingsRuntime.identity?.owner == owner && state.recordings.email == nil && !recordingsRuntime.address.isEdited
+            && platform.settings.value(RecordingsKey.emailDeclined) != .int(owner)
+    }
+
+    private func setEmail(_ email: PolimiEmail?) {
+        guard let owner = recordingsRuntime.identity?.owner, email == nil || email != state.recordings.email else { return } // a removal can come before the address is known
+        state.recordings.email = email
+        (recordingsRuntime.address.isEdited, recordingsRuntime.address.isFromProfile) = (true, false)
+        platform.settings.set(email == nil ? .int(owner) : nil, for: RecordingsKey.emailDeclined)
+        storeEmail()
+    }
+
+    /// Into the saved session, with its cookies. Without one the next sign-in saves it.
+    private func storeEmail() {
+        guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner,
+              platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return }
+        let update = vault.updateEmail(state.recordings.email?.value, ownerUserID: owner, epoch: vault.epoch, now: platform.clock.now())
+        cleanUpRecordings { engine in
+            if case .failed(let type) = await update.value { engine.platform.log.log(.error, "address for Webex not saved: \(type)") }
+        }
+    }
+
+    private func loadEmail(owner: Int) async {
+        guard !recordingsRuntime.address.isLoaded, let vault = recordingsVault(), platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return }
+        let epoch = vault.epoch
+        let outcome = await vault.load(now: platform.clock.now()).value
+        guard vault.epoch == epoch, recordingsRuntime.identity?.owner == owner else { return }
+        adoptEmail(outcome, owner: owner)
+    }
+
+    /// The file of another account, or one that cannot be read, says nothing.
+    private func adoptEmail(_ outcome: RecmanSessionVault.LoadOutcome, owner: Int) {
+        switch outcome {
+        case .none: recordingsRuntime.address.isLoaded = true
+        case .session(let saved) where saved.ownerUserID == owner:
+            recordingsRuntime.address.isLoaded = true
+            let email = saved.email.flatMap(PolimiEmail.init)
+            guard !recordingsRuntime.address.isEdited, !(recordingsRuntime.address.isFromProfile && email == nil) else { return }
+            // Removed by the student, but the file could not be written then: it loses the address now.
+            if email != nil, platform.settings.value(RecordingsKey.emailDeclined) == .int(owner) {
+                state.recordings.email = nil
+                return storeEmail()
+            }
+            state.recordings.email = email
+        case .session, .undecodable, .unreadable: break
+        }
+    }
+
+    private func forgetAddress() {
+        recordingsRuntime.address = RecordingsAddress()
+        recordingsRuntime.lookup?.cancel()
+        (state.recordings.email, state.recordings.sessionExpiresAt) = (nil, nil)
+    }
+
+    /// Only once the file is known to be this account's.
+    private func readSessionEnd(owner: Int) async {
+        guard let vault = recordingsVault(), platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return }
+        let epoch = vault.epoch
+        let end = await vault.expirationDate().value
+        guard vault.epoch == epoch, recordingsRuntime.identity?.owner == owner else { return }
+        // Whoever is asking Polimi right now finds out by itself.
+        if let end, end <= platform.clock.now(), state.recordings.access == .ready, recordingsRuntime.worker == nil { return sessionLapsed() }
+        guard end != state.recordings.sessionExpiresAt else { return }
+        state.recordings.sessionExpiresAt = end
+        publish([.recordings], rejection: nil)
     }
 
     /// Nothing more can be read until the user signs in. The caller publishes.

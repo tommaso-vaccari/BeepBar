@@ -170,6 +170,8 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(show.IsOn == wasOn && commands.Contains("RecordingsSetEnabled"), "a switch that the engine refuses turns back");
         context.Folders = null;
 
+        await Account(commands);
+
         session.Show(SettingsTab.Advanced);
         await Later();
         var automatic = (ToggleSwitch)Find("settings.updates.automatic")!;
@@ -218,6 +220,82 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         session.Show(tab);
         await Later();
         if (_failures.Count > 0) throw new InvalidOperationException("The settings do not do this:\n" + string.Join('\n', _failures));
+    }
+
+    /// <summary>The rows of the Polimi: the address is typed, refused and kept, and the study data is asked about first.</summary>
+    private async Task Account(List<string> commands)
+    {
+        context.Folders = (name, _) => { commands.Add(name); return name == "RecordingsSetEmail" ? Status.InvalidArgument : Status.Ok; };
+        commands.Clear();
+        session.Show(SettingsTab.Account);
+        await Later();
+        Expect(commands.Contains("RecordingsShowAccount"), "the page of the account asks for the address and the end of the session");
+        var box = (TextBox)Find("settings.polimi.email")!;
+        var confirm = (Button)Find("settings.polimi.email.confirm")!;
+        Expect(box.Text.Length > 0 && AutomationProperties.GetName(box).Length > 0 && confirm.Visibility == Visibility.Collapsed, "the address is shown, with nothing to confirm");
+        box.Focus(FocusState.Keyboard);
+        box.Text = "no@example.org";
+        await Later();
+        Expect(confirm.Visibility == Visibility.Visible && ReferenceEquals(Find("settings.polimi.email"), box), "another one can be confirmed, on the same field");
+        confirm.Focus(FocusState.Keyboard);
+        var note = session.Shown!.Polimi!.Note;
+        Press("settings.polimi.email.confirm");
+        await Later();
+        Expect(box.Text == "no@example.org" && session.Shown.Polimi!.Note != note && confirm.Visibility == Visibility.Collapsed, "one that is not of the Polimi stays typed and is said");
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), box), "with the keyboard on the field");
+
+        var forget = (Button)Find("settings.study.forget")!;
+        Expect(forget.IsEnabled, "the study data can be forgotten");
+        commands.Clear();
+        foreach (bool yes in new[] { false, true })
+        {
+            await Asked();
+            Press("settings.study.forget"); // a second one does not open
+            var open = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().ToList();
+            Expect(open is [{ DefaultButton: ContentDialogButton.Close }], $"one question, with Cancel as the default button ({open.Count})");
+            if (open.FirstOrDefault() is not { } dialog) break;
+            var closed = new TaskCompletionSource();
+            dialog.Closed += (_, _) => closed.TrySetResult();
+            if (yes) ((IInvokeProvider)new ButtonAutomationPeer(Look.Below(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton"))).Invoke();
+            else dialog.Hide();
+            await closed.Task;
+            await Later();
+            // The answer reaches whoever asked after the dialog says it has closed.
+            for (int turn = 0; yes && !commands.Contains("RecordingsForgetStudyData") && turn < 100; turn++) await Later();
+            Expect(commands.Count(name => name == "RecordingsForgetStudyData") == (yes ? 1 : 0), yes ? "yes forgets" : "Cancel forgets nothing");
+        }
+
+        // Another account comes in while the question is open: it goes away and nothing is forgotten.
+        commands.Clear();
+        await Asked();
+        var asked = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().Single();
+        bool closing = false;
+        var gone = new TaskCompletionSource();
+        asked.Closing += (_, _) => closing = true;
+        asked.Closed += (_, _) => gone.TrySetResult();
+        string account = context.Documents[(AccountModel.ModelId, 0)];
+        var other = JsonNode.Parse(account)!;
+        other["userId"] = 2;
+        context.Documents[(AccountModel.ModelId, 0)] = other.ToJsonString();
+        session.Published(EngineEventKind.Account);
+        Expect(closing, "a question about one account closes when another comes in");
+        if (!closing) asked.Hide();
+        await gone.Task;
+        Expect(!commands.Contains("RecordingsForgetStudyData"), "and forgets nothing");
+        context.Documents[(AccountModel.ModelId, 0)] = account;
+        session.Published(EngineEventKind.Account);
+        context.Folders = null;
+    }
+
+    /// <summary>Presses the button and waits until its question is open.</summary>
+    private async Task Asked()
+    {
+        var page = Below<SettingsView>().Single();
+        var opened = new TaskCompletionSource();
+        page.QuestionOpened = () => opened.TrySetResult();
+        Press("settings.study.forget");
+        await opened.Task;
+        page.QuestionOpened = null;
     }
 
     private void Press(string id) => ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer((Button)Find(id)!)).Invoke();

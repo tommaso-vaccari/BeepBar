@@ -59,6 +59,12 @@ public unsafe interface IBeepbarNative
     /// <summary>Off forgets the Polimi session, the lists and the progress; the Watchlist and the added lessons stay. On starts the sign-in.</summary>
     int RecordingsSetEnabled(nint engine, bool enabled);
     int RecordingsSignIn(nint engine);
+    /// <summary>The page with the address and the end of the session has appeared: they are read.</summary>
+    int RecordingsShowAccount(nint engine);
+    /// <summary>Null removes it. InvalidArgument: not a Polimi address. Personal data: never log it.</summary>
+    int RecordingsSetEmail(nint engine, string? email);
+    /// <summary>Cannot be undone: the host asks first.</summary>
+    int RecordingsForgetStudyData(nint engine);
     /// <summary>0: all the synced courses. Without <paramref name="force"/> a list younger than five minutes stays.</summary>
     int RecordingsRefresh(nint engine, long courseId, bool force);
     int RecordingsMarkSeen(nint engine, long courseId);

@@ -217,7 +217,7 @@ struct EngineScheduleTests {
         await h.waitForRunnerToStart()
         // Waits for the refusal itself, not for any publish: the run started by the first tick publishes too.
         #expect(h.engine.submit(.hostTick) == .ok)
-        await h.until { $0.lastRejection == .busy }
+        await h.untilRefused(.busy)
         #expect(h.snapshot.sync.isActive && !h.schedule.retryPending)
         gate.open()
         await h.untilRuns(1)

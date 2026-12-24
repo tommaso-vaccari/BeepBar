@@ -170,7 +170,7 @@ public actor SyncDatabase {
         // writes on sudden power loss. A run with nothing new writes no WAL frame, and a commit
         // that wrote nothing doesn't sync, so FULL costs it nothing. An explicit `synchronous`
         // holds after switching to WAL, so the order of these two pragmas doesn't matter.
-        try Self.execute(database, durability == .durable && ProcessInfo.processInfo.environment["BB_NOSQLITESYNC"] == nil ? "PRAGMA synchronous = FULL" : "PRAGMA synchronous = OFF")
+        try Self.execute(database, durability == .durable ? "PRAGMA synchronous = FULL" : "PRAGMA synchronous = OFF")
         try Self.migrate(database)
     }
 

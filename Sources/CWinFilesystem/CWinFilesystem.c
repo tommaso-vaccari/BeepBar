@@ -1,6 +1,5 @@
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
-#include <stdlib.h>
 #include <windows.h>
 #include <shellapi.h>
 #include <shobjidl.h>
@@ -401,7 +400,6 @@ int32_t beepbar_ntfs_append(void *handle, const void *buffer, uint32_t capacity)
 }
 
 int32_t beepbar_ntfs_flush(void *handle) {
-    if (getenv("BB_NOFILEFLUSH")) return 0;
     return FlushFileBuffers(handle) ? 0 : -1;
 }
 
@@ -422,7 +420,6 @@ int32_t beepbar_ntfs_delete(void *handle) {
 }
 
 int32_t beepbar_ntfs_flush_directory(void *directory) {
-    if (getenv("BB_NOFILEFLUSH")) return 0;
     // Reopens the pinned folder itself (empty name relative to its handle) with the one right
     // a flush needs. Flushing it commits NTFS's log, and with it a rename into this folder made
     // by a handle that could not be flushed (a read-only file).

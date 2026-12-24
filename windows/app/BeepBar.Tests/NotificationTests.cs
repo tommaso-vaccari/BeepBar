@@ -91,6 +91,34 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public async Task A_new_item_is_shown_next_to_one_that_the_engine_still_holds()
+    {
+        using var engine = NewEngine();
+        var delivery = new NotificationDelivery(engine, Show);
+        Publish(4);
+        await delivery.DeliverAsync();
+        Publish(4, 5);
+        await delivery.DeliverAsync();
+        Assert.Equal([4, 5], _shown);
+        Assert.Equal(["ack 4", "ack 4", "ack 5"], _native.Signals);
+    }
+
+    [Fact]
+    public async Task An_event_while_an_item_fails_tries_again_once()
+    {
+        using var engine = NewEngine();
+        var slow = new TaskCompletionSource<bool>();
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); return _shown.Count == 1 ? slow.Task : Task.FromResult(false); });
+        Publish(1);
+        var first = delivery.DeliverAsync();
+        _ = delivery.DeliverAsync();
+        slow.SetResult(false);
+        await first;
+        Assert.Equal([1, 1], _shown);
+        Assert.Empty(_native.Signals);
+    }
+
+    [Fact]
     public async Task An_event_during_a_delivery_is_not_lost_and_starts_no_second_one()
     {
         using var engine = NewEngine();

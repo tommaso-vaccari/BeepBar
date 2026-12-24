@@ -7,7 +7,8 @@ namespace BeepBar.App;
 
 /// <summary>
 /// Hands the engine's pending notifications to Windows, in order, and acknowledges each one that Windows took. It reads
-/// again before each: a sync that starts, for example, takes away those not shown yet. The first that is refused stays pending with those after it: the end of the next sync tries again. UI thread only, like the engine.
+/// again before each: a sync that starts, for example, takes away those not shown yet. The first that is refused stays
+/// pending with those after it: the end of the next sync tries again. UI thread only, like the engine.
 /// </summary>
 /// <param name="show">True when Windows took the item. Runs elsewhere: one costs about 4 ms.</param>
 internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItemsItem, Task<bool>> show)

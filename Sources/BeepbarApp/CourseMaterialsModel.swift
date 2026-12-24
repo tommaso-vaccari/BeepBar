@@ -1,5 +1,6 @@
 import Foundation
 import BeepbarCore
+import BeepbarEngine
 
 /// A read-only listing entry, supplied by a controller rather than discovered while drawing.
 /// `path` is relative to the course, for presentation only; actions resolve `id` again.
@@ -316,5 +317,21 @@ nonisolated struct CourseMaterialsModel {
             return result
         }
         return walk("", depth: 0, entries: visible)
+    }
+}
+
+extension CourseMaterialsFile {
+    nonisolated init(_ input: MaterialInput) {
+        let state: State = switch input.state {
+        case .synced: .synced
+        case .new: .new
+        case .modified: .modified
+        case .personal: .personal
+        case .excluded: .excluded
+        case .trashed: .trashed
+        }
+        self.init(id: input.id, path: input.path, modified: input.modified, bytes: input.bytes, state: state,
+                  rootPath: input.rootPath, identity: input.identity, remoteUpdatedAt: input.remoteUpdatedAt,
+                  updatedOnMoodle: input.updatedOnMoodle, isLocallyModified: input.isLocallyModified, isHiddenLocal: input.isHiddenLocal)
     }
 }

@@ -74,7 +74,7 @@ import Testing
         let store = fixture.store
         let task = Task { try await downloader.download(Self.file(size: 256_000), token: "token", access: .unrestricted, into: store, onBytes: { counter.add(Int($0)) }) }
         await Self.waitUntil { StreamingProtocol.deliveredChunks >= 10 }
-        try await Task.sleep(for: .milliseconds(100))
+        await Self.waitUntil { counter.total > 0 }
         #expect(StreamingProtocol.deliveredChunks < 1_000)
         #expect(counter.total > 0)
         task.cancel()

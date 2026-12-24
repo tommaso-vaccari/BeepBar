@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 import Foundation
-import os
 import Testing
+@testable import BeepbarEngine
 @testable import BeepbarCore
 @testable import BeepbarApp
 
@@ -55,10 +55,13 @@ private struct MaterialsWiringFixture: Sendable {
 }
 
 @MainActor @Suite struct CourseMaterialsWiringTests {
-    private func controller(_ fixture: MaterialsWiringFixture, vault: CredentialVault? = nil) -> WeBeepAuthenticationController {
+    /// A controller whose engine knows the courses, signed in over the local Moodle.
+    private func controller(_ fixture: MaterialsWiringFixture, vault: CredentialVault? = nil) async -> WeBeepAuthenticationController {
+        let account = FakeAccount(courses: [(1, "Synthetic"), (2, "Second")])
         let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
-            database: fixture.database, rootID: fixture.rootID, credentialVault: vault, deleteCredential: {})
-        controller.setMaterialsFileStoreForTesting(fixture.store)
+            database: fixture.database, rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+            credentialVault: vault ?? account.vault, deleteCredential: {}, materialsFileStore: fixture.store)
+        await controller.loadEngineCoursesForTesting()
         return controller
     }
 
@@ -83,7 +86,7 @@ private struct MaterialsWiringFixture: Sendable {
             try await fixture.database.upsertBaseline(rootID: fixture.rootID, baseline: Baseline(remoteID: "hidden-remote", relativePath: path,
                 sha256: snapshot.sha256, remoteRevision: "v1", courseID: 1, moduleID: 10))
         }.value
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: "C", displayName: "Course", isVisible: true, startDate: nil, endDate: nil)])
         controller.setEnabledCourseIDsForTesting([1])
         await controller.refreshCourseMaterials()
@@ -95,6 +98,27 @@ private struct MaterialsWiringFixture: Sendable {
         #expect(files.first { $0.path == ".tracked" }?.isHiddenLocal == false)
         let recent = try #require(HomeLive.courses(controller).first?.recentFiles)
         #expect(Set(recent.map(\.name)) == ["Notes.pdf", "visible", ".tracked"])
+        await fixture.remove()
+    }
+
+    /// The engine reads the page on screen at a run's end; the app must not ask for it again.
+    @Test func aRunReadsTheCoursePageOnScreenOnce() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let account = FakeAccount(courses: [(1, "Synthetic")])
+        let runner = ScriptedSyncRunner()
+        let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
+            database: fixture.database, rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+            credentialVault: account.vault, deleteCredential: {}, materialsFileStore: fixture.store, syncRunner: runner)
+        await controller.loadEngineCoursesForTesting()
+        await controller.refreshCourseMaterials(courseID: 1)
+        let host = controller.engineHostForTesting
+        let before = await host.engine.materialsRuntime.readsStarted
+
+        #expect(await controller.syncForTesting(runner))
+        await host.finishMaterialsReads()
+
+        #expect(runner.requests.count == 1)
+        #expect(await host.engine.materialsRuntime.readsStarted == before + 1)
         await fixture.remove()
     }
 
@@ -113,7 +137,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// the user's edited bytes and tracked baseline, then refreshes the excluded list again.
     @Test func trashUndoAndRefresh() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         try await fixture.write("my annotations")
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
@@ -143,7 +167,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// downloading now or silently restoring the file from the synthetic Trash.
     @Test func downloadAgainRefreshesExcludedList() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
@@ -157,11 +181,12 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
-    /// Real database evidence proves both identity transitions call forgetExclusions; clearing
-    /// just the in-memory list would leave this assertion failing. Neither path touches Trash.
-    @Test(arguments: [false, true]) func accountAndSignOutForgetExclusions(signOut: Bool) async throws {
+    /// Both identity transitions drop the previous account's memory (Undo, listings, the page's
+    /// actions) and leave the exclusion in the database: it stays with the folder. Neither path
+    /// touches Trash.
+    @Test(arguments: [false, true]) func accountAndSignOutKeepExclusionsAndDropUndo(signOut: Bool) async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         controller.setMaterialsAccountForTesting(1)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
@@ -169,89 +194,15 @@ private struct MaterialsWiringFixture: Sendable {
         await controller.performCourseMaterials(.trash(file), identity: oldIdentity)
         #expect(!controller.courseMaterialsUndo.isEmpty)
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        if signOut { controller.signOut() } else { controller.setMaterialsAccountForTesting(2) }
+        if signOut { await controller.signOut() } else { controller.setMaterialsAccountForTesting(2) }
         #expect(controller.courseMaterialsIdentity != oldIdentity)
         #expect(controller.courseMaterialsUndo.isEmpty)
         #expect(controller.courseMaterialsFiles.isEmpty)
-        try await controller.waitForMaterialsCleanupForTesting()
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).isEmpty)
+        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         // A closure held by the old page cannot acquire the new account's actions owner.
         await controller.performCourseMaterials(.downloadAgain(file.id), identity: oldIdentity)
         #expect(controller.courseMaterialsFiles.isEmpty)
-        await fixture.remove()
-    }
-
-    /// Hold a completed real rename before publication. Changing root/account during that
-    /// suspension must reject its Undo/result even though the worker has already succeeded.
-    @Test(arguments: [false, true]) func staleActionRejected(accountChange: Bool) async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
-        controller.setMaterialsAccountForTesting(1)
-        await controller.refreshCourseMaterials()
-        let file = try #require(controller.courseMaterialsFiles[1]?.first)
-        let identity = controller.courseMaterialsIdentity
-        var resume: CheckedContinuation<Void, Never>?
-        var task: Task<Void, Never>?
-        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
-            controller.beforeMaterialsPublicationForTesting = {
-                await withCheckedContinuation { resume = $0; started.resume() }
-            }
-            task = Task { await controller.performCourseMaterials(.rename(file, "New.pdf"), identity: identity) }
-        }
-        #expect(await fixture.contents("Course/Slides/New.pdf") == "original")
-        if accountChange { controller.setMaterialsAccountForTesting(2) }
-        else { controller.setRootIDForTesting(UUID()) }
-        resume?.resume()
-        await task?.value
-        #expect(controller.courseMaterialsUndo.isEmpty)
-        #expect(controller.courseMaterialsFiles.isEmpty)
-        #expect(controller.courseMaterialsProblem == nil)
-        try await controller.waitForMaterialsCleanupForTesting()
-        await fixture.remove()
-    }
-
-    /// Page cancellation after Core commits keeps its Undo; the record can still restore the
-    /// original bytes. Root/account retirement is covered separately by staleActionRejected.
-    @Test func cancelledPageRetainsCompletedActionUndo() async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
-        await controller.refreshCourseMaterials()
-        let file = try #require(controller.courseMaterialsFiles[1]?.first)
-        let identity = controller.courseMaterialsIdentity
-        var resume: CheckedContinuation<Void, Never>?
-        var task: Task<Void, Never>?
-        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
-            controller.beforeMaterialsPublicationForTesting = {
-                await withCheckedContinuation { resume = $0; started.resume() }
-            }
-            task = Task { await controller.performCourseMaterials(.rename(file, "New.pdf"), identity: identity) }
-        }
-        task?.cancel(); resume?.resume(); await task?.value
-        #expect(controller.courseMaterialsUndo.count == 1)
-        #expect(controller.courseMaterialsFiles[1]?.first?.name == file.name)
-        #expect(!controller.courseMaterialsBusy)
-        controller.beforeMaterialsPublicationForTesting = nil
-        let undo = try #require(controller.courseMaterialsUndo.last)
-        await controller.performCourseMaterials(.undo(undo), identity: identity)
-        #expect(await fixture.contents(fixture.path.value) == "original")
-        await fixture.remove()
-    }
-
-    /// A slow page read from a retired root must never repopulate its cleared listing.
-    @Test func staleReadRejected() async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
-        var resume: CheckedContinuation<Void, Never>?
-        var task: Task<Void, Never>?
-        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
-            controller.beforeMaterialsReadPublicationForTesting = {
-                await withCheckedContinuation { resume = $0; started.resume() }
-            }
-            task = Task { await controller.refreshCourseMaterials() }
-        }
-        controller.setRootIDForTesting(UUID())
-        resume?.resume(); await task?.value
-        #expect(controller.courseMaterialsFiles.isEmpty)
+        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         await fixture.remove()
     }
 
@@ -260,7 +211,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// Red if the read goes back to one publication per course or re-reads on every appearance.
     @Test func homeBatchReadPublishesOnceAndSkipsWhenUnchanged() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         controller.setEnabledCourseIDsForTesting([1, 2])
         var publications = 0
         let subscription = controller.$courseMaterialsFiles.dropFirst().sink { _ in publications += 1 }
@@ -277,38 +228,11 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
-    /// A batch read overtaken by another publication neither records itself complete nor replaces
-    /// the newer listing.
-    @Test func homeBatchReadNeverOverwritesNewerOrForeignListings() async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
-        controller.setEnabledCourseIDsForTesting([1])
-        var resume: CheckedContinuation<Void, Never>?
-        var task: Task<Void, Never>?
-        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
-            controller.beforeHomeMaterialsPublicationForTesting = {
-                await withCheckedContinuation { resume = $0; started.resume() }
-            }
-            task = Task { await controller.refreshHomeCourseMaterials() }
-        }
-        // The batch has read the original bytes; the file then changes and a page read publishes it.
-        try await fixture.write("a much longer edit made while Home was reading")
-        await controller.refreshCourseMaterials(courseID: 1)
-        let newer = controller.courseMaterialsFiles[1]
-        #expect(newer?.first?.bytes != 8)
-        resume?.resume()
-        await task?.value
-        #expect(controller.courseMaterialsFiles[1] == newer)
-        #expect(controller.homeMaterialsReadMarker == nil)
-
-        await fixture.remove()
-    }
-
     /// The lease comes from the same controller path sync uses. If actions create a private
     /// gate, the rename finishes during the hold and these disk/busy assertions fail.
     @Test func actionWaitsForSyncGate() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
@@ -329,7 +253,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// language's resolved string. Rendering asks Core's tr()-backed description every time.
     @Test func failuresRemainLocalizableAndDoNotMutate() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         await controller.performCourseMaterials(.rename(file, ""), identity: controller.courseMaterialsIdentity)
@@ -352,7 +276,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// an extension. Explicit confirmation is then passed all the way to the real Core rename.
     @Test func extensionChangeNeedsConfirmationAtDispatch() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
@@ -369,7 +293,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// Moves use the captured full path and identity; Undo returns the original placement.
     @Test func moveAndUndo() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
@@ -386,9 +310,10 @@ private struct MaterialsWiringFixture: Sendable {
 
     /// Sync completion publishes the Core notice and reloads the row's update date/revision.
     /// A snapshot-only implementation would keep updatedOnMoodle false after this sync.
+    /// (The run itself is `EngineMaterialsTests.aSyncBringsTheExcludedNoticeAndReadsThePageAgain`.)
     @Test func syncRefreshesExcludedNoticeAndListing() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         await controller.performCourseMaterials(.trash(file), identity: controller.courseMaterialsIdentity)
@@ -397,19 +322,10 @@ private struct MaterialsWiringFixture: Sendable {
         try await fixture.database.recordExcludedChanges(rootID: fixture.rootID, updated: [file.id: "v2"],
             notified: [file.id: "v2"], transferred: [:], forgotten: [], at: date)
         let update = ExcludedUpdate(remoteID: file.id, courseID: 1, fileName: file.name, revision: "v2")
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
-        var task: Task<Void, Never>?
-        await withCheckedContinuation { (read: CheckedContinuation<Void, Never>) in
-            controller.beforeMaterialsReadPublicationForTesting = { read.resume() }
-            task = Task {
-                await controller.completeSyncForTesting(operation,
-                    summary: SyncProgress(completed: 0, total: 0, added: 0, updated: 0,
-                        preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0, excludedUpdates: [update]))
-            }
-        }
-        await task?.value
-        controller.beforeMaterialsReadPublicationForTesting = nil
+        await controller.endRunForTesting(excludedUpdates: [update])
+        // A real run ends with the engine reading the page on screen again; the made-up end above
+        // does not reach the engine.
+        await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsUpdates == [update])
         #expect(controller.courseMaterialsSource(courseID: 1)?.excludedUpdates == [update])
         #expect(controller.courseMaterialsFiles[1]?.first?.updatedOnMoodle == true)
@@ -417,12 +333,11 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
-
     /// The displayed identity is forwarded to Core: replacing the file after listing must
     /// refuse rename rather than acting on the new occupant of the same path.
     @Test func replacedRowIsNotRenamed() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         try await Task.detached {
@@ -440,7 +355,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// files. The app must never implement rename through an overwriting filesystem shortcut.
     @Test func occupiedNamePreservesBothFiles() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         try await Task.detached {
@@ -458,7 +373,7 @@ private struct MaterialsWiringFixture: Sendable {
     /// instead of merely suppressing the eventual UI result of a late rename.
     @Test func cancelledGateWaitDoesNotRename() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
@@ -475,25 +390,19 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
-
-    /// P1 regression: renewing a token for the same validated account retires the course-list
+    /// P1 regression: signing the same validated account in again retires the course-list
     /// cache, not the user's exclusion choices or in-memory Undo history.
     @Test func sameAccountReauthenticationKeepsExclusionsAndUndo() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let persisted = OSAllocatedUnfairLock(initialState: "previous")
-        let vault = CredentialVault(read: { _ in persisted.withLock { $0 } },
-            write: { value in persisted.withLock { $0 = value } })
-        let controller = controller(fixture, vault: vault)
+        let controller = await controller(fixture)
         controller.setMaterialsAccountForTesting(7)
         await controller.refreshCourseMaterials()
         let file = try #require(controller.courseMaterialsFiles[1]?.first)
         let identity = controller.courseMaterialsIdentity
         await controller.performCourseMaterials(.trash(file), identity: identity)
         let undo = controller.courseMaterialsUndo
-        try await controller.saveMaterialsCredentialForTesting("renewed", accountID: 7)
         controller.forgetCourseListForTesting()
         controller.setMaterialsAccountForTesting(7)
-        #expect(persisted.withLock { $0 } == "renewed")
         #expect(controller.courseMaterialsIdentity == identity)
         #expect(controller.courseMaterialsUndo == undo && !undo.isEmpty)
         #expect(controller.courseMaterialsFiles[1]?.first?.isExcluded == true)
@@ -501,130 +410,75 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
-    /// P1 regression: failed cleanup must happen before credential persistence. A reconstructed
-    /// controller still has the old account's credential and exclusions; a fresh retry removes
-    /// those rows before saving the replacement, so restart cannot bypass an in-memory barrier.
-    @Test func cleanupFailureCannotPersistReplacementAccount() async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let persisted = OSAllocatedUnfairLock(initialState: "previous")
-        let vault = CredentialVault(read: { _ in persisted.withLock { $0 } },
-            write: { value in persisted.withLock { $0 = value } })
-        let controller = controller(fixture, vault: vault)
-        controller.setMaterialsAccountForTesting(1)
-        await controller.refreshCourseMaterials()
-        let file = try #require(controller.courseMaterialsFiles[1]?.first)
-        await controller.performCourseMaterials(.trash(file), identity: controller.courseMaterialsIdentity)
-        controller.failMaterialsCleanupForTesting()
-        await #expect(throws: CourseMaterialsCleanupError.self) {
-            try await controller.saveMaterialsCredentialForTesting("replacement", accountID: 2)
-        }
-        #expect(persisted.withLock { $0 } == "previous")
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        let restartedVault = CredentialVault(read: { _ in persisted.withLock { $0 } },
-            write: { value in persisted.withLock { $0 = value } })
-        let restarted = self.controller(fixture, vault: restartedVault)
-        #expect(try await restartedVault.load() == "previous")
-        restarted.setMaterialsAccountForTesting(1)
-        await restarted.refreshCourseMaterials()
-        #expect(restarted.courseMaterialsFiles[1]?.first?.isExcluded == true)
-        try await restarted.saveMaterialsCredentialForTesting("replacement", accountID: 2)
-        #expect(persisted.withLock { $0 } == "replacement")
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).isEmpty)
-        await fixture.remove()
-    }
-
-    /// P1 regression: both real sync entry points must await cleanup, not race it for a gate.
-    /// Without that barrier they finish as busy while the lease is held, instead of waiting
-    /// until the old account's exclusions have been removed before starting reconciliation.
-    @Test(arguments: [false, true]) func syncWaitsForAccountCleanup(automatic: Bool) async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 2)
-        let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
-            database: fixture.database, rootID: fixture.rootID, apiClient: MoodleRecordingProtocol.makeClient(),
-            downloader: MoodleRecordingProtocol.makeDownloader(),
-            credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {})
-        controller.setMaterialsFileStoreForTesting(fixture.store)
-        controller.setMaterialsAccountForTesting(1)
-        let course = RemoteCourseSummary(id: 1, shortName: "Course", displayName: "Course",
-            isVisible: true, startDate: nil, endDate: nil)
-        controller.setCoursesForTesting([course])
-        try await controller.restoreScopesForTesting([course])
-        await controller.refreshCourseMaterials()
-        let file = try #require(controller.courseMaterialsFiles[1]?.first)
-        await controller.performCourseMaterials(.trash(file), identity: controller.courseMaterialsIdentity)
-        let lease = try await controller.acquireOperationGateForTesting(.syncing(UUID()))
-        controller.setMaterialsAccountForTesting(2)
-        let task = Task {
-            if automatic { _ = await controller.runAutomaticSyncForTesting() }
-            else { controller.synchronizeNow(); await controller.waitForSyncForTesting() }
-        }
-        for _ in 0..<750 where !controller.isSyncActive { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(controller.isSyncActive)
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        await lease.release()
-        await task.value
-        try await controller.waitForMaterialsCleanupForTesting()
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).isEmpty)
-        #expect(!controller.isSyncActive)
-        // Drain the background page refresh started after reconciliation, before removing files.
-        await controller.refreshCourseMaterials()
-        await fixture.remove()
-    }
-
-
     /// P2 regression: recovering a previously unavailable root clears a read failure. Action
     /// failures have a separate lifetime and are not erased by their own follow-up refresh.
     @Test func successfulRefreshClearsReadFailure() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let unavailable = fixture.directory.appendingPathComponent("recovered-root")
-        let controller = WeBeepAuthenticationController(testRootURL: unavailable,
-            database: fixture.database, rootID: fixture.rootID, deleteCredential: {})
-        await controller.refreshCourseMaterials()
+        let controller = await controllerReadingTheRealFolder(fixture)
+        let away = fixture.directory.appendingPathComponent("away")
+        // The disk goes while BeepBar runs: the read says so, never an empty list.
+        try FileManager.default.moveItem(at: fixture.root, to: away)
+        await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsProblem == .unavailable)
-        try await Task.detached {
-            try FileManager.default.createDirectory(at: unavailable, withIntermediateDirectories: true)
-        }.value
-        await controller.refreshCourseMaterials()
+        #expect(controller.courseMaterialsFiles[1] == nil)
+        try FileManager.default.moveItem(at: away, to: fixture.root)
+        await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsProblem == nil)
-        #expect(controller.courseMaterialsFiles[1]?.isEmpty == true)
+        #expect(controller.courseMaterialsFiles[1]?.map(\.path) == ["Slides/Notes.pdf"])
         await fixture.remove()
     }
 
+    /// A folder that is missing at launch is named, with the folder's question as the way out; it is
+    /// never listed as an empty course.
+    @Test func aFolderMissingAtLaunchIsSaidNotListedAsEmpty() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        // An earlier launch records the folder for this account.
+        _ = await controllerReadingTheRealFolder(fixture)
+        try FileManager.default.moveItem(at: fixture.root, to: fixture.directory.appendingPathComponent("away"))
+        let controller = await controllerReadingTheRealFolder(fixture)
+        #expect(controller.rootMessage?.italian.hasPrefix("La cartella non è raggiungibile.") == true)
+        #expect(controller.rootPrompt != nil && controller.rootURL == nil)
+        await controller.refreshCourseMaterials(courseID: 1)
+        #expect(controller.courseMaterialsFiles[1] == nil && controller.courseMaterialsProblem == nil)
+        await fixture.remove()
+    }
+
+    private func controllerReadingTheRealFolder(_ fixture: MaterialsWiringFixture) async -> WeBeepAuthenticationController {
+        let account = FakeAccount(courses: [(1, "Synthetic")])
+        let controller = WeBeepAuthenticationController(testRootURL: fixture.root, database: fixture.database,
+            rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+            credentialVault: account.vault, deleteCredential: {})
+        await controller.loadEngineCoursesForTesting()
+        return controller
+    }
 
     /// P1 restart regression: an expired stored token can be renewed without first restoring
-    /// siteInfo. The durable accepted site/account preserves exclusions; Undo remains memory-only.
+    /// siteInfo. Exclusions are in the database; Undo remains memory-only.
     @Test func reconstructedSameAccountRenewalKeepsExclusions() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let persisted = OSAllocatedUnfairLock(initialState: "previous")
-        let vault = CredentialVault(read: { _ in persisted.withLock { $0 } },
-            write: { value in persisted.withLock { $0 = value } })
-        let original = controller(fixture, vault: vault)
+        let original = await controller(fixture)
         original.setMaterialsAccountForTesting(7)
         await original.refreshCourseMaterials()
         let file = try #require(original.courseMaterialsFiles[1]?.first)
         await original.performCourseMaterials(.trash(file), identity: original.courseMaterialsIdentity)
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        // New controller, no siteInfo and no shared task or Undo array. Only the private owner
-        // record and the synthetic credential survive, as after restarting with an expired token.
-        let restartedVault = CredentialVault(read: { _ in persisted.withLock { $0 } },
-            write: { value in persisted.withLock { $0 = value } })
-        let restarted = controller(fixture, vault: restartedVault)
-        try await restarted.saveMaterialsCredentialForTesting("renewed", accountID: 7)
+        // New controller, no siteInfo and no shared task or Undo array: only the database
+        // survives, as after restarting with an expired token.
+        let restarted = await controller(fixture)
         restarted.forgetCourseListForTesting()
         restarted.setMaterialsAccountForTesting(7)
         await restarted.refreshCourseMaterials()
-        #expect(persisted.withLock { $0 } == "renewed")
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         #expect(restarted.courseMaterialsFiles[1]?.first?.isExcluded == true)
         #expect(restarted.courseMaterialsUndo.isEmpty)
         await fixture.remove()
     }
 
-    /// The same numeric user id at another university is a different owner. The durable record
-    /// is scoped to the site, so it cannot preserve the first site's exclusions on sign-in.
-    @Test func durableAcceptedOwnerIsSiteScoped() async throws {
+    /// The same numeric user id at another university is another account. Signing it in
+    /// deletes no exclusion of the folder and hands it none of the first account's Undo.
+    @Test func signingInAtAnotherUniversityKeepsExclusions() async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let original = controller(fixture)
+        let original = await controller(fixture)
         original.setMaterialsAccountForTesting(7)
         await original.refreshCourseMaterials()
         let file = try #require(original.courseMaterialsFiles[1]?.first)
@@ -633,16 +487,19 @@ private struct MaterialsWiringFixture: Sendable {
             database: fixture.database, rootID: fixture.rootID,
             credentialVault: CredentialVault(read: { _ in "previous" }, write: { _ in }),
             deleteCredential: {}, site: MoodleSite.unipd[0])
-        try await restarted.saveMaterialsCredentialForTesting("other-site", accountID: 7)
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).isEmpty)
+        restarted.setMaterialsAccountForTesting(7)
+        #expect(restarted.courseMaterialsUndo.isEmpty)
+        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         await fixture.remove()
     }
 
-    /// X's exclusions on A must not return after selecting B, retiring X there, signing in
-    /// as Y and re-picking A's existing database id. Real root adoption exercises that lookup.
-    @Test(arguments: [false, true]) func retiredAccountForgetsPreviouslySelectedRoot(signOut: Bool) async throws {
+    /// X's exclusions on A stay with A after selecting B, leaving X there, signing in as Y and
+    /// re-picking A's existing database id; X's Undo does not. Real root adoption exercises that
+    /// lookup. A belongs to X: Y is refused it and sees none of its exclusions (#464,
+    /// docs/sync-behavior), and X finds them again.
+    @Test(arguments: [false, true]) func exclusionsStayWithAPreviouslySelectedRoot(signOut: Bool) async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let original = controller(fixture)
+        let original = await controller(fixture)
         original.setMaterialsAccountForTesting(1)
         await original.refreshCourseMaterials(courseID: 1)
         let file = try #require(original.courseMaterialsFiles[1]?.first)
@@ -654,129 +511,51 @@ private struct MaterialsWiringFixture: Sendable {
         await original.useRootForTesting(otherRoot)
         #expect(original.rootURL == otherRoot.standardizedFileURL.resolvingSymlinksInPath())
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
-        if signOut { original.signOut() } else { original.setMaterialsAccountForTesting(2) }
-        try await original.waitForMaterialsCleanupForTesting()
-        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).isEmpty)
+        if signOut { await original.signOut() } else { original.setMaterialsAccountForTesting(2) }
+        #expect(original.courseMaterialsUndo.isEmpty)
+        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         let otherID = try #require(try await fixture.database.rootID(canonicalPath: otherRoot.standardizedFileURL.resolvingSymlinksInPath().path))
-        let replacement = WeBeepAuthenticationController(testRootURL: otherRoot,
-            database: fixture.database, rootID: otherID,
-            credentialVault: CredentialVault(read: { _ in "synthetic" }, write: { _ in }), deleteCredential: {})
-        replacement.setMaterialsAccountForTesting(2)
-        try await replacement.waitForMaterialsCleanupForTesting()
-        await replacement.useRootForTesting(fixture.root)
-        await replacement.refreshCourseMaterials(courseID: 1)
+        func relaunch(userID: Int) async -> WeBeepAuthenticationController {
+            let account = FakeAccount(courses: [(1, "Synthetic")], userID: userID)
+            let controller = WeBeepAuthenticationController(testRootURL: otherRoot,
+                database: fixture.database, rootID: otherID, apiClient: account.client, downloader: account.downloader,
+                credentialVault: account.vault, deleteCredential: {})
+            await controller.loadEngineCoursesForTesting()
+            controller.setMaterialsAccountForTesting(userID)
+            await controller.useRootForTesting(fixture.root)
+            await controller.refreshCourseMaterials(courseID: 1)
+            return controller
+        }
+        let other = await relaunch(userID: 2)
+        #expect(other.courseMaterialsFiles[1]?.contains(where: \.isExcluded) != true)
+        #expect(other.courseMaterialsUndo.isEmpty)
+        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
+        // X again, the account that set A up (FakeAccount's default).
+        let replacement = await relaunch(userID: 7)
         #expect(try await fixture.database.rootID(canonicalPath: fixture.root.standardizedFileURL.resolvingSymlinksInPath().path) == fixture.rootID)
-        #expect(replacement.courseMaterialsFiles[1]?.contains(where: \.isExcluded) == false)
+        #expect(replacement.courseMaterialsFiles[1]?.contains(where: \.isExcluded) == true)
+        #expect(replacement.courseMaterialsUndo.isEmpty)
         #expect(await fixture.contents(fixture.path.value) == nil)
         await fixture.remove()
     }
 
-    /// Exercise SyncCoordinator through both controller entry points with a real listing held
-    /// inside its lease. It must remain pending, then complete rather than report busy/deferred.
-    @Test(arguments: [false, true]) func syncStartedDuringListingWaits(automatic: Bool) async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 2)
-        let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
-            database: fixture.database, rootID: fixture.rootID, apiClient: MoodleRecordingProtocol.makeClient(),
-            downloader: MoodleRecordingProtocol.makeDownloader(),
-            credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {})
-        let course = RemoteCourseSummary(id: 1, shortName: "Course", displayName: "Course",
-            isVisible: true, startDate: nil, endDate: nil)
-        controller.setCoursesForTesting([course])
-        try await controller.restoreScopesForTesting([course])
-        controller.setMaterialsAccountForTesting(2)
-        try await controller.waitForMaterialsCleanupForTesting()
-        let repository = try #require(controller.makeMaterialsRepositoryForTesting())
-        let pause = MaterialsListingPause()
-        await repository.setBeforeListingForTesting { await pause.wait() }
-        let listing = Task { try await repository.listing(courseID: 1) }
-        await pause.waitUntilEntered()
-        let sync = Task {
-            if automatic { _ = await controller.runAutomaticSyncForTesting() }
-            else { controller.synchronizeNow(); await controller.waitForSyncForTesting() }
-        }
-        for _ in 0..<750 where !controller.isSyncActive { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(controller.isSyncActive)
-        await pause.release()
-        _ = try await listing.value
-        await sync.value
-        #expect(!controller.isSyncActive)
-        #expect(controller.lastSyncSummary != nil)
-        await fixture.remove()
-    }
-
-    /// A failed owner-record write is retained as retryable work, not a permanently failed
-    /// Task. Both actual sync paths show the localized reason and retry in the same controller.
-    @Test(arguments: [false, true]) func nextSyncRetriesFailedMaterialsCleanup(automatic: Bool) async throws {
-        let fixture = try await MaterialsWiringFixture.make()
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 2)
-        let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
-            database: fixture.database, rootID: fixture.rootID, apiClient: MoodleRecordingProtocol.makeClient(),
-            downloader: MoodleRecordingProtocol.makeDownloader(),
-            credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {})
-        let course = RemoteCourseSummary(id: 1, shortName: "Course", displayName: "Course",
-            isVisible: true, startDate: nil, endDate: nil)
-        controller.setCoursesForTesting([course])
-        try await controller.restoreScopesForTesting([course])
-        let ownerFolder = fixture.root.appendingPathComponent(".beepbar/materials-account-identity")
-        let obstruction = ownerFolder.appendingPathComponent("materials-accepted-account-v1.json")
-        // A directory at the record's filename lets the owner read return unknown, but makes
-        // the real atomic owner write fail. All I/O is inside this disposable fixture.
-        try await Task.detached {
-            try FileManager.default.createDirectory(at: obstruction, withIntermediateDirectories: true)
-        }.value
-        controller.setMaterialsAccountForTesting(2)
-        if automatic { _ = await controller.runAutomaticSyncForTesting() }
-        else { controller.synchronizeNow(); await controller.waitForSyncForTesting() }
-        #expect(controller.syncState == .failed(.local(CourseMaterialsCleanupError.message)))
-        #expect(CourseMaterialsCleanupError.message.text(for: .english).contains("next sync will retry"))
-        #expect(controller.lastSyncSummary == nil)
-        try await Task.detached { try FileManager.default.removeItem(at: obstruction) }.value
-        if automatic { _ = await controller.runAutomaticSyncForTesting() }
-        else { controller.synchronizeNow(); await controller.waitForSyncForTesting() }
-        #expect(controller.lastSyncSummary != nil)
-        let owner = CourseMaterialsAcceptedAccountStore { ownerFolder }
-        #expect(try await owner.account(siteID: controller.selectedSite.id) == 2)
-        await fixture.remove()
-    }
-
     /// Once the page or its window closes, finishing sync must not scan its folder. A new
-    /// explicit page entry still refreshes; a late old read cannot resurrect the subscription.
+    /// explicit page entry still refreshes.
     @Test(arguments: [false, true]) func disappearedPageDoesNotRefreshAfterSync(windowClosed: Bool) async throws {
         let fixture = try await MaterialsWiringFixture.make()
-        let controller = controller(fixture)
+        let controller = await controller(fixture)
         await controller.refreshCourseMaterials(courseID: 1)
         if windowClosed { controller.windowClosed() }
         else { controller.courseMaterialsPageDisappeared(courseID: 1) }
-        let reads = OSAllocatedUnfairLock(initialState: 0)
-        controller.beforeMaterialsReadPublicationForTesting = { reads.withLock { $0 += 1 } }
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
-        await controller.completeSyncForTesting(operation,
-            summary: SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(reads.withLock { $0 } == 0)
+        // A scan after the sync would find this.
+        try Data("later".utf8).write(to: fixture.root.appendingPathComponent("Course/later.txt"))
+        await controller.endRunForTesting()
+        #expect(controller.courseMaterialsFiles[1]?.map(\.path) == ["Slides/Notes.pdf"])
         await controller.refreshCourseMaterials(courseID: 1)
-        #expect(reads.withLock { $0 } == 1)
+        #expect(controller.courseMaterialsFiles[1]?.map(\.path) == ["later.txt", "Slides/Notes.pdf"].sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending })
         await fixture.remove()
     }
-
-}
-
-/// Deterministically suspend a real listing while sync competes for its lease.
-private actor MaterialsListingPause {
-    private var entered = false
-    private var entryWaiter: CheckedContinuation<Void, Never>?
-    private var continuation: CheckedContinuation<Void, Never>?
-    func wait() async {
-        entered = true
-        entryWaiter?.resume(); entryWaiter = nil
-        await withCheckedContinuation { continuation = $0 }
-    }
-    func waitUntilEntered() async {
-        if !entered { await withCheckedContinuation { entryWaiter = $0 } }
-    }
-    func release() { continuation?.resume(); continuation = nil }
 }
 
 extension ProbeHostedUI {
@@ -785,10 +564,11 @@ extension ProbeHostedUI {
         /// the actions owner; SwiftUI still runs the actual screen invalidation handler.
         @Test func rowRefreshDoesNotCancelWaitingTrash() async throws {
             let fixture = try await MaterialsWiringFixture.make()
+            let account = FakeAccount(courses: [(1, "Synthetic")])
             let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
-                database: fixture.database, rootID: fixture.rootID,
-                credentialVault: CredentialVault(read: { _ in "synthetic" }, write: { _ in }), deleteCredential: {})
-            controller.setMaterialsFileStoreForTesting(fixture.store)
+                database: fixture.database, rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+                credentialVault: account.vault, deleteCredential: {}, materialsFileStore: fixture.store)
+            await controller.loadEngineCoursesForTesting()
             await controller.refreshCourseMaterials(courseID: 1)
             let file = try #require(controller.courseMaterialsFiles[1]?.first)
             let source = try #require(controller.courseMaterialsSource(courseID: 1))
@@ -827,16 +607,18 @@ extension ProbeHostedUI {
         /// onDisappear must stop follow-up reads. No preview fixture or manual refresh is used.
         @Test func taskRefreshesRequestedCourseOnEntry() async throws {
             let fixture = try await MaterialsWiringFixture.make()
-            let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
-                database: fixture.database, rootID: fixture.rootID,
-                credentialVault: CredentialVault(read: { _ in "synthetic" }, write: { _ in }), deleteCredential: {})
             try await Task.detached {
                 let other = fixture.root.appendingPathComponent("Other")
                 try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
                 try Data("requested course".utf8).write(to: other.appendingPathComponent("Requested.pdf"))
             }.value
             try await fixture.database.upsertScope(SyncScope(rootID: fixture.rootID, courseID: 2,
-                displayName: "Other", localFolder: "Other", enabled: true))
+                displayName: "Second", localFolder: "Other", enabled: true))
+            let account = FakeAccount(courses: [(1, "Synthetic"), (2, "Second")])
+            let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
+                database: fixture.database, rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+                credentialVault: account.vault, deleteCredential: {}, materialsFileStore: fixture.store)
+            await controller.loadEngineCoursesForTesting()
             _ = NSApplication.shared
             let host = NSHostingView(rootView: AnyView(CourseMaterialsScreen(authentication: controller,
                 router: ShellRouter(), courseID: 2)))
@@ -847,25 +629,30 @@ extension ProbeHostedUI {
             window.contentView = host
             window.orderFront(nil)
             defer { window.close() }
-            let deadline = Date().addingTimeInterval(15)
-            while controller.courseMaterialsFiles[2] == nil && Date() < deadline {
-                host.layoutSubtreeIfNeeded()
-                try await Task.sleep(for: .milliseconds(20))
-            }
+            host.layoutSubtreeIfNeeded()
+            for await files in controller.$courseMaterialsFiles.values where files[2] != nil { break }
             #expect(controller.courseMaterialsFiles[2]?.first?.name == "Requested.pdf")
             #expect(controller.courseMaterialsFiles[1] == nil)
             host.rootView = AnyView(EmptyView())
             host.layoutSubtreeIfNeeded()
+            // onDisappear has no observable effect to await.
             try await Task.sleep(for: .milliseconds(100))
-            let reads = OSAllocatedUnfairLock(initialState: 0)
-            controller.beforeMaterialsReadPublicationForTesting = { reads.withLock { $0 += 1 } }
-            let operation = UUID()
-            controller.setOperationForTesting(operation)
-            await controller.completeSyncForTesting(operation,
-                summary: SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-            try await Task.sleep(for: .milliseconds(150))
-            #expect(reads.withLock { $0 } == 0)
+            try Data("later".utf8).write(to: fixture.root.appendingPathComponent("Other/later.txt"))
+            await controller.endRunForTesting()
+            #expect(controller.courseMaterialsFiles[2]?.count == 1)
+            // The engine, which reads at a run's end, no longer has a page on screen.
+            let engine = controller.engineHostForTesting.engine
+            let reads = await engine.materialsRuntime.readsStarted
+            await engine.refreshOpenMaterials()
+            #expect(await engine.materialsRuntime.readsStarted == reads)
             await fixture.remove()
         }
+    }
+}
+
+extension WeBeepAuthenticationController {
+    /// The engine shows its latest Undo and how many there are.
+    var courseMaterialsUndo: [CourseMaterialsUndo] {
+        latestMaterialsUndo.map { Array(repeating: $0, count: materialsUndoDepth) } ?? []
     }
 }

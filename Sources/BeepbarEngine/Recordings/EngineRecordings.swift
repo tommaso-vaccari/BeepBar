@@ -45,6 +45,8 @@ struct RecordingsRuntime {
     /// The browser that was told to go.
     var closing: Task<Void, Never>?
     var cacheLoaded = false
+    /// Whether the saved session says that the 4.0.x history is `owner`'s.
+    var legacyHistory: (owner: Int, isOwners: Task<Bool, Never>)?
     /// Unreadable saved data is shown as none and never written over.
     var studyUnreadable = false, addedUnreadable = false
     /// Bumped by each write to the history, so that a list read meanwhile asks again.
@@ -109,6 +111,7 @@ extension BeepbarEngine {
         if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
         recordingsRuntime.lastOwner = identity.owner
         loadStudy(owner: identity.owner)
+        claimLegacyHistory(owner: identity.owner)
     }
 
     /// Nothing of the recordings stays in memory, and what is going on ends without a result.
@@ -199,6 +202,7 @@ extension BeepbarEngine {
         while let worker = recordingsRuntime.worker { await worker.value }
         await recordingsRuntime.retired?.value
         await recordingsRuntime.closing?.value
+        _ = await recordingsRuntime.legacyHistory?.isOwners.value
         await recordingsRuntime.audio.stopping?.value
         await recordingsRuntime.lookup?.value
         // One write can ask for another: what is done is also seen.
@@ -279,6 +283,7 @@ extension BeepbarEngine {
         let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         recordingsRuntime.history = current
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
+        dropLegacyHistory()
         discardCachedListings()
         deleteObsoleteHistory(after: previous, keeping: current)
     }
@@ -288,6 +293,7 @@ extension BeepbarEngine {
     func retryRecordingsDeletions() {
         guard platform.recordings != nil else { return }
         let settings = platform.settings
+        adoptPendingSessionDeletion()
         if settings.value(RecordingsKey.sessionDiscarded) == .bool(true), let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
         if settings.value(RecordingsKey.listingsDeletionPending) == .bool(true) { discardCachedListings() }
         if settings.value(RecordingsKey.historyDeletionPending) == .bool(true), let history = recordingsHistory() {
@@ -328,7 +334,7 @@ extension BeepbarEngine {
             let outcome = await deletion.value
             if case .failed(let type) = outcome { engine.platform.log.log(.error, "saved Polimi session not deleted: \(type)") }
             // A newer discard has a deletion of its own.
-            if outcome == .deleted, vault.epoch == epoch { engine.platform.settings.set(nil, for: RecordingsKey.sessionDiscarded) }
+            if outcome == .deleted, vault.epoch == epoch { engine.forgetSessionDeletion() }
         }
     }
 
@@ -339,7 +345,7 @@ extension BeepbarEngine {
         }
     }
 
-    private func recordingsVault() -> RecmanSessionVault? {
+    func recordingsVault() -> RecmanSessionVault? {
         if recordingsRuntime.vault == nil { recordingsRuntime.vault = platform.recordings.map { RecmanSessionVault(storage: $0.session) } }
         return recordingsRuntime.vault
     }
@@ -352,7 +358,15 @@ extension BeepbarEngine {
     private func recordingsHistory() -> RecordingsSeenHistory? {
         if recordingsRuntime.history == nil, let recordings = platform.recordings {
             var namespace: UUID?
-            if case .string(let saved)? = platform.settings.value(RecordingsKey.historyNamespace) { namespace = UUID(uuidString: saved) }
+            if let saved = platform.settings.value(RecordingsKey.historyNamespace) {
+                if case .string(let name) = saved { namespace = UUID(uuidString: name) }
+                // A damaged name must not lead back to the database of before a reset.
+                if namespace == nil {
+                    let replacement = UUID()
+                    platform.settings.set(.string(replacement.uuidString), for: RecordingsKey.historyNamespace)
+                    namespace = replacement
+                }
+            }
             recordingsRuntime.history = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         }
         return recordingsRuntime.history
@@ -551,7 +565,7 @@ extension BeepbarEngine {
         let outcome = await vault.save(cookies, ownerUserID: owner, email: state.recordings.email?.value, keepingFileEmail: keepsEmail, epoch: vaultEpoch, now: platform.clock.now()).value
         switch outcome {
         case .saved, .unchanged:
-            if vault.epoch == vaultEpoch { platform.settings.set(nil, for: RecordingsKey.sessionDiscarded) }
+            if vault.epoch == vaultEpoch { forgetSessionDeletion() }
             if outcome == .saved || state.recordings.sessionExpiresAt == nil { await readSessionEnd(owner: owner) }
         case .stale: break
         case .failed(let type): platform.log.log(.error, "Polimi session not saved: \(type)")
@@ -634,6 +648,11 @@ extension BeepbarEngine {
             recordingsRuntime.address.isLoaded = true
             let email = saved.email.flatMap(PolimiEmail.init)
             guard !recordingsRuntime.address.isEdited, !(recordingsRuntime.address.isFromProfile && email == nil) else { return }
+            // Removed by the student, but the file could not be written then: it loses the address now.
+            if email != nil, platform.settings.value(RecordingsKey.emailDeclined) == .int(owner) {
+                state.recordings.email = nil
+                return storeEmail()
+            }
             state.recordings.email = email
         case .session, .undecodable, .unreadable: break
         }
@@ -878,16 +897,19 @@ extension BeepbarEngine {
     private func record(_ recordings: [RecmanRecording], for key: RecmanCourseKey, epoch: UInt64) async {
         guard let identity = recordingsRuntime.identity, let history = recordingsHistory() else { return }
         let cacheEpoch = recordingsCache()?.epoch
+        let legacy = await legacyHistory(owner: identity.owner)
+        guard epoch == recordingsRuntime.epoch else { return }
         let snapshot: RecordingsHistorySnapshot
         do {
             var read: RecordingsHistorySnapshot
             var revision: UInt64
             repeat {
                 revision = recordingsRuntime.revision
-                read = try await history.seenAndProgress(owner: identity.owner, key: key, ids: recordings.map(\.id), legacy: .init(ids: [], baselines: []))
+                read = try await history.seenAndProgress(owner: identity.owner, key: key, ids: recordings.map(\.id), legacy: legacy ?? .init(ids: [], baselines: []))
                 guard epoch == recordingsRuntime.epoch else { return }
             } while revision != recordingsRuntime.revision
             snapshot = read
+            if legacy != nil { dropLegacyHistory() }
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }
             return fail(key, .historyUnavailable)
@@ -937,7 +959,11 @@ extension BeepbarEngine {
         let new = ids.filter { !seen.contains($0) }
         guard !new.isEmpty else { return }
         writeHistory { engine, history, owner in
-            do { try await history.acknowledge(owner: owner, key: key, ids: new, legacy: .init(ids: [], baselines: [])) } catch {
+            let legacy = await engine.legacyHistory(owner: owner)
+            do {
+                try await history.acknowledge(owner: owner, key: key, ids: new, legacy: legacy ?? .init(ids: [], baselines: []))
+                if legacy != nil, engine.isCurrent(history, owner) { engine.dropLegacyHistory() }
+            } catch {
                 guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
                 engine.platform.log.log(.error, "seen recordings not saved")
                 engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable

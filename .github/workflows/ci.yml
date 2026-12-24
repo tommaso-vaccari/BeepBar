@@ -105,10 +105,11 @@ jobs:
       - name: Verify tests and Release app
         run: bash scripts/ci-local.sh release
 
-  # Compiles every target and test target once and saves `.build` in the cache under this commit's
-  # key. On a PR into dev the two test shards below restore exactly that; on the push that merges
-  # into dev it is the whole job (no tests: the PR already ran them on the same tree) and it seeds
-  # the cache the next PR starts from (restore-keys), so a PR's build is incremental.
+  # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
+  # shards below as a one-day artifact; on the push that merges into dev it is the whole job (no
+  # tests: the PR already ran them on the same tree) and it saves the cache the next PR starts from
+  # (restore-keys), so a PR's build is incremental. A PR never saves a cache: it would be visible to
+  # that PR alone, and at ~400 MB a run it pushed the shared entries out of the repository's 10 GB.
   build:
     name: Build tests
     runs-on: xcode-27
@@ -118,8 +119,6 @@ jobs:
       (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
       || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
       || github.event_name == 'workflow_dispatch'
-    outputs:
-      cache-key: ${{ steps.key.outputs.key }}
     steps:
       - uses: actions/checkout@v6
       - name: Verify toolchain
@@ -143,7 +142,24 @@ jobs:
           python3 scripts/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build
+      # One tar, so that mtimes and file modes reach the shards (a zip artifact keeps neither);
+      # overwrite, so that re-running all jobs can upload it again.
+      - name: Pack the build products for the test shards
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: gtar --posix -cf - .build | zstd -1 -T0 -q -o build.tar.zst
+      - name: Hand the build products to the test shards
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: build-products
+          path: build.tar.zst
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
       - name: Save the build products
+        if: github.event_name != 'pull_request'
         uses: actions/cache/save@v5
         with:
           path: .build
@@ -163,12 +179,15 @@ jobs:
         pass: [parallel, serial]
     steps:
       - uses: actions/checkout@v6
-      - name: Restore the build products
-        uses: actions/cache/restore@v5
+      - name: Download the build products
+        uses: actions/download-artifact@v7
         with:
-          path: .build
-          key: ${{ needs.build.outputs.cache-key }}
-          fail-on-cache-miss: true
+          name: build-products
+      - name: Unpack the build products
+        shell: bash
+        run: |
+          zstd -dc build.tar.zst | gtar -xf -
+          rm build.tar.zst
       - name: Swift tests
         run: bash scripts/ci-local.sh test ${{ matrix.pass }} --skip-build
 

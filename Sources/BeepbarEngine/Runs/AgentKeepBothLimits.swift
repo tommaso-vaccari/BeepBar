@@ -5,32 +5,40 @@ import Foundation
 // rolling hour and a notice to the user. Both live on the engine actor and in memory only: a
 // restart starts a new window and drops a notice that was still being gathered after a crash.
 
+/// At most `limit` actions of an agent in any hour. Also what `sync` is held to (#386).
+struct RollingHourLimit {
+    let limit: Int
+    /// One instant per action of the last hour, oldest first.
+    private var taken: [Date] = []
+
+    init(_ limit: Int) { self.limit = limit }
+
+    /// The seconds to wait when taking `count` more now would pass the limit; `nil` when it would not.
+    mutating func wait(toTake count: Int, at now: Date) -> Int? {
+        // A clock set backwards must not lock the command out until it catches up.
+        taken.removeAll { $0 <= now.addingTimeInterval(-3_600) || $0 > now }
+        let excess = taken.count + count - limit
+        guard excess > 0 else { return nil }
+        guard excess <= taken.count else { return 3_600 }
+        return max(1, Int(taken[excess - 1].addingTimeInterval(3_600).timeIntervalSince(now).rounded(.up)))
+    }
+
+    mutating func record(_ count: Int, at now: Date) {
+        taken.append(contentsOf: repeatElement(now, count: count))
+    }
+}
+
 struct AgentResolutionRuntime {
     static let closedPerHour = 20
     /// The first resolution waits this long for others, so a loop raises one notice.
     static let noticeDelay: TimeInterval = 30
 
-    /// One instant per conflict closed in the last hour, oldest first.
-    private var closed: [Date] = []
+    var closed = RollingHourLimit(closedPerHour)
     var noticeCount = 0
     /// The file and course of the first resolution being gathered.
     var noticeFile = ""
     var noticeCourse: String?
     var noticeTask: Task<Void, Never>?
-
-    /// The seconds to wait when closing `count` more conflicts now would pass the limit; `nil` when it would not.
-    mutating func wait(toClose count: Int, at now: Date) -> Int? {
-        // A clock set backwards must not lock the command out until it catches up.
-        closed.removeAll { $0 <= now.addingTimeInterval(-3_600) || $0 > now }
-        let excess = closed.count + count - Self.closedPerHour
-        guard excess > 0 else { return nil }
-        guard excess <= closed.count else { return 3_600 }
-        return max(1, Int(closed[excess - 1].addingTimeInterval(3_600).timeIntervalSince(now).rounded(.up)))
-    }
-
-    mutating func record(_ count: Int, at now: Date) {
-        closed.append(contentsOf: repeatElement(now, count: count))
-    }
 }
 
 extension BeepbarEngine {
@@ -43,12 +51,12 @@ extension BeepbarEngine {
         let requested = choices.first { $0.id == PendingChoice.conflictID(id) }
         // Every open conflict of the file is closed together, and each counts.
         let closing = requested.map { r in choices.filter { $0.kind == .conflict && $0.path == r.path }.count } ?? 0
-        if closing > 0, let wait = agentResolutions.wait(toClose: closing, at: platform.clock.now()) {
+        if closing > 0, let wait = agentResolutions.closed.wait(toTake: closing, at: platform.clock.now()) {
             throw AgentCLIError.rateLimited(retryAfter: wait)
         }
         let result = try await runner.keepBoth(conflictID: id, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)
         guard !dryRun, case .kept = result.outcome else { return result }
-        agentResolutions.record(max(closing, 1), at: platform.clock.now())
+        agentResolutions.closed.record(max(closing, 1), at: platform.clock.now())
         if let requested, isCurrent(stamp) {
             gatherAgentNotice(path: requested.path, courseID: requested.courseID)
         }

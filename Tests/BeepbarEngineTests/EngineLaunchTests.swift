@@ -382,7 +382,7 @@ import Testing
         let install = try await Install.make()
         defer { install.remove() }
         answer(install)
-        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 1)
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 2)
         var platform = install.platform(withAccess: true)
         platform.courseScopes = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() })).scopes
         platform.syncRunner = { _ in FakeSyncRunner() }
@@ -397,7 +397,7 @@ import Testing
         await engine.choiceRuntime.reload?.value
         #expect(engine.snapshot().root.state == .authorized)
         #expect(engine.snapshot().courses.rootError == nil)
-        #expect(opener.opens == 2)
+        #expect(opener.opens == 3)
     }
 
     // MARK: Unfinished work on a granted folder
@@ -535,8 +535,9 @@ import Testing
         defer { install.remove() }
         answer(install)
         let gate = PlainGate()
-        install.scopes.holdOwnerReads(gate)
         let (engine, recorder) = await start(install)
+        // Armed after the launch, which reads the owner too (read-only offline listing).
+        install.scopes.holdOwnerReads(gate)
         #expect(engine.submit(.refreshCourses) == .ok)
         for await call in install.scopes.started where call == "owner" { break }
         await shutdownWaiting(engine)
@@ -605,6 +606,8 @@ import Testing
         let install = try await Install.make()
         defer { install.remove() }
         answer(install)
+        // No confirmed sign-in: the launch has no folder to open for reading, so nothing to read.
+        install.fakes.settings.set(nil, for: EngineSettings.Key.verifiedIdentity)
         let opener = Opener(install.root.appendingPathComponent("state.sqlite"))
         let services = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() }))
         var platform = install.platform(withAccess: true)
@@ -638,7 +641,7 @@ import Testing
         let install = try await Install.make()
         defer { install.remove() }
         answer(install)
-        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 1)
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 2)
         var platform = install.platform(withAccess: true)
         platform.courseScopes = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() })).scopes
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
@@ -650,7 +653,7 @@ import Testing
         await helpers.refreshAgain(engine, recorder)
         await engine.courseRuntime.rootTask?.value
         #expect(engine.snapshot().root.state == .authorized)
-        #expect(opener.opens == 2)
+        #expect(opener.opens == 3)  // the launch read-only open, the refused refresh, the retry
     }
 
     /// Without the database the saved list would show folder names it does not have: it waits for the next ask.
@@ -658,7 +661,7 @@ import Testing
         let install = try await Install.make()
         defer { install.remove() }
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
-        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 1)
+        let opener = Opener(install.root.appendingPathComponent("state.sqlite"), failures: 2)
         var platform = install.platform()
         platform.courseScopes = EngineRootServices(database: LazySyncDatabase(open: { try opener.open() })).scopes
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)

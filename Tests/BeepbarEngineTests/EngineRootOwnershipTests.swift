@@ -820,7 +820,8 @@ struct EngineRootOwnershipTests {
     // MARK: Closed folder
 
     @Test func aClosedFolderTakesNoFileCommand() async throws {
-        let install = try await Install.make()
+        // No confirmed sign-in: a folder with one is listed and shown read-only before Moodle answers.
+        let install = try await Install.make(owned: false)
         defer { install.remove() }
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
         let app = await start(install) { $0.materials = FakeMaterialsStore(files: [], undo: EngineMaterialsTests.renamed) }

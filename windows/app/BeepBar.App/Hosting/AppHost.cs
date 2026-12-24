@@ -168,7 +168,7 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { Shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { var shell = Shell; _main = null; shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
         if (page is not null || then is not null) Shell?.EndTour(back: false); // something else was asked for

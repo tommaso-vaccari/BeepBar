@@ -18,9 +18,6 @@ public sealed class PreferenceTests : IDisposable
     {
         new ShellPreferences(ShellTheme.Dark).Save(File);
         Assert.Equal(ShellTheme.Dark, ShellPreferences.Load(File).Theme);
-        Assert.False(ShellPreferences.Load(File).TourSeen);
-        new ShellPreferences(TourSeen: true).Save(File);
-        Assert.True(ShellPreferences.Load(File).TourSeen);
         new ShellPreferences(ShellTheme.Light, HomeLayout.Rows, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en").Save(File);
         Assert.Equal(new ShellPreferences(ShellTheme.Light, HomeLayout.Rows, Palette.Carta, IsSetUp: true, ChecksForUpdates: false, Language: "en"), ShellPreferences.Load(File));
     }
@@ -74,5 +71,14 @@ public sealed class PreferenceTests : IDisposable
         }
         Assert.Equal(ShellTheme.System, ShellPreferences.Load(File).Theme);
         Assert.Equal(new PanelPreferences(), PanelPreferences.Load(File));
+    }
+
+    [Fact]
+    public void TheTourIsRememberedOnceItWasSeen()
+    {
+        new ShellPreferences(ShellTheme.Dark, IsSetUp: true).Save(File);
+        Assert.False(ShellPreferences.Load(File).TourSeen);
+        new ShellPreferences(TourSeen: true).Save(File);
+        Assert.True(ShellPreferences.Load(File).TourSeen);
     }
 }

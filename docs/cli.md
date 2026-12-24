@@ -48,7 +48,7 @@ For a transport error or wait timeout after a request was sent, check `status` b
 
 The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
 
-**Shared names.** Where both sets have a command of the same name, the commands of the first table win: whatever their grammar accepts (`status`, `sync [--wait]`, `runs [RUN_ID]`, `courses [COURSE_ID]`, `conflicts [CONFLICT_ID]`) answers exactly as documented above, with agents allowed or not, and is not counted in the agent limits below. Everything else goes to the engine: `courses search|info|enrol|leave|joined|enable|disable`, `conflicts list|resolve`, `sync --course`, `sync cancel`, `materials`, `download`, `operations` and `settings`. The `status` and `runs` of the engine's set are therefore not reachable on the Mac.
+**Shared names.** Where both sets have a command of the same name, the commands of the first table win: whatever their grammar accepts (`status`, `sync [--wait]`, `runs [RUN_ID]`, `courses [COURSE_ID]`, `conflicts [CONFLICT_ID]`) answers exactly as documented above, with agents allowed or not, and is not counted in the agent limits below. Everything else goes to the engine: `courses search|info|enrol|leave|joined|enable|disable`, `conflicts list|resolve`, `recordings play`, `sync --course`, `sync cancel`, `materials`, `download`, `operations` and `settings`. The `status` and `runs` of the engine's set are therefore not reachable on the Mac.
 
 Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Settings.
 
@@ -66,8 +66,9 @@ Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Setting
 | `sync [--course COURSE_ID] [--wait]` | The menu's "Sync now", for every selected course or one of them. `outcome` is `started` or `already_running` with `runId`; with `--wait`, the result of the run. |
 | `sync cancel RUN_ID` | Stops that run, if it is the one going. |
 | `status`, `runs [RUN_ID]` | On Windows. On the Mac these names answer as in the first table. |
-| `conflicts list` | Open file conflicts. |
-| `conflicts resolve ID --keep-both [--dry-run]` | Keeps your file and saves the new one beside it. |
+| `conflicts list [--offset N] [--limit N]` | Open file conflicts, oldest first; 50 by default, 200 at most. |
+| `conflicts resolve ID --keep-both [--dry-run]` | Keeps your file and saves the new one beside it: `copies` are the files written, `alsoClosed` the other conflicts of the same file closed with this one. With `local_changed` or `copy_changed` the conflict stays open and `error.copies` lists the copies left beside your file. |
+| `recordings play ID [--at SECONDS]` | Opens a lecture in BeepBar's player, from `--at` or from where you stopped. `ID` is `year:course:id`, or a lecture's `id` while only one has it. `outcome` is `opening`: the video then loads in the app, which reports any failure there. On the Mac, an `--at` under 5 seconds, or within 5 seconds of the end, starts from the beginning. On the Mac the other `recordings` commands are those of the first table. `player_unavailable` where the app cannot open the player from here. |
 | `settings` | The settings an agent may see: `key`, `value`, and the `values` it may set. |
 | `settings set KEY VALUE [--dry-run]` | `auto-sync` `on\|off`; `sync-interval` `30\|60\|120\|240\|480` (minutes); `data-saver` `on\|off`; `notifications` `on` only. |
 
@@ -101,6 +102,7 @@ Enrolment is visible to teachers and other participants, and BeepBar cannot undo
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
 - One enrolment waits for confirmation at a time, for up to 10 minutes. Confirmation dialogs and pages opened by `courses leave` are at most 10 an hour together.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
+- `recordings play` knows the lectures BeepBar has in memory: the lists it has read, your Watchlist and the lessons you added. It answers `not_found` for any other.
 - `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited, and neither is the Mac's `sync [--wait]` of the first table.
 
 ## Safety

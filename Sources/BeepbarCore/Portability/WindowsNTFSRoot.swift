@@ -94,7 +94,7 @@ final class WindowsNTFSRoot {
     /// Every regular file under `folder` with identity and size (sync rules §1.2). Each entry is
     /// reached through the anchored chain, so a reparse point is never followed; the private
     /// `.beepbar` folder is skipped, and so is a subfolder that cannot be listed.
-    func regularFiles(under folder: RelativePath, limit: Int) throws -> [LocalFileEntry] {
+    func regularFiles(under folder: RelativePath, recursive: Bool = true, limit: Int) throws -> [LocalFileEntry] {
         var found: [LocalFileEntry] = []
         // Each folder travels with its on-disk components, so reopening an entry costs no
         // directory listing. Only the starting folder is unknown: `withEntry` resolves it once
@@ -132,7 +132,7 @@ final class WindowsNTFSRoot {
                 }
                 guard let (entry, size, times) = described ?? nil else { continue }
                 if entry.isDirectory {
-                    if path.components.count < 64 { pending.append((path, childRaw)) }
+                    if recursive, path.components.count < 64 { pending.append((path, childRaw)) }
                 } else if size >= 0 {
                     found.append(LocalFileEntry(path: path, identity: entry.identity, size: size,
                                                 modified: times?.modified, changed: times?.changed))

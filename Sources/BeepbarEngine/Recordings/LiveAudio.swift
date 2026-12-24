@@ -14,7 +14,7 @@ import Foundation
 public struct LiveAudioPlatform: Sendable {
     /// `nil` where BeepBar has no ffmpeg: enhanced audio is not offered.
     public var ffmpeg: @Sendable () -> URL?
-    /// Holds the sessions' folders and nothing else: what an earlier one left is deleted.
+    /// Holds the sessions' folders and nothing else: what an earlier run left is deleted at launch.
     public var directory: URL
     /// The whole resource, or exactly the bytes of the range; and the address that answered.
     public var fetch: @Sendable (URL, AudioEnhancement.ByteRangeLecture.Span?) async throws -> (Data, URL)
@@ -119,6 +119,9 @@ actor LiveAudioPipeline {
     private var starts: [Int: Task<Double, any Error>] = [:]
     private var outputs: [Int: Task<Data, any Error>] = [:]
     private var runs = 0
+    /// Work that was ended and has not finished yet: `stop` waits for it too. Each leaves when it does.
+    private var ending: [Int: Task<Void, Never>] = [:]
+    private var dropped = 0
     private var latestRequest = 0
     private var stopped = false
     private var reported: LiveAudioFailure?
@@ -169,17 +172,13 @@ actor LiveAudioPipeline {
 
     func stop() async {
         stopped = true
-        opening?.cancel()
-        for task in fragments.values { task.cancel() }
-        for task in starts.values { task.cancel() }
-        for task in outputs.values { task.cancel() }
-        let ending = (opening, fragments.values, starts.values, outputs.values)
+        if let opening { drop(opening) }
+        for task in fragments.values { drop(task) }
+        for task in starts.values { drop(task) }
+        for task in outputs.values { drop(task) }
         (opening, fragments, starts, outputs) = (nil, [:], [:], [:])
         // An ffmpeg that is ending still holds the folder, and Windows would not delete it.
-        _ = await ending.0?.result
-        for task in ending.1 { _ = await task.result }
-        for task in ending.2 { _ = await task.result }
-        for task in ending.3 { _ = await task.result }
+        for task in Array(ending.values) { await task.value }
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -206,10 +205,8 @@ actor LiveAudioPipeline {
 
     private func prepareFolder() throws {
         try checkRunning()
-        let manager = FileManager.default
-        for url in (try? manager.contentsOfDirectory(at: platform.directory, includingPropertiesForKeys: nil)) ?? []
-        where url.lastPathComponent != folder.lastPathComponent { try? manager.removeItem(at: url) }
-        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Only its own: this can be a replaced session that is not stopped yet, and the others can be running.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
     private func write(_ data: Data, to name: String) throws {
@@ -228,6 +225,9 @@ actor LiveAudioPipeline {
     }
 
     private func produce(_ index: Int, of lecture: Lecture, hasPrevious: Bool) async throws -> Data {
+        // Here and before each new task below: work that was ended must start none, nothing would cancel it.
+        try Task.checkCancellation()
+        try checkRunning()
         let context = AudioEnhancement.audioContext(for: index, count: lecture.segments.count, hasPrevious: hasPrevious)
         for k in context { _ = fragment(k, of: lecture) } // side by side
         var files: [String] = []
@@ -252,7 +252,9 @@ actor LiveAudioPipeline {
         defer { try? FileManager.default.removeItem(at: file) }
         try await platform.run(ffmpeg, arguments(output), folder)
         try Task.checkCancellation()
-        guard let data = try? Data(contentsOf: file), !data.isEmpty else { throw ProgramFailed() }
+        // Not `try?`: the log names why a read was refused.
+        let data = try Data(contentsOf: file)
+        guard !data.isEmpty else { throw ProgramFailed() }
         return data
     }
 
@@ -269,10 +271,10 @@ actor LiveAudioPipeline {
 
     private func fragmentFile(_ k: Int, of lecture: Lecture) async throws -> String {
         for _ in 0..<2 {
+            try Task.checkCancellation()
+            try checkRunning()
             let task = fragment(k, of: lecture)
             do { return try await task.value } catch let error where Self.isCancellation(error) {
-                try Task.checkCancellation()
-                try checkRunning()
                 if fragments[k] == task { fragments[k] = nil }
             } catch {
                 if fragments[k] == task { fragments[k] = nil }
@@ -284,6 +286,8 @@ actor LiveAudioPipeline {
 
     /// Where the audio of fragment `k` starts, looked up once.
     private func audioStart(_ k: Int, of lecture: Lecture) async throws -> Double {
+        try Task.checkCancellation()
+        try checkRunning()
         let task = starts[k] ?? Task {
             let file = try await fragmentFile(k, of: lecture)
             let packets = try await run("probe\(k)", "txt") { AudioEnhancement.probeArguments(input: AudioEnhancement.concatInput([Self.initFile, file]), output: $0) }
@@ -300,13 +304,24 @@ actor LiveAudioPipeline {
     /// Ends the work for the place left behind and deletes its files, but none that the work that stays still reads.
     private func keep(around index: Int) {
         let kept = LivePipeline.keptWork(around: index)
-        for (k, task) in outputs where !kept.outputs.contains(k) { task.cancel(); outputs[k] = nil }
+        for (k, task) in outputs where !kept.outputs.contains(k) { drop(task); outputs[k] = nil }
         let files = LivePipeline.keptFragments(around: index, outputs: outputs.keys, isolations: [])
-        for (k, task) in starts where !files.contains(k) { task.cancel(); starts[k] = nil }
+        for (k, task) in starts where !files.contains(k) { drop(task); starts[k] = nil }
         for (k, task) in fragments where !files.contains(k) {
-            task.cancel()
+            drop(task)
             fragments[k] = nil
             try? FileManager.default.removeItem(at: folder.appendingPathComponent("frag\(k).m4s"))
+        }
+    }
+
+    private func drop<T: Sendable>(_ task: Task<T, any Error>) {
+        task.cancel()
+        dropped += 1
+        let id = dropped
+        // On this actor, so it cannot remove itself before it is stored.
+        ending[id] = Task {
+            _ = await task.result
+            ending[id] = nil
         }
     }
 

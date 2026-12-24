@@ -5,10 +5,11 @@ public enum KeepBothOutcome: Sendable, Equatable {
     /// next to the user's file, oldest first; empty when the file already had those contents.
     case kept(copies: [RelativePath])
     /// The user's file is missing or no longer has the contents the caller read. No conflict was
-    /// closed; copies already written stay.
-    case localChanged
-    /// A copy stopped being Moodle's version before the choice was saved. No conflict was closed.
-    case copyChanged
+    /// closed; the copies already next to it, `copies`, stay.
+    case localChanged(copies: [RelativePath] = [])
+    /// A copy stopped being Moodle's version before the choice was saved. No conflict was closed;
+    /// `copies` are the ones that still hold their version.
+    case copyChanged(copies: [RelativePath] = [])
     /// No open conflict with this id in this folder: already resolved, or never there.
     case notOpen
     /// A download of this file is unfinished: recovery has to settle it first.
@@ -111,7 +112,7 @@ public actor ConflictResolver {
         guard let requested = try await database.conflict(id: id), requested.rootID == rootID else { return .refused(.notOpen) }
         guard try await !database.pendingOperations(rootID: rootID).contains(where: { $0.remoteID == requested.remoteID }) else { return .refused(.unfinished) }
         let path = requested.relativePath
-        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .refused(.localChanged) }
+        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .refused(.localChanged()) }
         return .ready(try await database.conflicts(rootID: rootID)
             .filter { $0.remoteID == requested.remoteID && $0.relativePath == path }
             .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) })
@@ -129,14 +130,18 @@ public actor ConflictResolver {
         guard let path = conflicts.first?.relativePath else { return .notOpen }
         var copies: [(path: RelativePath, sha256: String)] = []
         for conflict in conflicts where conflict.remoteSHA256 != expectedLocalSHA256 {
-            guard let copy = try await saveCopy(of: conflict, expectedLocalSHA256: expectedLocalSHA256) else { return .localChanged }
+            guard let copy = try await saveCopy(of: conflict, expectedLocalSHA256: expectedLocalSHA256) else { return .localChanged(copies: copies.map(\.path)) }
             if !copies.contains(where: { $0.path == copy }) { copies.append((copy, conflict.remoteSHA256)) }
             try interruption?(.copied)
         }
 
-        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .localChanged }
+        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .localChanged(copies: copies.map(\.path)) }
         for copy in copies {
-            guard await holds(copy.path, sha256: copy.sha256) else { return .copyChanged }
+            guard await holds(copy.path, sha256: copy.sha256) else {
+                var intact: [RelativePath] = []
+                for other in copies where await holds(other.path, sha256: other.sha256) { intact.append(other.path) }
+                return .copyChanged(copies: intact)
+            }
         }
         try await database.acceptRemoteAndResolve(ids: conflicts.map(\.id))
         try interruption?(.resolved)
@@ -191,7 +196,7 @@ public actor ConflictResolver {
               let version = try await fileStore.conflictArtifact(at: conflict.incomingPath) else { return nil }
         var numbers: [String: Int] = [:]
         for suffix in 1...999 { numbers[try Self.copyPath(for: conflict.relativePath, suffix: suffix).comparisonKey] = suffix }
-        let siblings = try await fileStore.regularFiles(under: RelativePath(folder.joined(separator: "/")))
+        let siblings = try await fileStore.regularFiles(under: RelativePath(folder.joined(separator: "/")), recursive: false)
             .filter { $0.size == version.size && numbers[$0.path.comparisonKey] != nil && !claimed.contains($0.path.comparisonKey) }
             .sorted { numbers[$0.path.comparisonKey, default: 0] < numbers[$1.path.comparisonKey, default: 0] }
         for sibling in siblings where await holds(sibling.path, sha256: conflict.remoteSHA256) { return sibling.path }

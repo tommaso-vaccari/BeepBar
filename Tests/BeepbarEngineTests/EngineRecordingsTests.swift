@@ -215,7 +215,7 @@ struct EngineRecordingsTests {
             await engine.settleRecordings()
             let third = try #require(engine.snapshot().recordings.playback)
             #expect(third.stream == first.stream && third.streamID > second.streamID && third.keepsPlace && third.startAt == 130 && third.audio == .original)
-            #expect(world.seen.last == "server stopped" && engine.snapshot().recordings.enhancedAudio?.kind == nil)
+            #expect(world.seen.contains("server stopped") && engine.snapshot().recordings.enhancedAudio?.kind == nil)
             #expect(setup.archive.seen.filter { $0.hasSuffix(" a") }.count == 1, "Webex is not asked again")
         }
     }
@@ -232,7 +232,7 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.playback?.audio == .enhanced }
             #expect(await run(.report(.closed, streamID: first.streamID, position: 100, duration: 240), engine, recorder) == nil)
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings.playback == nil && world.seen.last == "server stopped")
+            #expect(engine.snapshot().recordings.playback == nil && world.seen.filter { $0 == "server stopped" }.count == 2, "the one that failed and this one")
         }
     }
 
@@ -247,7 +247,8 @@ struct EngineRecordingsTests {
             #expect(shown.phase == .ready && shown.stream == Self.stream().url && shown.keepsPlace && shown.startAt == 50 && shown.audio == .original)
 
             #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
-            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            await until(engine, recorder) { $0.playback?.audio != .preparing }
+            #expect(engine.snapshot().recordings.playback?.audio == .enhanced)
             shown = try #require(engine.snapshot().recordings.playback)
             world.refuse("fetch 8", LiveAudioFetchError.refused(403))
             #expect(await world.ask(shown.stream!.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)

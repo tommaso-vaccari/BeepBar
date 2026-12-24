@@ -17,16 +17,16 @@ internal sealed partial class Toast : UserControl
 
     private readonly Border _root = new() { MinHeight = 52, BorderThickness = new Thickness(1), CornerRadius = Look.Radius, Shadow = new ThemeShadow(), Translation = new Vector3(0, 0, 32) };
     private readonly string _id;
-    private readonly FrameworkElement _speaker;
+    private readonly Control _speaker;
     private readonly DispatcherQueueTimer _end;
     private bool _held;
 
     /// <summary>The message is about to go, for the checks.</summary>
     internal bool IsRunning => _end.IsRunning;
 
-    /// <param name="speaker">The control that the screen reader hears the message from.</param>
+    /// <param name="speaker">What the screen reader hears the message from: a control, because a panel has no peer and the app would end here.</param>
     /// <param name="ended">The time is over: the page takes the message away.</param>
-    public Toast(string id, FrameworkElement speaker, Action ended)
+    public Toast(string id, Control speaker, Action ended)
     {
         (_id, _speaker, Content, IsTabStop) = (id, speaker, _root, false);
         (Visibility, HorizontalAlignment, VerticalAlignment, Margin) = (Visibility.Collapsed, HorizontalAlignment.Center, VerticalAlignment.Bottom, new Thickness(20, 0, 20, 32));

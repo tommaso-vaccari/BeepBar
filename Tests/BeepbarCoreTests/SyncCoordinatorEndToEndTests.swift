@@ -22,8 +22,10 @@ private let fixtureTemporaryDirectory: URL = {
 /// are reported as skipped elsewhere instead of passing with no assertion (#220).
 private let temporaryVolumeIgnoresCase: Bool = {
     let values = try? fixtureTemporaryDirectory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
-    return values?.volumeSupportsCaseSensitiveNames == false
+    return onWindows || values?.volumeSupportsCaseSensitiveNames == false // Foundation does not say it there
 }()
+
+private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the Recycle Bin yet (sync rules §2.3)"
 
 @Suite(.serialized) struct SyncCoordinatorEndToEndTests {
     @Test(arguments: [false, true])
@@ -46,13 +48,18 @@ private let temporaryVolumeIgnoresCase: Bool = {
         if swap { fixture.upstream.setModuleSection(course: 1, id: 160, section: "Lab 1") }
         failure.enable()
         await #expect(throws: FileStoreError.self) { _ = try await fixture.synchronize(targets: [target]) }
-        #expect(try await fixture.database.pendingRemoteMoves(rootID: fixture.rootID).count == (swap ? 2 : 1))
+        #expect(try await fixture.database.pendingRemoteMoves(rootID: fixture.rootID).count == (swap && !onWindows ? 2 : 1))
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: one)?.relativePath == old)
-        #expect(fixture.contents(new.value) == "one")
-        if swap { #expect(fixture.contents(old.value) == "two") }
+        if onWindows { // the failed move went back, and the next sync does it again
+            #expect(fixture.contents(old.value) == "one")
+            #expect(fixture.contents(new.value) == (swap ? "two" : nil))
+        } else {
+            #expect(fixture.contents(new.value) == "one")
+            if swap { #expect(fixture.contents(old.value) == "two") }
+        }
         try await RemoteMoveJournal.recover(rootID: fixture.rootID, database: fixture.database, fileStore: FileStore(root: fixture.root))
         #expect(try await fixture.database.pendingRemoteMoves(rootID: fixture.rootID).isEmpty)
-        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: one)?.relativePath == new)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: one)?.relativePath == (onWindows ? old : new))
     }
 
     /// #365: a run whose targets are one course reads, downloads and reports that course only. The
@@ -271,11 +278,12 @@ private let temporaryVolumeIgnoresCase: Bool = {
         }
         #expect(try await fixture.database.pendingRemoteMoves(rootID: fixture.rootID).count == 1)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: oldID)?.relativePath == baseline.relativePath)
-        #expect(fixture.contents(destination.value) == (mode == "manual" ? "my notes" : "exercise"))
-        #expect(fixture.contents(baseline.relativePath.value) == nil)
+        let (here, gone) = onWindows ? (baseline.relativePath, destination) : (destination, baseline.relativePath) // there it went back
+        #expect(fixture.contents(here.value) == (mode == "manual" ? "my notes" : "exercise"))
+        #expect(fixture.contents(gone.value) == nil)
         try await RemoteMoveJournal.recover(rootID: fixture.rootID, database: fixture.database, fileStore: FileStore(root: fixture.root))
         #expect(try await fixture.database.pendingRemoteMoves(rootID: fixture.rootID).isEmpty)
-        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: oldID)?.relativePath == destination)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: oldID)?.relativePath == here)
     }
 
     /// An override keeps its destination, and unchanged metadata must issue no name UPDATE.
@@ -855,6 +863,11 @@ private let temporaryVolumeIgnoresCase: Bool = {
         first.cancel()
         _ = try? await first.value
 
+        if onWindows { // the store holds its root: nobody can take it away
+            #expect(throws: (any Error).self) { try FileManager.default.removeItem(at: fixture.root) }
+            #expect(FileManager.default.fileExists(atPath: fixture.root.path))
+            return
+        }
         try FileManager.default.removeItem(at: fixture.root)
         await #expect(throws: FileStoreError.self) { try await fixture.synchronize(targets: [fixture.targets[0]]) }
         #expect(!FileManager.default.fileExists(atPath: fixture.root.path))
@@ -1679,7 +1692,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
         _ = try await fixture.synchronize(targets: [target])
         if mode == "manual" { try fixture.write("my notes", to: "Course 1/Lezioni/0.txt") }
         if mode == "missing" { try FileManager.default.removeItem(at: fixture.root.appending(path: "Course 1/Lezioni/0.txt")) }
-        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1"), to: fixture.root.appending(path: "course 1"))
+        try #require(rename(fixture.root.appending(path: "Course 1").path, fixture.root.appending(path: "course 1").path) == 0) // Foundation refuses it on Windows
         try #require(FileManager.default.fileExists(atPath: fixture.root.appending(path: "Course 1").path))
         fixture.upstream.resetDownloadCount()
         if mode == "reupload" {
@@ -1708,7 +1721,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         _ = try await fixture.synchronize(targets: [fixture.targets[0]])
-        try FileManager.default.moveItem(at: fixture.root.appending(path: "Course 1"), to: fixture.root.appending(path: "course 1"))
+        try #require(rename(fixture.root.appending(path: "Course 1").path, fixture.root.appending(path: "course 1").path) == 0) // Foundation refuses it on Windows
         try #require(FileManager.default.fileExists(atPath: fixture.root.appending(path: "Course 1").path))
         fixture.upstream.addFile(course: 1, file: 501, filename: "new.txt", value: "new", revision: "1")
         let result = try await fixture.synchronize(targets: [fixture.targets[0]])
@@ -1951,7 +1964,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
             }
             try FileManager.default.moveItem(at: url, to: trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent))
             if destinationTaken {
-                try FileManager.default.removeItem(at: root.appending(path: newPath))
+                if !onWindows { try FileManager.default.removeItem(at: root.appending(path: newPath)) } // there it is what just moved
                 try Data("late arrival".utf8).write(to: root.appending(path: newPath))
             }
         }
@@ -2035,11 +2048,13 @@ private let temporaryVolumeIgnoresCase: Bool = {
 
         #expect(fixture.upstream.downloadCount == 0)
         #expect(result.moved == 3)
-        #expect(fixture.contents("Course 1/Lab 2/Esercizi/testo.txt") == "one")
+        // Windows cannot swap two names in one step: one file of the ring gets a number.
+        let one = onWindows ? "testo (1).txt" : "testo.txt"
+        #expect(fixture.contents("Course 1/Lab 2/Esercizi/\(one)") == "one")
         #expect(fixture.contents("Course 1/Lab 3/Esercizi/testo.txt") == "two")
         #expect(fixture.contents("Course 1/Lab 1/Esercizi/testo.txt") == "three")
-        for lab in 1...3 { #expect(fixture.contents("Course 1/Lab \(lab)/Esercizi/testo (1).txt") == nil) }
-        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 600, module: 150, filename: "testo.txt"))?.relativePath.value == "Course 1/Lab 2/Esercizi/testo.txt")
+        for lab in 1...3 where !(onWindows && lab == 2) { #expect(fixture.contents("Course 1/Lab \(lab)/Esercizi/testo (1).txt") == nil) }
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: fixture.remoteID(course: 1, file: 600, module: 150, filename: "testo.txt"))?.relativePath.value == "Course 1/Lab 2/Esercizi/\(one)")
         #expect(try await fixture.database.pendingRemoteMoves(rootID: fixture.rootID).isEmpty)
 
         let again = try await fixture.synchronize(targets: [target])
@@ -2250,21 +2265,29 @@ private final class Fixture: @unchecked Sendable {
             let syncRoot = root
             let refuses = OSAllocatedUnfairLock(initialState: false)
             trashRefuses = refuses
-            fileStore = try FileStore(root: root, beforeMove: { source, destination in
-                try beforeMove?(syncRoot, source, destination)
-            }, locatingTrash: { url in
+            let locatingTrash: @Sendable (URL) throws -> URL? = { url in
                 if refuses.withLock({ $0 }) { throw FileStoreError.unsupported }
                 try beforeTrash?(url)
                 let destination = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
                 try FileManager.default.moveItem(at: url, to: destination)
                 return destination
-            }, syncDirectory: { descriptor in
+            }
+            #if os(Windows)
+            // The Windows FileStore never makes hard links.
+            fileStore = try FileStore(root: root, beforeMove: { source, destination in
+                try beforeMove?(syncRoot, source, destination)
+            }, locatingTrash: locatingTrash, syncDirectory: syncDirectory)
+            #else
+            fileStore = try FileStore(root: root, beforeMove: { source, destination in
+                try beforeMove?(syncRoot, source, destination)
+            }, locatingTrash: locatingTrash, syncDirectory: { descriptor in
                 if let syncDirectory { try syncDirectory(descriptor) }
                 else if fsync(descriptor) != 0 { throw FileStoreError.ioFailure }
             }, hardLink: { from, name, to, linkName in
                 if let hardLink { return hardLink(from, name, to, linkName) }
                 return linkat(from, name, to, linkName, 0) == 0 ? 0 : errno
             })
+            #endif
             coordinator = try SyncCoordinator(rootID: rootID, rootURL: root, database: database, gate: gate, apiClient: client, downloader: downloader, fileStore: fileStore)
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
             for target in targets {
@@ -2563,10 +2586,11 @@ private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendabl
                 let split = max(1, data.count / 2)
                 self.client?.urlProtocol(self, didLoad: data.prefix(split))
                 // `URLProtocol` is not `Sendable` on Linux's Foundation, so the class's own
-                // `@unchecked Sendable` does not reach this closure there.
-                nonisolated(unsafe) weak let pending = self
+                // `@unchecked Sendable` does not reach this closure there. (`weak let` needs Swift 6.3.)
+                struct Pending: @unchecked Sendable { weak var loader: SyncFixtureProtocol? }
+                let pending = Pending(loader: self)
                 Self.upstream.hold {
-                    guard let self = pending else { return }
+                    guard let self = pending.loader else { return }
                     guard self.workItem?.isCancelled != true else { self.finishDownloadIfNeeded(); return }
                     self.client?.urlProtocol(self, didLoad: data.dropFirst(split))
                     self.client?.urlProtocolDidFinishLoading(self)
@@ -2859,7 +2883,9 @@ extension SyncCoordinatorEndToEndTests {
         }
         #expect(try await excluded(fixture).isEmpty)
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: baseline.remoteID) != nil)
-        #expect(fixture.contents(baseline.relativePath.value) == "editor save")
+        // On Windows the save stays in the Recycle Bin, where the user can restore it.
+        #expect(fixture.contents(baseline.relativePath.value) == (onWindows ? nil : "editor save"))
+        #expect(fixture.trashedFiles().count == (onWindows ? 1 : 0))
         #expect(fixture.contents(baseline.relativePath.value + ".bak") == original)
     }
 
@@ -2888,7 +2914,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(second.first?.revision != first.excludedUpdates.first?.revision)
     }
 
-    @Test func undoTrashWaitsForInterruptedCourseRenameRecovery() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoTrashWaitsForInterruptedCourseRenameRecovery() async throws {
         let flush = FlushFailures()
         let fixture = try await Fixture(syncDirectory: { try flush.sync($0) })
         defer { fixture.remove() }
@@ -2907,7 +2933,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(path.value) == "x")
     }
 
-    @Test func undoTrashAfterCourseRenameUsesNewFolder() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoTrashAfterCourseRenameUsesNewFolder() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         _ = try await fixture.synchronize(targets: [fixture.targets[0]])
@@ -2942,7 +2968,7 @@ extension SyncCoordinatorEndToEndTests {
 
     /// Undo brings the user's version back and tracks it with the baseline it had (§2.3): an
     /// edited file stays edited, so the next sync keeps it and downloads nothing.
-    @Test func undoOfTrashKeepsTheEdits() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoOfTrashKeepsTheEdits() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let target = fixture.targets[0]
@@ -2966,7 +2992,7 @@ extension SyncCoordinatorEndToEndTests {
 
     /// Undo after a sync that saw a Moodle update: the old baseline comes back, so the next sync
     /// applies the update with the usual rules (an unedited file is replaced).
-    @Test func undoAfterAMoodleUpdateLetsTheNextSyncApplyIt() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoAfterAMoodleUpdateLetsTheNextSyncApplyIt() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let target = fixture.targets[0]
@@ -2983,7 +3009,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// Undo changes nothing when the place is taken or the item left the Trash.
-    @Test func undoOfTrashRefusesWhenItCannotPutItBack() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoOfTrashRefusesWhenItCannotPutItBack() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         _ = try await fixture.synchronize(targets: [fixture.targets[0]])
@@ -3118,6 +3144,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(record.remoteID == nil)
         #expect(try await excluded(fixture).isEmpty)
         try FileManager.default.removeItem(at: fixture.root.appending(path: "Course 1/Mine"))
+        guard !onWindows else { return } // no Undo from the Recycle Bin there (sync rules §2.3)
         try await actions.undo(record)
         #expect(fixture.contents(path.value) == "mine")
     }
@@ -3704,7 +3731,7 @@ extension SyncCoordinatorEndToEndTests {
 }
 
 extension SyncCoordinatorEndToEndTests {
-    @Test func trashUndoPreservesAssignedWeek() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func trashUndoPreservesAssignedWeek() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         _ = try await fixture.synchronize(targets: [fixture.targets[0]])
@@ -3805,7 +3832,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.contents(tracked.relativePath.value) == "moodle")
     }
 
-    @Test func undoTrashAfterReuploadAndCourseRename() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoTrashAfterReuploadAndCourseRename() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let target = fixture.targets[0]
@@ -3832,7 +3859,7 @@ extension SyncCoordinatorEndToEndTests {
     /// (which rewrites its remote id) still finds it, by identity, and puts the file back
     /// tracked under the new id. Guards against Undo saying «Non è più nel Cestino» for a file
     /// that is in the Trash.
-    @Test func undoOfTrashFindsTheExclusionAReuploadTookOver() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoOfTrashFindsTheExclusionAReuploadTookOver() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let target = fixture.targets[0]
@@ -3858,7 +3885,7 @@ extension SyncCoordinatorEndToEndTests {
 
     /// P2: Undo after a sync in which Moodle removed the file (and the exclusion was forgotten)
     /// puts the file back from the Trash, untracked, instead of refusing; the next sync leaves it.
-    @Test func undoOfTrashAfterMoodleRemovedTheFileRestoresItUntracked() async throws {
+    @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoOfTrashAfterMoodleRemovedTheFileRestoresItUntracked() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let target = fixture.targets[0]

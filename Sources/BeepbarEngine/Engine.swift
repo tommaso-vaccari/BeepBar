@@ -717,8 +717,7 @@ public actor BeepbarEngine {
             if case .course(let id) = scope, !current.courses.courses.contains(where: { $0.id == id }), !current.settings.enabledCourses.contains(id) {
                 return .notFound
             }
-            guard current.settings.rootID != nil, current.settings.rootPath != nil,
-                  current.root.state.mayBeUsable else { return .state }
+            guard current.settings.rootPath != nil, current.root.state.mayBeUsable else { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .acknowledgeExcludedUpdates:
             guard !box.read().sync.isActive else { return .busy }

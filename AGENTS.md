@@ -101,7 +101,7 @@ Windows commands (pwsh 7.4+, after `./scripts/windows/env.ps1` in the session: V
 | Task | Command |
 |---|---|
 | Core tests (targeted) | `swift test --filter <Suite>` |
-| Core tests (full, pre-push) | `swift test` (arm64: `swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`) |
+| Core tests (full, pre-push) | `./scripts/windows/test.ps1` (parallel and serial passes; arm64: add `-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH`) |
 | Core DLL | `swift build --product BeepbarCore` (release: `-c release`) |
 | C ABI contract | `python windows/headless-smoke/run.py` |
 | Windows app (once it exists) | `dotnet build windows/app/BeepBar.sln -p:Platform=x64`, `dotnet test windows/app/BeepBar.sln --filter <Class>` |

@@ -8,76 +8,6 @@ import BeepbarCore
 struct CourseSelectionDuringRefreshTests {
     private let course = RemoteCourseSummary(id: 1, shortName: "1", displayName: "Course", isVisible: true, startDate: nil, endDate: nil)
 
-    @Test @MainActor func renamingARestoredCourseFolderNeedsNoPrompt() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
-        let rootID = UUID()
-        try await database.registerRoot(id: rootID, canonicalPath: root.path)
-        let store = try FileStore(root: root)
-        let identity = try await store.ensureTopLevelDirectory("Course").identity
-        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true, managedDirectory: DirectoryIdentity(device: identity.device + 1, inode: identity.inode + 1)))
-        try Data("local notes".utf8).write(to: root.appending(path: "Course/notes.txt"))
-        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
-        try await controller.restoreScopesForTesting([course])
-        controller.renameFolder(for: course, to: "Renamed")
-        for _ in 0..<3_000 where controller.renamingCourseID != nil {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(controller.renamingCourseID == nil)
-        #expect(controller.courseRenameErrors.isEmpty)
-        #expect(controller.courseFolders[1] == "Renamed")
-        #expect(try String(contentsOf: root.appending(path: "Renamed/notes.txt"), encoding: .utf8) == "local notes")
-        #expect(try await database.scope(rootID: rootID, courseID: 1)?.managedDirectory == identity)
-    }
-
-    @Test @MainActor func automaticLegacyFolderRenameKeepsTheRestoredIdentity() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
-        let rootID = UUID()
-        try await database.registerRoot(id: rootID, canonicalPath: root.path)
-        let store = try FileStore(root: root)
-        let oldFolder = "Numerical Analysis"
-        let identity = try await store.ensureTopLevelDirectory(oldFolder).identity
-        let course = RemoteCourseSummary(id: 1, shortName: "1", displayName: oldFolder, isVisible: true, startDate: nil, endDate: nil)
-        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: oldFolder, localFolder: oldFolder, enabled: true, managedDirectory: DirectoryIdentity(device: identity.device + 1, inode: identity.inode + 1)))
-        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
-        try await controller.restoreScopesForTesting([course])
-        #expect(controller.courseFolders[1] == "numerical-analysis")
-        #expect(try await database.scope(rootID: rootID, courseID: 1)?.managedDirectory == identity)
-        #expect(FileManager.default.fileExists(atPath: root.appending(path: "numerical-analysis").path))
-    }
-
-    @Test @MainActor func unreadableScopesFailRefreshInsteadOfUsingGeneratedFolders() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let url = root.appending(path: "state.sqlite")
-        let database = try SyncDatabase(url: url)
-        let rootID = UUID()
-        try await database.registerRoot(id: rootID, canonicalPath: root.path)
-        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
-        var connection: OpaquePointer?
-        #expect(sqlite3_open(url.path, &connection) == SQLITE_OK)
-        defer { sqlite3_close(connection) }
-        #expect(sqlite3_exec(connection, "DROP TABLE sync_scopes", nil, nil, nil) == SQLITE_OK)
-        await #expect(throws: SyncDatabaseError.execution) {
-            try await controller.restoreScopesForTesting([course])
-        }
-        #expect(controller.enabledCourseIDs == [1])
-        #expect(controller.courseFolders.isEmpty)
-        _ = await controller.runAutomaticSyncForTesting()
-        guard case .failed(.local) = controller.syncState else {
-            Issue.record("Unreadable selected courses must fail automatic sync")
-            return
-        }
-        #expect(!controller.isSyncActive)
-        #expect(controller.lastSuccessfulTimestampForTesting() == 0)
-    }
-
     @Test @MainActor func courseSelectionCannotChangeDuringRefresh() {
         let controller = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory)
         controller.setLoadingCoursesForTesting(true)
@@ -100,7 +30,7 @@ struct CourseSelectionDuringRefreshTests {
             try? await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
         }
         controller.setScopeWriteTaskForTesting(write)
-        controller.signOut()
+        await controller.signOut()
         #expect(await database.statementCacheCounters().cached > 0)
         release.continuation.yield()
         await controller.waitForScopeWritesForTesting()
@@ -109,7 +39,8 @@ struct CourseSelectionDuringRefreshTests {
         #expect(await database.statementCacheCounters().cached > 0)
     }
 
-    /// Changing site clears the statements after the preceding selection write and site cleanup.
+    /// Changing site turns the courses of the university being left off (the engine, which makes every
+    /// selection write) and clears the statements after the work already queued.
     @Test @MainActor func changingSiteClearsPreparedStatementsAfterPendingScopeWrites() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -117,49 +48,27 @@ struct CourseSelectionDuringRefreshTests {
         let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
         let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        // Only a folder of the university being left is written to.
+        let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 7))
+        _ = try await database.bindRoot(id: rootID, owner: owner)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let release = AsyncStream<Void>.makeStream()
         let write = Task {
             for await _ in release.stream { break }
-            try? await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+            _ = try? await database.scopes(rootID: rootID)
         }
         controller.setScopeWriteTaskForTesting(write)
         controller.selectSite(MoodleSite.unipd[0])
         #expect(controller.selectedSite == MoodleSite.unipd[0])
+        await controller.waitForSiteChangeForTesting()
+        #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == false)
         #expect(await database.statementCacheCounters().cached > 0)
         release.continuation.yield()
         await controller.waitForScopeWritesForTesting()
         #expect(await database.statementCacheCounters().cached == 0)
-        #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == false)
-    }
-
-    @Test @MainActor func refreshWaitsForPendingCourseSelectionWrite() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
-        let rootID = UUID()
-        try await database.registerRoot(id: rootID, canonicalPath: root.path)
-        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: false))
-        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
-
-        let releaseWrite = AsyncStream<Void>.makeStream()
-        let write = Task {
-            for await _ in releaseWrite.stream { break }
-            try? await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
-        }
-        controller.setScopeWriteTaskForTesting(write)
-        let restoreStarted = AsyncStream<Void>.makeStream()
-        controller.setBeforeScopeRestoreForTesting { restoreStarted.continuation.yield() }
-        let refresh = Task { @MainActor in try await controller.restoreScopesForTesting([course]) }
-        var started = restoreStarted.stream.makeAsyncIterator()
-        _ = await started.next()
-        try await Task.sleep(for: .milliseconds(100))
-        releaseWrite.continuation.yield()
-        try await refresh.value
-
-        #expect(controller.enabledCourseIDs == [1])
     }
 
     /// An unchanged refresh must not publish folders or selection again. With many courses,
@@ -174,7 +83,7 @@ struct CourseSelectionDuringRefreshTests {
         let folders = controller.$courseFolders.dropFirst().sink { _ in folderUpdates += 1 }
         let selection = controller.$enabledCourseIDs.dropFirst().sink { _ in selectionUpdates += 1 }
         defer { folders.cancel(); selection.cancel() }
-        try await controller.restoreScopesForTesting([course])
+        await controller.loadEngineCoursesForTesting()
 
         #expect(controller.courseFolders == [1: "Course"])
         #expect(controller.enabledCourseIDs == [1])
@@ -195,7 +104,7 @@ struct CourseSelectionDuringRefreshTests {
         let folders = controller.$courseFolders.dropFirst().sink { folderValues.append($0) }
         let selection = controller.$enabledCourseIDs.dropFirst().sink { selectionValues.append($0) }
         defer { folders.cancel(); selection.cancel() }
-        try await controller.restoreScopesForTesting([course])
+        await controller.loadEngineCoursesForTesting()
 
         #expect(folderValues == [[1: "Course renamed"]])
         #expect(selectionValues == [[]])
@@ -244,20 +153,6 @@ struct CourseSelectionDuringRefreshTests {
         #expect(controller.courseLoadError == nil)
     }
 
-    /// Missing or noncanonical persisted selection is repaired even when the in-memory set
-    /// itself is unchanged; subsequent restores leave the repaired value alone.
-    @Test(arguments: [nil, ["1", "1"], ["99"]]) @MainActor
-    func restoreRepairsPersistedSelectionOnce(_ saved: [String]?) async throws {
-        let (controller, defaults, token, root) = try await networkController()
-        defer { MoodleRecordingProtocol.revoke(token: token); try? FileManager.default.removeItem(at: root) }
-        defaults.set(saved, forKey: "io.github.tvaccari.beepbar.enabled-courses.v1")
-        defaults.resetWrites()
-        try await controller.restoreScopesForTesting(controller.courses)
-        try await controller.restoreScopesForTesting(controller.courses)
-        #expect(defaults.stringArray(forKey: "io.github.tvaccari.beepbar.enabled-courses.v1") == ["1"])
-        #expect(defaults.writes.filter { $0 == "io.github.tvaccari.beepbar.enabled-courses.v1" }.count == 1)
-    }
-
     @MainActor private func networkController() async throws -> (WeBeepAuthenticationController, CountingDefaults, String, URL) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -286,8 +181,11 @@ struct CourseSelectionDuringRefreshTests {
         let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
-        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
-        try await controller.restoreScopesForTesting([course])
+        let account = FakeAccount(courses: [(1, "Course")])
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID,
+            apiClient: account.client, downloader: account.downloader, credentialVault: account.vault,
+            defaults: MemoryCountingDefaults.isolated())
+        await controller.loadEngineCoursesForTesting()
         // The first refresh really restored the saved folder and selection.
         #expect(controller.courseFolders == [1: "Course"])
         #expect(controller.enabledCourseIDs == [1])

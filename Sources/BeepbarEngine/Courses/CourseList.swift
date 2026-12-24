@@ -112,11 +112,11 @@ struct CourseStamp: Equatable {
     var authorization: UInt64
 }
 
-enum CourseMessages {
+public enum CourseMessages {
     static let saveSelectionFailed = BilingualText("Impossibile salvare la selezione del corso.", "Couldn't save the course selection.")
     static let invalidFolderName = BilingualText("Nome cartella non valido.", "Invalid folder name.")
     static let renameFailed = BilingualText("Rinomina non riuscita.", "Rename failed.")
-    static let pendingRename = BilingualText(
+    public static let pendingRename = BilingualText(
         "La rinomina di una cartella del corso è rimasta a metà. Premi «Riprova recupero» dal menu per completarla: fino ad allora sincronizzazione e rinomine sono sospese. I tuoi file restano conservati.",
         "A course folder rename was left unfinished. Choose “Retry recovery” from the menu to complete it: until then, syncing and renaming are paused. Your files are preserved.")
     static let folderExists = BilingualText("Esiste già una cartella con questo nome.", "A folder with this name already exists.")
@@ -192,8 +192,10 @@ extension BeepbarEngine {
         courseRuntime.refreshSerial += 1
         let serial = courseRuntime.refreshSerial
         // A changed token never reuses the old id.
+        checkReadGrant(token: token)
         revokeIdentity(unlessOf: token)
-        let known = validatedIdentity.map { Int($0.owner.userID) }
+        // Asked again once a launch, as 4.0.x: the account's name and functions are not stored.
+        let known = accountInfo == nil ? nil : validatedIdentity.map { Int($0.owner.userID) }
         let stamp = courseStamp
         let api = factory(courseSite)
         intake.beginWork()
@@ -274,6 +276,13 @@ extension BeepbarEngine {
             }
             saveConfirmedCourseList(fetched.courses, token: token)
         case .failure(let error):
+            // No list, but the records may have changed behind the engine (the host's own recovery
+            // finishes a pending rename): a later switch must not write an old name back (#183).
+            await rereadFolderNames(stamp: stamp)
+            guard isLive() else {
+                platform.log.log(.info, "stale course refresh discarded")
+                return
+            }
             state.courses.isLoading = false
             courseRuntime.lastRefreshError = error
             if error is CancellationError {
@@ -315,6 +324,22 @@ extension BeepbarEngine {
         events.append(.courses)
         publish(events, rejection: nil)
         if folderAuthorized { await rootWasAuthorized() }
+    }
+
+    /// Takes the folder names the database holds now, for the courses that already have one.
+    /// A failed read keeps the names as they are.
+    private func rereadFolderNames(stamp: CourseStamp) async {
+        guard !courseRuntime.folders.isEmpty else { return }
+        await courseRuntime.scopeWriteTask?.value
+        guard isCurrent(stamp), let store = platform.courseScopes, let rootID = authorizedRoot?.id,
+              let scopes = try? await store.scopes(rootID: rootID), isCurrent(stamp) else { return }
+        var changed = false
+        for scope in scopes where !scope.localFolder.isEmpty {
+            guard let known = courseRuntime.folders[scope.courseID], known != scope.localFolder else { continue }
+            courseRuntime.folders[scope.courseID] = scope.localFolder
+            changed = true
+        }
+        if changed { rebuildCourseSnapshot() }
     }
 
     /// Reconciles a confirmed list with the root's records: renames folders of courses whose name
@@ -491,15 +516,18 @@ extension BeepbarEngine {
         }
     }
 
-    /// The saved list, asked for by `.loadSavedCourses` or by the list becoming visible. Not awaited:
-    /// the commands behind it must be able to make the read stale.
+    /// The saved list, asked for by `.loadSavedCourses` or by the list becoming visible, and with it the
+    /// read-only access to the folder: only a host that shows something makes the database open. One
+    /// read at a time. Not awaited: the commands behind it must be able to make the read stale.
     func readSavedCourseList() {
         let previous = courseRuntime.savedListTask
         intake.beginWork()
         courseRuntime.savedListTask = Task { [weak self, intake] in
             defer { intake.endWork() }
             await previous?.value
-            await self?.restoreSavedCourseList()
+            // A database that did not open leaves both for the next ask.
+            guard await self?.restoreSavedCourseList() == true else { return }
+            await self?.openReadOnlyRoot()
         }
     }
 
@@ -507,21 +535,22 @@ extension BeepbarEngine {
     /// this site, this folder and this very sign-in is accepted. Folders come from the database,
     /// read only: a saved list records nothing and selects nothing (`restoreScopes` does that once
     /// Moodle has answered). Anything that changes meanwhile makes the result stale, and it is dropped.
-    func restoreSavedCourseList() async {
+    /// `false` only when the folder's records could not be read.
+    func restoreSavedCourseList() async -> Bool {
         guard platform.courseListCache != nil, state.courses.freshness == .unknown, courseRuntime.list.isEmpty,
               courseRuntime.restoreAttemptEpoch != state.account.accountEpoch, state.account.state != .notConnected,
-              let rootID = state.settings.rootID else { return }
+              let rootID = state.settings.rootID else { return true }
         let stamp = courseStamp
         courseRuntime.restoreAttemptEpoch = stamp.account
         // A token that cannot be read shows nothing; the refresh that follows reports it.
-        guard let token = (try? platform.credentials.load()) ?? nil else { return }
+        guard let token = (try? platform.credentials.load()) ?? nil else { return true }
         let identity = CourseListSnapshot.Identity(siteID: stamp.site, rootID: rootID, token: token)
         let now = platform.clock.now()
-        guard let read = enqueueCourseListIO({ await $0.load(expecting: identity, now: now) }) else { return }
+        guard let read = enqueueCourseListIO({ await $0.load(expecting: identity, now: now) }) else { return true }
         let outcome = await read.value
         guard case .restored(let snapshot) = outcome else {
             if case .discarded(let reason) = outcome { platform.log.log(.info, "saved course list discarded reason=\(reason)") }
-            return
+            return true
         }
         var scopes: [SyncScope] = []
         let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity)
@@ -537,10 +566,10 @@ extension BeepbarEngine {
             } catch {
                 platform.log.log(.error, "saved course list folders not read errorType=\(String(reflecting: type(of: error)))")
                 if courseRuntime.restoreAttemptEpoch == stamp.account { courseRuntime.restoreAttemptEpoch = nil }
-                return
+                return false
             }
         }
-        guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return }
+        guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return true }
         let saved = Dictionary(scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
         let summaries = snapshot.summaries
         let defaults = CourseFolders.defaultFolders(for: summaries, saved: saved)
@@ -554,6 +583,7 @@ extension BeepbarEngine {
         if let owner { recordingsRuntime.savedOwner = (owner, identity.credential, stamp) }
         rebuildCourseSnapshot()
         publish(owner == nil ? [.courses] : [.courses, .recordings], rejection: nil)
+        return true
     }
 
     /// Resolves once every scope write issued so far has finished. A run (#457) awaits this before it

@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 import SwiftUI
 import Testing
 import BeepbarCore
@@ -79,10 +80,16 @@ extension ProbeHostedUI {
     /// The controller refuses to change the scope of the course whose folder is being renamed, so
     /// no caller can race the move (the page also locks the switch; this is the guard behind it).
     /// Other courses stay switchable. Fails without the `renamingCourseID` guard in `setCourse`.
-    @Test func theControllerIgnoresSwitchingACourseWhileItsFolderIsRenamed() throws {
-        let page = try Hosted()
-        defer { page.close() }
-        let controller = page.controller
+    @Test func theControllerIgnoresSwitchingACourseWhileItsFolderIsRenamed() async throws {
+        // Signed in to the local Moodle: the engine takes a selection only for a course it knows.
+        let root = FileManager.default.temporaryDirectory.appending(path: "CoursesPageTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let token = MoodleRecordingProtocol.register(courses: (1...3).map { (Int64($0), "Corso \($0)") })
+        let stored = OSAllocatedUnfairLock(initialState: token)
+        let vault = CredentialVault(read: { _ in stored.withLock { $0 } }, write: { renewed in stored.withLock { $0 = renewed } })
+        let controller = WeBeepAuthenticationController(testRootURL: root, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault, deleteCredential: {})
+        await controller.completeLoginForTesting(moodleLoginCallback(token: token))
         #expect(controller.enabledCourseIDs == [1], "precondition: course 1 syncs")
         controller.setRenamingCourseIDForTesting(1)
         controller.setCourse(controller.courses[0], enabled: false)

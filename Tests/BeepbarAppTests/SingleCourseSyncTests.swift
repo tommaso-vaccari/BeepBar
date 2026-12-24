@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BeepbarApp
+@testable import BeepbarEngine
 @testable import BeepbarCore
 
 /// #365: «Sincronizza solo questo corso» syncs that course alone and never reads as a sync of
@@ -61,7 +62,11 @@ import Testing
         defer { install.remove() }
         let controller = install.controller
         controller.setEnabledCourseIDsForTesting([1])
-        controller.setSyncStateForTesting(.synced(SyncCompletionSummary(completedAt: Self.earlier, added: 0, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)))
+        let earlier = AppSyncState.synced(SyncCompletionSummary(completedAt: Self.earlier, added: 0, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0))
+        // The engine folds the course into its own last result: it must hold the one on screen.
+        await controller.settleEngineForTesting()
+        await controller.engineHostForTesting.engine.showResultForSingleCourseTest(earlier)
+        controller.setSyncStateForTesting(earlier)
         #expect(controller.canSynchronizeCourse(1))
         controller.synchronizeCourse(1)
         await controller.waitForSyncForTesting()
@@ -97,5 +102,12 @@ import Testing
         controller.synchronizeCourse(2)
         await controller.waitForSyncForTesting()
         #expect(install.listing().isEmpty)
+    }
+}
+
+private extension BeepbarEngine {
+    func showResultForSingleCourseTest(_ phase: EngineSyncState) {
+        state.sync.phase = phase
+        publish([.syncStatus], rejection: nil)
     }
 }

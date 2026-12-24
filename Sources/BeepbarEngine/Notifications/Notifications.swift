@@ -30,6 +30,16 @@ public enum EngineNotificationKind: String, Sendable, Equatable, CaseIterable {
     case partialSync
     case newRecordings
     case recordingsSignInExpired
+
+    /// Tells how the last sync ended: out of date once a newer run starts.
+    var describesSyncResult: Bool {
+        switch self {
+        case .conflicts, .newMaterials, .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: true
+        case .excludedUpdates, .agentKeptBoth, .newRecordings, .recordingsSignInExpired: false
+        }
+    }
+
+    var concernsRecordings: Bool { self == .newRecordings || self == .recordingsSignInExpired }
 }
 
 /// One pending notification.
@@ -214,6 +224,8 @@ extension BeepbarEngine {
             siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {
             let dropped = state.notifications.items.removeFirst()
+            unshownExcluded.formUnion(Self.excludedKeys(of: dropped))
+            forgetUnshown(dropped)
             platform.log.log(.warning, "notification \(dropped.id) dropped at the cap of \(Self.notificationCap)")
         }
         persistNotifications()
@@ -241,6 +253,7 @@ extension BeepbarEngine {
         var queued = false
         if trigger == .automatic {
             if pending.conflicts > 0, deduplication.shouldNotify(condition: "conflicts", fingerprint: pending.conflictFingerprint, now: now) {
+                queuedConflictFingerprint = pending.conflictFingerprint
                 enqueueNotification(.conflicts, count: pending.conflicts)
                 queued = true
             }
@@ -254,7 +267,11 @@ extension BeepbarEngine {
             enqueueNotification(.newMaterials, count: progress.added)
             queued = true
         }
-        let updates = progress.excludedUpdates
+        // One item per file revision: not one already pending, nor one that was not shown this session.
+        let queuedOrUnshown = unshownExcluded.union(state.notifications.items.flatMap(Self.excludedKeys(of:)))
+        let updates = progress.excludedUpdates.filter {
+            !queuedOrUnshown.contains(Self.excludedKey($0, siteID: courseSite.id, rootID: state.settings.rootID))
+        }
         if !updates.isEmpty {
             let fingerprint = updates.map { "\($0.remoteID):\($0.revision)" }.sorted().joined(separator: "|")
             if deduplication.shouldNotify(condition: "excludedUpdates", fingerprint: fingerprint, now: now) {
@@ -279,16 +296,79 @@ extension BeepbarEngine {
         }
     }
 
+    /// 4.0.x recorded nothing for what it did not send: an item that leaves the queue unshown forgets its
+    /// record, so the same conflicts or failure are announced later. New materials have none.
+    private func forgetUnshown(_ item: EngineNotificationItem) {
+        if item.kind != .newMaterials { deduplication.resolve(condition: item.kind.rawValue) }
+    }
+
     /// Drops every pending item and its payload: an account was retired, or the switch went off. `lastID`
     /// stays, so an id is never reused.
     func purgeNotifications() {
+        unshownExcluded = []
+        withdrawnNotifications = [:]
         dropAgentNotice()
         guard !state.notifications.items.isEmpty else { return }
+        state.notifications.items.forEach(forgetUnshown)
         state.notifications.items = []
         persistNotifications()
     }
 
+    /// The launch shows none of the items of an account that is gone; this takes them off the disk, or a
+    /// later launch would show them to whoever signed in meanwhile.
+    func purgeStoredNotifications() {
+        let stored = Self.loadNotifications(from: platform.settings).items
+        guard !stored.isEmpty else { return }
+        stored.forEach(forgetUnshown)
+        persistNotifications()
+    }
+
+    /// 4.0.x sent nothing, and recorded nothing, once the result it described was no longer the current one
+    /// (`isCurrent`: a newer run or result, another folder or site; an account change purges). Excluded
+    /// updates and an agent's keep-both are facts about files, so only another folder or site takes them.
+    /// Recordings belong to the account: neither does, and they are announced only once.
+    func withdrawNotifications(includingFileFacts: Bool) {
+        let withdrawn = state.notifications.items.filter {
+            $0.kind.describesSyncResult || includingFileFacts && !$0.kind.concernsRecordings
+        }
+        guard !withdrawn.isEmpty else { return }
+        for item in withdrawn {
+            forgetUnshown(item)
+            withdrawnNotifications[item.id] = item.kind
+        }
+        state.notifications.items.removeAll { withdrawnNotifications[$0.id] != nil }
+        persistNotifications()
+    }
+
+    /// The host was already showing this item when it was withdrawn: recorded, as 4.0.x did before a send.
+    private func recordShownAfterWithdrawal(id: Int64) {
+        guard let kind = withdrawnNotifications.removeValue(forKey: id), kind.describesSyncResult, kind != .newMaterials,
+              let fingerprint = kind == .conflicts ? queuedConflictFingerprint : kind.rawValue else { return }
+        _ = deduplication.shouldNotify(condition: kind.rawValue, fingerprint: fingerprint, now: platform.clock.now())
+    }
+
+    private static func excludedKey(_ update: ExcludedUpdate, siteID: String?, rootID: UUID?) -> String {
+        "\(siteID ?? "")|\(rootID?.uuidString ?? "")|\(update.remoteID):\(update.revision)"
+    }
+
+    private static func excludedKeys(of item: EngineNotificationItem) -> [String] {
+        item.excluded.map { excludedKey($0, siteID: item.siteID, rootID: item.rootID) }
+    }
+
     // MARK: Acknowledgement
+
+    /// `.discardNotification`: the host could not show the item (4.0.x dropped what macOS refused, and
+    /// recorded nothing for it). Its excluded updates stay unrecorded, so they stay on the course page and
+    /// a later session reports them again; its deduplication record is forgotten. Idempotent.
+    func discardNotification(id: Int64) -> CourseOutcome {
+        guard id > 0, id <= state.notifications.lastID else { return .rejected(.invalidArgument) }
+        guard let index = state.notifications.items.firstIndex(where: { $0.id == id }) else { return CourseOutcome() }
+        let item = state.notifications.items.remove(at: index)
+        unshownExcluded.formUnion(Self.excludedKeys(of: item))
+        forgetUnshown(item)
+        persistNotifications()
+        return CourseOutcome()
+    }
 
     private enum ExcludedRecording { case recorded, busy, failed }
 
@@ -301,6 +381,7 @@ extension BeepbarEngine {
     func acknowledgeNotifications(upTo upToID: Int64) async -> CourseOutcome {
         guard upToID >= 0, upToID <= state.notifications.lastID else { return .rejected(.invalidArgument) }
         guard upToID > 0 else { return CourseOutcome() }
+        recordShownAfterWithdrawal(id: upToID)
         var through = upToID
         var stopped: EngineStatus?
         // The queue and the account are read again after every await: a sign-in that completed meanwhile

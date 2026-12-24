@@ -77,6 +77,11 @@ struct CourseMaterialsScreen: View {
             if let source = contentSource {
                 sampleOrLive(source).id("\(source.identity)-\(courseID)")
                     .transition(.opacity)
+                    // The excluded-update rows are acknowledged once on screen (#410); again after a
+                    // run, during which the engine refuses it.
+                    .task(id: [authentication.isSyncActive ? 1 : 0, source.excludedUpdates.count]) {
+                        authentication.acknowledgeShownExcludedUpdates(courseID: courseID)
+                    }
             } else {
                 ComponentSurface {
                     VStack(alignment: .leading, spacing: ComponentMetrics.paneHeader.gap) {
@@ -97,11 +102,20 @@ struct CourseMaterialsScreen: View {
                                 if let folderURL { Finder.reveal(folderURL) }
                             }.disabled(folderURL == nil)
                             ComponentButton(title: tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
+                                .disabled(authentication.folderRefusesCourseChanges)
                         }
                         if isLoading {
                             CourseListSkeleton(kind: .materials)
                                 .padding(.horizontal, -ComponentMetrics.header.horizontal)
                                 .transition(.opacity)
+                        } else if let message = authentication.rootMessage {
+                            // A folder BeepBar cannot use is never shown as a course without files.
+                            Text(message.text)
+                                .font(BeepbarStyle.font(BeepbarStyle.TypeSize.body))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if authentication.rootPrompt != nil {
+                                ComponentButton(title: tr("Mostra", "Show")) { authentication.openFolderPrompt() }
+                            }
                         } else if let problem = authentication.courseMaterialsProblem {
                             ComponentTableFooter(text: problem.message)
                         }
@@ -112,7 +126,7 @@ struct CourseMaterialsScreen: View {
             }
         }
         .animation(reduceMotion ? nil : BeepbarStyle.Motion.ease(0.3), value: contentSource != nil)
-        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)") {
+        .task(id: "\(authentication.courseMaterialsIdentity)-\(courseID)-\(authentication.canLoadCourseMaterials)") {
             guard source == nil else { return }
             #if DEBUG
             guard sampleState == nil else { return }
@@ -427,7 +441,7 @@ struct CourseMaterialsContent: View {
         var overlays: [ComponentMaterialsOverlay] = []
         if let record = source.undo, !toastSuppressed {
             overlays.append(.init(kind: .trash, content: { _ in
-                AnyView(UndoBanner(text: record.message, icon: undoIcon(record), wraps: true,
+                AnyView(UndoBanner(text: record.message.text, icon: undoIcon(record), wraps: true,
                     undo: { mutate(.undo(record)) }).id(toastID).disabled(source.busy))
             }))
         }
@@ -479,8 +493,9 @@ struct CourseMaterialsContent: View {
 
     /// Live rename/trash handlers, or nil for the read-only preview fixture (#348).
     private func liveActions(for file: CourseMaterialsFile) -> ComponentMaterialsLive? {
-        let live = source.mutate != nil && !source.isPreviewFixture
-        guard live else { return nil }
+        guard !source.isPreviewFixture else { return nil }
+        // Without a mutation owner (a folder open for reading) the row's buttons stay, disabled.
+        let live = source.mutate != nil
         return ComponentMaterialsLive(rename: { perform(.rename, file) }, trash: { perform(.trash, file) },
             renameEnabled: !source.busy && CourseMaterialsAction.rename.enabled(for: file, live: live),
             trashEnabled: !source.busy && CourseMaterialsAction.trash.enabled(for: file, live: live))

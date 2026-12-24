@@ -3,7 +3,7 @@ import BeepbarCore
 import BeepbarEngine
 
 /// The native dialog for a `RootPrompt` (#621): a sheet on the main window when it is visible,
-/// otherwise an alert of its own. Not connected yet (slice S2 of #464).
+/// otherwise an alert of its own. `WeBeepAuthenticationController` owns it (#464).
 ///
 /// Never `runModal` and no completion handler: the buttons target this object, so no modal loop can
 /// hold the main actor and no AppKit callback enters it without a hop (issue #30).

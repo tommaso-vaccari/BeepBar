@@ -58,6 +58,7 @@ struct OnboardingView: View {
     }
 
     private var folderError: String? {
+        if let error = authentication.rootError ?? authentication.rootMessage { return error.text }
         if case .failed = authentication.syncState, authentication.rootURL == nil { return authentication.syncState.detail }
         return nil
     }

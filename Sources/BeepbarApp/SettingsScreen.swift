@@ -333,7 +333,7 @@ struct SettingsScreen: View {
         ComponentSettingsGroup(title: tr("Cartella dei materiali", "Materials folder")) {
             ComponentFormRow(title: authentication.rootURL.map { ($0.path as NSString).abbreviatingWithTildeInPath }
                                 ?? tr("Nessuna cartella scelta", "No folder chosen"),
-                             subtitle: folderActionBlock ?? tr("Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.",
+                             subtitle: folderActionBlock ?? authentication.rootError?.text ?? authentication.rootMessage?.text ?? tr("Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla nel Finder interrompe la sincronizzazione.",
                                           "One subfolder per course. To move it use “Change…”: moving it in the Finder stops syncing."),
                              first: true,
                              leading: { ComponentFileIcon(folder: true, folderBase: OnboardingMetrics.rowFolderBase) }) {
@@ -465,6 +465,7 @@ struct SettingsScreen: View {
         if let folderActionBlock { return folderActionBlock }
         if settingsCourseID == nil { return tr("Scegli prima un corso da sincronizzare.", "Choose a course to sync first.") }
         if authentication.rootURL == nil { return tr("Scegli prima la cartella dei materiali in Generali.", "Choose the materials folder in General first.") }
+        if authentication.folderRefusesCourseChanges, let message = authentication.rootMessage { return message.text }
         if !CourseMenuPolicy.canChangeCourse(authentication) { return tr("Attendi un elenco dei corsi aggiornato e il completamento del recupero locale.", "Wait for a current course list and for local recovery to finish.") }
         return nil
     }

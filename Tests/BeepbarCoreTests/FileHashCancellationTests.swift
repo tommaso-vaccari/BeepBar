@@ -57,11 +57,11 @@ struct FileHashCancellationTests {
 
     @Test(arguments: [JournalStep.journaled, .filesystemChanged, .committed])
     func cancellationAfterJournalFinishesTheTransaction(_ point: JournalStep) async throws {
-        let fixture = try await Fixture(read: .stage)
+        let fixture = try await Fixture(read: .stage, size: 1 << 20)
         defer { fixture.remove() }
         try await fixture.store.discard(fixture.stage)
         let rootID = UUID()
-        let database = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"))
+        let database = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"), durability: .unflushed)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
         let stage = try await fixture.store.createStage()
         try await fixture.store.write(Data("remote".utf8), to: stage)
@@ -81,11 +81,11 @@ struct FileHashCancellationTests {
 
     @Test(arguments: [JournalStep.journaled, .filesystemChanged])
     func cancelledJournaledConflictPreservesBothCopies(_ point: JournalStep) async throws {
-        let fixture = try await Fixture(read: .stage)
+        let fixture = try await Fixture(read: .stage, size: 1 << 20)
         defer { fixture.remove() }
         try await fixture.store.discard(fixture.stage)
         let rootID = UUID()
-        let database = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"))
+        let database = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"), durability: .unflushed)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
         let stage = try await fixture.store.createStage()
         try await fixture.store.write(Data("remote".utf8), to: stage)
@@ -109,11 +109,11 @@ struct FileHashCancellationTests {
     }
 
     @Test func cancelledRecoveryStillPreservesEditedLocalCopy() async throws {
-        let fixture = try await Fixture(read: .stage)
+        let fixture = try await Fixture(read: .stage, size: 1 << 20)
         defer { fixture.remove() }
         try await fixture.store.discard(fixture.stage)
         let rootID = UUID()
-        let database = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"))
+        let database = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"), durability: .unflushed)
         try await database.registerRoot(id: rootID, canonicalPath: fixture.root.path)
         let stage = try await fixture.store.createStage()
         try await fixture.store.write(Data("remote".utf8), to: stage)
@@ -198,8 +198,8 @@ struct FileHashCancellationTests {
     }
 
     private struct Fixture {
-        /// Well past the 8 MiB where a read is cancelled. A Debug build hashes far slower on Windows.
-        static let size: Int64 = (onWindows ? 16 : 64) << 20
+        /// Past the 8 MiB where a read is cancelled. A Debug build hashes far slower on Windows, so only 2 MiB past it there.
+        static let size: Int64 = (onWindows ? 10 : 64) << 20
         let readKind: Read
         let root: URL
         let store: FileStore
@@ -210,7 +210,8 @@ struct FileHashCancellationTests {
         let hash: String
         let probe: CancelProbe
 
-        init(read: Read, trash: @escaping @Sendable (URL) throws -> Void = { _ in }) async throws {
+        /// A test that stops at a journal step, not inside a read, needs no size.
+        init(read: Read, size: Int64 = Fixture.size, trash: @escaping @Sendable (URL) throws -> Void = { _ in }) async throws {
             readKind = read
             root = FileManager.default.temporaryDirectory.appending(path: "Beepbar-hash-cancel-\(UUID())")
             try FileManager.default.createDirectory(at: root.appending(path: "Course"), withIntermediateDirectories: true)
@@ -220,7 +221,7 @@ struct FileHashCancellationTests {
             let handle = try FileHandle(forWritingTo: file)
             let chunk = Data(repeating: 0x5a, count: 1 << 20)
             var digest = SHA256()
-            for _ in 0..<(Self.size >> 20) { try handle.write(contentsOf: chunk); digest.update(data: chunk) }
+            for _ in 0..<(size >> 20) { try handle.write(contentsOf: chunk); digest.update(data: chunk) }
             try handle.close()
             hash = digest.finalize().map { String(format: "%02x", $0) }.joined()
             original = .present(sha256: hash)
@@ -228,7 +229,7 @@ struct FileHashCancellationTests {
             store = try FileStore(root: root, beforeMove: nil, trash: trash, beforeReadChunk: { [probe] cooperative, offset in probe.chunk(cooperative: cooperative, offset: offset) })
             stage = try await store.createStage()
             if read == .stage || read == .conflict || read == .conflictCopy {
-                for _ in 0..<(Self.size >> 20) { try await store.write(chunk, to: stage) }
+                for _ in 0..<(size >> 20) { try await store.write(chunk, to: stage) }
             }
             if read == .conflict || read == .conflictCopy {
                 let artifact = try await store.finalize(stage)

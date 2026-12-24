@@ -70,10 +70,12 @@ extension BeepbarEngine {
         }
         guard state.sync.activeOperationID == nil, !state.courses.isLoading, !courseRuntime.adoptingRoot,
               state.courses.renamingCourseID == nil, choiceRuntime.task == nil else { return .rejected(.busy) }
-        guard state.settings.rootID != nil, state.settings.rootPath != nil, rootMayBeUsable else { return .rejected(.state) }
+        guard state.settings.rootPath != nil, rootMayBeUsable else { return .rejected(.state) }
         if case .course(let id) = scope, !state.courses.courses.contains(where: { $0.id == id }), !state.settings.enabledCourses.contains(id) {
             return .rejected(.notFound)
         }
+        // A newer run supersedes what was not shown yet.
+        withdrawNotifications(includingFileFacts: false)
         let operationID = UUID()
         let stamp = courseStamp
         choiceRuntime.serial += 1
@@ -122,8 +124,10 @@ extension BeepbarEngine {
             try Task.checkCancellation()
             guard isLive(operationID) else { return }
             // Only a list Moodle confirmed in this session selects anything (#98): ask first.
-            // The same request validates the identity the folder is checked against (#581).
-            if state.courses.freshness != .current || validatedIdentity == nil, state.account.state == .connected {
+            // The same request validates the identity the folder is checked against (#581). An automatic
+            // run always asks for the enrolments, as 4.0.x: nobody is looking at the list.
+            if runtime.trigger == .automatic || state.courses.freshness != .current || validatedIdentity == nil,
+               state.account.state == .connected {
                 _ = try loadRunToken()
                 do {
                     try await refreshCoursesForRun()
@@ -267,6 +271,7 @@ extension BeepbarEngine {
         do {
             guard let token = try platform.credentials.load() else { throw CredentialStoreError.absent }
             // A token other than the validated one opens nothing until it is validated.
+            checkReadGrant(token: token)
             revokeIdentity(unlessOf: token)
             return token
         } catch let error as CredentialStoreError {
@@ -290,7 +295,9 @@ extension BeepbarEngine {
             await withTaskCancellationHandler { await refresh.value } onCancel: { refresh.cancel() }
         }
         try Task.checkCancellation()
-        guard state.courses.freshness == .current else {
+        // A list confirmed earlier in the session does not stand in for the one this run asked for: it
+        // fails with what the request failed with, as 4.0.x. A blocked folder ends the run further on.
+        guard state.courses.freshness == .current, courseRuntime.lastRefreshError == nil || state.courses.recoveryBlocked else {
             throw courseRuntime.lastRefreshError ?? RunRefreshFailed()
         }
     }
@@ -298,7 +305,9 @@ extension BeepbarEngine {
     /// Opens the progress stream of `operationID` and shows the sync as running. A run that was
     /// cancelled or replaced gets a closed relay, so nothing it reports is ever shown.
     private func beginTransfer(_ operationID: UUID) -> ProgressRelay {
-        let relay = ProgressRelay(clock: platform.clock)
+        let relay = ProgressRelay(
+            clock: platform.clock,
+            interval: runtime.trigger == .automatic ? ProgressRelay.automaticInterval : ProgressRelay.manualInterval)
         guard state.sync.activeOperationID == operationID, !Task.isCancelled else {
             relay.close()
             return relay
@@ -360,7 +369,8 @@ extension BeepbarEngine {
         if let outcome {
             state.sync.recentRuns.append(RunEnd(
                 operationID: operationID, trigger: trigger, outcome: outcome, generation: state.generation + 1, summary: summary,
-                pendingChoiceCount: pendingChoiceCount))
+                pendingChoiceCount: pendingChoiceCount, finishedAt: platform.clock.now(),
+                accountEpoch: state.account.accountEpoch, rootID: state.settings.rootID))
             if state.sync.recentRuns.count > SyncStatusSnapshot.recentRunLimit { state.sync.recentRuns.removeFirst() }
             events.append(.runEnded)
         }
@@ -607,20 +617,17 @@ extension BeepbarEngine {
         }
     }
 
-    /// Results are keyed by reusable folder id, so retiring an account removes the results of the
-    /// current folder (the settings store cannot list keys, so another folder's stay until it is used).
+    /// Results are keyed by reusable folder id, so retiring an account removes every folder's, as
+    /// 4.0.x does. A store that cannot list its keys reaches only the indexed and the current folder.
     func clearSavedSyncResults() {
         runtime.lastSaved = nil
-        // Every folder that has a saved result (the index), as 4.0.x clears them all; without an index
-        // (results saved before it existed) the current folder is all that is known.
         var roots = Set(savedResultRoots())
         if let rootID = state.settings.rootID { roots.insert(rootID.uuidString) }
-        for root in roots {
-            for key in [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix] {
-                let name = key + root
-                if platform.settings.value(name) != nil { platform.settings.set(nil, for: name) }
-            }
-        }
+        let prefixes = [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix]
+        var names = Set(prefixes.flatMap { prefix in roots.map { prefix + $0 } })
+        // Also the results 4.0.x saved for other folders, which no index names.
+        for prefix in prefixes { names.formUnion(platform.settings.keys(withPrefix: prefix) ?? []) }
+        for name in names where platform.settings.value(name) != nil { platform.settings.set(nil, for: name) }
         if platform.settings.value(EngineSettings.Key.savedResultRoots) != nil { platform.settings.set(nil, for: EngineSettings.Key.savedResultRoots) }
     }
 
@@ -645,14 +652,21 @@ extension BeepbarEngine {
         guard state.sync.activeOperationID == nil else { return }
         let phase = state.sync.phase
         let derived: EngineSyncState?
-        if state.courses.recoveryBlocked {
+        // A folder whose recovery could not run is not granted and not `recoveryBlocked`, and asks for
+        // the same action (4.0.x showed it for a launch recovery that threw). The failure of a run
+        // that tried it again stays.
+        var recoveryFailed = rootAuthorization == .unavailable(.recoveryFailed)
+        if recoveryFailed, case .failed(.local) = phase { recoveryFailed = false }
+        if state.courses.recoveryBlocked || recoveryFailed {
             // A retry shows "starting" while it runs (4.0.x `retryRecovery` sets it).
             derived = state.choices.isRecovering ? .starting : .recoveryBlocked
         } else if state.account.state == .expired {
             derived = .failed(.authenticationExpired)
         } else if state.account.state == .notConnected {
             derived = credentialUnreadable ? .failed(.credentialUnavailable) : .loginRequired
-        } else if state.settings.rootID == nil || state.settings.rootPath == nil {
+        } else if state.settings.rootPath == nil || (state.settings.rootID == nil && rootAuthorization != .unverified) {
+            // A folder chosen before Moodle confirmed the account has no id until it is checked: it
+            // is not missing.
             derived = .needsFolder
         } else {
             derived = nil
@@ -671,7 +685,7 @@ extension BeepbarEngine {
         switch account.state {
         case .notConnected: .loginRequired
         case .expired: .failed(.authenticationExpired)
-        case .connected: settings.rootID == nil || settings.rootPath == nil ? .needsFolder : .readyUnchecked
+        case .connected: settings.rootPath == nil ? .needsFolder : .readyUnchecked
         }
     }
 
@@ -703,8 +717,11 @@ extension BeepbarEngine {
         let serial = choiceRuntime.serial
         let timestamp = EngineSettings.lastSuccessfulReconciliation(in: platform.settings, root: rootID)
         let savedSummary = EngineSettings.lastSuccessfulSummary(in: platform.settings, root: rootID)
-        // A result saved before the index existed (4.0.x) joins it, so retiring the account clears it.
-        if timestamp != nil || savedSummary != nil { recordSavedResultRoot(rootID) }
+        // A result saved before the index existed (4.0.x) joins it where the store cannot list keys,
+        // so retiring the account clears it; a store that lists finds it by its key.
+        if timestamp != nil || savedSummary != nil, platform.settings.keys(withPrefix: EngineSettings.Key.savedResultRoots) == nil {
+            recordSavedResultRoot(rootID)
+        }
         var summary: SyncCompletionSummary?
         if let data = savedSummary {
             // A large Activity summary can take more than a frame to decode: off the actor.
@@ -736,7 +753,13 @@ extension BeepbarEngine {
             // A run with nothing new saves only the time key: the later of the two is the last sync.
             restored = timestamp.map { summary.withCompletionTime(atLeast: $0) } ?? summary
         } else if let timestamp {
-            restored = SyncCompletionSummary(completedAt: timestamp, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+            let legacy = SyncCompletionSummary(completedAt: timestamp, added: 0, updated: 0, unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 0)
+            restored = legacy
+            // A timestamp-only install (4.0.x) is converted once, as 4.0.2 did; later restores read it.
+            if !unreadable, conflicts == 0, let data = try? JSONEncoder().encode(legacy) {
+                EngineSettings.setLastSuccessfulSummary(data, in: platform.settings, root: rootID)
+                runtime.lastSaved = (rootID, legacy)
+            }
         }
         let phase: EngineSyncState
         if unreadable {

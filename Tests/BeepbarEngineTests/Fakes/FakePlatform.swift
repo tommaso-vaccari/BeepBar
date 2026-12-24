@@ -5,6 +5,17 @@ final class FakeSettingsStore: SettingsStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [String: SettingValue] = [:]
     private var log: [String] = []
+    private var listing = true
+
+    /// `false`: the store cannot list its keys.
+    var listsKeys: Bool {
+        get { lock.withLock { listing } }
+        set { lock.withLock { listing = newValue } }
+    }
+
+    func keys(withPrefix prefix: String) -> [String]? {
+        lock.withLock { listing ? values.keys.filter { $0.hasPrefix(prefix) } : nil }
+    }
 
     /// Keys written, in order.
     var writes: [String] { lock.withLock { log } }

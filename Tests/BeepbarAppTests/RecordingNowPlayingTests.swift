@@ -667,12 +667,20 @@ struct RecordingNowPlayingTests {
     @Test(.timeLimit(.minutes(2))) func theRecordIsRepublishedOnlyWhenItChanges() async throws {
         let media = try await TestMedia.shared.url()
         let publisher = FakePublisher()
-        let controller = makeController(publisher: publisher)
+        // A view without a video layer: with AVKit's, never on screen here, the completion of the
+        // paused seek below was still pending after 10 s.
+        let controller = makeController(publisher: publisher, makePlayerView: { FakePlayerView() })
         controller.play(media, title: "1", cookies: [], startAt: nil, recordingID: "1", metadata: nil)
         await Self.waitUntil { controller.isCurrentItemReady }
         controller.pause()
         await Self.waitUntil { publisher.published.last?.isPlaying == false }
+        // AVPlayer's clock can still move a little after the pause is reported, so the record
+        // published for the pause may not say where the player ends up. A seek on the paused
+        // player publishes once it has landed, and the time stays there.
+        publisher.onCommand?(.seek(10))
+        await Self.waitUntil { controller.pendingSeekTarget == nil && (publisher.published.last?.elapsed ?? 0) >= 9 }
         await Self.settle()
+        #expect(publisher.published.last?.elapsed == controller.player?.currentTime().seconds)
         let count = publisher.published.count
         controller.selectSpeed(1)  // the speed it already has: the same record
         #expect(publisher.published.count == count)

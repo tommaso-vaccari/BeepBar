@@ -180,6 +180,49 @@ struct LiveAudioTests {
         #expect(connected != 0)
     }
 
+    /// The time on the first audio packet (stream C0): the minimal ffmpeg does not read what it writes.
+    private static func audioStart(ofTransportStream bytes: [UInt8]) -> Double? {
+        for at in stride(from: 0, to: bytes.count - 188, by: 1) where bytes[at] == 0 && bytes[at + 1] == 0 && bytes[at + 2] == 1 && bytes[at + 3] == 0xC0 {
+            let b = bytes[(at + 9)..<(at + 14)].map(Int.init)
+            return Double((b[0] >> 1 & 7) << 30 | b[1] << 22 | (b[2] >> 1) << 15 | b[3] << 7 | b[4] >> 1) / 90_000
+        }
+        return nil
+    }
+
+    private static let real = ProcessInfo.processInfo.environment
+    /// With the ffmpeg.exe of `scripts/build-ffmpeg.ps1` in `BEEPBAR_FFMPEG` and the folder `windows/ffmpeg/fixtures` in `BEEPBAR_FFMPEG_FIXTURES`.
+    @Test(.enabled(if: real["BEEPBAR_FFMPEG"] != nil && real["BEEPBAR_FFMPEG_FIXTURES"] != nil))
+    func theRealProgramMakesSegmentsThatFollowEachOther() async throws {
+        let fixtures = URL(fileURLWithPath: Self.real["BEEPBAR_FFMPEG_FIXTURES"]!, isDirectory: true)
+        let pieces = try ["init.mp4", "seg0.m4s", "seg1.m4s", "seg2.m4s"].map { try Data(contentsOf: fixtures.appendingPathComponent($0)) }
+        let file = pieces.reduce(Data(), +)
+        var (list, offset) = ("#EXTM3U\n#EXT-X-MAP:URI=\"lecture.mp4\",BYTERANGE=\"\(pieces[0].count)@0\"\n", pieces[0].count)
+        for piece in pieces.dropFirst() {
+            list += "#EXTINF:30.0,\n#EXT-X-BYTERANGE:\(piece.count)@\(offset)\nlecture.mp4\n"
+            offset += piece.count
+        }
+        let playlist = Data((list + "#EXT-X-ENDLIST\n").utf8)
+        // A name with a space and an accent, as a user's folder can have.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar è live \(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let program = URL(fileURLWithPath: Self.real["BEEPBAR_FFMPEG"]!)
+        var platform = LiveAudioPlatform.windows(directory: directory)
+        platform.fetch = { url, range in (range.map { file.subdata(in: Int($0.offset)..<Int($0.offset + $0.length)) } ?? playlist, url) }
+        let pipeline = LiveAudioPipeline(stream: Self.playlistURL, ffmpeg: program, folder: directory.appendingPathComponent("one"), platform: platform) { _ in }
+        for index in 0..<3 {
+            let began = ContinuousClock.now
+            let segment = try await pipeline.segment(index)
+            let took = ContinuousClock.now - began
+            #expect(segment.count > 100_000 && segment.count % 188 == 0 && segment.first == 0x47)
+            let start = try #require(Self.audioStart(ofTransportStream: [UInt8](segment)))
+            print("segment \(index): \(segment.count) bytes in \(took), voice from \(start)")
+            // Where the voice of each piece starts in the recording, less the frame an AAC encoder puts before it.
+            #expect(abs(start - ([0.378, 30.01, 60.004667][index] - 1024.0 / 48_000)) < 0.001, "\(start)")
+        }
+        await pipeline.stop()
+        #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("one").path))
+    }
+
     @Test func aProgramThatFailsOrTakesTooLongIsEnded() async throws {
         let system = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SystemRoot"] ?? "C:\\Windows").appendingPathComponent("System32")
         let (shell, waits) = (system.appendingPathComponent("cmd.exe"), system.appendingPathComponent("PING.EXE"))

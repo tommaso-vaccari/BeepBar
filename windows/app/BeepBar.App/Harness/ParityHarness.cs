@@ -422,6 +422,7 @@ internal static partial class ParityHarness
         window = null;
         string[] args = Environment.GetCommandLineArgs();
         if (Value("--parity") is not { } board || !Pages.TryGetValue(board, out var page)) return false;
+        if (Value("--size") is { } size && page.Width > 900) page = page with { Width = int.Parse(size.Split('x')[0]), Height = int.Parse(size.Split('x')[1]) };
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("it-IT"); // the numbers of the boards, whatever the region of the computer
         if (Value("--snapshot") is not { } snapshot || !snapshot.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {

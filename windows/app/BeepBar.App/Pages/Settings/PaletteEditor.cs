@@ -186,7 +186,8 @@ internal sealed partial class PaletteEditor : UserControl
     {
         var accent = Colour(PaletteMaker.Parse(Draft.Accent)!.Value);
         var picker = new ColorPicker { Color = accent, PreviousColor = accent, IsAlphaEnabled = false, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false };
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = _text("PaletteShowColours"), Content = picker, PrimaryButtonText = "OK", CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = _text("PaletteShowColours"), Content = new ScrollViewer { Content = picker, MaxHeight = Math.Max(120, XamlRoot.Size.Height - 220) }, PrimaryButtonText = "OK", CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary };
+        // 220: the title and the buttons, which WinUI lets fall below the edge of a low window.
         dialog.Opened += (_, _) => PickerOpened?.Invoke(dialog);
         try { if (await dialog.ShowAsync() != ContentDialogResult.Primary) return; }
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); return; } // another dialog is open

@@ -98,6 +98,11 @@ final class World: @unchecked Sendable {
     var synced: [String: Baseline] = [:]
     var registered: [String] = []
     var usage: Data?
+    private var joined: Data?
+    var joinedRecords: Data? {
+        get { lock.withLock { joined } }
+        set { lock.withLock { joined = newValue } }
+    }
     var usageRecords: Data? {
         get { lock.withLock { usage } }
         set { lock.withLock { usage = newValue } }
@@ -164,7 +169,7 @@ final class World: @unchecked Sendable {
                 self.duringKeepBoth?()
                 return try answer.get()
             },
-            enrolmentHost: enrolmentHost, player: player))
+            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 }, player: player))
     }
 }
 

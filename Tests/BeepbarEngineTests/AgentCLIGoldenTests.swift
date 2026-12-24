@@ -34,7 +34,7 @@ private func makeWorld() -> World {
     world.player = { _, _, _ in AgentCLIPlayedRecording(lessonID: "2026:058167:a", courseID: 1, title: "Lezione") }
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+        api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {}, openPage: { _ in true })
     return world
 }
 
@@ -56,13 +56,15 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth, playRecording, settings, setSetting, sync, cancelSync, status, runs
+    case searchCourses, courseInfo, enrol, leaveCourse, joinedCourses, selectCourse, materials, download, operations, listConflicts, keepBoth, playRecording, settings, setSetting, sync, cancelSync, status, runs
 
     init(_ command: AgentCLICommand) {
         switch command {
         case .searchCourses: self = .searchCourses
         case .courseInfo: self = .courseInfo
         case .enrol: self = .enrol
+        case .leaveCourse: self = .leaveCourse
+        case .joinedCourses: self = .joinedCourses
         case .selectCourse: self = .selectCourse
         case .materials: self = .materials
         case .download: self = .download
@@ -89,6 +91,11 @@ private enum Command: CaseIterable {
         case .enrol:
             (["courses", "enrol", "3"],
              #"{"courseId":"3","kind":"enrolment","operationId":"ID","schemaVersion":1,"state":"awaiting_confirmation"}"#)
+        case .leaveCourse:
+            (["courses", "leave", "1"],
+             #"{"changed":false,"courseId":"1","schemaVersion":1,"state":"page_opened","url":"https://webeep.polimi.it/enrol/self/unenrolself.php?enrolid=11"}"#)
+        case .joinedCourses:
+            (["courses", "joined"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
         case .selectCourse:
             (["courses", "disable", "1"], #"{"changed":true,"courseId":"1","enabled":false,"schemaVersion":1}"#)
         case .materials:
@@ -139,7 +146,8 @@ private func document(of error: AgentCLIError) -> (code: String, message: String
     case .enrolmentUnavailable:
         ("enrolment_unavailable",
          "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.",
-         1, .rateLimited(retryAfter: 7))
+         1, .pageNotOpened)
+    case .pageNotOpened: ("page_not_opened", "The site's page couldn't be opened.", 1, .rateLimited(retryAfter: 7))
     case .rateLimited:
         ("rate_limited",
          "Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.",
@@ -186,7 +194,8 @@ private func document(of state: AgentCLIEnrolmentState) -> (fields: String, exit
     switch state {
     case .awaitingConfirmation: (#""state":"awaiting_confirmation""#, 0, .enrolling)
     case .enrolling: (#""state":"enrolling""#, 0, .enrolled)
-    case .enrolled: (#""state":"enrolled""#, 0, .denied)
+    case .enrolled: (#""state":"enrolled""#, 0, .pendingApproval)
+    case .pendingApproval: (#""state":"pending_approval""#, 0, .denied)
     case .denied: (#""state":"denied""#, 4, .expired)
     case .expired: (#""state":"expired""#, 4, .cancelled)
     case .cancelled: (#""state":"cancelled""#, 4, .failed("wrong_key"))
@@ -433,10 +442,10 @@ struct AgentCLIGoldenTests {
 
     @Test func everyEnrolmentState() {
         let request = AgentCLIPendingEnrolment(
-            id: UUID(), courseID: 3, courseName: "Course 3", teachers: [], keyRequired: false,
+            id: UUID(), siteID: "polimi", courseID: 3, courseName: "Course 3", teachers: [], keyRequired: false, onSite: false,
             expiresAt: Date(timeIntervalSinceReferenceDate: 600))
         for state in sequence(first: AgentCLIEnrolmentState.awaitingConfirmation, next: { document(of: $0).next }) {
-            let enrolment = AgentCLI.Enrolment(request: request, instanceID: 11, siteID: "polimi", accountEpoch: 1, state: state)
+            let enrolment = AgentCLI.Enrolment(request: request, instanceID: 11, userID: 7, accountEpoch: 1, state: state)
             let error: String? = switch state {
             case .denied: "confirmation_denied"
             case .expired: "confirmation_expired"

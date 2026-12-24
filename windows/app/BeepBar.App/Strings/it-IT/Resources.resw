@@ -117,7 +117,7 @@
   <data name="PaletteSaturation" xml:space="preserve"><value>Saturazione dei colori dei corsi</value><comment>Palette editor: spoken name of the slider</comment></data>
   <data name="PaletteShowColours" xml:space="preserve"><value>Visualizza colori</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
   <data name="SettingsAgents" xml:space="preserve"><value>Consenti agli agenti</value><comment>Settings, Advanced: the switch of #594</comment></data>
-  <data name="SettingsAgentsDetail" xml:space="preserve"><value>Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, sincronizzarli e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.</value><comment>Settings, Advanced: under the switch</comment></data>
+  <data name="SettingsAgentsDetail" xml:space="preserve"><value>Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, scegliere quali sincronizzare e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.</value><comment>Settings, Advanced: under the switch</comment></data>
   <data name="SettingsCommandLine" xml:space="preserve"><value>Riga di comando</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>

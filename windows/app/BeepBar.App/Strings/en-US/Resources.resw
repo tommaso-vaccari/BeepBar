@@ -117,7 +117,7 @@
   <data name="PaletteSaturation" xml:space="preserve"><value>Saturation of the course colours</value><comment>Palette editor: spoken name of the slider</comment></data>
   <data name="PaletteShowColours" xml:space="preserve"><value>Show colours</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
   <data name="SettingsAgents" xml:space="preserve"><value>Allow agents</value><comment>Settings, Advanced: the switch of #594</comment></data>
-  <data name="SettingsAgentsDetail" xml:space="preserve"><value>An assistant or a script can use beepbar-cli.exe to search for courses, sync them and download their material. When this is off, BeepBar refuses every command.</value><comment>Settings, Advanced: under the switch</comment></data>
+  <data name="SettingsAgentsDetail" xml:space="preserve"><value>An assistant or a script can use beepbar-cli.exe to search for courses, choose which ones are synced and download their material. When this is off, BeepBar refuses every command.</value><comment>Settings, Advanced: under the switch</comment></data>
   <data name="SettingsCommandLine" xml:space="preserve"><value>Command line</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Use this folder</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>

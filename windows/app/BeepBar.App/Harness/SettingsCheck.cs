@@ -93,8 +93,11 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         automatic.IsOn = true;
         var agents = (ToggleSwitch)Find("settings.agents")!;
         Expect(agents is { IsOn: false, IsEnabled: true }, "agents are not allowed until the user says so");
+        agents.Focus(FocusState.Keyboard);
         agents.IsOn = true;
-        Expect(agents.IsOn && ReferenceEquals(Find("settings.agents"), agents), "agents can be allowed");
+        Expect(agents.IsOn && ReferenceEquals(Find("settings.agents"), agents) && agents.FocusState == FocusState.Keyboard, "agents can be allowed");
+        session.Refresh(); // the fixture's engine takes the change and still says no: the switch follows the engine
+        Expect(!agents.IsOn && agents.FocusState == FocusState.Keyboard, "and the switch shows what the engine says");
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);

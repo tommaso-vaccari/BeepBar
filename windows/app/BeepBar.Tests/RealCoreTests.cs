@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.Tests;
 
@@ -38,5 +40,34 @@ public class RealCoreTests
             $"{FactRealCoreAttribute.Variable} must name the folder with BeepbarCore.dll, the Swift runtime and sqlite3.dll (CI={FactRealCoreAttribute.InCi})");
         Assert.Equal(AbiCheck.Expected, new BeepbarNative().AbiVersion());
         Assert.Equal(AbiCheckResult.Compatible, AbiCheck.Run(new BeepbarNative(), out _));
+    }
+
+    /// <summary>The switch and the setter it must reach: everywhere else one of the two is a fake.</summary>
+    [FactRealCore]
+    public async Task AgentsAreOffUntilTheSwitchAllowsThem()
+    {
+        var home = Directory.CreateTempSubdirectory("beepbar-agents-");
+        try
+        {
+            string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = Path.Combine(home.FullName, "data"), logDir = Path.Combine(home.FullName, "logs"), language = "it", channel = "beta" });
+            using var engine = Engine.Create(new BeepbarNative(), new PoolDispatcher(), TimeProvider.System, config, out int created);
+            Assert.True(engine is not null, $"status {created}");
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.EventReceived += _ => { if (Allowed()) changed.TrySetResult(); };
+            Assert.False(Allowed());
+            Assert.Equal(Status.Ok, engine.Set(EngineSetting.AgentAccess, 1));
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(Status.Ok, engine.RequestShutdown());
+            await engine.ShutdownReady.WaitAsync(TimeSpan.FromSeconds(30));
+
+            bool Allowed() => engine.Read<SettingsModel>(0, out var settings) == Status.Ok && settings!.AgentAccess;
+        }
+        finally { home.Delete(true); }
+    }
+
+    /// <summary>The Core refuses a read from inside its callback.</summary>
+    private sealed class PoolDispatcher : IUiDispatcher
+    {
+        public bool TryEnqueue(Action action) => ThreadPool.QueueUserWorkItem(_ => action());
     }
 }

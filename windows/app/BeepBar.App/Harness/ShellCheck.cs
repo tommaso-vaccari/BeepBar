@@ -17,6 +17,28 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
 {
     private readonly List<string> _failures = [];
 
+    private string[] Menu() => Menu(view);
+
+    /// <summary>What the view menu offers now; a star is on what is chosen.</summary>
+    internal static string[] Menu(ShellView view)
+    {
+        view.FillViewMenu();
+        return [.. view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text + (item is RadioMenuFlyoutItem { IsChecked: true } or ToggleMenuFlyoutItem { IsChecked: true } ? " *" : ""))];
+    }
+
+    internal static async Task ChooseAsync(ShellView view, string text)
+    {
+        view.FillViewMenu();
+        var item = view.VisibleMenu.Items.OfType<MenuFlyoutItem>().Single(item => item.Text == text);
+        var clicked = new TaskCompletionSource();
+        item.Click += (_, _) => clicked.SetResult(); // after what the menu does with it
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(item);
+        if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider toggle) toggle.Toggle();
+        else if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider choice) choice.Select();
+        else ((IInvokeProvider)peer.GetPattern(PatternInterface.Invoke)).Invoke();
+        await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
     public async Task RunAsync()
     {
         var before = new Dictionary<(int Model, long Argument), string>(documents);
@@ -52,8 +74,12 @@ internal sealed class ShellCheck(ShellView view, ShellSession session, Dictionar
         await closed;
         Expect(!view.IsDialogOpen, "a closed dialog is not in the way");
 
+        await ChooseAsync(view, "Palette e colori…");
+        Expect(Look.Below(view).OfType<SelectorBar>().First().SelectedItem?.Text == "Aspetto", "the palettes open in their tab");
+
         await Click("nav.item[0]");
         Expect(Title() == home, "Home opens again");
+        Expect(Menu() is var menu && menu.Contains("Disposizione dei corsi") && !menu.Contains("Materiali"), $"the view menu of Home: {string.Join(", ", Menu())}");
         while (((TitleBar)view.FindName("Bar")).IsBackButtonEnabled) session.Back();
         if (_failures.Count > 0) throw new InvalidOperationException("The main window does not do this:\n" + string.Join('\n', _failures));
     }

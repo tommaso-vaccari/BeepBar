@@ -53,7 +53,7 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         string[] menu = [.. view.LectureMenu.Items.OfType<MenuFlyoutItem>().Select(item => $"{item.Text}{(item.IsEnabled ? "" : " (no)")}")];
         Expect(menu.SequenceEqual(["Lezione 15 · Gradient descent and momentum · NAML (no)", "Riproduci", "Indietro di 10 secondi", "Avanti di 10 secondi", "Più veloce · ora 1,5×", "Più lenta",
             "Audio migliorato (no)", "Spento", "Voce livellata", "Segna come fatta", "Togli dalla watchlist", "Lezione successiva · L16", "Schermo intero", "Ingrandisci la slide", "Riduci la slide", "Apri su Webex", "Copia il link della lezione"]), $"the menu: {string.Join(", ", menu)}");
-        Expect(view.LectureMenu.Items.OfType<RadioMenuFlyoutItem>().Single(item => item.IsChecked).Text == "Voce livellata", "the menu does not mark the audio that is on");
+        Expect(view.LectureMenu.Items.OfType<RadioMenuFlyoutItem>().Single(item => item.IsChecked) is { Text: "Voce livellata" } on && AutomationProperties.GetName(on) == "Audio migliorato: Voce livellata", "the menu does not mark the audio that is on");
 
         // Over the whole screen, and on to the next lesson there.
         var window = AppWindow.GetFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);

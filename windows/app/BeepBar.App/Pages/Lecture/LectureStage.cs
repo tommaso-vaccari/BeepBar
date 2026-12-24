@@ -349,6 +349,7 @@ internal sealed partial class LectureStage : UserControl
         foreach (var kind in audio.Kinds.Prepend(AudioKind.Off))
         {
             var item = new RadioMenuFlyoutItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
+            AutomationProperties.SetName(item, $"{_text("enhanced_audio_36889d")}: {item.Text}");
             item.Click += (_, _) => _session.SetAudio(kind);
             yield return item;
         }

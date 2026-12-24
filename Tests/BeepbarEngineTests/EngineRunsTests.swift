@@ -465,6 +465,7 @@ struct EngineRunsTests {
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 200), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        await h.until { $0.sync.summary != nil }
         #expect(h.phase == .synced(saved.withCompletionTime(atLeast: Date(timeIntervalSince1970: 200))))
         #expect(h.snapshot.sync.summary?.completedAt == Date(timeIntervalSince1970: 200))
     }

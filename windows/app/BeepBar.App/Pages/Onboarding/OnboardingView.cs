@@ -229,7 +229,6 @@ internal sealed partial class OnboardingView : UserControl
         choices.Children.Add(Card(Look.Row(12, FolderIcon(BadgeSize), Words(page.Folder ?? _text("choose_the_materials_folder_4ae53c"), _text("you_can_change_it_later_in_settings_2d5054")), choose), 0, page.Folder is not null));
     }
 
-    // The lecture recordings have a row here on the Mac: it comes with them (#488).
     private void Account(StackPanel choices, OnboardingPage page)
     {
         bool isPolimi = page.Site.Id == "polimi";
@@ -244,6 +243,12 @@ internal sealed partial class OnboardingView : UserControl
             signIn.IsEnabled = !page.IsSigningIn;
         }
         choices.Children.Add(Card(Look.Row(12, badge, Words(name, page.AccountDetail), signIn), 0, page.IsConnected));
+        if (page.Recordings is not { } recordings) return;
+        var state = recordings.IsReady ? Look.Dot(BadgeSize, _look.Brush("Ok"), Look.Check(BadgeSize / 2, _look.OnFill))
+            : Look.Dot(BadgeSize, _look.Brush("Fill"), Look.Icon("\uE714", BadgeSize / 2, _look.Brush("Secondary")));
+        var polimi = recordings.IsReady ? null : Action("sign_in_with_polimi_569c1c", "onboarding.recordings.signIn", _session.SignInToRecordings);
+        if (polimi is not null) polimi.IsEnabled = recordings.CanSignIn;
+        choices.Children.Add(Card(Look.Row(12, state, Words(_text("lecture_recordings_c74540"), recordings.Detail), polimi), 1, recordings.IsReady));
     }
 
     // ----- Parts -----

@@ -17,8 +17,19 @@ public sealed class CourseSessionTests : IDisposable
     private int _reads;
     private bool _running;
     private int _listing = Status.Ok;
+    private int _answer = Status.Ok;
+    /// <summary>What the engine was asked to do with the lessons.</summary>
+    private readonly List<string> _asked = [];
 
-    public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents) { Folders = (_, _) => _listing }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
+    {
+        Folders = (name, arguments) =>
+        {
+            if (!name.StartsWith("Recordings", StringComparison.Ordinal)) return _listing;
+            _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd());
+            return _answer;
+        },
+    }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> Documents()
@@ -99,18 +110,154 @@ public sealed class CourseSessionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("loaded", "ok", "Ancora nessuna lezione")]
-    [InlineData("failed", "ok", "Elenco non disponibile")]
-    [InlineData("loaded", "polimi", "Accedi con Polimi per vedere le lezioni")]
-    [InlineData("loading", "ok", null)]
-    public void Without_lessons_the_pane_says_why(string state, string shell, string? title)
+    [InlineData("ready", true, true, false, null, "Ancora nessuna registrazione")]
+    [InlineData("ready", false, false, false, null, "Numerical Analysis for Machine Learning")] // no code in the name of the course: no archive to ask
+    [InlineData("ready", true, false, false, "Rete assente", "Elenco non disponibile")]
+    [InlineData("needsSignIn", true, false, false, null, "Accedi con Polimi per vedere le lezioni")]
+    [InlineData("signingIn", true, false, false, null, "Accedi con Polimi per vedere le lezioni")]
+    [InlineData("ready", true, false, true, null, null)]
+    [InlineData("ready", true, false, false, null, null)] // about to be read
+    public void Without_lessons_the_pane_says_why(string access, bool archive, bool listed, bool loading, string? problem, string? title)
     {
         Change(Model.Course, course => course["lessons"] = new JsonArray());
-        Change(Model.Home, home => home["cards"]![0]!["lessonsState"] = state);
-        Change(Model.Tray, tray => tray["shellState"] = shell);
+        Recordings(r => (r["access"], r["hasArchive"], r["isListed"], r["isLoading"], r["problem"]) = (access, archive, listed, loading, problem));
         Session();
-        Assert.Equal((title, title is null), (Shown.LessonsEmpty?.Title, Shown.LessonsLoading));
+        Assert.Equal((title, title is null, access == "needsSignIn"), (Shown.LessonsEmpty?.Title, Shown.LessonsLoading, Shown.NeedsSignIn));
     }
+
+    [Fact]
+    public void With_the_recordings_off_there_is_no_pane_for_them()
+    {
+        Change(Model.Course, course => course["lessons"] = new JsonArray());
+        Recordings(r => (r["isEnabled"], r["access"]) = (false, "off"));
+        Session();
+        Assert.False(Shown.ShowsLessons);
+    }
+
+    [Theory]
+    [InlineData("needsSignIn", "Accedi con Polimi per riprodurre e aggiornare le lezioni.", "Accedi con Polimi per riprodurre")]
+    [InlineData("signingIn", "Accedi con Polimi per riprodurre e aggiornare le lezioni.", null)]
+    [InlineData("ready", null, "Riprendi la lezione 15")]
+    public void Lessons_of_before_the_sign_in_stay_with_a_notice(string access, string? notice, string? play)
+    {
+        Recordings(r => r["access"] = access);
+        Session();
+        Assert.Equal((notice, play, access == "ready"), (Shown.LessonsNotice, Shown.Cover.Play, Lesson("l101-15").CanPlay));
+    }
+
+    [Fact]
+    public void Playing_opens_the_page_of_the_lesson()
+    {
+        var session = Session();
+        session.Play(Lesson("l101-15"));
+        session.PlayNext();
+        Assert.Equal([ShellPage.Lesson("l101-15", 101), ShellPage.Lesson("l101-15", 101)], _went);
+
+        Recordings(r => r["access"] = "needsSignIn");
+        session.Published(EngineEventKind.Recordings);
+        _asked.Clear();
+        session.Play(Lesson("l101-15"));
+        session.PlayNext();
+        Assert.Equal((2, "RecordingsSignIn"), (_went.Count, Assert.Single(_asked)));
+    }
+
+    [Fact]
+    public void A_lesson_ticked_here_stays_where_it_is_until_the_page_closes()
+    {
+        var session = Session();
+        _asked.Clear();
+        session.Tick(Lesson("l101-15"));
+        Assert.Equal("RecordingsSetDone l101-15 True False", Assert.Single(_asked));
+        Save("l101-15", true);
+        session.Published(EngineEventKind.Recordings);
+        Assert.True(Lesson("l101-15").IsDone);
+
+        session.Tick(Lesson("l101-15"));
+        Assert.Equal("RecordingsSetDone l101-15 False False", _asked[^1]);
+        session.Close();
+        session.Open(101, _drawn.Add);
+        Assert.DoesNotContain(Shown.Lessons, row => row.Id == "l101-15");
+    }
+
+    [Fact]
+    public void A_tick_that_cannot_be_saved_says_so()
+    {
+        var session = Session();
+        _answer = Status.State;
+        session.Tick(Lesson("l101-15"));
+        Assert.Equal("Impossibile salvare lo stato della lezione. Riprova.", Shown.LessonsProblem);
+        _answer = Status.Ok;
+        session.Tick(Lesson("l101-15"));
+        Assert.Null(Shown.LessonsProblem);
+
+        Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == "l101-15")!["checkboxEnabled"] = false);
+        session.Published(EngineEventKind.Recordings);
+        _asked.Clear();
+        session.Tick(Lesson("l101-15"));
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public void Several_lessons_are_marked_and_listed_together()
+    {
+        var session = Session();
+        session.Show(LessonFilter.All);
+        var three = Shown.Lessons.Where(row => row.Id is "l101-15" or "l101-16" or "l101-14").ToArray();
+        Assert.Equal([false, false, true], three.OrderByDescending(row => row.Id != "l101-14").Select(row => row.IsDone));
+        _asked.Clear();
+        session.MarkDone(three);
+        Assert.Equal(["RecordingsSetDone l101-15 True False", "RecordingsSetDone l101-16 True False"], _asked.Order());
+
+        _asked.Clear();
+        bool listed = three.Single(row => row.Id == "l101-15").InWatchlist;
+        session.AddToWatchlist(three);
+        Assert.Equal(three.Count(row => !row.InWatchlist), _asked.Count);
+        session.Watch(Lesson("l101-15"));
+        Assert.Equal($"RecordingsSetWatchlisted l101-15 101 {!listed}", _asked[^1]);
+    }
+
+    [Fact]
+    public void Attended_in_class_marks_the_latest_lesson()
+    {
+        var session = Session();
+        _asked.Clear();
+        session.Attend();
+        Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Opening_the_page_reads_the_lessons_and_leaving_it_makes_the_new_ones_seen()
+    {
+        var session = Session();
+        Assert.Equal("RecordingsRefresh 101 False", Assert.Single(_asked));
+        session.Published(EngineEventKind.Recordings);
+        Assert.Single(_asked);
+        session.Close();
+        Assert.Equal("RecordingsMarkSeen 101", _asked[^1]);
+
+        Change(Model.Course, course => { foreach (var lesson in course["lessons"]!.AsArray()) lesson!["isNew"] = false; });
+        _asked.Clear();
+        session.Open(101, _drawn.Add);
+        session.Close();
+        Assert.Equal("RecordingsRefresh 101 False", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void The_order_by_date_is_the_users()
+    {
+        var session = Session();
+        string first = Shown.Lessons.First(row => row.Id is not null).Id!;
+        session.SortLessons(oldestFirst: false);
+        Assert.NotEqual(first, Shown.Lessons.First(row => row.Id is not null).Id);
+        session.Show(LessonFilter.All);
+        Assert.Equal((false, "l101-24"), (Shown.OldestFirst, Shown.Lessons.First(row => row.Id is not null).Id));
+        session.SortLessons(oldestFirst: true);
+        Assert.Equal((true, "l101-1"), (Shown.OldestFirst, Shown.Lessons.First(row => row.Id is not null).Id));
+    }
+
+    private CourseLessonRow Lesson(string id) => Shown.Lessons.First(row => row.Id == id);
+    private void Recordings(Action<JsonObject> change) => Change(Model.Course, course => change(course["recordings"]!.AsObject()));
+    private void Save(string id, bool done) => Change(Model.Course, course => course["lessons"]!.AsArray().First(lesson => (string)lesson!["id"]! == id)!["isDone"] = done);
 
     [Fact]
     public void Done_lessons_are_not_no_lessons()
@@ -278,7 +425,7 @@ public sealed class CourseSessionTests : IDisposable
     public void Signing_in_is_offered_also_while_the_app_says_something_else()
     {
         Change(Model.Course, course => course["lessons"] = new JsonArray());
-        Change(Model.Home, home => home["cards"]![0]!["needsPlaySignIn"] = true);
+        Recordings(r => (r["access"], r["isListed"]) = ("needsSignIn", false));
         Change(Model.Tray, tray => tray["shellState"] = "syncing");
         Session();
         Assert.Equal((true, "Accedi con Polimi per vedere le lezioni"), (Shown.NeedsSignIn, Shown.LessonsEmpty?.Title));
@@ -377,5 +524,23 @@ public sealed class CourseSessionTests : IDisposable
         Session("en");
         Assert.Equal(("Resume lesson 15", "24 lessons · 14 done", "Week of 26 Oct"), (Shown.Cover.Play, Shown.LessonsNote, Shown.Lessons[0].Title));
         Assert.Equal("1.8 MB", Shown.Files[1].Size);
+    }
+
+    [Fact]
+    public void Only_a_lesson_that_came_with_a_link_can_be_deleted()
+    {
+        var session = Session();
+        Change(Model.Course, course => course["lessons"]![23]!["isAdded"] = true);
+        session.Published(EngineEventKind.Recordings);
+        var added = Assert.Single(Shown.Lessons, lesson => lesson.IsAdded);
+        _asked.Clear();
+        session.Delete(Shown.Lessons.First(lesson => lesson is { Id: not null, IsAdded: false }));
+        Assert.Empty(_asked);
+        session.Delete(added);
+        Assert.Equal($"RecordingsDeleteLesson {added.Id}", Assert.Single(_asked));
+        Assert.Null(Shown.LessonsProblem);
+        _answer = Status.State;
+        session.Delete(added);
+        Assert.Equal("Non è stato possibile salvare la lezione. Riprova.", Shown.LessonsProblem);
     }
 }

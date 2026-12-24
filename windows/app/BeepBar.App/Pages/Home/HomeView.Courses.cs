@@ -203,7 +203,7 @@ internal sealed partial class HomeView
         {
             Spacing = 6, Margin = new Thickness(9, 8, 9, 0), Children = { _look.Text(hero.Title, "BodyStrong"), hero.Progress > 0 ? Look.Row(10, null, _look.Track(hero.Progress, _look.Course(hero.Hue), 4), amount) : amount },
         };
-        var button = Tinted(hero.Hue, Said(hero.Label, hero.Lesson, hero.Amount), "home.hero", () => _session.OpenCourse(hero.CourseId));
+        var button = Tinted(hero.Hue, Said(hero.Label, hero.Lesson, hero.Amount), "home.hero", () => _session.Play(hero));
         button.Content = new StackPanel { Children = { new Grid { Height = HeroCover, Children = { Cover(hero.Hue), tag, play } }, words } };
         (button.MinHeight, button.Padding, button.Margin, button.VerticalContentAlignment) = (HeroHeight, new Thickness(5), new Thickness(0, 1, 0, 9), VerticalAlignment.Top);
         return button;
@@ -255,11 +255,10 @@ internal sealed partial class HomeView
             return line;
         }
         Button? mark = null;
-        if (card.CanMark)
+        if (card.MarkTarget is not null)
         {
-            // Until the engine can mark a lesson for this app (#488) the click opens the course, as in the panel.
             mark = Look.Filled(Look.Line(7, Look.Check(11, _look.Brush("OkInk")), _look.Text(_text("in_class_ebe6a9"), "BodyStrong", "OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]",
-                _look.Brush("OkBackground"), () => _session.OpenCourse(card.Id));
+                _look.Brush("OkBackground"), () => _session.Mark(card));
             (mark.Tag, mark.Height, mark.Padding) = ($"mark {card.Id}", height * _scale, new Thickness(11, 0, 11, 0));
             ToolTipService.SetToolTip(mark, card.MarkLabel);
         }

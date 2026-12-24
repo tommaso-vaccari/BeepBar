@@ -25,6 +25,8 @@ public struct LessonInput: Sendable, Equatable {
     public var canEdit: Bool
     /// #438 Watchlist membership.
     public var inWatchlist: Bool
+    /// Added with a Webex link: it can be deleted.
+    public var isAdded = false
 
     public init(id: String, courseID: Int64, number: Int?, title: String, kind: String = "", date: Date, minutes: Int? = nil,
                 fraction: Double = 0, isDone: Bool = false, isNew: Bool = false, known: Bool = true, canEdit: Bool = true, inWatchlist: Bool = false) {
@@ -77,6 +79,20 @@ public struct NewsInput: Sendable, Equatable {
     }
 }
 
+public struct TrayLessons: Sendable, Equatable {
+    public var toWatch: Int
+    public var minutes: Int
+    public var new: Int
+    public var nextID: String?
+    public var nextNumber: Int?
+    public var nextTitle: String?
+
+    public init(toWatch: Int, minutes: Int, new: Int = 0, nextID: String? = nil, nextNumber: Int? = nil, nextTitle: String? = nil) {
+        self.toWatch = toWatch; self.minutes = minutes; self.new = new
+        self.nextID = nextID; self.nextNumber = nextNumber; self.nextTitle = nextTitle
+    }
+}
+
 /// Whether a course's lesson list has arrived (`HomeLessonsState`).
 public enum LessonsState: String, Sendable, Equatable {
     case loaded, loading, failed
@@ -94,6 +110,10 @@ public struct PresentationInputs: Sendable, Equatable {
     public var lessonsStates: [Int64: LessonsState] = [:]
     /// The last saved counts of a course, used by Home only while its list is not `.loaded`.
     public var watchSummaries: [Int64: CourseWatchSummary] = [:]
+    /// What the tray says of each course's lessons: the saved counts, so that they stand also while the lists load.
+    public var trayLessons: [Int64: TrayLessons] = [:]
+    /// The synced courses whose archive was never counted. With one of them «tutto visto» would come too early.
+    public var trayUnknown: Set<Int64> = []
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
     public var news: [NewsInput] = []

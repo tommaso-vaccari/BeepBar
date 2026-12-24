@@ -86,7 +86,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
 
         var course = source.Course(courseId);
         bool isUndo = undo?.CourseId == courseId;
-        var mark = isUndo ? UndoLink(courseId)
+        var mark = isUndo ? UndoLink(undo!)
             : course?.MarkTargetLessonId is { } target
                 ? new PanelLink(text("in_class_ebe6a9"), text("attended_in_class_mark_the_latest_lesson_as_done_a9823b"), new(PanelCommand.MarkDone, courseId, target))
                 : null;
@@ -161,7 +161,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
                 : percent > 0 ? lesson?.Minutes is { } total
                     ? $"{percent}% · {Format("left_8e5ef6", Duration(Math.Max(1, (long)Math.Round(total * (100 - percent) / 100.0))))}" : $"{percent}%"
                 : Join(text("not_started_315f38"), lesson?.Minutes is { } length ? Duration(length) : null);
-            var mark = undo?.CourseId == next.CourseId ? UndoLink(next.CourseId)
+            var mark = undo?.CourseId == next.CourseId ? UndoLink(undo)
                 : !signIn && lesson is { CheckboxVisible: true, CheckboxEnabled: true, IsDone: false }
                     ? new PanelLink(text("done_e41fd4"), Format("mark_as_done_aa72a0", title), new(PanelCommand.MarkDone, next.CourseId, next.LessonId))
                     : null;
@@ -235,8 +235,8 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
         _ => "caught_up_6d0c8c",
     };
 
-    private PanelLink UndoLink(long courseId) =>
-        new(text("undo_524dfc"), text("undo_the_last_lesson_marked_as_done_985595"), new(PanelCommand.Undo, courseId));
+    private PanelLink UndoLink(PanelAction undo) =>
+        new(text("undo_524dfc"), text("undo_the_last_lesson_marked_as_done_985595"), undo);
 
     internal static string Title(CourseLesson lesson) => lesson.Number is { } number ? $"L{number} · {lesson.Title}" : lesson.Title;
 

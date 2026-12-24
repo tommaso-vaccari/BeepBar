@@ -27,7 +27,7 @@ internal sealed class QuickLook
     private const double PageWidth = Width - ThumbWidth - 3 * Inside - 2;
     private const double Inside = 12;
 
-    private readonly CourseSession _session;
+    private readonly IFilePreviews _session;
     private readonly Func<string, string> _text;
     private readonly FrameworkElement _owner;
     private readonly Look _look;
@@ -62,7 +62,7 @@ internal sealed class QuickLook
     internal ListView Thumbs => _thumbs;
     internal CourseFileRow Current => _current;
 
-    public QuickLook(FrameworkElement owner, CourseSession session, CourseFileRow file, string course, double scale, Func<string, string> text)
+    public QuickLook(FrameworkElement owner, IFilePreviews session, CourseFileRow file, string course, double scale, Func<string, string> text)
     {
         (_owner, _session, _current, _course, _scale, _text, _look) = (owner, session, file, course, scale, text, Look.Of(owner));
         _root = owner.XamlRoot; // kept: the owner has none any more when its window closes
@@ -74,6 +74,7 @@ internal sealed class QuickLook
         _next = Icon("\uE76C", "next_file_81c0ab", "next", () => Step(1));
         _rename = Icon("\uE70F", "rename_4133b8", "rename", Rename);
         _trash = Icon("\uE74D", "move_to_trash_c226bf", "trash", Trash);
+        if (session.CanEdit is null) _rename.Visibility = _trash.Visibility = Visibility.Collapsed;
         var open = _look.Raised(_look.Text(text("open_50fe3c"), "Body"), text("open_with_default_app_3ac5d7"), "quickLook.open", OpenFile);
         (open.MinHeight, open.Padding) = (32, new Thickness(11, 4, 11, 4));
         ToolTipService.SetToolTip(open, text("open_with_default_app_3ac5d7"));
@@ -185,7 +186,7 @@ internal sealed class QuickLook
         NamePage();
         Look.Enable(_previous, files.Count > 1);
         Look.Enable(_next, files.Count > 1);
-        foreach (var button in new[] { _rename, _trash }) Look.Enable(button, _session.Shown?.CanEdit == true);
+        foreach (var button in new[] { _rename, _trash }) Look.Enable(button, _session.CanEdit == true);
     }
 
     private void NamePage() => AutomationProperties.SetName(_page, _pdf is { PageCount: > 1 } && _shownPage >= 0 ? $"{_current.Name}, {PageName(_shownPage)}" : _current.Name);
@@ -267,14 +268,14 @@ internal sealed class QuickLook
 
     private void Trash()
     {
-        if (_session.Shown?.CanEdit != true) return;
+        if (_session.CanEdit != true) return;
         _session.Trash(_current);
         Close();
     }
 
     private void Rename()
     {
-        if (_session.Shown?.CanEdit != true) return;
+        if (_session.CanEdit != true) return;
         _then = () => _session.StartRename(_current); // the row gets the keyboard first, then its field
         Close();
     }

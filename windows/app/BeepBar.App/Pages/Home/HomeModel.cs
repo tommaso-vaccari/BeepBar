@@ -19,7 +19,7 @@ internal sealed class Values<T>(IEnumerable<T> items) : IReadOnlyList<T>, IEquat
 /// <summary>The lesson a course goes on with.</summary>
 /// <param name="Title">«L15 · Gradient descent», or the sign-in that playing needs.</param>
 /// <param name="Amount">«62%», or how long it is when nobody started it.</param>
-internal sealed record HomeNext(string Verb, string Title, string Amount, bool NeedsSignIn, string Label);
+internal sealed record HomeNext(string Verb, string Title, string Amount, bool NeedsSignIn, string Label, string LessonId);
 
 /// <param name="ToWatch">«10 da guardare», empty for a finished course: its status says it.</param>
 /// <param name="New">«1 nuova», empty without new lessons.</param>
@@ -27,15 +27,15 @@ internal sealed record HomeNext(string Verb, string Title, string Amount, bool N
 /// <param name="StatusText">Null for a course without lessons, or whose list is not here.</param>
 /// <param name="PendingNote">The numbers are the saved ones: why.</param>
 /// <param name="Summary">What stands in for the lesson to play when there is none.</param>
-/// <param name="CanMark">«In aula» has a lesson to mark.</param>
+/// <param name="MarkTarget">The lesson that «In aula» marks, null for none.</param>
 internal sealed record HomeCard(long Id, string ShortName, string Title, string Name, long Hue, string Meta, string ToWatch, string New, string Files, long Unseen,
     HomeCardsItemStatus Status, string? StatusText, long Done, long Total, string ProgressLabel, Values<(double Watched, bool IsNew)> Histogram,
-    string? PendingNote, string? LastFile, HomeNext? Next, bool CanMark, string MarkLabel, string? Summary, bool IsDone);
+    string? PendingNote, string? LastFile, HomeNext? Next, string? MarkTarget, string MarkLabel, string? Summary, bool IsDone);
 
 /// <summary>The lesson on top of the rows.</summary>
-internal sealed record HomeHero(long CourseId, long Hue, string Verb, string Lesson, string Title, double Progress, string Amount, string Label);
+internal sealed record HomeHero(long CourseId, long Hue, string Verb, string Lesson, string Title, double Progress, string Amount, string Label, string LessonId);
 
-internal sealed record HomeLessonRow(string Id, long CourseId, string Course, string CourseName, long Hue, string Title, string Detail, string Amount, double? Progress, bool HasCheckbox);
+internal sealed record HomeLessonRow(string Id, long CourseId, string Course, string CourseName, long Hue, string Title, string Detail, string Amount, double? Progress, bool HasCheckbox, bool CanCheck);
 
 /// <param name="Place">«NAML · Slide».</param>
 /// <param name="Path">Inside the folder of the course.</param>
@@ -44,17 +44,27 @@ internal sealed record HomeFileRow(string Id, long CourseId, string Name, string
 /// <param name="Action">The button, null when BeepBar goes on by itself.</param>
 internal sealed record HomeNotice(string Title, string Detail, string? Action);
 
+/// <summary>What has just been done to a lesson, or that it could not be saved.</summary>
+internal sealed record HomeToast(string Text, bool CanUndo);
+
 /// <summary>Home in one language: the Mac's HomeScreen on the engine's read models.</summary>
 internal sealed record HomePage(string CoursesNote, Values<HomeNotice> Notices, Values<HomeCard> Cards, HomeHero? Hero, string? CoursesEmpty,
     bool ShowsLessons, Values<HomeLessonRow> Lessons, string? LessonsEmpty, string? MoreLessons,
     string FilesTitle, string FilesNote, bool HasNewFiles, string? ToResolve, Values<HomeFileRow> Files, Values<HomeFileRow> OtherFiles, string? FilesEmpty)
 {
+    public HomeToast? Toast { get; init; }
+
     /// <summary>The read models the page draws from. HOME names the next lesson of a course only by its id: <see cref="Course"/> has the lesson.</summary>
     internal sealed record Source(HomeModel? Home, TrayModel? Tray, CoursesModel? Courses, SettingsModel? Settings, AccountModel? Account, IReadOnlyDictionary<long, CourseModel> Course);
 }
 
 internal sealed class HomeBuilder(EngineText text)
 {
+    /// <param name="lesson">Its number is enough where the title is not at hand.</param>
+    public HomeToast Marked(CourseLesson lesson) => new(lesson.Number is { } number ? text.Format("lesson_marked_as_done_1fa75f", number) : text.Format("marked_as_done_8a867c", lesson.Title), true);
+    public HomeToast Marked(HomeLessonRow lesson) => new(text.Format("marked_as_done_8a867c", lesson.Title), true);
+    public HomeToast Refused => new(text["couldn_t_save_the_lesson_status_try_again_f8727e"], false);
+
     public HomePage Build(HomePage.Source source)
     {
         var (home, tray, courses, settings, account, _) = source;
@@ -125,7 +135,7 @@ internal sealed class HomeBuilder(EngineText text)
             lessons ? note : null,
             pending || lessons || card.LastFileName is null ? null : text.Format("latest_45a200", card.LastFileName),
             next is null || pending ? null : Play(card, next, tray),
-            !pending && card.MarkTargetLessonId is not null && card.ToWatch > 0, text["attended_in_class_mark_the_latest_lesson_as_done_a9823b"],
+            pending || card.ToWatch == 0 ? null : card.MarkTargetLessonId, text["attended_in_class_mark_the_latest_lesson_as_done_a9823b"],
             summary, done);
     }
 
@@ -135,10 +145,10 @@ internal sealed class HomeBuilder(EngineText text)
         if (PanelModelBuilder.NeedsSignIn(card, tray))
         {
             string signIn = text["sign_in_with_polimi_to_play_9c3e49"];
-            return new HomeNext(verb, signIn, "", true, EngineText.Join(signIn, next.Title));
+            return new HomeNext(verb, signIn, "", true, EngineText.Join(signIn, next.Title), next.Id);
         }
         int percent = PanelModelBuilder.Percent(next);
-        return new HomeNext(verb, PanelModelBuilder.Title(next), percent > 0 ? $"{percent}%" : Length(next.Minutes), false, $"{verb} {next.Title}");
+        return new HomeNext(verb, PanelModelBuilder.Title(next), percent > 0 ? $"{percent}%" : Length(next.Minutes), false, $"{verb} {next.Title}", next.Id);
     }
 
     private string Verb(CourseLesson lesson) => text[lesson.Fraction > 0 ? "resume_2f25ef" : "start_3abbe1"];
@@ -153,7 +163,7 @@ internal sealed class HomeBuilder(EngineText text)
         string verb = Verb(lesson);
         return new HomeHero(card.CourseId, card.HueIndex, verb, EngineText.Join(lesson.Number is { } number ? $"L{number}" : null, card.ShortName), lesson.Title, lesson.Fraction,
             lesson.Fraction > 0 ? EngineText.Join($"{PanelModelBuilder.Percent(lesson)}%", lesson.Minutes is { } minutes ? text.Left(minutes, lesson.Fraction) : null) : Length(lesson.Minutes),
-            $"{verb} {lesson.Title}");
+            $"{verb} {lesson.Title}", lesson.Id);
     }
 
     private HomeLessonRow Lesson(HomeLesson lesson, Dictionary<long, HomeCardsItem> names)
@@ -165,7 +175,7 @@ internal sealed class HomeBuilder(EngineText text)
             lesson.Number is not { } number ? name : name.Length == 0 ? text.Format("lesson_d0a814", number) : text.Format("lesson_fcf7e8", number, name),
             (lesson.IsNew ? text["new_75c1bb"] : "") + text.Weekday(lesson.Date),
             lesson.Minutes is { } minutes ? started ? text.Left(minutes, lesson.Fraction) : Length(minutes) : "",
-            started ? lesson.Fraction : null, lesson.CheckboxVisible);
+            started ? lesson.Fraction : null, lesson.CheckboxVisible, lesson.CheckboxEnabled);
     }
 
     private HomeFileRow File(long course, HomeMaterial file, Dictionary<long, HomeCardsItem> names)

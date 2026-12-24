@@ -128,6 +128,24 @@
                                 <FontIcon Glyph="&#xE838;" />
                             </AppBarButton.Icon>
                         </AppBarButton>
+                        <AppBarButton x:Name="BrowserButton" Width="40" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnLectureInBrowser">
+                            <AppBarButton.Icon>
+                                <FontIcon Glyph="&#xE774;" />
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="LinkButton" Width="40" Visibility="Collapsed" LabelPosition="Collapsed" Click="OnCopyLectureLink">
+                            <AppBarButton.Icon>
+                                <FontIcon x:Name="LinkIcon" Glyph="&#xE71B;" />
+                            </AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="PlaybackButton" Visibility="Collapsed">
+                            <AppBarButton.Icon>
+                                <FontIcon Glyph="&#xE768;" />
+                            </AppBarButton.Icon>
+                            <AppBarButton.Flyout>
+                                <MenuFlyout x:Name="PlaybackMenu" Placement="BottomEdgeAlignedRight" />
+                            </AppBarButton.Flyout>
+                        </AppBarButton>
                         <AppBarButton x:Name="ViewButton" AutomationProperties.AutomationId="page.commandBar.button[0]">
                             <AppBarButton.Icon>
                                 <FontIcon Glyph="&#xE7B3;" />

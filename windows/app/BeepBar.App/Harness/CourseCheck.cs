@@ -26,7 +26,17 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         foreach (var (id, height, says) in new[] { ("course.lessons.row[0]", 48, "36 min rimasti"), ("course.lessons.group[0]", 30, "1 da fare"), ("course.materials.row[1]", 36, "1,8 MB") })
             Expect(Find(id) is ListViewItem { ActualHeight: var tall } item && tall >= height && Below(item).OfType<TextBlock>().Any(text => text.Text == says && text.ActualWidth > 0), $"{id} shows «{says}»");
         Expect(Find("course.lessons.group[0]") is ListViewItem { IsEnabled: false }, "a week is a title, not a row");
-        Expect(Find("course.cover.button[0]") is Button { IsEnabled: false }, "nothing plays yet");
+        Expect(Find("course.cover.button[0]") is Button { IsEnabled: true } && Find("course.cover.button[1]") is Button { IsEnabled: true }, "the cover plays a lesson and marks one");
+        Expect(Find("course.lessons.check") is CheckBox { IsEnabled: true, IsChecked: false, ActualWidth: > 20 }, "a lesson has its box");
+        Expect(Find("course.lessons.add") is Button { IsEnabled: true, ActualWidth: 32 }, "a lesson can be added from its link");
+        Expect(Find("course.lessons.selection") is not FrameworkElement { ActualHeight: > 0 }, "no bar without a selection");
+        lessons.SelectRange(new Microsoft.UI.Xaml.Data.ItemIndexRange(0, 4)); // with the title of a week
+        await Later();
+        Expect(Find("course.lessons.selection") is FrameworkElement { ActualHeight: >= 48 } bar && Below(bar).OfType<TextBlock>().Any(text => text.Text.EndsWith("lezioni selezionate", StringComparison.Ordinal)), "the selected lessons have a bar");
+        var pageView = Look.Below(view).OfType<CourseView>().Single();
+        Expect(pageView.LessonMenu(session.Shown!.Lessons.First(row => row.Id is not null)).Items.Count == 5, "the menu of several lessons marks and lists them");
+        lessons.SelectedItems.Clear();
+        Expect(pageView.LessonMenu(session.Shown!.Lessons.First(row => row.Id is not null)).Items.Count == 9, "the menu of a lesson");
 
         var filter = (SelectorBar)Find("course.lessons.filter")!;
         filter.SelectedItem = filter.Items[1];
@@ -178,7 +188,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         await Later();
         Expect(page.IsToastRunning, "and goes some time after");
         session.HideToast();
-        Expect(Find("course.toast") is not Border { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
+        Expect(Find("course.toast") is not FrameworkElement { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
     }
 
     /// <summary>The preview of a file (Space).</summary>

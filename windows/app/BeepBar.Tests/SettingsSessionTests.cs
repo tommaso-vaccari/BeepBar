@@ -55,6 +55,7 @@ public sealed class SettingsSessionTests : IDisposable
                 return _change;
             },
             SetPanel = panel => _options = _options with { Panel = panel },
+            SetPlayer = player => _options = _options with { Player = player },
             SetTheme = theme => _options = _options with { Theme = theme },
             SetPalette = palette => _options = _options with { Palette = palette },
             SaveCustom = custom => _options = _options with { Palette = Palette.Custom, Custom = custom },
@@ -549,6 +550,91 @@ public sealed class SettingsSessionTests : IDisposable
         Account("expired");
         session.Published(EngineEventKind.Account);
         Assert.Equal(new SettingsAccount("WeBeep", "WeBeep", "sign_in_expired_dd5e20", AccountState.Expired, false, "sign_in_again_3f7896", true), Shown.Account);
+    }
+
+    private void Recordings(bool on, string access, string? problem = null) =>
+        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem });
+
+    /// <summary>The engine says what changed of the recordings, also of their settings, with their own event.</summary>
+    [Fact]
+    public void The_recordings_settings_follow_the_engine()
+    {
+        Account("connected");
+        Recordings(false, "off");
+        var session = Session();
+        session.Show(SettingsTab.Lessons);
+        Recordings(true, "ready");
+        session.Published(EngineEventKind.Recordings);
+        Assert.True(Shown.Lessons!.IsOn);
+    }
+
+    [Fact]
+    public void The_recordings_wait_for_the_account_and_go_to_the_engine()
+    {
+        Account("notConnected");
+        Recordings(false, "off");
+        var session = Session();
+        Assert.Null(Shown.Lessons); // not on this tab
+        session.Show(SettingsTab.Lessons);
+        Assert.Equal((false, false, "connect_your_webeep_account_first_65f379"), (Shown.Lessons!.IsOn, Shown.Lessons.CanChange, Shown.Lessons.Detail));
+        Account("connected");
+        session.Published(EngineEventKind.Account);
+        Assert.Equal((true, "needs_the_polimi_sign_in_see_account_without_it_33b2d4"), (Shown.Lessons.CanChange, Shown.Lessons.Detail));
+        _folders.Clear();
+        session.SetRecordings(true);
+        Assert.Equal("RecordingsSetEnabled", Assert.Single(_folders)[.."RecordingsSetEnabled".Length]);
+        Assert.False(Shown.Lessons.IsOn); // until the engine says so
+        Recordings(true, "signingIn");
+        session.Published(EngineEventKind.Settings);
+        Assert.True(Shown.Lessons.IsOn);
+    }
+
+    [Fact]
+    public void A_switch_that_the_engine_refuses_is_drawn_back()
+    {
+        var session = Session();
+        session.Show(SettingsTab.Lessons);
+        _running = false;
+        int drawn = _drawn.Count;
+        session.SetRecordings(false);
+        Assert.Equal(drawn + 1, _drawn.Count);
+    }
+
+    [Theory]
+    [InlineData("off", null, "turn_on_show_recorded_lectures_in_lessons_to_sig_bb408e")]
+    [InlineData("signingIn", null, "signing_in_to_polimi_88d6d7")]
+    [InlineData("needsSignIn", null, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
+    [InlineData("needsSignIn", "Il Politecnico non risponde.", "Il Politecnico non risponde.")]
+    [InlineData("ready", null, "connected_726f71")]
+    public void The_account_says_how_the_polimi_sign_in_is(string access, string? problem, string says)
+    {
+        Recordings(access != "off", access, problem);
+        var session = Session();
+        session.Show(SettingsTab.Account);
+        Assert.Equal(says, Shown.Lessons!.AccessDetail);
+        _folders.Clear();
+        session.SignInToRecordings();
+        Assert.StartsWith("RecordingsSignIn", Assert.Single(_folders));
+    }
+
+    [Fact]
+    public void Another_university_has_no_recordings()
+    {
+        Change(Model.Settings, "moodleSite", "unipd-stem");
+        var session = Session();
+        session.Show(SettingsTab.Lessons);
+        Assert.Null(Shown.Lessons);
+    }
+
+    [Fact]
+    public void The_player_keeps_its_choices()
+    {
+        var session = Session();
+        session.Show(SettingsTab.Lessons);
+        session.SetPlayer(new(1.5, false));
+        Assert.Equal(new PlayerPreferences(1.5, false), Shown.Options.Player);
+        Assert.Equal(new PlayerPreferences(1, false), PlayerPreferences.Known(new(7, false)));
+        Assert.Equal(("1,5×", "1×", "1.25×"), (PlayerPreferences.Label(1.5, CultureInfo.GetCultureInfo("it-IT")), PlayerPreferences.Label(1, CultureInfo.InvariantCulture), PlayerPreferences.Label(1.25, CultureInfo.InvariantCulture)));
     }
 
     [Fact]

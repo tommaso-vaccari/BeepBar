@@ -1,0 +1,999 @@
+import BeepbarCore
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+/// Whose recordings are in memory.
+struct RecordingsIdentity: Equatable {
+    var owner: Int
+    var site: String
+}
+
+struct RecordingsRuntime {
+    var identity: RecordingsIdentity?
+    /// Whom Moodle once named for the very sign-in the saved course list belongs to: enough to show what is saved while Moodle
+    /// does not answer.
+    var savedOwner: (owner: SyncRootOwner, fingerprint: String, stamp: CourseStamp)?
+    /// The last one known in this process, also while nobody is.
+    var lastOwner: Int?
+    /// Bumped whenever what is going on belongs to nobody any more: a new identity, off, a sign-in, shutdown.
+    var epoch: UInt64 = 0
+    var vault: RecmanSessionVault?
+    var cache: RecordingsListingCache?
+    var history: RecordingsSeenHistory?
+    var queue: [RecmanCourseKey] = []
+    var running: RecmanCourseKey?
+    var worker: Task<Void, Never>?
+    /// Work of an earlier epoch that has been told to end.
+    var retired: Task<Void, Never>?
+    var browser: (any RecordingsBrowser)?
+    /// It was opened with the saved Polimi session, or the user signed in there: only then its cookies are one.
+    var browserHasSession = false
+    /// The browser that was told to go.
+    var closing: Task<Void, Never>?
+    var cacheLoaded = false
+    /// Unreadable saved data is shown as none and never written over.
+    var studyUnreadable = false, addedUnreadable = false
+    /// Bumped by each write to the history, so that a list read meanwhile asks again.
+    var revision: UInt64 = 0
+    /// Writes to the history, one after the other.
+    var writes: Task<Void, Never>?
+    /// The files of an identity that is gone.
+    var cleanup: Task<Void, Never>?
+    var playback: PlaybackRuntime?
+    var checkpoints = CheckpointRuntime()
+    /// The wait before another try at a stream.
+    var retry: Task<Void, Never>?
+    /// The worker is looking for a stream, not reading lists.
+    var isFindingStream = false
+    /// How many streams were shown: the last one's name.
+    var streams: UInt64 = 0
+    var links = PlayerLinkMemory(capacity: 32)
+    var email: PolimiEmail?
+    /// Lists only a sync waits for: when Polimi does not answer, nobody is told at once.
+    var quiet: Set<RecmanCourseKey> = []
+    /// The lists a sync asked for and has not got yet, and the new lectures in those it got: announced together at the end.
+    var synced: Set<RecmanCourseKey> = []
+    var published = 0
+    /// The lesson whose link was asked for while a lecture was being opened, which goes first.
+    var pendingLink: String?
+    /// Refreshes of that kind in a row that Polimi did not answer.
+    var unanswered = 0
+    /// The network is being asked whether an automatic refresh may go on.
+    var followUp: Task<Void, Never>?
+    /// The lessons a tick will take off the Watchlist once it is saved, unless the user chooses again meanwhile.
+    var removals: [String: UInt64] = [:]
+    var lastRemoval: UInt64 = 0
+    var keys: (courses: [RemoteCourseSummary], keys: [Int64: RecmanCourseKey]) = ([], [:])
+}
+
+extension BeepbarEngine {
+    /// A list younger than this is not asked for again (4.0.x `freshness`).
+    static let recordingsFreshness: TimeInterval = 300
+    /// From which refresh in a row that nobody asked for the page says that Polimi does not answer (4.0.x `automaticFailuresBeforeBanner`).
+    static let recordingsQuietFailures = 3
+
+    // MARK: Identity
+
+    /// Every publish: the recordings on screen are always those of the account, the site and the switch as they stand.
+    func reconcileRecordings() {
+        guard platform.recordings != nil else { return }
+        defer {
+            state.recordings.isEnabled = areRecordingsOn
+            if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
+        }
+        let identity = wantedRecordingsIdentity
+        guard identity != recordingsRuntime.identity else { return }
+        stopRecordingsWork()
+        state.recordings = RecordingsSnapshot()
+        recordingsRuntime.playback = nil
+        recordingsRuntime.checkpoints.forget() // never written for another account
+        recordingsRuntime.links.removeAll()
+        recordingsRuntime.email = nil
+        (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
+        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        recordingsRuntime.identity = identity
+        recordingsRuntime.cacheLoaded = false
+        guard let identity else { return }
+        if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
+        recordingsRuntime.lastOwner = identity.owner
+        loadStudy(owner: identity.owner)
+    }
+
+    private var areRecordingsOn: Bool {
+        courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected && platform.settings.value(RecordingsKey.enabled) != .bool(false)
+    }
+
+    /// `nil` until Moodle has vouched for the account, in this process or for this very token before: nothing personal is
+    /// read or written for nobody. `account.userID` is not enough, it can still name the previous person.
+    private var wantedRecordingsIdentity: RecordingsIdentity? {
+        let saved = recordingsRuntime.savedOwner.flatMap { $0.stamp.account == state.account.accountEpoch && $0.stamp.site == courseSite.id && $0.stamp.authorization == ownership.generation ? $0.owner : nil }
+        guard areRecordingsOn, let owner = validatedIdentity?.owner ?? saved else { return nil }
+        return RecordingsIdentity(owner: Int(owner.userID), site: courseSite.id)
+    }
+
+    /// Whatever is going on ends without a result. What it was asked to write is written.
+    private func stopRecordingsWork() {
+        recordingsRuntime.epoch += 1
+        recordingsRuntime.queue = []
+        recordingsRuntime.running = nil
+        recordingsRuntime.isFindingStream = false
+        state.recordings.link = nil
+        recordingsRuntime.retry?.cancel()
+        recordingsRuntime.retry = nil
+        if let worker = recordingsRuntime.worker {
+            worker.cancel()
+            recordingsRuntime.retired = worker
+            recordingsRuntime.worker = nil
+        }
+        closeRecordingsBrowser()
+    }
+
+    /// Makes room for a stream and returns the lists still to read. The browser stays.
+    func interruptRecordings() -> [RecmanCourseKey] {
+        let lists = (recordingsRuntime.running.map { [$0] } ?? []) + recordingsRuntime.queue
+        let browser = recordingsRuntime.browser
+        recordingsRuntime.browser = nil
+        stopRecordingsWork()
+        recordingsRuntime.browser = browser
+        return lists
+    }
+
+    /// After a search for a stream that nobody waits for any more.
+    func resumeLists(_ lists: [RecmanCourseKey]) {
+        closeRecordingsBrowser()
+        enqueueRecordings(lists, force: true)
+    }
+
+    private func closeRecordingsBrowser() {
+        guard let browser = recordingsRuntime.browser else { return }
+        recordingsRuntime.browser = nil
+        let earlier = recordingsRuntime.closing
+        recordingsRuntime.closing = Task { @PageActor in
+            await earlier?.value
+            browser.close()
+        }
+    }
+
+    func stopRecordings() async {
+        leavePlayback(closes: false)
+        saveAgain() // the last chance
+        recordingsRuntime.followUp?.cancel()
+        stopRecordingsWork()
+        await settleRecordings()
+    }
+
+    /// Returns when nothing asked for so far is going on any more.
+    func settleRecordings() async {
+        await recordingsRuntime.followUp?.value
+        while let worker = recordingsRuntime.worker { await worker.value }
+        await recordingsRuntime.retired?.value
+        await recordingsRuntime.closing?.value
+        // One write can ask for another: what is done is also seen.
+        var last: Task<Void, Never>?
+        while let write = recordingsRuntime.writes, write != last {
+            await write.value
+            last = write
+        }
+        last = nil
+        while let cleanup = recordingsRuntime.cleanup, cleanup != last {
+            await cleanup.value
+            last = cleanup
+        }
+        await recordingsRuntime.vault?.settle()
+        await recordingsRuntime.cache?.settle()
+    }
+
+    /// The session, the lists, what was seen and the progress go: the user switched the recordings off, signed out or
+    /// is somebody else. The Watchlist and the added lessons stay, under their own account.
+    /// Called before the engine forgets the account itself.
+    func forgetRecordings() {
+        forgetRecordings(owner: recordingsOwner)
+    }
+
+    private var recordingsOwner: Int? {
+        recordingsRuntime.lastOwner ?? storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity)
+            .flatMap { $0.siteID == MoodleSite.polimi.id ? Int($0.userID) : nil }
+    }
+
+    /// `keepsPlaces`: they belong to the account, not to the switch.
+    private func forgetRecordings(owner: Int?, keepsPlaces: Bool = false) {
+        guard let recordings = platform.recordings else { return }
+        let settings = platform.settings
+        // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
+        settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+        settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
+        settings.set(nil, for: RecordingsKey.summaries)
+        settings.set(nil, for: RecordingsKey.expiryNotice)
+        if !keepsPlaces { settings.set(nil, for: RecordingsKey.resume) }
+        let namespace = UUID()
+        let previous = recordingsHistory()
+        settings.set(.string(namespace.uuidString), for: RecordingsKey.historyNamespace)
+        settings.set(.bool(true), for: RecordingsKey.historyDeletionPending)
+        previous?.invalidate()
+        let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
+        recordingsRuntime.history = current
+        recordingsRuntime.checkpoints.forget() // part of what is forgotten
+        if let owner { forgetAddedProgress(owner: owner) }
+        discardRecordingsSession()
+        discardCachedListings()
+        deleteObsoleteHistory(after: previous, keeping: current)
+    }
+
+    /// At launch: what a deletion that failed, or was cut off by the end of the process, left on the disk (4.0.x, #200).
+    /// Nobody may ever sign in again to have it done later.
+    func retryRecordingsDeletions() {
+        guard platform.recordings != nil else { return }
+        let settings = platform.settings
+        if settings.value(RecordingsKey.sessionDiscarded) == .bool(true), let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
+        if settings.value(RecordingsKey.listingsDeletionPending) == .bool(true) { discardCachedListings() }
+        if settings.value(RecordingsKey.historyDeletionPending) == .bool(true), let history = recordingsHistory() {
+            deleteObsoleteHistory(after: nil, keeping: history)
+        }
+    }
+
+    /// Each deletion after the one before. Its flag goes only once the files are gone.
+    private func cleanUpRecordings(_ work: @escaping @Sendable (isolated BeepbarEngine) async -> Void) {
+        let earlier = recordingsRuntime.cleanup
+        intake.beginWork()
+        recordingsRuntime.cleanup = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            await earlier?.value
+            guard let self else { return }
+            await work(self)
+        }
+    }
+
+    private func deleteObsoleteHistory(after previous: RecordingsSeenHistory?, keeping current: RecordingsSeenHistory) {
+        cleanUpRecordings { engine in
+            // Its files are obsolete too: what fails here is tried again below.
+            try? await previous?.invalidateAndDelete()
+            do { try await current.removeObsoleteFiles() } catch { return engine.platform.log.log(.error, "obsolete recording history not deleted") }
+            guard engine.recordingsRuntime.history === current else { return }
+            engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending)
+        }
+    }
+
+    private func discardRecordingsSession() {
+        guard let vault = recordingsVault() else { return }
+        confirmDiscard(vault.discard(), of: vault)
+    }
+
+    private func confirmDiscard(_ deletion: Task<RecmanSessionVault.DeleteOutcome, Never>, of vault: RecmanSessionVault) {
+        let epoch = vault.epoch
+        cleanUpRecordings { engine in
+            let outcome = await deletion.value
+            if case .failed(let type) = outcome { engine.platform.log.log(.error, "saved Polimi session not deleted: \(type)") }
+            // A newer discard has a deletion of its own.
+            if outcome == .deleted, vault.epoch == epoch { engine.platform.settings.set(nil, for: RecordingsKey.sessionDiscarded) }
+        }
+    }
+
+    private func discardCachedListings() {
+        let (settings, log) = (platform.settings, platform.log)
+        recordingsCache()?.discard { deleted in
+            if deleted { settings.set(nil, for: RecordingsKey.listingsDeletionPending) } else { log.log(.error, "saved recording lists not deleted") }
+        }
+    }
+
+    private func recordingsVault() -> RecmanSessionVault? {
+        if recordingsRuntime.vault == nil { recordingsRuntime.vault = platform.recordings.map { RecmanSessionVault(storage: $0.session) } }
+        return recordingsRuntime.vault
+    }
+
+    private func recordingsCache() -> RecordingsListingCache? {
+        if recordingsRuntime.cache == nil { recordingsRuntime.cache = platform.recordings.map { RecordingsListingCache(storage: $0.listings) } }
+        return recordingsRuntime.cache
+    }
+
+    private func recordingsHistory() -> RecordingsSeenHistory? {
+        if recordingsRuntime.history == nil, let recordings = platform.recordings {
+            var namespace: UUID?
+            if case .string(let saved)? = platform.settings.value(RecordingsKey.historyNamespace) { namespace = UUID(uuidString: saved) }
+            recordingsRuntime.history = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
+        }
+        return recordingsRuntime.history
+    }
+
+    // MARK: Commands
+
+    func perform(_ command: RecordingsCommand) -> CourseOutcome {
+        guard platform.recordings != nil else { return .rejected(.unsupported) }
+        if case .setEnabled(let on) = command { return setRecordingsEnabled(on) }
+        guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
+        switch command {
+        case .setEnabled: break
+        case .signIn: return beginRecordingsSignIn()
+        case .refresh(let ids, let force):
+            let keys = ids.isEmpty ? selectedArchives : ids.compactMap { recordingsKeys[$0] }
+            guard state.recordings.access != .signingIn else { return .rejected(.busy) }
+            enqueueRecordings(keys, force: force)
+        case .markSeen(let id):
+            guard let key = recordingsKeys[id] else { return .rejected(.notFound) }
+            acknowledgeRecordings(state.recordings.listings[key]?.recordings?.map(\.id) ?? [], in: key)
+        case .setDone(let id, let done, let leaves): return setDone(id, done, leavesWatchlist: leaves)
+        case .setAllDone(let id, let done): return setAllDone(courseID: id, done)
+        case .setWatchlisted(let id, let courseID, let on): return setWatchlisted(id, courseID: courseID, on)
+        case .addLesson(let link, let title, let courseID): return addLesson(link: link, title: title, courseID: courseID)
+        case .deleteLesson(let id):
+            guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
+            if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
+            return changeAdded { $0.remove(id: lesson.id) }
+        case .findLink(let id): return findLink(id)
+        case .play(let id, let courseID): return play(id, courseID: courseID)
+        case .report(let kind, let stream, let position, let duration): _ = report(kind, streamID: stream, position: position, duration: duration)
+        case .playbackFailed(let cause, let stream, let position): return playbackFailed(cause, streamID: stream, position: position)
+        }
+        return CourseOutcome()
+    }
+
+    /// What `submit` can already say from the last snapshot.
+    nonisolated func refusal(of command: RecordingsCommand) -> EngineStatus? {
+        guard platform.recordings != nil else { return .unsupported }
+        let current = snapshot()
+        guard current.account.state != .notConnected else { return .notSignedIn }
+        switch command {
+        // Said at the call: the host asks for the sign-in then.
+        case .play(let id, _), .findLink(let id): return current.recordings.refusal(ofLesson: id)
+        default: break
+        }
+        guard case .addLesson(let link, let title, let courseID) = command else { return nil }
+        if let courseID, !current.courses.courses.contains(where: { $0.id == courseID }) { return .notFound }
+        var added = current.recordings.added
+        do { _ = try added.add(link: link, title: title, courseName: "", courseID: courseID) }
+        catch ManualWebexLessons.AddError.duplicate { return .busy }
+        catch { return .invalidArgument }
+        return current.recordings.canAddLessons ? nil : .state
+    }
+
+    private func setRecordingsEnabled(_ on: Bool) -> CourseOutcome {
+        let wasOn = platform.settings.value(RecordingsKey.enabled) != .bool(false)
+        guard on != wasOn else { return CourseOutcome() }
+        if on {
+            guard courseSite.id == MoodleSite.polimi.id else { return .rejected(.state) }
+            guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
+            guard validatedIdentity != nil else { return .rejected(.state) }
+            platform.settings.set(.bool(true), for: RecordingsKey.enabled)
+            reconcileRecordings()
+            return beginRecordingsSignIn()
+        }
+        leavePlayback(closes: true)
+        platform.settings.set(.bool(false), for: RecordingsKey.enabled)
+        forgetRecordings(owner: recordingsOwner, keepsPlaces: true)
+        reconcileRecordings()
+        return CourseOutcome()
+    }
+
+    /// The archive's name of each course, worked out once per course list: it takes regular expressions.
+    var recordingsKeys: [Int64: RecmanCourseKey] {
+        if recordingsRuntime.keys.courses != courseRuntime.list {
+            recordingsRuntime.keys = (courseRuntime.list, Dictionary(courseRuntime.list.compactMap { course in RecmanCourseKey(course: course).map { (course.id, $0) } },
+                                                                     uniquingKeysWith: { first, _ in first }))
+        }
+        return recordingsRuntime.keys.keys
+    }
+
+    private var selectedArchives: [RecmanCourseKey] { state.courses.courses.filter(\.isEnabled).compactMap { recordingsKeys[$0.id] } }
+
+    // MARK: Session
+
+    private func beginRecordingsSignIn() -> CourseOutcome {
+        guard state.recordings.access != .signingIn else { return .rejected(.busy) }
+        // The saved session has just been refused: trying it again would only cost time.
+        let isFresh = state.recordings.access == .needsSignIn
+        stopLoading()
+        stopRecordingsWork()
+        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        // Who starts the sign-in knows that the session is over, also when nothing comes of it.
+        if isFresh { changeExpiryNotice(RecordingsSessionExpiryNotice.afterUserStartedSignIn) }
+        // Also between two attempts, when nothing is being asked: the next one has just been cancelled.
+        if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { stopPlayback(Self.signInToPlay) }
+        state.recordings.access = .signingIn
+        state.recordings.signInProblem = nil
+        startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
+        return CourseOutcome()
+    }
+
+    private func signInToArchive(epoch: UInt64, fresh: Bool) async {
+        guard let browser = await openRecordingsBrowser(epoch: epoch, cookies: fresh ? [] : nil) else { return }
+        do { try await browser.signIn() } catch {
+            guard epoch == recordingsRuntime.epoch else { return }
+            state.recordings.access = .needsSignIn
+            // Closing the window is the user's way to give up: nothing to say about that.
+            state.recordings.signInProblem = error is CancellationError ? nil : RecordingsProblem(error)
+            closeRecordingsBrowser()
+            publish([.recordings], rejection: nil)
+            return
+        }
+        guard epoch == recordingsRuntime.epoch else { return }
+        state.recordings.access = .ready
+        recordingsRuntime.browserHasSession = true
+        sessionWorks()
+        await saveRecordingsSession(browser, epoch: epoch)
+        guard epoch == recordingsRuntime.epoch else { return }
+        queueRecordings(selectedArchives, force: true)
+        publish([.recordings], rejection: nil)
+        await drainRecordings(epoch: epoch)
+    }
+
+    /// A browser with the saved session in it. `nil` when the work is over: somebody else's now, or nobody has signed in.
+    /// `mayBeEmpty`: also without a session, for a lesson that has its own Webex link.
+    func openRecordingsBrowser(epoch: UInt64, cookies given: [HTTPCookie]?, mayBeEmpty: Bool = false) async -> (any RecordingsBrowser)? {
+        guard let recordings = platform.recordings else { return nil }
+        let cookies: [HTTPCookie]
+        if let given { cookies = given } else { cookies = await savedRecordingsCookies(epoch: epoch) }
+        guard epoch == recordingsRuntime.epoch else { return nil }
+        // Without a session every request would end at the sign-in: no browser for that.
+        if cookies.isEmpty, state.recordings.access != .signingIn, !mayBeEmpty {
+            sessionLapsed()
+            return nil
+        }
+        let browser = await recordings.makeBrowser()
+        guard epoch == recordingsRuntime.epoch else { await browser.close(); return nil }
+        recordingsRuntime.browser = browser
+        recordingsRuntime.browserHasSession = !cookies.isEmpty
+        await browser.open(cookies: cookies)
+        return epoch == recordingsRuntime.epoch ? browser : nil
+    }
+
+    private func savedRecordingsCookies(epoch: UInt64) async -> [HTTPCookie] {
+        guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return [] }
+        if platform.settings.value(RecordingsKey.sessionDiscarded) == .bool(true) {
+            discardRecordingsSession()
+            return []
+        }
+        let outcome = await vault.load(now: platform.clock.now()).value
+        guard epoch == recordingsRuntime.epoch else { return [] }
+        switch outcome {
+        case .none: return []
+        case .unreadable:
+            platform.log.log(.error, "saved Polimi session not readable")
+            return []
+        case .undecodable:
+            discardRecordingsSession()
+            return []
+        case .session(let saved):
+            guard saved.ownerUserID == owner else {
+                platform.log.log(.info, "saved Polimi session of another account dropped")
+                forgetRecordings(owner: saved.ownerUserID)
+                return []
+            }
+            return saved.cookies
+        }
+    }
+
+    func saveRecordingsSession(_ browser: any RecordingsBrowser, epoch: UInt64) async {
+        guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return }
+        let vaultEpoch = vault.epoch
+        let cookies = await browser.cookies()
+        // After a page that needed the session there are some: none means that the host did not answer.
+        guard !cookies.isEmpty else { return }
+        // The vault refuses by itself what was discarded meanwhile; this only spares it the work.
+        guard epoch == recordingsRuntime.epoch else { return }
+        switch await vault.save(cookies, ownerUserID: owner, email: nil, keepingFileEmail: true, epoch: vaultEpoch, now: platform.clock.now()).value {
+        case .saved, .unchanged:
+            if vault.epoch == vaultEpoch { platform.settings.set(nil, for: RecordingsKey.sessionDiscarded) }
+        case .stale: break
+        case .failed(let type): platform.log.log(.error, "Polimi session not saved: \(type)")
+        }
+    }
+
+    /// Nothing more can be read until the user signs in. The caller publishes.
+    func sessionLapsed() {
+        state.recordings.access = .needsSignIn
+        stopLoading()
+        recordingsRuntime.queue = []
+        recordingsRuntime.running = nil
+        closeRecordingsBrowser()
+        let expiry = recordingsRuntime.synced.isEmpty ? [] : announceExpiry()
+        publish([.recordings] + endSynced(recordingsRuntime.synced) + expiry, rejection: nil)
+    }
+
+    private var expiryNotice: RecordingsSessionExpiryNotice.Record? {
+        guard case .data(let data)? = platform.settings.value(RecordingsKey.expiryNotice) else { return nil }
+        return try? JSONDecoder().decode(RecordingsSessionExpiryNotice.Record.self, from: data)
+    }
+
+    private func changeExpiryNotice(_ change: (RecordingsSessionExpiryNotice.Record?, Int) -> RecordingsSessionExpiryNotice.Record?) {
+        guard let owner = recordingsRuntime.identity?.owner else { return }
+        let (old, new) = (expiryNotice, change(expiryNotice, owner))
+        guard new != old, let new, let data = try? JSONEncoder().encode(new) else { return }
+        platform.settings.set(.data(data), for: RecordingsKey.expiryNotice)
+    }
+
+    /// The archive answered: the next time it wants a sign-in is news.
+    private func sessionWorks() {
+        changeExpiryNotice { RecordingsSessionExpiryNotice.afterSignIn(owner: $1) }
+    }
+
+    /// Once per expiry, and never to who had no session (4.0.x, #295).
+    private func announceExpiry() -> [EngineEvent] {
+        guard RecordingsSessionExpiryNotice.shouldNotify(for: .needsSignIn(newlyPublished: 0), record: expiryNotice, owner: recordingsRuntime.identity?.owner,
+                                                         notificationsEnabled: state.settings.notificationsEnabled) else { return [] }
+        changeExpiryNotice(RecordingsSessionExpiryNotice.afterNotified)
+        return notifyRecordings(.recordingsSignInExpired)
+    }
+
+    /// The sync got its answer for `keys`. With the last one, all it found is announced at once (4.0.x, #190).
+    private func endSynced(_ keys: some Sequence<RecmanCourseKey>) -> [EngineEvent] {
+        guard !recordingsRuntime.synced.isEmpty else { return [] }
+        recordingsRuntime.synced.subtract(Array(keys))
+        guard recordingsRuntime.synced.isEmpty else { return [] }
+        defer { recordingsRuntime.published = 0 }
+        return recordingsRuntime.published > 0 ? notifyRecordings(.newRecordings, count: recordingsRuntime.published) : []
+    }
+
+    private func stopLoading() {
+        for key in state.recordings.listings.keys { state.recordings.listings[key]?.isLoading = false }
+    }
+
+    // MARK: Lists
+
+    /// After a sync that reached WeBeep (`RecordingsSyncPolicy`). Apart from the run: it changes neither its outcome nor its end.
+    /// Returns the events for the caller to publish.
+    @discardableResult func refreshRecordings(after outcome: RunOutcome, trigger: RunTrigger) -> [EngineEvent] {
+        if recordingsRuntime.identity != nil, state.recordings.access == .needsSignIn {
+            // One sign-in at a time: WeBeep's comes first.
+            return outcome == .serviceFailure(.authenticationExpired) || outcome == .credentialUnavailable ? [] : announceExpiry()
+        }
+        switch outcome {
+        case .completed, .serviceFailure(.serviceUnavailable), .serviceFailure(.incompatibleResponse): break
+        default: return []
+        }
+        guard trigger == .automatic, state.settings.dataSaver else {
+            enqueueSynced(force: trigger == .manual)
+            return []
+        }
+        // The network can have changed while the run went.
+        guard let identity = recordingsRuntime.identity, state.recordings.access == .ready else { return [] }
+        let network = platform.network
+        recordingsRuntime.followUp?.cancel()
+        intake.beginWork()
+        recordingsRuntime.followUp = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            let now = await network.current()
+            guard !Task.isCancelled else { return }
+            await self?.refreshRecordings(on: now, for: identity)
+        }
+        return []
+    }
+
+    private func enqueueSynced(force: Bool) {
+        let keys = selectedArchives
+        enqueueRecordings(keys, force: force, quiet: true)
+        recordingsRuntime.synced.formUnion(keys.filter { $0 == recordingsRuntime.running || recordingsRuntime.queue.contains($0) })
+    }
+
+    private func refreshRecordings(on network: NetworkSnapshot, for identity: RecordingsIdentity) {
+        guard identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) else { return }
+        enqueueSynced(force: false)
+        publish([.recordings], rejection: nil)
+    }
+
+    /// Also when a page that shows them appears.
+    func enqueueRecordings(_ keys: [RecmanCourseKey], force: Bool, quiet: Bool = false) {
+        guard state.recordings.access == .ready, !state.isShutDown else { return }
+        queueRecordings(keys, force: force, quiet: quiet)
+        guard recordingsRuntime.worker == nil, !recordingsRuntime.queue.isEmpty else { return }
+        startRecordingsWorker { engine, epoch in
+            await engine.showCachedListings(epoch: epoch)
+            guard await engine.openRecordingsBrowser(epoch: epoch, cookies: nil) != nil else { return }
+            await engine.drainRecordings(epoch: epoch)
+        }
+    }
+
+    /// The asked ones come first, those with nothing to show before the others.
+    private func queueRecordings(_ keys: [RecmanCourseKey], force: Bool, quiet: Bool = false) {
+        if !quiet { recordingsRuntime.quiet.subtract(keys) }
+        var wanted: [RecmanCourseKey] = []
+        for key in keys where !wanted.contains(key) && key != recordingsRuntime.running && (force || isStale(key)) { wanted.append(key) }
+        if quiet { recordingsRuntime.quiet.formUnion(wanted.filter { !recordingsRuntime.queue.contains($0) }) }
+        let first = wanted.first
+        let isEmpty: (RecmanCourseKey) -> Bool = { $0 == first || self.state.recordings.listings[$0]?.recordings == nil }
+        wanted = wanted.filter(isEmpty) + wanted.filter { !isEmpty($0) }
+        recordingsRuntime.queue = wanted + recordingsRuntime.queue.filter { !wanted.contains($0) }
+        for key in wanted {
+            state.recordings.listings[key, default: CourseRecordings()].isLoading = true
+            state.recordings.listings[key]?.problem = nil
+        }
+    }
+
+    private func isStale(_ key: RecmanCourseKey) -> Bool {
+        guard let listing = state.recordings.listings[key], !listing.isCached, listing.problem != .unavailable, listing.problem != .historyUnavailable,
+              let updatedAt = listing.updatedAt else { return true }
+        return platform.clock.now().timeIntervalSince(updatedAt) > Self.recordingsFreshness
+    }
+
+    func startRecordingsWorker(_ work: @escaping @Sendable (isolated BeepbarEngine, UInt64) async -> Void) {
+        let epoch = recordingsRuntime.epoch
+        let previous = recordingsRuntime.retired
+        intake.beginWork()
+        recordingsRuntime.worker = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            // One browser at a time: the one before has been told to end.
+            await previous?.value
+            await self?.runRecordings(epoch, work)
+        }
+    }
+
+    private func runRecordings(_ epoch: UInt64, _ work: @Sendable (isolated BeepbarEngine, UInt64) async -> Void) async {
+        guard epoch == recordingsRuntime.epoch else { return }
+        await work(self, epoch)
+        guard epoch == recordingsRuntime.epoch else { return }
+        recordingsRuntime.worker = nil
+        findPendingLink()
+        // Asked for while the session was being saved.
+        if !recordingsRuntime.queue.isEmpty { enqueueRecordings([], force: false) }
+    }
+
+    /// The lists of the last launch, so that the pages are not empty while the archive answers.
+    private func showCachedListings(epoch: UInt64) async {
+        guard !recordingsRuntime.cacheLoaded, let identity = recordingsRuntime.identity, let cache = recordingsCache() else { return }
+        recordingsRuntime.cacheLoaded = true
+        if platform.settings.value(RecordingsKey.listingsDeletionPending) == .bool(true) { return discardCachedListings() }
+        let entries = await cache.load(owner: identity.owner, site: identity.site)
+        guard epoch == recordingsRuntime.epoch, !entries.isEmpty else { return }
+        for entry in entries where state.recordings.listings[entry.key]?.recordings == nil {
+            state.recordings.listings[entry.key, default: CourseRecordings()].recordings = entry.recordings
+            state.recordings.listings[entry.key]?.updatedAt = entry.updatedAt
+            state.recordings.listings[entry.key]?.isCached = true
+        }
+        publish([.recordings], rejection: nil)
+    }
+
+    func drainRecordings(epoch: UInt64) async {
+        var succeeded = false, reopened = false
+        while epoch == recordingsRuntime.epoch, let browser = recordingsRuntime.browser, !recordingsRuntime.queue.isEmpty {
+            let key = recordingsRuntime.queue.removeFirst()
+            recordingsRuntime.running = key
+            do {
+                let recordings = try await browser.recordings(for: key)
+                guard epoch == recordingsRuntime.epoch else { return }
+                await record(recordings, for: key, epoch: epoch)
+                guard epoch == recordingsRuntime.epoch else { return }
+                succeeded = true
+            } catch {
+                guard epoch == recordingsRuntime.epoch else { return }
+                if case RecmanBrowserError.needsSignIn = error {
+                    // A browser that died took its cookies with it: once, the saved session gets another try.
+                    guard !reopened else { return sessionLapsed() }
+                    reopened = true
+                    closeRecordingsBrowser()
+                    guard await openRecordingsBrowser(epoch: epoch, cookies: nil) != nil else { return }
+                    recordingsRuntime.queue.insert(key, at: 0)
+                    continue
+                }
+                fail(key, RecordingsProblem(error))
+            }
+            recordingsRuntime.running = nil
+            // Those that still wait are in the queue; a list that was not read has nothing to announce.
+            let answered = recordingsRuntime.synced.subtracting(recordingsRuntime.queue)
+            publish([.recordings] + endSynced(answered), rejection: nil)
+        }
+        guard epoch == recordingsRuntime.epoch else { return }
+        if succeeded, let browser = recordingsRuntime.browser { await saveRecordingsSession(browser, epoch: epoch) }
+        guard epoch == recordingsRuntime.epoch else { return }
+        // Nothing stays in memory for a list that has been read.
+        closeRecordingsBrowser()
+    }
+
+    /// What was on screen stays. When Polimi does not answer, the others would only wait for the same time limit.
+    private func fail(_ key: RecmanCourseKey, _ problem: RecordingsProblem) {
+        platform.log.log(.error, "recordings not read: \(problem.rawValue)")
+        let failed = problem == .unavailable ? [key] + recordingsRuntime.queue : [key]
+        if problem == .unavailable {
+            recordingsRuntime.queue = []
+            if recordingsRuntime.quiet.contains(key) { recordingsRuntime.unanswered += 1 }
+        }
+        for key in failed {
+            // One time limit after a sync is noise, not news.
+            let isQuiet = problem == .unavailable && recordingsRuntime.quiet.contains(key) && recordingsRuntime.unanswered < Self.recordingsQuietFailures
+            if !isQuiet { state.recordings.listings[key]?.problem = problem }
+            recordingsRuntime.quiet.remove(key)
+            state.recordings.listings[key]?.isLoading = recordingsRuntime.queue.contains(key)
+        }
+    }
+
+    /// The list, what was seen and the progress appear together: never a list with nobody's progress.
+    private func record(_ recordings: [RecmanRecording], for key: RecmanCourseKey, epoch: UInt64) async {
+        guard let identity = recordingsRuntime.identity, let history = recordingsHistory() else { return }
+        let cacheEpoch = recordingsCache()?.epoch
+        let snapshot: RecordingsHistorySnapshot
+        do {
+            var read: RecordingsHistorySnapshot
+            var revision: UInt64
+            repeat {
+                revision = recordingsRuntime.revision
+                read = try await history.seenAndProgress(owner: identity.owner, key: key, ids: recordings.map(\.id), legacy: .init(ids: [], baselines: []))
+                guard epoch == recordingsRuntime.epoch else { return }
+            } while revision != recordingsRuntime.revision
+            snapshot = read
+        } catch {
+            guard epoch == recordingsRuntime.epoch else { return }
+            return fail(key, .historyUnavailable)
+        }
+        recordingsRuntime.unanswered = 0
+        recordingsRuntime.quiet.remove(key)
+        sessionWorks()
+        if recordingsRuntime.synced.contains(key) {
+            recordingsRuntime.published += RecordingsSyncPolicy.newlyPublishedCount(
+                previousIDs: state.recordings.listings[key]?.recordings.map { Set($0.map(\.id)) }, currentIDs: Set(recordings.map(\.id)),
+                seenIDs: snapshot.seen, isBaseline: false, storedTotal: state.recordings.summaries[key]?.total)
+        }
+        let now = platform.clock.now()
+        state.recordings.listings[key] = CourseRecordings(
+            recordings: recordings, seenIDs: snapshot.seen, isLoading: recordingsRuntime.queue.contains(key), updatedAt: now)
+        for recording in recordings { state.recordings.progress[RecordingsStudyState.identity(recording)] = snapshot.progress[recording.id] ?? .untouched }
+        if let cacheEpoch { recordingsCache()?.store(recordings, for: key, updatedAt: now, owner: identity.owner, site: identity.site, epoch: cacheEpoch) }
+        updateSummary(key)
+        _ = changeStudy { $0.reconcile(recordings, for: key) }
+    }
+
+    // MARK: Seen and done
+
+    private func writeHistory(_ write: @escaping @Sendable (isolated BeepbarEngine, RecordingsSeenHistory, Int) async -> Void) {
+        guard let history = recordingsHistory(), let owner = recordingsRuntime.identity?.owner else { return }
+        let previous = recordingsRuntime.writes
+        intake.beginWork()
+        recordingsRuntime.writes = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            await previous?.value
+            guard let self else { return }
+            await write(self, history, owner)
+        }
+    }
+
+    /// Whether what `history` said may still be shown.
+    private func isCurrent(_ history: RecordingsSeenHistory, _ owner: Int) -> Bool {
+        recordingsRuntime.history === history && recordingsRuntime.identity?.owner == owner
+    }
+
+    private func historyWorks(for key: RecmanCourseKey) {
+        if state.recordings.listings[key]?.problem == .historyUnavailable { state.recordings.listings[key]?.problem = nil }
+    }
+
+    func acknowledgeRecordings(_ ids: [String], in key: RecmanCourseKey) {
+        guard let seen = state.recordings.listings[key]?.seenIDs else { return }
+        let new = ids.filter { !seen.contains($0) }
+        guard !new.isEmpty else { return }
+        writeHistory { engine, history, owner in
+            do { try await history.acknowledge(owner: owner, key: key, ids: new, legacy: .init(ids: [], baselines: [])) } catch {
+                guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
+                engine.platform.log.log(.error, "seen recordings not saved")
+                engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable
+                engine.publish([.recordings], rejection: nil)
+                return
+            }
+            guard engine.isCurrent(history, owner) else { return }
+            engine.recordingsRuntime.revision += 1
+            engine.historyWorks(for: key)
+            engine.state.recordings.listings[key]?.seenIDs?.formUnion(new)
+            engine.updateSummary(key)
+            engine.publish([.recordings], rejection: nil)
+        }
+    }
+
+    private func setDone(_ identity: String, _ done: Bool, leavesWatchlist: Bool) -> CourseOutcome {
+        if !done {
+            forgetCrossing([identity])
+        }
+        if let lesson = addedLesson(identity) {
+            return changeAdded { lessons in
+                var lesson = lesson
+                lesson.progress = RecordingWatchProgress.setManual(lesson.progress, done: done)
+                if done, leavesWatchlist, lesson.courseID != nil { lesson.isWatchlisted = false }
+                lessons.replace(lesson)
+            }
+        }
+        guard let recording = state.recordings.recording(identity),
+              let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return .rejected(.notFound) }
+        let removal = done && leavesWatchlist ? planRemoval(identity) : nil
+        write([recording], in: key, event: .manual(done: done)) { engine in
+            if let removal { engine.takeOffWatchlist(identity, removal) }
+        }
+        return CourseOutcome()
+    }
+
+    /// All of the course or nothing: the added lessons follow once the archive's are saved.
+    private func setAllDone(courseID: Int64, _ done: Bool) -> CourseOutcome {
+        guard let key = recordingsKeys[courseID] else { return .rejected(.notFound) }
+        // A list of the last launch can lack lectures: «all» must be all of them.
+        guard let listing = state.recordings.listings[key], !listing.isCached, let recordings = listing.recordings else { return .rejected(.state) }
+        if !done { forgetCrossing(recordings.map(RecordingsStudyState.identity)) }
+        write(recordings, in: key, event: .manual(done: done)) { engine in
+            let ids = Set(engine.state.recordings.visibleLessons.recordings(courseID: courseID).map(\.id))
+            guard !ids.isEmpty else { return }
+            _ = engine.changeAdded { lessons in
+                for var lesson in lessons.lessons where ids.contains(lesson.id) {
+                    lesson.progress = RecordingWatchProgress.setManual(lesson.progress, done: done)
+                    lessons.replace(lesson)
+                }
+            }
+        }
+        return CourseOutcome()
+    }
+
+    /// They are not done any more: only passing the end again makes them so, and until then they stay on the Watchlist.
+    private func forgetCrossing(_ identities: [String]) {
+        if let playing = recordingsRuntime.playback?.identity, identities.contains(playing) { recordingsRuntime.playback?.session.resetCrossing() }
+        for identity in identities {
+            recordingsRuntime.checkpoints.unticked[identity] = recordingsRuntime.checkpoints.count
+            recordingsRuntime.removals[identity] = nil
+        }
+    }
+
+    /// The Watchlist changes once the tick is saved. What the user chooses for this lesson meanwhile is newer (4.0.x `pendingWatchlistTickRemoval`).
+    func planRemoval(_ identity: String) -> UInt64 {
+        recordingsRuntime.lastRemoval += 1
+        recordingsRuntime.removals[identity] = recordingsRuntime.lastRemoval
+        return recordingsRuntime.lastRemoval
+    }
+
+    func takeOffWatchlist(_ identity: String, _ removal: UInt64) {
+        guard recordingsRuntime.removals[identity] == removal else { return }
+        recordingsRuntime.removals[identity] = nil
+        _ = changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+    }
+
+    func updateAdded(_ id: String, _ change: (inout ManualWebexLesson) -> Void) {
+        _ = changeAdded { lessons in
+            guard var lesson = lessons.lessons.first(where: { $0.id == id }) else { return }
+            change(&lesson)
+            lessons.replace(lesson)
+        }
+    }
+
+    /// `failed`: instead of showing it as a problem of the course.
+    func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, failed: (@Sendable (isolated BeepbarEngine) -> Void)? = nil, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
+        writeHistory { engine, history, owner in
+            let results: [RecordingProgressResult]
+            do { results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: event) } catch {
+                guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
+                if let failed { return failed(engine) }
+                engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable
+                engine.publish([.recordings], rejection: nil)
+                return
+            }
+            guard engine.isCurrent(history, owner) else { return }
+            engine.recordingsRuntime.revision += 1
+            engine.historyWorks(for: key)
+            for (recording, result) in zip(recordings, results) { engine.state.recordings.progress[RecordingsStudyState.identity(recording)] = result.entry ?? .untouched }
+            engine.updateSummary(key)
+            let done = zip(recordings, results).filter { $1.entry?.isCompleted == true }.map(\.0)
+            if !done.isEmpty {
+                engine.dropCompletedNext(done, in: key)
+                engine.acknowledgeRecordings(done.map(\.id), in: key)
+            }
+            then(engine)
+            engine.publish([.recordings], rejection: nil)
+        }
+    }
+
+    private func updateSummary(_ key: RecmanCourseKey) {
+        guard let listing = state.recordings.listings[key], !listing.isCached, let recordings = listing.recordings else { return }
+        var entries: [String: RecordingWatchEntry] = [:]
+        for recording in recordings { entries[recording.id] = state.recordings.progress[RecordingsStudyState.identity(recording)] }
+        let new = listing.seenIDs.map { seen in recordings.count { !seen.contains($0.id) && entries[$0.id]?.isCompleted != true } }
+        saveSummary(RecordingWatchProgress.courseSummary(recordings: recordings, entries: entries, live: [:], newCount: new), for: key)
+    }
+
+    /// Without the list the counts cannot be worked out, but a lecture that is done is not the next one.
+    private func dropCompletedNext(_ recordings: [RecmanRecording], in key: RecmanCourseKey) {
+        let listing = state.recordings.listings[key]
+        guard listing?.recordings == nil || listing?.isCached == true, let saved = state.recordings.summaries[key],
+              recordings.contains(where: { $0.id == saved.next?.id }) else { return }
+        saveSummary(CourseWatchSummary(done: saved.done, total: saved.total, remainingMinutes: saved.remainingMinutes,
+                                       unknownDurationCount: saved.unknownDurationCount, next: nil, newCount: saved.newCount), for: key)
+    }
+
+    /// Compared as they are saved: the saved one lacks details of the next lecture (4.0.x, #189).
+    private func saveSummary(_ summary: CourseWatchSummary, for key: RecmanCourseKey) {
+        guard let owner = recordingsRuntime.identity?.owner,
+              state.recordings.summaries[key].map({ StoredCourseWatchSummary($0).persisted }) != StoredCourseWatchSummary(summary).persisted else { return }
+        state.recordings.summaries[key] = summary
+        guard let data = try? PropertyListEncoder().encode(StoredRecordingSummaries(owner: owner, summaries: state.recordings.summaries)) else { return }
+        platform.settings.set(.data(data), for: RecordingsKey.summaries)
+    }
+
+    // MARK: Watchlist and added lessons
+
+    private func loadStudy(owner: Int) {
+        (recordingsRuntime.studyUnreadable, recordingsRuntime.addedUnreadable) = (false, false)
+        state.recordings.access = .ready
+        if case .data(let data)? = platform.settings.value(RecordingsKey.added(owner)) {
+            if let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) { state.recordings.added = saved } else {
+                recordingsRuntime.addedUnreadable = true
+                state.recordings.studyProblem = BilingualText("Le lezioni aggiunte con un link Webex non sono leggibili. I dati originali sono stati conservati.", "The lessons added with a Webex link couldn't be read. The original data has been preserved.")
+            }
+        }
+        if case .data(let data)? = platform.settings.value(RecordingsKey.study(owner)) {
+            if let saved = try? PropertyListDecoder().decode(RecordingsStudyState.self, from: data) { state.recordings.study = saved } else {
+                recordingsRuntime.studyUnreadable = true
+                state.recordings.studyProblem = BilingualText("La watchlist salvata non è leggibile. I dati originali sono stati conservati.", "The saved watchlist couldn't be read. The original data has been preserved.")
+            }
+        }
+        if case .data(let data)? = platform.settings.value(RecordingsKey.summaries),
+           let saved = try? PropertyListDecoder().decode(StoredRecordingSummaries.self, from: data), saved.owner == owner {
+            state.recordings.summaries = saved.summaries
+        }
+        state.recordings.canEditStudy = !recordingsRuntime.studyUnreadable
+        state.recordings.canAddLessons = !recordingsRuntime.studyUnreadable && !recordingsRuntime.addedUnreadable
+    }
+
+    private static let watchlistNotSaved = BilingualText("Non è stato possibile salvare la watchlist. Riprova.", "Couldn't save the watchlist. Try again.")
+
+    private func changeStudy(_ change: (inout RecordingsStudyState) -> Void) -> CourseOutcome {
+        guard let owner = recordingsRuntime.identity?.owner, state.recordings.canEditStudy else { return .rejected(.state) }
+        var updated = state.recordings.study
+        change(&updated)
+        guard updated != state.recordings.study else { return CourseOutcome() }
+        guard let data = try? PropertyListEncoder().encode(updated) else {
+            state.recordings.studyProblem = Self.watchlistNotSaved
+            return .rejected(.io)
+        }
+        platform.settings.set(.data(data), for: RecordingsKey.study(owner))
+        state.recordings.study = updated
+        return CourseOutcome()
+    }
+
+    private func changeAdded(_ change: (inout ManualWebexLessons) -> Void) -> CourseOutcome {
+        guard let owner = recordingsRuntime.identity?.owner, state.recordings.canAddLessons else { return .rejected(.state) }
+        var updated = state.recordings.added
+        change(&updated)
+        guard updated != state.recordings.added else { return CourseOutcome() }
+        guard let data = try? PropertyListEncoder().encode(updated) else {
+            state.recordings.studyProblem = Self.watchlistNotSaved
+            return .rejected(.io)
+        }
+        platform.settings.set(.data(data), for: RecordingsKey.added(owner))
+        state.recordings.added = updated
+        return CourseOutcome()
+    }
+
+    /// The recordings a sync found linked on the course pages. Refused, so dropped, while the recordings are off.
+    func adoptLinkedLessons(_ found: [ManualWebexLesson], coursesRead: Set<Int64>) {
+        guard !found.isEmpty || !coursesRead.isEmpty else { return }
+        let before = state.recordings
+        _ = changeAdded { $0.adopt(found, coursesRead: coursesRead) }
+        if state.recordings != before { publish([.recordings], rejection: nil) }
+    }
+
+    private func addedLesson(_ identity: String) -> ManualWebexLesson? {
+        state.recordings.added.lessons.first { RecordingsStudyState.identity($0.recording) == identity }
+    }
+
+    private func setWatchlisted(_ identity: String, courseID: Int64?, _ on: Bool) -> CourseOutcome {
+        recordingsRuntime.removals[identity] = nil
+        if var lesson = addedLesson(identity) {
+            // One without a course is nowhere else: it can only be deleted.
+            guard lesson.courseID != nil else { return .rejected(.state) }
+            lesson.isWatchlisted = on
+            return changeAdded { $0.replace(lesson) }
+        }
+        guard on else { return changeStudy { $0.bookmarks.removeAll { $0.id == identity } } }
+        guard let recording = state.recordings.recording(identity) else { return .rejected(.notFound) }
+        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? recording.courseCode
+        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(.init(recording: recording, courseName: name)) } }
+    }
+
+    private func addLesson(link: String, title: String, courseID: Int64?) -> CourseOutcome {
+        let course = courseRuntime.list.first { $0.id == courseID }
+        if courseID != nil, course == nil { return .rejected(.notFound) }
+        var updated = state.recordings.added
+        let now = platform.clock.now()
+        do { _ = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now) }
+        catch ManualWebexLessons.AddError.duplicate { return .rejected(.busy) }
+        catch { return .rejected(.invalidArgument) }
+        return changeAdded { $0 = updated }
+    }
+
+    /// The progress of an added lesson is in the lesson, not in the history that is deleted.
+    private func forgetAddedProgress(owner: Int) {
+        guard case .data(let data)? = platform.settings.value(RecordingsKey.added(owner)),
+              let saved = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) else { return }
+        let forgotten = saved.forgettingProgress()
+        guard forgotten != saved, let encoded = try? PropertyListEncoder().encode(forgotten) else { return }
+        platform.settings.set(.data(encoded), for: RecordingsKey.added(owner))
+    }
+}

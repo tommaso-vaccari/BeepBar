@@ -1,3 +1,4 @@
+using System.Globalization;
 using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -36,7 +37,7 @@ internal sealed partial class SettingsView : UserControl
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
         (_session, _text, _look) = (session, text, Look.Of(this));
-        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
+        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Lessons, "lessons_fd7e5a"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
             var item = new SelectorBarItem { Text = text(key), Tag = tab };
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
@@ -63,9 +64,11 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
+        // On the tab of the lessons only what the rows say changes.
+        var lessons = page.Tab == SettingsTab.Lessons && before?.Lessons is not null && page.Lessons is not null ? page.Lessons : before?.Lessons;
         // Another colour is painted on the row it has; other courses are other rows.
         var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
-        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured, Lessons = lessons } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -79,7 +82,8 @@ internal sealed partial class SettingsView : UserControl
         (_rows, _follow) = (0, null);
         if (page.Tab == SettingsTab.General) General(page);
         else if (page.Sync is { } sync) Sync(sync);
-        else if (page.Account is { } account) Account(account);
+        else if (page.Tab == SettingsTab.Lessons) Lessons(page);
+        else if (page.Account is { } account) Account(account, page.Lessons);
         else if (page.Updates is { } updates) Advanced(updates);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
@@ -203,7 +207,7 @@ internal sealed partial class SettingsView : UserControl
 
     // ----- Account -----
 
-    private void Account(SettingsAccount account)
+    private void Account(SettingsAccount account, SettingsLessons? lessons)
     {
         Title(null, string.Format(_text("materials_b71c50"), account.Platform));
         var signOut = account.CanSignOut ? Button("sign_out_362571", "settings.account.signOut", ConfirmSignOut) : null;
@@ -220,6 +224,71 @@ internal sealed partial class SettingsView : UserControl
         var picture = new PersonPicture { Width = 40, Height = 40, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
         Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot);
+        if (lessons is not null) Polimi(lessons);
+    }
+
+    /// <summary>The sign-in of the recordings, which is not the one of the materials.</summary>
+    private void Polimi(SettingsLessons lessons)
+    {
+        Title("polimi_lecture_recordings_9ecc54");
+        FrameworkElement? control = null;
+        if (lessons.Access == SettingsRecordingsAccess.SigningIn) control = new ProgressRing { Width = 20, Height = 20, MinWidth = 0, MinHeight = 0 };
+        else if (lessons.Access != SettingsRecordingsAccess.Off)
+        {
+            bool isReady = lessons.Access == SettingsRecordingsAccess.Ready;
+            var signIn = Button(isReady ? "sign_in_again_3f7896" : "sign_in_with_polimi_569c1c", "settings.polimi.signIn", _session.SignInToRecordings);
+            if (!isReady) signIn.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            AutomationProperties.SetHelpText(signIn, lessons.AccessDetail);
+            control = signIn;
+        }
+        Card("polimi_sign_in_6c0ca3", lessons.AccessDetail, control, dot: lessons.Access switch
+        {
+            SettingsRecordingsAccess.Ready => Look.Dot(8, _look.Brush("Ok")),
+            SettingsRecordingsAccess.NeedsSignIn => Look.Dot(8, _look.Brush("Warn")),
+            _ => null,
+        });
+    }
+
+    // ----- Lessons -----
+
+    private void Lessons(SettingsPage page)
+    {
+        Title("recordings_6dbaef");
+        if (page.Lessons is not { } lessons)
+        {
+            Card("recorded_lectures_0d2661", _text("recorded_lectures_are_only_available_for_politec_04eec4"), null);
+            return;
+        }
+        var show = Toggle("show_recorded_lectures_55bf2f", "settings.lessons.show", lessons.Detail, page => page.Lessons?.IsOn == true, _session.SetRecordings);
+        show.IsEnabled = lessons.CanChange;
+        _follow += page => { show.IsEnabled = page.Lessons!.CanChange; AutomationProperties.SetHelpText(show, page.Lessons.Detail); };
+        Card("show_recorded_lectures_55bf2f", lessons.Detail, show, live: page => page.Lessons!.Detail);
+        // Two fixed values, as on the Mac: the row says what BeepBar does.
+        Card("mark_as_done_past_84cd39", _text("lessons_you_mark_in_class_always_count_as_done_8750c7"), Fixed("mark_as_done_past_84cd39", "settings.lessons.done", "90%"));
+
+        Title("player_9350ad");
+        var culture = CultureInfo.GetCultureInfo(_text("LanguageTag"));
+        static PlayerPreferences Player(SettingsPage page) => page.Options.Player ?? new();
+        static int Chosen(SettingsPage page) => Array.IndexOf(PlayerPreferences.Speeds, Player(page).Speed);
+        var speed = new ComboBox { MinWidth = 120, ItemsSource = PlayerPreferences.Speeds.Select(each => PlayerPreferences.Label(each, culture)).ToArray(), SelectedIndex = Chosen(page) };
+        AutomationProperties.SetName(speed, _text("default_speed_c50665"));
+        AutomationProperties.SetAutomationId(speed, "settings.player.speed");
+        speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex is >= 0 and var index && index != Chosen(_shown!)) _session.SetPlayer(Player(_shown!) with { Speed = PlayerPreferences.Speeds[index] }); };
+        _follow += page => speed.SelectedIndex = Chosen(page);
+        Card("default_speed_c50665", null, speed);
+        // The row of the enhanced audio comes with it (#491).
+        Card("skip_with_a1fc71", null, Fixed("skip_with_a1fc71", "settings.player.skip", string.Format(_text("seconds_dacd10"), PlayerPreferences.SkipSeconds)));
+        string about = _text("SettingsMediaControlsDetail");
+        Card("SettingsMediaControls", about, Toggle("SettingsMediaControls", "settings.player.controls", about, page => Player(page).MediaControls, on => _session.SetPlayer(Player(_shown!) with { MediaControls = on })));
+    }
+
+    /// <summary>A value that cannot be changed.</summary>
+    private ComboBox Fixed(string name, string id, string value)
+    {
+        var box = new ComboBox { MinWidth = 120, ItemsSource = new[] { value }, SelectedIndex = 0, IsEnabled = false };
+        AutomationProperties.SetName(box, _text(name));
+        AutomationProperties.SetAutomationId(box, id);
+        return box;
     }
 
     private async void ConfirmSignOut()

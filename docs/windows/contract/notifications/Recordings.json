@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "lastId": 5,
+  "items": [
+    {
+      "id": 4,
+      "kind": "newRecordings",
+      "title": "Nuovi materiali",
+      "body": "2 nuove registrazioni",
+      "actionIds": [
+        "open"
+      ],
+      "destination": "recordings",
+      "createdAt": "2026-12-18T07:20:00Z"
+    },
+    {
+      "id": 5,
+      "kind": "recordingsSignInExpired",
+      "title": "Nuovi materiali",
+      "body": "Accesso al Politecnico scaduto",
+      "actionIds": [
+        "open"
+      ],
+      "destination": "recordings",
+      "createdAt": "2026-12-18T08:20:00Z"
+    }
+  ]
+}

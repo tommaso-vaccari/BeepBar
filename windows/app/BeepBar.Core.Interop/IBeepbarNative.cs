@@ -52,6 +52,27 @@ public unsafe interface IBeepbarNative
     int CourseRenameFolder(nint engine, long courseId, string name);
     int CourseSetColor(nint engine, long courseId, int hue);
     int CourseResetColors(nint engine);
+    /// <summary>Off forgets the Polimi session, the lists and the progress; the Watchlist and the added lessons stay. On starts the sign-in.</summary>
+    int RecordingsSetEnabled(nint engine, bool enabled);
+    int RecordingsSignIn(nint engine);
+    /// <summary>0: all the synced courses. Without <paramref name="force"/> a list younger than five minutes stays.</summary>
+    int RecordingsRefresh(nint engine, long courseId, bool force);
+    int RecordingsMarkSeen(nint engine, long courseId);
+    /// <summary><paramref name="leavesWatchlist"/>: a tick given in the Watchlist also takes the lesson off it.</summary>
+    int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist);
+    int RecordingsSetAllDone(nint engine, long courseId, bool done);
+    int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on);
+    /// <summary>0: without a course, in the Watchlist only. Busy: the link is already there.</summary>
+    int RecordingsAddLesson(nint engine, string link, string title, long courseId);
+    /// <summary>Only a lesson added from a link.</summary>
+    int RecordingsDeleteLesson(nint engine, string lessonId);
+    int RecordingsFindLink(nint engine, string lessonId);
+    /// <summary>The engine finds the stream: <see cref="Model.Playback"/>. 0: the course is not known.</summary>
+    int PlaybackOpen(nint engine, string lessonId, long courseId);
+    /// <summary>Seconds. What is said of an earlier stream is ignored. Playing is for every few seconds and publishes nothing.</summary>
+    int PlaybackReport(nint engine, long streamId, int kind, double position, double duration);
+    /// <summary>A negative position: it never started.</summary>
+    int PlaybackFailed(nint engine, long streamId, int cause, double position);
     int CourseShowFiles(nint engine, long courseId);
     int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed);
     int FileMove(nint engine, long courseId, string fileId, string folder);

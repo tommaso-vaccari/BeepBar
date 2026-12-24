@@ -5,6 +5,18 @@ import Testing
 @testable import BeepbarCore
 
 struct WindowsHTTPResultTests {
+    /// The time limit is for the whole answer, however often a byte of it comes.
+    @Test func aRequestThatNeverEndsIsCancelled() async {
+        await #expect(throws: URLError(.timedOut)) {
+            try await WindowsWebexTransport.withinLimit(sleep: { #expect($0 == .seconds(30)) }) {
+                let (never, _) = AsyncStream<Void>.makeStream()
+                for await _ in never {}
+                try Task.checkCancellation()
+            }
+        }
+        #expect(await (try? WindowsWebexTransport.withinLimit { 1 }) == 1)
+    }
+
     /// `RemoteDownloader` turns `.badServerResponse` into "unexpected redirect". No WinHTTP or
     /// Win32 result may map to it, or an unrelated failure would be reported as a redirect.
     @Test func noResultIsReportedAsARedirect() {

@@ -277,7 +277,7 @@ extension AgentCLI {
         return fields
     }
 
-    private static func code(_ failure: MaterialExportFailure) -> String {
+    static func code(_ failure: MaterialExportFailure) -> String {
         switch failure {
         case .invalidName: "invalid_name"
         case .missingURL: "missing_url"

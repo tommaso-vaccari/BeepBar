@@ -1,6 +1,20 @@
 namespace BeepBar.App;
 
 /// <summary>A click on a file of a course: what may be opened, and where it is.</summary>
+/// <summary>The files that a preview goes through, and what it can do with them.</summary>
+internal interface IFilePreviews
+{
+    /// <summary>Whether a file can be changed now; null on a page that changes none.</summary>
+    bool? CanEdit { get; }
+    IReadOnlyList<CourseFileRow> Previews();
+    /// <summary>The full path of a file, null for one that is not in the folder of the course.</summary>
+    string? Find(CourseFileRow file);
+    void OpenFile(CourseFileRow file);
+    void Reveal(CourseFileRow file);
+    void Trash(CourseFileRow file) { }
+    void StartRename(CourseFileRow file) { }
+}
+
 internal static class CourseFiles
 {
     /// <summary>What a teacher can upload and a double click can only read. Anything else could run with the user's rights.</summary>

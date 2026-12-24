@@ -18,10 +18,15 @@ public sealed class HomeSessionTests : IDisposable
     private readonly List<ShellPage> _went = [];
     private readonly List<(string Path, bool Open)> _files = [];
     private readonly Engine _engine;
+    private readonly List<string> _asked = [];
+    private int _answer = Status.Ok;
     private int _reads;
     private bool _running = true;
 
-    public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
+    {
+        Folders = (name, arguments) => { _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+    }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> Documents(string board)
@@ -65,7 +70,7 @@ public sealed class HomeSessionTests : IDisposable
             "NMPDE | 10 da guardare · ~17 h | 1 nuova | Indietro | 1 file | L5 · Finite elements in 1D | 1 h 42 | 6/16",
         ], Shown.Cards.Select(card => $"{card.Title} | {card.Meta} | {card.New} | {card.StatusText} | {card.Files} | {card.Next?.Title} | {card.Next?.Amount} | {card.Done}/{card.Total}"));
         Assert.Equal(["Riprendi", "Riprendi", "Inizia", "Inizia"], Shown.Cards.Select(card => card.Next!.Verb));
-        Assert.All(Shown.Cards, card => Assert.True(card.CanMark));
+        Assert.All(Shown.Cards, card => Assert.NotNull(card.MarkTarget));
     }
 
     [Fact]
@@ -102,7 +107,7 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal((meta, note), (shown.Meta, shown.PendingNote));
         Assert.Null(shown.Next);
         Assert.Null(shown.Summary);
-        Assert.False(shown.CanMark);
+        Assert.Null(shown.MarkTarget);
     }
 
     [Theory]
@@ -141,7 +146,7 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         Assert.Equal(("Accedi con Polimi per riprodurre", "", true), (Shown.Cards[0].Next!.Title, Shown.Cards[0].Next!.Amount, Shown.Cards[0].Next!.NeedsSignIn));
         session.Play(Shown.Cards[0]);
-        Assert.Equal([new ShellPage(ShellPageKind.Settings)], _went);
+        Assert.Equal("RecordingsSignIn", Assert.Single(_asked));
     }
 
     [Theory]
@@ -355,9 +360,54 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         session.OpenCourse(Shown.Cards[1].Id);
         session.Play(Shown.Cards[2]);
+        session.Play(Shown.Lessons[0]);
         session.OpenNews();
         session.OpenWatchlist();
-        Assert.Equal([ShellPage.Course(102), ShellPage.Course(103), new(ShellPageKind.News), new(ShellPageKind.Watchlist)], _went);
+        Assert.Equal([ShellPage.Course(102), ShellPage.Lesson(Shown.Cards[2].Next!.LessonId, 103), ShellPage.Lesson(Shown.Lessons[0].Id, Shown.Lessons[0].CourseId), new(ShellPageKind.News), new(ShellPageKind.Watchlist)], _went);
+    }
+
+    [Fact]
+    public void Without_the_polimi_session_a_lesson_asks_for_it()
+    {
+        Change(Model.Tray, tray => tray["shellState"] = "polimi");
+        var session = Session();
+        session.Play(Shown.Cards[0]);
+        session.Play(Shown.Lessons[0]);
+        Assert.Equal(["RecordingsSignIn", "RecordingsSignIn"], _asked);
+        Assert.Empty(_went);
+    }
+
+    [Fact]
+    public void A_lesson_is_ticked_here_and_the_tick_can_be_taken_back()
+    {
+        var session = Session();
+        var lesson = Shown.Lessons[0];
+        session.Tick(lesson);
+        Assert.Equal(($"{lesson.Title} segnata come fatta", true), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
+        session.Undo();
+        Assert.Null(Shown.Toast);
+        session.Undo();
+        Assert.Equal([$"RecordingsSetDone {lesson.Id} True False", $"RecordingsSetDone {lesson.Id} False False"], _asked);
+    }
+
+    [Fact]
+    public void Attended_in_class_marks_the_latest_lesson_of_the_course()
+    {
+        var session = Session();
+        session.Mark(Shown.Cards[0]);
+        Assert.Equal("RecordingsSetDone l101-24 True False", Assert.Single(_asked));
+        Assert.Equal("Lezione 24 segnata come fatta", Shown.Toast?.Text);
+        session.HideToast();
+        Assert.Null(Shown.Toast);
+    }
+
+    [Fact]
+    public void A_tick_that_cannot_be_saved_says_so()
+    {
+        var session = Session();
+        _answer = Status.State;
+        session.Tick(Shown.Lessons[0]);
+        Assert.Equal(("Impossibile salvare lo stato della lezione. Riprova.", false), (Shown.Toast?.Text, Shown.Toast?.CanUndo));
     }
 
     [Fact]

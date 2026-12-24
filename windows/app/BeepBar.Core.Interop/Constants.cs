@@ -18,7 +18,7 @@ public static class Status
 public static class Model
 {
     public const int Home = 1, Courses = 2, Course = 3, News = 4, Settings = 5, Tray = 6, SyncStatus = 7,
-        Account = 8, PendingChoices = 9, Tour = 10, Notifications = 11, Organize = 12, ModuleFolders = 13, Root = 14;
+        Account = 8, PendingChoices = 9, Tour = 10, Notifications = 11, Organize = 12, ModuleFolders = 13, Root = 14, Watchlist = 15, Playback = 16;
 }
 
 /// <summary>BEEPBAR_LAYOUT_*.</summary>
@@ -26,6 +26,12 @@ public enum LayoutChoice { Webeep = 0, Module = 1, Week = 2 }
 
 /// <summary>The settings the engine takes as a number; a switch is 0 or 1.</summary>
 public enum EngineSetting { AutoSync, AutoSyncMinutes, DataSaver, Notifications, OnboardingCompleted, AgentAccess }
+
+/// <summary>BEEPBAR_PLAYBACK_*: what the player says of itself.</summary>
+public enum PlaybackReportKind { Playing = 0, Paused = 1, Closed = 2 }
+
+/// <summary>BEEPBAR_PLAYBACK_CAUSE_*: why the player gave up.</summary>
+public enum PlaybackFailure { Unknown = 0, Recoverable = 1, Permanent = 2, Stale = 3 }
 
 /// <summary>BEEPBAR_PAGE_*: what the engine tells the browser of the recordings.</summary>
 public enum PageCommand { Open = 1, Load = 2, Stop = 3, Run = 4, Cookies = 5, SetCookies = 6, DeleteCookie = 7, Show = 8, Hide = 9, Close = 10 }
@@ -40,5 +46,5 @@ public enum PageQuestion { Navigation = 1, ServerError = 2, NewWindow = 3 }
 public static class EngineEventKind
 {
     public const int SyncStatus = 1, Courses = 2, News = 3, Account = 4, Settings = 5, Notification = 6,
-        PendingChoices = 7, RunEnded = 8, ShutdownReady = 9;
+        PendingChoices = 7, RunEnded = 8, ShutdownReady = 9, Recordings = 10;
 }

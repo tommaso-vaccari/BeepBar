@@ -81,6 +81,7 @@ final class PlainGate: @unchecked Sendable {
 /// report progress, fail it or return a result. `started` yields once per `synchronize` call.
 final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     typealias Progress = @Sendable (SyncProgress) async -> Void
+    private var foundLinks: [Int64: RemoteCourseLinks]?
     typealias Script = @Sendable (SyncRunRequest, Progress) async throws -> SyncProgress
 
     struct Injected: Error {}
@@ -97,6 +98,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     private var acknowledgeGate: PlainGate?
     private var choiceList: [PendingChoice] = []
     private var resolutionLog: [Resolution] = []
+    private var keepBothOutcome: KeepBothOutcome = .kept(copies: [])
     private var conflictResult: Result<Bool, any Error> = .success(true)
     private var changeResult: Result<RemoteChangeOutcome, any Error> = .success(.done(nil))
     private var resolveGate: PlainGate?
@@ -124,6 +126,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     enum Resolution: Equatable {
         case conflict(UUID, ConflictResolution)
         case change(UUID, RemoteChangeAction)
+        case keepBoth(UUID, dryRun: Bool)
     }
     var resolutions: [Resolution] { lock.withLock { resolutionLog } }
     var recoverCount: Int { lock.withLock { recoveries } }
@@ -136,6 +139,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
             pending = .success(Self.counts(choices))
         }
     }
+    func setKeepBothOutcome(_ outcome: KeepBothOutcome) { lock.withLock { keepBothOutcome = outcome } }
     var currentChoices: [PendingChoice] { lock.withLock { choiceList } }
     func setConflictResult(_ result: Result<Bool, any Error>) { lock.withLock { conflictResult = result } }
     func setChangeResult(_ result: Result<RemoteChangeOutcome, any Error>) { lock.withLock { changeResult = result } }
@@ -155,6 +159,8 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         return PendingChoiceCounts(conflicts: conflicts, remoteChanges: choices.count - conflicts, choices: choices)
     }
 
+    /// The links the next runs find on the course pages.
+    func setLinks(_ links: [Int64: RemoteCourseLinks]?) { lock.withLock { foundLinks = links } }
     func script(_ script: @escaping Script) { lock.withLock { self.script = script } }
     func failPrepare(with error: (any Error)?) { lock.withLock { prepareFailure = error } }
     func setPending(_ result: Result<PendingChoiceCounts, any Error>) { lock.withLock { pending = result } }
@@ -175,9 +181,10 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         if let failure { throw failure }
     }
 
-    func synchronize(_ request: SyncRunRequest, progress: @escaping Progress) async throws -> SyncProgress {
-        let script = lock.withLock { () -> Script in requestLog.append(request); return self.script }
+    func synchronize(_ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping Progress) async throws -> SyncProgress {
+        let (script, found) = lock.withLock { () -> (Script, [Int64: RemoteCourseLinks]?) in requestLog.append(request); return (self.script, foundLinks) }
         startedContinuation.yield()
+        if let found { await links(found) }
         return try await script(request, progress)
     }
 
@@ -193,6 +200,15 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
             await gate.wait()
         }
         return try result.get()
+    }
+
+    func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        if let gate = lock.withLock({ resolveGate }) {
+            resolveHeldStream.continuation.yield()
+            await gate.wait()
+        }
+        lock.withLock { resolutionLog.append(.keepBoth(conflictID, dryRun: dryRun)) }
+        return KeepBothResult(outcome: lock.withLock { keepBothOutcome }, path: "a.pdf")
     }
 
     func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {

@@ -35,6 +35,9 @@ internal sealed partial class AppHost
     private ShellSession? _shell;
     private HomeSession? _home;
     private NewsSession? _news;
+    private WatchlistSession? _watchlist;
+    private LessonLinks? _links;
+    private LectureSession? _lecture;
     private CourseSession? _course;
     private CourseMenuSession? _menus;
     private SettingsSession? _settings;
@@ -158,6 +161,8 @@ internal sealed partial class AppHost
             {
                 bool active = e.WindowActivationState != WindowActivationState.Deactivated;
                 _news?.Activated(active);
+                _watchlist?.Activated(active);
+                _lecture?.Activated(active);
                 _home?.Activated(active);
                 _course?.Activated(active);
                 _settings?.Activated(active);
@@ -171,17 +176,25 @@ internal sealed partial class AppHost
         then?.Invoke();
     }
 
-    [MemberNotNull(nameof(_shell), nameof(_home), nameof(_news), nameof(_course), nameof(_settings))]
+    [MemberNotNull(nameof(_shell), nameof(_home), nameof(_watchlist), nameof(_news), nameof(_course), nameof(_settings))]
     private ShellView BuildView()
     {
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
+        _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
+        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links);
+        var player = new LecturePlayer(_queue);
+        _lecture = new LectureSession(() => LiveEngine, new LectureBuilder(_texts), player, new LectureHost
+        {
+            Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
+            Read = () => _look.Player ?? new(), Save = SavePlayer,
+        }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
-            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom),
-            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
+            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
+            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = SavePlayer, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
@@ -191,11 +204,17 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show);
         _shell.Open();
         _organize.Start();
         if (_crash is not null) view.Loaded += OfferCrashReport;
         return view;
+    }
+
+    private void SavePlayer(PlayerPreferences player)
+    {
+        _look = _look with { Player = player };
+        _look.Save(LookFile);
     }
 
     private void CloseSessions()
@@ -203,11 +222,13 @@ internal sealed partial class AppHost
         _shell?.Close();
         _home?.Close();
         _news?.Close();
+        _watchlist?.Close();
+        _lecture?.Close();
         _course?.Close();
         _settings?.Close();
         _organize?.Dismiss();
         _modules?.Close();
-        (_shell, _home, _news, _course, _settings, _organize, _modules, _menus) = (null, null, null, null, null, null, null, null);
+        (_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _lecture) = (null, null, null, null, null, null, null, null, null, null);
     }
 
     private static void Front(Window window)
@@ -306,8 +327,11 @@ internal sealed partial class AppHost
                 return true;
             case PanelCommand.OpenCourse or PanelCommand.OpenCourseFiles: OpenWindow(ShellPage.Course(action.CourseId)); return true;
             case PanelCommand.OpenApp: OpenWindow(); return true;
-            // The Core has no command for these yet: BeepBar opens where the user can go on.
-            case PanelCommand.Play or PanelCommand.MarkDone: OpenWindow(ShellPage.Course(action.CourseId)); return false;
+            case PanelCommand.Play: OpenWindow(ShellPage.Lesson(action.LessonId!, action.CourseId)); return true;
+            case PanelCommand.MarkDone or PanelCommand.Undo:
+                if (LiveEngine?.SetLessonDone(action.LessonId!, action.Command == PanelCommand.MarkDone, leavesWatchlist: false) == Status.Ok) return true;
+                OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
+                return false;
             case PanelCommand.SignInWeBeep:
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });
                 return true;
@@ -316,7 +340,10 @@ internal sealed partial class AppHost
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.General); _settings?.ChooseFolder(); });
                 return true;
             case PanelCommand.AnswerFolder: OpenWindow(null, _folder.Ask); return true;
-            case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
+            case PanelCommand.SignInPolimi:
+                if (LiveEngine?.SignInToRecordings() == Status.Ok) return true; // in its own window
+                OpenWindow(new(ShellPageKind.Settings));
+                return false;
             default: OpenWindow(); return false;
         }
     }
@@ -333,6 +360,7 @@ internal sealed partial class AppHost
                 break;
             case NotificationTarget.Recordings: OpenWindow(new(ShellPageKind.Watchlist)); break;
             case NotificationTarget.SignIn: OpenWindow(new(ShellPageKind.Settings), SignInAgain); break;
+            case NotificationTarget.SignInPolimi: OpenWindow(new(ShellPageKind.Watchlist), SignInToPolimiAgain); break;
             default: OpenWindow(new(ShellPageKind.Home)); break;
         }
     }
@@ -343,6 +371,27 @@ internal sealed partial class AppHost
         await Task.WhenAny(_engine); // the click may have started BeepBar
         // An old notification: signed in since then, there is nothing to sign in to.
         if (!_quitting && !IsSignedIn()) _settings?.SignIn();
+    }
+
+    /// <summary>The click may have started BeepBar: the sign-in waits until the engine knows whose recordings they are.</summary>
+    private bool _wantsPolimi;
+
+    private void SignInToPolimiAgain()
+    {
+        _wantsPolimi = true;
+        SignInToPolimi();
+    }
+
+    private void SignInToPolimi()
+    {
+        if (!_wantsPolimi || _quitting) return;
+        SettingsModel? settings = null;
+        try { LiveEngine?.Read(0, out settings); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        if (settings?.Recordings.Access is null or SettingsRecordingsAccess.Off) return;
+        _wantsPolimi = false;
+        // Also when it looks signed in: until a list is read nobody knows, and a session that still works opens no window.
+        LiveEngine?.SignInToRecordings();
     }
 
     private bool IsSignedIn()
@@ -506,6 +555,8 @@ internal sealed partial class AppHost
         ShowInExplorer(file);
     }
 
+    private static void Browse(string address) => Start(new ProcessStartInfo(address) { UseShellExecute = true });
+
     private static bool Explore(string arguments)
     {
         string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
@@ -538,6 +589,7 @@ internal sealed partial class AppHost
         // One still to come counts too: after an update BeepBar comes back as the user left it.
         bool hadWindow = _isWindowDue || Current?.AppWindow.IsVisible == true;
         _tray.Hide();
+        _lecture?.Close(); // the engine keeps the place by itself, but the sound would go on
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
         _recordings?.Leave();
@@ -628,6 +680,10 @@ internal sealed partial class AppHost
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
+        host.Published += kind => _links?.Published(kind);
+        host.Published += kind => { if (kind is EngineEventKind.Recordings or EngineEventKind.Account) SignInToPolimi(); };
+        host.Published += kind => _watchlist?.Published(kind);
+        host.Published += kind => _lecture?.Published(kind);
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _menus?.Published(kind);
@@ -646,6 +702,8 @@ internal sealed partial class AppHost
             _panel.Published(EngineEventKind.Settings);
             _shell?.EngineStarted();
             _home?.EngineStarted();
+            _watchlist?.EngineStarted();
+            _lecture?.EngineStarted();
             _news?.EngineStarted();
             _course?.EngineStarted();
             _settings?.EngineStarted();

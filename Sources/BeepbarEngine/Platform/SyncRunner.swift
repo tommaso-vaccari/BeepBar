@@ -52,18 +52,37 @@ public struct PendingChoiceCounts: Sendable, Equatable {
     }
 }
 
+/// Core's keep-both on one conflict (#603). `path` is the user's file, relative to the folder;
+/// nil when there is no such open conflict.
+public struct KeepBothResult: Sendable, Equatable {
+    public var outcome: KeepBothOutcome
+    public var path: String?
+
+    public init(outcome: KeepBothOutcome, path: String? = nil) {
+        self.outcome = outcome
+        self.path = path
+    }
+}
+
+/// A runner that does not offer the call.
+public struct SyncRunnerUnsupported: Error, Sendable {}
+
 /// The sync database's side of a run: the Core `SyncCoordinator` and what a run reads and records
 /// around it. `CoreSyncRunner` is the production one. Every call may throw what the 4.0.x
 /// controller's `startManualSync` maps (`WeBeepAPIError`, `RootOperationGateError`,
 /// `RemoteMoveRecoveryError`, `PendingCourseFolderRenameError`, `CourseMaterialsCleanupError`,
 /// `CancellationError`); anything else ends the run as incomplete.
 public protocol SyncRunner: Sendable {
+    typealias LinkSink = @Sendable ([Int64: RemoteCourseLinks]) async -> Void
     /// Waits for the previous account's exclusions to be retired (`awaitMaterialsCleanup`); throws
     /// `CourseMaterialsCleanupError` when that failed. Nothing to wait for in a host without Materials.
     func prepare() async throws
     /// One run over `request.targets`, holding the root's operation gate for its duration. It must
     /// not record an excluded file's revision as notified: the engine acknowledges after delivery.
-    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress
+    /// `links` gets, at most once, the links the course pages carry (`WeBeepLinkedRecordings`).
+    func synchronize(
+        _ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void
+    ) async throws -> SyncProgress
     /// Both lists form one snapshot: a failed second read must not hide the first.
     func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts
     /// Records `updates` as notified for `rootID` (#410): the host showed them.
@@ -80,6 +99,14 @@ public protocol SyncRunner: Sendable {
     func hasPendingModuleMoves(rootID: UUID) async -> Bool
     /// 4.0.x abandonPendingModuleMoves: gives up every module move recovery cannot finish. Files are never touched.
     func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws
+    /// ConflictResolver.keepBoth on the user's file as it is now; with `dryRun` only its preview.
+    func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult
+}
+
+extension SyncRunner {
+    public func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        throw SyncRunnerUnsupported()
+    }
 }
 
 /// `SyncRunner` over the Core coordinator. The gate is the one every root operation shares (the
@@ -90,8 +117,8 @@ public struct CoreSyncRunner: SyncRunner {
     private let gate: RootOperationGate
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
-    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
     private let fileStore: FileStore?
+    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
 
     /// Internal: a host gets its runner from `EngineRootServices.runner`, which shares the one gate with the scopes.
     init(
@@ -99,20 +126,27 @@ public struct CoreSyncRunner: SyncRunner {
         fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) {
         self.fileStore = fileStore
+        self.linkedContent = linkedContent
         lazyDatabase = database
         self.gate = gate
         self.apiClient = apiClient
         self.downloader = downloader
-        self.linkedContent = linkedContent
     }
 
     public func prepare() async throws {}
 
-    public func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    public func synchronize(
+        _ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void
+    ) async throws -> SyncProgress {
         let database = try await lazyDatabase.database()
+        let host = linkedContent
         let coordinator = try SyncCoordinator(
             rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
-            downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: linkedContent, acknowledgesExcludedUpdates: false)
+            downloader: downloader, platformName: request.platformName, fileStore: fileStore,
+            linkedContent: { found in
+                await links(found)
+                await host?(found)
+            }, acknowledgesExcludedUpdates: false)
         return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: request.mode, networkAccess: request.networkAccess, progress: progress)
     }
 
@@ -154,6 +188,23 @@ public struct CoreSyncRunner: SyncRunner {
         case .useRemote:
             return try await resolver.useRemote(id: id).isInstalled
         }
+    }
+
+    public func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        let database = try await lazyDatabase.database()
+        guard let conflict = try await database.conflict(id: conflictID), conflict.rootID == rootID else {
+            return KeepBothResult(outcome: .notOpen)
+        }
+        let store = try FileStore(root: URL(fileURLWithPath: rootPath))
+        let path = conflict.relativePath.value
+        guard case .present(let sha256) = try await store.inspect(conflict.relativePath) else {
+            return KeepBothResult(outcome: .localChanged, path: path)
+        }
+        let resolver = ConflictResolver(database: database, fileStore: store, gate: gate)
+        let outcome = dryRun
+            ? try await resolver.previewKeepBoth(id: conflictID, rootID: rootID, owner: owner, expectedLocalSHA256: sha256)
+            : try await resolver.keepBoth(id: conflictID, rootID: rootID, owner: owner, expectedLocalSHA256: sha256)
+        return KeepBothResult(outcome: outcome, path: path)
     }
 
     public func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
@@ -226,7 +277,8 @@ public struct EngineRootServices: Sendable {
         CoreCourseFolderStore(lazyDatabase: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
     }
 
-    /// The runner for one site's API client and downloader.
+    /// The runner for one site's API client and downloader. `linkedContent`: for a host with recordings of its own,
+    /// beside the engine's.
     public func runner(
         apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,
         linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil

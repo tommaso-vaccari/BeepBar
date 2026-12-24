@@ -59,6 +59,14 @@ internal static partial class ParityHarness
         ["WinAurora_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Aurora),
         ["WinClassica_Home"] = Shell(state: "WinHome", palette: Palette.Classica),
         ["WinClassica_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Classica),
+        ["WinWatchlist"] = Shell(page: new(ShellPageKind.Watchlist)),
+        ["WinWatchlistDark"] = Shell(dark: true, state: "WinWatchlist", page: new(ShellPageKind.Watchlist)),
+        ["WinLecture"] = Shell(page: ShellPage.Lesson("l101-15", 101)),
+        ["WinLectureDark"] = Shell(dark: true, state: "WinLecture", page: ShellPage.Lesson("l101-15", 101)),
+        ["WinPlayer"] = Shell(state: "WinLecture", page: ShellPage.Lesson("l101-15", 101), size: LectureSize.Full),
+        ["WinMenuLesson"] = Shell(state: "WinLecture", page: ShellPage.Lesson("l101-15", 101), menu: (0, 720, 98)),
+        ["WinPlayerMini"] = Shell(state: "WinLecture", page: ShellPage.Lesson("l101-15", 101), size: LectureSize.Mini),
+        ["WinSheetAdd"] = Shell(state: "WinWatchlist", page: new(ShellPageKind.Watchlist), question: view => view.AddLesson("https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/4f2c", 101)),
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
         ["WinCourse"] = Shell(page: ShellPage.Course(101)),
@@ -129,6 +137,7 @@ internal static partial class ParityHarness
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
         ["WinSettingsSync"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Sync),
+        ["WinSettingsLessons"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Lessons),
         ["WinSettingsAdvanced"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
@@ -167,13 +176,23 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
         var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
         var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
+        var watchlist = new WatchlistSession(() => context.Engine, new WatchlistBuilder(texts), session.Go);
+        // measure-playback.py: a real stream in the real player.
+        var stream = page?.Kind == ShellPageKind.Lesson ? Environment.GetEnvironmentVariable(PlaybackCheck.Stream) : null;
+        if (stream is not null) PlaybackCheck.Prepare(context);
+        var real = stream is null ? null : new LecturePlayer(DispatcherQueue.GetForCurrentThread());
+        var player = new ParityPlayer();
+        var lecture = new LectureSession(() => context.Engine, new LectureBuilder(texts), (ILecturePlayer?)real ?? player, new LectureHost
+        {
+            Go = session.Go, OpenBrowser = _ => { }, ShowFile = (_, _) => { }, Links = new LessonLinks(() => context.Engine, texts, _ => { }, _ => { }), Read = () => player.Chosen, Save = chosen => player.Chosen = chosen,
+        }, stream is null ? context.Time : TimeProvider.System, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
         var opened = new List<(string, bool)>();
         var course = new CourseSession(() => context.Engine, new CourseBuilder(texts, @"C:\Users\studente"), session.Go, (file, open) => opened.Add((file, open)));
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
@@ -186,6 +205,7 @@ internal static partial class ParityHarness
             Read = () => options,
             SetLogin = on => { options = options with { Login = on ? LoginItemStatus.Enabled : LoginItemStatus.NotRegistered }; return LoginItemChange.Done; },
             SetPanel = panel => options = options with { Panel = panel },
+            SetPlayer = player => options = options with { Player = player },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
             SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
@@ -196,7 +216,7 @@ internal static partial class ParityHarness
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
         var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
         var folder = new FolderSession(() => context.Engine, context.Text, () => { }, () => { });
-        view = new ShellView(session, home, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -212,6 +232,7 @@ internal static partial class ParityHarness
             if (folder.Dialog is null) folder.Ask();
         };
         if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
+        if (size != LectureSize.Page) context.Ready = () => { view.ResizeLecture(size); view.UpdateLayout(); return Task.CompletedTask; };
         if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
         else if (question is not null) context.Ready = async () =>
         {
@@ -240,8 +261,13 @@ internal static partial class ParityHarness
             view.UpdateLayout();
         };
         context.Attach = view.Attach;
+        if (size != LectureSize.Page) context.Attach = null; // the screen stays as it is
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
+            : stream is not null ? new PlaybackCheck(view, lecture, real!, context).RunAsync()
+            : size != LectureSize.Page ? Task.CompletedTask
+            : page?.Kind == ShellPageKind.Lesson ? new LectureCheck(view, session, lecture, player, context).RunAsync()
+            : page?.Kind == ShellPageKind.Watchlist ? new WatchlistCheck(view, watchlist, context).RunAsync()
             : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
             : tab == SettingsTab.Account ? BrowsersAsync(context.Text)
@@ -264,7 +290,7 @@ internal static partial class ParityHarness
     {
         var flyout = new MenuFlyout();
         flyout.Opening += (_, _) => view.FillCourseMenu(flyout, menu.Course, onPage);
-        await ShowMenuAsync(view, flyout, menu.X, menu.Y);
+        await ShowMenuAsync(view, menu.Course == 0 ? view.LectureMenu : flyout, menu.X, menu.Y);
     }
 
     /// <summary>What the engine publishes when a file has gone to the Recycle Bin.</summary>

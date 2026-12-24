@@ -68,6 +68,39 @@ public sealed class OnboardingSessionTests : IDisposable
         while (Shown.Step < step) _session.Next();
     }
 
+    // ----- The recordings -----
+
+    private void Recordings(bool on, string access, string? problem = null) =>
+        Settings(settings => settings["recordings"] = new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem });
+
+    [Theory]
+    [InlineData(false, "off", null, false, "optional_you_can_do_this_later_from_settings_acc_e37eef", false, null)]
+    [InlineData(false, "off", null, true, "optional_you_can_do_this_later_from_settings_acc_e37eef", true, "RecordingsSetEnabled")]
+    [InlineData(true, "needsSignIn", null, true, "polimi_sign_in_needed_b3b265", true, "RecordingsSignIn")]
+    [InlineData(true, "needsSignIn", "Il Politecnico non risponde.", true, "Il Politecnico non risponde.", true, "RecordingsSignIn")]
+    [InlineData(true, "signingIn", null, true, "signing_in_to_polimi_88d6d7", false, null)]
+    [InlineData(true, "ready", null, true, "account_connected_ec2ace", true, null)]
+    public void The_recordings_have_their_own_sign_in(bool on, string access, string? problem, bool connected, string says, bool canSignIn, string? asks)
+    {
+        Account(connected ? "connected" : "notConnected");
+        Recordings(on, access, problem);
+        Open();
+        Assert.Equal(new OnboardingRecordings(says, access == "ready", canSignIn), Shown.Recordings);
+        _sent.Clear();
+        _session.SignInToRecordings();
+        if (asks is null) Assert.Empty(_sent);
+        else Assert.StartsWith(asks, Assert.Single(_sent));
+    }
+
+    [Fact]
+    public void Only_the_polimi_has_recordings()
+    {
+        Open();
+        Assert.NotNull(Shown.Recordings);
+        Settings(settings => settings["moodleSite"] = "unipd-stem");
+        Assert.Null(Shown.Recordings);
+    }
+
     // ----- Who sees it -----
 
     [Theory]

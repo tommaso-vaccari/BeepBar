@@ -24,10 +24,15 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         shell.Changed += content => page = content.Page;
 
         await Leads("home.course.open[1]", ShellPage.Course(102));
-        await Leads("home.course.play[0]", ShellPage.Course(101));
-        await Leads("home.toWatch.row[2]", ShellPage.Course(104));
+        await Leads("home.course.play[0]", ShellPage.Lesson("l101-15", 101));
+        await Leads("home.toWatch.row[2]", ShellPage.Lesson("l104-16", 104));
         await Leads("home.newFiles.banner", new(ShellPageKind.News));
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
+
+        await Press("home.course.attendance[0]");
+        Expect(Find("home.toast") is FrameworkElement { Visibility: Visibility.Visible }, "«In aula» says what it did");
+        await Press("home.toast.button");
+        Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");
 
         foreach (var other in Enum.GetValues<HomeLayout>().Where(other => other != layout).Append(layout))
         {
@@ -89,13 +94,18 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         async Task Leads(string id, ShellPage where)
         {
             page = null;
+            await Press(id);
+            Expect(page == where, $"{id} leads to {where}, not to {page}");
+            shell.Go(ShellPage.Home);
+        }
+
+        async Task Press(string id)
+        {
             if (Find(id) is not Button button) { Expect(false, $"{id} is a button"); return; }
             var clicked = new TaskCompletionSource();
             button.Click += (_, _) => clicked.TrySetResult();
             ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(button).GetPattern(PatternInterface.Invoke)).Invoke();
             await clicked.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Expect(page == where, $"{id} leads to {where}, not to {page}");
-            shell.Go(ShellPage.Home);
         }
     }
 

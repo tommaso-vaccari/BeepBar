@@ -28,6 +28,7 @@ internal sealed partial class ShellView : UserControl
     private readonly ShellSession _session;
     private readonly HomeSession _homePage;
     private readonly NewsSession _news;
+    private readonly WatchlistSession _watched;
     private readonly CourseSession _course;
     private readonly SettingsSession _settings;
     private readonly OrganizeSession _organize;
@@ -54,11 +55,15 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
+    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
     {
+        (_lecture, _video) = (lecture, video);
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
         (_organize, _modules, _menus, _folder) = (organize, modules, menus, folder);
         _course.AskExtension = AskExtension;
+        _watched = watchlist;
+        _watched.AskDelete = lesson => AskToDelete(lesson.Title, () => _watched.Delete(lesson));
+        _course.AskDelete = lesson => AskToDelete(lesson.Title, () => _course.Delete(lesson));
         InitializeComponent();
         ShowTheme(look.Theme);
 
@@ -69,6 +74,7 @@ internal sealed partial class ShellView : UserControl
         _newsItem.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
         ToolTipService.SetToolTip(_newsItem, text("what_s_new_4e976d")); // the control gives one only to a plain text
         _newsItem.InfoBadge = _newsCount;
+        _watchlist.InfoBadge = _watchlistCount;
 
         Label(SearchButton, "search_courses_lessons_and_files_fdc523", "Ctrl+F");
         SearchBox.PlaceholderText = text("search_dd9969");
@@ -83,6 +89,12 @@ internal sealed partial class ShellView : UserControl
         ToolTipService.SetToolTip(FolderButton, text("open_the_course_folder_04601e"));
         CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
+        PlaybackButton.Label = text("LecturePlayback");
+        BrowserButton.Label = text("open_in_browser_a1ce19"); // seen only in the overflow menu
+        ToolTipService.SetToolTip(BrowserButton, text("open_in_browser_a1ce19"));
+        DrawLinkButton(copied: false);
+        _lecture.Copied += () => DrawLinkButton(copied: true);
+        PlaybackMenu.Opening += (_, _) => FillPlaybackMenu();
         CourseMenu.Opening += (_, _) => { if (_page is { Kind: ShellPageKind.Course } page) FillCourseMenu(CourseMenu, page.CourseId, onPage: true); };
         _courseMenu.Opening += (_, _) => { if (_courseMenu.Target is { Tag: ShellPage page }) FillCourseMenu(_courseMenu, page.CourseId, onPage: false); };
         organize.Changed += _ => DrawSheets();
@@ -107,7 +119,11 @@ internal sealed partial class ShellView : UserControl
         };
     }
 
-    public void Attach(Window window) => Attach(window, this, Bar);
+    public void Attach(Window window)
+    {
+        _window = window;
+        Attach(window, this, Bar);
+    }
 
     /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
     internal static void Attach(Window window, FrameworkElement view, TitleBar bar)
@@ -173,10 +189,10 @@ internal sealed partial class ShellView : UserControl
         var (model, look) = (content.Model, Look.Of(this));
         Bar.IsBackButtonVisible = content.CanGoBack;
         Bar.IsBackButtonEnabled = content.CanGoBack;
-        (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle);
+        if (content.Page.Kind != ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (content.Title, content.Subtitle); // a lecture says its own
 
         DrawNavigation(model, look, redraw);
-        var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page);
+        var selected = content.Page.Kind == ShellPageKind.Settings ? null : _items.GetValueOrDefault(content.Page.Kind == ShellPageKind.Lesson ? ShellPage.Course(content.Page.CourseId) : content.Page);
         if (!ReferenceEquals(Navigation.SelectedItem, selected)) Navigation.SelectedItem = selected;
 
         AccountName.Text = model.AccountName;
@@ -205,21 +221,26 @@ internal sealed partial class ShellView : UserControl
 
         DrawSheets(); // one may wait for a dialog from elsewhere
         if (_page == content.Page) return;
+        if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
         if (_page?.Kind == ShellPageKind.News) _news.Close();
         if (_page?.Kind == ShellPageKind.Home) _homePage.Close();
         if (_page?.Kind == ShellPageKind.Course) _course.Close();
         if (_page?.Kind == ShellPageKind.Settings) _settings.Close();
+        if (_page?.Kind == ShellPageKind.Lesson) LeaveLecture(content.Page);
         _page = content.Page;
-        DrawCourseCommands(content.Page.Kind == ShellPageKind.Course);
+        DrawPageCommands(content.Page.Kind);
         PageHost.Content = Page(content.Page);
+        EnterLecture();
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
     }
 
-    /// <summary>The buttons are numbered as on the boards, where only the page of a course has the first ones.</summary>
-    private void DrawCourseCommands(bool course)
+    /// <summary>The buttons are numbered as on the boards, where only the pages of a course and of a lecture have the first ones.</summary>
+    private void DrawPageCommands(ShellPageKind page)
     {
+        bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
+        BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
-        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : [ViewButton, SyncButton, ShortcutsButton];
+        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton, SyncButton, ShortcutsButton] : [ViewButton, SyncButton, ShortcutsButton];
         for (int i = 0; i < buttons.Length; i++) AutomationProperties.SetAutomationId(buttons[i], $"page.commandBar.button[{i}]");
     }
 
@@ -238,6 +259,8 @@ internal sealed partial class ShellView : UserControl
             BuildNavigation(model, look);
         (_courses, _unsynced) = (model.Courses, model.Unsynced);
 
+        Count(_watchlistCount, model.InWatchlist);
+        AutomationProperties.SetItemStatus(_watchlist, model.InWatchlist > 0 ? $"{model.InWatchlist}" : "");
         Count(_newsCount, model.News);
         Count(_toResolve, model.ToResolve);
         AutomationProperties.SetItemStatus(_newsItem, EngineText.Join(Said("new_cb6358", model.News), Said("to_resolve_ab4342", model.ToResolve)));
@@ -262,7 +285,7 @@ internal sealed partial class ShellView : UserControl
         if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
         Add(new(ShellPageKind.News), _newsItem);
         // A plain number says how many, a coloured one asks for something.
-        (_newsCount.Background, _newsCount.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
+        foreach (var plain in new[] { _watchlistCount, _newsCount }) (plain.Background, plain.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
         (_toResolve.Background, _toResolve.Foreground) = (look.Brush("Warn"), look.OnWarn);
 
         if (model.Courses.Count > 0) Section("courses_e69edf", 0);
@@ -320,9 +343,11 @@ internal sealed partial class ShellView : UserControl
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
+        ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text),
-        ShellPageKind.Course => new CourseView(_course, page.CourseId, _text),
+        ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
+        ShellPageKind.Lesson => LecturePageOf(page),
         _ => new TextBlock
         {
             Text = _text("ShellPageMissing"), Tag = page, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
@@ -448,6 +473,8 @@ internal sealed partial class ShellView : UserControl
             int position = i;
             On(VirtualKey.Number4 + i, ctrl, () => _session.OpenCourse(position));
         }
+        On(VirtualKey.N, ctrl, AddLesson);
+        AddLectureKeys(On);
         On(VirtualKey.Left, VirtualKeyModifiers.Menu, _session.Back);
         On(comma, ctrl, () => _session.Go(new(ShellPageKind.Settings)));
         On(VirtualKey.O, ctrl | shift, () => _perform(ShellCommand.OpenFolder));

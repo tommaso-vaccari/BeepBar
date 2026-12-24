@@ -10,9 +10,12 @@ internal enum FileSort { Name, Date, Size }
 
 /// <summary>What the user chose on the page. It lasts as long as the page is open, as on the Mac.</summary>
 /// <param name="Folded">The folders that are closed, by their path.</param>
-internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, FileFilter Files = FileFilter.All, FileSort Sort = FileSort.Name, bool Descending = false, bool Excluded = false)
+/// <param name="OldestFirst">The order of the lessons, null for the usual one of the filter.</param>
+internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, FileFilter Files = FileFilter.All, FileSort Sort = FileSort.Name, bool Descending = false, bool Excluded = false, bool? OldestFirst = null)
 {
     public Values<string> Folded { get; init; } = new(["Esami"]);
+    /// <summary>The lessons that were ticked here, which stay in sight.</summary>
+    public Values<string> Ticked { get; init; } = new([]);
 }
 
 /// <summary>What is under way with a file of the page, besides what the engine tells.</summary>
@@ -39,7 +42,13 @@ internal sealed record CourseCover(string Title, long Hue, CourseCountsStatus? S
 
 /// <summary>A line of the list of lessons: a week, when it has no <paramref name="Id"/>, or a lesson.</summary>
 /// <param name="Amount">«1 da fare» of a week; «36 min rimasti» or «1 h 31» of a lesson.</param>
-internal sealed record CourseLessonRow(string? Id, string Title, string Detail, string Amount, double? Progress, bool IsDone, bool HasCheckbox, bool InWatchlist);
+internal sealed record CourseLessonRow(string? Id, string Title, string Detail, string Amount, double? Progress, bool IsDone, bool HasCheckbox, bool InWatchlist)
+{
+    public bool CanCheck { get; init; }
+    public bool CanPlay { get; init; }
+    /// <summary>It came with a Webex link, and can be deleted.</summary>
+    public bool IsAdded { get; init; }
+}
 
 /// <summary>A line of the list of files: a folder, when it has no <paramref name="Id"/>, or a file.</summary>
 /// <param name="Path">Inside the folder of the course.</param>
@@ -64,22 +73,32 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
     /// <summary>The engine takes an action on a file: one at a time.</summary>
     public bool CanEdit { get; init; }
     public CourseToast? Toast { get; init; }
+    /// <summary>Over the lessons that are there: what the archive waits for.</summary>
+    public string? LessonsNotice { get; init; }
+    public string? LessonsProblem { get; init; }
+    public bool IsSigningIn { get; init; }
+    public bool CanAddLesson { get; init; }
+    public bool OldestFirst { get; init; }
 
-    internal sealed record Source(CourseModel? Course, HomeModel? Home, TrayModel? Tray, SettingsModel? Settings);
+    internal sealed record Source(CourseModel? Course, TrayModel? Tray, SettingsModel? Settings);
 }
 
 /// <param name="home">The user's own folder.</param>
 internal sealed class CourseBuilder(EngineText text, string home)
 {
+    public string this[string key] => text[key];
+
     /// <summary>Null for a course the engine does not have.</summary>
-    public CoursePage? Build(CoursePage.Source source, CourseChoices choices, CourseEdits? edits = null)
+    public CoursePage? Build(CoursePage.Source source, CourseChoices choices, CourseEdits? edits = null, string? lessonsProblem = null)
     {
         if (source.Course is not { } model) return null;
         edits ??= new();
-        var card = source.Home?.Cards.FirstOrDefault(card => card.CourseId == model.Course.Id);
-        var state = card?.LessonsState;
-        bool signedOut = card is null ? source.Tray?.ShellState == TrayShellState.Polimi : PanelModelBuilder.NeedsSignIn(card, source.Tray);
-        var lessons = Lessons(model, choices.Lessons);
+        var archive = model.Recordings;
+        bool signedOut = archive.Access == CourseRecordingsAccess.NeedsSignIn, signingIn = archive.Access == CourseRecordingsAccess.SigningIn;
+        bool oldest = choices.OldestFirst ?? choices.Lessons == LessonFilter.ToDo;
+        // Without a problem the list that is not here yet is about to be read (RecordingsPresentation.courseContent).
+        bool reading = archive is { HasArchive: true, IsListed: false } && (archive.IsLoading || archive is { Access: CourseRecordingsAccess.Ready, Problem: null });
+        var lessons = Lessons(model, choices, oldest);
         var all = model.Files.Where(file => !CourseFiles.IsClutter(file.Path)).ToArray();
         var files = all.Where(file => !IsExcluded(file)).ToArray();
         var excluded = all.Where(IsExcluded).ToArray();
@@ -94,8 +113,8 @@ internal sealed class CourseBuilder(EngineText text, string home)
         string? link = excluded.Length switch { 0 => null, 1 => text["1_excluded_46086b"], _ => text.Format("excluded_ef977a", excluded.Length) };
         string count = text.Plural("file_de516f_one", "file_de516f_other", files.Length);
         return new CoursePage(choices, Cover(model, source, signedOut),
-            HomeBuilder.ShowsLessons(source.Home, source.Tray, source.Settings) || model.Lessons.Length > 0, LessonCount(model.Counts),
-            model.Lessons.Length == 0 && state == HomeCardsItemLessonsState.Loading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, state, signedOut), signedOut,
+            archive.IsEnabled || model.Lessons.Length > 0, LessonCount(model.Counts),
+            model.Lessons.Length == 0 && reading, new(lessons), lessons.Count > 0 ? null : NoLessons(model, reading), signedOut,
             unread ? "" : count, loading, new(Rows(shown, choices, edits.Renaming)),
             loading || shown.Length > 0 ? null : unread ? text["CourseFilesUnread"] : text[choices.Files switch
             {
@@ -107,6 +126,10 @@ internal sealed class CourseBuilder(EngineText text, string home)
             new(choices.Excluded ? Sorted(excluded, choices).Select(file => File(file, 0)) : []), Problem(model.Materials.Problem, edits))
         {
             CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
+            LessonsNotice = model.Lessons.Length == 0 ? null : signedOut || signingIn ? text["sign_in_with_polimi_to_play_and_refresh_lessons_f5028c"]
+                : !archive.HasArchive && archive.IsEnabled ? text["the_course_s_name_on_webeep_doesn_t_carry_its_co_5efa54"] : null,
+            LessonsProblem = lessonsProblem ?? archive.Problem,
+            IsSigningIn = signingIn, CanAddLesson = archive.CanAddLessons, OldestFirst = oldest,
             Toast = edits.Last is not { } done ? null : new(done.Text, done.FileId is null ? CourseToastAction.Undo
                 : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None /* or the listing is not read yet */, done.FileId is not null), // Windows does not say where a file went in the bin
         };
@@ -141,7 +164,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         }
         if (source.Settings?.RootPath is { Length: > 0 } root && course.Folder.Length > 0) meta.Add(Short(Path.Combine(root, course.Folder), home));
         CourseLesson? Named(string? id) => id is null ? null : model.Lessons.FirstOrDefault(lesson => lesson.Id == id);
-        string? play = Named(model.TargetLessonId) is not { } target ? null
+        string? play = Named(model.TargetLessonId) is not { } target || model.Recordings.Access is CourseRecordingsAccess.SigningIn or CourseRecordingsAccess.Off ? null
             : signedOut ? text["sign_in_with_polimi_to_play_9c3e49"]
             : (target.Fraction > 0, target.Number) switch
             {
@@ -168,25 +191,25 @@ internal sealed class CourseBuilder(EngineText text, string home)
     }
 
     /// <summary>By week. What is to do starts from the oldest, so that the next lesson is on top; all of them from the newest.</summary>
-    private List<CourseLessonRow> Lessons(CourseModel model, LessonFilter filter)
+    private List<CourseLessonRow> Lessons(CourseModel model, CourseChoices choices, bool oldestFirst)
     {
         // The engine lists them oldest first. Without a checkbox nobody has read whether it is done: it stays.
-        var shown = model.Lessons.Where(lesson => filter == LessonFilter.All || !(lesson.CheckboxVisible && lesson.IsDone));
-        if (filter == LessonFilter.All) shown = shown.Reverse();
+        var shown = model.Lessons.Where(lesson => choices.Lessons == LessonFilter.All || !(lesson.CheckboxVisible && lesson.IsDone) || choices.Ticked.Contains(lesson.Id));
+        if (!oldestFirst) shown = shown.Reverse();
         var rows = new List<CourseLessonRow>();
         foreach (var week in shown.GroupBy(lesson => Monday(text.Local(lesson.Date).Date)))
         {
             int left = week.Count(lesson => lesson.CheckboxVisible && !lesson.IsDone);
             rows.Add(new CourseLessonRow(null, text.Format("week_of_7ba7e5", text.ShortDay(week.Key)), "",
                 week.Any(lesson => !lesson.CheckboxVisible) ? "" : left > 0 ? text.Format("to_do_f2c732", left) : text["done_f68949"], null, false, false, false));
-            rows.AddRange(week.Select(Lesson));
+            rows.AddRange(week.Select(lesson => Lesson(lesson, model.Recordings.Access == CourseRecordingsAccess.Ready)));
         }
         return rows;
 
         static DateTime Monday(DateTime day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
     }
 
-    private CourseLessonRow Lesson(CourseLesson lesson)
+    private CourseLessonRow Lesson(CourseLesson lesson, bool canPlay)
     {
         string name = lesson.Title.Trim(), day = text.Weekday(lesson.Date);
         bool started = lesson is { CheckboxVisible: true, IsDone: false, Fraction: > 0 };
@@ -195,7 +218,10 @@ internal sealed class CourseBuilder(EngineText text, string home)
             lesson.Number is not { } number ? name : name.Length == 0 || name == lesson.Kind ? text.Format("lesson_d0a814", number) : $"{number} · {name}",
             EngineText.Join(day, Kind(lesson.Kind.Trim())),
             lesson.Minutes is not { } minutes ? "" : started ? text.Left(minutes, lesson.Fraction) : PanelModelBuilder.Duration(minutes),
-            started ? lesson.Fraction : null, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.InWatchlist);
+            started ? lesson.Fraction : null, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.InWatchlist)
+        {
+            CanCheck = lesson.CheckboxEnabled, CanPlay = canPlay, IsAdded = lesson.IsAdded,
+        };
     }
 
     /// <summary>The archive writes the kind in its own words, and the engine passes it on as it is (RecmanPresentation.kindNames).</summary>
@@ -207,12 +233,13 @@ internal sealed class CourseBuilder(EngineText text, string home)
         _ => kind,
     };
 
-    private CourseEmpty? NoLessons(CourseModel model, HomeCardsItemLessonsState? state, bool signedOut) =>
+    private CourseEmpty? NoLessons(CourseModel model, bool reading) =>
         model.Lessons.Length > 0 ? new(text["nothing_to_watch_f300ec"], text["every_lesson_is_marked_as_done_find_them_under_a_c4a7e8"])
-        : state == HomeCardsItemLessonsState.Loading ? null
-        : signedOut ? new(text["sign_in_with_polimi_to_see_the_lessons_f61419"], text["beepbar_doesn_t_have_this_course_s_list_yet_f69593"])
-        : state == HomeCardsItemLessonsState.Failed ? new(text["list_unavailable_b9fcfd"], null)
-        : new(text["no_lessons_yet_d5b17d"], text["when_a_lesson_is_published_you_ll_find_it_here_08fb70"]);
+        : !model.Recordings.HasArchive ? new(model.Course.DisplayName, text["the_course_s_name_on_webeep_doesn_t_carry_its_co_afada9"])
+        : reading ? null
+        : model.Recordings.IsListed ? new(text["no_recordings_yet_448e07"], text["when_one_is_published_you_ll_find_it_here_a2bd28"])
+        : model.Recordings.Access != CourseRecordingsAccess.Ready ? new(text["sign_in_with_polimi_to_see_the_lessons_f61419"], text["beepbar_doesn_t_have_this_course_s_list_yet_f69593"])
+        : new(text["list_unavailable_b9fcfd"], null);
 
     // ----- Files -----
 
@@ -245,7 +272,9 @@ internal sealed class CourseBuilder(EngineText text, string home)
         return sorted.ThenBy(file => file.Id, StringComparer.Ordinal);
     }
 
-    private CourseFileRow File(CourseMaterial file, int depth) => new(file.Id, file.Path, file.Name, depth, false,
+    private CourseFileRow File(CourseMaterial file, int depth) => File(text, file, depth);
+
+    internal static CourseFileRow File(EngineText text, CourseMaterial file, int depth) => new(file.Id, file.Path, file.Name, depth, false,
         file.State switch
         {
             CourseMaterialState.New => text["new_373317"],

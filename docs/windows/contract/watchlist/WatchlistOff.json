@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "isEnabled": false,
+  "access": "off",
+  "signInProblem": null,
+  "problem": null,
+  "canEdit": false,
+  "canAddLessons": false,
+  "remainingText": null,
+  "lessons": []
+}

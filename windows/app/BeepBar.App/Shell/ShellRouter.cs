@@ -1,12 +1,14 @@
 namespace BeepBar.App;
 
-internal enum ShellPageKind { Home, Watchlist, News, Course, Settings }
+internal enum ShellPageKind { Home, Watchlist, News, Course, Settings, Lesson }
 
 /// <summary>A page of the main window. Never stored: a window opens on Home, as on the Mac.</summary>
-internal readonly record struct ShellPage(ShellPageKind Kind, long CourseId = 0)
+internal readonly record struct ShellPage(ShellPageKind Kind, long CourseId = 0, string LessonId = "")
 {
     public static readonly ShellPage Home = new(ShellPageKind.Home);
     public static ShellPage Course(long id) => new(ShellPageKind.Course, id);
+    /// <param name="course">0 for a lesson without a course.</param>
+    public static ShellPage Lesson(string id, long course) => new(ShellPageKind.Lesson, course, id);
 }
 
 /// <summary>The open page and the ones behind it: the Mac's ShellRouter.</summary>

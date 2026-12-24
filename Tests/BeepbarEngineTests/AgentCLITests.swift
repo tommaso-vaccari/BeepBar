@@ -75,6 +75,10 @@ final class World: @unchecked Sendable {
     var selection: (EngineStatus, changed: Bool) = (.ok, true)
     var selections: [String] = []
     var enrolmentHost: AgentCLIEnrolmentHost?
+    var openConflicts: [AgentCLIConflict] = []
+    /// What the engine answers to `conflicts resolve`.
+    var keepBothAnswer: Result<KeepBothResult, AgentCLIError> = .success(KeepBothResult(outcome: .kept(copies: [])))
+    var keepBothCalls: [String] = []
     /// Handed to the next CLI, which alone keeps it: what holds the CLI holds it.
     var lease: EngineSlotLease?
     private var rejected: [UInt64] = []
@@ -125,6 +129,13 @@ final class World: @unchecked Sendable {
             selectCourse: { id, enabled, epoch, apply in
                 self.lock.withLock { self.selections.append("\(id) \(enabled) \(epoch) \(apply)") }
                 return self.selection
+            },
+            conflicts: { _ in self.openConflicts },
+            keepBoth: { id, epoch, dryRun in
+                try self.lock.withLock {
+                    self.keepBothCalls.append("\(id.uuidString.lowercased()) \(epoch) \(dryRun)")
+                    return try self.keepBothAnswer.get()
+                }
             },
             enrolmentHost: enrolmentHost))
     }

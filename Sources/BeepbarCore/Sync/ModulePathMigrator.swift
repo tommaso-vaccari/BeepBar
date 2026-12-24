@@ -77,7 +77,8 @@ public actor ModulePathMigrator {
             })
             return ModulePathRuleRow(
                 moduleID: module.id,
-                name: module.name.isEmpty ? tr("Modulo senza nome · ID \(module.id)", "Untitled module · ID \(module.id)") : module.name,
+                name: module.name,
+                placeholder: BilingualText("Modulo senza nome · ID \(module.id)", "Untitled module · ID \(module.id)"),
                 moduleType: candidates.first?.moduleType ?? "",
                 exposedFileCount: candidates.count,
                 trackedFileCount: ownedIDs.union(exactUnattributed).count,
@@ -87,7 +88,7 @@ public actor ModulePathMigrator {
         }
         for rule in overrides.values where !availableIDs.contains(rule.moduleID) {
             let count = baselines.values.filter { $0.courseID == courseID && $0.moduleID == rule.moduleID }.count
-            rows.append(ModulePathRuleRow(moduleID: rule.moduleID, name: rule.lastKnownName.isEmpty ? tr("Modulo non più disponibile · ID \(rule.moduleID)", "Module no longer available · ID \(rule.moduleID)") : rule.lastKnownName, moduleType: "", exposedFileCount: 0, trackedFileCount: count, localFolder: rule.localFolder, isAvailable: false))
+            rows.append(ModulePathRuleRow(moduleID: rule.moduleID, name: rule.lastKnownName, placeholder: BilingualText("Modulo non più disponibile · ID \(rule.moduleID)", "Module no longer available · ID \(rule.moduleID)"), moduleType: "", exposedFileCount: 0, trackedFileCount: count, localFolder: rule.localFolder, isAvailable: false))
         }
         return rows.sorted {
             let order = $0.name.localizedStandardCompare($1.name)

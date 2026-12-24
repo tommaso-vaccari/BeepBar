@@ -109,6 +109,22 @@ struct ReadModelContractTests {
         #expect(runs.first?["trigger"] == "manual" && runs.first?["outcome"] == "cancelled")
     }
 
+    @Test func theOrganizeTreesCountEveryFileOnce() throws {
+        func plan(_ preview: CourseLayoutPreview) throws -> [String: Any] {
+            let json = ReadModels.build(.organize, snapshot: Fx.organize { $0.step = .preview; $0.plan = preview; $0.planID = 1 })!.compact()
+            let document = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return try #require((document["sheet"] as? [String: Any])?["plan"] as? [String: Any])
+        }
+        func rows(_ plan: [String: Any], _ tree: String) throws -> [[String: Any]] { try #require(plan[tree] as? [[String: Any]]) }
+        let some = try plan(Fx.organizePlan())
+        #expect(try rows(some, "before").map { "\($0["name"]!) \($0["count"]!)" } == ["Esercizi 2", "NAML 1", "Settimana 01 1", "Slides 4"])
+        let after = try rows(some, "after")
+        #expect(after.map { "\($0["name"]!) \($0["count"]!) +\($0["more"]!)" } == ["Esercizi 1 +0", "NAML 1 +0", "Settimana 01 5 +2", "Settimana 10 1 +0"])
+        #expect(try #require(after[2]["files"] as? [[String: Any]]).allSatisfy { $0["isMoved"] as? Bool == true }, "a file that stays came before a moved one")
+        let none = try plan(Fx.organizePlan(moves: [], unmoved: ["a.pdf"]))
+        #expect(none["summary"] as? String == "Nessuno dei 1 file cambia cartella. I file restano tutti sincronizzati.")
+    }
+
     @Test func unknownCourseHasNoDocument() {
         #expect(ReadModels.build(.course, arg: 999, snapshot: Fx.snapshot()) == nil)
     }
@@ -264,6 +280,14 @@ struct ReadModelContractTests {
         #expect(progress(.syncing).contains("\"progress\":0.25"))
         #expect(progress(.checking).contains("\"progress\":null"))
         #expect(progress(.cancelling).contains("\"progress\":null"))
+    }
+
+    /// The engine's tour is the one of Windows.
+    @Test func tourDoesNotSpeakOfTheMac() {
+        for language in [AppLanguage.italian, .english] {
+            let json = ReadModels.build(.tour, snapshot: Fx.snapshot(language: language))!.compact()
+            for word in ["Mac", "⌘", "Quick Look", "Trash", "Finder", "menu bar", "barra dei menu"] { #expect(!json.contains(word), "\(word)") }
+        }
     }
 
     @Test func tourCarriesSemanticTargetsAndNoGeometry() {

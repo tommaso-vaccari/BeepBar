@@ -1,4 +1,4 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 
@@ -127,6 +127,68 @@ enum Fx {
         Entry(model: model, state: state, arg: arg, json: ReadModels.build(model, arg: arg, snapshot: s, inputs: inputs)!)
     }
 
+    /// A plan of course 101 (folder NAML) by week. Paths are from the sync folder, as Core gives them.
+    static func organizePlan(
+        _ layout: CourseLayout = .week,
+        moves: [(from: String, to: String)] = [
+            ("Slides/lezione-1.pdf", "Settimana 01/lezione-1.pdf"), ("Slides/lezione-2.pdf", "Settimana 01/lezione-2.pdf"),
+            ("Esercizi/es1.zip", "Settimana 01/es1.zip"), ("Slides/note.ipynb", "Settimana 01/note.ipynb"), ("Slides/lezione-10.pdf", "Settimana 10/lezione-10.pdf"),
+        ],
+        unmoved: [String] = ["programma.pdf", "Esercizi/miei appunti.md", "Settimana 01/es0.pdf"], waiting: Int = 0, kept: Int = 0, sameWeek: Bool = false
+    ) -> CourseLayoutPreview {
+        func path(_ inside: String) -> RelativePath { try! RelativePath("NAML/" + inside) }
+        let rootID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        return CourseLayoutPreview(
+            rootID: rootID, courseID: 101, layout: layout, moveEditedFiles: true,
+            files: moves.enumerated().map { .init(remoteID: "r\($0.offset)", oldPath: path($0.element.from), newPath: path($0.element.to), isEdited: false) },
+            trackedCount: moves.count + unmoved.count, waitingForAChoice: (0..<waiting).map { path("w\($0).pdf") }, keptEdited: (0..<kept).map { path("k\($0).pdf") },
+            datesDoNotSeparateWeeks: sameWeek, unmoved: unmoved.map(path),
+            move: PendingLayoutMove(id: rootID, rootID: rootID, courseID: 101, layout: layout, files: []), weekFolders: [:], fingerprint: "")
+    }
+
+    static func organize(_ language: AppLanguage = .italian, _ edit: (inout OrganizeSnapshot) -> Void) -> EngineSnapshot {
+        snapshot(language: language) { s in
+            var sheet = OrganizeSnapshot(courseID: 101, folder: "NAML")
+            sheet.isLoading = false
+            sheet.canPlan = true
+            sheet.moduleNames = ["Slides", "Esercizi"]
+            edit(&sheet)
+            s.organize = sheet
+        }
+    }
+
+    /// Module 110 of course 101: two files to move, one of them edited.
+    static func modulePlan(_ folder: String? = "materiali/slide", name: String = "Slides", excluded: Int = 0, older: Int = 0) -> ModuleMovePreview {
+        func file(_ name: String, edited: Bool) -> ModuleMoveFile {
+            .init(
+                remoteID: name, oldPath: try! RelativePath("NAML/Slides/" + name), newPath: try! RelativePath("NAML/\(folder ?? "Moodle")/" + name),
+                source: .present(FileSnapshot(device: 1, inode: 1, sha256: edited ? "b" : "a")), baselineSHA256: "a", baselineRevision: "1", observedRevision: "1")
+        }
+        return ModuleMovePreview(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!, rootID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            courseID: 101, moduleID: 110, action: folder == nil ? .remove : .set, oldFolder: nil, newFolder: folder, lastKnownName: name,
+            files: [file("lezione-1.pdf", edited: false), file("lezione-2.pdf", edited: true)],
+            excludedRemoteIDs: (0..<excluded).map { "x\($0)" }, ownerlessBaselineCount: older, fingerprint: "")
+    }
+
+    static func moduleFolders(_ language: AppLanguage = .italian, _ edit: (inout ModuleFoldersSnapshot) -> Void) -> EngineSnapshot {
+        snapshot(language: language) { s in
+            var sheet = ModuleFoldersSnapshot(courseID: 101)
+            sheet.isLoading = false
+            sheet.rows = [
+                ModulePathRuleRow(moduleID: 110, name: "Slides", moduleType: "folder", exposedFileCount: 12, trackedFileCount: 10, localFolder: nil, isAvailable: true),
+                ModulePathRuleRow(moduleID: 111, name: "Esercizi", moduleType: "resource", exposedFileCount: 1, trackedFileCount: 1, localFolder: "materiali/esercizi", isAvailable: true),
+                ModulePathRuleRow(moduleID: 90, name: "Laboratorio 2025", moduleType: "", exposedFileCount: 0, trackedFileCount: 1, localFolder: "lab", isAvailable: false),
+                ModulePathRuleRow(moduleID: 112, name: "", placeholder: BilingualText("Modulo senza nome · ID 112", "Untitled module · ID 112"), moduleType: "url", exposedFileCount: 0, trackedFileCount: 0, localFolder: nil, isAvailable: true),
+            ]
+            edit(&sheet)
+            s.moduleFolders = sheet
+            // A usable folder, or nothing could be changed.
+            s.settings.apply(.rootID(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!))
+            s.root.state = .authorized
+        }
+    }
+
     static var catalog: [Entry] {
         var out: [Entry] = []
         // HOME: AppHome / WinHome; HomeNoNew: WinHomeNoNew; Marked: AppMarked / WinMarked (#405 tick, #438 watchlist).
@@ -231,6 +293,29 @@ enum Fx {
         out.append(entry(.notifications, "Multiple", snapshot { s in s.notifications.items = [first, second, third]; s.notifications.lastID = 3 }))
         // After the host acknowledged ids 1 and 2: the engine drops them and keeps `lastId`.
         out.append(entry(.notifications, "Acknowledged", snapshot { s in s.notifications.items = [third]; s.notifications.lastID = 3 }))
+        // ORGANIZE (#658): the steps of AppSheetOrganize and AppOrganize2 to 4. No board shows a closed sheet, the
+        // first read or a problem.
+        out.append(entry(.organize, "Closed", snapshot()))
+        out.append(entry(.organize, "Loading", organize { $0.isLoading = true; $0.canPlan = false; $0.moduleNames = [] }))
+        out.append(entry(.organize, "SheetOrganize", organize { _ in }))
+        for (state, language) in [("Organize2", AppLanguage.italian), ("Organize2English", .english)] {
+            out.append(entry(.organize, state, organize(language) {
+                $0.step = .preview; $0.target = .week; $0.plan = organizePlan(waiting: 1, kept: 2, sameWeek: true); $0.planID = 3
+            }))
+        }
+        out.append(entry(.organize, "OrganizeProblem", organize { $0.step = .preview; $0.target = .week; $0.problem = OrganizeCopy.stale; $0.canPlan = false; $0.moduleNames = [] }))
+        out.append(entry(.organize, "Organize3", organize {
+            $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
+        }))
+        out.append(entry(.organize, "Organize4", organize { $0.step = .done; $0.current = .week; $0.target = .week; $0.movedFiles = 5; $0.previous = .webeep }))
+        // MODULE_FOLDERS (#658), after the Mac's ModuleDestinationsSheet: no board shows it.
+        out.append(entry(.moduleFolders, "Closed", snapshot()))
+        out.append(entry(.moduleFolders, "Loading", moduleFolders { $0.isLoading = true; $0.rows = [] }))
+        for (state, language) in [("Rules", AppLanguage.italian), ("RulesEnglish", .english)] {
+            out.append(entry(.moduleFolders, state, moduleFolders(language) { $0.plan = modulePlan(excluded: 1, older: 2) }))
+        }
+        out.append(entry(.moduleFolders, "Working", moduleFolders { $0.plan = modulePlan(nil, name: ""); $0.isWorking = true }))
+        out.append(entry(.moduleFolders, "Problem", moduleFolders { $0.problem = ModulePathMigrationError.planChanged.bilingualMessage }))
         return out
     }
 }

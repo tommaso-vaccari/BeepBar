@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "sheet": {
+    "courseId": 101,
+    "isLoading": true,
+    "isWorking": false,
+    "canChange": false,
+    "problem": null,
+    "modules": [],
+    "plan": null
+  }
+}

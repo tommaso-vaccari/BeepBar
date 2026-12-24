@@ -84,6 +84,8 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_PENDING_CHOICES  9
 #define BEEPBAR_MODEL_TOUR            10
 #define BEEPBAR_MODEL_NOTIFICATIONS   11  /* pending items, ascending id */
+#define BEEPBAR_MODEL_ORGANIZE        12  /* the open organize sheet, or null */
+#define BEEPBAR_MODEL_MODULE_FOLDERS  13  /* the open module folders sheet, or null */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run). */
@@ -100,6 +102,11 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 /* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0
 #define BEEPBAR_SCOPE_COURSE  1
+
+/* beepbar_organize_preview layout values. */
+#define BEEPBAR_LAYOUT_WEBEEP  0
+#define BEEPBAR_LAYOUT_MODULE  1
+#define BEEPBAR_LAYOUT_WEEK    2
 
 typedef void *beepbar_engine_t;
 
@@ -161,6 +168,63 @@ int32_t beepbar_course_refresh(beepbar_engine_t engine);
 int32_t beepbar_course_set_enabled(beepbar_engine_t engine, int64_t course_id, int32_t enabled);
 /* name: one relative component; no separators, not "." or "..", not a reserved Windows name. */
 int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id, const char *name);
+/* visible: 0 or 1. While the list is on screen the engine refreshes an old or failed one by itself. */
+int32_t beepbar_course_set_list_visible(beepbar_engine_t engine, int32_t visible);
+/* Both colour commands are allowed during a sync. They change nothing, and send no event, while Moodle has not
+   said whose account it is (at launch, offline) or if the saved colours cannot be read: show the hueIndex of
+   COURSES, not the one asked for. */
+/* hue_index: 0 to 9, the hueIndex of the read models. */
+int32_t beepbar_course_set_color(beepbar_engine_t engine, int64_t course_id, int32_t hue_index);
+/* The courses that are synced go back to their automatic colour; the others keep theirs. */
+int32_t beepbar_course_reset_colors(beepbar_engine_t engine);
+
+/* The files of a course. All async: COURSE(id) has the files, and in "materials" the running action, why the
+   last one failed and what can be undone. E_NOT_SIGNED_IN, or E_STATE without a usable sync folder. */
+/* The page of this course is on screen: its files are read now and after every sync. 0: no page is. Changing
+   page drops an action that is still waiting for a sync to end: nothing is changed and nothing is reported. */
+int32_t beepbar_course_show_files(beepbar_engine_t engine, int64_t course_id);
+/* file_id: an id of COURSE.files. An action waits for a sync to end; E_BUSY while another one runs. */
+/* A name that changes the extension gives materials.problem.kind "confirmExtension": ask, then send it again
+   with extension_confirmed 1. A name that cannot be used is reported there too. */
+int32_t beepbar_file_rename(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *name, int32_t extension_confirmed);
+/* folder: relative to the course, "/" separated; "" is the course folder itself. */
+int32_t beepbar_file_move(beepbar_engine_t engine, int64_t course_id, const char *file_id, const char *folder);
+/* To the Recycle Bin. A synced file is then left out of the next syncs. On Windows its undo always fails
+   (Windows does not say where the file went): offer download_again instead. */
+int32_t beepbar_file_trash(beepbar_engine_t engine, int64_t course_id, const char *file_id);
+/* A file left out ("excluded") comes back with the next sync; E_STATE for any other. */
+int32_t beepbar_file_download_again(beepbar_engine_t engine, int64_t course_id, const char *file_id);
+/* Takes back the last action of this session; E_STATE when there is none. */
+int32_t beepbar_file_undo(beepbar_engine_t engine);
+
+/* Organize the folders of a course. All async: ORGANIZE has the sheet, one at a time. Nothing moves before
+   beepbar_organize_apply. While its step is "moving" every call here is E_BUSY: hide the sheet, do not
+   close it. */
+/* restore 1: straight to the plan back to Moodle's layout, if the course has another one. Opening a course
+   replaces the sheet of another. */
+int32_t beepbar_organize_open(beepbar_engine_t engine, int64_t course_id, int32_t restore);
+/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled: the
+   course is still being read, or could not be); a newer request replaces the older. After a move, preview the
+   sheet's "previous" layout to undo it. */
+int32_t beepbar_organize_preview(beepbar_engine_t engine, int32_t layout, int32_t move_edited_files);
+/* From the plan back to the choice; E_STATE from any other step. */
+int32_t beepbar_organize_back(beepbar_engine_t engine);
+/* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
+int32_t beepbar_organize_apply(beepbar_engine_t engine, int64_t plan_id);
+int32_t beepbar_organize_close(beepbar_engine_t engine);
+
+/* The folder of each module of a course. All async: MODULE_FOLDERS has the sheet, one at a time. Nothing
+   moves before beepbar_module_folders_apply. _preview, _apply and _delete_rule are E_BUSY while the sheet
+   is loading or working, and E_NOT_FOUND once the course is gone from the list. */
+int32_t beepbar_module_folders_open(beepbar_engine_t engine, int64_t course_id);
+/* Plans a folder, relative to the course's; NULL goes back to Moodle's layout. */
+int32_t beepbar_module_folders_preview(beepbar_engine_t engine, int64_t module_id, const char *folder);
+/* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
+int32_t beepbar_module_folders_apply(beepbar_engine_t engine, const char *plan_id);
+/* Only for a module with isAvailable false (E_NOT_FOUND otherwise). Files stay where they are. */
+int32_t beepbar_module_folders_delete_rule(beepbar_engine_t engine, int64_t module_id);
+/* A change that has begun goes on after this. */
+int32_t beepbar_module_folders_close(beepbar_engine_t engine);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */

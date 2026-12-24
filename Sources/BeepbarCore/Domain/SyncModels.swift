@@ -155,7 +155,7 @@ public struct LocalFileEntry: Sendable, Equatable {
     public let identity: DirectoryIdentity
     public let size: Int64
     /// The modification and status-change times, in nanoseconds, when the platform reports them
-    /// with the listing (`nil` on Windows). They let a file already compared by contents and
+    /// with the listing. They let a file already compared by contents and
     /// rejected be skipped while it stays unchanged (`SyncCoordinator.rejectedContentCandidates`).
     public let modified: Int64?
     public let changed: Int64?
@@ -226,6 +226,8 @@ public struct ModulePathOverride: Sendable, Equatable, Identifiable {
 public struct ModulePathRuleRow: Sendable, Equatable, Identifiable {
     public let moduleID: Int64
     public let name: String
+    /// Set when Moodle gave no name: `name` is this text in the process language, which is not the engine's.
+    public let placeholder: BilingualText?
     public let moduleType: String
     public let exposedFileCount: Int
     public let trackedFileCount: Int
@@ -234,9 +236,10 @@ public struct ModulePathRuleRow: Sendable, Equatable, Identifiable {
 
     public var id: Int64 { moduleID }
 
-    public init(moduleID: Int64, name: String, moduleType: String, exposedFileCount: Int, trackedFileCount: Int, localFolder: String?, isAvailable: Bool) {
+    public init(moduleID: Int64, name: String, placeholder: BilingualText? = nil, moduleType: String, exposedFileCount: Int, trackedFileCount: Int, localFolder: String?, isAvailable: Bool) {
         self.moduleID = moduleID
-        self.name = name
+        self.name = name.isEmpty ? placeholder?.text ?? "" : name
+        self.placeholder = name.isEmpty ? placeholder : nil
         self.moduleType = moduleType
         self.exposedFileCount = exposedFileCount
         self.trackedFileCount = trackedFileCount

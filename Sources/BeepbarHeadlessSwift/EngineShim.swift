@@ -110,8 +110,8 @@ func copyOutBuffer(_ text: String) -> UnsafeMutablePointer<CChar>? {
     }
 }
 
-/// Documents are capped at 1 MiB (contract, Memory). Larger output is E_INTERNAL.
-let engineDocumentCap = 1 << 20
+/// Documents are capped at 8 MiB (contract, Memory). Larger output is E_INTERNAL. A file of COURSE takes about 255 bytes.
+let engineDocumentCap = 8 << 20
 
 @_cdecl("beepbar_engine_create")
 public func beepbarEngineCreate(_ config: UnsafePointer<CChar>?, _ status: UnsafeMutablePointer<Int32>?) -> UnsafeMutableRawPointer? {

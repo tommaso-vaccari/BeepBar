@@ -552,13 +552,14 @@ struct EngineMaterialsTests {
     }
 }
 
-/// Answers every listing with `files` and every action with `undo`.
+/// Answers every listing with `files` and every action that can be undone with `undo`.
 final class FakeMaterialsStore: MaterialsStore, @unchecked Sendable {
     struct Injected: Error {}
     private let lock = NSLock()
     private let files: [MaterialInput]
     private let undo: MaterialsUndo
     private var reads = 0
+    private var actions: [MaterialsAction] = []
     private var listingFails = false
     private var actionFailure: (any Error)?
     private var gate: PlainGate?
@@ -567,6 +568,8 @@ final class FakeMaterialsStore: MaterialsStore, @unchecked Sendable {
     init(files: [MaterialInput], undo: MaterialsUndo) { self.files = files; self.undo = undo }
 
     var listings: Int { lock.withLock { reads } }
+    /// What reached the store, in order.
+    var performed: [MaterialsAction] { lock.withLock { actions } }
     /// Yields once per action that waits on the gate.
     var held: AsyncStream<Void> { heldStream.stream }
     func holdActions(_ gate: PlainGate) { lock.withLock { self.gate = gate } }
@@ -582,13 +585,16 @@ final class FakeMaterialsStore: MaterialsStore, @unchecked Sendable {
     }
 
     func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
+        lock.withLock { actions.append(action) }
         if let gate = lock.withLock({ gate }) {
             heldStream.continuation.yield()
             await gate.wait()
         }
         if let error = lock.withLock({ actionFailure }) { throw error }
-        if case .undo = action { return nil }
-        return undo
+        switch action {
+        case .undo, .downloadAgain: return nil // as `CoreMaterialsStore`
+        case .rename, .move, .trash: return undo
+        }
     }
 }
 

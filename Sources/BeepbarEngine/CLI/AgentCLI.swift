@@ -92,6 +92,11 @@ public struct AgentCLIDependencies: Sendable {
     /// Changes one course's selection by the rules of the menu, or with the last argument false
     /// only says what would happen. The third is the account epoch the request belongs to.
     public var selectCourse: @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool)
+    /// The engine's settings as published; only `AgentCLISetting` of them is ever answered.
+    public var settings: @Sendable () -> EngineSettings
+    /// Writes one setting through the engine, or with the last argument false only says what would
+    /// happen. The second is the account epoch the request belongs to.
+    public var changeSetting: @Sendable (SettingsChange, UInt64, Bool) async -> (EngineStatus, changed: Bool)
     /// The open conflicts of the root, from the sync database.
     public var conflicts: @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict]
     /// Keep-both behind the engine's gates, for the account epoch given; with the last argument
@@ -114,6 +119,8 @@ public struct AgentCLIDependencies: Sendable {
         saveUsage: @escaping @Sendable (Data) -> Void,
         logFile: URL?,
         selectCourse: @escaping @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool),
+        settings: @escaping @Sendable () -> EngineSettings,
+        changeSetting: @escaping @Sendable (SettingsChange, UInt64, Bool) async -> (EngineStatus, changed: Bool),
         conflicts: @escaping @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict],
         keepBoth: @escaping @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult,
         enrolmentHost: AgentCLIEnrolmentHost?
@@ -131,6 +138,8 @@ public struct AgentCLIDependencies: Sendable {
         self.saveUsage = saveUsage
         self.logFile = logFile
         self.selectCourse = selectCourse
+        self.settings = settings
+        self.changeSetting = changeSetting
         self.conflicts = conflicts
         self.keepBoth = keepBoth
         self.enrolmentHost = enrolmentHost
@@ -243,6 +252,9 @@ public actor AgentCLI {
             case .materials(let request): response = try await materials(request, in: current)
             case .download(let request): response = try await download(request, in: current)
             case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait)
+            case .settings: response = settingsList()
+            case .setSetting(let setting, let value, let dryRun):
+                response = try await setSetting(setting, to: value, dryRun: dryRun, in: current)
             case .listConflicts: response = try await conflictList(in: current)
             case .keepBoth(let id, let dryRun): response = try await keepBoth(id, dryRun: dryRun, in: current)
             case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)

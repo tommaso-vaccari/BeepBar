@@ -92,6 +92,13 @@ struct EngineRecordingsTests {
         private let lock = NSLock()
         private var data: Data?
         private var refusesDeletion = false
+        private var hold: DispatchSemaphore?
+        /// The next read waits for `signal`, on the reader's own queue.
+        func holdNextRead(_ gate: DispatchSemaphore) { lock.withLock { hold = gate } }
+        func read() -> Data? {
+            lock.withLock { let gate = hold; hold = nil; return gate }?.wait()
+            return value
+        }
         /// A file another program holds open.
         var isLocked: Bool { get { lock.withLock { refusesDeletion } } set { lock.withLock { refusesDeletion = newValue } } }
         func delete() throws {
@@ -111,20 +118,20 @@ struct EngineRecordingsTests {
         /// Locked, nothing of the history can be read or written.
         let disk = Box()
 
-        func launch(refreshes: Bool = true) async -> (BeepbarEngine, EventRecorder) {
+        func launch(audio: LiveAudioPlatform? = nil, refreshes: Bool = true) async -> (BeepbarEngine, EventRecorder) {
             var platform = install.platform()
             let folder = install.storeFolder
             let (archive, session, listings, runner, disk) = (archive, session, listings, runner, disk)
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }),
+                session: .init(load: { session.read() }, save: { session.value = $0 }, delete: { try session.delete() }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
-                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil })
+                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }
@@ -168,13 +175,97 @@ struct EngineRecordingsTests {
     }
 
     /// Signed in, with the list of the selected course: three lectures, all seen.
-    private func signedIn(_ setup: Setup) async -> (BeepbarEngine, EventRecorder) {
+    private func signedIn(_ setup: Setup, audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
         setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
-        let (engine, recorder) = await setup.launch()
+        let (engine, recorder) = await setup.launch(audio: audio)
         #expect(engine.submit(.recordings(.signIn)) == .ok)
         await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
         await engine.settleRecordings()
         return (engine, recorder)
+    }
+
+    // MARK: Enhanced audio
+
+    private func withAudio(_ body: (Setup, LiveAudioTests.World, BeepbarEngine, EventRecorder) async throws -> Void) async throws {
+        try await with { setup in
+            let world = LiveAudioTests.World()
+            defer { try? FileManager.default.removeItem(at: world.directory) }
+            setup.install.fakes.settings.set(.bool(true), for: RecordingsKey.enhancedAudio)
+            let (engine, recorder) = await signedIn(setup, audio: world.platform)
+            try await body(setup, world, engine, recorder)
+        }
+    }
+
+    @Test func enhancedAudioTakesOverWhereTheLectureIs() async throws {
+        try await withAudio { setup, world, engine, recorder in
+            #expect(engine.snapshot().recordings.enhancedAudio == EnhancedAudioChoice(kind: .levelled, kinds: [.levelled]))
+            #expect(engine.submit(.recordings(.setAudio(.isolated))) == .unsupported)
+            let gate = PlainGate()
+            world.hold("playlist", gate)
+            setup.archive.answerStream(.success(Self.stream()))
+            #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.phase == .ready }
+            let first = try #require(engine.snapshot().recordings.playback)
+            #expect(first.stream == Self.stream().url && first.audio == .preparing && !first.keepsPlace)
+            #expect(await run(.report(.paused, streamID: first.streamID, position: 100, duration: 240), engine, recorder) == nil)
+            gate.open()
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            let second = try #require(engine.snapshot().recordings.playback)
+            #expect(second.streamID > first.streamID && second.stream?.host == "127.0.0.1" && second.keepsPlace && second.startAt == 100)
+            #expect(world.seen.contains("out3"))
+            // Asked again for what is there already: the player is left alone.
+            #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.playback == second)
+
+            #expect(await run(.report(.paused, streamID: second.streamID, position: 130, duration: 240), engine, recorder) == nil)
+            #expect(await run(.setAudio(nil), engine, recorder) == nil)
+            await engine.settleRecordings()
+            let third = try #require(engine.snapshot().recordings.playback)
+            #expect(third.stream == first.stream && third.streamID > second.streamID && third.keepsPlace && third.startAt == 130 && third.audio == .original)
+            #expect(world.seen.contains("server stopped") && engine.snapshot().recordings.enhancedAudio?.kind == nil)
+            #expect(setup.archive.seen.filter { $0.hasSuffix(" a") }.count == 1, "Webex is not asked again")
+        }
+    }
+
+    @Test func audioThatCannotBeEnhancedStaysAsItIsUntilTheStudentAsksAgain() async throws {
+        try await withAudio { setup, world, engine, recorder in
+            world.refuse("playlist", ProgramFailed())
+            let first = try await playing("a", setup, engine, recorder)
+            await until(engine, recorder) { $0.playback?.audio == .failed }
+            let shown = try #require(engine.snapshot().recordings.playback)
+            #expect(shown.streamID == first.streamID && shown.stream == Self.stream().url)
+            world.refuse("playlist", nil)
+            #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            #expect(await run(.report(.closed, streamID: first.streamID, position: 100, duration: 240), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.playback == nil && world.seen.filter { $0 == "server stopped" }.count == 2, "the one that failed and this one")
+        }
+    }
+
+    /// A player that gives up on it goes on with Webex's stream; only an address Webex refuses needs a new one.
+    @Test func enhancedAudioThatBreaksOffGivesTheLectureBack() async throws {
+        try await withAudio { setup, world, engine, recorder in
+            _ = try await playing("a", setup, engine, recorder)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            var shown = try #require(engine.snapshot().recordings.playback)
+            #expect(await run(.playbackFailed(.recoverable, streamID: shown.streamID, position: 50), engine, recorder) == nil)
+            shown = try #require(engine.snapshot().recordings.playback)
+            #expect(shown.phase == .ready && shown.stream == Self.stream().url && shown.keepsPlace && shown.startAt == 50 && shown.audio == .original)
+
+            #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.audio != .preparing }
+            #expect(engine.snapshot().recordings.playback?.audio == .enhanced)
+            shown = try #require(engine.snapshot().recordings.playback)
+            world.refuse("fetch 8", LiveAudioFetchError.refused(403))
+            #expect(await world.ask(shown.stream!.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
+            world.refuse("fetch 8", nil)
+            setup.archive.answerStream(.success(Self.stream("two")))
+            #expect(await run(.playbackFailed(.recoverable, streamID: shown.streamID, position: 60), engine, recorder) == nil)
+            await until(engine, recorder) { $0.playback?.audio == .enhanced && $0.playback?.streamID != shown.streamID }
+            #expect(setup.archive.seen.filter { $0 == "recover a" }.count == 1)
+            #expect(engine.snapshot().recordings.playback?.startAt == 60)
+        }
     }
 
     // MARK: Playback
@@ -1200,7 +1291,148 @@ struct EngineRecordingsTests {
         }
     }
 
+    // MARK: What 4.0.x left (#488)
+
+    /// A session file as 4.0.x saves it.
+    private static func savedSession(owner: Int, _ setup: Setup) throws -> Data {
+        try RecmanSessionCodec.encode([cookie("SSO")], ownerUserID: owner, now: setup.install.fakes.clock.now())
+    }
+
+    private func refreshedList(_ setup: Setup) async -> (BeepbarEngine, EventRecorder) {
+        setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
+        let (engine, recorder) = await setup.launch()
+        #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+        await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil && $0.listings[Self.key]?.isCached == false }
+        await engine.settleRecordings()
+        return (engine, recorder)
+    }
+
+    /// Once: what the old keys say afterwards, as after a crash before they were removed, changes nothing.
+    @Test func theLecturesSeenBeforeTheHistoryHadAccountsAreNotNewAgain() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            settings.set(.strings(["a", "b"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)", "damaged"]), for: RecordingsKey.baselined)
+            let (first, _) = await refreshedList(setup)
+            #expect(first.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(first.snapshot().recordings.summaries[Self.key]?.newCount == 1)
+            #expect(settings.value(RecordingsKey.acknowledged) == nil && settings.value(RecordingsKey.baselined) == nil)
+
+            settings.set(.strings(["c"]), for: RecordingsKey.acknowledged)
+            let (second, _) = await refreshedList(setup)
+            #expect(second.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(settings.value(RecordingsKey.acknowledged) == nil)
+        }
+    }
+
+    /// The old keys go only once the history holds them.
+    @Test func anImportThatCannotBeWrittenIsTriedAgain() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            settings.set(.strings(["a", "b"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            setup.disk.isLocked = true
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.problem == .historyUnavailable }
+            await engine.settleRecordings()
+            #expect(settings.value(RecordingsKey.acknowledged) == .strings(["a", "b"]) && settings.value(RecordingsKey.baselined) != nil)
+            setup.disk.isLocked = false
+            let (second, _) = await refreshedList(setup)
+            #expect(second.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(settings.value(RecordingsKey.acknowledged) == nil)
+        }
+    }
+
+    /// The lists of the last launch are on screen before the session has said whose the old history is.
+    @Test func nothingIsCalledNewWhileTheOldHistoryIsClaimed() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            _ = await signedIn(setup)
+            // A history that knows nothing yet, as after 4.0.x builds without one.
+            settings.set(.string(UUID().uuidString), for: RecordingsKey.historyNamespace)
+            settings.set(nil, for: RecordingsKey.summaries)
+            settings.set(.strings(["a", "b"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            let gate = DispatchSemaphore(value: 0)
+            setup.session.holdNextRead(gate)
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.isCached == true }
+            let waiting = engine.snapshot().recordings
+            #expect(waiting.listings[Self.key]?.seenIDs == nil && waiting.summaries[Self.key]?.newCount == nil)
+            gate.signal()
+            await until(engine, recorder) { $0.listings[Self.key]?.isCached == false }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+        }
+    }
+
+    /// `nil`: no session file, so nobody can say whose the old history is.
+    @Test(arguments: [2, nil] as [Int?]) func aHistoryThatIsNotProvablyThisAccountsIsDropped(sessionOwner: Int?) async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try sessionOwner.map { try Self.savedSession(owner: $0, setup) }
+            settings.set(.strings(["a"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            let (engine, recorder) = await setup.launch()
+            await engine.settleRecordings()
+            #expect(settings.value(RecordingsKey.acknowledged) == nil && settings.value(RecordingsKey.baselined) == nil)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b")]))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
+            // A first list: all of it is seen.
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+        }
+    }
+
+    @Test func aDamagedOldHistoryLosesOnlyItself() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            settings.set(.int(3), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            settings.set(.string("damaged"), for: RecordingsKey.historyNamespace)
+            let (engine, _) = await refreshedList(setup)
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs == [])
+            let name = settings.value(RecordingsKey.historyNamespace)
+            #expect(name != .string("damaged") && name != nil)
+        }
+    }
+
+    @Test(arguments: [false, true]) func aSessionDeletionThe4xAppStillOwedIsDone(isLocked: Bool) async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            setup.session.isLocked = isLocked
+            settings.set(.bool(true), for: RecordingsKey.sessionDeletionPending)
+            settings.set(.strings(["a"]), for: RecordingsKey.acknowledged)
+            let (engine, recorder) = await setup.launch()
+            await engine.settleRecordings()
+            #expect((setup.session.value == nil) != isLocked)
+            // Until the file is gone the flag stays, for 4.0.x too.
+            #expect((settings.value(RecordingsKey.sessionDeletionPending) != nil) == isLocked)
+            #expect((settings.value(RecordingsKey.sessionDiscarded) != nil) == isLocked)
+            #expect(settings.value(RecordingsKey.acknowledged) == nil)
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            #expect(!setup.archive.seen.contains { $0.hasPrefix("open") })
+            // A new sign-in replaces the file: nothing is owed any more.
+            setup.session.isLocked = false
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.access == .ready }
+            await engine.settleRecordings()
+            #expect(setup.session.value != nil && settings.value(RecordingsKey.sessionDeletionPending) == nil)
+        }
+    }
+
     @Test func storedNamesNeverChange() {
+        #expect(RecordingsKey.acknowledged == "io.github.tvaccari.beepbar.recordings-acknowledged.v1")
+        #expect(RecordingsKey.baselined == "io.github.tvaccari.beepbar.recordings-baselined.v1")
+        #expect(RecordingsKey.sessionDeletionPending == "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1")
         #expect(RecordingsKey.historyDeletionPending == "io.github.tvaccari.beepbar.study-deletion-pending.v1")
         #expect(RecordingsKey.study(7) == "io.github.tvaccari.beepbar.recordings-study.v1.7")
         #expect(RecordingsKey.added(7) == "io.github.tvaccari.beepbar.recordings-manual.v1.7")

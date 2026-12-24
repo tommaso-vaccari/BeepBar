@@ -98,3 +98,15 @@ public func beepbarPlaybackFailed(_ engine: UnsafeMutableRawPointer?, _ streamID
         return .recordings(.playbackFailed(cause, streamID: UInt64(streamID), position: position >= 0 ? position : nil))
     }
 }
+
+@_cdecl("beepbar_playback_set_audio")
+public func beepbarPlaybackSetAudio(_ engine: UnsafeMutableRawPointer?, _ kind: Int32) -> Int32 {
+    submit(to: engine) {
+        switch kind {
+        case 0: .recordings(.setAudio(nil))
+        case 1: .recordings(.setAudio(.levelled))
+        case 2: .recordings(.setAudio(.isolated))
+        default: nil
+        }
+    }
+}

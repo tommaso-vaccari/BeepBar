@@ -28,6 +28,8 @@ enum AgentCLICommand: Equatable {
     case courseInfo(id: Int64)
     case enrol(id: Int64, dryRun: Bool)
     case selectCourse(id: Int64, enabled: Bool, dryRun: Bool)
+    case settings
+    case setSetting(AgentCLISetting, value: String, dryRun: Bool)
     case materials(AgentCLIMaterialsRequest)
     case download(AgentCLIDownloadRequest)
     /// Without an id, every operation of this run of the app.
@@ -61,6 +63,7 @@ enum AgentCLICommand: Equatable {
         case "download": self = .download(try Self.download(&rest))
         case "operations": self = try Self.operations(&rest)
         case "conflicts": self = try Self.conflicts(&rest)
+        case "settings": self = try Self.settings(&rest)
         case "courses":
             switch rest.popFirst() {
             case "search": self = try Self.search(&rest)
@@ -176,6 +179,16 @@ enum AgentCLICommand: Equatable {
             return .keepBoth(conflict: id, dryRun: dryRun)
         default: throw AgentCLIError.invalidArguments
         }
+    }
+
+    /// Bare, or `set KEY VALUE [--dry-run]` with a key and a value of the allowlist.
+    private static func settings(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
+        guard let verb = rest.popFirst() else { return .settings }
+        let dryRun = flag("--dry-run", &rest)
+        guard verb == "set", let key = rest.popFirst(), let setting = AgentCLISetting(rawValue: key),
+              let value = rest.popFirst(), rest.isEmpty, setting.change(to: value) != nil
+        else { throw AgentCLIError.invalidArguments }
+        return .setSetting(setting, value: value, dryRun: dryRun)
     }
 
     private static func materials(_ rest: inout ArraySlice<String>) throws -> AgentCLIMaterialsRequest {

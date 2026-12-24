@@ -1465,35 +1465,6 @@ enum AccountState: Equatable {
 
 }
 
-/// The running sync's progress, apart from the controller so that only the views that show it redraw.
-/// The engine throttles the updates.
-@MainActor final class SyncProgressStore: ObservableObject {
-    private static let empty = SyncProgress(completed: 0, total: 0, installed: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
-    @Published private(set) var progress = empty
-
-    func clear() { progress = Self.empty }
-    func show(_ value: SyncProgress) { progress = value }
-}
-
-/// Hands a run's linked recordings to the controller, which does not exist yet when the engine's
-/// platform is built.
-@MainActor private final class LinkedRecordingsRelay {
-    weak var controller: WeBeepAuthenticationController?
-
-    nonisolated init() {}
-
-    nonisolated func deliver(_ links: [Int64: RemoteCourseLinks], accountEpoch: UInt64) async {
-        // Worked out off the main actor.
-        let lessons = WeBeepLinkedRecordings.lessons(byCourse: links)
-        let complete = Set(links.filter { $0.value.isComplete }.keys)
-        await adopt(lessons, completeCourses: complete, accountEpoch: accountEpoch)
-    }
-
-    private func adopt(_ lessons: [ManualWebexLesson], completeCourses: Set<Int64>, accountEpoch: UInt64) {
-        controller?.adoptLinkedRecordings(lessons, completeCourses: completeCourses, accountEpoch: accountEpoch)
-    }
-}
-
 extension WeBeepAuthenticationController: TerminalHost {
     func terminalResponse(_ arguments: [String]) async -> TerminalResponse { await terminal.response(arguments) }
 

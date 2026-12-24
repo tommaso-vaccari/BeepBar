@@ -191,6 +191,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             var page = Below(view).OfType<CourseView>().Single();
             Expect(files.Press!(session.Shown!.Files.First(file => file.Id == "l15"), VirtualKey.Space, VirtualKeyModifiers.None) && page.Shown is not null, "Space opens the preview");
             var look = page.Shown!;
+            look.Pin();
             await look.Loaded;
             look.Panel.UpdateLayout(); // on a slow machine the frame that lays it out comes later
             await Later();
@@ -233,7 +234,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             look.Closed += _ => closed.TrySetResult();
             session.Activated(true); // another capture may have come to the front, and the preview takes no keyboard from it
             look.Close();
-            if (page.Shown is not null) await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Later();
             Expect(page.Shown is null && files.SelectedItem is not null && Focused() is ListViewItem row && Name(row).StartsWith("Appunti L15.md", StringComparison.Ordinal), $"closing it leaves the keyboard on the file that was shown, not on {Focused()}");
         }

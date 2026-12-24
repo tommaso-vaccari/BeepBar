@@ -266,6 +266,7 @@ internal static partial class ParityHarness
         var page = Look.Below(view).OfType<CourseView>().Single();
         page.Preview(course.Shown!.Files.First(file => file.Id == "l15"));
         var preview = page.Shown!;
+        preview.Pin();
         await preview.Loaded;
         preview.Panel.UpdateLayout(); // on a slow machine the frame that lays it out, and makes the pages at the side, comes later
         var pages = new TaskCompletionSource();

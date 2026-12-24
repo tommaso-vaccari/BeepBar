@@ -124,6 +124,9 @@ internal sealed class QuickLook
 
     public void Close() => _popup.IsOpen = false;
 
+    /// <summary>For a capture: a window that comes to the front, such as that of another capture, does not close it.</summary>
+    internal void Pin() => _popup.IsLightDismissEnabled = false;
+
     /// <summary>The engine published: the file may have a new name, a new version or be gone.</summary>
     public void Refresh()
     {

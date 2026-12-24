@@ -143,6 +143,12 @@ enum AccountState: Equatable {
     var hasBootstrapped = false
     /// Only `.authorized` lets a run or a file action use the folder (#581). The engine decides.
     @Published private(set) var rootAuthorization: RootAuthorization = .noRoot
+    /// Set while the folder's files may only be listed and opened (offline after a restart).
+    @Published private(set) var readOnlyFolderUserID: Int64? {
+        didSet { if let readOnlyFolderUserID { lastReadOnlyUserID = readOnlyFolderUserID } }
+    }
+    /// Whose files were last listed that way: their confirmation keeps the page as it is.
+    private var lastReadOnlyUserID: Int64?
     /// Why the folder in use is not usable.
     @Published private(set) var rootMessage: BilingualText?
     /// A folder just picked that could not be used, or why the folder in use cannot be opened.
@@ -284,7 +290,8 @@ enum AccountState: Equatable {
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
             courseArtwork.reset()
-            courseFiles.reset()
+            // The account confirmed is the one whose files are already listed: no empty page in between.
+            if !(oldValue == nil && siteInfo.map({ Int64($0.userID) }) == lastReadOnlyUserID) { courseFiles.reset() }
             if oldValue != nil {
                 terminal.forgetRuns()
                 menu.clearIdentity()
@@ -499,6 +506,10 @@ enum AccountState: Equatable {
             rootChanged()
             rootFolder.refresh()
             choices.reload()
+        case .readOnlyFolderUserID(let value):
+            readOnlyFolderUserID = value
+            // Lost without a confirmation in its place.
+            if value == nil, engineHost.viewState.rootAuthorization != .authorized { courseFiles.reset() }
         case .rootMessage(let value): rootMessage = value
         case .rootError(let value): applyRootError(value)
         case .rootPrompt(let value):
@@ -939,6 +950,7 @@ enum AccountState: Equatable {
         linked.controller = self
         runs.backgroundScheduler.disableForTesting()
         rootAuthorization = engineHost.viewState.rootAuthorization
+        readOnlyFolderUserID = engineHost.viewState.readOnlyFolderUserID
         rootPrompt = engineHost.viewState.rootPrompt
         courseFiles.fileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
@@ -1595,6 +1607,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
 extension WeBeepAuthenticationController: CourseFilesHost {
     func courseHue(_ courseID: Int64) -> Int { ShellLiveState.groups(self).synced.first { $0.id == courseID }?.hueIndex ?? 0 }
     var canLoadCourseMaterials: Bool { courseFiles.canLoad }
+    var canChangeCourseFiles: Bool { courseFiles.canChange }
     func refreshHomeCourseMaterials() async { await courseFiles.refreshHome() }
     func courseMaterialsSource(courseID: Int64) -> CourseMaterialsSource? { courseFiles.source(courseID: courseID) }
     func refreshCourseMaterials(courseID: Int64? = nil) async { await courseFiles.refresh(courseID: courseID) }

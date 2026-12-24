@@ -138,6 +138,7 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}
     func hasPendingFolderRename(rootID: UUID) async -> Bool { false }
+    func hasPendingRecovery(rootID: UUID) async throws -> Bool { false }
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { root }
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         lock.withLock {

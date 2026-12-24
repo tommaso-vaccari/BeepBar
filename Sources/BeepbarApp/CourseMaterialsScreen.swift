@@ -102,6 +102,7 @@ struct CourseMaterialsScreen: View {
                                 if let folderURL { Finder.reveal(folderURL) }
                             }.disabled(folderURL == nil)
                             ComponentButton(title: tr("Organizza le cartelle…", "Organize Folders…")) { router.organizingCourseID = courseID }
+                                .disabled(authentication.folderRefusesCourseChanges)
                         }
                         if isLoading {
                             CourseListSkeleton(kind: .materials)
@@ -492,8 +493,9 @@ struct CourseMaterialsContent: View {
 
     /// Live rename/trash handlers, or nil for the read-only preview fixture (#348).
     private func liveActions(for file: CourseMaterialsFile) -> ComponentMaterialsLive? {
-        let live = source.mutate != nil && !source.isPreviewFixture
-        guard live else { return nil }
+        guard !source.isPreviewFixture else { return nil }
+        // Without a mutation owner (a folder open for reading) the row's buttons stay, disabled.
+        let live = source.mutate != nil
         return ComponentMaterialsLive(rename: { perform(.rename, file) }, trash: { perform(.trash, file) },
             renameEnabled: !source.busy && CourseMaterialsAction.rename.enabled(for: file, live: live),
             trashEnabled: !source.busy && CourseMaterialsAction.trash.enabled(for: file, live: live))

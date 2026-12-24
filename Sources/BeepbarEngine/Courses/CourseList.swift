@@ -192,6 +192,7 @@ extension BeepbarEngine {
         courseRuntime.refreshSerial += 1
         let serial = courseRuntime.refreshSerial
         // A changed token never reuses the old id.
+        checkReadGrant(token: token)
         if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
         // Asked again once a launch, as 4.0.x: the account's name and functions are not stored.
         let known = accountInfo == nil ? nil : validatedIdentity.map { Int($0.owner.userID) }

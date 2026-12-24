@@ -6,6 +6,7 @@
 - The materials folder now belongs to the account it was set up with. If another account, or a folder BeepBar cannot confirm, is in use, BeepBar says so in the menu bar panel and in Settings, asks what to do and changes nothing until you answer.
 - Every sync checks your course list on Moodle before it starts.
 - An operation interrupted by a quit or a crash is now completed only after Moodle has confirmed your account, also if BeepBar starts offline. Until then BeepBar writes nothing in the materials folder.
+- Offline after a restart, your course files can still be listed, opened, previewed and shown in Finder; changing them waits for Moodle. Unlike 4.0.2, the files are not shown offline at the first launch after updating, before a sign-in has been confirmed, or while an interrupted operation waits to be completed.
 - Lesson progress and time left now follow where you stopped, also after going back. A lesson counts as watched, and leaves the Watchlist, only if you close the player near its end.
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 

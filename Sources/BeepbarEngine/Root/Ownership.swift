@@ -213,6 +213,12 @@ extension BeepbarEngine {
         }
     }
 
+    /// `token` is the stored one now. Whom Moodle named for another one says nothing about it.
+    func revokeIdentity(unlessOf token: String) {
+        if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
+        if let saved = recordingsRuntime.savedOwner, saved.fingerprint != fingerprint(token) { recordingsRuntime.savedOwner = nil }
+    }
+
     /// The stored token is not the one that was validated: its identity is unknown until asked again.
     func revokeIdentity() {
         guard ownership.identity != nil else { return }

@@ -282,6 +282,20 @@ typedef void (*beepbar_cli_callback_t)(void *context, int32_t exit_code, const c
 int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json, beepbar_cli_callback_t callback,
                             void *context);
 
+/* 0.3. The enrolment an agent asked for (#602): the shell asks the user and brings the answer. Without a
+   shell that can (both callbacks), `courses enrol` and `courses leave` answer enrolment_unavailable.
+   Both callbacks run one at a time on a Core thread and call no beepbar_* function. */
+/* The confirmation to show now, or NULL when there is none (answered, expired, account/site/switch changed). */
+typedef void (*beepbar_enrolment_callback_t)(void *context, const char *json);
+/* Opens a page of the site in the user's browser; nonzero when it was opened. */
+typedef int32_t (*beepbar_open_page_callback_t)(void *context, const char *url);
+/* Either callback NULL: the shell cannot ask any more. Returns once no callback is running or still to come. */
+int32_t beepbar_host_set_enrolment(beepbar_engine_t engine, beepbar_enrolment_callback_t changed,
+                                   beepbar_open_page_callback_t open_page, void *context);
+/* Only for a press of the user on the confirmation of `id`. The first answer counts; one for a request that
+   is not the one shown does nothing. key (or NULL, at most 1024 bytes) is used for this request and kept nowhere. */
+int32_t beepbar_enrolment_answer(beepbar_engine_t engine, const char *id, int32_t confirmed, const char *key);
+
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
 /* The host's timer fired. E_STATE when no automatic schedule is wanted. A tick that finds an automatic
  * run going returns OK and does nothing. */

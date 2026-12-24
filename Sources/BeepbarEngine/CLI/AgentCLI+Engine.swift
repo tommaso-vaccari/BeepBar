@@ -7,13 +7,15 @@ extension AgentCLI {
     /// where downloads go unless Settings says otherwise (`~/Downloads/BeepBar`), `logFile` the
     /// local action log. `confirmationsChanged` and `openPage` are for a host that can ask the user to
     /// confirm an enrolment (#602): it then reads `pendingEnrolment()`, and shows the pages of the site
-    /// the user finishes on. Without both, `courses enrol` and `courses leave` are unavailable.
+    /// the user finishes on. Without both, or while `canConfirm` says no, `courses enrol` and
+    /// `courses leave` are unavailable.
     public init(
         engine: BeepbarEngine, database: SyncDatabase?, downloadsFolder: URL, logFile: URL?,
         moodle: @escaping @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) },
         downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) },
         confirmationsChanged: (@Sendable () -> Void)? = nil,
         openPage: (@Sendable (URL) async -> Bool)? = nil,
+        canConfirm: @escaping @Sendable () -> Bool = { true },
         enrolment: @escaping @Sendable (MoodleSite) -> any AgentCLIEnrolment = { WeBeepAPIClient(policy: $0.serverPolicy) }
     ) {
         let settings = engine.platform.settings
@@ -101,7 +103,7 @@ extension AgentCLI {
                         sleep: { try await clock.sleep(until: $0) },
                         confirmationsChanged: changed,
                         enrolled: { [weak engine] in _ = engine?.submit(.refreshCourses) },
-                        openPage: openPage)
+                        openPage: openPage, isAvailable: canConfirm)
                 }
             },
             loadJoined: {

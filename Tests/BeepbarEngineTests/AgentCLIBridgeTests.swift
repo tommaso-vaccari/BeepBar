@@ -19,12 +19,6 @@ private final class Replies: @unchecked Sendable {
     func add(_ reply: Reply) { lock.withLock { all.append(reply) } }
 }
 
-private struct NeverSent: AgentCLIEnrolment {
-    func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
-        Issue.record("nothing was confirmed")
-    }
-}
-
 /// A CLI with one enrolment waiting for the user, so `operations ID --wait` stays in flight.
 private func waitingWorld() async throws -> (World, AgentCLI, [String]) {
     let world = World()
@@ -32,7 +26,7 @@ private func waitingWorld() async throws -> (World, AgentCLI, [String]) {
     world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in NeverSent() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+        api: { _ in NeverEnrols() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
     let cli = world.makeCLI()
     let asked = try cliObject(await cli.execute(["courses", "enrol", "3"]))
     let id = try #require(asked["operationId"] as? String)

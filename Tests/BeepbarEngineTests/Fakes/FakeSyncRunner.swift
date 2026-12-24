@@ -97,6 +97,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     private var acknowledgeGate: PlainGate?
     private var choiceList: [PendingChoice] = []
     private var resolutionLog: [Resolution] = []
+    private var keepBothOutcome: KeepBothOutcome = .kept(copies: [])
     private var conflictResult: Result<Bool, any Error> = .success(true)
     private var changeResult: Result<RemoteChangeOutcome, any Error> = .success(.done(nil))
     private var resolveGate: PlainGate?
@@ -137,6 +138,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
             pending = .success(Self.counts(choices))
         }
     }
+    func setKeepBothOutcome(_ outcome: KeepBothOutcome) { lock.withLock { keepBothOutcome = outcome } }
     var currentChoices: [PendingChoice] { lock.withLock { choiceList } }
     func setConflictResult(_ result: Result<Bool, any Error>) { lock.withLock { conflictResult = result } }
     func setChangeResult(_ result: Result<RemoteChangeOutcome, any Error>) { lock.withLock { changeResult = result } }
@@ -202,7 +204,7 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
             await gate.wait()
         }
         lock.withLock { resolutionLog.append(.keepBoth(conflictID, dryRun: dryRun)) }
-        return KeepBothResult(outcome: .kept(copies: []), path: "a.pdf")
+        return KeepBothResult(outcome: lock.withLock { keepBothOutcome }, path: "a.pdf")
     }
 
     func resolveConflict(id: UUID, resolution: ConflictResolution, rootPath: String) async throws -> Bool {

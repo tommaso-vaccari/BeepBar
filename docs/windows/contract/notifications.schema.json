@@ -49,6 +49,7 @@
               "conflicts",
               "newMaterials",
               "excludedUpdates",
+              "agentKeptBoth",
               "authenticationExpired",
               "serviceUnavailable",
               "incompatibleResponse",

@@ -110,12 +110,156 @@ struct AgentCLIConflictsTests {
         #expect(h.snapshot.generation == generation)
     }
 
+    @Test(arguments: [false, true])
+    func aKeepBothAfterAQuitWasRequestedWritesNothing(_ dryRun: Bool) async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let epoch = h.snapshot.account.accountEpoch
+
+        await #expect(throws: AgentCLIError.stateChanged) {
+            _ = try await h.engine.keepBothRightAfterAQuitRequest(id, accountEpoch: epoch, dryRun: dryRun)
+        }
+
+        #expect(h.runner.resolutions.isEmpty)
+        await h.until { $0.isShutDown }
+    }
+
+    @Test(arguments: [false, true])
+    func aKeepBothAfterAFolderChangeWasAcceptedIsBusy(_ dryRun: Bool) async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        let other = h.install.root.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        let epoch = h.snapshot.account.accountEpoch
+
+        await #expect(throws: AgentCLIError.busy) {
+            _ = try await h.engine.keepBothRightAfterChoosing(other.path, id, accountEpoch: epoch, dryRun: dryRun)
+        }
+
+        #expect(h.runner.resolutions.isEmpty)
+        await h.until { $0.settings.rootPath == other.path && !$0.courses.isLoading }
+    }
+
     @Test func anUnconfirmedFolderTakesNoKeepBoth() async throws {
         let h = try await RunHarness.make(confirm: false)
         defer { h.remove() }
         let code = try cliCode(await allow(h).execute(["conflicts", "resolve", name, "--keep-both"]))
         #expect(code == "not_ready" || code == "sign_in_expired")
         #expect(h.runner.resolutions.isEmpty)
+    }
+
+    // MARK: Limit and notice
+
+    private func open(_ h: RunHarness, _ choices: [PendingChoice]) {
+        h.runner.setChoices(choices)
+    }
+
+    private func run(_ cli: AgentCLI, _ conflict: UUID, dryRun: Bool = false) async -> AgentCLIResponse {
+        await cli.execute(["conflicts", "resolve", PendingChoice.conflictID(conflict), "--keep-both"] + (dryRun ? ["--dry-run"] : []))
+    }
+
+    @Test func twentyConflictsAnHourAreClosedAndTheWindowSlides() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        let clock = h.install.fakes.clock
+        open(h, [EngineChoicesTests.conflict(id)])
+
+        for _ in 0..<10 { #expect(await run(cli, id).exitCode == 0) }
+        clock.advance(by: 600)
+        for _ in 0..<10 { #expect(await run(cli, id).exitCode == 0) }
+        for dryRun in [false, true] {
+            let refused = await run(cli, id, dryRun: dryRun)
+            #expect(try cliCode(refused) == "rate_limited")
+            #expect((try cliObject(refused)["error"] as? [String: Any])?["retryAfter"] as? Int == 3_000)
+        }
+        #expect(h.runner.resolutions.count == 20)
+
+        clock.advance(by: 2_999)
+        #expect(try cliCode(await run(cli, id)) == "rate_limited")
+        clock.advance(by: 1)
+        for _ in 0..<10 { #expect(await run(cli, id).exitCode == 0) }
+        #expect(try cliCode(await run(cli, id)) == "rate_limited")
+    }
+
+    @Test func everyConflictOfAFileCounts() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        open(h, [EngineChoicesTests.conflict(id), EngineChoicesTests.conflict(UUID()), EngineChoicesTests.conflict(UUID())])
+
+        for _ in 0..<6 { #expect(await run(cli, id).exitCode == 0) }
+
+        #expect(try cliCode(await run(cli, id)) == "rate_limited", "18 closed, and 3 more would pass 20")
+        #expect(h.runner.resolutions.count == 6)
+    }
+
+    @Test func dryRunsAndRefusedAttemptsDoNotCount() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        open(h, [EngineChoicesTests.conflict(id)])
+
+        h.runner.setKeepBothOutcome(.localChanged)
+        for _ in 0..<25 { #expect(try cliCode(await run(cli, id)) == "local_changed") }
+        h.runner.setKeepBothOutcome(.kept(copies: []))
+        for _ in 0..<25 { #expect(await run(cli, id, dryRun: true).exitCode == 0) }
+
+        #expect(await run(cli, id).exitCode == 0)
+    }
+
+    @Test func resolutionsCloseTogetherRaiseOneNotice() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        let clock = h.install.fakes.clock
+        let second = UUID()
+        open(h, [EngineChoicesTests.conflict(id), EngineChoicesTests.conflict(second, "NAML/b.pdf")])
+
+        #expect(await run(cli, id).exitCode == 0)
+        await clock.waitForSleepers(1)
+        #expect(h.items.isEmpty)
+        #expect(await run(cli, second).exitCode == 0)
+        clock.advance(by: AgentResolutionRuntime.noticeDelay)
+        await h.until { !$0.notifications.items.isEmpty }
+
+        #expect(h.items.map(\.kind) == [.agentKeptBoth])
+        #expect(h.items.first?.body == BilingualText("Un agente ha tenuto entrambe le versioni di 2 file.", "An agent kept both versions of 2 files."))
+
+        // A later one is a notice of its own, naming the file and the course.
+        #expect(await run(cli, id).exitCode == 0)
+        await clock.waitForSleepers(1)
+        clock.advance(by: AgentResolutionRuntime.noticeDelay)
+        await h.until { $0.notifications.items.count == 2 }
+        let course = try #require(h.snapshot.courses.courses.first { $0.id == 1 }?.displayName)
+        #expect(h.items.last?.body == NotificationCopy.agentKeptBoth(file: "lezione-2.pdf", course: course))
+    }
+
+    @Test func aQuitQueuesTheNoticeStillBeingGathered() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        open(h, [EngineChoicesTests.conflict(id)])
+        #expect(await run(cli, id).exitCode == 0)
+
+        #expect(h.engine.requestShutdown(), "a quitting host waits for it")
+        await h.until { $0.isShutDown }
+
+        #expect(h.items.map(\.kind) == [.agentKeptBoth])
+    }
+
+    @Test func withNotificationsOffNoNoticeIsRaised() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        open(h, [EngineChoicesTests.conflict(id)])
+        await h.run(.updateSettings([.notificationsEnabled(false)]))
+
+        #expect(await run(cli, id).exitCode == 0)
+
+        #expect(!h.engine.requestShutdown(), "nothing is waiting to be said")
+        await h.until { $0.isShutDown }
+        #expect(h.items.isEmpty)
     }
 
     // MARK: Over the real coordinator
@@ -156,5 +300,19 @@ struct AgentCLIConflictsTests {
         await h.runToEnd(ends: 3)
         #expect(real.upstream.downloadCount == downloads)
         #expect(try names() == ["file0 (1).txt", "file0.txt"])
+    }
+}
+
+/// On the actor with no suspension in between, so the engine cannot have run the command it
+/// has just accepted when the keep-both is asked.
+extension BeepbarEngine {
+    fileprivate func keepBothRightAfterAQuitRequest(_ id: UUID, accountEpoch: UInt64, dryRun: Bool) async throws -> KeepBothResult {
+        requestShutdown()
+        return try await agentKeepBoth(id, accountEpoch: accountEpoch, dryRun: dryRun)
+    }
+
+    fileprivate func keepBothRightAfterChoosing(_ path: String, _ id: UUID, accountEpoch: UInt64, dryRun: Bool) async throws -> KeepBothResult {
+        _ = submit(.setRoot(path))
+        return try await agentKeepBoth(id, accountEpoch: accountEpoch, dryRun: dryRun)
     }
 }

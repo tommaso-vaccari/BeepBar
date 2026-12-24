@@ -167,20 +167,24 @@ extension BeepbarEngine {
     /// no run, root change or other choice starts meanwhile, and the pending choices are read
     /// again when it ends. With `dryRun` nothing is taken or published.
     func agentKeepBoth(_ id: UUID, accountEpoch: UInt64, dryRun: Bool) async throws -> KeepBothResult {
-        guard !state.isShutDown, state.account.accountEpoch == accountEpoch else { throw AgentCLIError.stateChanged }
+        // It does not come through `submit`: a quit or a folder change already accepted there refuses it here.
+        guard !state.isShutDown, !intake.isClosing, state.account.accountEpoch == accountEpoch else { throw AgentCLIError.stateChanged }
+        guard !rootChange.isPending else { throw AgentCLIError.busy }
         guard !state.courses.recoveryBlocked else { throw AgentCLIError.notReady }
         guard !state.sync.isActive, choiceRuntime.task == nil, !courseRuntime.adoptingRoot,
               !state.courses.isLoading, state.courses.renamingCourseID == nil else { throw AgentCLIError.busy }
         guard let runner = platform.syncRunner?(courseSite), let (rootID, rootPath) = authorizedRoot,
               let owner = ownership.grant?.owner else { throw AgentCLIError.notReady }
+        let stamp = courseStamp
         let work = Task { () -> Result<KeepBothResult, any Error> in
-            do { return .success(try await runner.keepBoth(conflictID: id, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)) }
-            catch { return .failure(error) }
+            do {
+                return .success(try await self.limitedKeepBoth(
+                    id, runner: runner, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun, stamp: stamp))
+            } catch { return .failure(error) }
         }
         if !dryRun {
             choiceRuntime.serial += 1
             let serial = choiceRuntime.serial
-            let stamp = courseStamp
             state.choices.resolvingID = PendingChoice.conflictID(id)
             state.choices.feedback = nil
             intake.beginWork()
@@ -197,6 +201,7 @@ extension BeepbarEngine {
         case .success(let result): return result
         case .failure(let error):
             switch error {
+            case let refusal as AgentCLIError: throw refusal
             case is RootOperationGateError: throw AgentCLIError.busy
             case is SyncRunnerUnsupported: throw AgentCLIError.notReady
             case is CancellationError: throw AgentCLIError.cancelled

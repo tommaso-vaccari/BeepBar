@@ -435,11 +435,12 @@ Known limit: a folder recorded before owners existed that a different person con
 
 An agent can also turn a course's sync on or off, under the same rules as the menu: the course list must be confirmed by Moodle, nothing changes while a sync is running, and turning a course off keeps its files.
 
-**[Unreleased, #603]** An agent can list the open conflicts (`conflicts list`: id, course, path inside the synced folder, when it was found) and keep both versions of one (`conflicts resolve ID --keep-both`, section 3). No other choice exists for an agent, and `--keep-both` has to be written. Resolving one conflict also settles the other open conflicts of the same file. `--dry-run` answers the names the copies would take and writes nothing. Resolving needs the folder confirmed for this account and waits for nothing: during a sync or another choice it answers `busy`.
+**[Unreleased, #603]** An agent can list the open conflicts (`conflicts list`: id, course, path inside the synced folder, when it was found) and keep both versions of one (`conflicts resolve ID --keep-both`, section 3). No other choice exists for an agent, and `--keep-both` has to be written. Resolving one conflict also settles the other open conflicts of the same file. `--dry-run` answers the names the copies would take, or the error the real command would give, and writes nothing. Resolving needs the folder confirmed for this account and waits for nothing: during a sync or another choice it answers `busy`. There is no confirmation in the app. Instead at most 20 conflicts are closed this way in any hour, after which the command answers `rate_limited` with `retryAfter` and changes nothing (dry runs and refused attempts do not count), and BeepBar tells the user with a notification naming the file and course, one for all the resolutions of the following 30 seconds, unless notifications are off. The count of the hour is not saved: restarting BeepBar starts it again.
 
 | Answer (`error.code`, exit code) | Meaning |
 |---|---|
 | exit 0 | Both versions are on disk and the conflict is closed |
+| `rate_limited`, 1 | Twenty conflicts have been closed by an agent in the last hour; see `retryAfter` |
 | `invalid_arguments`, 2 | Anything but `--keep-both`, or a malformed id |
 | `agent_access_disabled`, 1 | Agents are not allowed |
 | `sign_in_expired`, 1 | No connected account |

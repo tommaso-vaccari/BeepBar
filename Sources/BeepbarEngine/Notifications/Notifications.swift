@@ -20,6 +20,8 @@ public enum EngineNotificationKind: String, Sendable, Equatable, CaseIterable {
     case newMaterials
     /// An excluded file Moodle updated (#410).
     case excludedUpdates
+    /// An agent kept both versions of conflicting files (#603).
+    case agentKeptBoth
     // The four failure issues. The raw values are the 4.0.x `AutomaticNotificationIssue` ones and the
     // deduplication conditions: they must not change.
     case authenticationExpired
@@ -95,6 +97,8 @@ enum NotificationCopy {
             count == 1 ? BilingualText("Conflitto da risolvere", "Conflict to resolve") : BilingualText("Conflitti da risolvere", "Conflicts to resolve")
         case .newMaterials:
             count == 1 ? BilingualText("Nuovo materiale disponibile", "New material available") : BilingualText("Nuovi materiali disponibili", "New materials available")
+        case .agentKeptBoth:
+            count == 1 ? BilingualText("Conflitto risolto da un agente", "Conflict resolved by an agent") : BilingualText("Conflitti risolti da un agente", "Conflicts resolved by an agent")
         case .excludedUpdates:
             count == 1 ? BilingualText("Materiale escluso aggiornato", "Excluded material updated") : BilingualText("Materiali esclusi aggiornati", "Excluded materials updated")
         }
@@ -112,6 +116,9 @@ enum NotificationCopy {
             BilingualText("Alcuni materiali non sono stati aggiornati. Apri BeepBar per i dettagli.", "Some materials weren't updated. Open BeepBar for details.")
         case .conflicts: SyncCopy.conflictNotificationText(count)
         case .newMaterials: SyncCopy.newMaterialsNotificationText(count)
+        case .agentKeptBoth:
+            // One file is named by `agentKeptBoth(file:course:)`.
+            BilingualText("Un agente ha tenuto entrambe le versioni di \(count) file.", "An agent kept both versions of \(count) files.")
         case .excludedUpdates:
             // One file: the Activity's own line for an excluded file with a new version
             // (`CourseMaterialsScreen`, `tr("«\(name)» (escluso) è stato aggiornato su WeBeep", ...)`). The
@@ -122,10 +129,18 @@ enum NotificationCopy {
         }
     }
 
+    static func agentKeptBoth(file: String, course: String?) -> BilingualText {
+        guard let course else {
+            return BilingualText("Un agente ha tenuto entrambe le versioni di «\(file)».", "An agent kept both versions of “\(file)”.")
+        }
+        return BilingualText(
+            "Un agente ha tenuto entrambe le versioni di «\(file)» (\(course)).", "An agent kept both versions of “\(file)” (\(course)).")
+    }
+
     static func destination(_ kind: EngineNotificationKind) -> NotificationDestination {
         switch kind {
         case .conflicts: .conflicts
-        case .newMaterials, .excludedUpdates: .activity
+        case .newMaterials, .excludedUpdates, .agentKeptBoth: .activity
         case .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: .home
         }
     }
@@ -176,10 +191,16 @@ extension BeepbarEngine {
 
     // MARK: Queueing
 
-    private func enqueueNotification(_ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = []) {
+    func enqueueAgentNotice(count: Int, file: String, course: String?) {
+        enqueueNotification(.agentKeptBoth, count: count, body: count == 1 ? NotificationCopy.agentKeptBoth(file: file, course: course) : nil)
+    }
+
+    private func enqueueNotification(
+        _ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = [], body: BilingualText? = nil
+    ) {
         state.notifications.lastID += 1
         state.notifications.items.append(EngineNotificationItem(
-            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: NotificationCopy.body(kind, count: count, excluded: excluded),
+            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: body ?? NotificationCopy.body(kind, count: count, excluded: excluded),
             actionIds: ["open"], destination: NotificationCopy.destination(kind), createdAt: platform.clock.now(), excluded: excluded,
             siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {
@@ -245,6 +266,7 @@ extension BeepbarEngine {
     /// Drops every pending item and its payload: an account was retired, or the switch went off. `lastID`
     /// stays, so an id is never reused.
     func purgeNotifications() {
+        dropAgentNotice()
         guard !state.notifications.items.isEmpty else { return }
         state.notifications.items = []
         persistNotifications()

@@ -350,6 +350,18 @@ struct EngineNotificationsTests {
         await expectWithdrawnAndAcknowledgeable(h)
     }
 
+    /// No stored site means Polimi: naming it is not another site.
+    @Test func namingTheDefaultSiteKeepsThePendingItems() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await queueFailureAndExcludedUpdate(h)
+        let queued = h.items
+        #expect(h.snapshot.settings.moodleSite == nil)
+        #expect(await h.engine.updateSettings([.moodleSite("polimi")]))
+        await h.run(.wait(until: .distantPast))  // publishes
+        #expect(h.items == queued)
+    }
+
     // MARK: Acknowledgement (#462)
 
     @Test func twoItemsSurviveOneCoalescedEventAndAcknowledgingOneLeavesTheOther() async throws {

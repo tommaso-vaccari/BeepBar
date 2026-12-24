@@ -42,7 +42,8 @@ import BeepbarEngine
             return CourseListSnapshotStore { folder }
         }
 
-        /// A controller as one launch of the app makes it, signed in with `token`.
+        /// A new controller over the installation, signed in with `token`. Its engine launches; the
+        /// app's own launch does not run.
         @MainActor func launch(token: String) -> WeBeepAuthenticationController {
             launch(vault: CredentialVault(read: { _ in token }, write: { _ in }))
         }

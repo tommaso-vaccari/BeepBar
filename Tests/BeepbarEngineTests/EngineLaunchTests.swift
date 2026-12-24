@@ -244,6 +244,7 @@ import Testing
         #expect(engine.submit(.retryRecovery) == .ok)
         await barrier(engine, recorder)
         await engine.choiceRuntime.task?.value
+        await engine.choiceRuntime.reload?.value
         #expect(engine.snapshot().root.state == .authorized)
         #expect(engine.snapshot().courses.rootError == nil)
         #expect(!engine.snapshot().choices.isRecovering)
@@ -261,6 +262,7 @@ import Testing
         #expect(engine.submit(.retryRecovery) == .ok)
         await barrier(engine, recorder)
         await engine.choiceRuntime.task?.value
+        await engine.choiceRuntime.reload?.value
         #expect(engine.snapshot().root.state == .unavailable(.recoveryFailed))
         #expect(!engine.snapshot().choices.isRecovering)
         #expect(install.scopes.log.filter { $0 == "recover" }.count == 2)
@@ -362,12 +364,14 @@ import Testing
         #expect(engine.submit(.retryRecovery) == .ok)
         await barrier(engine, recorder)
         await engine.choiceRuntime.task?.value
+        await engine.choiceRuntime.reload?.value
         #expect(engine.snapshot().root.state == .unavailable(.folderNotReachable))
 
         try FileManager.default.moveItem(at: away, to: other.url)
         #expect(engine.submit(.retryRecovery) == .ok)
         await barrier(engine, recorder)
         await engine.choiceRuntime.task?.value
+        await engine.choiceRuntime.reload?.value
         #expect(engine.snapshot().root.state == .authorized)
         #expect(engine.snapshot().courses.rootError == nil)
         #expect(engine.snapshot().courses.courses.first { $0.id == 1 }?.folder == "Analisi I")
@@ -390,6 +394,7 @@ import Testing
         #expect(engine.submit(.retryRecovery) == .ok)
         await barrier(engine, recorder)
         await engine.choiceRuntime.task?.value
+        await engine.choiceRuntime.reload?.value
         #expect(engine.snapshot().root.state == .authorized)
         #expect(engine.snapshot().courses.rootError == nil)
         #expect(opener.opens == 2)

@@ -120,8 +120,8 @@
     "comment": "Settings preview with live Core values"
   },
   "HybridSettingsUnavailable": {
-    "it": "Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.",
-    "en": "Settings are unavailable. Check that the Core 0.2 DLL and its dependencies are in the app folder.",
+    "it": "Impostazioni non disponibili. Verifica che la DLL Core 0.3 e le sue dipendenze siano nella cartella dell’app.",
+    "en": "Settings are unavailable. Check that the Core 0.3 DLL and its dependencies are in the app folder.",
     "comment": "Settings preview with live Core values"
   },
   "HybridSettingsPreferences": {

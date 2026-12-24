@@ -40,6 +40,8 @@ internal sealed partial class AppHost
     private Action? _recolourPanel;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
+    private CliServer? _cli;
+    private CliEngine? _commands;
     private MainWindow? _main;
     private OnboardingWindow? _setup;
     private OnboardingSession? _onboarding;
@@ -515,7 +517,12 @@ internal sealed partial class AppHost
         _signIn?.Leave();
         Current?.AppWindow.Hide();
         if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
-        try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
+        try
+        {
+            if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync();
+            // After the engine: it has answered "cancelled" to every command, and these answers still go out.
+            if (_cli is not null) await _cli.DisposeAsync();
+        }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
         finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
     }
@@ -525,7 +532,9 @@ internal sealed partial class AppHost
         _quitting = true;
         _ = _delivery?.StopAsync();
         _marker.End(); // first: Windows may end the process while the engine winds down
+        _commands?.Close(); // before this thread is held
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
+        _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
         _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
     }
@@ -581,6 +590,8 @@ internal sealed partial class AppHost
         var host = new EngineHost(engine, ui, TimeProvider.System);
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        // Null when the pipe's name is taken: BeepBar then runs without the CLI.
+        _cli = CliServer.Start(CliWire.PipeName(data), _commands = new CliEngine(host.Engine, ui), TimeProvider.System);
         host.TrayChanged += _tray.Update;
         FollowLanguage(host);
         host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text

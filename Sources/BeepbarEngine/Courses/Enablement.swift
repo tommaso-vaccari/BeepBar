@@ -19,7 +19,9 @@ extension BeepbarEngine {
             courseRuntime.folders[id] = folder
             let stamp = courseStamp
             let previous = courseRuntime.scopeWriteTask
-            courseRuntime.scopeWriteTask = Task { [weak self] in
+            intake.beginWork()
+            courseRuntime.scopeWriteTask = Task { [weak self, intake] in
+                defer { intake.endWork() }
                 await previous?.value
                 do {
                     try await store.upsertScope(SyncScope(rootID: rootID, courseID: id, displayName: course.displayName, localFolder: folder, enabled: enabled))
@@ -54,12 +56,33 @@ extension BeepbarEngine {
     }
 
     /// 4.0.x `selectSite`: course ids belong to one site, so the previous site's selection must not
-    /// enable whatever course shares an id on the new one. Forgets the list and clears the selection. The old folder's
-    /// records are left alone: the owner check, which includes the site, keeps them out of reach (#581).
-    func siteChanged() -> [EngineEvent] {
+    /// enable whatever course shares an id on the new one. Forgets the list, clears the selection and
+    /// turns the courses of the configured folder off in its records, keeping folders and exclusions. Only
+    /// a folder of the university being left is written to (#581): one with no recorded owner waits for a
+    /// confirmation, and another university's selection is not the one being given up.
+    func siteChanged(from previousSite: String) -> [EngineEvent] {
         forgetCourses()
         _ = updateSettings([.enabledCourses([])])
+        disableConfiguredRootScopes(ownedOn: previousSite)
         return [.courses]
+    }
+
+    /// Chained on `scopeWriteTask`, so it lands after the selections already submitted and before any
+    /// later read of the records.
+    private func disableConfiguredRootScopes(ownedOn siteID: String) {
+        guard let store = platform.courseScopes, let rootID = state.settings.rootID else { return }
+        let previous = courseRuntime.scopeWriteTask
+        intake.beginWork()
+        courseRuntime.scopeWriteTask = Task { [platform, intake] in
+            defer { intake.endWork() }
+            await previous?.value
+            do {
+                guard try await store.rootOwner(rootID: rootID)?.siteID == siteID else { return }
+                try await store.disableScopes(rootID: rootID)
+            } catch {
+                platform.log.log(.error, "course selection of the previous site not cleared errorType=\(String(reflecting: type(of: error)))")
+            }
+        }
     }
 
     private func scopeWriteFailed(courseID: Int64, stamp: CourseStamp) {

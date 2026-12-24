@@ -112,7 +112,7 @@ private func create(_ root: UnsafePointer<CChar>?, _ database: UnsafePointer<CCh
 /// ABI version, `major << 16 | minor`; keep in step with `BEEPBAR_ABI_VERSION` in BeepbarHeadless.h.
 /// Became 0.2 with the first 0.2 export (#463 slice 1); both values changed together in that PR.
 @_cdecl("beepbar_abi_version")
-public func beepbarABIVersion() -> UInt32 { (0 << 16) | 2 }
+public func beepbarABIVersion() -> UInt32 { (0 << 16) | 3 }
 
 @_cdecl("beepbar_sync_create")
 public func beepbarSyncCreate(_ root: UnsafePointer<CChar>?, _ database: UnsafePointer<CChar>?, _ token: UnsafePointer<CChar>?, _ courseID: Int64, _ folder: UnsafePointer<CChar>?) -> UnsafeMutableRawPointer? {

@@ -256,7 +256,9 @@ extension BeepbarEngine {
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
         state.materials.loadingCourseID = courseID
-        materialsRuntime.read = Task { [weak self] in
+        intake.beginWork()
+        materialsRuntime.read = Task { [weak self, intake] in
+            defer { intake.endWork() }
             let result: Result<[MaterialInput], any Error>
             do { result = .success(try await store.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)) } catch { result = .failure(error) }
             await self?.finishMaterialsRead(courseID, result, serial: serial)
@@ -322,7 +324,9 @@ extension BeepbarEngine {
         materialsRuntime.problemIsRead = false
         let epoch = materialsRuntime.epoch
         let previous = materialsRuntime.worker
-        materialsRuntime.worker = Task { [weak self] in
+        intake.beginWork()
+        materialsRuntime.worker = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             let result: Result<MaterialsUndo?, any Error>
             do {

@@ -24,6 +24,8 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 |---|---|
 | 0.0 | `create`, `start`, `state`, `cancel`, `destroy` (PR #317), no version function |
 | 0.1 | `beepbar_abi_version`, `beepbar_sync_set_observer` |
+| 0.2 | The engine (#463) |
+| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `config_json.downloadsDir` (#595) |
 
 ## Ownership
 
@@ -118,7 +120,7 @@ The calls planned in #260 arrive as minor bumps: richer progress events, conflic
 
 # 0.2 engine contract (#462, exported since #463 slice 1)
 
-Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.2`, and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course and root commands and models `ACCOUNT` (8) and `COURSES` (2). Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
+Status: **0.2 is exported.** `beepbar_abi_version()` and `BEEPBAR_ABI_VERSION` are `0.3` (0.2 plus the [agent CLI](#agent-cli-03)), and every symbol of this part is exported. Implemented so far (#463 slice 1): `beepbar_engine_create`, `beepbar_engine_destroy`, `beepbar_engine_set_observer`, `beepbar_engine_request_shutdown`, `beepbar_engine_read` for model `SETTINGS` (5), and `beepbar_string_free`. Slice 2 adds the account, course, root and sync run commands and models `ACCOUNT` (8), `COURSES` (2) and `SYNC_STATUS` (7). Slice 3 adds the `settings_set_*` and `host_*` commands. The notifications slice adds `beepbar_engine_notifications_ack` and model `NOTIFICATIONS` (11). The presentation slice adds models `HOME` (1), `COURSE` (3), `NEWS` (4), `TRAY` (6) and `TOUR` (10); lessons, news and recordings have no engine source yet, so their fields are empty, and `COURSE.files` stays empty because no command opens a course page yet. Every other command and read returns `E_UNSUPPORTED`, and a read then sets `*out_json` to `NULL`, until its slice lands. Slice 1 returns `E_UNSUPPORTED` before it validates arguments; each slice adds its own validation. Known gaps in slice 1 are listed in the PR, not here. The owner approved the names and decisions on PR #521. Rules follow ARCHITECTURE §5 (#440). Every 0.1 rule above still holds unless this part replaces it.
 
 Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #521.
 
@@ -142,7 +144,7 @@ Items marked *Decided (owner, 2026-12-18):* record the owner's decisions on PR #
 {"schemaVersion":1,"appDataDir":"C:\\Users\\x\\AppData\\Local\\BeepBar","logDir":"C:\\...\\Logs","language":"it","channel":"stable"}
 ```
 
-`appDataDir` and `logDir` are absolute. `language` is `it` or `en`. `channel` is `stable` or `beta`. Unknown keys are ignored.
+`appDataDir` and `logDir` are absolute. `downloadsDir` is optional and absolute: where the agent CLI downloads, by default `BeepBar` in the user's Downloads folder. `language` is `it` or `en`. `channel` is `stable` or `beta`. Unknown keys are ignored.
 
 | Outcome | `*status` |
 |---|---|
@@ -164,6 +166,27 @@ Once `request_shutdown` has returned `OK`:
 - The handle stays valid, and `destroy` is still required.
 
 After `destroy`, the handle must never be used again.
+
+## Agent CLI (0.3)
+
+*Decided (tommasoz24, 2026-12-22):* the agent CLI (#594) crosses the boundary as the arguments it was given, so its grammar, JSON and exit codes live in the engine and are the same on both systems. This is the one exception to typed commands (#440 D2); the shell's own UI keeps using the typed functions.
+
+```c
+typedef void (*beepbar_cli_callback_t)(void *context, int32_t exit_code, const char *json);
+int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json,
+                            beepbar_cli_callback_t callback, void *context);
+```
+
+- `argv_json` is a JSON array of strings, the arguments after the program name: at most 256 arguments and 64 KiB of text.
+- `OK` means accepted: `callback` is then called exactly once with the process exit code and the JSON document to print. `context` must stay valid until then. `json` is valid only during the callback and is not freed by the caller.
+- The call returns at once. A command that waits (`--wait`) holds no thread.
+- At most 16 commands are in flight; the ones above answer `busy`.
+- The callback runs on a Core thread, never inside a `beepbar_*` call, with no engine lock held. Callbacks of different commands can run at the same time. The observer's rules apply: it must not call `beepbar_*` (such a call returns `E_STATE`, and `destroy` does nothing) and must not wait for the shell's thread.
+- `request_shutdown` and `destroy` answer `cancelled` to the commands still in flight and stop their downloads. These callbacks can arrive after `SHUTDOWN_READY`. `destroy` returns only when no callback is running or still to come.
+- `E_INVALID_ARGUMENT` (NULL engine, arguments or callback, malformed UTF-8) and `E_STATE` (after shutdown, inside a callback) call nothing.
+- With "Allow agents" off, every command answers `agent_access_disabled`.
+- Confirming or denying an operation is not reachable through this function. `courses enrol` answers `enrolment_unavailable` until the shell can ask the user (#602).
+- Commands are recorded in `agent.log` in `logDir`, without tokens, keys or names from the site.
 
 ## Status codes
 
@@ -207,10 +230,10 @@ Any command can also return:
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_FOUND` | `PENDING_CHOICES` |
-| `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only) | `SETTINGS`, only if the value changed |
-| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted), `BUSY` (an automatic run is going) | the events of any run it starts |
+| `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only), `BUSY` (the two auto sync setters while a sync runs; the moodle site also while a root change is pending) | `SETTINGS`, only if the value changed |
+| `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted); a tick during an automatic run returns OK and is dropped | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
-| `beepbar_host_set_power(e, low_power)` | yes | — | `SYNC_STATUS`, if it changes |
+| `beepbar_host_set_power(e, low_power)` | yes | — | none |
 
 Argument rules:
 
@@ -240,11 +263,12 @@ These signatures were decided by the owner (2026-12-18). They cover engine setti
 | `beepbar_settings_set_auto_sync_interval(e, int32_t minutes)` | 30, 60, 120, 240, 480. Stored as seconds, as in 4.0.x. |
 | `beepbar_settings_set_data_saver(e, int32_t enabled)` | 0, 1 |
 | `beepbar_settings_set_notifications_enabled(e, int32_t enabled)` | 0, 1 |
+| `beepbar_settings_set_agent_access(e, int32_t enabled)` | 0, 1. "Allow agents", off by default. No CLI command changes it. |
 | `beepbar_settings_set_moodle_site(e, const char *site)` | `MoodleSite.id`. See below. |
 | `beepbar_settings_set_onboarding_completed(e, int32_t completed)` | 0, 1 |
 | root path | `beepbar_root_set` |
 
-- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`. The setter returns `E_STATE` while an account is stored.
+- **Moodle site values:** `polimi`, `unipd-stem`, `unipd-medicine`, `unipd-psychology`, `unipd-law`, `unipd-economics`, `unipd-humanities`, `unipd-agriculture`. The setter returns `E_STATE` while an account is stored or signing in; setting the current site again is `OK`.
 - **Stored interval:** a stored value outside the set loads as 480 (`validatedAutomaticInterval`).
 - **Language change:** after a `SETTINGS` event that changes the language, the UI re-reads every model it shows.
 
@@ -322,9 +346,9 @@ Read models contain no platform values: no colours, no SF Symbol or Fluent glyph
 
 Summary of the final shapes (all follow the encoding convention above):
 
-- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`.
-- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable). `displayName` is `null` in this version: the engine does not keep the name yet. `userId` is `null` after a relaunch until Moodle answers.
-- **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*resolved: owner decision on #441, 2026-12-19: the 12 engine phases are exported; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate) and `schedule {isWanted, intervalSeconds, retryPending, pause}` (`pause` is null or `{kind: hotspot|lowDataMode|metered, title, compactDetail, detail}` with the localized words of the Data Saver pause).
+- **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `agentAccess`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`.
+- **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable). `displayName` is the name Moodle gave when it validated the token, so it is `null` after a relaunch until Moodle answers. `userId` is `null` after a relaunch until Moodle answers.
+- **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*resolved: owner decision on #441, 2026-12-19: the 12 engine phases are exported; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate) and `schedule {isWanted, intervalSeconds, retryPending, pause}` (`pause` is null or `{kind: hotspot|lowDataMode|metered, title, compactDetail, detail}` with the localized words of the Data Saver pause). `recentRuns` lists the last 8 ended runs, newest last, as `{operationId, trigger: manual|automatic, outcome}`; `outcome` is `completed`, `pendingChoicesUnreadable`, `cancelled`, `serviceFailure`, `localFailure`, `unconfigured`, `credentialUnavailable`, `pausedMidRun` or `deferredWhileBusy`. A host that receives several `RUN_ENDED` before it reads finds each run by `operationId`. Older entries are dropped, and the list is in memory only.
 - **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `pause` (as in `SYNC_STATUS.schedule.pause`), `nextLesson`, `courses[]`.
 - **NOTIFICATIONS:** `lastId` (the highest id ever assigned; an ack above it is invalid) and `items[] {id, kind, title, body, actionIds, destination, createdAt}` (pending items only, ascending `id`; `title` and `body` in the engine language; `destination` is `conflicts|activity|home|recordings`). The engine keeps no last-acknowledged watermark, and its internal acknowledgement bookkeeping (excluded updates, site and folder ids) is not exported.
 - **HOME, COURSES, COURSE(id), NEWS, PENDING_CHOICES:** see the schemas. Course colours are `hueIndex` (0-9, chosen by the student or automatic, from the engine since #460), file icons are `iconKey`. Fields with no engine source yet (lessons, news) are fed through presentation inputs. Pending choices come from the engine (#459), and so do the files of a course (#460): `COURSE(id).files` is empty until its listing has been read (`materials.isLoaded`). `materials` also carries the last file action: `isBusy` while it runs or waits for a sync, `problem` (`confirmExtension`: ask, then send the same name confirmed; `failed`: show `text`) and `undo` (the sentence to announce and how many actions can be taken back). A change of files, action or Undo raises the courses event.
@@ -360,7 +384,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 - Events are coalesced per kind. A new event replaces the pending one of its kind, carries the newer generation and moves to the back of the queue, so delivered generations never decrease.
 - `SYNC_STATUS` events are limited to 10 per second or fewer.
-- **`RUN_ENDED` is not coalesced.** There is exactly one per run, carrying that run's generation. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
+- **`RUN_ENDED` is not coalesced.** Exactly one `RUN_ENDED` is sent per run that records an end, carrying that run's generation; a superseded run (new sign-in, site change, reported credential failure) records none. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
 - An unknown event id is never delivered. A host ignores any id it does not know.
 
 ## Memory
@@ -396,7 +420,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 - The engine owns the scheduling **policy**: interval, eligibility, backoff and what to run.
 - The host owns the **timer**: `NSBackgroundActivityScheduler` on macOS, a native timer on Windows. It calls `beepbar_host_tick` when the timer fires.
-- The host reports OS state through `beepbar_host_set_network` and `beepbar_host_set_power`.
+- The host reports OS state through `beepbar_host_set_network` and `beepbar_host_set_power`. A report is in place when the call returns, so the first network report goes before the first tick. Before any report the network is reachable and unmetered and low-power mode is off. With Data Saver on, a metered network pauses automatic runs, and the report that ends the pause starts one.
 - `nextAutomaticRun` in `SYNC_STATUS` is an estimate and may be `null`.
 - The Core has no timer of its own.
 

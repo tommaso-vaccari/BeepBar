@@ -11,6 +11,8 @@ struct FixtureHTTPTransport: HTTPTransport {
 
     init(_ type: FixtureHTTPProtocol.Type) { makeFixture = { type.init(request: $0) } }
 
+    init(fixture: @escaping @Sendable (URLRequest) -> FixtureHTTPProtocol) { makeFixture = fixture }
+
     init(response: @escaping @Sendable (URLRequest) -> (HTTPURLResponse, Data)) {
         makeFixture = { Reply(request: $0, response: response) }
     }

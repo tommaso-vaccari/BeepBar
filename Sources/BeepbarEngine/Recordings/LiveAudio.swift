@@ -167,14 +167,19 @@ actor LiveAudioPipeline {
         return cover.span
     }
 
-    func stop() {
+    func stop() async {
         stopped = true
         opening?.cancel()
         for task in fragments.values { task.cancel() }
         for task in starts.values { task.cancel() }
         for task in outputs.values { task.cancel() }
-        (fragments, starts, outputs) = ([:], [:], [:])
-        // A run that is ending can still hold a file: the next session deletes what is left.
+        let ending = (opening, fragments.values, starts.values, outputs.values)
+        (opening, fragments, starts, outputs) = (nil, [:], [:], [:])
+        // An ffmpeg that is ending still holds the folder, and Windows would not delete it.
+        _ = await ending.0?.result
+        for task in ending.1 { _ = await task.result }
+        for task in ending.2 { _ = await task.result }
+        for task in ending.3 { _ = await task.result }
         try? FileManager.default.removeItem(at: folder)
     }
 

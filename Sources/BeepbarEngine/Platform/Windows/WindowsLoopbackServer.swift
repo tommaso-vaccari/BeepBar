@@ -36,6 +36,8 @@ public final class WindowsLoopbackServer: LoopbackServing, @unchecked Sendable {
         let thread = Thread { [weak self] in
             while true {
                 let connection = accept(listener, nil, nil)
+                // A player that gave up before its turn is no reason to leave the others without an answer.
+                if connection == Self.none, WSAGetLastError() == WSAECONNRESET { continue }
                 guard connection != Self.none else { return } // stopped
                 guard let self else { closesocket(connection); return }
                 self.serve(connection, handler)

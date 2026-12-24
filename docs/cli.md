@@ -54,7 +54,9 @@ Every command needs "Allow agents" turned on in BeepBar (off by default) and a c
 | --- | --- |
 | `courses search TEXT [--offset N] [--limit N]` | Courses of the site, with `enrolled` and enrolment methods. |
 | `courses info COURSE_ID` | One course and its enrolment methods. |
-| `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. |
+| `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. See [Enrolling and leaving](#enrolling-and-leaving). |
+| `courses leave COURSE_ID [--dry-run]` | Opens in the browser the page where the user leaves the course. BeepBar never unenrols: `changed` is always `false`, `state` is `page_opened`, `url` is the page. |
+| `courses joined` | Courses enrolled through the CLI, newest first: `courseId`, `joinedAt`, `url`, `enrolled` (false once left) and `name` while enrolled. The last 200, per site and user. |
 | `courses enable COURSE_ID [--dry-run]`, `courses disable COURSE_ID [--dry-run]` | Selects or deselects a course for sync, by the rules of the menu. Disabling keeps the local files. |
 | `materials (--course ID... \| --all-enrolled) [--match TEXT]... [--ext EXT]... [--kind file\|link] [--since DATE] [--refresh] [--offset N] [--limit N]` | Files and links of enrolled courses, with `id`, `localPath` and `matchedIn`. |
 | `download ID... [--dry-run] [--wait]` | Downloads the listed files into the download folder, outside the sync. |
@@ -72,6 +74,14 @@ A run's `outcome` is `completed`, `completed_with_issues`, `cancelled`, `failed`
 
 Only the user can settle pending choices, confirm the folder, act on files removed or moved on the site, sign in or out, and change the university, the download folder or "Allow agents". `status` reports that something is pending; the app settles it.
 
+## Enrolling and leaving
+
+Every enrolment is confirmed by the user in a BeepBar dialog that names the course, the site and the teachers. An enrolment key is typed there only: it is never an argument, stored or logged. Cancel, Escape, closing the window, ten minutes without an answer, another account or site, and "Allow agents" turned off all end the request without sending anything.
+
+Where the site does not let BeepBar enrol (teacher approval, another method), `--dry-run` answers `method` `site_page`: confirming opens the site's enrolment page in the browser and the operation ends as `pending_approval`. No key passes through BeepBar. `operations OPERATION_ID` reads the course list again and answers `enrolled` once the course is there; after BeepBar quits, the operation is gone and the course list is the answer. `courses joined` lists a course enrolled this way only if BeepBar saw it arrive in the same run.
+
+Enrolment is visible to teachers and other participants, and BeepBar cannot undo it. You are responsible for enrolling only where the site's terms allow.
+
 ## Exit codes
 
 | Exit code | Meaning |
@@ -88,7 +98,7 @@ Only the user can settle pending choices, confirm the folder, act on files remov
 - Requests to the site go one at a time, at most 60 a minute and 600 an hour; over that, `rate_limited` with `retryAfter` (seconds). Answers are kept in memory for 5 minutes: after waiting, repeat the command without `--refresh`.
 - `materials` returns 50 rows by default, 200 at most.
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
-- One enrolment waits for confirmation at a time, for up to 10 minutes; at most 10 are asked in an hour.
+- One enrolment waits for confirmation at a time, for up to 10 minutes. Confirmation dialogs and pages opened by `courses leave` are at most 10 an hour together.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
 - `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited.
 

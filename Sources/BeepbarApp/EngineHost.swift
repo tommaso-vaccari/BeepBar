@@ -1,3 +1,4 @@
+import AppKit
 import BeepbarCore
 import BeepbarEngine
 import Foundation
@@ -78,6 +79,8 @@ import Foundation
     /// The agent command line of this engine (#601), made by the first agent command and kept for
     /// its cache, limits and operations. Until then the app holds nothing for it.
     private let agent = AgentCLIReference()
+    /// Set by the controller, before any agent command: without a dialog nothing can enrol (#602).
+    let confirmations = AgentConfirmations()
     private let makeAgent: @MainActor () async -> AgentCLI?
     /// Current from the start: a host takes its initial values from here, then sets `onChange` in the
     /// same main-actor turn.
@@ -121,14 +124,21 @@ import Foundation
         defaults = dependencies.defaults
         let downloader = dependencies.downloader
         let downloads = dependencies.agentDownloads
-        makeAgent = { [weak engine] in
+        makeAgent = { [weak engine, confirmations] in
             // Without the database a download could not tell the sync folders it must stay out of.
             guard let opened = try? await database.database(), let engine else { return nil }
             let downloadsFolder = downloads ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent("BeepBar", isDirectory: true)
+            var changed: (@Sendable () -> Void)?
+            var openPage: (@Sendable (URL) async -> Bool)?
+            if confirmations.dialog != nil {
+                changed = { Task { @MainActor in await confirmations.dialog?.refresh() } }
+                openPage = { url in await MainActor.run { confirmations.openPage(url) } }
+            }
             return AgentCLI(engine: engine, database: opened, downloadsFolder: downloadsFolder,
                             logFile: directory.appendingPathComponent("agent-cli.log"),
-                            moodle: { clients.api($0) }, downloader: { downloader(clients.api($0)) })
+                            moodle: { clients.api($0) }, downloader: { downloader(clients.api($0)) },
+                            confirmationsChanged: changed, openPage: openPage, enrolment: { clients.api($0) })
         }
         needsOnboardingAtLaunch = launch.needsOnboarding
         let snapshot = engine.snapshot()
@@ -150,6 +160,9 @@ import Foundation
         self.mirror = mirror
         mirror.start()
     }
+
+    /// The one already made, if any: asking for a pending confirmation must not make one.
+    var madeAgentCLI: AgentCLI? { agent.cli }
 
     /// `nil` when the sync database cannot be opened; asked again by the next command.
     func agentCLI() async -> AgentCLI? {
@@ -285,6 +298,10 @@ import Foundation
         var changes: [EngineViewChange] = []
         let next = Inputs(snapshot)
         if next != inputs {
+            // "Allow agents", the account or the site may have gone: an open question is read again.
+            if agent.cli != nil, next.settings != inputs.settings || next.account != inputs.account {
+                Task { await confirmations.dialog?.refresh() }
+            }
             inputs = next
             let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
             changes = state.changes(from: viewState)
@@ -451,6 +468,13 @@ private enum MirroredValue: CaseIterable {
         case .courseRenameErrors: .courseRenameErrors(state.courseRenameErrors)
         }
     }
+}
+
+/// What the app gives the agent command line to reach the user: the confirmation dialog and the
+/// browser.
+@MainActor final class AgentConfirmations {
+    var dialog: AgentEnrolmentDialog?
+    var openPage: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
 }
 
 /// The one `AgentCLI`, set on the main actor and read by the engine's event delivery.

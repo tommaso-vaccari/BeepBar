@@ -146,8 +146,11 @@ struct EngineChoicesTests {
         h.install.scopes.holdNextRename(gate)
         #expect(h.engine.submit(.renameCourseFolder(id: 1, name: "Altro")) == .ok)
         await h.until { $0.courses.renamingCourseID == 1 }
-        #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
-        await h.until { $0.choices.feedback == SyncCopy.folderBusy }
+        let id = PendingChoice.conflictID(Self.conflictA)
+        #expect(h.engine.submit(.resolveChoice(choiceID: id, option: 0)) == .busy)
+        // Accepted at the call just before the rename began: the refusal is said in the feedback.
+        #expect(await h.engine.beginResolveChoice(id, option: 0).rejection == .busy)
+        #expect(await h.engine.state.choices.feedback == SyncCopy.folderBusy)
         #expect(h.snapshot.choices.resolvingID == nil && h.snapshot.choices.items.count == 1)
         #expect(h.runner.resolutions.isEmpty)
         gate.open()

@@ -273,8 +273,8 @@ Any command can also return:
 | `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` (also while a root change is pending), `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
-| `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (recovery is blocked, or the folder is not authorized), `BUSY` (a sync, another choice or a recovery runs, the course list loads, a course is renamed, or a root change is pending) | `PENDING_CHOICES` |
-| `beepbar_recovery_retry(e)` | yes | `STATE` (nothing to recover, or blocked while signed out or with the folder of another account: sign in, or follow `ROOT.prompt`), `BUSY` (as `choice_resolve`) | `PENDING_CHOICES`, `SYNC_STATUS`, `COURSES` |
+| `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (recovery is blocked, or the folder is not authorized), `BUSY` (a sync, another choice or a recovery runs, a course is renamed, or a root change is pending; a loading course list refuses nothing) | `PENDING_CHOICES` |
+| `beepbar_recovery_retry(e)` | yes | `STATE` (nothing to recover, or blocked while signed out or with the folder of another account: sign in, or follow `ROOT.prompt`), `BUSY` (as `choice_resolve`, and while the course list loads) | `PENDING_CHOICES`, `SYNC_STATUS`, `COURSES` |
 | `beepbar_recovery_abandon_moves(e)` | yes | as `recovery_retry`; `STATE` also without `PENDING_CHOICES.hasPendingModuleMoves` | as `recovery_retry` |
 | `beepbar_settings_set_*` (below) | yes | `STATE` (moodle site only), `BUSY` (the two auto sync setters while a sync runs; the moodle site also while a root change is pending) | `SETTINGS`, only if the value changed |
 | `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted); a tick during an automatic run returns OK and is dropped | the events of any run it starts |

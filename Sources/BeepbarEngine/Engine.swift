@@ -584,7 +584,8 @@ public actor BeepbarEngine {
             guard option < choice.options.count else { return .invalidArgument }
             // The same refusals as `beginResolveChoice`: a refusal there sends no event the host could wait for.
             guard !current.courses.recoveryBlocked, current.root.state == .authorized else { return .state }
-            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
+            // A course list load refuses nothing (4.0.x).
+            guard !current.sync.isActive, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()

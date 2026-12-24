@@ -827,7 +827,9 @@ struct EngineRootOwnershipTests {
         await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
         #expect(!app.snapshot.courses.courses.isEmpty)
         #expect(app.snapshot.root.state == .unverified)
-        #expect(app.engine.submit(.showMaterials(courseID: 1)) == .state)
+        // A folder not checked yet can at most be open for reading (`EngineReadOnlyFolderTests`): nothing changes in it.
+        #expect(app.engine.submit(.changeMaterial(courseID: 1, id: "remote", .trash)) == .state)
+        #expect(app.engine.submit(.undoMaterialChange) == .state)
     }
 
     @Test func anExcludedUpdateIsNotRecordedInAClosedFolder() async throws {

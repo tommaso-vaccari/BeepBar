@@ -81,6 +81,9 @@ struct RecordingsRuntime {
     var graceUntil: Date?
     /// Whether this identity's saved session was looked for.
     var sessionChecked = false
+    var studyDeletionFailed = false
+    var sessionDeletionFailed = false
+    var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
     /// The open browser has the candidate's cookies and nothing has proved them yet.
     var browserHasCandidate = false
@@ -110,6 +113,10 @@ extension BeepbarEngine {
         defer {
             state.recordings.isEnabled = areRecordingsOn
             state.recordings.enhancedAudio = enhancedAudioChoice
+            // Also signed out or switched off: what could not be deleted is still on the disk.
+            state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed
+            state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
+            state.recordings.historyID = recordingsRuntime.historyID
             state.recordings.canForgetStudyData = knownRecordingsOwner != nil
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
@@ -314,6 +321,7 @@ extension BeepbarEngine {
         previous?.invalidate()
         let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         recordingsRuntime.history = current
+        recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
         discardCachedListings()
@@ -349,9 +357,16 @@ extension BeepbarEngine {
         cleanUpRecordings { engine in
             // Its files are obsolete too: what fails here is tried again below.
             try? await previous?.invalidateAndDelete()
-            do { try await current.removeObsoleteFiles() } catch { return engine.platform.log.log(.error, "obsolete recording history not deleted") }
+            var failed = false
+            do { try await current.removeObsoleteFiles() } catch {
+                failed = true
+                engine.platform.log.log(.error, "obsolete recording history not deleted")
+            }
             guard engine.recordingsRuntime.history === current else { return }
-            engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending)
+            if !failed { engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending) }
+            guard engine.recordingsRuntime.studyDeletionFailed != failed else { return }
+            engine.recordingsRuntime.studyDeletionFailed = failed
+            engine.publish([.recordings], rejection: nil)
         }
     }
 
@@ -366,7 +381,11 @@ extension BeepbarEngine {
             let outcome = await deletion.value
             if case .failed(let type) = outcome { engine.platform.log.log(.error, "saved Polimi session not deleted: \(type)") }
             // A newer discard has a deletion of its own.
-            if outcome == .deleted, vault.epoch == epoch { engine.forgetSessionDeletion() }
+            guard vault.epoch == epoch else { return }
+            let before = engine.recordingsRuntime.sessionDeletionFailed
+            if outcome == .deleted { engine.forgetSessionDeletion() }
+            if case .failed = outcome { engine.recordingsRuntime.sessionDeletionFailed = true }
+            if engine.recordingsRuntime.sessionDeletionFailed != before { engine.publish([.recordings], rejection: nil) }
         }
     }
 
@@ -413,13 +432,23 @@ extension BeepbarEngine {
         if case .warmUp(let signal, let active, let visible) = command { warmUp(signal, appIsActive: active, pageIsVisible: visible); return CourseOutcome() }
         if case .intent(let intent, let id) = command { playbackIntent(intent, lessonID: id); return CourseOutcome() }
         if command == .forgetStudyData { return forgetStudyData() }
+        // From Settings, also with nobody signed in.
+        if command == .retryStudyDeletion {
+            if let history = recordingsHistory() { deleteObsoleteHistory(after: nil, keeping: history) }
+            return CourseOutcome()
+        }
+        if command == .retrySessionDeletion {
+            guard !areRecordingsOn else { return .rejected(.state) }
+            if recordingsRuntime.sessionDeletionFailed { discardRecordingsSession() }
+            return CourseOutcome()
+        }
         // Also with nobody there yet: the presence is remembered.
         if case .setPagePresence(let presence) = command { setPagePresence(presence); return CourseOutcome() }
         // Kept for its account also when Moodle has not vouched for it yet.
         if case .offerSession(let cookies, let owner) = command { offerSession(cookies, owner: owner); return CourseOutcome() }
         guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
         switch command {
-        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession: break
+        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion: break
         case .undoDone(let id): return undoDone(id)
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
@@ -452,6 +481,9 @@ extension BeepbarEngine {
     nonisolated func refusal(of command: RecordingsCommand) -> EngineStatus? {
         guard platform.recordings != nil else { return .unsupported }
         let current = snapshot()
+        // What is left to delete is left also after a sign-out.
+        if command == .retryStudyDeletion { return nil }
+        if command == .retrySessionDeletion { return current.recordings.isEnabled ? .state : nil }
         guard current.account.state != .notConnected else { return .notSignedIn }
         switch command {
         // Said at the call: the host asks for the sign-in then.

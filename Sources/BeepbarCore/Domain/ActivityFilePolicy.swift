@@ -112,3 +112,6 @@ public enum ActivityFilePolicy {
         "command", "tool", "terminal", "term", "sh", "tcl",
     ]
 }
+
+/// Temporary: makes the first CI run of this PR recompile like a Core change. Reverted before merge.
+public let ciReuseProbe = 1

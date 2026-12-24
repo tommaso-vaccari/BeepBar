@@ -44,7 +44,7 @@ public actor CourseFolderRenamer {
     public func rename(rootID: UUID, courseID: Int64, from oldFolder: String, to newFolder: String) async throws {
         guard oldFolder != newFolder, oldFolder.localizedCaseInsensitiveCompare(newFolder) != .orderedSame,
               !ReservedNamespace.isReservedTopLevelName(newFolder) else { throw FileStoreError.invalidStage }
-        try await gate.withLease(.renaming(courseID)) { [database, fileStore, interruption] in
+        try await gate.withLease(.renaming(courseID), waitingForMaterialsListing: true) { [database, fileStore, interruption] in
             guard try await database.hasPendingModuleMoves(rootID: rootID) == false else { throw SyncDatabaseError.execution }
             // Settled only by launch recovery; see `PendingCourseFolderRenameError` (#183).
             guard try await database.pendingScopeMoves(rootID: rootID).isEmpty else { throw PendingCourseFolderRenameError() }

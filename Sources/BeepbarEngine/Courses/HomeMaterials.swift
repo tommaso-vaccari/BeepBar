@@ -21,6 +21,8 @@ struct HomeMaterialsRuntime {
     var task: Task<Void, Never>?
     /// The read that failed is not tried again until Home appears again or a run ends.
     var failed: Request?
+    /// The choice being resolved: its course is read again once it ends.
+    var resolving: PendingChoice?
 }
 
 extension BeepbarEngine {
@@ -32,6 +34,13 @@ extension BeepbarEngine {
 
     /// Called by `publish`, where everything the read depends on ends up.
     func reconcileHomeMaterials() {
+        if let id = state.choices.resolvingID {
+            homeMaterials.resolving = homeMaterials.resolving ?? state.choices.items.first { $0.id == id }
+        } else if let choice = homeMaterials.resolving {
+            // It may have added, moved or replaced a file.
+            homeMaterials.resolving = nil
+            if let id = choice.courseID { filesMoved(id) } else { dropListingsAfterRun(); refreshOpenMaterials() }
+        }
         let wanted = homeMaterialsRequest
         if let reading = homeMaterials.reading, reading != wanted { cancelHomeRead() }
         guard homeMaterials.reading == nil, let wanted, wanted != homeMaterials.failed,
@@ -91,7 +100,7 @@ extension BeepbarEngine {
         publish([.status], rejection: nil)
     }
 
-    /// The end of a run: a listing of before it would hide the files it brought.
+    /// The end of a run, or of a choice of an unknown course: a listing of before it would hide what changed.
     func dropListingsAfterRun() {
         homeMaterials.failed = nil
         let open = materialsRuntime.openCourseID

@@ -221,7 +221,7 @@ public actor ConflictResolver {
     }
 
     public func keepLocal(id: UUID) async throws {
-        try await gate.withLease(.resolving(id)) { [database, fileStore] in
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) { [database, fileStore] in
             guard let pending = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
             // A rename may have reached disk without committing its metadata (#367). Settle it
             // under the same lease before resolving; acceptRemoteAndResolve reads the new path.
@@ -232,7 +232,7 @@ public actor ConflictResolver {
     }
 
     public func useRemote(id: UUID) async throws -> TransactionOutcome {
-        try await gate.withLease(.resolving(id)) { [database, fileStore] in
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) { [database, fileStore] in
             guard let pending = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
             // Re-read after recovery: using the displayed path could install at the old name
             // after an interrupted in-app rename (#367). The local hash check remains required.

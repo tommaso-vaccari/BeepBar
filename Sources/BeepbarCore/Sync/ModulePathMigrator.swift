@@ -97,7 +97,7 @@ public actor ModulePathMigrator {
     }
 
     public func preview(courseID: Int64, moduleID: Int64, courseFolder: String, action: ModuleMoveAction, folder: String?, contents: RemoteCourseContents) async throws -> ModuleMovePreview {
-        try await gate.withLease(.movingModule(courseID, moduleID)) {
+        try await gate.withLease(.movingModule(courseID, moduleID), waitingForMaterialsListing: true) {
             // A move made to follow Moodle and interrupted by a crash is settled first, or the
             // preview would plan from a baseline that no longer matches the disk.
             try await RemoteMoveJournal.recover(rootID: self.rootID, database: self.database, fileStore: self.fileStore)
@@ -107,7 +107,7 @@ public actor ModulePathMigrator {
 
     public func apply(_ preview: ModuleMovePreview, courseFolder: String, token: String) async throws {
         guard preview.rootID == rootID else { throw ModulePathMigrationError.planChanged }
-        try await gate.withLease(.movingModule(preview.courseID, preview.moduleID)) {
+        try await gate.withLease(.movingModule(preview.courseID, preview.moduleID), waitingForMaterialsListing: true) {
             guard try await self.database.hasPendingModuleMoves(rootID: self.rootID) == false else { throw ModulePathMigrationError.pendingRecovery }
             try await RemoteMoveJournal.recover(rootID: self.rootID, database: self.database, fileStore: self.fileStore)
             let contents = try await self.apiClient.fetchContents(courseID: preview.courseID, token: token)
@@ -123,7 +123,7 @@ public actor ModulePathMigrator {
     }
 
     public func deleteUnavailableRule(courseID: Int64, moduleID: Int64, token: String) async throws {
-        try await gate.withLease(.movingModule(courseID, moduleID)) {
+        try await gate.withLease(.movingModule(courseID, moduleID), waitingForMaterialsListing: true) {
             guard try await self.database.hasPendingModuleMoves(rootID: self.rootID) == false else { throw ModulePathMigrationError.pendingRecovery }
             guard try await self.database.pendingScopeMoves(rootID: self.rootID).isEmpty else { throw PendingCourseFolderRenameError() }
             guard try await self.database.pendingOperations(rootID: self.rootID).isEmpty else { throw ModulePathMigrationError.pendingOperation }

@@ -54,7 +54,7 @@ public actor RemoteChangeResolver {
     }
 
     public func perform(_ action: RemoteChangeAction, on id: UUID, rootID: UUID) async throws -> RemoteChangeOutcome {
-        try await gate.withLease(.resolving(id)) { [database, fileStore] in
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) { [database, fileStore] in
             try await Self.perform(action, on: id, rootID: rootID, database: database, fileStore: fileStore)
         }
     }

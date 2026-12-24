@@ -1226,6 +1226,31 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// What an incomplete list lacks may still be on the page: only a complete one forgets that a lesson was deleted.
+    @Test(arguments: [false, true]) func onlyACompleteListForgetsADeletedLesson(isComplete: Bool) async throws {
+        try await with { setup in
+            func link(_ id: Int) -> RemoteContentLink {
+                RemoteContentLink(
+                    moduleID: Int64(id), moduleName: "Lecture 0\(id) - October 25, 2026", sectionName: "Recordings",
+                    url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(id)123456789abcdef0123456789abcdef/playback")!)
+            }
+            let (engine, recorder) = await setup.launch()
+            func sync(_ links: [RemoteContentLink], isComplete: Bool, runs: Int) async -> Int {
+                setup.runner.setLinks([1: RemoteCourseLinks(links: links, isComplete: isComplete)])
+                #expect(engine.submit(.startSync(.all)) == .ok)
+                while engine.snapshot().sync.recentRuns.count < runs || engine.snapshot().sync.isActive, !Task.isCancelled {
+                    await recorder.waitForGeneration(engine.snapshot().generation + 1)
+                }
+                return engine.snapshot().recordings.added.lessons.count
+            }
+            #expect(await sync([link(1)], isComplete: true, runs: 1) == 1)
+            let lesson = try #require(engine.snapshot().recordings.added.lessons.first)
+            #expect(await run(.deleteLesson(lessonID: RecordingsStudyState.identity(lesson.recording)), engine, recorder) == nil)
+            #expect(await sync([], isComplete: isComplete, runs: 2) == 0)
+            #expect(await sync([link(1)], isComplete: true, runs: 3) == (isComplete ? 1 : 0))
+        }
+    }
+
     @Test func unreadableSavedDataIsShownAsAProblemAndKept() async throws {
         try await with { setup in
             let garbage = SettingValue.data(Data("not a plist".utf8))

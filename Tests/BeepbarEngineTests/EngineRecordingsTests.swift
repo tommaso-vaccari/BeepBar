@@ -41,6 +41,8 @@ struct EngineRecordingsTests {
             gates.asked.open()
             await gates.answer.wait()
         }
+        /// Opens when the WeBeep profile is asked.
+        let profileAsked = PlainGate()
         /// Holds the answer of the WeBeep profile.
         var profile: PlainGate? { get { lock.withLock { profileGate } } set { lock.withLock { profileGate = newValue } } }
         private var linkAnswer: Result<URL, any Error> = .success(EngineRecordingsTests.playerLink)
@@ -140,6 +142,7 @@ struct EngineRecordingsTests {
                     return folder
                 }, profileEmail: { id, _ in
                     archive.note("profile")
+                    archive.profileAsked.open()
                     await archive.profile?.wait()
                     return id == 1 ? "nome.cognome@mail.polimi.it" : nil
                 }, liveAudio: audio)
@@ -1553,6 +1556,23 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// The removal was recorded, but the process ended, or the disk failed, before the file lost the address.
+    @Test func aRemovedAddressStillInTheFileDoesNotComeBack() async throws {
+        try await with { setup in
+            let (first, firstRecorder) = await signedIn(setup)
+            #expect(await run(.setEmail(Self.address), first, firstRecorder) == nil)
+            await first.settleRecordings()
+            #expect(savedEmail(setup) == Self.address.value)
+            setup.install.fakes.settings.set(.int(1), for: RecordingsKey.emailDeclined)
+
+            let (engine, recorder) = await setup.launch()
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == nil && savedEmail(setup) == nil)
+            #expect(!setup.archive.seen.contains("profile"))
+        }
+    }
+
     /// The saved session of somebody else goes; what this student said about the address does not.
     @Test func anotherAccountsSessionLeavesTheAddressAlone() async throws {
         for email in [Self.address, nil] {
@@ -1638,7 +1658,7 @@ struct EngineRecordingsTests {
             let gate = PlainGate()
             setup.archive.profile = gate
             #expect(await run(.showAccount, engine, recorder) == nil)
-            while !setup.archive.seen.contains("profile"), !Task.isCancelled { await Task.yield() }
+            await setup.archive.profileAsked.wait()
             #expect(await run(.setEnabled(false), engine, recorder) == nil)
             #expect(engine.submit(.recordings(.setEmail(Self.address))) == .state)
             #expect(engine.submit(.recordings(.showAccount)) == .state)

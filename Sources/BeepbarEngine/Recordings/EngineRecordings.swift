@@ -634,6 +634,11 @@ extension BeepbarEngine {
             recordingsRuntime.address.isLoaded = true
             let email = saved.email.flatMap(PolimiEmail.init)
             guard !recordingsRuntime.address.isEdited, !(recordingsRuntime.address.isFromProfile && email == nil) else { return }
+            // Removed by the student, but the file could not be written then: it loses the address now.
+            if email != nil, platform.settings.value(RecordingsKey.emailDeclined) == .int(owner) {
+                state.recordings.email = nil
+                return storeEmail()
+            }
             state.recordings.email = email
         case .session, .undecodable, .unreadable: break
         }

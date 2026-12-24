@@ -55,6 +55,31 @@ public sealed class CustomPaletteTests
         Assert.False(again.IsLow || again.IsNearNew);
     }
 
+    /// <summary>Look makes a dictionary with these keys, which takes the place of a file.</summary>
+    [Fact]
+    public void A_palette_sets_what_a_file_sets()
+    {
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var file = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Palettes", "Palette.Nebbia.xaml")).Descendants().Where(element => element.Name.LocalName is "Color" or "SolidColorBrush").ToArray();
+        foreach (bool isDark in new[] { false, true })
+        {
+            var expected = file.Where(element => (string)element.Parent!.Attribute(x + "Key")! == (isDark ? "Dark" : "Light")).ToDictionary(element => (string)element.Attribute(x + "Key")!, element => (string?)element.Attribute("Color") ?? element.Value);
+            var tokens = Maker.Make(Maker.Start(Palette.Nebbia, ""), isDark).Keys;
+            Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), tokens.SelectMany(token => token.StartsWith("System", StringComparison.Ordinal) ? new[] { token } : [$"Bb{token}Color", $"Bb{token}Brush"]).Concat(PaletteMaker.Controls.Select(control => control.Key)).Order(StringComparer.Ordinal));
+            Assert.All(PaletteMaker.Controls, control => Assert.Equal(expected[$"Bb{control.Token}Color"], expected[control.Key]));
+        }
+    }
+
+    [Theory]
+    [InlineData(0), InlineData(1), InlineData(2), InlineData(3), InlineData(4), InlineData(5)]
+    public void Any_colour_is_corrected_at_once(int from)
+    {
+        var start = Maker.Start((Palette)from, "");
+        var left = Enumerable.Range(0, 4096).Select(i => start with { Accent = $"#{(i >> 8) * 17:X2}{(i >> 4 & 15) * 17:X2}{(i & 15) * 17:X2}" })
+            .Where(palette => Maker.Check(palette with { Accent = Maker.Fix(palette) }) is { IsLow: true } or { IsNearNew: true }).Select(palette => $"{palette.Accent} {Maker.Fix(palette)}").ToArray();
+        Assert.True(left.Length == 0, $"{left.Length}: {string.Join(", ", left.Take(5))}");
+    }
+
     [Fact]
     public void There_are_three_rows_of_colours_and_all_can_be_used()
     {

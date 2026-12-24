@@ -30,8 +30,12 @@ internal sealed partial class PaletteEditor : UserControl
 
     public CustomPalette Draft { get; private set; }
 
+    /// <summary>The editor in the place of this one, after a change of theme.</summary>
+    public PaletteEditor? Next { get; set; }
+
+    /// <param name="focused">The control that gets the keyboard.</param>
     /// <param name="done">Gets the palette to save, null when nothing should change.</param>
-    public PaletteEditor(CustomPalette start, Look look, Func<string, string> text, Action<CustomPalette?> done)
+    public PaletteEditor(CustomPalette start, Look look, Func<string, string> text, Action<CustomPalette?> done, string focused = "palette.name")
     {
         (Draft, _look, _text) = (start, look, text);
         var palettes = Enum.GetValues<Palette>().Where(palette => palette != Palette.Custom).ToArray();
@@ -48,7 +52,7 @@ internal sealed partial class PaletteEditor : UserControl
         _sample = new Border { Width = 14, Height = 14, CornerRadius = Look.SmallRadius, VerticalAlignment = VerticalAlignment.Center };
         _hex = look.Text("", "Caption", "Secondary");
         var pick = new Button { Content = text("PaletteShowColours") };
-        Named(pick, "choose_another_colour_401706", "palette.pick");
+        AutomationProperties.SetAutomationId(pick, "palette.pick");
         pick.Click += async (_, _) => await PickAsync();
         (_issueTitle, _issueText) = (look.Text("", "BodyStrong"), look.Text("", "Caption"));
         _issueText.TextWrapping = TextWrapping.Wrap;
@@ -64,8 +68,8 @@ internal sealed partial class PaletteEditor : UserControl
 
         _tone = Range("neutral_tone_dd4245", "palette.tone", -100, value => Draft with { Tone = value });
         _glass = Range("transparency_3b8898", "palette.glass", 0, value => Draft with { Glass = value });
-        _intensity = Range("intensity_6695d7", "palette.intensity", 0, value => Draft with { Intensity = value });
-        _saturation = Range("saturation_ee6a49", "palette.saturation", 0, value => Draft with { Saturation = value });
+        _intensity = Range("PaletteIntensity", "palette.intensity", 0, value => Draft with { Intensity = value });
+        _saturation = Range("PaletteSaturation", "palette.saturation", 0, value => Draft with { Saturation = value });
         _walls = Choices("wallpaper_11e4ba", "palette.wall", palettes.Select((palette, i) =>
         {
             var wall = PaletteMaker.Wall(palette, false, .5);
@@ -119,7 +123,7 @@ internal sealed partial class PaletteEditor : UserControl
         Grid.SetRow(scroll, 1);
         Grid.SetRow(bar, 2);
         Content = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new(), new() { Height = GridLength.Auto } }, Children = { head, scroll, bar } };
-        Loaded += (_, _) => _name.Focus(FocusState.Programmatic);
+        Loaded += (_, _) => (Look.Below(this).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == focused) ?? _name).Focus(FocusState.Programmatic);
         Show();
 
         void Arrange(bool isWide)
@@ -165,11 +169,12 @@ internal sealed partial class PaletteEditor : UserControl
         var check = _maker.Check(Draft);
         _save.IsEnabled = !check.IsLow;
         _issue.Visibility = check.IsLow || check.IsNearNew ? Visibility.Visible : Visibility.Collapsed;
-        if (_issue.Visibility == Visibility.Collapsed) return;
-        string kind = check is { IsLow: true, IsNearNew: true } ? "PaletteBoth" : check.IsLow ? "PaletteLow" : "PaletteNear", words = string.Format(_text(kind + "Detail"), Ratio(check.Ratio), Ratio(4.5));
+        if (_issue.Visibility == Visibility.Collapsed) { _issueText.Text = ""; return; } // the same words are news the next time
+        string kind = check is { IsLow: true, IsNearNew: true } ? "PaletteBoth" : check.IsLow ? "PaletteLow" : "PaletteNear", words = string.Format(_text(kind + "Detail"), Ratio(Math.Floor(check.Ratio * 10) / 10), Ratio(4.5)); // 4.49 is not 4.5
         if (_issueText.Text == words) return;
         (_issueTitle.Text, _issueText.Text) = (_text(kind), words);
-        FrameworkElementAutomationPeer.FromElement(_issueText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        AutomationProperties.SetName(_issueText, $"{_issueTitle.Text}. {words}");
+        (FrameworkElementAutomationPeer.FromElement(_issueText) ?? FrameworkElementAutomationPeer.CreatePeerForElement(_issueText))?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private static string Ratio(double ratio) => ratio.ToString("0.0", CultureInfo.CurrentCulture);
@@ -179,7 +184,11 @@ internal sealed partial class PaletteEditor : UserControl
         var accent = Colour(PaletteMaker.Parse(Draft.Accent)!.Value);
         var picker = new ColorPicker { Color = accent, PreviousColor = accent, IsAlphaEnabled = false, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false };
         var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = _text("PaletteShowColours"), Content = picker, PrimaryButtonText = "OK", CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary) Change(Draft with { Accent = new Rgb(picker.Color.R, picker.Color.G, picker.Color.B).Hex });
+        try { if (await dialog.ShowAsync() != ContentDialogResult.Primary) return; }
+        catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); return; } // another dialog is open
+        var editor = this;
+        while (editor.Next is { } next) editor = next;
+        editor.Change(editor.Draft with { Accent = new Rgb(picker.Color.R, picker.Color.G, picker.Color.B).Hex });
     }
 
     // ----- Parts -----
@@ -218,7 +227,12 @@ internal sealed partial class PaletteEditor : UserControl
         }
         Named(grid, key, id);
         grid.Loaded += (_, _) => { if (grid.ItemsPanelRoot is ItemsWrapGrid rows) rows.MaximumRowsOrColumns = 8; }; // one row of the design
-        grid.SelectionChanged += (_, _) => { if (!_isShowing && grid.SelectedIndex >= 0) choose(grid.SelectedIndex); };
+        grid.SelectionChanged += (_, _) => 
+        {
+            if (_isShowing) return;
+            if (grid.SelectedIndex < 0) Show(); // Ctrl and a click take the selection away, and one is always in use
+            else choose(grid.SelectedIndex);
+        };
         return grid;
     }
 

@@ -59,6 +59,16 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         var tone = (Slider)Find("palette.tone")!;
         for (int i = 0; i < 50; i++) tone.Value = i;
         Console.Error.WriteLine($"Palette editor: a step of a slider in {System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds / 50:0.0} ms");
+        var walls = (GridView)Find("palette.wall")!;
+        walls.SelectedIndex = -1;
+        Expect(walls.SelectedIndex == (int)Palette.Politecnico, "one of the wallpapers is always chosen");
+        tone.Focus(FocusState.Keyboard);
+        var before = view.ActualTheme;
+        session.SetTheme(before == ElementTheme.Dark ? ShellTheme.Light : ShellTheme.Dark);
+        await Later();
+        view.UpdateLayout();
+        await Later();
+        Expect(view.ActualTheme != before && !ReferenceEquals(Find("palette.tone"), tone) && ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("palette.tone")), $"another theme leaves the keyboard where it was, not on {FocusManager.GetFocusedElement(view.XamlRoot)}");
         var editor = Below<PaletteEditor>().Single();
         Expect(Math.Abs(editor.Draft.Tone - .49) < .001 && options().Custom is null, "nothing changes until it is saved");
         (editor.Width, editor.Height) = (600, 300);

@@ -536,7 +536,7 @@
   },
   "PaletteShowColours": {
     "it": "Visualizza colori",
-    "en": "Show colors",
+    "en": "Show colours",
     "comment": "Board WinPaletteColorPicker: opens the color picker"
   },
   "PaletteMinimum": {
@@ -556,7 +556,7 @@
   },
   "PaletteBothDetail": {
     "it": "Il testo sui pulsanti avrebbe contrasto {0}:1 (ne servono {1}:1) e il colore somiglia troppo al blu di «Nuovo».",
-    "en": "Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the color is too much like the blue of “New”.",
+    "en": "Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the colour is too much like the blue of “New”.",
     "comment": "{0=ratio, 1=needed} Board WinPaletteCustomWarn"
   },
   "PaletteLow": {
@@ -578,5 +578,15 @@
     "it": "Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.",
     "en": "Blue is reserved for “New”: with a similar accent you could no longer tell what is new.",
     "comment": "Palette editor"
+  },
+  "PaletteIntensity": {
+    "it": "Intensità dello sfondo",
+    "en": "Wallpaper intensity",
+    "comment": "Palette editor: spoken name of the slider"
+  },
+  "PaletteSaturation": {
+    "it": "Saturazione dei colori dei corsi",
+    "en": "Saturation of the course colours",
+    "comment": "Palette editor: spoken name of the slider"
   }
 }

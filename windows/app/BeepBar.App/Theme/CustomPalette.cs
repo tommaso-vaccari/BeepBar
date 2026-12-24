@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace BeepBar.App;
 
@@ -9,6 +11,19 @@ namespace BeepBar.App;
 internal sealed record CustomPalette(string Name, Palette From, string Accent, double Tone, Palette Wall, double Intensity = .5, double Glass = .5, double Saturation = .5)
 {
     public const int NameLength = 40;
+
+    /// <summary>Null for one that cannot be read, so that the rest of the file is kept.</summary>
+    internal sealed class Reader : JsonConverter<CustomPalette?>
+    {
+        public override CustomPalette? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            using var saved = JsonDocument.ParseValue(ref reader);
+            try { return saved.Deserialize<CustomPalette>(); }
+            catch (JsonException) { return null; }
+        }
+
+        public override void Write(Utf8JsonWriter writer, CustomPalette? palette, JsonSerializerOptions options) => JsonSerializer.Serialize(writer, palette);
+    }
 
     /// <summary>What was saved, within its limits; null when a part that nothing can replace is missing.</summary>
     public static CustomPalette? Known(CustomPalette? saved) => saved is null || PaletteMaker.Parse(saved.Accent) is not { } accent || !IsShipped(saved.From) || !IsShipped(saved.Wall) ? null : saved with
@@ -70,8 +85,22 @@ internal sealed class PaletteMaker(Func<Palette, bool, string, uint> shipped)
         Palette.Politecnico => -.8, Palette.Classica => -.15, Palette.Carta => .8, Palette.Nebbia => -.55, Palette.Nitido => -.05, _ => -.35,
     }, from);
 
-    /// <summary>The colours to choose from: those of the palettes and two more, then two rows of the same hues.</summary>
-    public IReadOnlyList<string> Accents { get; } =
+    /// <summary>The keys of WinUI that a palette sets, as OVERRIDES in scripts/windows/gen-tokens.py.</summary>
+    public static readonly (string Key, string Token)[] Controls =
+    [
+        ("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSecondaryBrush", "AccentHover"), ("AccentFillColorTertiaryBrush", "AccentPressed"), ("TextOnAccentFillColorPrimaryBrush", "OnAccent"),
+        ("TextFillColorPrimaryBrush", "Label"), ("TextFillColorSecondaryBrush", "Secondary"), ("TextFillColorTertiaryBrush", "Tertiary"),
+        ("ControlFillColorDefaultBrush", "Control"), ("ControlFillColorSecondaryBrush", "ControlHover"), ("ControlFillColorTertiaryBrush", "ControlPressed"), ("ControlStrokeColorDefaultBrush", "ControlBorder"),
+        ("DividerStrokeColorDefaultBrush", "Hairline"), ("SubtleFillColorSecondaryBrush", "Fill"), ("SubtleFillColorTertiaryBrush", "Fill2"),
+        ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"),
+        ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
+        ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"), ("SystemFillColorCriticalBackgroundBrush", "BadBackground"),
+    ];
+
+    private string[]? _accents;
+
+    /// <summary>The colours to choose from: those of the palettes and two more, then two rows of the same hues. Only the editor needs them, and they need every palette.</summary>
+    public IReadOnlyList<string> Accents => _accents ??=
     [
         .. Enum.GetValues<Palette>().Where(palette => palette != Palette.Custom).Select(palette => Rgb.From(shipped(palette, false, "Accent")).Hex), "#0B4F4A", "#4A1D4A",
         .. new[] { (L: .42, C: .12), (L: .5, C: .13) }.SelectMany(row => new[] { 295, 335, 20, 55, 100, 155, 200, 222 }.Select(hue => FromLch(row.L, row.C, hue).Hex)),
@@ -220,7 +249,7 @@ internal sealed class PaletteMaker(Func<Palette, bool, string, uint> shipped)
         var accent = Parse(palette.Accent)!.Value;
         var blue = Shipped(palette.From, false, "New");
         var (l, c, h) = ToLch(accent);
-        for (int i = 0; i < 80 && OnButton(accent) < Least; i++) accent = FromLch(l -= .01, c, h);
+        for (int i = 0; i < 80 && OnButton(accent) < Least; i++) accent = FromLch(l -= .01, c, h).Rounded; // as it is saved
         if (Distance(accent, blue) < .1)
         {
             l = Math.Min(l, ToLch(blue).L - .24);

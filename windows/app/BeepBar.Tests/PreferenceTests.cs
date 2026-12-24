@@ -36,6 +36,26 @@ public sealed class PreferenceTests : IDisposable
     }
 
     [Theory]
+    [InlineData("\"abc\"")]
+    [InlineData("{\"Tone\":\"x\"}")]
+    [InlineData("{\"Name\":\"Mia\",\"From\":\"Nebbia\",\"Accent\":\"#0B6B63\"}")]
+    [InlineData("[1]")]
+    public void ADamagedPaletteIsLostAlone(string custom)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+        System.IO.File.WriteAllText(File, $"{{\"Theme\":2,\"Palette\":6,\"Custom\":{custom},\"IsSetUp\":true,\"Language\":\"en\"}}");
+        Assert.Equal(new ShellPreferences(ShellTheme.Dark, IsSetUp: true, Language: "en"), ShellPreferences.Load(File));
+    }
+
+    [Fact]
+    public void ThePaletteOfTheUserIsThereAtTheNextStart()
+    {
+        var saved = new ShellPreferences(Palette: Palette.Custom, Custom: new("Mia", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6));
+        saved.Save(File);
+        Assert.Equal(saved, ShellPreferences.Load(File));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("null")]

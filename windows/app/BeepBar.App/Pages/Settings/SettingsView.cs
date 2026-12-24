@@ -30,6 +30,7 @@ internal sealed partial class SettingsView : UserControl
     private Button? _choose;
     private readonly Grid _page;
     private PaletteEditor? _editor;
+    private CustomPalette? _own;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
@@ -47,7 +48,7 @@ internal sealed partial class SettingsView : UserControl
         Grid.SetRow(scroll, 1);
         Content = _page = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
 
-        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) Edit(editor.Draft); };
+        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) editor.Next = Edit(editor.Draft, XamlRoot is null ? null : (FocusManager.GetFocusedElement(XamlRoot) as DependencyObject) is { } at ? AutomationProperties.GetAutomationId(at) : null); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }
@@ -221,7 +222,7 @@ internal sealed partial class SettingsView : UserControl
     private void Appearance(SettingsPage page)
     {
         if (_palettes.Count == 0) foreach (var palette in Enum.GetValues<Palette>()) if (palette != Palette.Custom) _palettes[palette] = new Look.Swatches(palette);
-        if (page.Options.Custom is { } own) _palettes[Palette.Custom] = new Look.Swatches(Palette.Custom, own);
+        if (page.Options.Custom is { } own && own != _own) (_own, _palettes[Palette.Custom]) = (own, new Look.Swatches(Palette.Custom, own));
         var themes = Tiles("theme_11ef4f", "settings.theme", page => (int)page.Options.Theme, index => _session.SetTheme((ShellTheme)index), Enum.GetValues<ShellTheme>().Select(theme =>
         {
             string name = _text(theme switch { ShellTheme.Light => "light_ed9da6", ShellTheme.Dark => "dark_3854a6", _ => "automatic_0d46e3" });
@@ -249,13 +250,17 @@ internal sealed partial class SettingsView : UserControl
     }
 
     /// <summary>Opens the editor in place of the page.</summary>
-    internal void Edit(CustomPalette start) => Content = _editor = new PaletteEditor(start, Look.Of(this), _text, saved =>
+    internal PaletteEditor Edit(CustomPalette start, string? focused = null)
     {
-        (_editor, Content) = (null, _page);
-        if (saved is not null) _session.SaveCustom(saved);
-        UpdateLayout();
-        Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
-    });
+        Content = _editor = new PaletteEditor(start, Look.Of(this), _text, saved =>
+        {
+            (_editor, Content) = (null, _page);
+            if (saved is not null) _session.SaveCustom(saved);
+            UpdateLayout();
+            Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
+        }, focused is { Length: > 0 } ? focused : "palette.name");
+        return _editor;
+    }
 
     /// <summary>The window in small. With the theme of Windows its lower right half is dark.</summary>
     private static Border Picture(Look.Swatches palette, ShellTheme theme, double width, double height)

@@ -107,12 +107,14 @@
   <data name="PaletteBoth" xml:space="preserve"><value>Serve una correzione</value><comment>Board WinPaletteCustomWarn</comment></data>
   <data name="PaletteBothDetail" xml:space="preserve"><value>Il testo sui pulsanti avrebbe contrasto {0}:1 (ne servono {1}:1) e il colore somiglia troppo al blu di «Nuovo».</value><comment>{0=ratio, 1=needed} Board WinPaletteCustomWarn</comment></data>
   <data name="PaletteCustomDetail" xml:space="preserve"><value>Scegli accento, neutri e sfondo.</value><comment>Board WinSettingsAspetto</comment></data>
+  <data name="PaletteIntensity" xml:space="preserve"><value>Intensità dello sfondo</value><comment>Palette editor: spoken name of the slider</comment></data>
   <data name="PaletteLow" xml:space="preserve"><value>Contrasto troppo basso</value><comment>Palette editor</comment></data>
   <data name="PaletteLowDetail" xml:space="preserve"><value>Il testo sui pulsanti avrebbe contrasto {0}:1; ne servono almeno {1}:1. Salva resta disattivato finché non correggi.</value><comment>{0=ratio, 1=needed} Palette editor</comment></data>
   <data name="PaletteMinimum" xml:space="preserve"><value>contrasto minimo {0} : 1</value><comment>{0=ratio} Board WinPaletteCustom</comment></data>
   <data name="PaletteName" xml:space="preserve"><value>La mia palette</value><comment>Name of the user's palette until they write one</comment></data>
   <data name="PaletteNear" xml:space="preserve"><value>Troppo vicino al blu di «Nuovo»</value><comment>Palette editor</comment></data>
   <data name="PaletteNearDetail" xml:space="preserve"><value>Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.</value><comment>Palette editor</comment></data>
+  <data name="PaletteSaturation" xml:space="preserve"><value>Saturazione dei colori dei corsi</value><comment>Palette editor: spoken name of the slider</comment></data>
   <data name="PaletteShowColours" xml:space="preserve"><value>Visualizza colori</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>

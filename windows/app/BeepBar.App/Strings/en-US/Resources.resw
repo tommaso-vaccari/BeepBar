@@ -105,15 +105,17 @@
   <data name="OnboardingWelcomeWindows" xml:space="preserve"><value>Keeps course materials and recorded lectures on your PC, always up to date. Where do your courses come from?</value><comment>Windows device wording for first run</comment></data>
   <data name="PaletteAccentDetail" xml:space="preserve"><value>Buttons, selection and switches. Blue stays reserved for “New”.</value><comment>Board WinPaletteCustom</comment></data>
   <data name="PaletteBoth" xml:space="preserve"><value>This needs a fix</value><comment>Board WinPaletteCustomWarn</comment></data>
-  <data name="PaletteBothDetail" xml:space="preserve"><value>Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the color is too much like the blue of “New”.</value><comment>{0=ratio, 1=needed} Board WinPaletteCustomWarn</comment></data>
+  <data name="PaletteBothDetail" xml:space="preserve"><value>Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the colour is too much like the blue of “New”.</value><comment>{0=ratio, 1=needed} Board WinPaletteCustomWarn</comment></data>
   <data name="PaletteCustomDetail" xml:space="preserve"><value>Choose the accent, the neutrals and the background.</value><comment>Board WinSettingsAspetto</comment></data>
+  <data name="PaletteIntensity" xml:space="preserve"><value>Wallpaper intensity</value><comment>Palette editor: spoken name of the slider</comment></data>
   <data name="PaletteLow" xml:space="preserve"><value>Contrast too low</value><comment>Palette editor</comment></data>
   <data name="PaletteLowDetail" xml:space="preserve"><value>Text on buttons would have a contrast of {0}:1; at least {1}:1 is needed. Save stays off until you fix it.</value><comment>{0=ratio, 1=needed} Palette editor</comment></data>
   <data name="PaletteMinimum" xml:space="preserve"><value>lowest contrast {0} : 1</value><comment>{0=ratio} Board WinPaletteCustom</comment></data>
   <data name="PaletteName" xml:space="preserve"><value>My palette</value><comment>Name of the user's palette until they write one</comment></data>
   <data name="PaletteNear" xml:space="preserve"><value>Too close to the blue of “New”</value><comment>Palette editor</comment></data>
   <data name="PaletteNearDetail" xml:space="preserve"><value>Blue is reserved for “New”: with a similar accent you could no longer tell what is new.</value><comment>Palette editor</comment></data>
-  <data name="PaletteShowColours" xml:space="preserve"><value>Show colors</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
+  <data name="PaletteSaturation" xml:space="preserve"><value>Saturation of the course colours</value><comment>Palette editor: spoken name of the slider</comment></data>
+  <data name="PaletteShowColours" xml:space="preserve"><value>Show colours</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Use this folder</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Stays in the notification area and checks for news.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

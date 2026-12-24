@@ -53,18 +53,6 @@ internal sealed class Look
         return (uint)(color.A << 24 | color.R << 16 | color.G << 8 | color.B);
     });
 
-    /// <summary>The keys of WinUI that a palette sets, as OVERRIDES in scripts/windows/gen-tokens.py.</summary>
-    private static readonly (string Key, string Token)[] Controls =
-    [
-        ("AccentFillColorDefaultBrush", "Accent"), ("AccentFillColorSecondaryBrush", "AccentHover"), ("AccentFillColorTertiaryBrush", "AccentPressed"), ("TextOnAccentFillColorPrimaryBrush", "OnAccent"),
-        ("TextFillColorPrimaryBrush", "Label"), ("TextFillColorSecondaryBrush", "Secondary"), ("TextFillColorTertiaryBrush", "Tertiary"),
-        ("ControlFillColorDefaultBrush", "Control"), ("ControlFillColorSecondaryBrush", "ControlHover"), ("ControlFillColorTertiaryBrush", "ControlPressed"), ("ControlStrokeColorDefaultBrush", "ControlBorder"),
-        ("DividerStrokeColorDefaultBrush", "Hairline"), ("SubtleFillColorSecondaryBrush", "Fill"), ("SubtleFillColorTertiaryBrush", "Fill2"),
-        ("LayerFillColorDefaultBrush", "Layer"), ("CardBackgroundFillColorDefaultBrush", "Surface"), ("SolidBackgroundFillColorBaseBrush", "Mica"),
-        ("SystemFillColorSuccessBrush", "Ok"), ("SystemFillColorCautionBrush", "Warn"), ("SystemFillColorCriticalBrush", "Bad"),
-        ("SystemFillColorSuccessBackgroundBrush", "OkBackground"), ("SystemFillColorCautionBackgroundBrush", "WarnBackground"), ("SystemFillColorCriticalBackgroundBrush", "BadBackground"),
-    ];
-
     /// <summary>The same keys as a Theme/Palette.*.xaml file.</summary>
     private static ResourceDictionary Make(CustomPalette custom)
     {
@@ -79,7 +67,7 @@ internal sealed class Look
                 if (token.StartsWith("System", StringComparison.Ordinal)) { half[token] = color; continue; }
                 (half[$"Bb{token}Color"], half[$"Bb{token}Brush"]) = (color, new SolidColorBrush(color));
             }
-            foreach (var (key, token) in Controls) half[key] = new SolidColorBrush(PaletteEditor.Colour(all[token]));
+            foreach (var (key, token) in PaletteMaker.Controls) half[key] = new SolidColorBrush(PaletteEditor.Colour(all[token]));
             made.ThemeDictionaries[isDark ? "Dark" : "Light"] = half;
         }
         return made;

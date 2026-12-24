@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace BeepBar.App;
 
 internal enum ShellTheme { System, Light, Dark }
@@ -13,7 +15,7 @@ internal enum Palette { Politecnico, Classica, Carta, Nebbia, Nitido, Aurora, Cu
 /// <param name="Language">The engine's setting, null until the user has one: the first texts come before the engine.</param>
 /// <param name="Custom">The user's own palette, also while another one is used.</param>
 /// <param name="ChecksForUpdates">As on the Mac, until the user says otherwise.</param>
-internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false, bool ChecksForUpdates = true, string? Language = null, CustomPalette? Custom = null)
+internal sealed record ShellPreferences(ShellTheme Theme = ShellTheme.System, HomeLayout Home = HomeLayout.Column, Palette Palette = Palette.Politecnico, bool IsSetUp = false, bool ChecksForUpdates = true, string? Language = null, [property: JsonConverter(typeof(CustomPalette.Reader))] CustomPalette? Custom = null)
 {
     /// <summary>A value that this version does not know falls back alone, and the others stay.</summary>
     public static ShellPreferences Load(string path)

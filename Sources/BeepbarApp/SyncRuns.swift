@@ -147,6 +147,7 @@ import os
         if requestNotificationPermission { Task { await app.requestNotificationPermissionIfNeeded() } }
     }
 
+#if DEBUG
     /// `--ui-preview` only: a few seconds of fake progress so the sync UI (progress line,
     /// Annulla, menu bar detail, last-sync time) can be exercised without network or files.
     private func simulatePreviewSync() {
@@ -175,6 +176,7 @@ import os
             self.activeOperationID = nil
         }
     }
+#endif
 
     func cancel() {
 #if DEBUG

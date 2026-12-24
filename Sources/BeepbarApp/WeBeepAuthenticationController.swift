@@ -691,7 +691,10 @@ enum AccountState: Equatable {
         let previous = rootError
         rootError = value
         guard !isSyncActive else { return }
-        if let value {
+        // "Action required" from the engine is not replaced by the folder's message, which Settings shows.
+        if runs.engineSync.phase == .recoveryBlocked {
+            publishSyncState(.recoveryBlocked)
+        } else if let value {
             publishSyncState(.failed(.local(value)))
         } else if let previous, syncState == .failed(.local(previous)) {
             publishSyncState(runs.engineSync.phase)
@@ -972,7 +975,8 @@ enum AccountState: Equatable {
 
     /// Re-runs the recovery of the current folder without picking it again.
     func retryRecovery() {
-        recover(.retryRecovery, when: recoveryBlocked)
+        // Also the «Riprova» of a folder that could not be opened: the engine opens it again.
+        recover(.retryRecovery, when: recoveryBlocked || isFolderUnavailable)
     }
 
     /// Gives up on every module move recovery cannot finish (issue #49). Files are never touched.
@@ -1005,12 +1009,14 @@ enum AccountState: Equatable {
 
     /// Recovery the student starts writes in the folder, so it waits for the engine's answer on whose
     /// folder it is. A folder the engine could not recover itself is let through: this is the retry.
+    private var isFolderUnavailable: Bool { if case .unavailable = rootAuthorization { true } else { false } }
+
     private func authorizeForRecovery() async -> Bool {
-        if rootAuthorization != .authorized, rootAuthorization != .unavailable(.recoveryFailed) {
+        if rootAuthorization != .authorized, !isFolderUnavailable {
             _ = await engineHost.refreshCourses()
             applyCourseState()
         }
-        return rootAuthorization == .authorized || rootAuthorization == .unavailable(.recoveryFailed)
+        return rootAuthorization == .authorized || isFolderUnavailable
     }
 
     /// The WeBeep account the saved Polimi session is bound to; nil until the account is
@@ -1153,10 +1159,14 @@ enum AccountState: Equatable {
         connected && hasCredential && hasRoot && hasCourses && !syncing && !loadingCourses && !recoveryBlocked
     }
 
+    /// A blocked folder, or one whose recovery could not run: the engine shows both as
+    /// "Action required", and the menu offers the retry.
+    var needsRecovery: Bool { recoveryBlocked || syncState == .recoveryBlocked }
+
     var canSynchronize: Bool {
         Self.canStartManualSync(connected: accountState == .connected, hasCredential: hasStoredCredential,
             hasRoot: rootURL != nil, hasCourses: !enabledCourseIDs.isEmpty, syncing: isSyncActive,
-            loadingCourses: isLoadingCourses, recoveryBlocked: recoveryBlocked)
+            loadingCourses: isLoadingCourses, recoveryBlocked: needsRecovery)
     }
 
     func performMenuBarAction() {

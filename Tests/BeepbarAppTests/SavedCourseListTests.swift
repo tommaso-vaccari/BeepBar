@@ -126,6 +126,59 @@ import BeepbarEngine
         return controller
     }
 
+    /// The folder's recovery could not run when it was opened: "Action required" and "Retry
+    /// recovery", as 4.0.2, and nothing to sync until the retry repairs it.
+    @Test(.timeLimit(.minutes(2))) func aRecoveryThatCannotRunIsRetriedFromTheMac() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        // A file where the staging folder goes: recovery throws before it looks at any operation.
+        try FileManager.default.createDirectory(at: install.root.appending(path: ".beepbar"), withIntermediateDirectories: true)
+        let obstacle = install.root.appending(path: ".beepbar/staging")
+        try Data().write(to: obstacle)
+
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .unavailable(.recoveryFailed))
+        #expect(controller.syncState == .recoveryBlocked)
+        #expect(!controller.canSynchronize)
+        #expect(["Riprova recupero", "Retry recovery"].contains(controller.menuBarSnapshot.actionTitle))
+
+        try FileManager.default.removeItem(at: obstacle)
+        controller.performMenuBarAction()
+        await controller.waitForRecoveryForTesting()
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .authorized)
+        #expect(controller.syncState == .readyUnchecked)
+        #expect(controller.canSynchronize)
+    }
+
+    /// The «Riprova» of a folder that was not there is the same command.
+    @Test(.timeLimit(.minutes(2))) func retryOpensAFolderThatCameBack() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let away = install.root.appendingPathExtension("away")
+        defer { try? FileManager.default.removeItem(at: away) }
+        try FileManager.default.moveItem(at: install.root, to: away)
+
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .unavailable(.folderNotReachable))
+
+        // The launch wrote its own support folder where the folder was.
+        try? FileManager.default.removeItem(at: install.root)
+        try FileManager.default.moveItem(at: away, to: install.root)
+        controller.retryRecovery()
+        await controller.waitForRecoveryForTesting()
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .authorized)
+    }
+
     /// An encoded result or failure for account A cannot replace account B after sign-in.
     @Test(.timeLimit(.minutes(2)), arguments: [false, true]) func newAccountDuringSyncCannotReceiveOldResult(_ oldFailure: Bool) async throws {
         let install = try await Install.make()

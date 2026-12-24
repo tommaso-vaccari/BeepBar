@@ -15,6 +15,8 @@ import os
     var isLoadingCourses: Bool { get }
     var isSigningOut: Bool { get }
     var renamingCourseID: Int64? { get }
+    var resolvingConflictID: UUID? { get }
+    var resolvingRemoteChangeID: UUID? { get }
     var courses: [RemoteCourseSummary] { get set }
     var enabledCourseIDs: Set<Int64> { get }
     var lastSyncSummary: SyncCompletionSummary? { get }
@@ -131,6 +133,13 @@ import os
         guard activeOperationID == nil, !isLoadingCourses, !isSigningOut else { return }
         // A rename or a folder change runs in the engine, which the run must not overlap.
         guard renamingCourseID == nil else { publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage))); return }
+        // Nor a conflict choice or a recovery. A run the engine has and the app does not show yet keeps its state.
+        let engine = engineHost.engine.snapshot()
+        guard engine.sync.isActive || (host.resolvingConflictID == nil && host.resolvingRemoteChangeID == nil
+            && engine.choices.resolvingID == nil && !engine.choices.isRecovering) else {
+            publishSyncState(.failed(.local(WeBeepAuthenticationController.busyFolderMessage)))
+            return
+        }
         // «Sincronizza ora» always downloads, on any network: nothing is paused any more.
         guard engineHost.submit(.startSync(onlyCourseID.map(SyncRunScope.course) ?? .all)) == .ok else { return }
         // Until the engine has taken the start, «Interrompi» must reach it although no run is shown yet.
@@ -316,7 +325,8 @@ import os
         for run in runs where run.generation > lastRunEndGeneration {
             lastRunEndGeneration = run.generation
             let end = Self.materialsEnd(run.outcome)
-            if accountState == .connected, rootID != nil {
+            // A run that found the sign-in expired is still this account's: `sync --wait` reports it (4.0.x).
+            if accountState == .connected || end == .serviceFailure(.authenticationExpired), rootID != nil {
                 terminal.record(TerminalRun(id: run.operationID, end: end, summary: run.summary, pendingChoiceCount: run.pendingChoiceCount))
             }
             if case .completed = run.outcome {

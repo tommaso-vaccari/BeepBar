@@ -103,7 +103,7 @@ import Foundation
     func resolve(_ conflict: ConflictRecord, with resolution: ConflictResolution) {
         guard beginChoice(PendingChoice.conflictID(conflict.id), option: resolution.rawValue) else { return }
         resolvingConflictID = conflict.id
-        finishChoice(resolution == .keepLocal
+        finishChoice(PendingChoice.conflictID(conflict.id), success: resolution == .keepLocal
             ? BilingualText("Conflitto risolto: la modifica locale è stata mantenuta.", "Conflict resolved: the local change was kept.")
             : BilingualText("Conflitto risolto: la versione remota è stata installata.", "Conflict resolved: the remote version was installed."))
     }
@@ -112,20 +112,23 @@ import Foundation
     func resolve(_ change: RemoteChange, with action: RemoteChangeAction) {
         guard beginChoice(PendingChoice.changeID(change.id), option: action.rawValue) else { return }
         resolvingRemoteChangeID = change.id
-        finishChoice(nil)
+        finishChoice(PendingChoice.changeID(change.id), success: nil)
     }
 
     /// Only the option the user picked reaches the engine, as its index in the choice.
     private func beginChoice(_ id: String, option: String) -> Bool {
         guard resolvingConflictID == nil, resolvingRemoteChangeID == nil, !recoveryBlocked, !isSyncActive,
               let choice = engineHost.engine.snapshot().choices.items.first(where: { $0.id == id }),
-              let index = choice.options.firstIndex(of: option),
-              engineHost.submit(.resolveChoice(choiceID: id, option: index)) == .ok else { return false }
+              let index = choice.options.firstIndex(of: option) else { return false }
         conflictChoiceFeedback = nil
-        return true
+        let status = engineHost.submit(.resolveChoice(choiceID: id, option: index))
+        if status == .busy { conflictChoiceFeedback = WeBeepAuthenticationController.busyFolderMessage }
+        return status == .ok
     }
 
-    private func finishChoice(_ success: BilingualText?) {
+    /// `.ok` from `submit` is not the choice done: the engine can still refuse it, and then it stays pending.
+    private func finishChoice(_ id: String, success: BilingualText?) {
+        let account = engineHost.engine.snapshot().account.accountEpoch
         Task { [weak self] in
             guard let self else { return }
             let owner = self.host
@@ -134,7 +137,13 @@ import Foundation
             await self.engineHost.finishChoiceWork()
             self.resolvingConflictID = nil
             self.resolvingRemoteChangeID = nil
-            if let success, self.engineHost.engine.snapshot().choices.feedback == nil { self.status = success.text }
+            let snapshot = self.engineHost.engine.snapshot()
+            if let feedback = snapshot.choices.feedback {
+                // Also when unchanged since a previous refusal, which no change would deliver again.
+                self.conflictChoiceFeedback = feedback
+            } else if let success, snapshot.account.accountEpoch == account, !snapshot.choices.items.contains(where: { $0.id == id }) {
+                self.status = success.text
+            }
             await self.reload()?.value
         }
     }

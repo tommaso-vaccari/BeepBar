@@ -256,6 +256,27 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(ShellPageKind.News, Shown.Page.Kind);
     }
 
+    [Theory]
+    [InlineData(EngineEventKind.Courses)]
+    [InlineData(EngineEventKind.PendingChoices)]
+    [InlineData(EngineEventKind.Recordings)]
+    public void The_count_of_the_news_follows_what_they_are_made_of(int kind)
+    {
+        var session = Session();
+        Publish(session, Model.News, kind, news => news["counts"]!["all"] = 12);
+        Assert.Equal(12, Shown.Model.News);
+    }
+
+    [Fact]
+    public void A_sync_that_starts_counts_the_news_again()
+    {
+        var session = Session();
+        Publish(session, Model.News, EngineEventKind.SyncStatus, news => news["counts"]!["all"] = 0);
+        Assert.Equal(9, Shown.Model.News); // its progress reads nothing
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["canStop"] = true);
+        Assert.Equal(0, Shown.Model.News);
+    }
+
     [Fact]
     public void News_says_how_much_there_is()
     {

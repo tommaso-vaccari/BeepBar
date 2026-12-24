@@ -73,6 +73,30 @@ public sealed class NewsSessionTests : IDisposable
         _documents[(model, 0)] = document.ToJsonString();
     }
 
+    /// <summary>The engine has no event of its own for the news: they change with these.</summary>
+    [Theory]
+    [InlineData(EngineEventKind.Courses)]
+    [InlineData(EngineEventKind.PendingChoices)]
+    [InlineData(EngineEventKind.RunEnded)]
+    [InlineData(EngineEventKind.Recordings)]
+    public void The_news_follow_what_they_are_made_of(int kind)
+    {
+        var session = Session();
+        Publish(session, Model.News, kind, news => news["items"] = new JsonArray());
+        Assert.Empty(Rows);
+    }
+
+    [Fact]
+    public void A_sync_that_starts_takes_the_news_of_the_last_one_away()
+    {
+        var session = Session();
+        Change(Model.News, news => news["items"] = new JsonArray());
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.NotEmpty(Rows); // its progress reads nothing
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["canStop"] = true);
+        Assert.Empty(Rows);
+    }
+
     [Fact]
     public void The_list_is_grouped_by_day_as_on_the_board()
     {

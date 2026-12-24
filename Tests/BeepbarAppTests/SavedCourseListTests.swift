@@ -1224,11 +1224,11 @@ import BeepbarEngine
         #expect(controller.courseLoadError != nil)
     }
 
-    /// A quit stops the network watch and, winding a sync down, starts no course refresh on its
-    /// way out, even with the window open over a connection failure (no Keychain or network work
-    /// while quitting). Fails if `prepareForTermination` leaves the watch running or
-    /// `endOperation` reloads during termination.
-    @Test func aQuitStopsTheWatchAndStartsNoCourseRefresh() async throws {
+    /// A quit ends the network watch at once, with the window open over a connection failure. That
+    /// no course request leaves the engine after shutdown is the engine's rule, tested by
+    /// `EngineCourseListVisibilityTests.nothingIsAskedForDuringShutdown` and
+    /// `EngineCourseWatchTests.shuttingDownEndsTheWatch`.
+    @Test func aQuitStopsTheWatch() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
@@ -1239,15 +1239,8 @@ import BeepbarEngine
         await controller.refreshOnWindowOpen().value
         try #require(controller.courseLoadError != nil)
         try #require(reachability.starts == 1)
-        MoodleRecordingProtocol.setOffline(token: token, false)
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
         _ = controller.prepareForTermination()
         try await waitUntil { reachability.terminated == 1 }
-        let requests = MoodleRecordingProtocol.requests(token: token).count
-        await controller.endRunForTesting()
-        await controller.waitForCourseLoadForTesting()
-        #expect(MoodleRecordingProtocol.requests(token: token).count == requests, "a quit started a course refresh")
     }
 
     /// A refresh that then fails for another reason (a server error, from the refresh button)

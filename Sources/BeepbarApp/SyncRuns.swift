@@ -3,6 +3,38 @@ import BeepbarEngine
 import Foundation
 import os
 
+/// How one materials run ended, named after the app's own code paths, so each path records what
+/// happened and what follows stays one pure, table-tested function. A run that never ended for its own
+/// operation (superseded, never started) records nothing at all: there is deliberately no case
+/// that a forgotten path could fall into by default.
+enum MaterialsRunEnd: Equatable, Sendable {
+    /// `completeSync` finished and published its result.
+    case completed(conflicts: Int, failures: Int)
+    /// `completeSync`: `finishReconciliation` threw (the pending choices couldn't be read).
+    case pendingChoicesUnreadable
+    /// `cancelledSync`, from any path ("Annulla", a cancelled task, quit).
+    case cancelled
+    /// `failedSync` with a WeBeep error.
+    case serviceFailure(SyncServiceFailure)
+    /// A local failure: `failedSync(error: nil)`, `busySync`, the enabled scopes unreadable.
+    case localFailure
+    /// `pausedMidRun`: Data Saver stopped an automatic run midway.
+    case pausedMidRun(DataSaverPause)
+    /// `runAutomaticSync`: `AutomaticSyncPolicy.decision` held the run back.
+    case notRun(AutomaticSyncDecision)
+    /// `runAutomaticSync`: the schedule was rebuilt while the network was read.
+    case scheduleChanged
+    /// Nothing to sync with: no root or database, no enabled course, nothing selected, no folder.
+    case unconfigured
+    /// `deferredAutomaticSync`: the folder was busy (`RootOperationGateError`) for an automatic run.
+    case deferredWhileBusy
+    /// `handleCredentialStorageError`, from a manual or an automatic run.
+    case credentialUnavailable
+    /// Superseded (sign-out, site or folder change mid-run) or never started (another operation
+    /// was active): nothing ended for this operation.
+    case superseded
+}
+
 /// What SyncRuns reads and changes of the app.
 @MainActor protocol SyncRunsHost: AnyObject {
     var engineHost: EngineHost { get }
@@ -27,7 +59,6 @@ import os
     var lastRunCourses: [RemoteCourseSummary] { get set }
     var progressStore: SyncProgressStore { get }
     var menu: MenuBarPresenter { get }
-    var followUp: RecordingsFollowUp { get }
     var terminal: TerminalService { get }
     var notifications: NotificationDelivery { get }
     func publishSyncState(_ newState: AppSyncState)
@@ -50,13 +81,6 @@ import os
     private(set) var pendingManualStarts = 0
     /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
     private var schedulerAwaitsRun = false
-    /// How long an automatic run's system activity waits for its recordings follow-up (90 s budget)
-    /// before calling `completion` anyway (#187). The follow-up's listings queue behind a Play in
-    /// the Recordings worker, and a Play can wait for an interactive Webex sign-in with no
-    /// deadline: awaiting it unbounded kept `completion` from ever being called, so no further
-    /// automatic sync was scheduled. Past the hold the follow-up goes on by itself and still
-    /// publishes its result; a later automatic run merges into it rather than starting another.
-    var followUpActivityHold: Duration = .seconds(120)
     private(set) lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomatic() ?? .finished }
 #if DEBUG
     private var previewSyncTask: Task<Void, Never>?
@@ -112,7 +136,6 @@ import os
     }
     private var progressStore: SyncProgressStore { host.progressStore }
     private var menu: MenuBarPresenter { host.menu }
-    private var followUp: RecordingsFollowUp { host.followUp }
     private var terminal: TerminalService { host.terminal }
     private var notifications: NotificationDelivery { host.notifications }
     private func publishSyncState(_ newState: AppSyncState) { host.publishSyncState(newState) }
@@ -201,8 +224,8 @@ import os
         backgroundScheduler.configure(intervalSeconds: schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil)
     }
 
-    /// One scheduler callback: the tick, the run it may start and the recordings follow-up that the
-    /// system activity covers too.
+    /// One scheduler callback: the tick and the run it may start. The engine follows a run with the recordings
+    /// lists by itself (`refreshRecordings`, #488).
     func runAutomatic() async -> AutomaticSyncOutcome {
         let app = host
         defer { withExtendedLifetime(app) {} }
@@ -233,31 +256,6 @@ import os
         // As 4.0.x: a callback cancelled before any run started is finished, not cancelled.
         let outcome: AutomaticSyncOutcome = (Task.isCancelled && ran) || end == .cancelled ? .cancelled
             : sync.schedule.retryPending ? .deferred : .finished
-        // After the run and before the scheduler's `completion`: the system activity that ran the
-        // materials covers the recordings listings too. Held at most `followUpActivityHold`, so
-        // `completion` is always called and the next automatic run always scheduled (#187).
-        // The system asks background work to yield (heavy use, thermal or battery pressure): the
-        // materials are done, and the recordings refresh waits for the next run instead of
-        // starting now (#188). Read once, here, where nothing is under way: polling it during the
-        // follow-up would need a timer of our own.
-        // No suspension point (`await`) may come between this `shouldDefer()` call and entering the
-        // hold below: `RecordingsSyncFollowUpTests.droppingTheScheduleKeepsAManualRefreshTheAutomaticRunJoined`
-        // takes the call as the signal that the automatic run has already merged into the manual
-        // refresh. With an `await` in between, that test would pass even without the merge (#243).
-        let systemAsksToDefer = ended != nil && (backgroundScheduler.shouldDefer)
-        if systemAsksToDefer { BeepbarLog.sync.notice("Recordings follow-up skipped reason=scheduler-defer") }
-        if let refresh = followUp.start(after: ended != nil && (Task.isCancelled || systemAsksToDefer) ? .cancelled : end, trigger: .automatic) {
-            let hold = followUpActivityHold
-            // Read in the same turn that returned `followUp`, so it is that follow-up's.
-            let reliance = self.followUp.reliance
-            // The schedule dropped (#188) ends the hold at once, and stops the refresh only when
-            // no "Sincronizza ora" relies on it: this run may have merged into a manual refresh,
-            // or a manual sync into this one, and the user's refresh must not stop with the
-            // schedule (RB-001). The handler is synchronous and off the main actor, hence the lock.
-            await withTaskCancellationHandler {
-                await AppTermination.waitReleasingTimer(for: refresh, atMost: hold)
-            } onCancel: { if !reliance.servesManualSync { refresh.cancel() } }
-        }
         return outcome
     }
 
@@ -323,7 +321,7 @@ import os
         refreshMenuBarSnapshot()
     }
 
-    /// One entry per run that ended, each with its own summary (#412), and its recordings follow-up.
+    /// One entry per run that ended, each with its own summary (#412).
     private func recordRunEnds(_ runs: [RunEnd]) {
         for run in runs where run.generation > lastRunEndGeneration {
             lastRunEndGeneration = run.generation
@@ -338,16 +336,11 @@ import os
                 if courses != ordered { courses = ordered }
             }
             BeepbarLog.sync.notice("Synchronization ended automatic=\(run.trigger == .automatic, privacy: .public)")
-            // Kept for the menu's recordings lines and the follow-up's keys in a launch where the
+            // Kept for the menu's recordings lines in a launch where the
             // window never loaded `courses`: no extra WeBeep request.
             if run.trigger == .automatic, engineHost.viewState.courseListFreshness == .current,
                lastRunCourses != engineHost.viewState.courses {
                 lastRunCourses = engineHost.viewState.courses
-            }
-            if run.trigger == .manual {
-                followUp.start(after: end, trigger: .manual)
-            } else if !schedulerAwaitsRun {
-                followUp.start(after: end, trigger: .automatic)
             }
             // A run refuses the acknowledgement of an excluded update: asked again now.
             notifications.deliver()

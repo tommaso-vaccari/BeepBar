@@ -43,7 +43,6 @@
 		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
 		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
 		B46400000000000000000011 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000012 /* EngineHost.swift */; };
-		B46600000000000000000161 /* LinkedRecordingsRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000162 /* LinkedRecordingsRelay.swift */; };
 		B46600000000000000000151 /* SyncProgressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000152 /* SyncProgressStore.swift */; };
 		B46600000000000000000141 /* WeBeepAuthenticationController+TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000142 /* WeBeepAuthenticationController+TestSupport.swift */; };
 		B46600000000000000000131 /* WeBeepAuthenticationController+TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000132 /* WeBeepAuthenticationController+TestSupport.swift */; };
@@ -58,7 +57,6 @@
 		B466000000000000000000A1 /* AppLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000A2 /* AppLaunch.swift */; };
 		B46600000000000000000091 /* RecordingsHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000092 /* RecordingsHost.swift */; };
 		B46600000000000000000081 /* AppTermination.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000082 /* AppTermination.swift */; };
-		B46600000000000000000071 /* RecordingsFollowUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000072 /* RecordingsFollowUp.swift */; };
 		B46600000000000000000061 /* MenuBarPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000062 /* MenuBarPresenter.swift */; };
 		B46600000000000000000051 /* TerminalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000052 /* TerminalService.swift */; };
 		B46600000000000000000041 /* BackgroundSyncScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000042 /* BackgroundSyncScheduler.swift */; };
@@ -70,9 +68,12 @@
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
 		A100000000000000000488F2 /* MacRecordingsPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000488F1 /* MacRecordingsPlatform.swift */; };
 		A100000000000000000488F4 /* RecordingsViewMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000488F3 /* RecordingsViewMapping.swift */; };
+		A10000000000000004880A1 /* RecordingsControllerModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000004880A2 /* RecordingsControllerModel.swift */; };
+		A10000000000000004880B1 /* RecordingsControllerPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000004880B2 /* RecordingsControllerPlayback.swift */; };
+		A10000000000000004880C1 /* RecordingsControllerRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000004880C2 /* RecordingsControllerRules.swift */; };
+		A10000000000000004880D1 /* RecordingsControllerLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000004880D2 /* RecordingsControllerLink.swift */; };
 		B148000000000000000E0001 /* WebexURLSessionTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B148000000000000000E0002 /* WebexURLSessionTransport.swift */; };
 		A100000000000000000000B8 /* LessonPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* LessonPresentation.swift */; };
-		A100000000000000000000B6 /* RecordingsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* RecordingsController.swift */; };
 		A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* RecordingsSessionStore.swift */; };
 		A100000000000000000000C0 /* UIContentReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C1 /* UIContentReadiness.swift */; };
 		A100000000000000000000C2 /* UIPerformanceHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C3 /* UIPerformanceHarness.swift */; };
@@ -194,7 +195,6 @@
 		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000012 /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
-		B46600000000000000000162 /* LinkedRecordingsRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedRecordingsRelay.swift; sourceTree = "<group>"; };
 		B46600000000000000000152 /* SyncProgressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncProgressStore.swift; sourceTree = "<group>"; };
 		B46600000000000000000142 /* WeBeepAuthenticationController+TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeBeepAuthenticationController+TestSupport.swift"; sourceTree = "<group>"; };
 		B46600000000000000000132 /* WeBeepAuthenticationController+TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeBeepAuthenticationController+TestSupport.swift"; sourceTree = "<group>"; };
@@ -209,7 +209,6 @@
 		B466000000000000000000A2 /* AppLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunch.swift; sourceTree = "<group>"; };
 		B46600000000000000000092 /* RecordingsHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsHost.swift; sourceTree = "<group>"; };
 		B46600000000000000000082 /* AppTermination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTermination.swift; sourceTree = "<group>"; };
-		B46600000000000000000072 /* RecordingsFollowUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsFollowUp.swift; sourceTree = "<group>"; };
 		B46600000000000000000062 /* MenuBarPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPresenter.swift; sourceTree = "<group>"; };
 		B46600000000000000000052 /* TerminalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalService.swift; sourceTree = "<group>"; };
 		B46600000000000000000042 /* BackgroundSyncScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSyncScheduler.swift; sourceTree = "<group>"; };
@@ -229,9 +228,12 @@
 		A100000000000000000000B3 /* RecmanWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecmanWebSession.swift; sourceTree = "<group>"; };
 		A100000000000000000488F1 /* MacRecordingsPlatform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRecordingsPlatform.swift; sourceTree = "<group>"; };
 		A100000000000000000488F3 /* RecordingsViewMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsViewMapping.swift; sourceTree = "<group>"; };
+		A10000000000000004880A2 /* RecordingsControllerModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsControllerModel.swift; sourceTree = "<group>"; };
+		A10000000000000004880B2 /* RecordingsControllerPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsControllerPlayback.swift; sourceTree = "<group>"; };
+		A10000000000000004880C2 /* RecordingsControllerRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsControllerRules.swift; sourceTree = "<group>"; };
+		A10000000000000004880D2 /* RecordingsControllerLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsControllerLink.swift; sourceTree = "<group>"; };
 		B148000000000000000E0002 /* WebexURLSessionTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebexURLSessionTransport.swift; sourceTree = "<group>"; };
 		A100000000000000000000B9 /* LessonPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LessonPresentation.swift; sourceTree = "<group>"; };
-		A100000000000000000000B7 /* RecordingsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsController.swift; sourceTree = "<group>"; };
 		A100000000000000000000B5 /* RecordingsSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsSessionStore.swift; sourceTree = "<group>"; };
 		A100000000000000000000C1 /* UIContentReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIContentReadiness.swift; sourceTree = "<group>"; };
 		A100000000000000000000C3 /* UIPerformanceHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIPerformanceHarness.swift; sourceTree = "<group>"; };
@@ -391,7 +393,6 @@
 				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
 				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
 				B46400000000000000000012 /* EngineHost.swift */,
-				B46600000000000000000162 /* LinkedRecordingsRelay.swift */,
 				B46600000000000000000152 /* SyncProgressStore.swift */,
 				B46600000000000000000142 /* WeBeepAuthenticationController+TestSupport.swift */,
 				B46600000000000000000132 /* WeBeepAuthenticationController+TestSupport.swift */,
@@ -406,7 +407,6 @@
 				B466000000000000000000A2 /* AppLaunch.swift */,
 				B46600000000000000000092 /* RecordingsHost.swift */,
 				B46600000000000000000082 /* AppTermination.swift */,
-				B46600000000000000000072 /* RecordingsFollowUp.swift */,
 				B46600000000000000000062 /* MenuBarPresenter.swift */,
 				B46600000000000000000052 /* TerminalService.swift */,
 				B46600000000000000000042 /* BackgroundSyncScheduler.swift */,
@@ -440,9 +440,12 @@
 				A100000000000000000000B3 /* RecmanWebSession.swift */,
 				A100000000000000000488F1 /* MacRecordingsPlatform.swift */,
 				A100000000000000000488F3 /* RecordingsViewMapping.swift */,
+				A10000000000000004880A2 /* RecordingsControllerModel.swift */,
+				A10000000000000004880B2 /* RecordingsControllerPlayback.swift */,
+				A10000000000000004880C2 /* RecordingsControllerRules.swift */,
+				A10000000000000004880D2 /* RecordingsControllerLink.swift */,
 				B148000000000000000E0002 /* WebexURLSessionTransport.swift */,
 				A100000000000000000000B9 /* LessonPresentation.swift */,
-				A100000000000000000000B7 /* RecordingsController.swift */,
 				A100000000000000000000B5 /* RecordingsSessionStore.swift */,
 				B12300000000000000000002 /* WatchlistPreviewBrowser.swift */,
 				B12300000000000000000F02 /* ShellNavigation.swift */,
@@ -632,7 +635,6 @@
 				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
 				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,
 				B46400000000000000000011 /* EngineHost.swift in Sources */,
-				B46600000000000000000161 /* LinkedRecordingsRelay.swift in Sources */,
 				B46600000000000000000151 /* SyncProgressStore.swift in Sources */,
 				B46600000000000000000141 /* WeBeepAuthenticationController+TestSupport.swift in Sources */,
 				B46600000000000000000131 /* WeBeepAuthenticationController+TestSupport.swift in Sources */,
@@ -647,7 +649,6 @@
 				B466000000000000000000A1 /* AppLaunch.swift in Sources */,
 				B46600000000000000000091 /* RecordingsHost.swift in Sources */,
 				B46600000000000000000081 /* AppTermination.swift in Sources */,
-				B46600000000000000000071 /* RecordingsFollowUp.swift in Sources */,
 				B46600000000000000000061 /* MenuBarPresenter.swift in Sources */,
 				B46600000000000000000051 /* TerminalService.swift in Sources */,
 				B46600000000000000000041 /* BackgroundSyncScheduler.swift in Sources */,
@@ -680,9 +681,12 @@
 				A100000000000000000000B2 /* RecmanWebSession.swift in Sources */,
 				A100000000000000000488F2 /* MacRecordingsPlatform.swift in Sources */,
 				A100000000000000000488F4 /* RecordingsViewMapping.swift in Sources */,
+				A10000000000000004880A1 /* RecordingsControllerModel.swift in Sources */,
+				A10000000000000004880B1 /* RecordingsControllerPlayback.swift in Sources */,
+				A10000000000000004880C1 /* RecordingsControllerRules.swift in Sources */,
+				A10000000000000004880D1 /* RecordingsControllerLink.swift in Sources */,
 				B148000000000000000E0001 /* WebexURLSessionTransport.swift in Sources */,
 				A100000000000000000000B8 /* LessonPresentation.swift in Sources */,
-				A100000000000000000000B6 /* RecordingsController.swift in Sources */,
 				A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */,
 				B12300000000000000000001 /* WatchlistPreviewBrowser.swift in Sources */,
 				B12300000000000000000F01 /* ShellNavigation.swift in Sources */,

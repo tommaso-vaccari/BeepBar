@@ -296,9 +296,6 @@ enum AccountState: Equatable {
                 terminal.forgetRuns()
                 menu.clearIdentity()
             }
-            // A recordings follow-up belongs to the account it started for (its owner namespace
-            // and keys): another account, or none, stops it and publishes nothing.
-            followUp.cancel()
             // The previous account's enrolled courses must not name the new account's menu lines.
             if oldValue != nil { lastRunCourses = [] }
             // The account is each recordings line's click owner (`RecordingMenuTarget.owner`):
@@ -312,15 +309,12 @@ enum AccountState: Equatable {
                 return
             }
             // The previous account's places in lectures, watch summaries and email opt-out go with the account
-            // (#148). Always, not only without a controller: one that exists but has no Polimi
-            // session yet (`sessionOwner` nil) forgets nothing in `webBeepAccountChanged`, and
-            // an earlier launch's copy for another account must not stay on disk. All the forgets
+            // (#148). The engine forgets on a change it sees (`forgetRecordings`); an earlier launch's copy for another account must not stay on disk. All the forgets
             // are cheap and idempotent (one settings read, a removal only for another owner).
             RecordingsController.forgetResumePoints(in: operationDefaults, notOwnedBy: userID)
             RecordingsController.forgetWatchSummary(in: operationDefaults, notOwnedBy: userID)
             RecordingsController.forgetEmailOptOut(in: operationDefaults, notOwnedBy: userID)
             RecordingsController.forgetExpiryNotice(in: operationDefaults, notOwnedBy: userID)
-            recordingsIfCreated?.webBeepAccountChanged(to: userID)
             // After the forgets above, so a previous account's numbers can't be read back. Read
             // here, once per account, and never by creating the controller: the menu shows the
             // last known numbers without a request (lazy guarantee of `recordingsIfCreated`).
@@ -433,7 +427,6 @@ enum AccountState: Equatable {
     let notificationCoordinator: SyncNotificationCoordinator
     lazy var terminal = TerminalService(host: self)
     lazy var menu = MenuBarPresenter(host: self)
-    lazy var followUp = RecordingsFollowUp(host: self)
     let termination = AppTermination()
     lazy var recordingsHost = RecordingsHost(host: self)
     lazy var courseFiles = CourseFiles(host: self)
@@ -675,8 +668,6 @@ enum AccountState: Equatable {
         if moved {
             recoveryBlocked = state.recoveryBlocked
             hasPendingModuleMoves = false
-            // Started for the previous folder's run: the new folder's next sync decides again.
-            followUp.cancel()
             activityItemProblems = [:]
             dataSaverPause = nil
             courseFolders = [:]
@@ -737,10 +728,7 @@ enum AccountState: Equatable {
         var dependencies = EngineHost.Dependencies(defaults: AppPreferences.defaults, applicationSupport: applicationSupport)
         dependencies.gate = gate
         dependencies.database = database
-        // The address in the WeBeep profile, for the Webex sign-in. Never logged.
-        dependencies.recordings = .mac(store: .standard) { user, token in
-            (try? await WeBeepAPIClient(policy: MoodleSite.polimi.serverPolicy).fetchOwnEmail(userID: user, token: token)) ?? nil
-        }
+        dependencies.recordings = Self.productionRecordings()
         // Resolved once here (a path lookup, no file is touched): the store calls it off the main
         // actor, where the preview flags can't be read.
         let courseListFolder = AppPreferences.courseListDirectory()
@@ -750,8 +738,6 @@ enum AccountState: Equatable {
         }
         dependencies.courseListCache = courseListStore
         self.courseListStore = courseListStore
-        let linked = LinkedRecordingsRelay()
-        dependencies.linkedContent = { await linked.deliver($0, accountEpoch: $1) }
         if previewing {
             dependencies.credentials = FileCredentialStore(
                 directory: Self.installedDatabaseDirectory(applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-credential-preview", isDirectory: true)))
@@ -789,7 +775,6 @@ enum AccountState: Equatable {
         self.database = nil
         super.init()
         runs.attach(self)
-        linked.controller = self
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         seedRootFromEngine()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
@@ -880,7 +865,7 @@ enum AccountState: Equatable {
     /// the controller starts connected.
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil, launchDatabase: (@Sendable () async throws -> SyncDatabase)? = nil) {
+    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> any RecordingsBrowser)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil, launchDatabase: (@Sendable () async throws -> SyncDatabase)? = nil) {
         // The token file only for a test that redirected the store; otherwise it stays in memory,
         // as the engine reads the store at construction.
         let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
@@ -919,7 +904,6 @@ enum AccountState: Equatable {
         }
         seed(["1"], EngineSettings.Key.enabledCourses)
         let gate = RootOperationGate()
-        let linked = LinkedRecordingsRelay()
         var dependencies = EngineHost.Dependencies(
             defaults: isolatedDefaults,
             applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("BeepbarTestEngine-\(UUID().uuidString)", isDirectory: true))
@@ -933,8 +917,11 @@ enum AccountState: Equatable {
         dependencies.downloader = { downloader ?? RemoteDownloader(policy: $0.policy) }
         dependencies.courseListCache = self.courseListStore
         dependencies.clock = clock
-        dependencies.linkedContent = { await linked.deliver($0, accountEpoch: $1) }
         dependencies.materialsFileStore = materialsFileStore
+        // The Recordings session goes to `recordingsStore` or the throwaway folder, never to the installed app's.
+        let recordingsSessions = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
+        let testBrowser = recordingsBrowser
+        dependencies.recordings = .mac(store: recordingsSessions, makeBrowser: { testBrowser?() ?? RecmanWebSession() }) { _, _ in nil }
         if let syncRunner { dependencies.syncRunner = { _ in syncRunner } }
         if let power { dependencies.power = power }
         if let network { dependencies.network = network }
@@ -962,11 +949,8 @@ enum AccountState: Equatable {
         hasBootstrapped = !launching
         super.init()
         runs.attach(self)
-        recordingsHost.storeForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
-        recordingsHost.browserForTesting = recordingsBrowser
         recordingsHost.openURLForTesting = recordingsOpenURL
         recordingsHost.copyForTesting = recordingsCopy
-        linked.controller = self
         runs.backgroundScheduler.disableForTesting()
         seedRootFromEngine()
         courseFiles.fileStore = materialsFileStore
@@ -1482,27 +1466,28 @@ enum AccountState: Equatable {
         }
     }
 
-    // MARK: Excluded updates and linked recordings
+    /// The engine's adapters of the recordings. `--ui-preview --watchlist-preview` swaps Polimi for a fixture and
+    /// the session file for a temporary one.
+    private static func productionRecordings() -> RecordingsPlatform {
+        #if DEBUG
+        if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
+            let store = RecordingsSessionStore { FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-watchlist-preview-session", isDirectory: true) }
+            return .mac(store: store, makeBrowser: { WatchlistPreviewBrowser() }) { _, _ in nil }
+        }
+        #endif
+        // The address in the WeBeep profile, for the Webex sign-in. Never logged.
+        return .mac(store: .standard) { user, token in
+            (try? await WeBeepAPIClient(policy: MoodleSite.polimi.serverPolicy).fetchOwnEmail(userID: user, token: token)) ?? nil
+        }
+    }
+
+    // MARK: Excluded updates
 
     /// The course's banner of excluded updates is on screen (#410).
     func acknowledgeShownExcludedUpdates(courseID: Int64) {
         let shown = courseMaterialsUpdates.filter { $0.courseID == courseID }
         guard !shown.isEmpty else { return }
         engineHost.submit(.acknowledgeExcludedUpdates(shown))
-    }
-
-    /// Recordings a course publishes as links on its WeBeep page (`WeBeepLinkedRecordings`): the
-    /// run's contents requests already returned them, so this costs no request. Dropped when the
-    /// account changed since the run started, so it never writes into another account's lessons.
-    /// `completeCourses` are those whose link list is whole: only for them are deleted lessons
-    /// that the page no longer links forgotten (`ManualWebexLessons.adopt`).
-    func adoptLinkedRecordings(_ lessons: [ManualWebexLesson], completeCourses: Set<Int64>, accountEpoch: UInt64) {
-        let owner = recordingsOwnerUserID
-        guard RecordingsFollowUp.mayAdoptLinkedRecordings(operationIsCurrent: accountEpoch == engineAccountEpoch, university: selectedSite.university,
-                                            startOwner: owner, currentOwner: owner),
-              let recordings = recordingsIfCreated else { return }
-        // A switched-off Recordings feature drops the batch itself (`adoptLinkedLessons`).
-        recordings.adoptLinkedLessons(lessons, coursesRead: completeCourses)
     }
 
     nonisolated static func unreadableMoveMessage(_ path: RelativePath) -> BilingualText { SyncCopy.unreadableMoveMessage(path) }
@@ -1545,20 +1530,6 @@ extension WeBeepAuthenticationController: MenuBarSource {
         menu.markRecordingDoneFromMenuPanel(courseID: courseID, key: key, recordingID: recordingID)
     }
     func undoAttendedFromMenuPanel(courseID: Int64) { menu.undoAttendedFromMenuPanel(courseID: courseID) }
-}
-
-extension WeBeepAuthenticationController: RecordingsFollowUpSource {
-    var lastRecordingsOutcome: RecordingsSyncOutcome? { followUp.lastOutcome }
-    var recordingsRefresh: (@MainActor (Set<RecmanCourseKey>, Bool) async -> RecordingsSyncOutcome)? {
-        get { followUp.refresh }
-        set { followUp.refresh = newValue }
-    }
-    nonisolated static func recordingsOutcome(for end: MaterialsRunEnd) -> RecordingsMaterialsOutcome? {
-        RecordingsFollowUp.recordingsOutcome(for: end)
-    }
-    nonisolated static func mayAdoptLinkedRecordings(operationIsCurrent: Bool, university: MoodleUniversity, startOwner: Int?, currentOwner: Int?) -> Bool {
-        RecordingsFollowUp.mayAdoptLinkedRecordings(operationIsCurrent: operationIsCurrent, university: university, startOwner: startOwner, currentOwner: currentOwner)
-    }
 }
 
 extension WeBeepAuthenticationController {

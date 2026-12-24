@@ -11,6 +11,7 @@ import Foundation
     var courses: [RemoteCourseSummary] { get }
     var enabledCourseIDs: Set<Int64> { get }
     var siteInfo: WeBeepSiteInfo? { get }
+    var engineHost: EngineHost { get }
     var apiClient: WeBeepAPIClient { get }
     var credentialVault: CredentialVault { get }
     var recordingsOwnerUserID: Int? { get }
@@ -28,12 +29,6 @@ import Foundation
     private unowned let host: any RecordingsHostSource
     private var storage: RecordingsController?
     private var panelSubscriptions: [AnyCancellable] = []
-#if DEBUG
-    var storeForTesting: RecordingsSessionStore?
-    var browserForTesting: (@MainActor () -> RecmanBrowsing)?
-    var openURLForTesting: (@MainActor (URL) -> Void)?
-    var copyForTesting: (@MainActor (URL) -> Void)?
-#endif
 
     init(host: any RecordingsHostSource) {
         self.host = host
@@ -57,8 +52,6 @@ import Foundation
     }
 
     private func make() -> RecordingsController {
-        var store = RecordingsSessionStore.standard
-        var makeBrowser: @MainActor () -> RecmanBrowsing = { RecmanWebSession() }
         var openURL: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
         var copy: @MainActor (URL) -> Void = { url in
             NSPasteboard.general.clearContents()
@@ -74,20 +67,11 @@ import Foundation
         }
 #if DEBUG
         if let player = host.recordingsPlayerForTesting { makePlayer = player }
-        if let storeForTesting { store = storeForTesting }
-        if let browserForTesting { makeBrowser = browserForTesting }
         if let openURLForTesting { openURL = openURLForTesting }
         if let copyForTesting { copy = copyForTesting }
 #endif
-#if DEBUG
-        if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
-            makeBrowser = { WatchlistPreviewBrowser() }
-            store = RecordingsSessionStore { FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-watchlist-preview-session", isDirectory: true) }
-        }
-#endif
         let controller = RecordingsController(
-            makeBrowser: makeBrowser,
-            store: store,
+            engine: host.engineHost,
             defaults: host.operationDefaults,
             ownerUserID: { [weak self] in self?.host.recordingsOwnerUserID },
             isAvailable: { [weak self] in self?.host.selectedSite.university == .polimi },
@@ -95,10 +79,7 @@ import Foundation
             copy: copy,
             makePlayer: makePlayer,
             courses: { [weak self] in self?.host.courses ?? [] },
-            fetchProfileEmail: { [weak self] in await self?.profileEmail() },
-            // Scopes the on-disk listing cache (`RecordingsListingCache`) to the site as well as the account.
-            siteID: { [weak self] in self?.host.selectedSite.id },
-            warmEnvironment: .system
+            observesSystem: true
         )
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.
@@ -107,7 +88,8 @@ import Foundation
         // emits before the property changes, so the emitted value is stored, never re-read.
         // Combine delivers on the setter's thread: the controller is `@MainActor`.
         panelSubscriptions = [
-            controller.$storedManualLessons.dropFirst().sink { [weak self] value in
+            // Not the empty value before the engine's first one: the menu was seeded from the saved lessons.
+            controller.$storedManualLessons.drop(while: \.lessons.isEmpty).sink { [weak self] value in
                 self?.host.menu.updateManualLessons(value)
             },
             controller.$isEnabled.sink { [weak self] value in self?.host.menu.recordingsEnabled = value },
@@ -122,35 +104,12 @@ import Foundation
         controller.onMenuPlayNeedsPage = { [weak self] key in self?.host.showRecordingsCourse(for: key) }
 #if DEBUG
         if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
-            if let key = RecmanCourseKey(courseCode: WatchlistPreviewBrowser.showcaseCourseCode, academicYear: 2026) {
-                RecordingsController.previewUnseenIDs = WatchlistPreviewBrowser.unseen(for: key)
-                RecordingsController.previewProgress = WatchlistPreviewBrowser.progress(for: key)
-            }
-            if controllerDefaultsHaveNoWatchlist {
-                for course in host.courses {
-                    guard let key = RecmanCourseKey(course: course) else { continue }
-                    let lessons = WatchlistPreviewBrowser.lessons(for: key)
-                    let picked = key.courseCode == WatchlistPreviewBrowser.showcaseCourseCode ? WatchlistPreviewBrowser.showcaseBookmarkedIndices : (course.id == 1_000 || course.id == 1_001 ? [0] : [])
-                    for index in picked where lessons.indices.contains(index) {
-                        controller.toggleWatchlist(lessons[index], courseName: RecordingsPresentation.courseName(course))
-                    }
-                }
-                controller.selectDestination(.watchlist)
-            }
-            _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
-            controller.signIn()
-            WatchlistE2EScript.start(controller, courses: host.courses, visible: host.enabledCourseIDs.intersection(host.courses.map(\.id)))
+            seedWatchlistPreview(controller)
         }
 #endif
         return controller
     }
 
-    /// The address on the WeBeep profile, used for the Webex sign-in without a confirmation step
-    /// (#148, product decision 2026-10-11; `RecordingsController.learnEmail`, from the Settings
-    /// row or the first Play). Asked only when the site lists the function for this token. Every
-    /// failure (no function, no token, offline, an odd answer) is nil: the student then types the address, and
-    /// nothing reaches the sync status or the log. The address is personal data and is never
-    /// logged here.
     /// The bytes of a WeBeep course picture (`RemoteCourseSummary.imageURL`) for the artwork of
     /// the lecture playing in Now Playing (issue #148 follow-up). Runs on the main actor only to
     /// read the client, the account and the token; the request itself is `fetchCourseImage`'s
@@ -174,23 +133,32 @@ import Foundation
         return data
     }
 
-    func profileEmail() async -> String? {
-        let owner = host
-        defer { withExtendedLifetime(owner) {} }
-        guard let info = host.siteInfo, info.availableFunctions.contains(WeBeepAPIClient.ownEmailFunction) else { return nil }
-        do {
-            let token = try await host.credentialVault.load(.nonInteractive)
-            let address = try await host.apiClient.fetchOwnEmail(userID: info.userID, token: token)
-            // Another account may have signed in while WeBeep answered: its address is not ours to offer.
-            return host.siteInfo?.userID == info.userID ? address : nil
-        } catch {
-            return nil
-        }
-    }
-
 #if DEBUG
-    private var controllerDefaultsHaveNoWatchlist: Bool {
-        host.operationDefaults.data(forKey: RecordingsController.studyKey(owner: 1)) == nil
+    /// The demo's Watchlist: bookmarks need the lists, which the engine reads after the sign-in. Demo code only,
+    /// so it simply waits for them.
+    private func seedWatchlistPreview(_ controller: RecordingsController) {
+        let engine = host.engineHost
+        let hadNoWatchlist = host.operationDefaults.data(forKey: RecordingsController.studyKey(owner: 1)) == nil
+        _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
+        controller.signIn()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            engine.submit(.recordings(.refresh(courseIDs: [], force: true)))
+            try? await Task.sleep(for: .seconds(2))
+            guard let self else { return }
+            if hadNoWatchlist {
+                for course in self.host.courses {
+                    guard let key = RecmanCourseKey(course: course) else { continue }
+                    let lessons = WatchlistPreviewBrowser.lessons(for: key)
+                    let picked = key.courseCode == WatchlistPreviewBrowser.showcaseCourseCode ? WatchlistPreviewBrowser.showcaseBookmarkedIndices : (course.id == 1_000 || course.id == 1_001 ? [0] : [])
+                    for index in picked where lessons.indices.contains(index) {
+                        controller.toggleWatchlist(lessons[index], courseName: RecordingsPresentation.courseName(course))
+                    }
+                }
+                controller.selectDestination(.watchlist)
+            }
+            WatchlistE2EScript.start(controller, courses: self.host.courses, visible: self.host.enabledCourseIDs.intersection(self.host.courses.map(\.id)))
+        }
     }
 #endif
 }

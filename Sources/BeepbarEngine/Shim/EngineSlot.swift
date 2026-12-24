@@ -111,6 +111,8 @@ package final class EngineHandle: @unchecked Sendable {
     package let readModels = ReadModelCache()
     /// The agent CLI of this engine (#595). Idle until a command arrives.
     package let cli: AgentCLIBridge
+    /// The host's browser for the recordings (#489). Nothing until the host has one.
+    package let pages = HostedPages()
     private let lock = NSLock()
     private var shutdownAccepted = false
 

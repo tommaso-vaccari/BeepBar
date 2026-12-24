@@ -263,7 +263,7 @@
       <Color x:Key="SystemAccentColorDark3">#FF020014</Color>
       <Color x:Key="SystemAccentColorLight1">#FF5C5891</Color>
       <Color x:Key="SystemAccentColorLight2">#FFECE6FF</Color>
-      <Color x:Key="SystemAccentColorLight3">#FFA09FCB</Color>
+      <Color x:Key="SystemAccentColorLight3">#FFECE6FF</Color>
       <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FFECE6FF"/>
       <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#E6ECE6FF"/>
       <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#CCECE6FF"/>

@@ -45,7 +45,7 @@ WinUI overrides (inside the palette ThemeDictionaries)
 So native controls pick up the palette without per-control styles, the palette files also redefine the
 Fluent keys below (value = the Bb token). The system accent is mapped to the palette's graphite accent;
 blue exists only as `BbNew*` ("Nuovo"):
-  SystemAccentColor, SystemAccentColorDark1..3, SystemAccentColorLight1..3     (the CSS `--acc-*` ramp; Light2 in dark=Accent)
+  SystemAccentColor, SystemAccentColorDark1..3, SystemAccentColorLight1..3     (the CSS `--acc-*` ramp; in dark Light2=Light3=Accent)
   AccentFillColorDefaultBrush=Accent, AccentFillColorSecondaryBrush=AccentHover, AccentFillColorTertiaryBrush=
   AccentPressed, TextOnAccentFillColorPrimaryBrush=OnAccent
   TextFillColorPrimaryBrush=Label, ...SecondaryBrush=Secondary, ...TertiaryBrush=Tertiary
@@ -269,8 +269,9 @@ def palette_dictionary(pid, mode, vars_):
     for css_name, key in ACCENT_RAMP:
         if css_name not in vars_: raise SystemExit("win.css: palette %s/%s lacks --%s" % (pid, mode, css_name))
         # WinUI's own controls resolve AccentFillColorDefaultBrush inside WinUI, so the override below does not reach
-        # them: they take SystemAccentColorDark1 in light (already the accent) and Light2 in dark.
-        value = values["Accent"] if (mode, key) == ("dark", "SystemAccentColorLight2") else hex_color(vars_[css_name])
+        # them: they take SystemAccentColorDark1 in light (already the accent) and Light2 in dark,
+        # where links take Light3.
+        value = values["Accent"] if mode == "dark" and key in ("SystemAccentColorLight2", "SystemAccentColorLight3") else hex_color(vars_[css_name])
         lines.append('<Color x:Key="%s">%s</Color>' % (key, value))
     for key, token in OVERRIDES:
         lines.append('<SolidColorBrush x:Key="%s" Color="%s"/>' % (key, values[token]))

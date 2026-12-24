@@ -189,7 +189,7 @@ class CommittedOutput(unittest.TestCase):
         files = sorted(self.theme.glob("Palette.*.xaml"))
         self.assertEqual(len(files), 6)
         for file in files:
-            for theme, key in (("Light", "SystemAccentColorDark1"), ("Dark", "SystemAccentColorLight2")):
+            for theme, key in (("Light", "SystemAccentColorDark1"), ("Dark", "SystemAccentColorLight2"), ("Dark", "SystemAccentColorLight3")):
                 by = {e.get(X + "Key"): e for d in ET.parse(file).iter(NS + "ResourceDictionary") if d.get(X + "Key") == theme for e in d}
                 self.assertEqual(by[key].text, by["BbAccentColor"].text, "%s %s" % (file.name, theme))
 

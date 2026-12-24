@@ -199,6 +199,27 @@ struct LiveAudioTests {
         }
     }
 
+    /// A session is stopped later than it is replaced: its playlist can still arrive meanwhile.
+    @Test func aReplacedSessionLeavesTheFilesOfTheNewOneAlone() async throws {
+        let world = World()
+        defer { try? FileManager.default.removeItem(at: world.directory) }
+        let folders = ["old", "new"].map { world.directory.appendingPathComponent($0, isDirectory: true) }
+        let pipelines = folders.map {
+            LiveAudioPipeline(stream: Self.playlistURL, ffmpeg: URL(fileURLWithPath: "ffmpeg"), folder: $0, platform: world.platform) { _ in }
+        }
+        let gate = PlainGate()
+        world.hold("playlist", gate)
+        let replaced = Task { try await pipelines[0].playlist() }
+        await world.until("playlist")
+        world.hold("playlist", nil)
+        _ = try await pipelines[1].segment(0)
+        gate.open()
+        _ = try await replaced.value
+        let files = try FileManager.default.contentsOfDirectory(atPath: folders[1].path)
+        #expect(files.contains("init.mp4") && files.contains("frag0.m4s"))
+        for pipeline in pipelines { await pipeline.stop() }
+    }
+
     @Test func stoppingDeletesTheFiles() async throws {
         let world = World()
         try await with(world) { world, session, root, reports in

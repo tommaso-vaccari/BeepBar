@@ -14,7 +14,7 @@ import Foundation
 public struct LiveAudioPlatform: Sendable {
     /// `nil` where BeepBar has no ffmpeg: enhanced audio is not offered.
     public var ffmpeg: @Sendable () -> URL?
-    /// Holds the sessions' folders and nothing else: what an earlier one left is deleted.
+    /// Holds the sessions' folders and nothing else: what an earlier run left is deleted at launch.
     public var directory: URL
     /// The whole resource, or exactly the bytes of the range; and the address that answered.
     public var fetch: @Sendable (URL, AudioEnhancement.ByteRangeLecture.Span?) async throws -> (Data, URL)
@@ -205,10 +205,8 @@ actor LiveAudioPipeline {
 
     private func prepareFolder() throws {
         try checkRunning()
-        let manager = FileManager.default
-        for url in (try? manager.contentsOfDirectory(at: platform.directory, includingPropertiesForKeys: nil)) ?? []
-        where url.lastPathComponent != folder.lastPathComponent { try? manager.removeItem(at: url) }
-        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Only its own: this can be a replaced session that is not stopped yet, and the others can be running.
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
     private func write(_ data: Data, to name: String) throws {

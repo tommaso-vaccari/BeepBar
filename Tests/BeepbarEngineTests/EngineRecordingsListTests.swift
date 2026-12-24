@@ -151,6 +151,24 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// Only a list the archive answered says a bookmarked lecture is gone, and it is marked, never removed.
+    @Test func aBookmarkIsMarkedMissingOnlyByAListThatWasRead() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            func missing() -> [Bool] { engine.snapshot().recordings.study.bookmarks.map(\.unavailable) }
+            setup.archive.answer(Self.key, .failure(.unavailable))
+            await ask([1], engine, recorder)
+            #expect(missing() == [false])
+            setup.archive.answer(Self.key, .success([]))
+            await ask([1], engine, recorder)
+            #expect(missing() == [true])
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            await ask([1], engine, recorder)
+            #expect(missing() == [false])
+        }
+    }
+
     @Test func minimizingReleasesTheIdleBrowserAndKeepsTheLists() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
@@ -209,6 +227,15 @@ extension EngineRecordingsTests {
             #expect(engine.snapshot().recordings.studyProblem != nil && !engine.snapshot().recordings.canAddLessons)
             #expect(await run(.addLesson(link: Self.link, title: "", courseID: nil), engine, recorder) == .state)
             #expect(setup.install.fakes.settings.value(RecordingsKey.added(1)) == garbage)
+        }
+    }
+
+    /// Without a known account nothing personal is written: it could not be told later whose it is.
+    @Test func nothingIsAddedWhileNoAccountIsKnown() async throws {
+        try await with { setup in
+            let (engine, _) = await setup.launch(refreshes: false)
+            #expect(engine.submit(.recordings(.addLesson(link: Self.link, title: "", courseID: nil))) == .state)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.added(1)) == nil)
         }
     }
 

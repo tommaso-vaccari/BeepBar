@@ -445,6 +445,7 @@ enum AccountState: Equatable {
     lazy var notifications = NotificationDelivery(host: self)
     private let runs: SyncRuns
     private lazy var rootFolder = RootFolderActions(host: self)
+    private lazy var recordingMenu = RecordingMenu(host: self)
     var bootstrapTask: Task<Void, Never>?
     private var recoveryTask: Task<Void, Never>?
     var scopeWriteTask: Task<Void, Never>?
@@ -1254,10 +1255,6 @@ enum AccountState: Equatable {
         }
     }
 
-    /// The most recordings lines the menu shows: past ten courses the menu would outgrow its
-    /// purpose (a glance), and the window has them all.
-    nonisolated static let maxRecordingMenuLines = 10
-
     /// Rebuilds `recordingMenuLines` from its inputs and refreshes the snapshot when they
     /// changed. Called from the `didSet` of `courses`, `lastRunCourses`, `enabledCourseIDs`, `courseFolders`,
     /// `watchSummaries` and `siteInfo` (see the invariant comment on `menuBarSnapshot`). Costs
@@ -1281,141 +1278,6 @@ enum AccountState: Equatable {
         // Always: the panel's cards and the icon read these inputs even when no line changes
         // (a course synced without a summary, a summary of a course left out of the lines).
         refreshMenuBarSnapshot()
-    }
-
-    /// The menu's recordings lines: the synced courses (`enabledIDs`) in sidebar order (`courses`,
-    /// as the Recordings page lists them) that have an archive key and a known summary, named as
-    /// the Recordings page names them, at most `maxRecordingMenuLines`.
-    /// - A course with no known summary is left out, never shown as "0/0" (nothing before a page
-    ///   has loaded it once); so is one with `total == 0` (see `RecordingWatchProgress.menuLine`).
-    /// - Two WeBeep courses with the same archive key (two sections of one course) show the same
-    ///   recordings and the same summary: one line, the first course's. The Recordings page
-    ///   (`RecordingsPresentation.syncedCourses`) still lists both rows, so either can be opened;
-    ///   the menu is a glance, where the same numbers twice would read as two courses. The
-    ///   difference between page and menu is intentional.
-    /// - A line is clickable (has a `target` and a "Riproduci: «…»" hint) only when its summary
-    ///   has a `next` lecture that `RecordingsController.validatedNext` accepts and the account
-    ///   (`owner`) is known; otherwise it stays grey (every lecture done, nothing known to play,
-    ///   or a stored `next` that couldn't be played anyway). The click re-checks all of it
-    ///   (`menuPlayRecording`): the line only tells the student what a click would do.
-    /// - The line's name is the course's renamed local folder (`folders`), else its name without
-    ///   the part in parentheses at the end (`RecmanCourseSidebar.menuName`).
-    nonisolated static func recordingMenuLines(courses: [RemoteCourseSummary], enabledIDs: Set<Int64>, summaries: [RecmanCourseKey: CourseWatchSummary], owner: Int?, folders: [Int64: String] = [:]) -> [RecordingMenuEntry] {
-        guard !summaries.isEmpty, !enabledIDs.isEmpty else { return [] }
-        var lines: [RecordingMenuEntry] = []
-        var shown: Set<RecmanCourseKey> = []
-        for course in courses where enabledIDs.contains(course.id) {
-            guard let key = RecmanCourseKey(course: course), let summary = summaries[key], summary.total > 0,
-                  shown.insert(key).inserted else { continue }
-            let name = RecmanCourseSidebar.menuName(courseName: RecordingsPresentation.courseName(course), courseDisplayName: course.displayName, courseID: course.id, localFolderName: folders[course.id])
-            let text = RecordingWatchProgress.menuLine(courseName: name, summary)
-            if let owner, let next = summary.next, RecordingsController.validatedNext(next, for: key) {
-                lines.append(RecordingMenuEntry(
-                    text: text,
-                    hint: recordingMenuHint(title: RecordingsPresentation.title(next)),
-                    target: RecordingMenuTarget(owner: owner, courseID: course.id, key: key)
-                ))
-            } else {
-                lines.append(RecordingMenuEntry(text: text, hint: nil, target: nil))
-            }
-            if lines.count == maxRecordingMenuLines { break }
-        }
-        return lines
-    }
-
-    /// The tooltip of a clickable recordings line: "Riproduci: «title»" / "Play: “title”". The
-    /// archive's title can carry line breaks and runs of spaces, which a one-line tooltip would
-    /// show as gaps or extra lines, so every run of whitespace becomes one space; an empty title
-    /// (nothing left after that) gives just "Riproduci" / "Play" rather than empty quotes.
-    nonisolated static func recordingMenuHint(title: String) -> BilingualText {
-        let clean = title.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
-        guard !clean.isEmpty else { return BilingualText("Riproduci", "Play") }
-        return BilingualText("Riproduci: «\(clean)»", "Play: “\(clean)”")
-    }
-
-    /// The recordings section's header and lines in `language`. Takes the language explicitly
-    /// (the app passes `AppLanguage.current`) so tests can check both without switching the
-    /// process-global language; resolved at every snapshot refresh, never cached, so
-    /// `setLanguage(_:)` rebuilds it (title and tooltip alike; the target has no text).
-    nonisolated static func recordingMenuSection(_ lines: [RecordingMenuEntry], language: AppLanguage) -> (title: String, lines: [RecordingMenuLine]) {
-        let pick = { (text: BilingualText) in language == .italian ? text.italian : text.english }
-        return (pick(BilingualText("Registrazioni", "Recordings")), lines.map {
-            RecordingMenuLine(title: pick($0.text), toolTip: $0.hint.map(pick), target: $0.target)
-        })
-    }
-
-    // MARK: Menu bar Play
-
-    /// A click on a course's recordings line, delivered on the main actor by
-    /// `StatusItemController.dispatchRecordingClick` (after its `Task { @MainActor in … }` hop).
-    /// Plays the course's current next lecture through the Play button's path, without opening
-    /// the window. The click is a stale snapshot (the menu may have been drawn before a sign-out,
-    /// an account change, a turn-off, a deselection or a checkpoint), so everything is re-checked
-    /// here (`menuPlayRecording`); a click that no longer applies does nothing and, in particular,
-    /// never creates the Recordings controller. Only an accepted click uses `recordings` (lazy:
-    /// an explicit user action). When the controller can't play without the window (Recordings
-    /// off for it, the Polimi session needs a sign-in), the course's Recordings page opens,
-    /// where the usual message or "Accedi con Polimi" shows.
-    func playNextRecording(_ target: RecordingMenuTarget) {
-        let switchOn = recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)
-        guard let recording = Self.menuPlayRecording(target: target, owner: recordingsOwnerUserID, isPolimi: selectedSite.university == .polimi,
-                                                     switchOn: switchOn, enabledIDs: enabledCourseIDs, summaries: watchSummaries) else {
-            BeepbarLog.lifecycle.notice("Menu recording click ignored: no longer applies")
-            return
-        }
-        BeepbarLog.lifecycle.notice("Menu recording click: playing the course's next lecture")
-        if !startMenuPlay(recording, owner: target.owner, courseID: target.courseID) {
-            showRecordingsCourse(target.courseID)
-        }
-    }
-
-    /// The lecture a menu click on `target` may play, or nil when the click no longer applies:
-    /// - another account than the one the line was drawn for (`owner`), or none;
-    /// - not Polimi, or Recordings switched off;
-    /// - the course no longer synced;
-    /// - no known next lecture for the key (all done since, or a reset);
-    /// - a stored next that fails `RecordingsController.validatedNext`: it was read back from
-    ///   UserDefaults and is untrusted (another course or year, a foreign link).
-    /// Pure, so each rejection is tested without a controller or a window.
-    nonisolated static func menuPlayRecording(target: RecordingMenuTarget, owner: Int?, isPolimi: Bool, switchOn: Bool,
-                                              enabledIDs: Set<Int64>, summaries: [RecmanCourseKey: CourseWatchSummary]) -> RecmanRecording? {
-        guard let owner, owner == target.owner, isPolimi, switchOn, enabledIDs.contains(target.courseID),
-              let next = summaries[target.key]?.next, RecordingsController.validatedNext(next, for: target.key) else { return nil }
-        return next
-    }
-
-    /// The single call into the Recordings controller's menu Play, so the controller's signature
-    /// can change in one place. `owner` is the account the click was made for; the controller
-    /// ignores (true, nothing happens) a click whose owner isn't its own resume owner, and
-    /// answers false when it can't play without the window (off, sign-in needed or running, an
-    /// invalid stored next): the caller then shows the course's page.
-    private func startMenuPlay(_ recording: RecmanRecording, owner: Int, courseID: Int64) -> Bool {
-        recordings.playFromMenu(recording, owner: owner, courseID: courseID)
-    }
-
-    /// Opens BeepBar on the Recordings page of WeBeep course `courseID`: the page a menu Play
-    /// needs when it can't go on without the window (sign-in, a lecture that can't be opened).
-    private func showRecordingsCourse(_ courseID: Int64) {
-        recordings.selectDestination(.course(courseID))
-#if DEBUG
-        if let showRecordingsPageForTesting { showRecordingsPageForTesting(courseID); return }
-#endif
-        ConfigurationWindowController.shared.show(self, route: .recordings)
-    }
-
-    /// `onMenuPlayNeedsPage` hands over an archive key: the synced course with that key that the
-    /// menu showed (the first in sidebar order, as `recordingMenuLines` picks it), else any course
-    /// with it; with none (the course left the list meanwhile) the Recordings page opens as it was.
-    func showRecordingsCourse(for key: RecmanCourseKey) {
-        let matching = courses.filter { RecmanCourseKey(course: $0) == key }
-        if let course = matching.first(where: { enabledCourseIDs.contains($0.id) }) ?? matching.first {
-            showRecordingsCourse(course.id)
-            return
-        }
-#if DEBUG
-        if let showRecordingsPageForTesting { showRecordingsPageForTesting(nil); return }
-#endif
-        ConfigurationWindowController.shared.show(self, route: .recordings)
     }
 
     nonisolated static func progressDetail(_ progress: SyncProgress) -> String? {
@@ -2105,4 +1967,22 @@ extension WeBeepAuthenticationController: RootFolderHost {
     func openFolderPrompt() { rootFolder.openPrompt() }
     /// The main window came on screen: a question that waited for it is asked now.
     func mainWindowShown() { rootFolder.mainWindowShown() }
+}
+
+extension WeBeepAuthenticationController: RecordingMenuHost {
+    nonisolated static var maxRecordingMenuLines: Int { RecordingMenu.maxRecordingMenuLines }
+    nonisolated static func recordingMenuLines(courses: [RemoteCourseSummary], enabledIDs: Set<Int64>, summaries: [RecmanCourseKey: CourseWatchSummary], owner: Int?, folders: [Int64: String] = [:]) -> [RecordingMenuEntry] {
+        RecordingMenu.recordingMenuLines(courses: courses, enabledIDs: enabledIDs, summaries: summaries, owner: owner, folders: folders)
+    }
+    nonisolated static func recordingMenuHint(title: String) -> BilingualText { RecordingMenu.recordingMenuHint(title: title) }
+    nonisolated static func recordingMenuSection(_ lines: [RecordingMenuEntry], language: AppLanguage) -> (title: String, lines: [RecordingMenuLine]) {
+        RecordingMenu.recordingMenuSection(lines, language: language)
+    }
+    nonisolated static func menuPlayRecording(target: RecordingMenuTarget, owner: Int?, isPolimi: Bool, switchOn: Bool,
+                                              enabledIDs: Set<Int64>, summaries: [RecmanCourseKey: CourseWatchSummary]) -> RecmanRecording? {
+        RecordingMenu.menuPlayRecording(target: target, owner: owner, isPolimi: isPolimi, switchOn: switchOn, enabledIDs: enabledIDs, summaries: summaries)
+    }
+    func showRecordingsWindow() { ConfigurationWindowController.shared.show(self, route: .recordings) }
+    func playNextRecording(_ target: RecordingMenuTarget) { recordingMenu.playNextRecording(target) }
+    func showRecordingsCourse(for key: RecmanCourseKey) { recordingMenu.showRecordingsCourse(for: key) }
 }

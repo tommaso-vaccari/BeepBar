@@ -499,6 +499,37 @@ private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the 
         #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
     }
 
+    /// Keep-both leaves the next sync nothing to do: no new conflict, no second download, and the
+    /// copy stays a file of the user's (#603).
+    @Test func syncAfterKeepBothChangesNothing() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let target = fixture.targets[0]
+        _ = try await fixture.synchronize(targets: [target])
+        let remoteID = fixture.remoteID(course: 1, file: 0)
+        let baseline = try #require(await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID))
+        try fixture.write("local", to: baseline.relativePath.value)
+        fixture.upstream.setFile(course: 1, file: 0, value: "remote", revision: "2")
+        #expect(try await fixture.synchronize(targets: [target]).conflicts == 1)
+        let conflict = try #require(await fixture.database.conflicts(rootID: fixture.rootID).first)
+        let owner = try #require(SyncRootOwner(siteID: MoodleSite.all[0].id, userID: 1))
+        _ = try await fixture.database.bindRoot(id: fixture.rootID, owner: owner)
+
+        let outcome = try await ConflictResolver(database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate)
+            .keepBoth(id: conflict.id, rootID: fixture.rootID, owner: owner, expectedLocalSHA256: try #require(conflict.localSHA256))
+        guard case .kept(let copies) = outcome, let copy = copies.first else {
+            Issue.record("expected a copy, got \(outcome)")
+            return
+        }
+        let result = try await fixture.synchronize(targets: [target])
+
+        #expect(result.added == 0 && result.updated == 0 && result.conflicts == 0)
+        #expect(fixture.contents(baseline.relativePath.value) == "local")
+        #expect(fixture.contents(copy.value) == "remote")
+        #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: remoteID)?.relativePath == baseline.relativePath)
+    }
+
     @Test func keepsFileAndBaselineOn404AndReinstallsDeletedFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }

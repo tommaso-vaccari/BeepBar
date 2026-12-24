@@ -523,7 +523,8 @@ extension SyncFinalizationTests {
         let controller = fixture.controller
         let runner = fixture.runner
         if failed {
-            controller.setAutomaticSync(enabled: true)
+            // Past the switch, whose own permission read would be the one held here instead of the delivery's.
+            #expect(controller.engineHost.submit(.updateSettings([.autoSync(true)])) == .ok)
             await controller.settleEngineForTesting()
             let run = try #require(await controller.startAutomaticRunForTesting(runner))
             await controller.failRunForTesting(run, with: ScriptedSyncRunner.Injected())

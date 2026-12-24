@@ -113,6 +113,9 @@ struct CheckpointRuntime {
     var last: [String: Int] = [:], unticked: [String: Int] = [:]
     /// Oldest first, at most one per watch session.
     var unsaved: [UnsavedCheckpoint] = []
+
+    /// Of another account, or of a deleted history. The numbers go on: a write still on its way that fails is older than what follows.
+    mutating func forget() { (last, unticked, unsaved) = ([:], [:], []) }
 }
 
 extension BeepbarEngine {
@@ -239,6 +242,7 @@ extension BeepbarEngine {
 
     private func save(_ checkpoint: UnsavedCheckpoint) {
         write([checkpoint.recording], in: checkpoint.key, event: .checkpoint(session: checkpoint.session, closes: checkpoint.closes), failed: { engine in
+            engine.platform.log.log(.error, "recordings progress not saved, kept for the next checkpoint")
             engine.recordingsRuntime.checkpoints.unsaved.append(checkpoint)
             if engine.recordingsRuntime.checkpoints.unsaved.count > CheckpointRuntime.limit { engine.recordingsRuntime.checkpoints.unsaved.removeFirst() }
         }) { engine in
@@ -247,7 +251,7 @@ extension BeepbarEngine {
     }
 
     /// They come after what was written since they failed: a tick taken away meanwhile stays away, and a newer place stays.
-    private func saveAgain() {
+    func saveAgain() {
         let waiting = recordingsRuntime.checkpoints.unsaved
         recordingsRuntime.checkpoints.unsaved = []
         for var checkpoint in waiting {

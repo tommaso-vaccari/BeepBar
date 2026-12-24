@@ -655,6 +655,29 @@ struct EngineRecordingsTests {
         }
     }
 
+    @Test func aLateProgressLeavesTheWatchlistToWhoUntickedAll() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            #expect(await run(.setAllDone(courseID: 1, true), engine, recorder) == nil)
+            #expect(await run(.setAllDone(courseID: 1, false), engine, recorder) == nil)
+            try await pause("b", at: 700, setup, engine, recorder)
+            let shown = engine.snapshot().recordings
+            #expect(shown.progress[Self.identity("a")]?.isCompleted != true && shown.study.bookmarks.map(\.id) == [Self.identity("a")])
+        }
+    }
+
+    @Test func aProgressStillWaitingIsSavedWhenBeepBarQuits() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            engine.requestShutdown()
+            await recorder.wait(for: .shutdownReady, generation: 0)
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted == true)
+        }
+    }
+
     @Test func aLateProgressDoesNotBringBackAnOlderPlace() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
@@ -1218,6 +1241,11 @@ struct EngineRecordingsTests {
             await second.settleRecordings()
             #expect(second.snapshot().recordings.study.bookmarks.count == (token == "A" ? 1 : 0))
             #expect(second.snapshot().recordings.listings.isEmpty == (token == "B"))
+
+            // Another sign-in behind BeepBar's back, and still no answer: whose it is, nobody knows.
+            try setup.install.fakes.credentials.save("B")
+            await EngineCoursesTests().refreshAgain(second, secondRecorder)
+            #expect(second.snapshot().recordings.listings.isEmpty && second.snapshot().recordings.study.bookmarks.isEmpty)
         }
     }
 

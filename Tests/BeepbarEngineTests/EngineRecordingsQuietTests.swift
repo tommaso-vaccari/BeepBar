@@ -55,9 +55,7 @@ extension EngineRecordingsTests {
             let waits = engine.snapshot().waitsCompleted
             #expect(engine.submit(.recordings(.warmUp(.menuOpened, appIsActive: true, pageIsVisible: false))) == .ok)
             #expect(engine.submit(.wait(until: .distantPast)) == .ok)
-            while engine.snapshot().waitsCompleted == waits, !Task.isCancelled {
-                await recorder.waitForGeneration(engine.snapshot().generation + 1)
-            }
+            await untilSnapshot(engine, recorder) { $0.waitsCompleted > waits }
             await engine.settleRecordings()
             #expect(setup.archive.seen.isEmpty)
         }

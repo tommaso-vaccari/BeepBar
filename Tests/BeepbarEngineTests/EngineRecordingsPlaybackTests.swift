@@ -38,7 +38,10 @@ extension EngineRecordingsTests {
             gate.open()
             await until(engine, recorder) { $0.playback?.phase == .ready }
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings.playback?.lessonID == Self.identity("b"))
+            // The lookup for b starts once the one for a has ended, so each takes the answer in its turn.
+            #expect(lookups(setup) == ["stream a", "stream b"])
+            let shown = engine.snapshot().recordings.playback
+            #expect(shown?.lessonID == Self.identity("b") && shown?.stream == Self.stream("second").url)
         }
     }
 

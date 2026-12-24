@@ -227,9 +227,15 @@ struct EngineRecordingsTests {
     }
 
     func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (RecordingsSnapshot) -> Bool) async {
+        await untilSnapshot(engine, recorder) { condition($0.recordings) }
+    }
+
+    /// One snapshot per turn, for the check and for the generation to wait for: a publish between two reads would be
+    /// waited for and never come.
+    func untilSnapshot(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (EngineSnapshot) -> Bool) async {
         while !Task.isCancelled {
             let snapshot = engine.snapshot()
-            if condition(snapshot.recordings) { return }
+            if condition(snapshot) { return }
             await recorder.waitForGeneration(snapshot.generation + 1)
         }
     }

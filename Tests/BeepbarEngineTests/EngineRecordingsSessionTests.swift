@@ -50,9 +50,7 @@ extension EngineRecordingsTests {
     }
 
     private func connected(_ userID: Int, _ engine: BeepbarEngine, _ recorder: EventRecorder) async {
-        while engine.snapshot().account.userID != userID, !Task.isCancelled {
-            await recorder.waitForGeneration(engine.snapshot().generation + 1)
-        }
+        await untilSnapshot(engine, recorder) { $0.account.userID == userID }
     }
 
     private func opened(_ setup: Setup) -> [String] { setup.archive.seen.filter { $0.hasPrefix("open") } }

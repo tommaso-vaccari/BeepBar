@@ -119,8 +119,6 @@ extension EngineRecordingsTests {
         }
     }
 
-    /// Inside a warm window the browser stays on minimize, with its close armed (the engine page tests); past it, a
-    /// minimized window drops the idle browser at once.
     /// Asked for, the mark is saved: closing the window right after does not bring the dot back.
     @Test func aMarkAsSeenSurvivesTheWindowClosing() async throws {
         try await with { setup in
@@ -169,6 +167,8 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// Inside a warm window the browser stays on minimize, with its close armed (the engine page tests); past it, a
+    /// minimized window drops the idle browser at once.
     @Test func minimizingReleasesTheIdleBrowserAndKeepsTheLists() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
@@ -334,9 +334,7 @@ extension EngineRecordingsTests {
             let (engine, recorder) = await setup.launch()
             #expect(await run(.setEnabled(false), engine, recorder) == nil)
             #expect(engine.submit(.startSync(.all)) == .ok)
-            while engine.snapshot().sync.recentRuns.isEmpty || engine.snapshot().sync.isActive, !Task.isCancelled {
-                await recorder.waitForGeneration(engine.snapshot().generation + 1)
-            }
+            await untilSnapshot(engine, recorder) { !$0.sync.recentRuns.isEmpty && !$0.sync.isActive }
             await engine.settleRecordings()
             #expect(setup.install.fakes.settings.value(RecordingsKey.added(1)) == nil)
         }

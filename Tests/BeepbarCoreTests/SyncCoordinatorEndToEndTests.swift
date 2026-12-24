@@ -28,9 +28,10 @@ private let temporaryVolumeIgnoresCase: Bool = {
 private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the Recycle Bin yet (sync rules §2.3)"
 
 /// Files in each of the fixture's ten courses. Every file is staged, flushed, renamed and journaled, which costs
-/// tens of milliseconds on the Windows runners, so a fixture has only what the tests need: more than the three
-/// concurrent downloads. A test of scale passes its own number.
-private let courseFiles = 4
+/// tens of milliseconds on the Windows runners, so a fixture has the smallest number no behaviour is below: more
+/// than the three concurrent downloads, and the five dated files from which a layout preview can say that the
+/// dates do not separate weeks (`WeekLayout.datesDoNotSeparateWeeks`). The test of scale passes its own number.
+private let courseFiles = 5
 
 @Suite(.serialized) struct SyncCoordinatorEndToEndTests {
     @Test(arguments: [false, true])

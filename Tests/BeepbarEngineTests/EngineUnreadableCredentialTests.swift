@@ -103,6 +103,53 @@ struct EngineUnreadableCredentialTests {
         #expect(!FileManager.default.fileExists(atPath: install.file.path))
     }
 
+    private func verify(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        #expect(engine.submit(.verifyCredential) == .ok)
+        await barrier(engine, recorder)
+    }
+
+    @Test func retryRestoresTheAccountOnceTheCredentialIsReadable() async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        try await install.save([remoteCourse(1, "Analisi")], token: "A")
+        install.fakes.credentials.failLoads(with: .write)
+        let (engine, recorder) = await start(install)
+
+        await verify(engine, recorder)
+        #expect(engine.snapshot().account.credentialCheck == .failed(nil))
+        #expect(engine.snapshot().account.credentialUnreadable)
+        #expect(engine.snapshot().sync.phase == .failed(.credentialUnavailable))
+        #expect(legacy(install) == nil)
+        #expect(FileManager.default.fileExists(atPath: install.file.path))
+
+        install.fakes.credentials.failLoads(with: nil)
+        install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+        #expect(engine.submit(.verifyCredential) == .ok)
+        await engines.until(engine, recorder) { $0.account.credentialCheck == .verified && $0.root.state == .authorized }
+        await barrier(engine, recorder)
+        #expect(engine.snapshot().account.state == .connected)
+        #expect(!engine.snapshot().account.credentialUnreadable)
+        #expect(engine.snapshot().account.accountEpoch == 0)
+        #expect(engine.snapshot().root.confirmation == nil)
+        #expect(legacy(install)?.fingerprint != nil)
+    }
+
+    @Test(arguments: [CredentialStoreError.absent, .corrupt])
+    func retryFindingNoUsableCredentialIsSignedOut(failure: CredentialStoreError) async throws {
+        let install = try await Install.make(owned: false)
+        defer { install.remove() }
+        install.fakes.credentials.failLoads(with: .write)
+        let (engine, recorder) = await start(install)
+
+        install.fakes.credentials.failLoads(with: failure)
+        await verify(engine, recorder)
+        #expect(engine.snapshot().account.state == .notConnected)
+        #expect(!engine.snapshot().account.credentialUnreadable)
+        #expect(engine.snapshot().sync.phase == .loginRequired)
+        #expect(legacy(install) != nil && legacy(install)?.fingerprint == nil)
+        #expect(engine.submit(.verifyCredential) == .notSignedIn)
+    }
+
     /// A sign-in works over an unreadable credential, and like any later sign-in it never binds the
     /// folder by itself, at this launch or the next.
     @Test func signingInOverAnUnreadableCredentialAsksAboutTheFolder() async throws {

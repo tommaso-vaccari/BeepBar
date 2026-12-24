@@ -39,6 +39,9 @@ public struct AccountSnapshot: Sendable, Equatable {
     /// `nil` until a `.verifyCredential`; cleared by a sign-in attempt, a sign-out and an account change.
     /// Back to `nil` after `.running`, the answer was dropped: the check has no outcome.
     public internal(set) var credentialCheck: CredentialCheck? = nil
+    /// The launch could not read the stored credential, and nothing has said since what it holds: the
+    /// account reads `.notConnected` and `.verifyCredential` tries again.
+    public internal(set) var credentialUnreadable = false
 }
 
 /// Which `.completeLogin` the account comes from, so a host can keep what it passed with one (the

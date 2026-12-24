@@ -49,6 +49,7 @@ public sealed class LectureSessionTests : IDisposable
     private readonly LectureSession _session;
     private PlayerPreferences _chosen = new(1.5);
     private int _answer = Status.Ok;
+    private string _audio = "off";
 
     public LectureSessionTests()
     {
@@ -80,19 +81,19 @@ public sealed class LectureSessionTests : IDisposable
         _documents[(model, argument)] = document.ToJsonString();
     }
 
-    private void Playback(string? phase, int stream = 1, double? startAt = 3571, string? problem = null, string? browser = null)
+    private void Playback(string? phase, int stream = 1, double? startAt = 3571, string? problem = null, string? browser = null, bool keepsPlace = false, string audio = "original")
     {
         Edit(Model.Playback, 0, model => model["playback"] = phase is null ? null : new JsonObject
         {
             ["streamId"] = stream, ["lessonId"] = "l101-15", ["courseId"] = 101, ["title"] = "Gradient descent and momentum", ["phase"] = phase,
-            ["streamUrl"] = phase == "ready" ? $"https://stream.example.invalid/{stream}.m3u8" : null, ["startAt"] = startAt, ["duration"] = 5760, ["browserUrl"] = browser, ["problem"] = problem, ["fileIds"] = new JsonArray("l15", "gone"),
+            ["streamUrl"] = phase == "ready" ? $"https://stream.example.invalid/{stream}.m3u8" : null, ["startAt"] = startAt, ["duration"] = 5760, ["browserUrl"] = browser, ["problem"] = problem, ["keepsPlace"] = keepsPlace, ["audio"] = audio, ["fileIds"] = new JsonArray("l15", "gone"),
         });
         _session.Published(EngineEventKind.Recordings);
     }
 
     private void Access(string access, string? problem = null)
     {
-        Edit(Model.Settings, 0, model => model["recordings"] = new JsonObject { ["isEnabled"] = true, ["access"] = access, ["signInProblem"] = problem });
+        Edit(Model.Settings, 0, model => model["recordings"] = new JsonObject { ["isEnabled"] = true, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = new JsonObject { ["choice"] = _audio, ["kinds"] = new JsonArray("levelled") } });
         _session.Published(EngineEventKind.Settings);
     }
 
@@ -372,6 +373,56 @@ public sealed class LectureSessionTests : IDisposable
         Assert.Empty(_asked);
         _player.Break(PlaybackFailure.Recoverable);
         Assert.Equal("PlaybackFailed 2 1 3700", Assert.Single(_asked)); // not the 0 where the new player stands
+    }
+
+    [Fact]
+    public void Another_audio_goes_on_where_the_player_is()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ticked, 3700);
+        _player.Position = 3700.4; // between two ticks
+        Playback("ready", stream: 2, startAt: 3695, keepsPlace: true, audio: "enhanced");
+        Assert.StartsWith("load /2.m3u8 3700.4 1.5 plays", Assert.Single(_player.Did));
+        _player.Did.Clear();
+        _player.Position = 0; // the new one opens
+        Playback("ready", stream: 3, startAt: 3695, keepsPlace: true);
+        Assert.StartsWith("load /3.m3u8 3700.4 1.5 plays", Assert.Single(_player.Did));
+        _player.Say(LectureSignal.Playing, 3701);
+        _session.PlayOrPause();
+        _player.Say(LectureSignal.Paused, 3702);
+        _player.Did.Clear();
+        Playback("ready", stream: 4, startAt: 3702, keepsPlace: true, audio: "enhanced");
+        Assert.StartsWith("load /4.m3u8 3702 1.5 waits", Assert.Single(_player.Did));
+    }
+
+    [Fact]
+    public void An_audio_that_breaks_off_gives_the_lecture_back_where_it_was()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ticked, 3700);
+        _player.Position = 0; // what a player that gave up can say
+        _player.Break(PlaybackFailure.Recoverable);
+        Playback("ready", stream: 2, startAt: 3700, keepsPlace: true, audio: "failed");
+        Assert.StartsWith("load /2.m3u8 3700 1.5 plays", Assert.Single(_player.Did));
+    }
+
+    [Fact]
+    public void The_audio_is_chosen_by_the_engine_and_says_when_it_does_not_work()
+    {
+        OpenAndPlay();
+        Access("ready");
+        Assert.Equal(new LectureAudio(AudioKind.Off, new([AudioKind.Levelled])), Shown.Audio);
+        _asked.Clear();
+        _session.SetAudio(AudioKind.Levelled);
+        Assert.Equal("PlaybackSetAudio 1", Assert.Single(_asked));
+        _audio = "levelled";
+        Access("ready");
+        Playback("ready", audio: "failed");
+        Assert.Equal(AudioKind.Levelled, Shown.Audio!.Choice);
+        Assert.Equal(Texts["enhanced_audio_didn_t_work_for_this_lecture_you_3bc822"], Shown.Problem);
+        _answer = Status.Unsupported;
+        _session.SetAudio(AudioKind.Off);
+        Assert.Equal(Texts["operation_failed_try_again_d9a59d"], Shown.Problem);
     }
 
     [Fact]

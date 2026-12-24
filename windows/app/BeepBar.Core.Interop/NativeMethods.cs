@@ -92,6 +92,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_playback_open(nint engine, string lessonId, long courseId);
     [LibraryImport(Dll)] internal static partial int beepbar_playback_report(nint engine, long streamId, int kind, double position, double duration);
+    [LibraryImport(Dll)] internal static partial int beepbar_playback_set_audio(nint engine, int kind);
     [LibraryImport(Dll)] internal static partial int beepbar_playback_failed(nint engine, long streamId, int cause, double position);
     [LibraryImport(Dll)] internal static partial int beepbar_course_show_files(nint engine, long courseId);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]

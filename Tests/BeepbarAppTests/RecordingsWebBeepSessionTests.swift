@@ -705,7 +705,7 @@ struct WebBeepLoginSessionHandoverTests {
         browser.listResults[course.courseCode] = .success([])
         let controller = makeController(token: token, browser: browser)
         await controller.completeLoginForTesting(moodleLoginCallback(token: token), polimiCookies: cookie("SSO_FIRST"))
-        controller.signOut(removeFile: { _ in })
+        await controller.signOut()
         #expect(controller.recordings.isEnabled == false)
 
         await controller.completeLoginForTesting(moodleLoginCallback(token: token), polimiCookies: cookie("SSO_AGAIN"))
@@ -744,7 +744,7 @@ struct WebBeepLoginSessionHandoverTests {
         defaults.set(true, forKey: RecordingsController.enabledKey)
         await controller.completeLoginForTesting(moodleLoginCallback(token: token), polimiCookies: cookie("SSO_FIRST"))
         controller.recordings.setEnabled(false)
-        controller.signOut(removeFile: { _ in })
+        await controller.signOut()
         controller.selectSite(MoodleSite.unipd[0])
         controller.selectSite(.polimi)
         #expect(defaults.object(forKey: RecordingsController.enabledKey) as? Bool == false, "the choice survived turnOff")
@@ -775,7 +775,7 @@ struct WebBeepLoginSessionHandoverTests {
         defaults.set(true, forKey: RecordingsController.enabledKey)
         await controller.completeLoginForTesting(moodleLoginCallback(token: token), polimiCookies: cookie("SSO_FIRST"))
         controller.recordings.selectDestination(.course(5))
-        controller.signOut(removeFile: { _ in })
+        await controller.signOut()
         #expect(defaults.object(forKey: RecordingsController.enabledKey) == nil, "an \"on\" goes back to the default")
 
         let course = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!

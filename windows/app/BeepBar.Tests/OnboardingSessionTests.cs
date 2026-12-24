@@ -71,7 +71,7 @@ public sealed class OnboardingSessionTests : IDisposable
     // ----- The recordings -----
 
     private void Recordings(bool on, string access, string? problem = null) =>
-        Settings(settings => settings["recordings"] = new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem });
+        Settings(settings => settings["recordings"] = new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = null });
 
     [Theory]
     [InlineData(false, "off", null, false, "optional_you_can_do_this_later_from_settings_acc_e37eef", false, null)]

@@ -1,0 +1,63 @@
+<#
+.SYNOPSIS
+  Runs the whole Windows Core suite in two passes, as scripts/verify.sh does on macOS: everything that
+  tolerates load in parallel, then the few suites that cannot overlap, one test at a time.
+  ci-local.ps1 and windows-release.yml call it, so there is one definition. Run scripts/windows/env.ps1
+  first. Arguments are passed to every `swift` call (arm64 needs -Xcxx/-Xcc flags).
+
+.EXAMPLE
+  ./scripts/windows/test.ps1
+#>
+#Requires -Version 7.4
+$ErrorActionPreference = 'Stop'
+$flags = $args
+Set-Location (Join-Path $PSScriptRoot '../..')
+
+# The parallel pass runs one test target at a time: the engine suites have time limits, and next to the
+# disk-heavy Core suites on a 4-core runner their tests waited minutes for a thread and ran past them.
+# The serial pass. A suite goes here only if it cannot overlap with others, with the reason:
+#  - BoundedScriptCallTests checks real time bounds (tens to hundreds of ms); in parallel, the
+#    4-core runners starve them and a 10-second "never reached" timeout fires first (arm64).
+$serial = '^BeepbarCoreTests\.BoundedScriptCallTests/'
+
+function Invoke-Swift {
+    & swift @args @flags
+    if ($LASTEXITCODE -ne 0) { throw "swift $($args[0]) failed with exit code $LASTEXITCODE" }
+}
+
+# A test process that ends early can still exit 0, so each pass must print its summary, and the two
+# passes together must run every test `swift test list` knows: the filter cannot lose one.
+function Invoke-Pass([string] $Name, [string[]] $Arguments) {
+    Write-Host "== $Name pass"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Invoke-Swift test --skip-build @Arguments | Tee-Object -Variable output | Out-Host
+    $summary = @($output | Select-String 'Test run with (\d+) tests? .*passed')
+    if ($summary.Count -eq 0) { throw "The $Name pass printed no passing summary" }
+    $count = ($summary | ForEach-Object { [int] $_.Matches[0].Groups[1].Value } | Measure-Object -Sum).Sum
+    Write-Host ("== $Name pass: $count tests in {0:n0} s" -f $clock.Elapsed.TotalSeconds)
+    $count
+}
+
+Invoke-Swift build --build-tests
+$names = @(Invoke-Swift test list --skip-build | Where-Object { $_ -match '^Beepbar\w+Tests\.' })
+$listed = $names.Count
+$targets = @($names | ForEach-Object { $_.Split('.')[0] } | Sort-Object -Unique)
+$parallel = 0
+foreach ($target in $targets) {
+    if ($target -ne 'BeepbarEngineTests') { $parallel += Invoke-Pass "parallel $target" @('--filter', "^$target\.", '--skip', $serial); continue }
+    # Every test of a pass starts at once and shares the cores until the end, while its time limit runs: with 973 engine
+    # tests the 4-core arm64 runner finished most of them at 60 s, the limit of one. So many suites at a time.
+    $group = @(); $size = 0
+    $suites = @($names | Where-Object { $_.StartsWith("$target.") } | Group-Object { $_.Substring($target.Length + 1).Split('/')[0] })
+    foreach ($suite in $suites) {
+        $group += [regex]::Escape($suite.Name); $size += $suite.Count
+        if ($size -lt 400 -and $suite -ne $suites[-1]) { continue }
+        $parallel += Invoke-Pass "parallel $target ($size)" @('--filter', "^$target\.($($group -join '|'))(/|`$)", '--skip', $serial)
+        $group = @(); $size = 0
+    }
+}
+$alone = Invoke-Pass 'serial' @('--no-parallel', '--filter', $serial)
+if ($alone -eq 0 -or $parallel + $alone -ne $listed) {
+    throw "Ran $parallel parallel + $alone serial tests, but the package lists $listed"
+}
+Write-Host "== $listed tests: $parallel in parallel, $alone in serial"

@@ -72,6 +72,7 @@ public unsafe interface IBeepbarNative
     /// <summary>Seconds. What is said of an earlier stream is ignored. Playing is for every few seconds and publishes nothing.</summary>
     int PlaybackReport(nint engine, long streamId, int kind, double position, double duration);
     /// <summary>A negative position: it never started.</summary>
+    int PlaybackSetAudio(nint engine, int kind);
     int PlaybackFailed(nint engine, long streamId, int cause, double position);
     int CourseShowFiles(nint engine, long courseId);
     int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed);

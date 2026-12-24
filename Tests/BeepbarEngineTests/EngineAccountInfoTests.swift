@@ -104,6 +104,27 @@ struct EngineAccountInfoTests {
             #expect(engine.snapshot().account.displayName == nil && engine.snapshot().account.availableFunctions.isEmpty)
     }
 
+    /// The account's name and id are not stored: the first refresh of a later launch asks once, so
+    /// a host has them without a sign-in (#464).
+    @Test func aRelaunchAsksForTheAccountAndPublishesItsID() async {
+        let fakes = FakePlatform()
+        let api = API()  // answers user 1, "Ada Lovelace"
+        fakes.validator.answer("TOK", .success(Self.info(1, name: "Ada")))
+        let firstRecorder = EventRecorder()
+        let first = make(fakes, api: api, firstRecorder)
+        _ = first.submit(login("TOK"))
+        await until(first, firstRecorder) { $0.account.state == .connected && !$0.courses.isLoading }
+        let validations = api.validations
+
+        let recorder = EventRecorder()
+        let engine = make(fakes, api: api, recorder)
+        _ = engine.submit(.refreshCourses)
+        await until(engine, recorder) { $0.account.displayName != nil && !$0.courses.isLoading }
+        #expect(engine.snapshot().account.userID == nil)
+        #expect(engine.snapshot().account.validatedUserID == 1)
+        #expect(api.validations == validations + 1)
+    }
+
     /// 4.0.x keeps `siteInfo` when the credential expires, and when a write to the store fails.
     @Test func expiryAndAFailedWriteKeepThem() async {
         let fakes = FakePlatform()

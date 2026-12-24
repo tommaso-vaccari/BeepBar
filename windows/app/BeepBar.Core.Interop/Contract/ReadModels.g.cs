@@ -422,6 +422,8 @@ public sealed record PendingChoicesModel(
     public static int ModelId => Model.PendingChoices;
 }
 
+public enum PlaybackPlaybackAudio { Original, Preparing, Enhanced, Failed }
+
 public enum PlaybackPlaybackPhase { Opening, Ready, Recovering, Stopped, Browser }
 
 public sealed record PlaybackPlayback(
@@ -429,6 +431,8 @@ public sealed record PlaybackPlayback(
     string LessonId,
     long? CourseId,
     string Title,
+    bool KeepsPlace,
+    PlaybackPlaybackAudio Audio,
     PlaybackPlaybackPhase Phase,
     string? StreamUrl,
     double? StartAt,
@@ -484,10 +488,19 @@ public sealed record SettingsAutoSync(
 
 public enum SettingsRecordingsAccess { Off, Ready, SigningIn, NeedsSignIn }
 
+public enum SettingsRecordingsEnhancedAudioChoice { Off, Levelled, Isolated }
+
+public enum SettingsRecordingsEnhancedAudioKindsItem { Levelled, Isolated }
+
+public sealed record SettingsRecordingsEnhancedAudio(
+    SettingsRecordingsEnhancedAudioChoice Choice,
+    SettingsRecordingsEnhancedAudioKindsItem[] Kinds);
+
 public sealed record SettingsRecordings(
     bool IsEnabled,
     SettingsRecordingsAccess Access,
-    string? SignInProblem);
+    string? SignInProblem,
+    SettingsRecordingsEnhancedAudio? EnhancedAudio);
 
 public sealed record SettingsModel(
     int SchemaVersion,

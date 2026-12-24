@@ -67,8 +67,7 @@ jobs:
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64
 
-  # arm64 is informational and runs the tests one at a time (~10 min of the slower arm64 runner):
-  # not on every PR. It runs on push to windows / feature/new-ui (after the merge), on the
+  # arm64 is informational, on the slower arm64 runner: not on every PR. It runs on push to windows / feature/new-ui (after the merge), on the
   # dev -> main release PR, and by hand (workflow_dispatch). x64 is the PR gate.
   windows-core-arm64:
     name: Windows Core arm64

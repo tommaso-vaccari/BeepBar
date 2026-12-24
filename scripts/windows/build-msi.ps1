@@ -1,11 +1,13 @@
 # Builds the per-user MSI (windows/installer/README.md): Core DLL, published app, app-local runtime, then WiX.
 # The first -Version is the one stamped on the app; each version yields one MSI of the same payload.
-#   ./scripts/windows/build-msi.ps1 -Arch x64 -Version 4.1.0 -OutputDir out
+#   ./scripts/windows/build-msi.ps1 -Arch x64 -Version 4.1.0 -FFmpeg out/ffmpeg -OutputDir out
 #Requires -Version 7.4
 param(
     [ValidateSet('x64', 'arm64')] [string]$Arch = 'x64',
     [Parameter(Mandatory)] [string[]]$Version,
     [Parameter(Mandatory)] [string]$OutputDir,
+    # The folder that scripts/build-ffmpeg.ps1 made for the same -Arch.
+    [Parameter(Mandatory)] [string]$FFmpeg,
     # Extra MSBuild properties of the app, "Name=value": the update test's feed and key.
     [string[]]$Property = @()
 )
@@ -16,6 +18,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 
 foreach ($v in $Version) { if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "invalid version '$v': expected MAJOR.MINOR.PATCH" } }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$FFmpeg = (Resolve-Path $FFmpeg).Path
 $out = New-Item -ItemType Directory -Force $OutputDir | ForEach-Object FullName
 $payload = Join-Path $out 'app'
 if (Test-Path $payload) { Remove-Item -Recurse -Force $payload }
@@ -60,7 +63,9 @@ $dropped = @(Get-ChildItem $payload -Directory | Where-Object {
 $dropped | Remove-Item -Recurse
 Write-Host "Removed $($dropped.Count) unused language folders: $($dropped.Name -join ', ')"
 Copy-Item LICENSE (Join-Path $payload 'LICENSE.txt')
-Get-Content windows/release/THIRD_PARTY_NOTICES.txt, windows/installer/THIRD_PARTY_NOTICES.txt |
+# Enhanced audio (#491) looks for it only here. The LGPL text goes with it, and its source with the release.
+Copy-Item (Join-Path $FFmpeg 'ffmpeg.exe'), (Join-Path $FFmpeg 'COPYING.LGPLv2.1') $payload
+Get-Content windows/release/THIRD_PARTY_NOTICES.txt, windows/installer/THIRD_PARTY_NOTICES.txt, (Join-Path $FFmpeg 'NOTICE.txt') |
     Set-Content (Join-Path $payload 'THIRD_PARTY_NOTICES.txt')
 
 # Microsoft's small "Evergreen Bootstrapper". It has no versioned URL, so the signature is the check.

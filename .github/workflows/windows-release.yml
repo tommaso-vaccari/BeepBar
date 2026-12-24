@@ -92,9 +92,14 @@ jobs:
           echo "Version $VERSION, tag $TAG, publish $PUBLISH"
           { echo "version=$VERSION"; echo "tag=$TAG"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"
 
+  ffmpeg:
+    name: FFmpeg
+    needs: prepare
+    uses: ./.github/workflows/windows-ffmpeg.yml
+
   build:
     name: Build ${{ matrix.arch }}
-    needs: prepare
+    needs: [prepare, ffmpeg]
     strategy:
       fail-fast: false
       matrix:
@@ -117,19 +122,21 @@ jobs:
       # windows-core.yml runs the Core suite on x64 only. On arm64 the STL gate is lifted (no VS 2022
       # image), so the suite runs here with the same flags: code that compiles against the newer STL
       # but misbehaves must fail before it is packaged.
-      # One test at a time: in parallel, the 4-core arm64 runner starved tests whose 10-second
-      # "never reached" timeout then fired first (BoundedScriptCallTests, every test ~41 s).
       - name: Run the Core tests (arm64)
         if: matrix.arch == 'arm64'
         shell: pwsh
         run: |
           ./scripts/windows/env.ps1 -Arch arm64
-          swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+          ./scripts/windows/test.ps1 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-windows-${{ matrix.arch }}
+          path: out/ffmpeg
       - name: Build the MSI
         shell: pwsh
         # 0.0.1 is the same payload under a lower version, only for the upgrade check below.
-        run: ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version "${{ needs.prepare.outputs.version }}",0.0.1 -OutputDir "$env:RUNNER_TEMP\msi"
+        run: ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version "${{ needs.prepare.outputs.version }}",0.0.1 -FFmpeg out/ffmpeg -OutputDir "$env:RUNNER_TEMP\msi"
       - name: Check the update feed and key of the built app
         shell: pwsh
         run: ./scripts/windows/check-release-app.ps1 -AppDir "$env:RUNNER_TEMP\msi\app"
@@ -160,8 +167,15 @@ jobs:
           python scripts/test_windows_release.py
       - uses: actions/download-artifact@v7
         with:
+          pattern: windows-*
           path: dist
           merge-multiple: true
+      # The LGPL asks for the source next to the program. The same archive for both architectures.
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-windows-x64
+          path: ffmpeg
+      - run: cp ffmpeg/ffmpeg-source.tar.gz dist/
       - name: Sign and write the appcast
         env:
           SPARKLE_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.SPARKLE_PRIVATE_KEY || '' }}
@@ -209,6 +223,8 @@ jobs:
           cat > notes.md <<EOF
           BeepBar for Windows $VERSION: per-user installer for Windows 11 (x64 and arm64). Not code-signed. Built from commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA). See the [changelog](https://github.com/$GITHUB_REPOSITORY/blob/main/CHANGELOG-windows.md).
 
+          Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later: its source and build scripts are in \`ffmpeg-source.tar.gz\`.
+
           Uninstalling removes your sign-in from this PC and keeps your settings and your files.
           EOF
           # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
@@ -219,7 +235,7 @@ jobs:
             while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
             --title "BeepBar for Windows $VERSION" --notes-file notes.md --prerelease --latest=false \
-            dist/BeepBar-*.msi dist/appcast-windows.xml
+            dist/BeepBar-*.msi dist/appcast-windows.xml dist/ffmpeg-source.tar.gz
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
           # The feed moves only now that the files it points at are public, and never back to an older version.
           NEWEST=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/windows-v" --jq '.[].ref' | sed 's|refs/tags/||' | sort -V | tail -n 1)

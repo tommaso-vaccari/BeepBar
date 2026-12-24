@@ -94,6 +94,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int RecordingsFindLink(nint engine, string lessonId) { Signals.Add($"RecordingsFindLink {lessonId}"); return Status.Ok; }
     public int PlaybackOpen(nint engine, string lessonId, long courseId) { Signals.Add($"PlaybackOpen {lessonId} {courseId}"); return Status.Ok; }
     public int PlaybackReport(nint engine, long streamId, int kind, double position, double duration) { Signals.Add($"PlaybackReport {streamId} {kind} {position} {duration}"); return Status.Ok; }
+    public int PlaybackSetAudio(nint engine, int kind) { Signals.Add($"PlaybackSetAudio {kind}"); return Status.Ok; }
     public int PlaybackFailed(nint engine, long streamId, int cause, double position) { Signals.Add($"PlaybackFailed {streamId} {cause} {position}"); return Status.Ok; }
     public int CourseShowFiles(nint engine, long courseId) { Signals.Add($"CourseShowFiles {courseId}"); return Status.Ok; }
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) { Signals.Add($"FileRename {courseId} {fileId} {name} {extensionConfirmed}"); return Status.Ok; }

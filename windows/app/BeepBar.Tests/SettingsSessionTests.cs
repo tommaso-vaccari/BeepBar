@@ -552,8 +552,8 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal(new SettingsAccount("WeBeep", "WeBeep", "sign_in_expired_dd5e20", AccountState.Expired, false, "sign_in_again_3f7896", true), Shown.Account);
     }
 
-    private void Recordings(bool on, string access, string? problem = null) =>
-        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem });
+    private void Recordings(bool on, string access, string? problem = null, JsonObject? audio = null) =>
+        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = audio });
 
     /// <summary>The engine says what changed of the recordings, also of their settings, with their own event.</summary>
     [Fact]
@@ -563,9 +563,19 @@ public sealed class SettingsSessionTests : IDisposable
         Recordings(false, "off");
         var session = Session();
         session.Show(SettingsTab.Lessons);
-        Recordings(true, "ready");
+        Assert.Null(Shown.Lessons!.Audio);
+        Recordings(true, "ready", audio: new JsonObject { ["choice"] = "off", ["kinds"] = new JsonArray("levelled") });
         session.Published(EngineEventKind.Recordings);
-        Assert.True(Shown.Lessons!.IsOn);
+        Assert.True(Shown.Lessons.IsOn);
+        Assert.Equal(new LectureAudio(AudioKind.Off, new([AudioKind.Levelled])), Shown.Lessons.Audio);
+        _folders.Clear();
+        session.SetAudio(AudioKind.Levelled);
+        Assert.StartsWith("PlaybackSetAudio", Assert.Single(_folders));
+        int drawn = _drawn.Count;
+        session.Show(SettingsTab.General);
+        drawn = _drawn.Count;
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(drawn, _drawn.Count); // a page without them is left alone
     }
 
     [Fact]

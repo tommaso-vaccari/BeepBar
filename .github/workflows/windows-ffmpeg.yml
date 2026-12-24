@@ -21,9 +21,12 @@ on:
       - 'windows/ffmpeg/**'
       - 'Sources/BeepbarCore/Recordings/AudioEnhancement.swift'
   workflow_dispatch:
+  # windows-installer.yml and windows-release.yml: their run gets the artifacts `ffmpeg-windows-<arch>`.
+  workflow_call:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  # Called, `github.workflow` is the caller's name: without the prefix this would cancel the run that waits for it.
+  group: ffmpeg-${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 permissions:

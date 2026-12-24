@@ -26,6 +26,7 @@ WinLecture
 WinLectureDark
 WinLoading
 WinMenuFile
+WinMenuLesson
 WinNebbia_Home
 WinNebbia_HomeDark
 WinNews
@@ -52,7 +53,9 @@ WinSettingsAspetto
 WinSettingsAspettoCarta
 WinSettingsAspettoDark
 WinSettingsDark
+WinSettingsLessons
 WinSettingsSync
+WinSheetAdd
 WinSheetOrganize
 WinShortcuts
 WinShortcutsDark

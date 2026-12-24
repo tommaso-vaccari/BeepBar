@@ -18,6 +18,9 @@ on:
       - 'scripts/windows/smoke-msi.ps1'
       - 'scripts/windows_release.py'
       - '.github/workflows/windows-installer.yml'
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.*'
+      - 'windows/ffmpeg/**'
   push:
     branches: [windows]
     # What goes into the package, on top of the installer's own files. Only after a merge: too slow for every PR.
@@ -29,6 +32,9 @@ on:
       - 'scripts/windows/smoke-update.ps1'
       - 'scripts/windows_release.py'
       - '.github/workflows/windows-installer.yml'
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.*'
+      - 'windows/ffmpeg/**'
       - 'windows/app/**'
       - 'Package.swift'
       - 'Package.resolved'
@@ -49,8 +55,14 @@ permissions:
   contents: read
 
 jobs:
+  # arm64 can only be built on x64, so not in the job that packs it.
+  ffmpeg:
+    name: FFmpeg
+    uses: ./.github/workflows/windows-ffmpeg.yml
+
   msi:
     name: MSI ${{ matrix.arch }}
+    needs: ffmpeg
     strategy:
       fail-fast: false
       matrix:
@@ -68,10 +80,14 @@ jobs:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE
           build_arch: ${{ matrix.arch == 'arm64' && 'arm64' || 'amd64' }}
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-windows-${{ matrix.arch }}
+          path: out/ffmpeg
       - name: Build the MSI
         shell: pwsh
         # 4.0.99 is the same payload under a lower version, for the upgrade and downgrade checks.
-        run: ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version 4.1.0,4.0.99 -OutputDir "$env:RUNNER_TEMP\msi"
+        run: ./scripts/windows/build-msi.ps1 -Arch ${{ matrix.arch }} -Version 4.1.0,4.0.99 -FFmpeg out/ffmpeg -OutputDir "$env:RUNNER_TEMP\msi"
       # A free signature (SignPath Foundation, #440 D13) would go here: sign BeepBar.exe, BeepbarCore.dll before
       # WiX packs them, and the MSI here, ahead of the smoke test. Unsigned until then.
       - name: Install, launch, upgrade, downgrade, uninstall
@@ -84,7 +100,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --disable-pip-version-check cryptography==46.0.1
-          ./scripts/windows/smoke-update.ps1 -Arch ${{ matrix.arch }} -WorkDir "$env:RUNNER_TEMP\update"
+          ./scripts/windows/smoke-update.ps1 -Arch ${{ matrix.arch }} -FFmpeg out/ffmpeg -WorkDir "$env:RUNNER_TEMP\update"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

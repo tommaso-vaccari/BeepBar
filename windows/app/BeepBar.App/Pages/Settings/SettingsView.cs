@@ -1,3 +1,4 @@
+using BeepBar.Core.Interop;
 using System.Globalization;
 using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Xaml;
@@ -64,8 +65,8 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
-        // On the tab of the lessons only what the rows say changes.
-        var lessons = page.Tab == SettingsTab.Lessons && before?.Lessons is not null && page.Lessons is not null ? page.Lessons : before?.Lessons;
+        // On the tab of the lessons only what the rows say changes, unless there are other kinds of audio to choose from.
+        var lessons = page.Tab == SettingsTab.Lessons && before?.Lessons is not null && page.Lessons is not null && Equals(before.Lessons.Audio?.Kinds, page.Lessons.Audio?.Kinds) ? page.Lessons : before?.Lessons;
         // Another colour is painted on the row it has; other courses are other rows.
         var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
         if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured, Lessons = lessons } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
@@ -276,7 +277,16 @@ internal sealed partial class SettingsView : UserControl
         speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex is >= 0 and var index && index != Chosen(_shown!)) _session.SetPlayer(Player(_shown!) with { Speed = PlayerPreferences.Speeds[index] }); };
         _follow += page => speed.SelectedIndex = Chosen(page);
         Card("default_speed_c50665", null, speed);
-        // The row of the enhanced audio comes with it (#491).
+        static AudioKind[] Kinds(SettingsPage page) => [AudioKind.Off, .. page.Lessons?.Audio?.Kinds ?? new([])];
+        static int Heard(SettingsPage page) => Array.IndexOf(Kinds(page), page.Lessons?.Audio?.Choice ?? AudioKind.Off);
+        string aboutAudio = _text(lessons.Audio is null ? "enhanced_audio_is_unavailable_reinstall_beepbar_bd6673" : "SettingsAudioDetail");
+        var audio = new ComboBox { MinWidth = 180, ItemsSource = Kinds(page).Select(kind => _text(LectureAudio.Key(kind))).ToArray(), SelectedIndex = Heard(page), IsEnabled = lessons.Audio is not null };
+        AutomationProperties.SetName(audio, _text("enhanced_audio_36889d"));
+        AutomationProperties.SetHelpText(audio, aboutAudio);
+        AutomationProperties.SetAutomationId(audio, "settings.player.audio");
+        audio.SelectionChanged += (_, _) => { if (audio.SelectedIndex is >= 0 and var index && index != Heard(_shown!)) _session.SetAudio(Kinds(_shown!)[index]); };
+        _follow += page => audio.SelectedIndex = Heard(page);
+        Card("enhanced_audio_36889d", aboutAudio, audio);
         Card("skip_with_a1fc71", null, Fixed("skip_with_a1fc71", "settings.player.skip", string.Format(_text("seconds_dacd10"), PlayerPreferences.SkipSeconds)));
         string about = _text("SettingsMediaControlsDetail");
         Card("SettingsMediaControls", about, Toggle("SettingsMediaControls", "settings.player.controls", about, page => Player(page).MediaControls, on => _session.SetPlayer(Player(_shown!) with { MediaControls = on })));

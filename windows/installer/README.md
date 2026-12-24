@@ -3,7 +3,8 @@
 A per-user WiX MSI: installs to `%LOCALAPPDATA%\Programs\BeepBar` without elevation, not code-signed. Upgrades replace the program only; user data (`%LOCALAPPDATA%\BeepBar`) and the course folder are never part of the package.
 
 ```powershell
-./scripts/windows/build-msi.ps1 -Arch x64 -Version 4.1.0,4.0.99 -OutputDir out   # the second MSI is for the upgrade test
+./scripts/build-ffmpeg.ps1 -Arch x64 -Output out/ffmpeg   # or an artifact of windows-ffmpeg.yml; needs MSYS2
+./scripts/windows/build-msi.ps1 -Arch x64 -Version 4.1.0,4.0.99 -FFmpeg out/ffmpeg -OutputDir out   # the second MSI is for the upgrade test
 ./scripts/windows/smoke-msi.ps1 -Msi out/BeepBar-4.1.0-windows-x64.msi -LowerMsi out/BeepBar-4.0.99-windows-x64.msi -Payload out/app
 ```
 

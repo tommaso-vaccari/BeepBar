@@ -145,6 +145,8 @@ public sealed unsafe class Engine : IDisposable
     public int OpenPlayback(string lessonId, long courseId) => _disposed ? Status.State : _native.PlaybackOpen(_handle.DangerousGetHandle(), lessonId, courseId);
     /// <summary>Seconds. What is said of an earlier stream is ignored. Playing is for every few seconds and publishes nothing.</summary>
     public int ReportPlayback(long streamId, PlaybackReportKind kind, double position, double duration) => _disposed ? Status.State : _native.PlaybackReport(_handle.DangerousGetHandle(), streamId, (int)kind, position, duration);
+    /// <summary>For the lecture in the player and the next ones.</summary>
+    public int SetAudio(AudioKind kind) => _disposed ? Status.State : _native.PlaybackSetAudio(_handle.DangerousGetHandle(), (int)kind);
     /// <summary>A negative position: it never started.</summary>
     public int ReportPlaybackFailure(long streamId, PlaybackFailure cause, double position) => _disposed ? Status.State : _native.PlaybackFailed(_handle.DangerousGetHandle(), streamId, (int)cause, position);
     /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>

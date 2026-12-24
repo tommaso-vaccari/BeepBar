@@ -1,5 +1,6 @@
 import AppKit
 import BeepbarCore
+import BeepbarEngine
 @preconcurrency import UserNotifications
 
 /// The part of macOS's notification center BeepBar uses. `SystemNotificationCenter` in the app;
@@ -8,7 +9,8 @@ import BeepbarCore
 protocol NotificationCenterClient: Sendable {
     func authorization() async -> NotificationAuthorization
     func requestAuthorization() async
-    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async
+    /// `false` when macOS did not take the notification.
+    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool
 }
 
 /// BeepBar's notifications through `UNUserNotificationCenter`.
@@ -37,12 +39,15 @@ struct SystemNotificationCenter: NotificationCenterClient {
         [NotificationPolicy.destinationKey: destination.rawValue]
     }
 
-    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async {
+    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.userInfo = Self.userInfo(for: destination)
-        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        do {
+            try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+            return true
+        } catch { return false }
     }
 }
 
@@ -54,32 +59,7 @@ struct InertNotificationCenter: NotificationCenterClient {
     init(authorization: NotificationAuthorization = .denied) { reportedAuthorization = authorization }
     func authorization() async -> NotificationAuthorization { reportedAuthorization }
     func requestAuthorization() async {}
-    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async {}
-}
-
-enum AutomaticNotificationIssue: String {
-    case authenticationExpired
-    case serviceUnavailable
-    case incompatibleResponse
-    case partialSync
-
-    var title: String {
-        switch self {
-        case .authenticationExpired: tr("Accesso scaduto", "Sign-in expired")
-        case .serviceUnavailable: tr("Piattaforma non disponibile", "Platform unavailable")
-        case .incompatibleResponse: tr("Problema con la piattaforma", "Platform problem")
-        case .partialSync: tr("Sincronizzazione incompleta", "Sync incomplete")
-        }
-    }
-
-    var body: String {
-        switch self {
-        case .authenticationExpired: tr("Apri BeepBar e accedi di nuovo per riprendere la sincronizzazione.", "Open BeepBar and sign in again to resume syncing.")
-        case .serviceUnavailable: tr("La piattaforma non risponde. I materiali locali restano disponibili.", "The platform isn't responding. Your local materials remain available.")
-        case .incompatibleResponse: tr("La piattaforma ha restituito una risposta inattesa. Apri BeepBar per i dettagli.", "The platform returned an unexpected response. Open BeepBar for details.")
-        case .partialSync: tr("Alcuni materiali non sono stati aggiornati. Apri BeepBar per i dettagli.", "Some materials weren't updated. Open BeepBar for details.")
-        }
-    }
+    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool { false }
 }
 
 /// Decides and sends every BeepBar notification: the materials results of a sync and, after its
@@ -94,9 +74,6 @@ enum AutomaticNotificationIssue: String {
     private let deduplication: NotificationDeduplicationStore
     private let defaults: UserDefaults
     private let center: NotificationCenterClient
-#if DEBUG
-    var beforeNotificationForTesting: (@MainActor () async -> Void)?
-#endif
 
     init(defaults: UserDefaults = .standard, center: NotificationCenterClient = SystemNotificationCenter()) {
         self.defaults = defaults
@@ -119,42 +96,20 @@ enum AutomaticNotificationIssue: String {
         await center.requestAuthorization()
     }
 
-    /// Validity is rechecked after permission reads and between sends: a disconnected account,
-    /// changed folder or newer result must not announce or record an obsolete condition.
-    func notifyAutomaticRun(installed: Int, conflicts: [ConflictRecord], failures: Int, isCurrent: @MainActor () -> Bool = { true }) async {
-        guard isCurrent() else { return }
-        if conflicts.isEmpty { deduplication.resolve(condition: "conflicts") }
-        guard await canSend(), isCurrent() else { return }
-        if !conflicts.isEmpty, isEnabled {
-            let fingerprint = NotificationFingerprint.conflicts(conflicts)
-            if deduplication.shouldNotify(condition: "conflicts", fingerprint: fingerprint, now: Date()) {
-                await center.send(identifier: "beepbar-conflicts", title: conflicts.count == 1 ? tr("Conflitto da risolvere", "Conflict to resolve") : tr("Conflitti da risolvere", "Conflicts to resolve"), body: SyncCopy.conflictNotificationBody(conflicts.count), destination: .conflicts)
-            }
+    /// Shows one notification the engine queued and deduplicated; `false` when it was not shown
+    /// (the switch off, macOS refusing, superseded). `isCurrent` is asked after the permission read, with no
+    /// suspension before the send. The identifiers are 4.0.x's where it had one.
+    func deliver(_ item: EngineNotificationItem, isCurrent: @MainActor () -> Bool = { true }) async -> Bool {
+        guard await canSend(), isCurrent(), isEnabled else { return false }
+        let identifier = switch item.kind {
+        case .conflicts, .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: "beepbar-\(item.kind.rawValue)"
+        case .newMaterials: "beepbar-new-files-\(item.id)"
+        case .excludedUpdates: "beepbar-excluded-updates-\(item.id)"
+        case .agentKeptBoth: "beepbar-agent-kept-both-\(item.id)"
+        case .newRecordings: Self.recordingsIdentifier
+        case .recordingsSignInExpired: Self.recordingsSessionExpiredIdentifier
         }
-        if failures > 0 {
-            await notify(issue: .partialSync, isCurrent: isCurrent)
-        } else if installed > 0, isEnabled, isCurrent() {
-            await sendNewMaterials(installed)
-        }
-    }
-
-    /// A manual run started from the menu leaves no menu open to show its result, so say when new
-    /// materials arrived. Nothing new stays silent: the icon returning to normal is enough.
-    func notifyManualRun(added: Int, isCurrent: @MainActor () -> Bool = { true }) async {
-#if DEBUG
-        if let beforeNotificationForTesting { await beforeNotificationForTesting(); return }
-#endif
-        guard added > 0, await canSend(), isCurrent() else { return }
-        await sendNewMaterials(added)
-    }
-
-    func notify(issue: AutomaticNotificationIssue, isCurrent: @MainActor () -> Bool = { true }) async {
-#if DEBUG
-        if let beforeNotificationForTesting { await beforeNotificationForTesting(); return }
-#endif
-        guard await canSend(), isCurrent() else { return }
-        guard isEnabled, deduplication.shouldNotify(condition: issue.rawValue, fingerprint: issue.rawValue, now: Date()) else { return }
-        await center.send(identifier: "beepbar-\(issue.rawValue)", title: issue.title, body: issue.body, destination: .home)
+        return await center.send(identifier: identifier, title: item.title.text, body: item.body.text, destination: item.destination)
     }
 
     /// Identifier of the new-recordings notification. Fixed, so a later post replaces the one
@@ -187,7 +142,7 @@ enum AutomaticNotificationIssue: String {
     func postRecordingsSummary(newCount: Int, isCurrent: @MainActor () -> Bool = { true }) async {
         guard let text = NotificationPolicy.recordingsNotification(newCount: newCount), isCurrent() else { return }
         guard await canSend(), isCurrent(), isEnabled else { return }
-        await center.send(identifier: Self.recordingsIdentifier, title: text.title.text, body: text.body.text, destination: .recordings)
+        _ = await center.send(identifier: Self.recordingsIdentifier, title: text.title.text, body: text.body.text, destination: .recordings)
     }
 
     /// Identifier of the "Polimi sign-in expired" notification: its own, so it neither replaces nor
@@ -212,12 +167,13 @@ enum AutomaticNotificationIssue: String {
               RecordingsSessionExpiryNotice.shouldNotify(for: outcome, record: record(), owner: owner, notificationsEnabled: true) else { return }
         markNotified()
         let text = RecordingsSessionExpiryNotice.text()
-        await center.send(identifier: Self.recordingsSessionExpiredIdentifier, title: text.title.text, body: text.body.text, destination: .recordings)
+        _ = await center.send(identifier: Self.recordingsSessionExpiredIdentifier, title: text.title.text, body: text.body.text, destination: .recordings)
     }
 
+    /// A sign-out: the next account hears about a failure again.
     func clearFailure() {
-        for issue in [AutomaticNotificationIssue.authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync] {
-            deduplication.resolve(condition: issue.rawValue)
+        for kind in [EngineNotificationKind.authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync] {
+            deduplication.resolve(condition: kind.rawValue)
         }
     }
 
@@ -229,10 +185,6 @@ enum AutomaticNotificationIssue: String {
         guard isEnabled else { return false }
         let authorization = await center.authorization()
         return NotificationPolicy.canSend(enabled: isEnabled, authorization: authorization)
-    }
-
-    private func sendNewMaterials(_ count: Int) async {
-        await center.send(identifier: "beepbar-new-files-\(UUID().uuidString)", title: count == 1 ? tr("Nuovo materiale disponibile", "New material available") : tr("Nuovi materiali disponibili", "New materials available"), body: SyncCopy.newMaterialsNotificationBody(count), destination: .activity)
     }
 }
 

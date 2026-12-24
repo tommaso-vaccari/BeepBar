@@ -21,6 +21,14 @@ final class UserDefaultsSettingsStore: SettingsStore, @unchecked Sendable {  // 
         return nil
     }
 
+    func keys(withPrefix prefix: String) -> [String]? {
+        // `dictionaryRepresentation` is the whole search list: what the global or the registration
+        // domain holds is not the app's.
+        let global = defaults.persistentDomain(forName: UserDefaults.globalDomain) ?? [:]
+        let registered = defaults.volatileDomain(forName: UserDefaults.registrationDomain)
+        return defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) && global[$0] == nil && registered[$0] == nil }
+    }
+
     func set(_ value: SettingValue?, for key: String) {
         switch value {
         case nil: defaults.removeObject(forKey: key)

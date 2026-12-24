@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Testing
 import BeepbarCore
+import BeepbarEngine
 @testable import BeepbarApp
 
 /// The recordings lines of the menu bar (package F of "recording view tracking"): what the menu
@@ -39,8 +40,8 @@ struct RecordingsMenuBarTests {
     /// A relaunch: a fresh account controller on `defaults`, signed in to the local Moodle as user 7
     /// with `accountCourses`, Recordings never touched. `deleteCredential` is inert so a sign-out
     /// never reaches the real token file.
-    private func signedIn(defaults: UserDefaults, site: MoodleSite = .polimi, browser: FakeRecmanBrowser? = nil, language: AppLanguage = .italian) async throws -> WeBeepAuthenticationController {
-        let controller = try await makeController(defaults: defaults, site: site, browser: browser, language: language)
+    private func signedIn(defaults: UserDefaults, site: MoodleSite = .polimi, browser: FakeRecmanBrowser? = nil, language: AppLanguage = .italian, withFolder: Bool = true) async throws -> WeBeepAuthenticationController {
+        let controller = try await makeController(defaults: defaults, site: site, browser: browser, language: language, withFolder: withFolder)
         await signIn(controller, as: 7)
         return controller
     }
@@ -63,20 +64,27 @@ struct RecordingsMenuBarTests {
     }
     private let seeds = SeedBox()
 
-    /// A fresh account controller on `defaults` (a relaunch), not signed in yet.
-    private func makeController(defaults: UserDefaults, site: MoodleSite = .polimi, browser: FakeRecmanBrowser? = nil, language: AppLanguage = .italian) async throws -> WeBeepAuthenticationController {
+    /// A fresh account controller on `defaults` (a relaunch), not signed in yet. Its sync folder is
+    /// user 7's (#581: a folder without a recorded owner waits for a confirmation, and courses cannot
+    /// be chosen until then). `withFolder: false` for a test that chooses courses with a second account,
+    /// which the folder would refuse.
+    private func makeController(defaults: UserDefaults, site: MoodleSite = .polimi, browser: FakeRecmanBrowser? = nil, language: AppLanguage = .italian, withFolder: Bool = true) async throws -> WeBeepAuthenticationController {
         let sync = root.appendingPathComponent("sync", isDirectory: true)
         try FileManager.default.createDirectory(at: sync, withIntermediateDirectories: true)
         let database = try SyncDatabase(url: root.appending(path: "state-\(UUID().uuidString).sqlite"))
         let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: sync.path)
+        let owner = try #require(SyncRootOwner(siteID: site.id, userID: 7))
+        _ = try await database.bindRoot(id: rootID, owner: owner)
         seeds.database = database
         seeds.rootID = rootID
+        // Without a folder nothing else says which courses are on: start with none.
+        if !withFolder { defaults.set([String](), forKey: EngineSettings.Key.enabledCourses) }
         let tokens = tokens
         let vault = CredentialVault(read: { _ in tokens.value }, write: { tokens.value = $0 })
         var makeBrowser: (@MainActor () -> RecmanBrowsing)?
         if let browser { makeBrowser = { browser } }
-        return WeBeepAuthenticationController(testRootURL: sync, database: database, rootID: rootID, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: makeBrowser, site: site, language: language)
+        return WeBeepAuthenticationController(testRootURL: sync, database: database, rootID: withFolder ? rootID : nil, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: makeBrowser, site: site, language: language)
     }
 
     /// Signs `controller` in to the local Moodle as WeBeep user `userID` with `accountCourses`,
@@ -249,7 +257,7 @@ struct RecordingsMenuBarTests {
         let controller = try await signedIn(defaults: defaults)
         select([11], on: controller)
         #expect(lines(controller).count == 1)
-        controller.signOut()
+        await controller.signOut()
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
         await controller.recordings.settleSessionFile()
@@ -387,7 +395,7 @@ struct RecordingsMenuBarTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let defaults = MemoryCountingDefaults.isolated()
         try storeSummaries([analisi: analisiSummary], owner: 7, in: defaults)
-        let controller = try await signedIn(defaults: defaults)
+        let controller = try await signedIn(defaults: defaults, withFolder: false)
         select([11], on: controller)
         #expect(lines(controller).count == 1)
         if withController { _ = controller.recordings }
@@ -467,12 +475,10 @@ struct RecordingsMenuBarTests {
         #expect(controller.watchSummaries.isEmpty)
     }
 
-    /// The real restore path (`restoreScopes`, run at launch) is where `courseFolders` is filled,
+    /// The engine's course list is where `courseFolders` is filled,
     /// and nothing else rebuilds the menu afterwards: with saved summaries and renamed folders the
-    /// lines must show the folder names once the restore ends, and be rebuilt ONCE for the whole
-    /// restore, not once per course (quadratic at launch).
-    /// Mutations: drop the flush in `restoreScopes`' `defer` (the lines keep the WeBeep names);
-    /// drop the hold (`menuRebuildHolds += 1`: one rebuild per course).
+    /// lines must show the folder names once the list arrives, and be rebuilt ONCE for the whole
+    /// list, not once per course (quadratic at launch).
     @Test func restoringRenamedFoldersRebuildsTheMenuOnce() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
         let defaults = MemoryCountingDefaults.isolated()
@@ -481,14 +487,13 @@ struct RecordingsMenuBarTests {
         select([11, 12], on: controller)
         #expect(lines(controller) == ["FISICA — 3/10 · ~45 min", "ANALISI 2 — 12/30 · ~14 h"])
 
-        // Selecting queued scope writes; a first restore waits for them, so they can't land
-        // over the scopes seeded below.
-        try await controller.restoreScopesForTesting(controller.courses)
+        // Selecting queued scope writes: they must not land over the scopes seeded below.
+        await controller.settleCoursesForTesting()
         let database = try #require(seeds.database), rootID = try #require(seeds.rootID)
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 11, displayName: "058167 - ANALISI 2 [2026-27]", localFolder: "MAT Due", enabled: true))
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 12, displayName: "052499 - FISICA [2026-27]", localFolder: "FIS", enabled: true))
         let before = controller.menuRebuildCountForTesting
-        try await controller.restoreScopesForTesting(controller.courses)
+        await controller.loadEngineCoursesForTesting()
         #expect(controller.courseFolders[11] == "MAT Due" && controller.courseFolders[12] == "FIS")
         #expect(lines(controller) == ["FIS — 3/10 · ~45 min", "MAT Due — 12/30 · ~14 h"])
         #expect(controller.menuRebuildCountForTesting - before == 1, "one rebuild for the whole restore")
@@ -507,9 +512,7 @@ struct RecordingsMenuBarTests {
         #expect(lines(controller) == ["ANALISI 2 — 12/30 · ~14 h"])
         let analisiCourse = try #require(controller.courses.first { $0.id == 11 })
         controller.renameFolder(for: analisiCourse, to: "AN2")
-        for _ in 0..<3_000 where controller.renamingCourseID != nil || controller.courseFolders[11] == nil {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await controller.settleCoursesForTesting()
         #expect(controller.courseFolders[11] == "AN2")
         #expect(lines(controller) == ["AN2 — 12/30 · ~14 h"])
     }
@@ -749,7 +752,11 @@ struct RecordingsMenuBarTests {
         MoodleRecordingProtocol.setUserID(token: tokens.value, 9)
         await controller.validateConnection()?.value
         #expect(controller.recordingsOwnerUserID == 9)
-        #expect(controller.courses.count == accountCourses.count, "the course list wasn't touched")
+        // 7's list is not shown as 9's (#581); the engine asks again by itself only while the list is on screen.
+        #expect(controller.courses.isEmpty)
+        controller.loadCourses()
+        await controller.waitForCourseLoadForTesting()
+        #expect(controller.courses.count == accountCourses.count)
         let restored = try #require(controller.watchSummaries[analisi])
         let expected = summary(next: lecture("a"))
         #expect(restored.done == expected.done && restored.total == expected.total && restored.remainingMinutes == expected.remainingMinutes && restored.unknownDurationCount == expected.unknownDurationCount)
@@ -800,11 +807,14 @@ struct RecordingsMenuBarTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let (controller, browser, _, pages, _) = try await clickSetup()
         select([], on: controller)
-        controller.setCoursesForTesting([
-            course(20, "058167 - ANALISI 2 [2026-27]"),
-            course(21, "058167 - ANALISI 2 (sezione B) [2026-27]"),
-            course(22, "058167 - ANALISI 2 (sezione C) [2026-27]"),
+        // Moodle's list, as the engine takes a selection only for a course it knows.
+        MoodleRecordingProtocol.setCourses(token: tokens.value, courses: [
+            (20, "058167 - ANALISI 2 [2026-27]"),
+            (21, "058167 - ANALISI 2 (sezione B) [2026-27]"),
+            (22, "058167 - ANALISI 2 (sezione C) [2026-27]"),
         ])
+        controller.loadCourses()
+        await controller.waitForCourseLoadForTesting()
         select([21, 22], on: controller)
         let target = try #require(target(controller))
         #expect(target.courseID == 21, "the menu shows the first synced section")

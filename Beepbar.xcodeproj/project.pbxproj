@@ -42,6 +42,28 @@
 		B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4640000000000000000000E /* EngineRootAccessAdapter.swift */; };
 		B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000010 /* EngineNetworkAdapter.swift */; };
 		B46400000000000000000011 /* EngineHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000012 /* EngineHost.swift */; };
+		B46600000000000000000161 /* LinkedRecordingsRelay.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000162 /* LinkedRecordingsRelay.swift */; };
+		B46600000000000000000151 /* SyncProgressStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000152 /* SyncProgressStore.swift */; };
+		B46600000000000000000141 /* WeBeepAuthenticationController+TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000142 /* WeBeepAuthenticationController+TestSupport.swift */; };
+		B46600000000000000000131 /* WeBeepAuthenticationController+TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000132 /* WeBeepAuthenticationController+TestSupport.swift */; };
+		B46600000000000000000121 /* CourseColorChoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000122 /* CourseColorChoices.swift */; };
+		B46600000000000000000111 /* RecordingMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000112 /* RecordingMenu.swift */; };
+		B46600000000000000000101 /* RootFolderActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000102 /* RootFolderActions.swift */; };
+		B466000000000000000000F1 /* SyncRuns.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000F2 /* SyncRuns.swift */; };
+		B466000000000000000000E1 /* NotificationDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000E2 /* NotificationDelivery.swift */; };
+		B466000000000000000000D1 /* AccountSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000D2 /* AccountSession.swift */; };
+		B466000000000000000000C1 /* ConflictChoices.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000C2 /* ConflictChoices.swift */; };
+		B466000000000000000000B1 /* CourseFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000B2 /* CourseFiles.swift */; };
+		B466000000000000000000A1 /* AppLaunch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B466000000000000000000A2 /* AppLaunch.swift */; };
+		B46600000000000000000091 /* RecordingsHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000092 /* RecordingsHost.swift */; };
+		B46600000000000000000081 /* AppTermination.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000082 /* AppTermination.swift */; };
+		B46600000000000000000071 /* RecordingsFollowUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000072 /* RecordingsFollowUp.swift */; };
+		B46600000000000000000061 /* MenuBarPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000062 /* MenuBarPresenter.swift */; };
+		B46600000000000000000051 /* TerminalService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000052 /* TerminalService.swift */; };
+		B46600000000000000000041 /* BackgroundSyncScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000042 /* BackgroundSyncScheduler.swift */; };
+		B46600000000000000000031 /* AppPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000032 /* AppPreferences.swift */; };
+		B46600000000000000000021 /* MenuBarTypes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000022 /* MenuBarTypes.swift */; };
+		B46600000000000000000011 /* LoginWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46600000000000000000012 /* LoginWindow.swift */; };
 		B46400000000000000000013 /* EngineViewState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B46400000000000000000014 /* EngineViewState.swift */; };
 		A10000000000000000000008 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* Sparkle */; };
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
@@ -168,6 +190,28 @@
 		B4640000000000000000000E /* EngineRootAccessAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineRootAccessAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000010 /* EngineNetworkAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineNetworkAdapter.swift; sourceTree = "<group>"; };
 		B46400000000000000000012 /* EngineHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineHost.swift; sourceTree = "<group>"; };
+		B46600000000000000000162 /* LinkedRecordingsRelay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedRecordingsRelay.swift; sourceTree = "<group>"; };
+		B46600000000000000000152 /* SyncProgressStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncProgressStore.swift; sourceTree = "<group>"; };
+		B46600000000000000000142 /* WeBeepAuthenticationController+TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeBeepAuthenticationController+TestSupport.swift"; sourceTree = "<group>"; };
+		B46600000000000000000132 /* WeBeepAuthenticationController+TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "WeBeepAuthenticationController+TestSupport.swift"; sourceTree = "<group>"; };
+		B46600000000000000000122 /* CourseColorChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseColorChoices.swift; sourceTree = "<group>"; };
+		B46600000000000000000112 /* RecordingMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingMenu.swift; sourceTree = "<group>"; };
+		B46600000000000000000102 /* RootFolderActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootFolderActions.swift; sourceTree = "<group>"; };
+		B466000000000000000000F2 /* SyncRuns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncRuns.swift; sourceTree = "<group>"; };
+		B466000000000000000000E2 /* NotificationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDelivery.swift; sourceTree = "<group>"; };
+		B466000000000000000000D2 /* AccountSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountSession.swift; sourceTree = "<group>"; };
+		B466000000000000000000C2 /* ConflictChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConflictChoices.swift; sourceTree = "<group>"; };
+		B466000000000000000000B2 /* CourseFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CourseFiles.swift; sourceTree = "<group>"; };
+		B466000000000000000000A2 /* AppLaunch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLaunch.swift; sourceTree = "<group>"; };
+		B46600000000000000000092 /* RecordingsHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsHost.swift; sourceTree = "<group>"; };
+		B46600000000000000000082 /* AppTermination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppTermination.swift; sourceTree = "<group>"; };
+		B46600000000000000000072 /* RecordingsFollowUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsFollowUp.swift; sourceTree = "<group>"; };
+		B46600000000000000000062 /* MenuBarPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPresenter.swift; sourceTree = "<group>"; };
+		B46600000000000000000052 /* TerminalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalService.swift; sourceTree = "<group>"; };
+		B46600000000000000000042 /* BackgroundSyncScheduler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundSyncScheduler.swift; sourceTree = "<group>"; };
+		B46600000000000000000032 /* AppPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppPreferences.swift; sourceTree = "<group>"; };
+		B46600000000000000000022 /* MenuBarTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarTypes.swift; sourceTree = "<group>"; };
+		B46600000000000000000012 /* LoginWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginWindow.swift; sourceTree = "<group>"; };
 		B46400000000000000000014 /* EngineViewState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineViewState.swift; sourceTree = "<group>"; };
 		A100000000000000000000A1 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
 		A1000000000000000000F302 /* PagesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PagesModel.swift; sourceTree = "<group>"; };
@@ -340,6 +384,28 @@
 				B4640000000000000000000E /* EngineRootAccessAdapter.swift */,
 				B46400000000000000000010 /* EngineNetworkAdapter.swift */,
 				B46400000000000000000012 /* EngineHost.swift */,
+				B46600000000000000000162 /* LinkedRecordingsRelay.swift */,
+				B46600000000000000000152 /* SyncProgressStore.swift */,
+				B46600000000000000000142 /* WeBeepAuthenticationController+TestSupport.swift */,
+				B46600000000000000000132 /* WeBeepAuthenticationController+TestSupport.swift */,
+				B46600000000000000000122 /* CourseColorChoices.swift */,
+				B46600000000000000000112 /* RecordingMenu.swift */,
+				B46600000000000000000102 /* RootFolderActions.swift */,
+				B466000000000000000000F2 /* SyncRuns.swift */,
+				B466000000000000000000E2 /* NotificationDelivery.swift */,
+				B466000000000000000000D2 /* AccountSession.swift */,
+				B466000000000000000000C2 /* ConflictChoices.swift */,
+				B466000000000000000000B2 /* CourseFiles.swift */,
+				B466000000000000000000A2 /* AppLaunch.swift */,
+				B46600000000000000000092 /* RecordingsHost.swift */,
+				B46600000000000000000082 /* AppTermination.swift */,
+				B46600000000000000000072 /* RecordingsFollowUp.swift */,
+				B46600000000000000000062 /* MenuBarPresenter.swift */,
+				B46600000000000000000052 /* TerminalService.swift */,
+				B46600000000000000000042 /* BackgroundSyncScheduler.swift */,
+				B46600000000000000000032 /* AppPreferences.swift */,
+				B46600000000000000000022 /* MenuBarTypes.swift */,
+				B46600000000000000000012 /* LoginWindow.swift */,
 				B46400000000000000000014 /* EngineViewState.swift */,
 				A100000000000000000000A1 /* DesignSystem.swift */,
 				A1000000000000000000F302 /* PagesModel.swift */,
@@ -556,6 +622,28 @@
 				B4640000000000000000000D /* EngineRootAccessAdapter.swift in Sources */,
 				B4640000000000000000000F /* EngineNetworkAdapter.swift in Sources */,
 				B46400000000000000000011 /* EngineHost.swift in Sources */,
+				B46600000000000000000161 /* LinkedRecordingsRelay.swift in Sources */,
+				B46600000000000000000151 /* SyncProgressStore.swift in Sources */,
+				B46600000000000000000141 /* WeBeepAuthenticationController+TestSupport.swift in Sources */,
+				B46600000000000000000131 /* WeBeepAuthenticationController+TestSupport.swift in Sources */,
+				B46600000000000000000121 /* CourseColorChoices.swift in Sources */,
+				B46600000000000000000111 /* RecordingMenu.swift in Sources */,
+				B46600000000000000000101 /* RootFolderActions.swift in Sources */,
+				B466000000000000000000F1 /* SyncRuns.swift in Sources */,
+				B466000000000000000000E1 /* NotificationDelivery.swift in Sources */,
+				B466000000000000000000D1 /* AccountSession.swift in Sources */,
+				B466000000000000000000C1 /* ConflictChoices.swift in Sources */,
+				B466000000000000000000B1 /* CourseFiles.swift in Sources */,
+				B466000000000000000000A1 /* AppLaunch.swift in Sources */,
+				B46600000000000000000091 /* RecordingsHost.swift in Sources */,
+				B46600000000000000000081 /* AppTermination.swift in Sources */,
+				B46600000000000000000071 /* RecordingsFollowUp.swift in Sources */,
+				B46600000000000000000061 /* MenuBarPresenter.swift in Sources */,
+				B46600000000000000000051 /* TerminalService.swift in Sources */,
+				B46600000000000000000041 /* BackgroundSyncScheduler.swift in Sources */,
+				B46600000000000000000031 /* AppPreferences.swift in Sources */,
+				B46600000000000000000021 /* MenuBarTypes.swift in Sources */,
+				B46600000000000000000011 /* LoginWindow.swift in Sources */,
 				B46400000000000000000013 /* EngineViewState.swift in Sources */,
 				A100000000000000000000A0 /* DesignSystem.swift in Sources */,
 				A1000000000000000000F301 /* PagesModel.swift in Sources */,

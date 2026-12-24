@@ -332,8 +332,11 @@ import Testing
     @Test func aManualSyncWithAnEmptyListLoadsItThenFollowsUpForced() async throws {
         let harness = try await Harness()
         defer { harness.remove() }
-        harness.controller.forgetCourseListForTesting()
+        // A new sign-in forgets the list, app and engine; its load fails, so the list stays empty.
+        MoodleRecordingProtocol.setMalformedCourseLists(token: harness.token, true)
+        await harness.controller.completeLoginForTesting(moodleLoginCallback(token: harness.token))
         #expect(harness.controller.courses.isEmpty)
+        MoodleRecordingProtocol.setMalformedCourseLists(token: harness.token, false)
 
         harness.controller.synchronizeNow()
         guard await harness.waitForCalls(1) else {
@@ -420,15 +423,21 @@ import Testing
         #expect(harness.seam.calls.allSatisfy { $0.keys == [Self.key] && $0.force })
     }
 
-    /// The folder changes while the run's notification still waits for macOS: the old folder's run
-    /// must leave no follow-up behind.
+    /// The follow-up starts at the run's end, not after its notification (#464): the folder changes
+    /// while macOS still holds the notification and the old run's refresh is running, which must
+    /// publish nothing.
     @Test func changingTheRootWhileNotificationWaitsRetiresTheOldRunFollowUp() async throws {
         let harness = try await Harness(scripted: true)
         defer { harness.remove() }
         let runner = try #require(harness.runner)
         harness.center.holdAuthorization(fromCall: 1)
         defer { harness.center.releaseAuthorization() }
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release() }
+        harness.seam.gate = gate
         #expect(await harness.controller.syncForTesting(runner, result: ScriptedSyncRunner.progress(added: 1)))
+        guard await Self.waitUntilWaiting(gate, "the old run's follow-up did not start") else { return }
+        let followUp = try #require(harness.controller.recordingsFollowUpForTesting)
         let newRoot = harness.root.appending(path: "new-root", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
         await harness.controller.useRootForTesting(newRoot)
@@ -436,8 +445,10 @@ import Testing
         #expect(harness.controller.enabledCourseIDs == [1])
 
         harness.center.releaseAuthorization()
+        gate.release()
+        await followUp.value
         await harness.controller.settleRunsForTesting()
-        #expect(harness.seam.calls.isEmpty)
+        #expect(harness.seam.calls.count == 1)
         #expect(harness.controller.lastRecordingsOutcome == nil)
     }
 

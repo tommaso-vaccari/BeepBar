@@ -80,6 +80,10 @@ struct PlaybackRuntime {
     var duration: TimeInterval?
     var player: URL?
     var episode: PlaybackEpisode?
+    /// The first number given to this lecture: its player can close while the engine gives it another.
+    var firstStream: UInt64
+    /// Where the stream was told to start, until it plays: a player that is not there yet stands at 0, and that is no place.
+    var awaitedStart: TimeInterval?
 }
 
 extension BeepbarEngine {
@@ -95,9 +99,13 @@ extension BeepbarEngine {
         case .needsSignIn: if manual == nil { return .rejected(.state) }
         case .ready: break
         }
-        leavePlayback()
-        recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity)
+        // Play again on the same lecture does not end it.
+        let isSame = recordingsRuntime.playback?.identity == identity
+        let session = isSame ? recordingsRuntime.playback?.session : nil
+        leavePlayback(closes: !isSame)
         recordingsRuntime.streams += 1
+        recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity, firstStream: recordingsRuntime.streams)
+        if let session { recordingsRuntime.playback?.session = session }
         state.recordings.playback = PlaybackSnapshot(
             lessonID: identity, courseID: manual?.courseID ?? courseID, title: RecmanPresentation.title(recording), streamID: recordingsRuntime.streams)
         findStream(at: nil)
@@ -106,9 +114,12 @@ extension BeepbarEngine {
 
     /// `true`: something on screen changed. The place of a playing lecture is kept in memory only.
     func report(_ report: PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?) -> Bool {
-        guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback, shown.streamID == streamID else { return false }
+        guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback,
+              report == .closed ? (playback.firstStream...shown.streamID).contains(streamID) : shown.streamID == streamID else { return false }
         if let duration, duration.isFinite, duration > 0 { playback.duration = duration }
-        let isKnown = position.isFinite && position >= 0
+        var isKnown = position.isFinite && position >= 0 && shown.phase != .opening
+        if report != .playing, let start = playback.awaitedStart, position < start { isKnown = false }
+        if isKnown { playback.awaitedStart = nil }
         if isKnown { playback.position = position }
         switch report {
         case .playing:
@@ -129,18 +140,17 @@ extension BeepbarEngine {
             checkpoint(closes: false)
         case .closed:
             recordingsRuntime.playback = playback
-            leavePlayback()
+            leavePlayback(closes: true)
         }
         return true
     }
 
     /// `position` nil: it never started.
     func playbackFailed(_ cause: PlaybackFailureCause, streamID: UInt64, position: TimeInterval?) -> CourseOutcome {
-        // A dead player can fail again while its recovery is on the way.
-        guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback, shown.streamID == streamID, shown.phase == .ready else {
-            return CourseOutcome()
-        }
-        guard let position, position.isFinite, position >= 0 else {
+        // A dead player can fail again while its recovery is on the way. One that was stopped can have gone on by itself.
+        guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback, shown.streamID == streamID,
+              shown.phase == .ready || shown.phase == .stopped, shown.stream != nil else { return CourseOutcome() }
+        guard let reported = position, reported.isFinite, reported >= 0 else {
             openInBrowser()
             return CourseOutcome()
         }
@@ -148,20 +158,24 @@ extension BeepbarEngine {
         if cause == .stale || playback.episode?.studentPaused == true { playback.episode = nil }
         let episode = playback.episode ?? PlaybackEpisode(startedAt: now)
         playback.episode = episode
+        let position = max(reported, playback.awaitedStart ?? 0)
         playback.position = position
         recordingsRuntime.playback = playback
         checkpoint(closes: false)
-        if episode.mayRetry(cause, now: now) { recover(at: position) } else { openInBrowser() }
+        // A search would take the sign-in's browser and end it.
+        if state.recordings.access == .signingIn { stopPlayback(Self.signInToPlay) }
+        else if episode.mayRetry(cause, now: now) { recover(at: position) } else { openInBrowser() }
         return CourseOutcome()
     }
 
     // MARK: The place
 
-    /// The lecture leaves the player, whatever the reason: its place is saved, a search for its stream ends.
-    func leavePlayback() {
+    /// The lecture leaves the player: its place is saved, a search for its stream ends.
+    /// `closes`: by the student's choice, which completes a lecture near its end. Quitting does not.
+    func leavePlayback(closes: Bool) {
         guard recordingsRuntime.playback != nil else { state.recordings.playback = nil; return }
         let phase = state.recordings.playback?.phase
-        if recordingsRuntime.playback?.position != nil { checkpoint(closes: true) }
+        if recordingsRuntime.playback?.position != nil { checkpoint(closes: closes) }
         recordingsRuntime.playback = nil
         state.recordings.playback = nil
         recordingsRuntime.retry?.cancel()
@@ -169,6 +183,8 @@ extension BeepbarEngine {
         if phase == .opening || phase == .recovering, recordingsRuntime.isFindingStream { resumeLists(interruptRecordings()) }
     }
 
+    /// The place is saved at once. The progress goes through the history, and unlike on the Mac a write that fails is
+    /// not kept for later: it is shown as a problem of the course, and the next checkpoint writes where the student is.
     private func checkpoint(closes: Bool) {
         guard var playback = recordingsRuntime.playback, let position = playback.position, let owner = recordingsRuntime.identity?.owner else { return }
         if let fraction = playback.fraction { playback.session.observe(fraction) }
@@ -251,7 +267,7 @@ extension BeepbarEngine {
             guard epoch == recordingsRuntime.epoch else { return }
             if let player = stream.player { recordingsRuntime.links.store(player, owner: owner, identity: identity, now: platform.clock.now()) }
             show(stream, startAt: position ?? RecordingPlaybackProgress.startAt(stored: resumePoints(owner: owner).position(for: identity)))
-            if state.recordings.access == .ready { await saveRecordingsSession(browser, epoch: epoch) }
+            if state.recordings.access == .ready, recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }
             let failure = error as? RecmanStreamFailure
@@ -281,6 +297,10 @@ extension BeepbarEngine {
         recordingsRuntime.playback?.player = stream.player
         recordingsRuntime.playback?.episode?.resumedFrom = nil
         recordingsRuntime.playback?.duration = playback.duration ?? stream.duration
+        recordingsRuntime.playback?.awaitedStart = startAt
+        if let start = RecordingWatchProgress.fraction(position: startAt ?? 0, playerDuration: stream.duration, archiveMinutes: playback.recording.minutes) {
+            recordingsRuntime.playback?.session.observe(start)
+        }
         recordingsRuntime.streams += 1
         state.recordings.playback?.phase = .ready
         state.recordings.playback?.streamID = recordingsRuntime.streams
@@ -316,7 +336,8 @@ extension BeepbarEngine {
             if let position, let episode = playback.episode, episode.mayRetry(.recoverable, now: platform.clock.now()) {
                 recover(at: position)
                 publish([.recordings], rejection: nil)
-            } else { stopPlayback(RecordingsProblem.unavailable.message) }
+            } else if let link = playback.player, position != nil { showBrowserLink(link) }
+            else { stopPlayback(RecordingsProblem.unavailable.message) }
         case .needsEmail: stopPlayback(RecordingsProblem.playbackUnavailable.message)
         default:
             if let owner = recordingsRuntime.identity?.owner { recordingsRuntime.links.discard(owner: owner, identity: playback.identity) }
@@ -327,7 +348,9 @@ extension BeepbarEngine {
                 showBrowserLink(link)
             } catch {
                 guard epoch == recordingsRuntime.epoch else { return }
-                stopPlayback(RecordingsProblem(error).message)
+                guard error as? RecmanBrowserError == .needsSignIn else { return stopPlayback(RecordingsProblem(error).message) }
+                stopPlayback(Self.signInToPlay)
+                sessionLapsed()
             }
         }
     }

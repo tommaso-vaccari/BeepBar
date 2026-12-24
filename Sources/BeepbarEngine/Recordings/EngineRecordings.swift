@@ -25,6 +25,8 @@ struct RecordingsRuntime {
     /// Work of an earlier epoch that has been told to end.
     var retired: Task<Void, Never>?
     var browser: (any RecordingsBrowser)?
+    /// It was opened with the saved Polimi session, or the user signed in there: only then its cookies are one.
+    var browserHasSession = false
     /// The browser that was told to go.
     var closing: Task<Void, Never>?
     var cacheLoaded = false
@@ -142,7 +144,7 @@ extension BeepbarEngine {
     }
 
     func stopRecordings() async {
-        leavePlayback()
+        leavePlayback(closes: false)
         recordingsRuntime.followUp?.cancel()
         stopRecordingsWork()
         await settleRecordings()
@@ -173,18 +175,23 @@ extension BeepbarEngine {
     /// is somebody else. The Watchlist and the added lessons stay, under their own account.
     /// Called before the engine forgets the account itself.
     func forgetRecordings() {
-        let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity)
-        forgetRecordings(owner: recordingsRuntime.lastOwner ?? verified.flatMap { $0.siteID == MoodleSite.polimi.id ? Int($0.userID) : nil })
+        forgetRecordings(owner: recordingsOwner)
     }
 
-    private func forgetRecordings(owner: Int?) {
+    private var recordingsOwner: Int? {
+        recordingsRuntime.lastOwner ?? storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity)
+            .flatMap { $0.siteID == MoodleSite.polimi.id ? Int($0.userID) : nil }
+    }
+
+    /// `keepsPlaces`: they belong to the account, not to the switch.
+    private func forgetRecordings(owner: Int?, keepsPlaces: Bool = false) {
         guard let recordings = platform.recordings else { return }
         let settings = platform.settings
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
         settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         settings.set(nil, for: RecordingsKey.summaries)
-        settings.set(nil, for: RecordingsKey.resume)
+        if !keepsPlaces { settings.set(nil, for: RecordingsKey.resume) }
         let namespace = UUID()
         let previous = recordingsHistory()
         settings.set(.string(namespace.uuidString), for: RecordingsKey.historyNamespace)
@@ -295,7 +302,7 @@ extension BeepbarEngine {
         case .addLesson(let link, let title, let courseID): return addLesson(link: link, title: title, courseID: courseID)
         case .deleteLesson(let id):
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
-            if recordingsRuntime.playback?.identity == id { leavePlayback() }
+            if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
             return changeAdded { $0.remove(id: lesson.id) }
         case .play(let id, let courseID): return play(id, courseID: courseID)
         case .report(let kind, let stream, let position, let duration): _ = report(kind, streamID: stream, position: position, duration: duration)
@@ -329,8 +336,9 @@ extension BeepbarEngine {
             reconcileRecordings()
             return beginRecordingsSignIn()
         }
+        leavePlayback(closes: true)
         platform.settings.set(.bool(false), for: RecordingsKey.enabled)
-        forgetRecordings()
+        forgetRecordings(owner: recordingsOwner, keepsPlaces: true)
         reconcileRecordings()
         return CourseOutcome()
     }
@@ -353,9 +361,9 @@ extension BeepbarEngine {
         // The saved session has just been refused: trying it again would only cost time.
         let isFresh = state.recordings.access == .needsSignIn
         stopLoading()
-        let wasFinding = recordingsRuntime.isFindingStream
         stopRecordingsWork()
-        if wasFinding { stopPlayback(Self.signInToPlay) }
+        // Also between two attempts, when nothing is being asked: the next one has just been cancelled.
+        if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { stopPlayback(Self.signInToPlay) }
         state.recordings.access = .signingIn
         state.recordings.signInProblem = nil
         startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
@@ -375,6 +383,7 @@ extension BeepbarEngine {
         }
         guard epoch == recordingsRuntime.epoch else { return }
         state.recordings.access = .ready
+        recordingsRuntime.browserHasSession = true
         await saveRecordingsSession(browser, epoch: epoch)
         guard epoch == recordingsRuntime.epoch else { return }
         queueRecordings(selectedArchives, force: true)
@@ -397,6 +406,7 @@ extension BeepbarEngine {
         let browser = await recordings.makeBrowser()
         guard epoch == recordingsRuntime.epoch else { await browser.close(); return nil }
         recordingsRuntime.browser = browser
+        recordingsRuntime.browserHasSession = !cookies.isEmpty
         await browser.open(cookies: cookies)
         return epoch == recordingsRuntime.epoch ? browser : nil
     }
@@ -431,6 +441,8 @@ extension BeepbarEngine {
         guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return }
         let vaultEpoch = vault.epoch
         let cookies = await browser.cookies()
+        // After a page that needed the session there are some: none means that the host did not answer.
+        guard !cookies.isEmpty else { return }
         // The vault refuses by itself what was discarded meanwhile; this only spares it the work.
         guard epoch == recordingsRuntime.epoch else { return }
         switch await vault.save(cookies, ownerUserID: owner, email: nil, keepingFileEmail: true, epoch: vaultEpoch, now: platform.clock.now()).value {

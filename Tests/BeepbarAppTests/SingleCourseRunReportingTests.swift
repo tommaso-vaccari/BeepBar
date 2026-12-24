@@ -39,6 +39,9 @@ import Testing
 
         let successful = await controller.terminalResponse(["sync", "--wait"])
         try #require(successful.exitCode == 0)
+        // The engine confirmed the folder during that run, with a URL that ends in "/": still the same
+        // folder, so the run kept its history.
+        #expect(controller.rootURL == root)
         let previousTime = controller.lastSuccessfulTimestampForTesting()
         try #require(previousTime > 0)
         let summaryKey = "io.github.tvaccari.beepbar.last-successful-summary.v1." + rootID.uuidString

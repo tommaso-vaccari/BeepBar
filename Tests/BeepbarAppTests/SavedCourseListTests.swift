@@ -230,6 +230,7 @@ import BeepbarEngine
         controller.setCourse(selected, enabled: true)
         // The engine runs a tick only for a wanted schedule; the system never fires one otherwise.
         controller.setAutomaticSync(enabled: true)
+        await controller.settleEngineForTesting()
         MoodleRecordingProtocol.holdCourseLists(token: a)
         let run = Task { await controller.runAutomaticSyncForTesting() }
         try await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: a) == 1 }
@@ -423,6 +424,8 @@ import BeepbarEngine
 
         let relaunched = install.launch(token: token)
         await relaunched.refreshOnWindowOpen().value
+        // The saved list is read beside the request, which can fail first.
+        try await waitUntil { relaunched.courseListFreshness != .unknown }
         #expect(relaunched.courses.map(\.id) == [1, 2])
         guard case .saved = relaunched.courseListFreshness else {
             Issue.record("Offline, the saved list was not kept as saved: \(relaunched.courseListFreshness)")

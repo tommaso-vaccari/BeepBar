@@ -664,6 +664,9 @@ enum AccountState: Equatable {
         let state = engineHost.viewState
         var url = state.rootURL
         if url != nil, url == missingRootAtLaunch, state.rootAuthorization != .authorized { url = nil }
+        // `URL` tells "/x" from "/x/", and which one a path gives depends on whether the folder was there
+        // when it was read. The same folder must not pass for a new one: that drops the run in progress.
+        if let rootURL, url?.path == rootURL.path { url = rootURL }
         if rootAuthorization != state.rootAuthorization { rootAuthorization = state.rootAuthorization }
         guard url != rootURL || state.rootID != rootID else { return }
         let moved = url != rootURL

@@ -31,6 +31,8 @@ extension WeBeepAuthenticationController {
     func completeLoginForTesting(_ callback: URL, polimiCookies: [HTTPCookie] = []) async {
         await completeLogin(.success(callback), polimiCookies: polimiCookies)?.value
         await courseLoadTaskForTesting?.value
+        // The engine may have asked for the list first: `loadCourses` then starts no task of its own.
+        await engineHost.finishCourseRefresh()
     }
 
     /// The prototype's sample (NAML, AMSC, PC, NMPDE, QP synced; two not; last sync at 10:42), for

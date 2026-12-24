@@ -4,7 +4,7 @@
 
 - An agent using the command line can ask to enrol you in a course: nothing happens until you confirm in BeepBar. To leave a course, BeepBar only opens the site's page and you click there.
 - The Watchlist shows roughly how much time you still have to watch.
-- With "Allow agents" turned on in Settings (off by default), an AI assistant can use the `beepbar` command to search courses, list and download their material and manage sync.
+- With "Allow agents" turned on in Settings (off by default), an AI assistant can use the `beepbar` command to search courses, list and download their material, manage sync and open a lecture in the player.
 - The materials folder now belongs to the account it was set up with. If another account, or a folder BeepBar cannot confirm, is in use, BeepBar says so in the menu bar panel and in Settings, asks what to do and changes nothing until you answer.
 - Every sync checks your course list on Moodle before it starts.
 - An operation interrupted by a quit or a crash is now completed only after Moodle has confirmed your account, also if BeepBar starts offline. Until then BeepBar writes nothing in the materials folder.

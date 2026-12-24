@@ -12,7 +12,8 @@
     "files",
     "materials",
     "targetLessonId",
-    "markTargetLessonId"
+    "markTargetLessonId",
+    "recordings"
   ],
   "properties": {
     "schemaVersion": {
@@ -113,6 +114,67 @@
         "string",
         "null"
       ]
+    },
+    "recordings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "isEnabled",
+        "access",
+        "hasArchive",
+        "isListed",
+        "isLoading",
+        "problem",
+        "updatedAt",
+        "canAddLessons",
+        "canMarkAll",
+        "allDone"
+      ],
+      "properties": {
+        "isEnabled": {
+          "type": "boolean"
+        },
+        "access": {
+          "type": "string",
+          "enum": [
+            "off",
+            "ready",
+            "signingIn",
+            "needsSignIn"
+          ]
+        },
+        "hasArchive": {
+          "type": "boolean"
+        },
+        "isListed": {
+          "type": "boolean"
+        },
+        "isLoading": {
+          "type": "boolean"
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "updatedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "canAddLessons": {
+          "type": "boolean"
+        },
+        "canMarkAll": {
+          "type": "boolean"
+        },
+        "allDone": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "$defs": {

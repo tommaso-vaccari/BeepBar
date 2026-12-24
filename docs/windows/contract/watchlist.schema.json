@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WATCHLIST (schemaVersion 1)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "generation",
+    "isEnabled",
+    "access",
+    "signInProblem",
+    "problem",
+    "canEdit",
+    "canAddLessons",
+    "remainingText",
+    "lessons"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "isEnabled": {
+      "type": "boolean"
+    },
+    "access": {
+      "type": "string",
+      "enum": [
+        "off",
+        "ready",
+        "signingIn",
+        "needsSignIn"
+      ]
+    },
+    "signInProblem": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "problem": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "canEdit": {
+      "type": "boolean"
+    },
+    "canAddLessons": {
+      "type": "boolean"
+    },
+    "remainingText": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lessons": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/watchlistLesson"
+      }
+    }
+  },
+  "$defs": {
+    "watchlistLesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "lesson",
+        "courseId",
+        "courseName",
+        "group",
+        "addedAt",
+        "isUnavailable",
+        "canLeave"
+      ],
+      "properties": {
+        "lesson": {
+          "$ref": "#/$defs/lesson"
+        },
+        "courseId": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "courseName": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string",
+          "enum": [
+            "continuing",
+            "queued",
+            "added"
+          ]
+        },
+        "addedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "isUnavailable": {
+          "type": "boolean"
+        },
+        "canLeave": {
+          "type": "boolean"
+        }
+      }
+    },
+    "lesson": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "courseId",
+        "number",
+        "title",
+        "kind",
+        "date",
+        "minutes",
+        "fraction",
+        "isDone",
+        "isNew",
+        "checkboxVisible",
+        "checkboxEnabled",
+        "inWatchlist",
+        "progress"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "courseId": {
+          "type": "integer"
+        },
+        "number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "minutes": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fraction": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "isDone": {
+          "type": "boolean"
+        },
+        "isNew": {
+          "type": "boolean"
+        },
+        "checkboxVisible": {
+          "type": "boolean"
+        },
+        "checkboxEnabled": {
+          "type": "boolean"
+        },
+        "inWatchlist": {
+          "type": "boolean"
+        },
+        "progress": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    }
+  }
+}

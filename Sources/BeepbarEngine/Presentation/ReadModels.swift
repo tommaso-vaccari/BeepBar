@@ -3,7 +3,7 @@ import Foundation
 
 /// The numeric ids of `docs/windows-c-api.md` (fixed, append-only).
 public enum ReadModelID: Int32, CaseIterable, Sendable {
-    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications
+    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications, organize, moduleFolders, root, watchlist, playback
 
     /// The directory and schema name under `docs/windows/contract`.
     public var name: String {
@@ -19,6 +19,11 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
         case .pendingChoices: "pendingChoices"
         case .tour: "tour"
         case .notifications: "notifications"
+        case .organize: "organize"
+        case .moduleFolders: "moduleFolders"
+        case .root: "root"
+        case .watchlist: "watchlist"
+        case .playback: "playback"
         }
     }
 }
@@ -39,19 +44,27 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// snapshot's.
 public enum ReadModels {
     /// `nil` only for `.course` with an unknown id (the C layer answers `NOT_FOUND`).
-    public static func build(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> ReadModelJSON? {
+    /// `inputs` is worked out only for the models that use it: SYNC_STATUS is read at every step of a sync.
+    public static func build(
+        _ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: @autoclosure () -> PresentationInputs = PresentationInputs()
+    ) -> ReadModelJSON? {
         switch model {
-        case .home: home(snapshot, inputs)
-        case .courses: courses(snapshot, inputs)
-        case .course: course(arg, snapshot, inputs)
-        case .news: news(snapshot, inputs)
+        case .home: home(snapshot, inputs())
+        case .courses: courses(snapshot, inputs())
+        case .course: course(arg, snapshot, inputs())
+        case .news: news(snapshot, inputs())
         case .settings: settings(snapshot)
-        case .tray: tray(snapshot, inputs)
+        case .tray: tray(snapshot, inputs())
         case .syncStatus: syncStatus(snapshot)
-        case .account: account(snapshot, inputs)
+        case .account: account(snapshot, inputs())
         case .pendingChoices: pendingChoices(snapshot)
         case .tour: tour(snapshot)
-        case .notifications: notifications(snapshot, inputs)
+        case .notifications: notifications(snapshot, inputs())
+        case .organize: organize(snapshot)
+        case .moduleFolders: moduleFolders(snapshot)
+        case .root: root(snapshot)
+        case .watchlist: watchlist(snapshot)
+        case .playback: playback(snapshot)
         }
     }
 
@@ -70,6 +83,7 @@ public enum ReadModels {
             ("onboardingCompleted", .bool(v.onboardingCompleted)),
             ("credentialExpired", .bool(v.credentialExpired)),
             ("enabledCourseIds", .array(v.enabledCourses.sorted().map { .int($0) })),
+            ("recordings", recordingsSettings(s)),
         ])
     }
 
@@ -327,6 +341,7 @@ public enum ReadModels {
             ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
             ("lessons", .array(ordered.map { lessonJSON($0, gated: true) })),
             ("files", .array(files.map(materialJSON))), ("materials", materialsStatus(id, s)),
+            ("recordings", courseRecordings(id, s, ordered)),
         ])
     }
 
@@ -358,10 +373,7 @@ public enum ReadModels {
         var rows: [LessonInput] = []
         var newFiles: [(file: MaterialInput, course: Int64)] = []
         var recentFiles: [(file: MaterialInput, course: Int64)] = []
-        var nextLessons: [(course: CourseSnapshot, lesson: LessonInput)] = []
         var completed: [String] = []
-        var newCounts: [Int64: Int] = [:]
-        var toWatch: [Int64: Int] = [:]
     }
 
     // Port of `HomeModel.make` (no query, no `excluding`): the saved summary stands in for the lesson
@@ -385,10 +397,7 @@ public enum ReadModels {
             let total = saved?.total ?? ordered.count
             let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
             f.toWatchTotal += toWatch
-            f.newCounts[c.id] = left.filter(\.isNew).count + files.count
-            f.toWatch[c.id] = toWatch
             let next = saved == nil ? started ?? left.first : nil
-            if let next { f.nextLessons.append((c, next)) }
             let needsSignIn = inputs.needsPlaySignIn.contains(c.id)
             let playAction: String? = next == nil ? nil : (needsSignIn ? "signIn" : "play")
             let latestFile = files.max { $0.modified < $1.modified }
@@ -449,7 +458,11 @@ public enum ReadModels {
     }
 
     static func tray(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
-        let f = homeFacts(s, inputs)
+        let courses = s.courses.courses.filter(\.isEnabled).map { c in
+            (course: c, lessons: inputs.trayLessons[c.id], newFiles: (s.materials.files[c.id] ?? []).count { $0.state == .new })
+        }
+        let toWatch = courses.reduce(0) { $0 + ($1.lessons?.toWatch ?? 0) }
+        let isCounted = inputs.recordingsEnabled && inputs.trayUnknown.isEmpty && courses.contains { $0.lessons != nil }
         let phase = s.sync.phase
         let visible = visiblePause(s.sync.schedule, phase: phase, isActive: s.sync.isActive)
         let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !s.choices.items.isEmpty,
@@ -460,21 +473,22 @@ public enum ReadModels {
         let shell = ShellSyncState.resolve(.init(
             syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: s.choices.items.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
-            lessonsToWatch: inputs.recordingsEnabled ? f.toWatchTotal : nil))
-        let next = f.nextLessons.first.map { pair in
-            ReadModelJSON.object([("courseId", .int(pair.course.id)), ("lessonId", .string(pair.lesson.id)), ("number", .int(pair.lesson.number.map(Int64.init))), ("title", .string(pair.lesson.title))])
+            lessonsToWatch: isCounted ? toWatch : nil))
+        let next = courses.first { $0.lessons?.nextID != nil }.map { row in
+            ReadModelJSON.object([("courseId", .int(row.course.id)), ("lessonId", .string(row.lessons?.nextID)), ("number", .int(row.lessons?.nextNumber.map(Int64.init))),
+                                  ("title", .string(row.lessons?.nextTitle))])
         } ?? .null
         return .document(generation: s.generation, [
             ("icon", .string(icon.rawValue)), ("progress", progress.map { .number($0) } ?? .null),
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
-            ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(f.newFiles.count)),
-            ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
+            ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(courses.reduce(0) { $0 + $1.newFiles })),
+            ("toWatchTotal", .int(toWatch)), ("hoursTotal", .int(hours(fromMinutes: courses.reduce(0) { $0 + ($1.lessons?.minutes ?? 0) }))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
-            ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
-                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(c.hueIndex)),
-                         ("newCount", .int(f.newCounts[c.id] ?? 0)), ("toWatch", .int(f.toWatch[c.id] ?? 0))])
+            ("courses", .array(courses.map { row in
+                .object([("courseId", .int(row.course.id)), ("shortName", .string(row.course.shortName)), ("hueIndex", .int(row.course.hueIndex)),
+                         ("newCount", .int((row.lessons?.new ?? 0) + row.newFiles)), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
             })),
         ])
     }
@@ -507,6 +521,9 @@ public enum ReadModels {
                     ("options", .array(p.options.map { .string($0) })),
                 ])
             })),
+            ("resolvingId", .string(s.choices.resolvingID)), ("isRecovering", .bool(s.choices.isRecovering)),
+            ("hasPendingModuleMoves", .bool(s.choices.hasPendingModuleMoves)),
+            ("feedback", .string(s.choices.feedback?.text(for: s.language))),
         ])
     }
 

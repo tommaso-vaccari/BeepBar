@@ -125,5 +125,17 @@
       "text": "«lezione-1.pdf» nel Cestino · non verrà più scaricato",
       "depth": 2
     }
+  },
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "hasArchive": false,
+    "isListed": false,
+    "isLoading": false,
+    "problem": null,
+    "updatedAt": null,
+    "canAddLessons": false,
+    "canMarkAll": false,
+    "allDone": false
   }
 }

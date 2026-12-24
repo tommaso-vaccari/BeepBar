@@ -1,4 +1,4 @@
-import BeepbarCore
+@testable import BeepbarCore
 @testable import BeepbarEngine
 import Foundation
 
@@ -80,7 +80,19 @@ enum Fx {
         inputs.lessons = lessons
         inputs.recordingsEnabled = true
         inputs.lastSyncAt = ago(2)
+        count(&inputs)
         return inputs
+    }
+
+    /// The tray's counts, as the saved summaries of these lessons would give them.
+    static func count(_ inputs: inout PresentationInputs) {
+        inputs.trayLessons = Dictionary(grouping: inputs.lessons, by: \.courseID).mapValues { lessons in
+            let ordered = lessons.sorted(by: ReadModels.lessonOrder)
+            let left = ordered.filter { !$0.isDone }
+            let next = left.first { $0.fraction > 0 } ?? left.first
+            return TrayLessons(toWatch: left.count, minutes: ReadModels.minutesLeft(ordered), new: left.count { $0.isNew },
+                               nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title)
+        }
     }
 
     static var pendingHomeInputs: PresentationInputs {
@@ -125,6 +137,93 @@ enum Fx {
 
     static func entry(_ model: ReadModelID, _ state: String, arg: Int64 = 0, _ s: EngineSnapshot, _ inputs: PresentationInputs = PresentationInputs()) -> Entry {
         Entry(model: model, state: state, arg: arg, json: ReadModels.build(model, arg: arg, snapshot: s, inputs: inputs)!)
+    }
+
+    /// A plan of course 101 (folder NAML) by week. Paths are from the sync folder, as Core gives them.
+    static func organizePlan(
+        _ layout: CourseLayout = .week,
+        moves: [(from: String, to: String)] = [
+            ("Slides/lezione-1.pdf", "Settimana 01/lezione-1.pdf"), ("Slides/lezione-2.pdf", "Settimana 01/lezione-2.pdf"),
+            ("Esercizi/es1.zip", "Settimana 01/es1.zip"), ("Slides/note.ipynb", "Settimana 01/note.ipynb"), ("Slides/lezione-10.pdf", "Settimana 10/lezione-10.pdf"),
+        ],
+        unmoved: [String] = ["programma.pdf", "Esercizi/miei appunti.md", "Settimana 01/es0.pdf"], waiting: Int = 0, kept: Int = 0, sameWeek: Bool = false
+    ) -> CourseLayoutPreview {
+        func path(_ inside: String) -> RelativePath { try! RelativePath("NAML/" + inside) }
+        let rootID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+        return CourseLayoutPreview(
+            rootID: rootID, courseID: 101, layout: layout, moveEditedFiles: true,
+            files: moves.enumerated().map { .init(remoteID: "r\($0.offset)", oldPath: path($0.element.from), newPath: path($0.element.to), isEdited: false) },
+            trackedCount: moves.count + unmoved.count, waitingForAChoice: (0..<waiting).map { path("w\($0).pdf") }, keptEdited: (0..<kept).map { path("k\($0).pdf") },
+            datesDoNotSeparateWeeks: sameWeek, unmoved: unmoved.map(path),
+            move: PendingLayoutMove(id: rootID, rootID: rootID, courseID: 101, layout: layout, files: []), weekFolders: [:], fingerprint: "")
+    }
+
+    /// Course 101 with an archive of three lectures, two of them on the Watchlist with one the archive lost and a lesson added by link.
+    static func recordings(_ language: AppLanguage = .italian, _ edit: (inout RecordingsSnapshot) -> Void = { _ in }) -> EngineSnapshot {
+        let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
+        func lecture(_ id: String, _ title: String, ageHours: Double) -> RecmanRecording {
+            RecmanRecording(
+                id: id, courseCode: key.courseCode, academicYear: key.academicYear, title: title, recordedAt: ago(ageHours), kind: "Lezione", duration: "90 min", size: nil,
+                previewURL: URL(string: "https://\(RecmanURLPolicy.archiveHost)\(RecmanURLPolicy.archivePath)?evn_preview_link&transfer_id=\(id)")!)
+        }
+        let list = [lecture("a", "Introduction", ageHours: 400), lecture("b", "Gradient descent", ageHours: 300), lecture("c", "Graph neural networks", ageHours: 100)]
+        return snapshot(language: language) { s in
+            var r = RecordingsSnapshot()
+            (r.isEnabled, r.access, r.canEditStudy, r.canAddLessons, r.keys) = (true, .ready, true, true, [101: key])
+            r.listings[key] = CourseRecordings(recordings: list, seenIDs: ["a", "b"], updatedAt: ago(1))
+            let entries = [RecordingWatchProgress.setManual(nil, done: true), RecordingWatchEntry(furthest: 0.4), RecordingWatchEntry.untouched]
+            for (recording, entry) in zip(list, entries) { r.progress[RecordingsStudyState.identity(recording)] = entry }
+            r.study.bookmarks = [list[1], list[2], lecture("gone", "Seminar", ageHours: 500)].map { .init(recording: $0, courseName: "NUMERICAL ANALYSIS") }
+            r.study.bookmarks[2].unavailable = true
+            r.added = ManualWebexLessons(lessons: [ManualWebexLesson(
+                id: ManualWebexLesson.idPrefix + "1", title: "Recovery lecture", courseName: "ADVANCED METHODS",
+                link: URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123")!, addedAt: ago(20), courseID: 102)])
+            edit(&r)
+            s.recordings = r
+        }
+    }
+
+    static func organize(_ language: AppLanguage = .italian, _ edit: (inout OrganizeSnapshot) -> Void) -> EngineSnapshot {
+        snapshot(language: language) { s in
+            var sheet = OrganizeSnapshot(courseID: 101, folder: "NAML")
+            sheet.isLoading = false
+            sheet.canPlan = true
+            sheet.moduleNames = ["Slides", "Esercizi"]
+            edit(&sheet)
+            s.organize = sheet
+        }
+    }
+
+    /// Module 110 of course 101: two files to move, one of them edited.
+    static func modulePlan(_ folder: String? = "materiali/slide", name: String = "Slides", excluded: Int = 0, older: Int = 0) -> ModuleMovePreview {
+        func file(_ name: String, edited: Bool) -> ModuleMoveFile {
+            .init(
+                remoteID: name, oldPath: try! RelativePath("NAML/Slides/" + name), newPath: try! RelativePath("NAML/\(folder ?? "Moodle")/" + name),
+                source: .present(FileSnapshot(device: 1, inode: 1, sha256: edited ? "b" : "a")), baselineSHA256: "a", baselineRevision: "1", observedRevision: "1")
+        }
+        return ModuleMovePreview(
+            id: UUID(uuidString: "00000000-0000-0000-0000-0000000000A1")!, rootID: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
+            courseID: 101, moduleID: 110, action: folder == nil ? .remove : .set, oldFolder: nil, newFolder: folder, lastKnownName: name,
+            files: [file("lezione-1.pdf", edited: false), file("lezione-2.pdf", edited: true)],
+            excludedRemoteIDs: (0..<excluded).map { "x\($0)" }, ownerlessBaselineCount: older, fingerprint: "")
+    }
+
+    static func moduleFolders(_ language: AppLanguage = .italian, _ edit: (inout ModuleFoldersSnapshot) -> Void) -> EngineSnapshot {
+        snapshot(language: language) { s in
+            var sheet = ModuleFoldersSnapshot(courseID: 101)
+            sheet.isLoading = false
+            sheet.rows = [
+                ModulePathRuleRow(moduleID: 110, name: "Slides", moduleType: "folder", exposedFileCount: 12, trackedFileCount: 10, localFolder: nil, isAvailable: true),
+                ModulePathRuleRow(moduleID: 111, name: "Esercizi", moduleType: "resource", exposedFileCount: 1, trackedFileCount: 1, localFolder: "materiali/esercizi", isAvailable: true),
+                ModulePathRuleRow(moduleID: 90, name: "Laboratorio 2025", moduleType: "", exposedFileCount: 0, trackedFileCount: 1, localFolder: "lab", isAvailable: false),
+                ModulePathRuleRow(moduleID: 112, name: "", placeholder: BilingualText("Modulo senza nome · ID 112", "Untitled module · ID 112"), moduleType: "url", exposedFileCount: 0, trackedFileCount: 0, localFolder: nil, isAvailable: true),
+            ]
+            edit(&sheet)
+            s.moduleFolders = sheet
+            // A usable folder, or nothing could be changed.
+            s.settings.apply(.rootID(UUID(uuidString: "00000000-0000-0000-0000-000000000001")!))
+            s.root.state = .authorized
+        }
     }
 
     static var catalog: [Entry] {
@@ -182,6 +281,12 @@ enum Fx {
         // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
         out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices }))
         out.append(entry(.pendingChoices, "Empty", snapshot()))
+        out.append(entry(.pendingChoices, "Resolving", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices; $0.choices.resolvingID = choices[0].id }))
+        out.append(entry(.pendingChoices, "LeftOpen", snapshot(phase: .conflicts(2, nil)) { s in
+            s.choices.items = choices
+            s.choices.feedback = BilingualText("Il file locale è cambiato. Conflitto lasciato aperto.", "The local file changed. Conflict left open.")
+        }))
+        out.append(entry(.pendingChoices, "Recovering", snapshot(phase: .starting) { $0.choices.isRecovering = true; $0.choices.hasPendingModuleMoves = true }))
         // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
         out.append(entry(.settings, "Settings", snapshot()))
         out.append(entry(.settings, "SettingsSync", snapshot(language: .english) { s in
@@ -213,6 +318,7 @@ enum Fx {
         for (name, phase, editSnapshot, editInputs) in states {
             var inputs = homeInputs
             editInputs(&inputs)
+            count(&inputs)
             let s = snapshot(phase: phase, edit: editSnapshot)
             out.append(entry(.tray, name, s, inputs))
             out.append(entry(.syncStatus, name, s, inputs))
@@ -231,6 +337,70 @@ enum Fx {
         out.append(entry(.notifications, "Multiple", snapshot { s in s.notifications.items = [first, second, third]; s.notifications.lastID = 3 }))
         // After the host acknowledged ids 1 and 2: the engine drops them and keeps `lastId`.
         out.append(entry(.notifications, "Acknowledged", snapshot { s in s.notifications.items = [third]; s.notifications.lastID = 3 }))
+        // ORGANIZE (#658): the steps of AppSheetOrganize and AppOrganize2 to 4. No board shows a closed sheet, the
+        // first read or a problem.
+        out.append(entry(.organize, "Closed", snapshot()))
+        out.append(entry(.organize, "Loading", organize { $0.isLoading = true; $0.canPlan = false; $0.moduleNames = [] }))
+        out.append(entry(.organize, "SheetOrganize", organize { _ in }))
+        for (state, language) in [("Organize2", AppLanguage.italian), ("Organize2English", .english)] {
+            out.append(entry(.organize, state, organize(language) {
+                $0.step = .preview; $0.target = .week; $0.plan = organizePlan(waiting: 1, kept: 2, sameWeek: true); $0.planID = 3
+            }))
+        }
+        out.append(entry(.organize, "OrganizeProblem", organize { $0.step = .preview; $0.target = .week; $0.problem = OrganizeCopy.stale; $0.canPlan = false; $0.moduleNames = [] }))
+        out.append(entry(.organize, "Organize3", organize {
+            $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
+        }))
+        out.append(entry(.organize, "Organize4", organize { $0.step = .done; $0.current = .week; $0.target = .week; $0.movedFiles = 5; $0.previous = .webeep }))
+        // WATCHLIST, and what the archive says on the course page (#488).
+        out.append(entry(.watchlist, "Watchlist", recordings()))
+        out.append(entry(.watchlist, "WatchlistEmpty", snapshot { ($0.recordings.isEnabled, $0.recordings.access, $0.recordings.canEditStudy, $0.recordings.canAddLessons) = (true, .ready, true, true) }))
+        out.append(entry(.watchlist, "WatchlistSignIn", recordings(.english) { ($0.access, $0.signInProblem, $0.listings, $0.progress) = (.needsSignIn, .unavailable, [:], [:]) }))
+        out.append(entry(.watchlist, "WatchlistOff", snapshot()))
+        let listed = recordings()
+        let failed = recordings { r in
+            for key in r.listings.keys {
+                r.listings[key]?.recordings = nil
+                r.listings[key]?.problem = .unavailable
+            }
+        }
+        out.append(entry(.course, "CourseRecordings", arg: 101, listed, PresentationInputs(listed)))
+        out.append(entry(.course, "CourseRecordingsFailed", arg: 101, failed, PresentationInputs(failed)))
+        out.append(entry(.home, "HomeRecordings", listed, PresentationInputs(listed)))
+        // PLAYBACK (#488).
+        let player = PlaybackSnapshot(lessonID: "2026:058167:b", courseID: 101, title: "Gradient descent", streamID: 3)
+        out.append(entry(.playback, "Playback", recordings { r in
+            r.playback = player
+            r.playback?.phase = .ready
+            r.playback?.stream = URL(string: "https://example.invalid/stream.m3u8")
+            (r.playback!.startAt, r.playback!.duration) = (900, 5_400)
+        }))
+        out.append(entry(.playback, "PlaybackOpening", recordings { $0.playback = player }))
+        out.append(entry(.playback, "PlaybackStopped", recordings(.english) { r in
+            r.playback = player
+            r.playback?.phase = .stopped
+            r.playback?.problem = RecordingsProblem.unavailable.message
+        }))
+        out.append(entry(.playback, "PlaybackNone", snapshot()))
+        // MODULE_FOLDERS (#658), after the Mac's ModuleDestinationsSheet: no board shows it.
+        out.append(entry(.moduleFolders, "Closed", snapshot()))
+        out.append(entry(.moduleFolders, "Loading", moduleFolders { $0.isLoading = true; $0.rows = [] }))
+        for (state, language) in [("Rules", AppLanguage.italian), ("RulesEnglish", .english)] {
+            out.append(entry(.moduleFolders, state, moduleFolders(language) { $0.plan = modulePlan(excluded: 1, older: 2) }))
+        }
+        out.append(entry(.moduleFolders, "Working", moduleFolders { $0.plan = modulePlan(nil, name: ""); $0.isWorking = true }))
+        out.append(entry(.moduleFolders, "Problem", moduleFolders { $0.problem = ModulePathMigrationError.planChanged.bilingualMessage }))
+        // ROOT (#670), after the Mac's RootPromptDialog.
+        out.append(entry(.root, "InUse", snapshot { $0.root.state = .authorized }))
+        for (state, language) in [("Confirm", AppLanguage.italian), ("ConfirmEnglish", .english)] {
+            out.append(entry(.root, state, snapshot(language: language) { s in
+                s.root.state = .needsConfirmation(.folderNotEmpty)
+                s.root.confirmation = RootConfirmation(path: "/Users/test/Università", reason: .folderNotEmpty, userID: 4242, siteID: "polimi", generation: 3)
+                s.account.displayName = "Ada Prova"
+            }))
+        }
+        out.append(entry(.root, "OtherOwner", snapshot { $0.root.state = .differentOwner }))
+        out.append(entry(.root, "RecoveryFailed", snapshot { $0.root.state = .unavailable(.recoveryFailed) }))
         return out
     }
 }

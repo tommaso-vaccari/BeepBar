@@ -1,7 +1,7 @@
 // C ABI 0.2, engine lifecycle (#463 slice 1). Boundary rules: docs/windows-c-api.md, "0.2 engine contract".
-// Implemented here: create, destroy, set_observer, request_shutdown, read (every model but PENDING_CHOICES), string_free.
+// Implemented here: create, destroy, set_observer, request_shutdown, read, string_free.
 // Commands are in EngineCommands.swift, EngineSettingsCommands.swift, EngineHostCommands.swift and
-// EngineNotificationCommands.swift; the rest is in EngineUnsupported.swift and returns E_UNSUPPORTED.
+// EngineNotificationCommands.swift.
 
 #if os(Windows)
 import ucrt
@@ -88,7 +88,7 @@ extension EngineFactory {
             // User-only from creation: later private-directory calls leave an existing folder as it is.
             try PrivateFile.ensureDirectory(appURL)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
-            return try EngineEnvironment.production(appData: appURL, logs: logURL, credentials: DPAPICredentialStore(directory: appURL))
+            return try EngineEnvironment.production(appData: appURL, logs: logURL, credentials: DPAPICredentialStore(directory: appURL), recordingsSession: DPAPIRecordingsSession(directory: appURL).storage)
         }
 #else
         // Not available in this build (contract E_UNSUPPORTED). Explicit, never a silent null.
@@ -110,8 +110,8 @@ func copyOutBuffer(_ text: String) -> UnsafeMutablePointer<CChar>? {
     }
 }
 
-/// Documents are capped at 1 MiB (contract, Memory). Larger output is E_INTERNAL.
-let engineDocumentCap = 1 << 20
+/// Documents are capped at 8 MiB (contract, Memory). Larger output is E_INTERNAL. A file of COURSE takes about 255 bytes.
+let engineDocumentCap = 8 << 20
 
 @_cdecl("beepbar_engine_create")
 public func beepbarEngineCreate(_ config: UnsafePointer<CChar>?, _ status: UnsafeMutablePointer<Int32>?) -> UnsafeMutableRawPointer? {
@@ -134,6 +134,7 @@ public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
     handle.engine.requestShutdown()
+    handle.pages.detach()
     handle.cli.close(wait: true)
     // The slot is not released here: `EngineSlotLease` does it once nothing can write any more.
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
@@ -155,6 +156,7 @@ public func beepbarEngineRequestShutdown(_ engine: UnsafeMutableRawPointer?) -> 
     let result = handle.engine.submit(.shutdown)
     if result == .ok {
         handle.markShuttingDown()
+        handle.pages.detach()
         handle.cli.close(wait: false)
     }
     return result.rawValue
@@ -171,9 +173,6 @@ public func beepbarEngineRead(_ engine: UnsafeMutableRawPointer?, _ model: Int32
     guard let readModel = ReadModelID(rawValue: model) else { return EngineStatus.notFound.rawValue }
     let argumentValid = readModel == .course ? arg > 0 : arg == 0
     guard argumentValid else { return EngineStatus.invalidArgument.rawValue }
-    // Unsupported until its command, beepbar_choice_resolve, lands (#582).
-    guard readModel != .pendingChoices else { return EngineStatus.unsupported.rawValue }
-    // Lessons, news and recordings have no engine source yet, so the presentation inputs are empty.
     guard let json = handle.readModels.read(readModel, arg: arg, snapshot: handle.engine.snapshot()) else {
         // Only COURSE builds nothing: no such course in the list.
         return (readModel == .course ? EngineStatus.notFound : EngineStatus.internalError).rawValue

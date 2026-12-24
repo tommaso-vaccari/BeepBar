@@ -16,6 +16,8 @@ public enum OrganizeStep: Sendable, Equatable {
 
 public struct OrganizeSnapshot: Sendable, Equatable {
     public let courseID: Int64
+    /// The course's folder when the sheet was opened: the plan's paths start with it.
+    public let folder: String
     public internal(set) var step = OrganizeStep.choose
     /// The layout on disk.
     public internal(set) var current = CourseLayout.webeep
@@ -28,6 +30,8 @@ public struct OrganizeSnapshot: Sendable, Equatable {
     public internal(set) var plan: CourseLayoutPreview?
     /// Names `plan`, and is never used again for another one.
     public internal(set) var planID: UInt64 = 0
+    /// The course was read from Moodle: without it a preview is refused, and the sheet can only be opened again.
+    public internal(set) var canPlan = false
     public internal(set) var isLoading = true
     public internal(set) var problem: BilingualText?
     /// Files moved so far, out of the plan's.
@@ -196,6 +200,7 @@ extension BeepbarEngine {
     /// 4.0.x `reject`: what the sheet shows is no longer true; it can only be closed or opened again.
     private func rejectOrganize() {
         organizeRuntime.contents = nil
+        state.organize?.canPlan = false
         state.organize?.isLoading = false
         state.organize?.plan = nil
         state.organize?.moduleNames = []
@@ -220,7 +225,7 @@ extension BeepbarEngine {
         organizeRuntime.owner = owner
         organizeRuntime.contents = nil
         organizeRuntime.needsFreshContents = false
-        state.organize = OrganizeSnapshot(courseID: courseID)
+        state.organize = OrganizeSnapshot(courseID: courseID, folder: owner.folder)
         beginOrganize { engine, serial in await engine.runOrganizeOpen(store, owner, restore: restore, serial: serial) }
         return CourseOutcome()
     }
@@ -322,6 +327,7 @@ extension BeepbarEngine {
         let contents = try await store.contents(courseID: owner.courseID, token: loadRunToken())
         try checkOrganize(serial)
         organizeRuntime.contents = contents
+        state.organize?.canPlan = true
         organizeRuntime.needsFreshContents = false
         state.organize?.moduleNames = contents.sections.filter { $0.modules.contains { !$0.files.isEmpty } }.map(\.name)
     }

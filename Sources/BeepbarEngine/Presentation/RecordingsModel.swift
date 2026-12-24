@@ -1,0 +1,161 @@
+import BeepbarCore
+import Foundation
+
+// The recordings as the read models show them (#488): the lessons of a course (the Mac's `CourseLessonsLive`),
+// what Home needs of them (`HomeLive`) and WATCHLIST (`WatchlistScreen.lessons`). Pure functions of the snapshot.
+
+extension PresentationInputs {
+    /// What the engine itself knows. News and the files of the last syncs have no source yet.
+    public init(_ s: EngineSnapshot) {
+        self.init()
+        let r = s.recordings
+        recordingsEnabled = r.isEnabled
+        guard r.isEnabled else { return }
+        polimiSignInNeeded = r.access == .needsSignIn
+        let added = r.visibleLessons
+        let marked = Set(r.study.bookmarks.map(\.id))
+        let addedCounts = added.summaries()
+        for course in s.courses.courses {
+            let key = r.keys[course.id]
+            let listing = key.flatMap { r.listings[$0] }
+            let archive = listing?.recordings
+            if polimiSignInNeeded { needsPlaySignIn.insert(course.id) }
+            // A course without an archive has nothing to wait for.
+            if let key, archive == nil {
+                lessonsStates[course.id] = listing?.isLoading == true ? .loading : listing?.problem != nil || polimiSignInNeeded ? .failed : .loading
+                watchSummaries[course.id] = r.summaries[key]
+            }
+            let numbers = RecmanPresentation.numbers(archive ?? [])
+            let counted = key.flatMap { r.summaries[$0] }
+            if key != nil, counted == nil, course.isEnabled { trayUnknown.insert(course.id) }
+            if let counts = addedCounts[course.id].map({ counted?.including($0) ?? $0 }) ?? counted {
+                // The saved one is checked again before it is offered (4.0.x `validatedNext`).
+                let next = counts.next.flatMap { next in
+                    key == RecmanCourseKey(courseCode: next.courseCode, academicYear: next.academicYear)
+                        && RecmanURLPolicy.previewTransferID(next.previewURL) == next.id ? next : nil
+                }
+                trayLessons[course.id] = TrayLessons(
+                    toWatch: max(0, counts.total - counts.done), minutes: counts.remainingMinutes, new: counts.newCount ?? 0,
+                    nextID: next.map(RecordingsStudyState.identity), nextNumber: next.flatMap { numbers[$0.id] }, nextTitle: next.map(RecmanPresentation.title))
+            }
+            lessons += (archive ?? []).map { Self.lesson($0, courseID: course.id, number: numbers[$0.id], r, isMarked: marked.contains(RecordingsStudyState.identity($0))) }
+            lessons += added.recordings(courseID: course.id).map {
+                Self.lesson($0, courseID: course.id, number: nil, r, isMarked: added.lesson(id: $0.id)?.isWatchlisted == true)
+            }
+        }
+    }
+
+    static func lesson(_ recording: RecmanRecording, courseID: Int64, number: Int?, _ r: RecordingsSnapshot, isMarked: Bool) -> LessonInput {
+        let entry = r.entry(of: recording)
+        return LessonInput(
+            id: RecordingsStudyState.identity(recording), courseID: courseID, number: number, title: RecmanPresentation.title(recording),
+            kind: recording.kind, date: recording.recordedAt, minutes: RecmanRecording.minutes(inDuration: recording.duration),
+            fraction: entry?.furthest ?? 0, isDone: entry?.isCompleted == true, isNew: r.isNew(recording), known: entry != nil,
+            canEdit: r.access != .off, inWatchlist: isMarked)
+    }
+}
+
+extension RecordingsSnapshot {
+    /// The stored progress, `nil` while it is not known: an empty box would say «not done».
+    func entry(of recording: RecmanRecording) -> RecordingWatchEntry? {
+        if ManualWebexLesson.isManual(recording) { return added.lesson(id: recording.id).map { $0.progress ?? .untouched } }
+        return progress[RecordingsStudyState.identity(recording)]
+    }
+
+    func isNew(_ recording: RecmanRecording) -> Bool {
+        guard let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear), let seen = listings[key]?.seenIDs else { return false }
+        return !seen.contains(recording.id)
+    }
+
+    /// An added lesson hides while the archive has the course's own recordings (`LinkedLessonVisibility`).
+    var visibleLessons: ManualWebexLessons {
+        guard added.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else { return added }
+        return added.applyingVisibility { courseID in
+            let key = keys[courseID]
+            let listing = key.flatMap { listings[$0] }
+            return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true,
+                         hasProblem: listing?.problem != nil, storedTotal: key.flatMap { summaries[$0]?.total })
+        }
+    }
+}
+
+extension ReadModels {
+    /// COURSE's `recordings`: what the page can say and do about the archive behind the lessons.
+    static func courseRecordings(_ id: Int64, _ s: EngineSnapshot, _ lessons: [LessonInput]) -> ReadModelJSON {
+        let r = s.recordings
+        let listing = r.keys[id].flatMap { r.listings[$0] }
+        // «All» must be all of them: not with a list of the last launch, nor with a lesson whose state is not known.
+        let canMark = r.access != .off && listing?.recordings != nil && listing?.isCached == false && !lessons.isEmpty && lessons.allSatisfy(\.known)
+        return .object([
+            ("isEnabled", .bool(r.isEnabled)), ("access", .string(r.access.rawValue)), ("hasArchive", .bool(r.keys[id] != nil)),
+            ("isListed", .bool(listing?.recordings != nil)), ("isLoading", .bool(listing?.isLoading == true)),
+            ("problem", .string(listing?.problem?.message.text(for: s.language))), ("updatedAt", .date(listing?.updatedAt)),
+            ("canAddLessons", .bool(r.canAddLessons)), ("canMarkAll", .bool(canMark)), ("allDone", .bool(canMark && lessons.allSatisfy(\.isDone))),
+        ])
+    }
+
+    /// SETTINGS' `recordings`.
+    static func recordingsSettings(_ s: EngineSnapshot) -> ReadModelJSON {
+        .object([
+            ("isEnabled", .bool(s.recordings.isEnabled)), ("access", .string(s.recordings.access.rawValue)),
+            ("signInProblem", .string(s.recordings.signInProblem?.message.text(for: s.language))),
+        ])
+    }
+
+    static func playback(_ s: EngineSnapshot) -> ReadModelJSON {
+        let shown = s.recordings.playback.map { p -> ReadModelJSON in
+            .object([
+                ("streamId", .int(Int64(p.streamID))), ("lessonId", .string(p.lessonID)), ("courseId", .int(p.courseID)), ("title", .string(p.title)),
+                ("phase", .string(p.phase.rawValue)), ("streamUrl", .string(p.stream?.absoluteString)),
+                ("startAt", p.startAt.map { .number($0) } ?? .null), ("duration", p.duration.map { .number($0) } ?? .null),
+                ("browserUrl", .string(p.browserLink?.absoluteString)), ("problem", .string(p.problem?.text(for: s.language))),
+            ])
+        }
+        return .document(generation: s.generation, [("playback", shown ?? .null)])
+    }
+
+    static func watchlist(_ s: EngineSnapshot) -> ReadModelJSON {
+        let r = s.recordings
+        let enabled = s.courses.courses.filter(\.isEnabled)
+        var owners: [RecmanCourseKey: [Int64]] = [:]
+        for (id, key) in r.keys { owners[key, default: []].append(id) }
+        let added = r.visibleLessons
+        let names = Dictionary(s.courses.courses.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let ranks = Dictionary(enabled.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let bookmarks = r.study.watchlistEntries(
+            manual: added, visibleCourseIDs: Set(enabled.map(\.id)), fallbackCourseName: BilingualText("Link Webex", "Webex link").text(for: s.language), query: "")
+        var numbers: [RecmanCourseKey: [String: Int]] = [:]
+        var remaining = RemainingWatchTime()
+        let rows = bookmarks.map { bookmark -> (rank: Int, date: Date, title: String, json: ReadModelJSON) in
+            let recording = bookmark.recording
+            let manual = ManualWebexLesson.isManual(recording) ? added.lesson(id: recording.id) : nil
+            let key = manual == nil ? RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) : nil
+            // An archive two courses share says nothing about which of them the lesson is of.
+            let course = (manual?.courseID ?? key.flatMap { owners[$0]?.count == 1 ? owners[$0]?.first : nil }).flatMap { names[$0] }
+            if let key, numbers[key] == nil { numbers[key] = RecmanPresentation.numbers(r.listings[key]?.recordings ?? []) }
+            var lesson = PresentationInputs.lesson(recording, courseID: course?.id ?? 0, number: key.flatMap { numbers[$0]?[recording.id] }, r, isMarked: true)
+            lesson.canEdit = r.canEditStudy
+            let group = manual != nil ? "added" : lesson.fraction > 0 && !lesson.isDone ? "continuing" : "queued"
+            if !lesson.isDone, !bookmark.unavailable {
+                remaining.add(minutes: lesson.minutes.flatMap { $0 > 0 ? $0 : nil }, watched: lesson.known ? lesson.fraction : nil)
+            }
+            return (course.flatMap { ranks[$0.id] } ?? (course == nil ? enabled.count + 1 : enabled.count), lesson.date, lesson.title, .object([
+                ("lesson", lessonJSON(lesson, gated: true)), ("courseId", .int(course?.id)), ("courseName", .string(bookmark.courseName)),
+                ("group", .string(group)), ("addedAt", .date(manual?.addedAt)), ("isUnavailable", .bool(bookmark.unavailable)),
+                // The Watchlist is the only place of a lesson without a course: it can be deleted, not taken off.
+                ("canLeave", .bool(manual.map { lesson in lesson.courseID.map { ranks[$0] != nil } ?? false } ?? true)),
+            ]))
+        }
+        return .document(generation: s.generation, [
+            ("isEnabled", .bool(r.isEnabled)), ("access", .string(r.access.rawValue)),
+            ("signInProblem", .string(r.signInProblem?.message.text(for: s.language))), ("problem", .string(r.studyProblem?.text(for: s.language))),
+            ("canEdit", .bool(r.canEditStudy)), ("canAddLessons", .bool(r.canAddLessons)),
+            ("remainingText", .string(remaining.text?.text(for: s.language))),
+            // Course by course as the sidebar has them, the newest first in each.
+            ("lessons", .array(rows.sorted { a, b in
+                if a.rank != b.rank { return a.rank < b.rank }
+                return a.date != b.date ? a.date > b.date : a.title < b.title
+            }.map(\.json))),
+        ])
+    }
+}

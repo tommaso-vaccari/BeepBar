@@ -38,11 +38,11 @@ public struct DPAPICredentialStore: CredentialStore {
         try FileCredentialStore.delete(file: url, in: directory) { try FileManager.default.removeItem(at: $0) }
     }
 
-    private static func protect(_ data: Data) -> Data? {
+    static func protect(_ data: Data) -> Data? {
         run(data, zeroInput: true, zeroOutput: false) { input, output in CryptProtectData(input, nil, nil, nil, nil, uiForbidden, output) }
     }
 
-    private static func unprotect(_ data: Data) -> Data? {
+    static func unprotect(_ data: Data) -> Data? {
         run(data, zeroInput: false, zeroOutput: true) { input, output in CryptUnprotectData(input, nil, nil, nil, nil, uiForbidden, output) }
     }
 

@@ -18,6 +18,7 @@ enum EngineEventID {
     static let pendingChoices: Int32 = 7
     static let runEnded: Int32 = 8
     static let shutdownReady: Int32 = 9
+    static let recordings: Int32 = 10
 }
 
 /// Owns the C observer and enforces "no callback inside a call, none after set/destroy returns".
@@ -96,6 +97,7 @@ package final class EngineObserverGate: @unchecked Sendable {
         case .settings: return EngineEventID.settings
         case .notification: return EngineEventID.notification
         case .choices: return EngineEventID.pendingChoices
+        case .recordings: return EngineEventID.recordings
         case .runEnded: return EngineEventID.runEnded
         case .shutdownReady: return EngineEventID.shutdownReady
         case .status: return nil
@@ -111,6 +113,8 @@ package final class EngineHandle: @unchecked Sendable {
     package let readModels = ReadModelCache()
     /// The agent CLI of this engine (#595). Idle until a command arrives.
     package let cli: AgentCLIBridge
+    /// The host's browser for the recordings (#489). Nothing until the host has one.
+    package let pages: HostedPages
     private let lock = NSLock()
     private var shutdownAccepted = false
 
@@ -131,10 +135,11 @@ package final class EngineHandle: @unchecked Sendable {
     package let hostNetwork: HostNetworkStatus?
     package let hostPower: HostPowerStatus?
 
-    package init(engine: BeepbarEngine, gate: EngineObserverGate, cli: AgentCLIBridge, hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
+    package init(engine: BeepbarEngine, gate: EngineObserverGate, cli: AgentCLIBridge, pages: HostedPages = HostedPages(), hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
         self.engine = engine
         self.gate = gate
         self.cli = cli
+        self.pages = pages
         self.hostNetwork = hostNetwork
         self.hostPower = hostPower
     }

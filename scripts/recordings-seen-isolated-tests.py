@@ -26,13 +26,13 @@ options = parser.parse_args()
 root = Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
     fixture = Path(scratch)
-    for name in ("Sources/CSQLite", "Sources/BeepbarCore"):
+    for name in ("Sources/CSQLite", "Sources/BeepbarCore", "Sources/BeepbarEngine"):
         shutil.copytree(root / name, fixture / name)
     app = fixture / "Sources/BeepbarApp"
     app.mkdir(parents=True)
     for name in (
         "RecordingsController.swift", "RecordingsSessionStore.swift", "WatchlistPreviewBrowser.swift",
-        "RecmanWebSession.swift", "WebexURLSessionTransport.swift",
+        "RecmanWebSession.swift", "WebexURLSessionTransport.swift", "SystemEngineClock.swift",
         "RecordingPlayerController.swift", "RecordingPlayerControls.swift", "RecordingNowPlaying.swift",
         "PlayerZoom.swift", "RecordingsWatchProgressModel.swift",
         # The player and the controller drive enhanced audio.
@@ -142,7 +142,8 @@ import PackageDescription
 let package = Package(name: "SeenValidation", platforms: [.macOS(.v14)], targets: [
 .target(name: "CSQLite", linkerSettings: [.linkedLibrary("sqlite3")]),
 .target(name: "BeepbarCore", dependencies: ["CSQLite"]),
-.target(name: "BeepbarApp", dependencies: ["BeepbarCore"], linkerSettings: [.linkedFramework("WebKit")]),
+.target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
+.target(name: "BeepbarApp", dependencies: ["BeepbarCore", "BeepbarEngine"], linkerSettings: [.linkedFramework("WebKit")]),
 .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp"]),
 .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"])
 ])

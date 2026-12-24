@@ -786,7 +786,8 @@ private struct HomeContent: View {
             if let renameProblem { Text(renameProblem.message).font(BeepbarStyle.font(BeepbarStyle.TypeSize.caption)).foregroundStyle(BeepbarStyle.Tokens.bad.color) }
         } else {
             HomeFileRow(file: file, link: link, selected: selectedFileID == file.id,
-                        select: { selectedFileID = file.id; fileActions.select(file.id) }, perform: { performFile($0, file) })
+                        select: { selectedFileID = file.id; fileActions.select(file.id) }, perform: { performFile($0, file) },
+                        canChange: authentication.canChangeCourseFiles)
                 .dropdownContextMenu { fileMenu(file) }
         }
         if selectedFileID == file.id, let problem = fileActions.problem {
@@ -802,7 +803,8 @@ private struct HomeContent: View {
         var items: [ComponentMenu.Item] = []
         for action in [CourseMaterialsAction.preview, .open, .reveal, .rename, .move, .copyPath, .trash] {
             items.append(.init(id: action.rawValue, title: action.title, shortcut: action.shortcut,
-                               destructive: action == .trash, disabled: !live || authentication.courseMaterialsBusy,
+                               destructive: action == .trash,
+                               disabled: !live || authentication.courseMaterialsBusy || (action.changesSync && !authentication.canChangeCourseFiles),
                                separatorBefore: action == .rename || action == .trash,
                                action: { if action != .move { performFile(action, file) } }))
             if action == .move, let source, let material = file.material {
@@ -811,7 +813,7 @@ private struct HomeContent: View {
                                                    revision: authentication.courseMaterialsRevision) { source.files }.filter { $0 != current }
                 items += folders.map { folder in
                     .init(id: "move:" + folder, title: folder.isEmpty ? tr("Cartella del corso", "Course folder") : folder,
-                          disabled: !live || source.busy, action: { moveFile(file, folder: folder) })
+                          disabled: !live || source.busy || source.mutate == nil, action: { moveFile(file, folder: folder) })
                 }
             }
         }
@@ -839,6 +841,7 @@ private struct HomeContent: View {
         selectedFileID = file.id
         fileActions.select(file.id)
         if action == .rename {
+            guard source.mutate != nil else { return }
             renamingFile = file; newFileName = material.name; renameProblem = nil
         } else if action == .trash {
             if !source.busy, let mutate = source.mutate {
@@ -1101,6 +1104,7 @@ private struct HomeFileRow: View {
     var selected = false
     var select: () -> Void = {}
     var perform: (CourseMaterialsAction) -> Void = { _ in }
+    var canChange = true
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
@@ -1132,7 +1136,9 @@ private struct HomeFileRow: View {
             HStack(spacing: 2) {
                 IconButton(systemImage: "eye", label: tr("Anteprima (Spazio)", "Quick Look (Space)")) { perform(.preview) }
                 IconButton(systemImage: "pencil", label: tr("Rinomina", "Rename")) { perform(.rename) }
+                    .disabled(!canChange)
                 IconButton(systemImage: "trash", label: tr("Sposta nel Cestino", "Move to Trash")) { perform(.trash) }
+                    .disabled(!canChange)
             }.padding(.leading, 20).padding(.trailing, 6)
                 .background(LinearGradient(colors: [.clear, (selected ? BeepbarStyle.Tokens.rowSelected : BeepbarStyle.Tokens.rowHover).color], startPoint: .leading, endPoint: .trailing)
                     .allowsHitTesting(false)) // paint only: a click on the fade must reach the row

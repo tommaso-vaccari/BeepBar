@@ -269,6 +269,7 @@ extension BeepbarEngine {
         do {
             guard let token = try platform.credentials.load() else { throw CredentialStoreError.absent }
             // A token other than the validated one opens nothing until it is validated.
+            checkReadGrant(token: token)
             if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
             return token
         } catch let error as CredentialStoreError {

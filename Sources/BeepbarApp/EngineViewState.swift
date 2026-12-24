@@ -41,6 +41,7 @@ struct EngineViewState: Equatable {
     var rootURL: URL?
     /// Only `.authorized` lets a run or a file action use the folder (#581).
     var rootAuthorization: RootAuthorization
+    var readOnlyFolderUserID: Int64?
     /// Why the folder in use is not usable; `nil` when it is, or none is configured.
     var rootMessage: BilingualText?
     /// The folder's question or notice (#621); `nil` when there is nothing to answer.
@@ -101,6 +102,7 @@ struct EngineViewState: Equatable {
         rootURL = snapshot.root.state == .unavailable(.folderNotReachable)
             ? nil : settings.rootPath.map { URL(fileURLWithPath: $0).standardizedFileURL }
         rootAuthorization = snapshot.root.state
+        readOnlyFolderUserID = snapshot.root.readOnlyUserID
         rootMessage = snapshot.root.message
         rootPrompt = RootPrompt(snapshot)
         let list = snapshot.courses
@@ -154,6 +156,7 @@ struct EngineViewState: Equatable {
         if rootID != old.rootID || rootURL != old.rootURL || rootAuthorization != old.rootAuthorization {
             changes.append(.root(id: rootID, url: rootURL, authorization: rootAuthorization))
         }
+        add(\.readOnlyFolderUserID, EngineViewChange.readOnlyFolderUserID)
         add(\.rootMessage, EngineViewChange.rootMessage)
         add(\.rootPrompt, EngineViewChange.rootPrompt)
         add(\.rootError, EngineViewChange.rootError)
@@ -196,6 +199,7 @@ enum EngineViewChange: Equatable {
     case availableFunctions(Set<String>)
     case signIn(SignInSnapshot)
     case root(id: UUID?, url: URL?, authorization: RootAuthorization)
+    case readOnlyFolderUserID(Int64?)
     case rootMessage(BilingualText?)
     case rootPrompt(RootPrompt?)
     case rootError(BilingualText?)

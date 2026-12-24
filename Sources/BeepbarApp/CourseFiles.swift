@@ -23,6 +23,7 @@ import Foundation
     var accountState: AccountState { get }
     var recoveryBlocked: Bool { get }
     var rootAuthorization: RootAuthorization { get }
+    var readOnlyFolderUserID: Int64? { get }
     var database: SyncDatabase? { get }
     var rootID: UUID? { get }
     var rootURL: URL? { get }
@@ -127,8 +128,11 @@ import Foundation
     /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
     var canLoad: Bool {
         host.hasStoredCredential && host.accountState != .notConnected && !host.recoveryBlocked
-            && host.rootAuthorization == .authorized && host.database != nil
+            && (host.rootAuthorization == .authorized || host.readOnlyFolderUserID != nil) && host.database != nil
     }
+
+    /// Only a folder Moodle confirmed is changed; one open for reading lists and opens.
+    var canChange: Bool { canLoad && host.rootAuthorization == .authorized }
 
     /// Looks up, read-only, what a click on a listed file opens.
     private func resolver() -> CourseMaterialsResolver? {
@@ -146,15 +150,17 @@ import Foundation
         // The course's own colour (the sidebar's resolved hue, the one every screen reads), so the
         // file and folder glyphs are tinted like the course instead of always the first hue.
         let hue = host.courseHue(courseID)
+        var mutate: (@MainActor (CourseMaterialsCommand) async -> Void)?
+        if canChange {
+            mutate = { [weak self] command in await self?.perform(command, identity: identity, courseID: courseID) }
+        }
         return CourseMaterialsSource(files: host.courseMaterialsFiles[courseID] ?? [], hueIndex: hue, identity: identity,
             resolve: { [weak self] file in
                 guard self?.host.courseMaterialsIdentity == identity else { return .missing }
                 let result = await resolver.resolve(file)
                 guard self?.host.courseMaterialsIdentity == identity else { return .missing }
                 return result
-            }, mutate: { [weak self] command in
-                await self?.perform(command, identity: identity, courseID: courseID)
-            }, busy: host.courseMaterialsBusy, failure: host.courseMaterialsProblem,
+            }, mutate: mutate, busy: host.courseMaterialsBusy, failure: host.courseMaterialsProblem,
             undo: host.latestMaterialsUndo, undoDepth: host.materialsUndoDepth,
             excludedUpdates: host.courseMaterialsUpdates.filter { $0.courseID == courseID })
     }
@@ -192,7 +198,7 @@ import Foundation
     func perform(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
         let owner = host
         defer { withExtendedLifetime(owner) {} }
-        guard host.courseMaterialsIdentity == identity, !host.courseMaterialsBusy, !Task.isCancelled, canLoad else { return }
+        guard host.courseMaterialsIdentity == identity, !host.courseMaterialsBusy, !Task.isCancelled, canChange else { return }
         func change(_ file: CourseMaterialsFile, _ change: MaterialChange) -> EngineCommand? {
             let owner = courseID ?? host.courseMaterialsFiles.first { $0.value.contains { $0.id == file.id } }?.key
             return owner.map { .changeMaterial(courseID: $0, id: file.id, change) }

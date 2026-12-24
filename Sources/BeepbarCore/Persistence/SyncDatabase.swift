@@ -1457,6 +1457,22 @@ public actor SyncDatabase {
         } catch { try? execute("ROLLBACK"); throw error }
     }
 
+    /// Whether any journal of `rootID` still holds a row: the launch recovery would have something to do.
+    /// Reads only.
+    public func hasPendingRecovery(rootID: UUID) throws -> Bool {
+        let journals = [
+            "pending_operations WHERE", "pending_scope_moves WHERE", "pending_local_moves WHERE",
+            "pending_layout_moves WHERE", "pending_module_moves WHERE", "pending_remote_moves WHERE",
+            "excluded_items WHERE phase = 'trashing' AND",
+        ]
+        let checks = journals.map { "EXISTS(SELECT 1 FROM \($0) root_id = ?1)" }.joined(separator: " OR ")
+        return try withStatement("SELECT \(checks)") { statement in
+            try bind(rootID.uuidString, to: statement, index: 1)
+            guard try stepRow(statement) else { throw SyncDatabaseError.execution }
+            return sqlite3_column_int(statement, 0) != 0
+        }
+    }
+
     public func pendingModuleMoves(rootID: UUID? = nil) throws -> [PendingModuleMove] {
         let sql = rootID == nil
             ? "SELECT id, root_id, course_id, module_id, action, old_folder, new_folder, last_known_name FROM pending_module_moves"

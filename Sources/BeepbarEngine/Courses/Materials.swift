@@ -219,6 +219,14 @@ extension EngineSnapshot {
         guard !courses.recoveryBlocked, root.state == .authorized, settings.rootID != nil, settings.rootPath != nil else { return .state }
         return nil
     }
+
+    /// `courseFilesRefusal` for the two commands that only list: a folder open for reading answers them.
+    var courseListingRefusal: EngineStatus? {
+        guard account.state != .notConnected else { return .notSignedIn }
+        guard !courses.recoveryBlocked, root.state == .authorized || root.readOnlyUserID != nil,
+              settings.rootID != nil, settings.rootPath != nil else { return .state }
+        return nil
+    }
 }
 
 extension BeepbarEngine {
@@ -270,7 +278,7 @@ extension BeepbarEngine {
             materialsRuntime.openCourseID = nil
         }
         guard let courseID else { return CourseOutcome() }
-        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
+        if let refusal = state.courseListingRefusal { return .rejected(refusal) }
         guard state.courses.courses.contains(where: { $0.id == courseID }) else { return .rejected(.notFound) }
         materialsRuntime.openCourseID = courseID
         refreshOpenMaterials()
@@ -280,7 +288,7 @@ extension BeepbarEngine {
     /// Reads the listing on screen again, if there is one. The caller publishes.
     func refreshOpenMaterials() {
         guard let courseID = materialsRuntime.openCourseID, state.account.state != .notConnected, !state.courses.recoveryBlocked,
-              !state.isShutDown, let store = platform.materials, let (rootID, rootPath) = authorizedRoot else { return }
+              !state.isShutDown, let store = platform.materials, let (rootID, rootPath) = readableRoot else { return }
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
         state.materials.loadingCourseID = courseID
@@ -315,8 +323,8 @@ extension BeepbarEngine {
     /// were read. It leaves the page on screen alone and never replaces what landed while it was reading.
     func listMaterials(_ courseIDs: [Int64]) -> CourseOutcome {
         guard let store = platform.materials else { return .rejected(.unsupported) }
-        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
-        guard let (rootID, rootPath) = authorizedRoot, !state.isShutDown else { return .rejected(.state) }
+        if let refusal = state.courseListingRefusal { return .rejected(refusal) }
+        guard let (rootID, rootPath) = readableRoot, !state.isShutDown else { return .rejected(.state) }
         cancelMaterialsBatch()
         guard !courseIDs.isEmpty else { return CourseOutcome() }
         let serial = materialsRuntime.batchSerial

@@ -281,6 +281,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     }
 
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
+    func hasPendingRecovery(rootID: UUID) async throws -> Bool { try await inner.hasPendingRecovery(rootID: rootID) }
 }
 
 extension FakePlatform {

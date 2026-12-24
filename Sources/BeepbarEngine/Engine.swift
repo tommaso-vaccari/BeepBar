@@ -530,6 +530,7 @@ public actor BeepbarEngine {
             defer { intake.endWork() }
             await self?.retireAfterGoneCredential()
             await self?.launchCourses()
+            await self?.openReadOnlyRoot()
             await self?.restoreSyncResult()
         })
     }
@@ -622,7 +623,7 @@ public actor BeepbarEngine {
             guard let id else { break }
             guard id > 0 else { return .invalidArgument }
             let current = box.read()
-            if let refusal = current.courseFilesRefusal { return refusal }
+            if let refusal = current.courseListingRefusal { return refusal }
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
         case .changeMaterial(let courseID, let id, let change):
             guard platform.materials != nil else { return .unsupported }
@@ -635,7 +636,7 @@ public actor BeepbarEngine {
         case .listMaterials(let ids):
             guard platform.materials != nil else { return .unsupported }
             guard ids.allSatisfy({ $0 > 0 }) else { return .invalidArgument }
-            if let refusal = box.read().courseFilesRefusal { return refusal }
+            if let refusal = box.read().courseListingRefusal { return refusal }
         case .cancelMaterialChange:
             guard platform.materials != nil else { return .unsupported }
         case .undoMaterialChange:

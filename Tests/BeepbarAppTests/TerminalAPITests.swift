@@ -81,8 +81,12 @@ struct TerminalAPITests {
         }
         let before = try await payload(controller.terminalResponse(["status"]))
         let id = try #require(before["activeRunId"] as? String)
-        if changeFolder { controller.setRootIDForTesting(UUID()) }
-        else { controller.cancelSynchronization() }
+        if changeFolder {
+            // The engine refuses a new folder while a run is going, so what can replace the run's
+            // identity under a waiting command is the account going away.
+            #expect(controller.engineHostForTesting.submit(.setRoot(fixture.root.path)) == .busy)
+            await controller.handleCredentialStorageErrorForTesting(.corrupt)
+        } else { controller.cancelSynchronization() }
         release.open()
         let result = await waiter.value
         let json = try payload(result)

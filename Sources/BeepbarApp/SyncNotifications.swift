@@ -105,6 +105,9 @@ struct InertNotificationCenter: NotificationCenterClient {
         case .conflicts, .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: "beepbar-\(item.kind.rawValue)"
         case .newMaterials: "beepbar-new-files-\(item.id)"
         case .excludedUpdates: "beepbar-excluded-updates-\(item.id)"
+        case .agentKeptBoth: "beepbar-agent-kept-both-\(item.id)"
+        case .newRecordings: Self.recordingsIdentifier
+        case .recordingsSignInExpired: Self.recordingsSessionExpiredIdentifier
         }
         return await center.send(identifier: identifier, title: item.title.text, body: item.body.text, destination: item.destination)
     }

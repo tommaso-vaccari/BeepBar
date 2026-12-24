@@ -256,7 +256,7 @@ final class ScriptedSyncRunner: SyncRunner, @unchecked Sendable {
         if let failure { throw failure }
     }
 
-    func synchronize(_ request: SyncRunRequest, progress: @escaping Progress) async throws -> SyncProgress {
+    func synchronize(_ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping Progress) async throws -> SyncProgress {
         let (script, auto) = lock.withLock { () -> (Script?, Result<SyncProgress, any Error>?) in
             requestLog.append(request)
             return (self.script, autoResult)

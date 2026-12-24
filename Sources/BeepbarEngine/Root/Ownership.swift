@@ -229,6 +229,12 @@ extension BeepbarEngine {
         }
     }
 
+    /// `token` is the stored one now. Whom Moodle named for another one says nothing about it.
+    func revokeIdentity(unlessOf token: String) {
+        if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
+        if let saved = recordingsRuntime.savedOwner, saved.fingerprint != fingerprint(token) { recordingsRuntime.savedOwner = nil }
+    }
+
     /// The stored token is not the one that was validated: its identity is unknown until asked again.
     func revokeIdentity() {
         dropReadGrant()
@@ -454,6 +460,7 @@ extension BeepbarEngine {
 
     /// The configured folder shows the reason in `root`; a folder just picked, in `rootError`.
     func refuseRoot(_ blocked: RootAuthorization, path: String) {
+        if ownership.pending?.confirmation.path == path { ownership.pending = nil } // answered: asking again would be refused again
         if path == state.settings.rootPath {
             setVerdict(blocked)
         } else {

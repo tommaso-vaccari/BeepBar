@@ -193,7 +193,7 @@ extension BeepbarEngine {
         let serial = courseRuntime.refreshSerial
         // A changed token never reuses the old id.
         checkReadGrant(token: token)
-        if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
+        revokeIdentity(unlessOf: token)
         // Asked again once a launch, as 4.0.x: the account's name and functions are not stored.
         let known = accountInfo == nil ? nil : validatedIdentity.map { Int($0.owner.userID) }
         let stamp = courseStamp
@@ -545,12 +545,11 @@ extension BeepbarEngine {
             return
         }
         var scopes: [SyncScope] = []
+        let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity)
+        let owner = verified.flatMap { $0.siteID == stamp.site && $0.fingerprint == identity.credential ? SyncRootOwner(siteID: $0.siteID, userID: $0.userID) : nil }
         // The folder's records are read only when this very sign-in was validated as its owner before
         // (#581); otherwise the list shows default folder names.
-        if let store = platform.courseScopes,
-           let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity),
-           verified.siteID == stamp.site, verified.fingerprint == identity.credential,
-           let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID) {
+        if let store = platform.courseScopes, let owner {
             // Without the database the list would show folder names it does not have: nothing then,
             // and the next time the host asks it is read again.
             await awaitScopeWrites()
@@ -573,8 +572,9 @@ extension BeepbarEngine {
         }
         courseRuntime.list = CourseFolders.orderedForDisplay(summaries, enabledCourseIDs: state.settings.enabledCourses)
         state.courses.freshness = .saved(snapshot.savedAt)
+        if let owner { recordingsRuntime.savedOwner = (owner, identity.credential, stamp) }
         rebuildCourseSnapshot()
-        publish([.courses], rejection: nil)
+        publish(owner == nil ? [.courses] : [.courses, .recordings], rejection: nil)
     }
 
     /// Resolves once every scope write issued so far has finished. A run (#457) awaits this before it

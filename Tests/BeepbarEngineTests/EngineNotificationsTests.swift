@@ -350,6 +350,25 @@ struct EngineNotificationsTests {
         await expectWithdrawnAndAcknowledgeable(h)
     }
 
+    /// Only what tells how a sync ended goes out of date: these are announced once and would not come back.
+    @Test func aNewerRunKeepsRecordingsAndAgentNoticesAndAFolderChangeKeepsRecordings() async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        _ = await h.engine.notifyRecordings(.newRecordings, count: 2)
+        _ = await h.engine.notifyRecordings(.recordingsSignInExpired)
+        await h.engine.enqueueAgentNotice(count: 1, file: "a.pdf", course: nil)
+        await h.manualRun(added: 1, ends: 1)
+        await h.manualRun(added: 0, ends: 2)
+        #expect(h.items.map(\.kind) == [.newRecordings, .recordingsSignInExpired, .agentKeptBoth])
+
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("EngineNotifications-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        #expect(h.engine.submit(.setRoot(other.path)) == .ok)
+        await h.until { $0.settings.rootPath == other.path && $0.notifications.items.count < 3 }
+        #expect(h.items.map(\.kind) == [.newRecordings, .recordingsSignInExpired])
+    }
+
     /// No stored site means Polimi: naming it is not another site.
     @Test func namingTheDefaultSiteKeepsThePendingItems() async throws {
         let h = try await RunHarness.make()

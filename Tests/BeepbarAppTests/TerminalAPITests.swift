@@ -259,8 +259,8 @@ private struct HeldRunner: SyncRunner {
     let finished: AsyncStream<Void>.Continuation
     let release: RunGate
 
-    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
-        let result = try await real.synchronize(request, progress: progress)
+    func synchronize(_ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+        let result = try await real.synchronize(request, links: links, progress: progress)
         finished.yield()
         try await release.wait()  // Throws when the run is cancelled.
         return result

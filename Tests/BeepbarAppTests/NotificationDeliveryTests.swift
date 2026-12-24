@@ -195,7 +195,7 @@ private final class DeliveryRunner: SyncRunner, @unchecked Sendable {
     func waitForStart() async { for await _ in started.stream { return } }
 
     func prepare() async throws {}
-    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
+    func synchronize(_ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
         let (added, excluded, held) = state.withLock { ($0.added, $0.excluded, $0.held) }
         if held {
             started.continuation.yield()

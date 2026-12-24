@@ -130,8 +130,10 @@ struct LeasedSyncRunner: SyncRunner {
     let runner: Leased<any SyncRunner>
 
     func prepare() async throws { try await runner.value.prepare() }
-    func synchronize(_ request: SyncRunRequest, progress: @escaping @Sendable (SyncProgress) async -> Void) async throws -> SyncProgress {
-        try await runner.value.synchronize(request, progress: progress)
+    func synchronize(
+        _ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void
+    ) async throws -> SyncProgress {
+        try await runner.value.synchronize(request, links: links, progress: progress)
     }
     func pendingChoices(rootID: UUID) async throws -> PendingChoiceCounts { try await runner.value.pendingChoices(rootID: rootID) }
     func acknowledgeExcludedUpdates(_ updates: [ExcludedUpdate], rootID: UUID) async throws {
@@ -143,10 +145,27 @@ struct LeasedSyncRunner: SyncRunner {
     func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
         try await runner.value.resolveChange(id: id, action: action, rootID: rootID, rootPath: rootPath)
     }
+    func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        try await runner.value.keepBoth(conflictID: conflictID, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)
+    }
     func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] { try await runner.value.recover(rootID: rootID, rootPath: rootPath) }
     func hasPendingModuleMoves(rootID: UUID) async -> Bool { await runner.value.hasPendingModuleMoves(rootID: rootID) }
     func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {
         try await runner.value.abandonPendingModuleMoves(rootID: rootID, rootPath: rootPath)
+    }
+}
+
+extension RecordingsPlatform {
+    /// The stores keep these closures as long as they can write, and the closures keep the lease.
+    fileprivate func leased(by lease: EngineSlotLease) -> RecordingsPlatform {
+        var platform = self
+        let (session, listings, directory) = (session, listings, historyDirectory)
+        platform.session.save = { data in try withExtendedLifetime(lease) { try session.save(data) } }
+        platform.session.delete = { try withExtendedLifetime(lease) { try session.delete() } }
+        platform.listings.save = { data in try withExtendedLifetime(lease) { try listings.save(data) } }
+        platform.listings.delete = { try withExtendedLifetime(lease) { try listings.delete() } }
+        platform.historyDirectory = { try withExtendedLifetime(lease) { try directory() } }
+        return platform
     }
 }
 
@@ -170,10 +189,13 @@ package struct EngineEnvironment: Sendable {
     package var courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
     /// The sync database behind `courseScopes`, which the agent CLI reads and never writes.
     package var database: SyncDatabase?
+    /// Over the host's browser; nil: the recordings are unsupported.
+    package var recordings: (@Sendable (HostedPages) -> RecordingsPlatform)?
 
     package init(
         clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner,
-        materials: (any MaterialsStore)? = nil, courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, database: SyncDatabase? = nil
+        materials: (any MaterialsStore)? = nil, courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, database: SyncDatabase? = nil,
+        recordings: (@Sendable (HostedPages) -> RecordingsPlatform)? = nil
     ) {
         self.clock = clock
         self.log = log
@@ -190,10 +212,11 @@ package struct EngineEnvironment: Sendable {
         self.materials = materials
         self.courseFolders = courseFolders
         self.database = database
+        self.recordings = recordings
     }
 
     /// The engine's platform, with `lease` held by everything that writes the data directory.
-    package func platform(leasedBy lease: EngineSlotLease) -> EnginePlatform {
+    package func platform(leasedBy lease: EngineSlotLease, pages: HostedPages = HostedPages()) -> EnginePlatform {
         let runner = Leased(syncRunner, lease)
         let directory = courseListDirectory
         var folders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
@@ -209,7 +232,7 @@ package struct EngineEnvironment: Sendable {
             rootAccess: LeasedRootAccess(access: Leased(rootAccess, lease)),
             syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) },
             materials: materials.map { LeasedMaterials(store: Leased($0, lease)) },
-            courseFolders: folders)
+            courseFolders: folders, recordings: recordings.map { $0(pages).leased(by: lease) })
     }
 }
 
@@ -241,7 +264,8 @@ package enum EngineFactory {
         guard slot.claim() else { return .failure(EngineCreateError(.busy)) }
         let lease = EngineSlotLease(slot)
         guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
-        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease))
+        let pages = HostedPages()
+        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease, pages: pages))
         let gate = EngineObserverGate()
         // It holds the leased settings, so the slot stays claimed while a command still runs.
         let cli = AgentCLI(
@@ -252,7 +276,7 @@ package enum EngineFactory {
         engine.setObserver(forwarding(to: gate) { [weak cli] in Task { await cli?.accountChanged() } })
         let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }
         return .success(EngineHandle(
-            engine: engine, gate: gate, cli: bridge,
+            engine: engine, gate: gate, cli: bridge, pages: pages,
             hostNetwork: environment.network as? HostNetworkStatus, hostPower: environment.power as? HostPowerStatus))
     }
 }

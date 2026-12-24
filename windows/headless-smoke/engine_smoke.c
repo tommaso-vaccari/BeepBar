@@ -72,6 +72,11 @@ static int wait_for_reply(reply_t *reply) {
     return 0;
 }
 
+static void on_page(void *context, int32_t command, uint64_t number, const char *text) {
+    (void)command; (void)number; (void)text;
+    __atomic_add_fetch((int *)context, 1, __ATOMIC_RELEASE);
+}
+
 /* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
 static void *const exported[] = {
     (void *)beepbar_cli_execute, (void *)beepbar_settings_set_agent_access,
@@ -86,13 +91,20 @@ static void *const exported[] = {
     (void *)beepbar_organize_apply, (void *)beepbar_organize_close,
     (void *)beepbar_module_folders_open, (void *)beepbar_module_folders_preview, (void *)beepbar_module_folders_apply,
     (void *)beepbar_module_folders_delete_rule, (void *)beepbar_module_folders_close,
+    (void *)beepbar_recordings_set_enabled, (void *)beepbar_recordings_sign_in, (void *)beepbar_recordings_refresh,
+    (void *)beepbar_recordings_mark_seen, (void *)beepbar_recordings_set_done, (void *)beepbar_recordings_set_all_done,
+    (void *)beepbar_recordings_set_watchlisted, (void *)beepbar_recordings_add_lesson, (void *)beepbar_recordings_delete_lesson, (void *)beepbar_recordings_find_link,
+    (void *)beepbar_playback_open, (void *)beepbar_playback_report, (void *)beepbar_playback_failed,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
+    (void *)beepbar_recovery_retry, (void *)beepbar_recovery_abandon_moves, (void *)beepbar_root_confirm,
     (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
     (void *)beepbar_settings_set_auto_sync_interval, (void *)beepbar_settings_set_data_saver,
     (void *)beepbar_settings_set_notifications_enabled, (void *)beepbar_settings_set_moodle_site,
     (void *)beepbar_settings_set_onboarding_completed,
     (void *)beepbar_host_tick, (void *)beepbar_host_set_network, (void *)beepbar_host_set_power,
+    (void *)beepbar_host_set_page, (void *)beepbar_host_page_event, (void *)beepbar_host_page_answer,
+    (void *)beepbar_host_page_decide,
 };
 
 /* Copies a path into a JSON string literal: backslash and quote are escaped. Returns 0 on overflow. */
@@ -157,7 +169,6 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_engine_read(engine, 99, 0, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 0, &json) == BEEPBAR_E_INVALID_ARGUMENT && json == NULL);
-    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PENDING_CHOICES, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 1, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
     const int32_t presentation[] = {BEEPBAR_MODEL_HOME, BEEPBAR_MODEL_NEWS, BEEPBAR_MODEL_TRAY, BEEPBAR_MODEL_TOUR};
     for (size_t i = 0; i < sizeof presentation / sizeof presentation[0]; ++i) {
@@ -216,6 +227,31 @@ int main(int argc, char **argv) {
     beepbar_string_free(json);
 
     /* Module folders: the same. */
+    /* The recordings (#488): argument, then account. */
+    CHECK(beepbar_recordings_set_enabled(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_enabled(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_sign_in(engine) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_refresh(engine, -1, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_refresh(engine, 0, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_mark_seen(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_done(engine, NULL, 1, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_done(engine, "x", 1, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_set_all_done(engine, 1, 3) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_watchlisted(engine, "x", -1, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_add_lesson(engine, NULL, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_delete_lesson(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_find_link(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_playback_open(engine, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_playback_open(engine, "x", 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_playback_report(engine, 1, 9, 0, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_playback_failed(engine, 0, 0, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PLAYBACK, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"playback\":null") != NULL);
+    beepbar_string_free(json);
+    json = NULL;
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_WATCHLIST, 0, &json) == BEEPBAR_OK && json != NULL);
+    beepbar_string_free(json);
+    json = NULL;
     CHECK(beepbar_module_folders_open(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_module_folders_open(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_module_folders_preview(engine, 1, " ") == BEEPBAR_E_INVALID_ARGUMENT);
@@ -251,8 +287,18 @@ int main(int argc, char **argv) {
     CHECK(beepbar_settings_set_moodle_site(engine, "nowhere") == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_settings_set_data_saver(engine, 0) == BEEPBAR_OK); /* already off: no SETTINGS event before SHUTDOWN_READY */
 
-    /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_UNSUPPORTED);
+    /* Choices, recovery and the folder's question: nothing waits here. */
+    CHECK(beepbar_choice_resolve(engine, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recovery_retry(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_recovery_abandon_moves(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_root_confirm(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_root_confirm(engine, 1) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PENDING_CHOICES, 0, &json) == BEEPBAR_OK && json != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_ROOT, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"state\":\"noRoot\"") != NULL && strstr(json, "\"prompt\":null") != NULL);
+    beepbar_string_free(json);
 
     /* Host reports. No account or folder here, so no schedule is wanted and a tick is refused. */
     CHECK(beepbar_host_tick(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
@@ -311,6 +357,21 @@ int main(int argc, char **argv) {
     CHECK(wait_for_reply(&signed_out));
     CHECK(signed_out.exit_code == 1 && strstr(signed_out.json, "\"sign_in_expired\"") != NULL);
     CHECK(beepbar_settings_set_agent_access(again, 0) == BEEPBAR_OK);
+
+    /* The host's browser: arguments are checked, and without a page the answer is no. */
+    int commands = 0;
+    CHECK(beepbar_host_set_page(NULL, on_page, &commands) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_page(again, on_page, &commands) == BEEPBAR_OK);
+    CHECK(beepbar_host_page_decide(again, BEEPBAR_PAGE_ASK_NAVIGATION, 1, "https://example.com/", 1) == 0);
+    CHECK(beepbar_host_page_decide(again, BEEPBAR_PAGE_ASK_NAVIGATION, 1, NULL, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_decide(again, 4, 1, "https://example.com/", 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_event(again, BEEPBAR_PAGE_COOKIES_CHANGED, 1, 0, NULL, 0) == BEEPBAR_OK);
+    CHECK(beepbar_host_page_event(again, 8, 1, 0, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_answer(again, 1, NULL, NULL, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_answer(again, 1, "\xff", NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_answer(again, 1, "[]", NULL, 0) == BEEPBAR_OK);
+    CHECK(beepbar_host_set_page(again, NULL, NULL) == BEEPBAR_OK);
+    CHECK(commands == 0);
 
     /* destroy returns only after the callback of a command in flight: answered or cancelled, once. */
     reply_t last = {0};

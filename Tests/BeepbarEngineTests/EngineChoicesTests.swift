@@ -768,8 +768,8 @@ struct EngineChoicesTests {
         // The folder is not the account's: the block stays.
         #expect(h.snapshot.choices == ChoicesSnapshot() && h.snapshot.courses.recoveryBlocked && h.phase == .recoveryBlocked)
         // Signed out, a retry reaches nothing (#581); the owner signs in again and retries.
-        await h.run(.retryRecovery)
-        #expect(h.snapshot.lastRejection == .state && h.snapshot.courses.recoveryBlocked && h.runner.recoverCount == 1)
+        #expect(await h.run(.retryRecovery) == .state)
+        #expect(h.snapshot.courses.recoveryBlocked && h.runner.recoverCount == 1)
         h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
         h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)

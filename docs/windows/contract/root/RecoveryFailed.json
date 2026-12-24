@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "state": "unavailable",
+  "prompt": {
+    "title": "BeepBar non è riuscito a recuperare la cartella",
+    "message": "Il recupero di questa cartella non è riuscito. I tuoi file restano conservati: premi «Riprova recupero».",
+    "menuLine": "La cartella richiede attenzione",
+    "actions": [
+      {
+        "kind": "retry",
+        "title": "Riprova recupero"
+      }
+    ],
+    "confirmationId": null,
+    "question": null
+  }
+}

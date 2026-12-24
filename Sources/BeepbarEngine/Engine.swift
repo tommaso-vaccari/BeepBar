@@ -137,6 +137,8 @@ public enum EngineCommand: Sendable, Equatable {
     /// another user's token is taken over as a new sign-in would. An answer that arrives after a sign-out
     /// or a sign-in is dropped. `.notSignedIn` without an account, `.busy` during a sign-in, a check or a move.
     case verifyCredential
+    /// The lecture recordings (#488). `.unsupported` without a host browser.
+    case recordings(RecordingsCommand)
     /// Dismisses the error of the course's last folder rename or selection save.
     case clearRenameError(id: Int64)
     /// Same as `requestShutdown()`, through the command path.
@@ -158,6 +160,8 @@ public enum EngineEvent: Sendable, Equatable {
     case notification
     /// The pending choices changed (`PENDING_CHOICES`, event 7): added, resolved or retired.
     case choices
+    /// The recordings changed: access, lists, progress, Watchlist (event 10). HOME, COURSE and TRAY show them too.
+    case recordings
     case shutdownReady
 }
 
@@ -191,6 +195,8 @@ public struct EnginePlatform: Sendable {
     public var materials: (any MaterialsStore)?
     /// The layouts and module folders for one site (`EngineRootServices.folders`); `nil`: their commands are `.unsupported`.
     public var courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
+    /// `nil`: the recordings are `.unsupported`.
+    public var recordings: RecordingsPlatform?
     /// The account 4.0.x recorded as the last accepted one (`PriorAccount.read`), asked once, at the
     /// first launch that records folder owners; `nil`: no evidence.
     public var priorAccount: (@Sendable () -> PriorAccount?)?
@@ -205,7 +211,7 @@ public struct EnginePlatform: Sendable {
         courseAPI: (@Sendable (MoodleSite) -> any CourseListAPI)? = nil, courseListCache: CourseListSnapshotStore? = nil,
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
-        courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil,
+        courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, recordings: RecordingsPlatform? = nil,
         priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true
     ) {
         self.clock = clock
@@ -222,6 +228,7 @@ public struct EnginePlatform: Sendable {
         self.syncRunner = syncRunner
         self.materials = materials
         self.courseFolders = courseFolders
+        self.recordings = recordings
         self.priorAccount = priorAccount
         self.watchesNetworkForSchedule = watchesNetworkForSchedule
     }
@@ -250,6 +257,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var organize: OrganizeSnapshot?
     /// The open «Cartelle dei moduli» sheet (#460).
     public internal(set) var moduleFolders: ModuleFoldersSnapshot?
+    /// The lecture recordings: lists, Watchlist, progress (#488).
+    public internal(set) var recordings = RecordingsSnapshot()
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -445,9 +454,11 @@ public actor BeepbarEngine {
     var withdrawnNotifications: [Int64: EngineNotificationKind] = [:]
     var queuedConflictFingerprint: String?
     var choiceRuntime = ChoiceRuntime()
+    var agentResolutions = AgentResolutionRuntime()
     var materialsRuntime = MaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
     var moduleFoldersRuntime = ModuleFoldersRuntime()
+    var recordingsRuntime = RecordingsRuntime()
     var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
     /// The pending tick's network read, cancelled by shutdown and by `deinit` without the actor.
@@ -531,6 +542,7 @@ public actor BeepbarEngine {
         launchBox.set(Task { [weak self, intake] in
             defer { intake.endWork() }
             await self?.retireAfterGoneCredential()
+            await self?.retryRecordingsDeletions()
             await self?.launchCourses()
             await self?.openReadOnlyRoot()
             await self?.restoreSyncResult()
@@ -570,14 +582,16 @@ public actor BeepbarEngine {
             guard current.account.state != .notConnected else { return .notSignedIn }
             guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
             guard option < choice.options.count else { return .invalidArgument }
-            guard !current.courses.recoveryBlocked else { return .state }
-            guard !current.sync.isActive, !current.choices.isBusy, !rootChange.isPending else { return .busy }
+            // The same refusals as `beginResolveChoice`: a refusal there sends no event the host could wait for.
+            guard !current.courses.recoveryBlocked, current.root.state == .authorized else { return .state }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
             var unopened = false
             if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
-            guard current.courses.recoveryBlocked || unopened else { return .state }
+            // Blocked but signed out, or in the hands of another account: the way out is `RootPrompt`, or signing in.
+            guard current.courses.recoveryBlocked && current.root.state == .authorized || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .completeLogin:
@@ -594,6 +608,8 @@ public actor BeepbarEngine {
             let current = box.read()
             guard current.account.state != .notConnected || current.account.credentialUnreadable else { return .notSignedIn }
             guard !current.account.isAuthenticating, current.account.credentialCheck != .running, !current.isMovingFolders else { return .busy }
+        case .recordings(let command):
+            if let refusal = refusal(of: command) { return refusal }
         case .clearRenameError(let id):
             guard id > 0 else { return .invalidArgument }
         case .loadSavedCourses:
@@ -882,6 +898,15 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             extra = outcome.extra
             event = .account
+        case .recordings(let command):
+            if case .report(let kind, let stream, let position, let duration) = command {
+                // The place of a playing lecture: nothing to announce.
+                guard report(kind, streamID: stream, position: position, duration: duration) else {
+                    intake.ran()
+                    return
+                }
+            } else { rejection = perform(command).rejection }
+            event = .recordings
         case .clearRenameError(let id):
             state.courses.renameErrors[id] = nil
             event = .courses
@@ -1041,13 +1066,16 @@ public actor BeepbarEngine {
             await stopOrganize()
             await stopModuleFolders()
             await stopMaterials()
+            await stopRecordings()
             await choiceRuntime.task?.value
             await choiceRuntime.reload?.value
+            let gathered = takeAgentNotice()
             await courseRuntime.renameTask?.value
             await courseRuntime.scopeWriteTask?.value
             await settleCourseListIO()
             platform.settings.flush()
             state.isShutDown = true
+            extra = gathered
             event = .shutdownReady
         }
         // `.account` only when the account snapshot really changed, or a sign-in attempt was counted.
@@ -1087,7 +1115,7 @@ public actor BeepbarEngine {
         // (A folder only getting its identity is the same folder.)
         if (old.rootID != nil && old.rootID != new.rootID) || old.rootPath != new.rootPath 
             || MoodleSite.site(id: old.moodleSite).id != MoodleSite.site(id: new.moodleSite).id {
-            withdrawNotifications(includingExcluded: true)
+            withdrawNotifications(includingFileFacts: true)
         }
         if let language = new.language { state.language = language }
         return true
@@ -1106,6 +1134,7 @@ public actor BeepbarEngine {
         for event in startDueCourseRefresh() where !events.contains(event) { events.append(event) }
         // Starting it can lose the account.
         state.root = rootSnapshot
+        reconcileRecordings()
         reconcileIdlePhase()
         reconcileWatches()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
@@ -1122,6 +1151,7 @@ public actor BeepbarEngine {
         // The files and the folder sheets are part of the course pages, and so of `.courses`, as is the folder.
         if !events.contains(.courses), state.root != published.root || state.materials != published.materials || state.organize != published.organize
             || state.moduleFolders != published.moduleFolders { events.append(.courses) }
+        if !events.contains(.recordings), state.recordings != published.recordings { events.append(.recordings) }
         state.generation += 1
         state.lastRejection = rejection
         box.publish(state)
@@ -1293,6 +1323,7 @@ extension BeepbarEngine {
     /// Forgets the account (not a running sign-in) and starts a new epoch.
     func resetAccount() {
         let wasUnreadable = credentialUnreadable
+        forgetRecordings()
         verifySerial += 1
         state.account = AccountSnapshot(
             state: .notConnected, feedback: nil, isAuthenticating: state.account.isAuthenticating, userID: nil,
@@ -1359,6 +1390,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .expireCredential: "expireCredential"
         case .credentialStorageFailed: "credentialStorageFailed"
         case .verifyCredential: "verifyCredential"
+        case .recordings: "recordings"
         case .clearRenameError: "clearRenameError"
         case .shutdown: "shutdown"
         }

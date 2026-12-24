@@ -136,5 +136,6 @@ public struct RootPrompt: Sendable, Equatable {
         }
     }
 
-    private static func folderName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
+    /// macOS decomposes the name of a file URL («à» as two scalars): composed again, every platform sends the same bytes.
+    private static func folderName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent.precomposedStringWithCanonicalMapping }
 }

@@ -541,10 +541,10 @@ import Testing
         runner.script { request, _ in
             // Two passes of the real runner stand for the two halves of one transfer.
             let real = EngineRootServices(database: database).runner(apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader())
-            _ = try await real.synchronize(request, progress: { _ in })
+            _ = try await real.synchronize(request, links: { _ in }, progress: { _ in })
             MoodleRecordingProtocol.setFiles(token: token, files: [1: ["a.txt", "b.txt"]])
             MoodleRecordingProtocol.setOnHotspot(token: token, true)
-            return try await real.synchronize(request, progress: { _ in })
+            return try await real.synchronize(request, links: { _ in }, progress: { _ in })
         }
         await harness.setDataSaver(true)
         await harness.show(.synced(Self.lastResult))

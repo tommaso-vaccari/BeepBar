@@ -48,7 +48,7 @@ struct EngineLeaseTests {
                 let factory = try #require(platform.syncRunner)
                 let adapter = factory(.polimi)
                 let request = SyncRunRequest(rootID: UUID(), rootPath: "/root", token: "fake", targets: [], platformName: "WeBeep")
-                return Task { _ = try? await adapter.synchronize(request, progress: { _ in }) }
+                return Task { _ = try? await adapter.synchronize(request, links: { _ in }, progress: { _ in }) }
             },
             environment: { $0.syncRunner = { _ in runner } },
             entered: { _ = await started.next() },

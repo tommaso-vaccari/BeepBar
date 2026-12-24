@@ -13,19 +13,33 @@ import Foundation
 //
 // DUPLICATION (#464): the texts of the four issues are the app's `AutomaticNotificationIssue`
 // (`SyncNotifications.swift`), same `tr` pairs; the conflicts and new-materials texts come from the
-// engine's `SyncCopy`. Recordings notifications (#446) are not here yet.
+// engine's `SyncCopy`, those of the recordings from the Core.
 
 public enum EngineNotificationKind: String, Sendable, Equatable, CaseIterable {
     case conflicts
     case newMaterials
     /// An excluded file Moodle updated (#410).
     case excludedUpdates
+    /// An agent kept both versions of conflicting files (#603).
+    case agentKeptBoth
     // The four failure issues. The raw values are the 4.0.x `AutomaticNotificationIssue` ones and the
     // deduplication conditions: they must not change.
     case authenticationExpired
     case serviceUnavailable
     case incompatibleResponse
     case partialSync
+    case newRecordings
+    case recordingsSignInExpired
+
+    /// Tells how the last sync ended: out of date once a newer run starts.
+    var describesSyncResult: Bool {
+        switch self {
+        case .conflicts, .newMaterials, .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: true
+        case .excludedUpdates, .agentKeptBoth, .newRecordings, .recordingsSignInExpired: false
+        }
+    }
+
+    var concernsRecordings: Bool { self == .newRecordings || self == .recordingsSignInExpired }
 }
 
 /// One pending notification.
@@ -95,8 +109,11 @@ enum NotificationCopy {
             count == 1 ? BilingualText("Conflitto da risolvere", "Conflict to resolve") : BilingualText("Conflitti da risolvere", "Conflicts to resolve")
         case .newMaterials:
             count == 1 ? BilingualText("Nuovo materiale disponibile", "New material available") : BilingualText("Nuovi materiali disponibili", "New materials available")
+        case .agentKeptBoth:
+            count == 1 ? BilingualText("Conflitto risolto da un agente", "Conflict resolved by an agent") : BilingualText("Conflitti risolti da un agente", "Conflicts resolved by an agent")
         case .excludedUpdates:
             count == 1 ? BilingualText("Materiale escluso aggiornato", "Excluded material updated") : BilingualText("Materiali esclusi aggiornati", "Excluded materials updated")
+        case .newRecordings, .recordingsSignInExpired: recordings(kind, count: count).title
         }
     }
 
@@ -112,6 +129,9 @@ enum NotificationCopy {
             BilingualText("Alcuni materiali non sono stati aggiornati. Apri BeepBar per i dettagli.", "Some materials weren't updated. Open BeepBar for details.")
         case .conflicts: SyncCopy.conflictNotificationText(count)
         case .newMaterials: SyncCopy.newMaterialsNotificationText(count)
+        case .agentKeptBoth:
+            // One file is named by `agentKeptBoth(file:course:)`.
+            BilingualText("Un agente ha tenuto entrambe le versioni di \(count) file.", "An agent kept both versions of \(count) files.")
         case .excludedUpdates:
             // One file: the Activity's own line for an excluded file with a new version
             // (`CourseMaterialsScreen`, `tr("«\(name)» (escluso) è stato aggiornato su WeBeep", ...)`). The
@@ -119,14 +139,28 @@ enum NotificationCopy {
             count == 1
                 ? BilingualText("«\(excluded.first?.fileName ?? "")» (escluso) è stato aggiornato su WeBeep", "“\(excluded.first?.fileName ?? "")” (excluded) was updated on WeBeep")
                 : BilingualText("Moodle ha nuove versioni di \(count) file che hai escluso.", "Moodle has new versions of \(count) files you excluded.")
+        case .newRecordings, .recordingsSignInExpired: recordings(kind, count: count).body
         }
+    }
+
+    static func agentKeptBoth(file: String, course: String?) -> BilingualText {
+        guard let course else {
+            return BilingualText("Un agente ha tenuto entrambe le versioni di «\(file)».", "An agent kept both versions of “\(file)”.")
+        }
+        return BilingualText(
+            "Un agente ha tenuto entrambe le versioni di «\(file)» (\(course)).", "An agent kept both versions of “\(file)” (\(course)).")
+    }
+
+    private static func recordings(_ kind: EngineNotificationKind, count: Int) -> NotificationText {
+        (kind == .newRecordings ? NotificationPolicy.recordingsNotification(newCount: count) : nil) ?? RecordingsSessionExpiryNotice.text()
     }
 
     static func destination(_ kind: EngineNotificationKind) -> NotificationDestination {
         switch kind {
         case .conflicts: .conflicts
-        case .newMaterials, .excludedUpdates: .activity
+        case .newMaterials, .excludedUpdates, .agentKeptBoth: .activity
         case .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: .home
+        case .newRecordings, .recordingsSignInExpired: .recordings
         }
     }
 }
@@ -176,10 +210,16 @@ extension BeepbarEngine {
 
     // MARK: Queueing
 
-    private func enqueueNotification(_ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = []) {
+    func enqueueAgentNotice(count: Int, file: String, course: String?) {
+        enqueueNotification(.agentKeptBoth, count: count, body: count == 1 ? NotificationCopy.agentKeptBoth(file: file, course: course) : nil)
+    }
+
+    private func enqueueNotification(
+        _ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = [], body: BilingualText? = nil
+    ) {
         state.notifications.lastID += 1
         state.notifications.items.append(EngineNotificationItem(
-            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: NotificationCopy.body(kind, count: count, excluded: excluded),
+            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: body ?? NotificationCopy.body(kind, count: count, excluded: excluded),
             actionIds: ["open"], destination: NotificationCopy.destination(kind), createdAt: platform.clock.now(), excluded: excluded,
             siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {
@@ -242,6 +282,13 @@ extension BeepbarEngine {
         return queued ? [.notification] : []
     }
 
+    /// The new lectures a sync found, or that the Polimi session is over. The caller decides whether it is news.
+    func notifyRecordings(_ kind: EngineNotificationKind, count: Int = 1) -> [EngineEvent] {
+        guard state.settings.notificationsEnabled else { return [] }
+        enqueueNotification(kind, count: count)
+        return [.notification]
+    }
+
     /// 4.0.x `clearFailure`: a good run, a sign-out or a new sign-in lets the issues be announced again.
     func clearFailureRecords() {
         for kind in [EngineNotificationKind.authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync] {
@@ -260,6 +307,7 @@ extension BeepbarEngine {
     func purgeNotifications() {
         unshownExcluded = []
         withdrawnNotifications = [:]
+        dropAgentNotice()
         guard !state.notifications.items.isEmpty else { return }
         state.notifications.items.forEach(forgetUnshown)
         state.notifications.items = []
@@ -277,9 +325,12 @@ extension BeepbarEngine {
 
     /// 4.0.x sent nothing, and recorded nothing, once the result it described was no longer the current one
     /// (`isCurrent`: a newer run or result, another folder or site; an account change purges). Excluded
-    /// updates are facts about a file revision: a newer run keeps them.
-    func withdrawNotifications(includingExcluded: Bool) {
-        let withdrawn = state.notifications.items.filter { includingExcluded || $0.excluded.isEmpty }
+    /// updates and an agent's keep-both are facts about files, so only another folder or site takes them.
+    /// Recordings belong to the account: neither does, and they are announced only once.
+    func withdrawNotifications(includingFileFacts: Bool) {
+        let withdrawn = state.notifications.items.filter {
+            $0.kind.describesSyncResult || includingFileFacts && !$0.kind.concernsRecordings
+        }
         guard !withdrawn.isEmpty else { return }
         for item in withdrawn {
             forgetUnshown(item)
@@ -291,7 +342,7 @@ extension BeepbarEngine {
 
     /// The host was already showing this item when it was withdrawn: recorded, as 4.0.x did before a send.
     private func recordShownAfterWithdrawal(id: Int64) {
-        guard let kind = withdrawnNotifications.removeValue(forKey: id), kind != .newMaterials, kind != .excludedUpdates,
+        guard let kind = withdrawnNotifications.removeValue(forKey: id), kind.describesSyncResult, kind != .newMaterials,
               let fingerprint = kind == .conflicts ? queuedConflictFingerprint : kind.rawValue else { return }
         _ = deduplication.shouldNotify(condition: kind.rawValue, fingerprint: fingerprint, now: platform.clock.now())
     }

@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "cards": [
+    {
+      "courseId": 101,
+      "shortName": "NAML",
+      "name": "Numerical Analysis for Machine Learning",
+      "hueIndex": 0,
+      "total": 3,
+      "toWatch": 2,
+      "hoursLeft": 2,
+      "newLessons": 1,
+      "newFiles": 1,
+      "status": "behind",
+      "nextLessonId": "2026:058167:b",
+      "markTargetLessonId": "2026:058167:c",
+      "hasLessons": true,
+      "lastFileName": "lezione-1.pdf",
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": "play",
+      "histogram": [
+        {
+          "watched": 1.0,
+          "isNew": false
+        },
+        {
+          "watched": 0.4,
+          "isNew": false
+        },
+        {
+          "watched": 0.0,
+          "isNew": true
+        }
+      ]
+    },
+    {
+      "courseId": 102,
+      "shortName": "AMSC",
+      "name": "Advanced Methods for Scientific Computing",
+      "hueIndex": 1,
+      "total": 1,
+      "toWatch": 1,
+      "hoursLeft": 0,
+      "newLessons": 0,
+      "newFiles": 1,
+      "status": "behind",
+      "nextLessonId": "0:manual:manual-1",
+      "markTargetLessonId": "0:manual:manual-1",
+      "hasLessons": true,
+      "lastFileName": "notes.pdf",
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": "play",
+      "histogram": [
+        {
+          "watched": 0.0,
+          "isNew": false
+        }
+      ]
+    },
+    {
+      "courseId": 103,
+      "shortName": "PC",
+      "name": "Parallel Computing",
+      "hueIndex": 2,
+      "total": 0,
+      "toWatch": 0,
+      "hoursLeft": 0,
+      "newLessons": 0,
+      "newFiles": 0,
+      "status": "caughtUp",
+      "nextLessonId": null,
+      "markTargetLessonId": null,
+      "hasLessons": false,
+      "lastFileName": null,
+      "lessonsState": "loaded",
+      "isPending": false,
+      "needsPlaySignIn": false,
+      "playAction": null,
+      "histogram": []
+    }
+  ],
+  "toWatchTotal": 3,
+  "hoursTotal": 2,
+  "lessonRows": [
+    {
+      "id": "0:manual:manual-1",
+      "courseId": 102,
+      "number": null,
+      "title": "Recovery lecture",
+      "kind": "Webex",
+      "date": "2026-12-17T17:20:00Z",
+      "minutes": null,
+      "progress": null,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": true,
+      "isAdded": true,
+      "fraction": 0.0
+    },
+    {
+      "id": "2026:058167:c",
+      "courseId": 101,
+      "number": 3,
+      "title": "Graph neural networks",
+      "kind": "Lezione",
+      "date": "2026-12-14T09:20:00Z",
+      "minutes": 90,
+      "progress": null,
+      "isDone": false,
+      "isNew": true,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": true,
+      "isAdded": false,
+      "fraction": 0.0
+    },
+    {
+      "id": "2026:058167:b",
+      "courseId": 101,
+      "number": 2,
+      "title": "Gradient descent",
+      "kind": "Lezione",
+      "date": "2026-12-06T01:20:00Z",
+      "minutes": 90,
+      "progress": 0.4,
+      "isDone": false,
+      "isNew": false,
+      "checkboxVisible": true,
+      "checkboxEnabled": true,
+      "inWatchlist": true,
+      "isAdded": false,
+      "fraction": 0.4
+    }
+  ],
+  "moreLessons": 0,
+  "fileRows": [
+    {
+      "courseId": 102,
+      "file": {
+        "id": "f4",
+        "path": "Dispense/notes.pdf",
+        "name": "notes.pdf",
+        "folder": "Dispense",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-18T10:20:00Z",
+        "bytes": 120000,
+        "state": "new",
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
+      }
+    },
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f1",
+        "path": "Slide/lezione-1.pdf",
+        "name": "lezione-1.pdf",
+        "folder": "Slide",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-18T08:20:00Z",
+        "bytes": 120000,
+        "state": "new",
+        "updatedOnMoodle": true,
+        "isLocallyModified": false
+      }
+    }
+  ],
+  "otherFileRows": [],
+  "newFilesTotal": 2,
+  "toResolve": 0,
+  "completedLessonIds": [
+    "2026:058167:a"
+  ]
+}

@@ -49,6 +49,9 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
 
         // Over the whole screen, and on to the next lesson there.
         var window = AppWindow.GetFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);
+        var frame = (OverlappedPresenter)window.Presenter;
+        frame.Maximize();
+        await QueueAsync();
         Press("lecture.full");
         await QueueAsync();
         Expect(window.Presenter.Kind == AppWindowPresenterKind.FullScreen && stage.Size == LectureSize.Full && Find("page.header") is null, "the video takes the whole screen");
@@ -63,6 +66,9 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         Press("player.exit");
         await QueueAsync();
         Expect(window.Presenter.Kind == AppWindowPresenterKind.Overlapped && Find("page.commandBar") is not null && Find("lecture.pip") is Button, "and the page comes back");
+        Expect(window.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized }, "in a window as large as it was");
+        frame.Restore();
+        await QueueAsync();
         Press("lecture.pip");
         await QueueAsync();
         Expect(window.Presenter.Kind == AppWindowPresenterKind.CompactOverlay && Find("lecture.restore") is Button, "the small window");

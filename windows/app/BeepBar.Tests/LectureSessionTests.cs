@@ -358,6 +358,73 @@ public sealed class LectureSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_sign_in_that_is_over_is_asked_for_by_trying_again()
+    {
+        OpenAndPlay();
+        Playback("stopped", problem: "Accedi di nuovo con Polimi.");
+        Access("needsSignIn");
+        Assert.Equal(("Riprova", 3571), (Shown.Notice!.Button, _ticks[^1].Position)); // a lesson from a link plays without one
+        Assert.Equal("unload", _player.Did[^1]); // what is left of it would keep the screen on
+        _answer = Status.State;
+        _asked.Clear();
+        _session.Act();
+        Assert.Equal(["PlaybackOpen l101-15 101", "RecordingsSignIn"], _asked);
+        Assert.Equal("Accedi con Polimi", Shown.Notice!.Button);
+        _answer = Status.Ok;
+        Access("signingIn");
+        Assert.True(Shown.Notice!.IsBusy);
+        _asked.Clear();
+        Access("ready");
+        Assert.Equal("PlaybackOpen l101-15 101", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Each_page_hears_where_the_player_is()
+    {
+        Playback("opening", startAt: null);
+        Open();
+        _ticks.Clear();
+        _session.Close();
+        Open(); // it stands where the one before did
+        Assert.Single(_ticks);
+    }
+
+    [Fact]
+    public void A_skip_before_the_player_is_there_starts_from_the_place_that_was_kept()
+    {
+        Open();
+        _player.Say(LectureSignal.Opened, 0);
+        _player.Did.Clear();
+        _session.Skip(PlayerPreferences.SkipSeconds);
+        Assert.Equal("seek 3581", Assert.Single(_player.Did));
+    }
+
+    [Fact]
+    public void While_a_fresh_stream_is_on_its_way_nothing_can_be_sought()
+    {
+        OpenAndPlay();
+        _player.Break(PlaybackFailure.Recoverable);
+        Playback("recovering");
+        Assert.False(_ticks[^1].CanSeek);
+        _session.Seek(100);
+        Assert.Empty(_player.Did);
+    }
+
+    [Fact]
+    public void A_speed_the_stream_does_not_have_becomes_the_nearest()
+    {
+        _chosen = new(4);
+        _player.Fastest = 2;
+        Open();
+        _player.Did.Clear();
+        _player.Say(LectureSignal.Opened, 0);
+        Assert.Equal("speed 2", Assert.Single(_player.Did));
+        Assert.Equal((2, 4), (_ticks[^1].Speed, _chosen.Speed)); // the next lecture may have it
+        _session.Step(-1);
+        Assert.Equal(1.75, _chosen.Speed);
+    }
+
+    [Fact]
     public void A_lecture_that_stopped_can_be_tried_again()
     {
         OpenAndPlay();

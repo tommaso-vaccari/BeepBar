@@ -23,6 +23,9 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
     /// <summary>Counts the streams, so that what an old one still says is not heard.</summary>
     private int _stream;
     private bool _isMuted, _isAwake;
+    /// <summary>What it was told last, also before the stream is open.</summary>
+    private bool _plays;
+    private double _speed;
 
     public event Action<LectureSignal>? Signalled;
     public event Action<PlaybackFailure>? Failed;
@@ -55,6 +58,7 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
     public async void Load(Uri stream, double startAt, double speed, bool plays, bool shows, string title, string course)
     {
         Drop();
+        (_plays, _speed) = (plays, speed);
         int number = _stream;
         PlaybackFailure? failure = null;
         try
@@ -88,15 +92,17 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
         player.CommandManager.PlayReceived += (_, e) => { e.Handled = true; Tell(LectureSignal.PlayAsked); };
         player.MediaOpened += (_, _) => On(() =>
         {
-            player.PlaybackSession.PlaybackRate = speed;
+            player.PlaybackSession.PlaybackRate = _speed;
             if (startAt > 0) player.PlaybackSession.Position = TimeSpan.FromSeconds(startAt);
             Signalled?.Invoke(LectureSignal.Opened);
-            if (plays && number == _stream) player.Play();
+            if (_plays && number == _stream) player.Play();
         });
         player.MediaEnded += (_, _) => Tell(LectureSignal.Ended);
         player.MediaFailed += (_, e) =>
         {
-            var why = refused is { } status ? Cause(status) : e.Error == MediaPlayerError.NetworkError ? PlaybackFailure.Recoverable : PlaybackFailure.Unknown;
+            // Which of the two events comes first is not said; the error has the answer of the server too (0x80190193 is 403).
+            uint code = unchecked((uint)(e.ExtendedErrorCode?.HResult ?? 0));
+            var why = refused is { } status ? Cause(status) : code >> 16 == 0x8019 ? Cause((HttpStatusCode)(code & 0xFFFF)) : e.Error == MediaPlayerError.NetworkError ? PlaybackFailure.Recoverable : PlaybackFailure.Unknown;
             On(() =>
             {
                 _stream++; // Windows says it twice, and nothing else this stream says matters
@@ -136,8 +142,17 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
     internal static PlaybackFailure Cause(HttpStatusCode status) =>
         (int)status is 401 or 403 or 404 or 410 or >= 500 and <= 599 ? PlaybackFailure.Recoverable : PlaybackFailure.Unknown;
 
-    public void Play() => _player?.Play();
-    public void Pause() => _player?.Pause();
+    public void Play()
+    {
+        _plays = true;
+        _player?.Play();
+    }
+
+    public void Pause()
+    {
+        _plays = false;
+        _player?.Pause();
+    }
 
     public void Seek(double position)
     {
@@ -146,12 +161,14 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
 
     public void SetSpeed(double speed)
     {
+        _speed = speed;
         if (_player is not null) _player.PlaybackSession.PlaybackRate = speed;
     }
 
     public void Unload()
     {
         Drop();
+        _screen?.SetMediaPlayer(null);
         _next?.Dispose();
         _next = null;
     }

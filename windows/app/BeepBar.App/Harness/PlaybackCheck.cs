@@ -77,6 +77,15 @@ internal sealed class PlaybackCheck(ShellView view, LectureSession session, Lect
         Next(4, good, 150);
         await Until(() => session.Clock.IsPlaying && player.Position > 150, "and goes on where it was, by itself");
         Expect(asked.Count(each => each.StartsWith("PlaybackFailed", StringComparison.Ordinal)) == 2, $"it hears it once for each stream: {string.Join(", ", asked)}");
+
+        // Paused before it is open, it stays so.
+        Next(5, good, 30);
+        session.PlayOrPause();
+        await Until(() => session.Clock.CanSeek && player.Position >= 30, "it opens");
+        await Until(() => !session.Clock.IsLoading, "and waits");
+        Expect(!session.Clock.IsPlaying, "without playing");
+        session.PlayOrPause();
+        await Until(() => session.Clock.IsPlaying && player.Position > 30.2, "until it is asked to");
         session.PlayOrPause();
         for (int i = 0; i < 3; i++)
         {

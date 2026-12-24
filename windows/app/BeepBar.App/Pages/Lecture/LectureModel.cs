@@ -94,7 +94,8 @@ internal sealed class LectureBuilder(EngineText text)
     /// <summary>Why nothing plays, and what helps.</summary>
     private LectureNotice? Notice(LecturePage.Source source)
     {
-        if (source.Playback is { } playback) return playback.Phase switch
+        bool isOver = source is { Refused: not Status.Ok, Playback.Phase: PlaybackPlaybackPhase.Stopped, Settings.Recordings.Access: SettingsRecordingsAccess.NeedsSignIn or SettingsRecordingsAccess.SigningIn };
+        if (source.Playback is { } playback && !isOver) return playback.Phase switch
         {
             PlaybackPlaybackPhase.Stopped => new(playback.Problem ?? text["playback_is_stopped_2e4cdc"], text["retry_98ac87"], LectureAction.Play),
             PlaybackPlaybackPhase.Browser => new(playback.Problem ?? text["playback_is_stopped_2e4cdc"], playback.BrowserUrl is null ? null : text["open_in_browser_a1ce19"], LectureAction.Browser),

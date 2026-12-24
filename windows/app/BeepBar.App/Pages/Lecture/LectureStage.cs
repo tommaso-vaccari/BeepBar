@@ -137,6 +137,7 @@ internal sealed partial class LectureStage : UserControl
         PointerExited += (_, _) => { if (Size != LectureSize.Page) Hide(); };
         GettingFocus += (_, _) => Wake(); // never a keyboard on something that cannot be seen
         Unloaded += (_, _) => _rest.Stop();
+        Loaded += (_, _) => Wake(); // after a move to another size, whose Unloaded comes late
         Show(LectureSize.Page);
     }
 
@@ -394,7 +395,11 @@ internal sealed partial class LectureStage : UserControl
         _picture.PointerReleased += (_, e) => _picture.ReleasePointerCapture(e.Pointer);
         _picture.PointerCaptureLost += (_, _) => _grabbed = null;
         _picture.Tapped += (_, _) => { if (!moved) _session.PlayOrPause(); };
-        _picture.DoubleTapped += (_, _) => _resize(Size == LectureSize.Page ? LectureSize.Full : LectureSize.Page);
+        _picture.DoubleTapped += (_, _) =>
+        {
+            if (!moved) _session.PlayOrPause(); // takes back what the first click did
+            _resize(Size == LectureSize.Page ? LectureSize.Full : LectureSize.Page);
+        };
     }
 
     // ----- Parts -----

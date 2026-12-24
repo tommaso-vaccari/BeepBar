@@ -84,6 +84,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     /// <summary>The player stands where the engine asked. Before, its position is no place to remember.</summary>
     private bool _isThere;
     private double _startAt, _position;
+    /// <summary>The page has not been told anything yet.</summary>
+    private bool _isNew;
     private long _pausedAt, _reportedAt;
     private ITimer? _stall;
 
@@ -92,7 +94,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     public void Open(string id, long course, Action<LecturePage> draw, Action<LectureClock> tick)
     {
         Close();
-        (_id, _course, _draw, _tick, _plays) = (id, course, draw, tick, true);
+        (_id, _course, _draw, _tick, _plays, _isNew) = (id, course, draw, tick, true, true);
         player.Signalled += Heard;
         player.Failed += Broke;
         Start();
@@ -147,7 +149,14 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
             if (_stream != 0) Drop(); // signed out, or the recordings were turned off
             return;
         }
-        if (playback.Phase == PlaybackPlaybackPhase.Browser) { Drop(); return; }
+        if (playback.Phase is PlaybackPlaybackPhase.Browser or PlaybackPlaybackPhase.Stopped)
+        {
+            if (_stream == 0) return;
+            double at = _isThere ? _position : _startAt;
+            Drop(); // a stream that hangs would keep the screen on
+            _position = at; // still shown
+            return;
+        }
         if (playback is not { Phase: PlaybackPlaybackPhase.Ready, StreamUrl: { } url } || playback.StreamId == _stream) return;
         Stop(ref _stall);
         (_stream, _startAt, _isThere, _isOpen, _isPlaying, _isWaiting, _ran) = (playback.StreamId, playback.StartAt ?? 0, playback.StartAt is null or 0, false, false, false, false);
@@ -179,6 +188,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
                 break;
             case LectureSignal.Opened:
                 _isOpen = true;
+                if (!player.Supports(host.Read().Speed)) player.SetSpeed(Speed);
                 break;
             case LectureSignal.Playing:
                 Stop(ref _stall);
@@ -223,7 +233,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         if (_stream == 0) return;
         Stop(ref _stall);
-        (_isPlaying, _isWaiting) = (false, false);
+        (_isOpen, _isPlaying, _isWaiting) = (false, false, false);
         engine()?.ReportPlaybackFailure(_stream, cause, _hasPlayed || _isThere && _position > 0 ? Math.Max(_position, _isThere ? 0 : _startAt) : -1);
         ReadAll(_source.Refused);
         Tick();
@@ -257,7 +267,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         player.Play();
     }
 
-    public void Skip(double seconds) => Seek(_position + seconds);
+    public void Skip(double seconds) => Seek(Clock.Position + seconds);
 
     public void Seek(double position)
     {
@@ -273,6 +283,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     /// <summary>The speeds that can be chosen now.</summary>
     public IEnumerable<double> Speeds => PlayerPreferences.Speeds.Where(speed => !_isOpen || player.Supports(speed));
 
+    /// <summary>The one the student chose, or the nearest that this stream has.</summary>
+    private double Speed => Speeds.DefaultIfEmpty(1).MinBy(speed => Math.Abs(speed - host.Read().Speed));
+
     public void SetSpeed(double speed)
     {
         if (!PlayerPreferences.Speeds.Contains(speed)) return;
@@ -285,7 +298,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     public void Step(int by)
     {
         double[] speeds = [.. Speeds];
-        int at = Array.IndexOf(speeds, host.Read().Speed);
+        int at = Array.IndexOf(speeds, Speed);
         if (at >= 0 && at + by >= 0 && at + by < speeds.Length) SetSpeed(speeds[at + by]);
     }
 
@@ -303,7 +316,11 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         switch (Shown?.Notice?.Action)
         {
             case LectureAction.SignIn: engine()?.SignInToRecordings(); break;
-            case LectureAction.Play: Play(); break;
+            case LectureAction.Play:
+                Play();
+                // The lecture had stopped because the sign-in is over.
+                if (_source is { Refused: not Status.Ok, Playback: not null, Settings.Recordings.Access: SettingsRecordingsAccess.NeedsSignIn }) engine()?.SignInToRecordings();
+                break;
             case LectureAction.Browser when _source.Playback?.BrowserUrl is { } address: host.OpenBrowser(address); break;
         }
     }
@@ -342,8 +359,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         bool searches = _source.Playback?.Phase is PlaybackPlaybackPhase.Opening or PlaybackPlaybackPhase.Recovering;
         double duration = player.Duration > 0 && _stream != 0 ? player.Duration : _source.Playback?.Duration ?? 0;
-        var clock = new LectureClock(_stream != 0 && !_isThere ? _startAt : _position, duration, _isPlaying, searches || _stream != 0 && !_isOpen || _isWaiting, _isOpen && duration > 0, host.Read().Speed, player.IsMuted);
-        if (clock == Clock) return;
+        var clock = new LectureClock(_stream != 0 && !_isThere ? _startAt : _position, duration, _isPlaying, searches || _stream != 0 && !_isOpen || _isWaiting, _isOpen && duration > 0, Speed, player.IsMuted);
+        if (clock == Clock && !_isNew) return;
+        _isNew = false;
         _tick?.Invoke(Clock = clock);
     }
 

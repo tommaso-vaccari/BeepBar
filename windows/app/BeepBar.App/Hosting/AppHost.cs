@@ -563,6 +563,7 @@ internal sealed partial class AppHost
         // One still to come counts too: after an update BeepBar comes back as the user left it.
         bool hadWindow = _isWindowDue || Current?.AppWindow.IsVisible == true;
         _tray.Hide();
+        _lecture?.Close(); // the engine keeps the place by itself, but the sound would go on
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
         _recordings?.Hide();

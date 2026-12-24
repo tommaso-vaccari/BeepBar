@@ -141,6 +141,9 @@ extension BeepbarEngine {
         recordingsRuntime.playback?.requestedStart = startAt
         state.recordings.playback = PlaybackSnapshot(
             lessonID: identity, courseID: manual?.courseID ?? courseID, title: RecmanPresentation.title(recording), streamID: recordingsRuntime.streams)
+        // A lecture known only as a course's next one (the menu bar): its list is read after it.
+        if manual == nil, let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear),
+           state.recordings.listings[key]?.recordings == nil, isStale(key) { queueRecordings([key], force: false) }
         findStream(at: nil)
         return CourseOutcome()
     }
@@ -413,6 +416,11 @@ extension BeepbarEngine {
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }
             let failure = error as? RecmanStreamFailure
+            // A sign-in's cookies Polimi does not honour must not cost a file that still works. Once: the candidate is used up.
+            if recordingsRuntime.browserHasCandidate, (failure?.underlying ?? error) as? RecmanBrowserError == .needsSignIn {
+                closeRecordingsBrowser()
+                return await lookUpStream(at: position, epoch: epoch)
+            }
             await streamNotFound(failure?.underlying ?? error, player: failure?.player, at: position, browser: browser, epoch: epoch)
         }
     }

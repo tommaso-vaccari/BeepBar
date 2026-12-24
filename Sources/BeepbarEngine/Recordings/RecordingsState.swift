@@ -149,7 +149,15 @@ public struct RecordingsSnapshot: Sendable, Equatable {
         for listing in listings.values {
             if let found = listing.recordings?.first(where: { RecordingsStudyState.identity($0) == identity }) { return found }
         }
-        return study.bookmarks.first { $0.id == identity }?.recording
+        if let saved = study.bookmarks.first(where: { $0.id == identity })?.recording { return saved }
+        // A course's saved next lecture. It was read back from the settings, so it is checked: of that course and year,
+        // with an archive preview link for its own id, or never opened.
+        for (key, summary) in summaries {
+            guard let next = summary.next, RecordingsStudyState.identity(next) == identity, next.courseCode == key.courseCode,
+                  next.academicYear == key.academicYear, RecmanURLPolicy.previewTransferID(next.previewURL) == next.id else { continue }
+            return next
+        }
+        return nil
     }
 }
 
@@ -188,6 +196,13 @@ public enum RecordingsCommand: Sendable, Equatable {
     /// The pointer rests on a lecture (`.hover`, `lessonID` nil when it leaves) or its page is on screen: finds its
     /// stream ahead (`RecordingsSnapshot.prepared`). Marks nothing.
     case intent(PlaybackIntent, lessonID: String?)
+    /// Where the recordings pages are: the session check and the saved lists on the first visit, the browser kept
+    /// while one shows, and what only they wanted stopped when they go.
+    case setPagePresence(RecordingsPagePresence)
+    /// The Polimi cookies of a WeBeep sign-in of `owner`, tried before the saved session. Never saved as they are.
+    case offerSession(cookies: [HTTPCookie], owner: Int)
+    /// Takes back the last tick of a lesson: what it was before, and its place on the Watchlist if the tick took it.
+    case undoDone(lessonID: String)
     case report(PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?)
     /// `position` nil: the stream never started.
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)

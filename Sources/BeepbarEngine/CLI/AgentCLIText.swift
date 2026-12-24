@@ -1,3 +1,4 @@
+import BeepbarCore
 import Foundation
 
 // Names written by others on the site, before they reach the confirmation dialog or an agent (#602).
@@ -31,6 +32,11 @@ extension AgentCLI {
             cleaned.append(scalar)
         }
         return String(cleaned)
+    }
+
+    /// What the dialog calls a course: it must name one, whatever the cleaning leaves.
+    static func dialogName(_ course: DiscoveredCourse) -> String {
+        displayNames([course.displayName, course.shortName]).first ?? String(course.id)
     }
 
     /// Names that are left empty by the cleaning are dropped.

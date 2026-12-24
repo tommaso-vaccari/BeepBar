@@ -164,7 +164,7 @@ extension AgentCLI {
         guard let host = dependencies.enrolmentHost else { throw AgentCLIError.enrolmentUnavailable }
         let now = try countInterruption()
         let request = AgentCLIPendingEnrolment(
-            id: UUID(), siteID: session.scope.siteID, courseID: id, courseName: Self.displayName(course.displayName),
+            id: UUID(), siteID: session.scope.siteID, courseID: id, courseName: Self.dialogName(course),
             teachers: Self.displayNames(course.teachers), keyRequired: keyRequired,
             onSite: onSite, expiresAt: now.addingTimeInterval(Self.confirmationLifetime))
         var enrolment = Enrolment(

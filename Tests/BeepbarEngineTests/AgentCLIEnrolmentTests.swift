@@ -352,6 +352,11 @@ struct AgentCLIEnrolmentTests {
         #expect(course["teachers"] as? [String] == ["Ada Prof", "Niccolò"])
     }
 
+    @Test(arguments: [("Short", "Short"), ("\u{202E}", "3")])
+    func theDialogAlwaysNamesACourse(_ shortName: String, _ named: String) {
+        #expect(AgentCLI.dialogName(DiscoveredCourse(id: 3, shortName: shortName, displayName: "\u{200B}\n")) == named)
+    }
+
     /// The only place outside Core that can call `enrolSelf` is the confirmed path (#600).
     @Test func onlyTheConfirmedPathCallsEnrolSelf() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

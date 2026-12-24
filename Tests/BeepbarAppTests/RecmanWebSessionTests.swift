@@ -118,26 +118,27 @@ struct RecmanWebSessionTests {
 
     /// Allows the local fixture's navigation and forwards its actual WebKit events to the session.
     private final class LocalPreviewNavigation: NSObject, WKNavigationDelegate {
-        let session: RecmanWebSession
+        let page: RecmanWebPage
         private(set) var status: Int?
 
-        init(session: RecmanWebSession) { self.session = session }
+        /// `session` is open: its page is the delegate these events go on to.
+        init(session: RecmanWebSession) { self.page = session.page! }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            session.webView(webView, didStartProvisionalNavigation: navigation)
+            page.webView(webView, didStartProvisionalNavigation: navigation)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            session.webView(webView, didFinish: navigation)
+            page.webView(webView, didFinish: navigation)
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            session.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
+            page.webView(webView, didFailProvisionalNavigation: navigation, withError: error)
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
             status = (response.response as? HTTPURLResponse)?.statusCode
-            session.webView(webView, decidePolicyFor: response, decisionHandler: decisionHandler)
+            page.webView(webView, decidePolicyFor: response, decisionHandler: decisionHandler)
         }
     }
 
@@ -551,7 +552,7 @@ struct RecmanWebSessionScriptTests {
         let session = try await openSession(scriptTimeout: .seconds(10))
         defer { session.close() }
         #expect(session.lastScriptCall == nil)
-        #expect(session.webView?.navigationDelegate === session)
+        #expect(session.webView?.navigationDelegate === session.page)
         #expect(try await session.runScript("document.readyState + ':' + document.body.id") == "complete:script-fixture")
     }
 

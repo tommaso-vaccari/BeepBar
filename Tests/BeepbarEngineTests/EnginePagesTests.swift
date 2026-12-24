@@ -234,6 +234,7 @@ extension EngineRecordingsTests {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
             let first = engine.snapshot().recordings.historyID
+            #expect(first == RecordingsSnapshot().historyID, "nothing replaced yet: no change to publish (#772)")
             setup.disk.isLocked = true
             await send(.forgetStudyData, engine, recorder)
             #expect(engine.snapshot().recordings.studyDeletionFailed)

@@ -74,11 +74,14 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
     public internal(set) var isEnabled = false
     public internal(set) var access = RecordingsAccess.off
-    /// The history or the Polimi session that should be gone could not be deleted: Settings offers to try again.
+    /// The history or the Polimi session that should be gone could not be deleted: Settings offers to try again (#200).
     public internal(set) var studyDeletionFailed = false
     public internal(set) var sessionDeletionFailed = false
     /// Changes each time the history of what was seen is replaced, so that a host's own marks do not outlive it.
-    public internal(set) var historyID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+    public internal(set) var historyID = RecordingsSnapshot.firstHistoryID
+    /// The same in every launch until the history is replaced: a value of its own per launch would differ from the
+    /// empty snapshot and publish an event although nothing happened (the Windows C ABI smoke counts them, #772).
+    static let firstHistoryID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     /// Why the last sign-in failed; not set when the user closed the window.
     public internal(set) var signInProblem: RecordingsProblem?
     /// The archive's name of each course; a course that is not in it has no archive.

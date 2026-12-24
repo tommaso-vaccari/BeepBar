@@ -83,7 +83,7 @@ struct RecordingsRuntime {
     var sessionChecked = false
     var studyDeletionFailed = false
     var sessionDeletionFailed = false
-    var historyID = UUID()
+    var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
     /// The open browser has the candidate's cookies and nothing has proved them yet.
     var browserHasCandidate = false

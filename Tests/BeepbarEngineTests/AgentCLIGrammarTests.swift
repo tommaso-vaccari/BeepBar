@@ -8,6 +8,19 @@ import Testing
         try AgentCLICommand(line.split(separator: " ").map(String.init))
     }
 
+    /// A host with a command set of its own sends the engine only what that set does not name.
+    @Test(arguments: [
+        ("courses search analisi", true), ("courses info 1", true), ("courses enrol 1", true), ("courses enable 1", true),
+        ("courses disable 1", true), ("--json materials --all-enrolled", true), ("download", true), ("operations", true),
+        ("settings set auto-sync on", true), ("conflicts list", true), ("conflicts resolve x --keep-both", true),
+        ("sync --course 1 --wait", true), ("sync cancel x", true),
+        ("sync", false), ("sync --wait --json", false), ("status", false), ("runs", false), ("courses", false),
+        ("courses 12", false), ("conflicts", false), ("capabilities", false), ("recordings --course 1", false), ("", false),
+    ])
+    func commandsOnlyTheAgentGrammarHas(_ line: String, _ expected: Bool) {
+        #expect(AgentCLI.isAgentOnly(line.split(separator: " ").map(String.init)) == expected)
+    }
+
     @Test func coursesCommands() throws {
         #expect(try parse("courses search analisi") == .searchCourses(text: "analisi", paging: .init(offset: 0, limit: 20)))
         #expect(try parse("courses search analisi --offset 40 --limit 50 --json")

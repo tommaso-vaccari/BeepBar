@@ -39,8 +39,6 @@ import Foundation
         var database: LazySyncDatabase?
         /// `nil`: the saved course list beside the database.
         var courseListCache: CourseListSnapshotStore?
-        /// Where agent downloads go unless Settings says otherwise. `nil`: `~/Downloads/BeepBar`.
-        var agentDownloads: URL?
     }
 
     /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
@@ -123,19 +121,16 @@ import Foundation
         self.engine = engine
         defaults = dependencies.defaults
         let downloader = dependencies.downloader
-        let downloads = dependencies.agentDownloads
         makeAgent = { [weak engine, confirmations] in
             // Without the database a download could not tell the sync folders it must stay out of.
             guard let opened = try? await database.database(), let engine else { return nil }
-            let downloadsFolder = downloads ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("BeepBar", isDirectory: true)
             var changed: (@Sendable () -> Void)?
             var openPage: (@Sendable (URL) async -> Bool)?
             if confirmations.dialog != nil {
                 changed = { Task { @MainActor in await confirmations.dialog?.refresh() } }
                 openPage = { url in await MainActor.run { confirmations.openPage(url) } }
             }
-            return AgentCLI(engine: engine, database: opened, downloadsFolder: downloadsFolder,
+            return AgentCLI(engine: engine, database: opened, downloadsFolder: Self.defaultAgentDownloadFolder,
                             logFile: directory.appendingPathComponent("agent-cli.log"),
                             moodle: { clients.api($0) }, downloader: { downloader(clients.api($0)) },
                             confirmationsChanged: changed, openPage: openPage, enrolment: { clients.api($0) })
@@ -163,6 +158,19 @@ import Foundation
 
     /// The one already made, if any: asking for a pending confirmation must not make one.
     var madeAgentCLI: AgentCLI? { agent.cli }
+
+    nonisolated static var defaultAgentDownloadFolder: URL {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("BeepBar", isDirectory: true)
+    }
+
+    /// Where agent downloads go. Chosen in Settings only; no command names a folder.
+    var agentDownloadFolder: URL {
+        get {
+            guard let path = defaults.string(forKey: AgentCLI.exportFolderSettingsKey), !path.isEmpty else { return Self.defaultAgentDownloadFolder }
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        set { defaults.set(newValue.path, forKey: AgentCLI.exportFolderSettingsKey) }
+    }
 
     /// `nil` when the sync database cannot be opened; asked again by the next command.
     func agentCLI() async -> AgentCLI? {

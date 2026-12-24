@@ -52,7 +52,7 @@ internal static partial class RecordingsCheck
                 core.WebResourceRequested += (_, e) =>
                 {
                     string path = new Uri(e.Request.Uri).AbsolutePath;
-                    if (path == "/slow") { slow = e.GetDeferral(); return; }
+                    if (path == "/slow") { slow = e.GetDeferral(); arrived.Release(); return; }
                     (string body, int status) = path switch
                     {
                         "/start" => ("<script>document.cookie='js=1; path=/; secure'; location='/form'</script>", 200),
@@ -143,7 +143,7 @@ internal static partial class RecordingsCheck
 
         Send(PageCommand.Show);
         Send(PageCommand.Load, Site + "/slow");
-        await Expect(() => log.Contains("LoadStarted /slow True"), "a page that is slow to come has started");
+        await Expect(() => slow is not null && log.Contains("LoadStarted /slow True"), "a page that is slow to come has started");
         PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(page.Window!.Id), 0x0010, 0, 0);
         await Expect(() => log.Contains("WindowClosed /slow True"), "until it comes the address is already its own, not that of the page before");
         slow!.Complete();

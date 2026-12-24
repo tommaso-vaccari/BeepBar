@@ -305,6 +305,51 @@ struct EngineNotificationsTests {
         #expect(h.items.isEmpty, "the host was already showing it")
     }
 
+    private static func record(_ h: RunHarness, _ condition: String) -> SettingValue? {
+        h.fakes.settings.value(EngineSettings.Key.notificationDeduplicationPrefix + ".active." + condition)
+    }
+
+    /// A failed automatic run that also reports an excluded update: one item of each sort, both recorded.
+    private func queueFailureAndExcludedUpdate(_ h: RunHarness) async {
+        await h.enableAutomaticSync()
+        let update = ExcludedUpdate(remoteID: "r1", courseID: 1, fileName: "a.pdf", revision: "2")
+        h.runner.script { _, _ in FakeSyncRunner.progress(failures: 1, excluded: [update]) }
+        await h.automaticRun(ends: 1)
+        #expect(h.items.map(\.kind) == [.partialSync, .excludedUpdates])
+        #expect(Self.record(h, "partialSync") != nil && Self.record(h, "excludedUpdates") != nil)
+    }
+
+    private func expectWithdrawnAndAcknowledgeable(_ h: RunHarness) async {
+        #expect(h.items.isEmpty && h.lastNotificationID == 2, "excluded updates go too")
+        #expect(Self.record(h, "partialSync") == nil && Self.record(h, "excludedUpdates") == nil)
+        #expect(h.engine.submit(.acknowledgeNotifications(upToID: 3)) == .invalidArgument)
+        #expect(await h.run(.acknowledgeNotifications(upToID: 2)) == .ok)
+        #expect(h.snapshot.lastRejection == nil && h.runner.acknowledged.isEmpty)
+    }
+
+    @Test func aFolderChangeWithdrawsEverythingAndForgetsIt() async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        await queueFailureAndExcludedUpdate(h)
+        let other = FileManager.default.temporaryDirectory.appendingPathComponent("EngineNotifications-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: other) }
+        #expect(h.engine.submit(.setRoot(other.path)) == .ok)
+        await h.until { $0.settings.rootPath == other.path && $0.notifications.items.isEmpty }
+        await expectWithdrawnAndAcknowledgeable(h)
+    }
+
+    /// Through the settings write itself: `.updateSettings` refuses another site while an account is
+    /// stored, and retiring the account purges the queue first.
+    @Test func aSiteChangeWithdrawsEverythingAndForgetsIt() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await queueFailureAndExcludedUpdate(h)
+        #expect(await h.engine.updateSettings([.moodleSite("unipd-law")]))
+        await h.run(.wait(until: .distantPast))  // publishes
+        await expectWithdrawnAndAcknowledgeable(h)
+    }
+
     // MARK: Acknowledgement (#462)
 
     @Test func twoItemsSurviveOneCoalescedEventAndAcknowledgingOneLeavesTheOther() async throws {

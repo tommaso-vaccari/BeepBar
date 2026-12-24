@@ -84,6 +84,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int CourseSetEnabled(nint engine, long courseId, bool enabled) => Folders?.Invoke(nameof(CourseSetEnabled), [courseId, enabled]) ?? Status.Ok;
     public int CourseRenameFolder(nint engine, long courseId, string name) => Folders?.Invoke(nameof(CourseRenameFolder), [courseId, name]) ?? Status.Ok;
     public int CourseSetColor(nint engine, long courseId, int hue) => Folders?.Invoke(nameof(CourseSetColor), [courseId, hue]) ?? Status.Ok;
+    public int CourseResetColors(nint engine) => Folders?.Invoke(nameof(CourseResetColors), []) ?? Status.Ok;
     public int CourseShowFiles(nint engine, long courseId) => Folders?.Invoke(nameof(CourseShowFiles), [courseId]) ?? Status.Ok;
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Folders?.Invoke(nameof(FileRename), [courseId, fileId, name, extensionConfirmed]) ?? Status.Ok;
     public int FileMove(nint engine, long courseId, string fileId, string folder) => Folders?.Invoke(nameof(FileMove), [courseId, fileId, folder]) ?? Status.Ok;

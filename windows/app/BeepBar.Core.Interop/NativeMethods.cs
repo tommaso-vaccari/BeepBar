@@ -62,6 +62,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_module_folders_delete_rule(nint engine, long moduleId);
     [LibraryImport(Dll)] internal static partial int beepbar_module_folders_close(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_course_set_color(nint engine, long courseId, int hue);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_reset_colors(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_course_show_files(nint engine, long courseId);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_file_rename(nint engine, long courseId, string fileId, string name, int extensionConfirmed);

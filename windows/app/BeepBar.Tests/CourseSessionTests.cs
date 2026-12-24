@@ -211,6 +211,16 @@ public sealed class CourseSessionTests : IDisposable
     }
 
     [Fact]
+    public void The_settings_show_them_whatever_was_chosen_before()
+    {
+        var session = Session();
+        session.Show(FileFilter.New);
+        session.ShowExcluded();
+        session.ShowExcluded();
+        Assert.Equal((2, FileFilter.All), (Shown.Excluded.Count, Shown.Choices.Files));
+    }
+
+    [Fact]
     public void An_excluded_file_has_no_date_or_size_and_says_where_the_edits_went()
     {
         Change(Model.Course, course =>

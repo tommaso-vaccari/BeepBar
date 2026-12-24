@@ -42,6 +42,7 @@ public unsafe interface IBeepbarNative
     int CourseSetEnabled(nint engine, long courseId, bool enabled);
     int CourseRenameFolder(nint engine, long courseId, string name);
     int CourseSetColor(nint engine, long courseId, int hue);
+    int CourseResetColors(nint engine);
     int CourseShowFiles(nint engine, long courseId);
     int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed);
     int FileMove(nint engine, long courseId, string fileId, string folder);

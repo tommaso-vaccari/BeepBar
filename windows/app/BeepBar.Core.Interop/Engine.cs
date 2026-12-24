@@ -116,6 +116,8 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>Moves the folder of a course. COURSES has renamingCourseId while it runs and renameErrors when it fails.</summary>
     public int RenameCourseFolder(long courseId, string name) => _disposed ? Status.State : _native.CourseRenameFolder(_handle.DangerousGetHandle(), courseId, name);
     public int SetCourseColor(long courseId, int hue) => _disposed ? Status.State : _native.CourseSetColor(_handle.DangerousGetHandle(), courseId, hue);
+    /// <summary>The synced courses go back to their automatic colour.</summary>
+    public int ResetCourseColors() => _disposed ? Status.State : _native.CourseResetColors(_handle.DangerousGetHandle());
     /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
     public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
     /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>

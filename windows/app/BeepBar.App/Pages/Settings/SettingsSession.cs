@@ -33,6 +33,10 @@ internal sealed class SettingsHost
     public required Func<Task<bool>> NotificationsBlocked { get; init; }
     public required Action OpenWindowsNotifications { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
+    /// <summary>The page of a course, with the files that are left out.</summary>
+    public required Action<long> ShowExcluded { get; init; }
+    /// <summary>The page of a course, and «Organizza le cartelle» over it.</summary>
+    public required Action<long> Organize { get; init; }
     public required Func<UpdateStatus> Updates { get; init; }
     public required Action CheckForUpdates { get; init; }
     public required Action<bool> SetAutomaticUpdates { get; init; }
@@ -41,9 +45,13 @@ internal sealed class SettingsHost
 /// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
 internal sealed record SettingsAccount(string Platform, string Name, string Detail, AccountState State, bool IsBusy, string? SignIn, bool CanSignOut);
 
+/// <summary>A course that is synced.</summary>
+internal sealed record SettingsCourse(long Id, string ShortName, string Name, long Hue);
+
+/// <param name="Organize">What organizing does, or why it cannot be done now.</param>
 /// <param name="Minutes">Between two checks, 0 for never.</param>
 /// <param name="Courses">How many are synced, or why the list cannot be read again now.</param>
-internal sealed record SettingsSync(int Minutes, bool DataSaver, bool Notifications, bool NotificationsBlocked, string LastSync, string Courses, bool CanRefresh);
+internal sealed record SettingsSync(int Minutes, bool DataSaver, bool Notifications, bool NotificationsBlocked, string LastSync, string Courses, bool CanRefresh, Values<SettingsCourse> Synced, string Excluded, string Organize, bool CanOrganize);
 
 /// <param name="Detail">When it last checked, or why it never does.</param>
 internal sealed record SettingsUpdates(string Version, string Detail, bool CanCheck, bool IsAutomatic);
@@ -52,8 +60,9 @@ internal sealed record SettingsUpdates(string Version, string Detail, bool CanCh
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
 /// <param name="Language">Null while the engine does not say.</param>
 /// <param name="Agents">If beepbar-cli.exe may command BeepBar. Null while the engine does not say.</param>
+/// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents = null);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents = null, Values<SettingsCourse>? Colours = null);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -62,6 +71,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
 {
     private Action<SettingsPage>? _draw;
     private SettingsPage? _shown;
+    public SettingsPage? Shown => _shown;
     public SettingsTab Tab { get; private set; }
     private string? _root, _rootError;
     /// <summary>The last folder the user picked, what its command answered if not OK, and the reason of the engine that was already seen.</summary>
@@ -228,6 +238,30 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (_shown is { } page) _draw?.Invoke(_shown = taken ? page with { Agents = on } : page);
     }
 
+    /// <summary>The engine has the last word: it keeps the old colour until Moodle has said whose account this is.</summary>
+    public void SetColour(long course, int hue)
+    {
+        if (_shown?.Colours?.FirstOrDefault(each => each.Id == course) is not { } shown || shown.Hue == hue) return;
+        engine()?.SetCourseColor(course, hue);
+        Refresh();
+    }
+
+    public void ResetColours()
+    {
+        engine()?.ResetCourseColors();
+        Refresh();
+    }
+
+    public void ShowExcluded(long course) => host.ShowExcluded(course);
+
+    public void Organize(long course)
+    {
+        if (_shown?.Sync?.CanOrganize == true) host.Organize(course);
+    }
+
+    private static Values<SettingsCourse> Synced(CoursesModel? courses) =>
+        new((courses?.Courses ?? []).Where(course => course.IsEnabled).Select(course => new SettingsCourse(course.Id, course.ShortName, course.DisplayName, course.HueIndex)));
+
     public void RefreshCourses()
     {
         _refreshHeld = engine()?.RefreshCourses() != Status.Ok;
@@ -247,7 +281,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -296,8 +330,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         string last = Read<TrayModel>()?.LastSyncAt is not { } at ? Text("not_synced_yet_a749df") + "."
             : text.IsToday(at) ? text.Format("last_sync_today_at_7f54b7", text.Clock(at))
             : text.Format("last_sync_on_at_594099", text.ShortDay(text.Local(at).DateTime), text.Clock(at));
+        var courseList = Synced(courses);
+        string? waits = _phase is SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling ? "stop_syncing_before_changing_folders_45263a"
+            : synced == 0 ? "choose_a_course_to_sync_first_2b34a4"
+            : settings?.RootPath is not { Length: > 0 } ? "choose_the_materials_folder_in_general_first_2174d7"
+            : courses is { IsLoading: false, RecoveryBlocked: false, RenamingCourseId: null, Freshness: CoursesFreshness.Current } ? null : "wait_for_a_current_course_list_and_for_local_rec_5d9539";
         return new(settings?.AutoSync is { Enabled: true } auto ? (int)auto.IntervalMinutes : 0, settings?.DataSaver == true, settings?.NotificationsEnabled == true,
-            settings?.NotificationsEnabled == true && _blocked, $"{last} {Text("SettingsSyncShortcut")}", list, held is null);
+            settings?.NotificationsEnabled == true && _blocked, $"{last} {Text("SettingsSyncShortcut")}", list, held is null,
+            courseList, Text(synced == 0 ? "sync_a_course_first_to_view_its_excluded_files_7838cd" : "SettingsExcludedDetail"), Text(waits ?? "courses_follow_webeeps_sections_you_can_organize_ba3f13"), waits is null);
     }
 
     private SettingsAccount ReadAccount()

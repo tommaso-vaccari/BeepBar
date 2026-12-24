@@ -84,6 +84,44 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(((GridView)Find("settings.palette")!).SelectedIndex == (int)Palette.Custom, "and is one of the palettes");
         Expect(FocusManager.GetFocusedElement(view.XamlRoot) is Button { } edit && AutomationProperties.GetAutomationId(edit) == "settings.palette.edit", "the keyboard is back on the button");
 
+        var colours = (Expander)Find("settings.colours")!;
+        Expect(!colours.IsExpanded && Find("settings.colours.course[0]") is null, "the colours of the courses are closed, and not made");
+        colours.IsExpanded = true;
+        await Later();
+        view.UpdateLayout();
+        var course = (Button)Find("settings.colours.course[0]")!;
+        course.Focus(FocusState.Keyboard);
+        course.Flyout.ShowAt(course);
+        await Later();
+        var picker = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Look.Below(popup.Child)).OfType<HuePicker>().SingleOrDefault();
+        Expect(picker is not null, "a course opens the ten colours");
+        course.Flyout.Hide();
+        await Later();
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), course), "and gives the keyboard back");
+        ((GridView)Find("settings.palette")!).SelectedIndex = 1;
+        await Later();
+        view.UpdateLayout();
+        Expect(((Expander)Find("settings.colours")!).IsExpanded && Find("settings.colours.course[0]") is not null, "another palette leaves them open");
+
+        session.Show(SettingsTab.Sync);
+        await Later();
+        var organize = (Button)Find("settings.sync.organize")!;
+        var excluded = (Button)Find("settings.sync.excluded")!;
+        Expect(excluded.IsEnabled, "the files left out can be shown");
+        excluded.Flyout.ShowAt(excluded);
+        await Later();
+        Expect(((MenuFlyout)excluded.Flyout).Items.Count == session.Shown!.Sync!.Synced.Count, "with one line for each synced course");
+        excluded.Flyout.Hide();
+        long first = session.Shown.Sync.Synced[0].Id;
+        session.ShowExcluded(first);
+        await Later();
+        Expect(shell.Page == ShellPage.Course(first) && Below<CourseView>().Any(), "choosing one opens its page");
+        shell.Go(new(ShellPageKind.Settings));
+        await Later();
+        view.UpdateLayout();
+        organize = (Button)Find("settings.sync.organize")!;
+        Expect(organize.IsEnabled == session.Shown.Sync.CanOrganize, "organizing waits for the engine");
+
         session.Show(SettingsTab.Advanced);
         await Later();
         var automatic = (ToggleSwitch)Find("settings.updates.automatic")!;
@@ -98,7 +136,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);
-        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Advanced })
+        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Sync, SettingsTab.Advanced })
         {
             session.Show(each);
             view.UpdateLayout();

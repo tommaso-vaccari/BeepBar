@@ -78,6 +78,7 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int CourseSetEnabled(nint engine, long courseId, bool enabled) { Signals.Add($"CourseSetEnabled {courseId} {enabled}"); return Status.Ok; }
     public int CourseRenameFolder(nint engine, long courseId, string name) { Signals.Add($"CourseRenameFolder {courseId} {name}"); return Status.Ok; }
     public int CourseSetColor(nint engine, long courseId, int hue) { Signals.Add($"CourseSetColor {courseId} {hue}"); return Status.Ok; }
+    public int CourseResetColors(nint engine) { Signals.Add("CourseResetColors"); return Status.Ok; }
     public int CourseShowFiles(nint engine, long courseId) { Signals.Add($"CourseShowFiles {courseId}"); return Status.Ok; }
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) { Signals.Add($"FileRename {courseId} {fileId} {name} {extensionConfirmed}"); return Status.Ok; }
     public int FileMove(nint engine, long courseId, string fileId, string folder) { Signals.Add($"FileMove {courseId} {fileId} {folder}"); return Status.Ok; }

@@ -66,6 +66,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int CourseSetEnabled(nint engine, long courseId, bool enabled) => Guard(() => NativeMethods.beepbar_course_set_enabled(engine, courseId, enabled ? 1 : 0));
     public int CourseRenameFolder(nint engine, long courseId, string name) => Guard(() => NativeMethods.beepbar_course_rename_folder(engine, courseId, name));
     public int CourseSetColor(nint engine, long courseId, int hue) => Guard(() => NativeMethods.beepbar_course_set_color(engine, courseId, hue));
+    public int CourseResetColors(nint engine) => Guard(() => NativeMethods.beepbar_course_reset_colors(engine));
     public int CourseShowFiles(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_course_show_files(engine, courseId));
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Guard(() => NativeMethods.beepbar_file_rename(engine, courseId, fileId, name, extensionConfirmed ? 1 : 0));
     public int FileMove(nint engine, long courseId, string fileId, string folder) => Guard(() => NativeMethods.beepbar_file_move(engine, courseId, fileId, folder));

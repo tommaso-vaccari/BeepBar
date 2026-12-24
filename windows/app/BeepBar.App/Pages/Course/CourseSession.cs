@@ -105,6 +105,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
 
     public void Show(LessonFilter filter) => Choose(_choices with { Lessons = filter });
     public void Show(FileFilter filter) => Choose(_choices with { Files = filter });
+    public void ShowExcluded() => Choose(_choices with { Excluded = true, Files = FileFilter.All });
     public void ToggleExcluded() => Choose(_choices with { Excluded = !_choices.Excluded });
 
     /// <summary>The column that sorts already turns the order round.</summary>

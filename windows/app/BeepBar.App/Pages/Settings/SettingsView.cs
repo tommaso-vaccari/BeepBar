@@ -31,6 +31,7 @@ internal sealed partial class SettingsView : UserControl
     private readonly Grid _page;
     private PaletteEditor? _editor;
     private CustomPalette? _own;
+    private bool _coloursOpen;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
@@ -62,7 +63,9 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
-        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        // Another colour is painted on the row it has; other courses are other rows.
+        var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -163,6 +166,10 @@ internal sealed partial class SettingsView : UserControl
         Offer(sync);
         _follow += page => Offer(page.Sync!);
         Card("course_list_12b9de", sync.Courses, refresh, live: page => page.Sync!.Courses);
+        var excluded = OfCourses("show_8f0232", "settings.sync.excluded", page => page.Sync!.Synced.Count > 0, page => page.Sync!.Excluded, _session.ShowExcluded);
+        Card("excluded_files_88dc31", sync.Excluded, excluded, live: page => page.Sync!.Excluded);
+        var organize = OfCourses("organize_f7ee6b", "settings.sync.organize", page => page.Sync!.CanOrganize, page => page.Sync!.Organize, _session.Organize);
+        Card("folder_organization_3fda36", sync.Organize, organize, live: page => page.Sync!.Organize);
 
         static int Chosen(SettingsPage page) => Array.FindIndex(Intervals, choice => choice.Minutes == page.Sync?.Minutes);
     }
@@ -226,6 +233,106 @@ internal sealed partial class SettingsView : UserControl
 
     // ----- Appearance -----
 
+    /// <summary>A button with the synced courses, as they are when it opens.</summary>
+    private Button OfCourses(string key, string id, Func<SettingsPage, bool> isOn, Func<SettingsPage, string> says, Action<long> choose)
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var course in _shown?.Sync?.Synced ?? new([]))
+            {
+                var item = new MenuFlyoutItem { Text = course.Name };
+                item.Click += (_, _) => choose(course.Id);
+                menu.Items.Add(item);
+            }
+        };
+        var button = new Button { Content = _text(key), Flyout = menu };
+        AutomationProperties.SetAutomationId(button, id);
+        void Offer(SettingsPage page)
+        {
+            button.IsEnabled = isOn(page);
+            AutomationProperties.SetHelpText(button, says(page));
+        }
+        Offer(_shown!);
+        _follow += Offer;
+        return button;
+    }
+
+    /// <summary>Closed, as on the board: its rows are made the first time it opens.</summary>
+    private Expander Colours()
+    {
+        var reset = Button("reset_to_the_palette_s_colours_29f373", "settings.colours.reset", _session.ResetColours);
+        var detail = _look.Text(_text("SettingsColoursDetail"), "Caption", "Secondary");
+        detail.TextWrapping = TextWrapping.Wrap;
+        var expander = new Expander
+        {
+            Header = Look.Row(16, null, new StackPanel { Margin = new Thickness(0, 10, 0, 10), Children = { _look.Text(_text("course_colours_b538cd"), "Body"), detail } }, reset),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsExpanded = _coloursOpen, Margin = new Thickness(0, 12, 0, 0),
+        };
+        AutomationProperties.SetName(expander, _text("course_colours_b538cd"));
+        AutomationProperties.SetAutomationId(expander, "settings.colours");
+        var dots = new Dictionary<long, (Button Button, Border Dot)>();
+        if (_coloursOpen) Fill();
+        expander.Expanding += (_, _) => { _coloursOpen = true; if (expander.Content is null) Fill(); };
+        expander.Collapsed += (_, _) => _coloursOpen = false;
+        Offer(_shown!);
+        _follow += Offer;
+        return expander;
+
+        void Offer(SettingsPage page)
+        {
+            reset.IsEnabled = page.Colours is { Count: > 0 };
+            foreach (var course in page.Colours ?? new([])) if (dots.TryGetValue(course.Id, out var shown)) Paint(course, shown.Button, shown.Dot);
+        }
+
+        void Paint(SettingsCourse course, Button button, Border dot)
+        {
+            dot.Background = _look.CourseFill(course.Hue);
+            AutomationProperties.SetName(button, Says(course, Hue(course)));
+        }
+
+        static int Hue(SettingsCourse course) => (int)((course.Hue % HuePicker.Count + HuePicker.Count) % HuePicker.Count);
+        string Says(SettingsCourse course, int hue) => string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("colour_of_b0e36f"), course.ShortName, _text($"CourseHue{hue}"));
+
+        void Fill()
+        {
+            if (_shown?.Colours is not { Count: > 0 } courses)
+            {
+                expander.Content = _look.Text(_text("synced_courses_appear_here_bb5b91"), "Body", "Secondary");
+                return;
+            }
+            var grid = new Grid { ColumnSpacing = 12, RowSpacing = 4, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() } };
+            for (int i = 0; i < courses.Count; i++)
+            {
+                var course = courses[i];
+                var dot = Look.Dot(22, _look.CourseFill(course.Hue));
+                var name = _look.Text(course.Name, "Caption", "Secondary");
+                name.TextTrimming = TextTrimming.CharacterEllipsis;
+                var button = _look.Plain(Look.Row(12, dot, new StackPanel { Children = { _look.Text(course.ShortName, "BodyStrong"), name } }, null), "", $"settings.colours.course[{i}]", () => { });
+                var menu = new MenuFlyout();
+                menu.Opening += (_, _) =>
+                {
+                    menu.Items.Clear();
+                    if (_shown?.Colours?.FirstOrDefault(each => each.Id == course.Id) is not { } now) return;
+                    var picker = new HuePicker(_look, Hue(now), hue => Says(now, hue));
+                    AutomationProperties.SetAutomationId(picker, "settings.colours.picker");
+                    picker.Click += (_, _) => _session.SetColour(course.Id, picker.Hue);
+                    menu.Items.Add(picker);
+                };
+                button.Flyout = menu;
+                (button.HorizontalAlignment, button.HorizontalContentAlignment) = (HorizontalAlignment.Stretch, HorizontalAlignment.Stretch);
+                Paint(course, button, dot);
+                dots[course.Id] = (button, dot);
+                if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                Grid.SetColumn(button, i % 2);
+                Grid.SetRow(button, i / 2);
+                grid.Children.Add(button);
+            }
+            expander.Content = grid;
+        }
+    }
+
     private void Appearance(SettingsPage page)
     {
         if (_palettes.Count == 0) foreach (var palette in Enum.GetValues<Palette>()) if (palette != Palette.Custom) _palettes[palette] = new Look.Swatches(palette);
@@ -251,6 +358,7 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(new Border { Height = 12 });
         Card("custom_f460a6", _text("PaletteCustomDetail"), Button(page.Options.Custom is null ? "create_yours_05cb1d" : "edit_3d4a15", "settings.palette.edit",
             () => Edit(_shown!.Options.Custom ?? Look.Maker.Start(_shown.Options.Palette, _text("PaletteName")))));
+        _body.Children.Add(Colours());
         var note = _look.Text(_text("blue_is_reserved_for_new_status_colours_always_c_083876"), "Caption", "Secondary");
         (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 24, 0, 0));
         _body.Children.Add(note);

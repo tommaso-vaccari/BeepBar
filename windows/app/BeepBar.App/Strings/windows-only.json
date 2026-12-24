@@ -708,5 +708,15 @@
     "it": "Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, sincronizzarli e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.",
     "en": "An assistant or a script can use beepbar-cli.exe to search for courses, sync them and download their material. When this is off, BeepBar refuses every command.",
     "comment": "Settings, Advanced: under the switch"
+  },
+  "SettingsColoursDetail": {
+    "it": "Dieci colori per palette: cambiando palette i corsi li seguono e le tue scelte restano.",
+    "en": "Ten colours per palette: when you change palette the courses follow it, and your choices stay.",
+    "comment": "Board WinSettingsAspetto"
+  },
+  "SettingsExcludedDetail": {
+    "it": "File che hai spostato nel Cestino: non vengono più scaricati.",
+    "en": "Files you moved to the Recycle Bin are no longer downloaded.",
+    "comment": "Settings, Sync; the Mac says Trash"
   }
 }

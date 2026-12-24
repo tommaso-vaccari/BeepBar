@@ -17,7 +17,7 @@ public sealed class SettingsSessionTests : IDisposable
     private SettingsOptions _options = new(LoginItemStatus.NotRegistered, true, new(), ShellTheme.System, Palette.Politecnico);
     private LoginItemChange _change = LoginItemChange.Done;
     private Task<string?> _pick = Task.FromResult<string?>(@"D:\Corsi");
-    private readonly List<string> _roots = [], _set = [];
+    private readonly List<string> _roots = [], _set = [], _opened = [], _folders = [];
     private bool _blocked, _running = true;
     private int _refreshes, _refreshStatus = Status.Ok;
     private int _setStatus = Status.Ok, _checks;
@@ -35,7 +35,7 @@ public sealed class SettingsSessionTests : IDisposable
     }, CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
     private int _rootStatus = Status.Ok;
 
-    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { SetRoot = path => { _roots.Add(path); return _rootStatus; }, Set = (setting, value) => { _set.Add($"{setting} {value}"); return _setStatus; }, RefreshCourses = () => { _refreshes++; return _refreshStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public SettingsSessionTests() => _engine = Engine.Create(_native = new FixtureNative(_documents) { Folders = (name, values) => { _folders.Add($"{name}({string.Join(", ", values)})"); return Status.Ok; }, SetRoot = path => { _roots.Add(path); return _rootStatus; }, Set = (setting, value) => { _set.Add($"{setting} {value}"); return _setStatus; }, RefreshCourses = () => { _refreshes++; return _refreshStatus; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> FixtureDocuments()
@@ -60,7 +60,7 @@ public sealed class SettingsSessionTests : IDisposable
             SaveCustom = custom => _options = _options with { Palette = Palette.Custom, Custom = custom },
             ShowFolder = () => { },
             OpenWindowsStartup = () => { },
-            SignIn = _signIns.Add,
+            SignIn = _signIns.Add, ShowExcluded = id => _opened.Add($"excluded {id}"), Organize = id => _opened.Add($"organize {id}"),
             PickFolder = () => _pick,
             NotificationsBlocked = () => Task.FromResult(_blocked),
             OpenWindowsNotifications = () => { },
@@ -145,6 +145,65 @@ public sealed class SettingsSessionTests : IDisposable
         session.Refresh();
         Assert.Null(Shown.Agents);
     }
+
+    [Fact]
+    public void The_colours_are_those_of_the_engine()
+    {
+        var session = Session();
+        Assert.Null(Shown.Colours);
+        session.Show(SettingsTab.Look);
+        var first = Shown.Colours![0];
+        Assert.Equal(Course(first.Id)["hueIndex"]!.GetValue<long>(), first.Hue);
+        Assert.Equal(_documents[(Model.Courses, 0)].Split("\"isEnabled\":true").Length - 1, Shown.Colours.Count);
+        session.SetColour(first.Id, (int)first.Hue); // the one it has
+        session.SetColour(first.Id, 9);
+        Assert.Equal([$"CourseSetColor({first.Id}, 9)"], _folders);
+        Assert.Equal(first.Hue, Shown.Colours[0].Hue); // the engine did not take it
+        Change(Model.Courses, "courses", Courses(course => { if (course["id"]!.GetValue<long>() == first.Id) course["hueIndex"] = 9; }));
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal(9, Shown.Colours[0].Hue);
+        session.ResetColours();
+        Assert.Equal("CourseResetColors()", _folders[^1]);
+    }
+
+    [Fact]
+    public void Folders_are_organized_only_when_nothing_is_in_the_way()
+    {
+        var session = Session();
+        Change(Model.Courses, "freshness", "current");
+        Change(Model.SyncStatus, "phase", "idle");
+        session.Show(SettingsTab.Sync);
+        Assert.Equal((true, "courses_follow_webeeps_sections_you_can_organize_ba3f13", "SettingsExcludedDetail"), (Shown.Sync!.CanOrganize, Shown.Sync.Organize, Shown.Sync.Excluded));
+        long id = Shown.Sync.Synced[0].Id;
+        session.Organize(id);
+        session.ShowExcluded(id);
+        Assert.Equal([$"organize {id}", $"excluded {id}"], _opened);
+
+        Change(Model.Courses, "freshness", "saved");
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal((false, "wait_for_a_current_course_list_and_for_local_rec_5d9539"), (Shown.Sync.CanOrganize, Shown.Sync.Organize));
+        session.Organize(id);
+        Assert.Equal(2, _opened.Count);
+        Change(Model.Settings, "rootPath", null);
+        session.Published(EngineEventKind.Settings);
+        Assert.Equal("choose_the_materials_folder_in_general_first_2174d7", Shown.Sync.Organize);
+        Change(Model.SyncStatus, "phase", "syncing");
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.Equal("stop_syncing_before_changing_folders_45263a", Shown.Sync.Organize);
+        Change(Model.SyncStatus, "phase", "idle");
+        Change(Model.Courses, "courses", Courses(course => course["isEnabled"] = false));
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal(("choose_a_course_to_sync_first_2b34a4", "sync_a_course_first_to_view_its_excluded_files_7838cd", 0), (Shown.Sync.Organize, Shown.Sync.Excluded, Shown.Sync.Synced.Count));
+    }
+
+    private JsonArray Courses(Action<JsonNode> change)
+    {
+        var courses = JsonNode.Parse(_documents[(Model.Courses, 0)])!["courses"]!.AsArray();
+        foreach (var course in courses) change(course!);
+        return (JsonArray)courses.DeepClone();
+    }
+
+    private JsonNode Course(long id) => Courses(_ => { }).First(course => course!["id"]!.GetValue<long>() == id)!;
 
     [Fact]
     public void The_language_is_the_engines()

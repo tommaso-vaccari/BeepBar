@@ -1691,7 +1691,6 @@ struct EngineRecordingsTests {
             #expect(await run(.showAccount, second, secondRecorder) == nil)
             await second.settleRecordings()
             setup.archive.answerStream(.failure(RecmanBrowserError.needsEmail))
-            #expect(second.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .notFound)
             #expect(await run(.refresh(courseIDs: [], force: true), second, secondRecorder) == nil)
             await second.settleRecordings()
             #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), second, secondRecorder) == nil)

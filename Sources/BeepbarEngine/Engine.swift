@@ -119,6 +119,9 @@ public enum EngineCommand: Sendable, Equatable {
     /// Ids start at 1; 0 is a no-op, a negative id or one above the highest id ever published is
     /// `.invalidArgument` (docs/windows-c-api.md, "Notifications").
     case acknowledgeNotifications(upToID: Int64)
+    /// The host could not show this queued item: it leaves the queue, nothing it reports is recorded
+    /// as notified and its condition may be announced again.
+    case discardNotification(id: Int64)
     /// Carries out option number `option` (an index into the choice's `options`) of a pending choice (#459). An unknown or
     /// stale id is `.notFound`, an index out of range `.invalidArgument`. Refused while a run, another resolution or a
     /// recovery is going (`.busy`, as 4.0.x ignores it) and while recovery is blocked (`.state`). Overwriting the local file
@@ -429,6 +432,13 @@ public actor BeepbarEngine {
     var listVisibility = CourseListVisibility()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
+    /// Excluded-file revisions whose notification left the queue unshown this session (`discardNotification`,
+    /// the cap): not queued again until the next launch, so refused notifications do not fill the queue.
+    var unshownExcluded: Set<String> = []
+    /// Items withdrawn this session that the host may have been showing: acknowledging exactly one of them
+    /// records it after all.
+    var withdrawnNotifications: [Int64: EngineNotificationKind] = [:]
+    var queuedConflictFingerprint: String?
     var choiceRuntime = ChoiceRuntime()
     var materialsRuntime = MaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
@@ -683,6 +693,8 @@ public actor BeepbarEngine {
             guard box.read().sync.schedule.isWanted else { return .state }
         case .acknowledgeNotifications(let id):
             guard id >= 0, id <= box.read().notifications.lastID else { return .invalidArgument }
+        case .discardNotification(let id):
+            guard id > 0, id <= box.read().notifications.lastID else { return .invalidArgument }
         case .cancelSync, .cancelHostTick, .setCourseListVisible:
             break
         case .wait(let deadline):
@@ -975,6 +987,8 @@ public actor BeepbarEngine {
             let outcome = await acknowledgeNotifications(upTo: id)
             rejection = outcome.rejection
             extra = outcome.extra
+        case .discardNotification(let id):
+            rejection = discardNotification(id: id).rejection
         case .resolveChoice(let id, let option):
             let outcome = beginResolveChoice(id, option: option)
             rejection = outcome.rejection
@@ -1050,6 +1064,11 @@ public actor BeepbarEngine {
         state.settings = new
         // Turning the switch off drops what was waiting for delivery (#458).
         if old.notificationsEnabled, !new.notificationsEnabled { purgeNotifications() }
+        // Another folder or site: what was waiting describes the one left behind.
+        // (A folder only getting its identity is the same folder.)
+        if (old.rootID != nil && old.rootID != new.rootID) || old.rootPath != new.rootPath || old.moodleSite != new.moodleSite {
+            withdrawNotifications(includingExcluded: true)
+        }
         if let language = new.language { state.language = language }
         return true
     }
@@ -1297,6 +1316,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"
         case .hostTick: "hostTick"
         case .acknowledgeNotifications: "acknowledgeNotifications"
+        case .discardNotification: "discardNotification"
         case .resolveChoice: "resolveChoice"
         case .retryRecovery: "retryRecovery"
         case .abandonPendingMoves: "abandonPendingMoves"

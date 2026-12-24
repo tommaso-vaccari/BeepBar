@@ -178,7 +178,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         await Later();
         Expect(page.IsToastRunning, "and goes some time after");
         session.HideToast();
-        Expect(Find("course.toast") is not Border { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
+        Expect(Find("course.toast") is not FrameworkElement { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
     }
 
     /// <summary>The preview of a file (Space).</summary>

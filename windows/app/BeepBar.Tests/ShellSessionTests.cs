@@ -155,6 +155,21 @@ public sealed class ShellSessionTests : IDisposable
     }
 
     [Fact]
+    public void The_watchlist_needs_the_recordings_and_says_how_much_is_left()
+    {
+        var session = Session();
+        session.Go(new(ShellPageKind.Watchlist));
+        Assert.Equal((0, ""), (Shown.Model.InWatchlist, Shown.Subtitle));
+        var lessons = new ParityFixtures(typeof(ShellSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!).Documents("WinWatchlist")[(Model.Watchlist, 0)];
+        Publish(session, Model.Watchlist, EngineEventKind.Recordings, watchlist => (watchlist["lessons"], watchlist["remainingText"]) = (JsonNode.Parse(lessons)!["lessons"]!.DeepClone(), "~6 h"));
+        Assert.Equal((5, "5 lezioni · ~6 h"), (Shown.Model.InWatchlist, Shown.Subtitle));
+        Publish(session, Model.Watchlist, EngineEventKind.Recordings, watchlist => (watchlist["lessons"], watchlist["remainingText"]) = (new JsonArray(watchlist["lessons"]![0]!.DeepClone()), null));
+        Assert.Equal("1 lezione", Shown.Subtitle);
+        Publish(session, Model.Settings, EngineEventKind.Recordings, settings => settings["recordings"]!["isEnabled"] = false);
+        Assert.Equal((false, ShellPage.Home), (Shown.Model.HasWatchlist, Shown.Page));
+    }
+
+    [Fact]
     public void The_digits_4_to_9_open_the_courses_in_order()
     {
         var session = Session();

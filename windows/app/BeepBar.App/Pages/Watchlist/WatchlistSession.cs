@@ -1,0 +1,151 @@
+using System.Diagnostics;
+using System.Text.Json;
+using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
+
+namespace BeepBar.App;
+
+/// <summary>The page «Watchlist» without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
+/// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
+internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder builder, Action<ShellPage> go)
+{
+    private const string Refused = "the_watchlist_can_t_be_changed_right_now_sign_in_d0806b";
+    private static readonly WatchlistPage.Source Nothing = new(null, null);
+
+    /// <summary>The groups stay closed until BeepBar quits, as on the Mac.</summary>
+    private readonly HashSet<WatchlistWatchlistLessonGroup> _folded = [];
+    /// <summary>As on the Mac, the order within a course; the newest lesson is the first until the user says otherwise.</summary>
+    public bool OldestFirst { get; private set; }
+    private WatchlistPage.Source _source = Nothing;
+    private Action<WatchlistPage>? _draw;
+    public WatchlistPage? Shown { get; private set; }
+    private string? _problem;
+    /// <summary>The lesson that was ticked here last, and whether the engine has saved it.</summary>
+    private (WatchlistRow Row, bool IsSaved)? _ticked;
+
+    /// <summary>Asks before a lesson that is only here is deleted. The answer is <see cref="Delete"/>.</summary>
+    public Action<WatchlistRow> AskDelete { get; set; } = _ => { };
+
+    /// <summary>Also while the page is closed: a lesson is added from anywhere.</summary>
+    public bool CanAdd => Read<WatchlistModel>()?.CanAddLessons == true;
+
+    /// <summary>The courses that a lesson can be added to.</summary>
+    public IReadOnlyList<(long Id, string Name)> Courses => [.. (Read<CoursesModel>()?.Courses ?? []).Where(course => course.IsEnabled).Select(course => (course.Id, course.ShortName))];
+
+    /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
+    public void Open(Action<WatchlistPage> draw)
+    {
+        _draw = draw;
+        ReadAll();
+        Refresh();
+    }
+
+    public void Close() => (_draw, Shown, _source, _problem, _ticked) = (null, null, Nothing, null, null);
+
+    /// <summary>The engine started after the page opened.</summary>
+    public void EngineStarted()
+    {
+        if (_draw is { } draw) Open(draw);
+    }
+
+    /// <summary>False while another window has the keyboard, which a redraw must not take.</summary>
+    public bool IsActive { get; private set; } = true;
+
+    public void Activated(bool active) => IsActive = active;
+
+    /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
+    public void Published(int kind)
+    {
+        if (_draw is null || kind is not (EngineEventKind.Recordings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Settings)) return;
+        ReadAll();
+        if (_ticked is { IsSaved: false } ticked && _source.Watchlist?.Lessons.FirstOrDefault(entry => entry.Lesson.Id == ticked.Row.Id)?.Lesson.IsDone != false) _ticked = ticked with { IsSaved = true };
+        Refresh();
+    }
+
+    private void ReadAll() => _source = new(Read<WatchlistModel>(), Read<CoursesModel>());
+
+    public void Fold(WatchlistRow group)
+    {
+        if (!_folded.Remove(group.Group)) _folded.Add(group.Group);
+        Refresh();
+    }
+
+    public void Sort(bool oldestFirst)
+    {
+        OldestFirst = oldestFirst;
+        Refresh();
+    }
+
+    public void Play(WatchlistRow row)
+    {
+        if (row is { Id: { } id, CanPlay: true }) go(ShellPage.Lesson(id, row.CourseId));
+    }
+
+    /// <summary>A tick here also takes the lesson off the list, once it is saved (spec 02).</summary>
+    public void Tick(WatchlistRow row)
+    {
+        if (row is not { Id: { } id, CanCheck: true }) return;
+        _ticked = row.IsDone ? null : (row, false);
+        if (!Ask(live => live.SetLessonDone(id, !row.IsDone, !row.IsDone && row.CanLeave))) _ticked = null;
+        Refresh();
+    }
+
+    /// <summary>The lesson that was ticked last is to do again, and back on the list.</summary>
+    public void Undo()
+    {
+        if (_ticked is not { IsSaved: true, Row: { Id: { } id } row }) return;
+        _ticked = null;
+        if (Ask(live => live.SetLessonDone(id, false, false)) && row.CanLeave) Ask(live => live.SetLessonWatchlisted(id, row.CourseId, true));
+        Refresh();
+    }
+
+    public void ForgetToast()
+    {
+        _ticked = null;
+        Refresh();
+    }
+
+    public void Remove(WatchlistRow row)
+    {
+        if (row.Id is not { } id) return;
+        if (!row.CanLeave) { AskDelete(row); return; }
+        Ask(live => live.SetLessonWatchlisted(id, row.CourseId, false));
+        Refresh();
+    }
+
+    public void Delete(WatchlistRow row)
+    {
+        if (row.Id is { } id) Ask(live => live.DeleteLesson(id));
+        Refresh();
+    }
+
+    /// <summary>Null once the lesson is added, otherwise what to say under the field.</summary>
+    public string? Add(string link, string title, long? course) => (engine()?.AddLesson(link.Trim(), title.Trim(), course ?? 0) ?? Status.State) switch
+    {
+        Status.Ok => null,
+        Status.InvalidArgument => builder["paste_the_link_of_a_politecnico_webex_recording_bda0a7"],
+        Status.Busy => builder["this_lesson_is_already_in_your_watchlist_0dac74"],
+        _ => builder[Refused],
+    };
+
+    public void SignIn()
+    {
+        Ask(live => live.SignInToRecordings());
+        Refresh();
+    }
+
+    private bool Ask(Func<Engine, int> command)
+    {
+        bool taken = engine() is { } live && command(live) == Status.Ok;
+        _problem = taken ? null : builder[Refused];
+        return taken;
+    }
+
+    private void Refresh() => _draw?.Invoke(Shown = builder.Build(_source, _folded, OldestFirst, _problem, _ticked is { IsSaved: true } ticked ? builder.Done(ticked.Row) : null));
+
+    private T? Read<T>() where T : class, IReadModel
+    {
+        try { return engine()?.Read<T>(0, out var model) == Status.Ok ? model : null; }
+        catch (JsonException error) { Debug.WriteLine(error); return null; }
+    }
+}

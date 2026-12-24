@@ -114,6 +114,7 @@ internal sealed partial class CourseView : UserControl
         AutomationProperties.SetAutomationId(_footer, "course.materials.footer");
         AutomationProperties.SetAutomationId(_problem, "course.problem");
         _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        _toast = new Toast("course.toast", _fileList, session.HideToast);
         Content = new Grid { Children = { _scroll, _toast } };
         SetUpFiles();
 

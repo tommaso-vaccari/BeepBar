@@ -40,10 +40,11 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         {
             case EngineEventKind.SyncStatus or EngineEventKind.PendingChoices: break;
             case EngineEventKind.RunEnded: _source = _source with { News = Read<NewsModel>() }; break; // the engine has no event for the news a run brings
-            case EngineEventKind.Courses: _source = _source with { Courses = Read<CoursesModel>() }; break;
+            case EngineEventKind.Courses: _source = _source with { Courses = Read<CoursesModel>(), Watchlist = Read<WatchlistModel>() }; break; // which lessons can still leave the list
             case EngineEventKind.News: _source = _source with { News = Read<NewsModel>() }; break;
-            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>(), Courses = Read<CoursesModel>(), News = Read<NewsModel>() }; break; // signing out forgets the courses and publishes the account alone
+            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>(), Courses = Read<CoursesModel>(), News = Read<NewsModel>(), Watchlist = Read<WatchlistModel>() }; break; // signing out forgets the courses and publishes the account alone
             case EngineEventKind.Settings: _source = _source with { Settings = Read<SettingsModel>() }; break;
+            case EngineEventKind.Recordings: _source = _source with { Settings = Read<SettingsModel>(), Watchlist = Read<WatchlistModel>() }; break;
             default: return;
         }
         _source = _source with { Tray = Read<TrayModel>() };
@@ -101,7 +102,7 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         Changed?.Invoke(content);
     }
 
-    private void ReadAll() => _source = new(Read<TrayModel>(), Read<CoursesModel>(), Read<NewsModel>(), Read<AccountModel>(), Read<SettingsModel>());
+    private void ReadAll() => _source = new(Read<TrayModel>(), Read<CoursesModel>(), Read<NewsModel>(), Read<AccountModel>(), Read<SettingsModel>(), Read<WatchlistModel>());
 
     private T? Read<T>() where T : class, IReadModel
     {

@@ -57,6 +57,9 @@ internal static partial class ParityHarness
         ["WinAurora_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Aurora),
         ["WinClassica_Home"] = Shell(state: "WinHome", palette: Palette.Classica),
         ["WinClassica_HomeDark"] = Shell(dark: true, state: "WinHome", palette: Palette.Classica),
+        ["WinWatchlist"] = Shell(page: new(ShellPageKind.Watchlist)),
+        ["WinWatchlistDark"] = Shell(dark: true, state: "WinWatchlist", page: new(ShellPageKind.Watchlist)),
+        ["WinSheetAdd"] = Shell(state: "WinWatchlist", page: new(ShellPageKind.Watchlist), question: view => view.AddLesson("https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/4f2c", 101)),
         ["WinNews"] = Shell(page: new(ShellPageKind.News)),
         ["WinNewsDark"] = Shell(dark: true, state: "WinNews", page: new(ShellPageKind.News)),
         ["WinCourse"] = Shell(page: ShellPage.Course(101)),
@@ -171,6 +174,7 @@ internal static partial class ParityHarness
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
         var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
         var news = new NewsSession(() => context.Engine, new NewsBuilder(texts), session.Go, _ => { }, context.Time, TimeSpan.Zero);
+        var watchlist = new WatchlistSession(() => context.Engine, new WatchlistBuilder(texts), session.Go);
         var opened = new List<(string, bool)>();
         var course = new CourseSession(() => context.Engine, new CourseBuilder(texts, @"C:\Users\studente"), session.Go, (file, open) => opened.Add((file, open)));
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
@@ -193,7 +197,7 @@ internal static partial class ParityHarness
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
         var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
         var folder = new FolderSession(() => context.Engine, context.Text, () => { }, () => { });
-        view = new ShellView(session, home, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -239,6 +243,7 @@ internal static partial class ParityHarness
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
+            : page?.Kind == ShellPageKind.Watchlist ? new WatchlistCheck(view, watchlist, context).RunAsync()
             : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
             : tab == SettingsTab.Account ? BrowsersAsync(context.Text)

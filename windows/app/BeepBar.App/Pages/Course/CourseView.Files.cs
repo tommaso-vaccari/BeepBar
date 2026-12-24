@@ -1,4 +1,3 @@
-using System.Numerics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -7,20 +6,13 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
-using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
 
 namespace BeepBar.App;
 
 /// <summary>What the user does to the files of a course: the menu, the keys, the name in its row, dragging and the message afterwards.</summary>
 internal sealed partial class CourseView
 {
-    private const double ToastWidth = 600, ToastBar = 4;
-    /// <summary>As on the Mac. It stays while the pointer or the keyboard is on it.</summary>
-    private static readonly TimeSpan ToastTime = TimeSpan.FromSeconds(6);
-
-    private readonly Border _toast = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(20, 0, 20, 32) };
-    private DispatcherQueueTimer? _toastEnd;
-    private bool _toastHeld;
+    private readonly Toast _toast;
     private QuickLook? _preview;
     internal QuickLook? Shown => _preview;
     /// <summary>The user has just asked to rename: the field takes the keyboard from wherever it is.</summary>
@@ -29,7 +21,7 @@ internal sealed partial class CourseView
     private Action? _hideButtons;
 
     /// <summary>The message is about to go, for the checks.</summary>
-    internal bool IsToastRunning => _toastEnd?.IsRunning == true;
+    internal bool IsToastRunning => _toast.IsRunning;
 
     private void SetUpFiles()
     {
@@ -38,17 +30,7 @@ internal sealed partial class CourseView
         _fileList.DropOn = DropOn;
         _fileList.DragItemsStarting += (_, _) => _hideButtons?.Invoke();
         _problem.CloseButtonClick += (_, _) => _session.HideProblem();
-        AutomationProperties.SetAutomationId(_toast, "course.toast");
-        (_toast.Shadow, _toast.Translation) = (new ThemeShadow(), new Vector3(0, 0, 32));
-        _toast.PointerEntered += (_, _) => HoldToast(true);
-        _toast.PointerExited += (_, _) => HoldToast(false);
-        _toast.GettingFocus += (_, _) => HoldToast(true);
-        _toast.LostFocus += (_, _) => HoldToast(false);
-        Unloaded += (_, _) =>
-        {
-            _toastEnd?.Stop();
-            _preview?.Close();
-        };
+        Unloaded += (_, _) => _preview?.Close();
 
         var undo = new KeyboardAccelerator { Key = VirtualKey.Z, Modifiers = VirtualKeyModifiers.Control };
         undo.Invoked += (_, e) =>
@@ -249,49 +231,6 @@ internal sealed partial class CourseView
 
     // ----- The message -----
 
-    private void DrawToast(CourseToast? toast, bool isNew)
-    {
-        _toast.Visibility = toast is null ? Visibility.Collapsed : Visibility.Visible;
-        if (toast is null)
-        {
-            _toast.Child = null;
-            _toastEnd?.Stop();
-            _toastHeld = false;
-            return;
-        }
-        var says = _look.Text(toast.Text, "Body");
-        (says.TextWrapping, says.TextTrimming, says.MaxLines) = (TextWrapping.Wrap, TextTrimming.CharacterEllipsis, 3);
-        Button? button = null;
-        if (toast.Action != CourseToastAction.None)
-        {
-            string answer = _text(toast.Action == CourseToastAction.Undo ? "undo_524dfc" : "download_again_480ba9");
-            button = _look.Raised(_look.Text(answer, "Body"), answer, "course.toast.button", _session.Undo);
-            (button.MinHeight, button.Padding) = (32, new Thickness(11, 4, 11, 4));
-        }
-        var row = Look.Row(Gap, Look.Icon(toast.IsTrash ? "\uE74D" : "\uE73E", 16, _look.Brush("Ok")), says, button);
-        row.Padding = new Thickness(16, 9, 6, 9);
-        var bar = new Border { Width = ToastBar, Background = _look.Brush("Ok"), CornerRadius = new CornerRadius(ToastBar / 2), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 10) };
-        _toast.Child = new Grid { Children = { row, bar } };
-        (_toast.Width, _toast.MinHeight) = (double.NaN, 52);
-        _toast.MaxWidth = ToastWidth * _scale;
-        (_toast.Background, _toast.BorderBrush, _toast.BorderThickness, _toast.CornerRadius) = (_look.Brush(_look.IsDark ? "Surface2" : "LayerSolid"), _look.Brush("Hairline"), new Thickness(1), Look.Radius);
-        if (!isNew) return;
-        FrameworkElementAutomationPeer.CreatePeerForElement(_fileList).RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, toast.Text, "course.file");
-        if (_toastEnd is null)
-        {
-            (_toastEnd = DispatcherQueue.CreateTimer()).Interval = ToastTime;
-            _toastEnd.IsRepeating = false;
-            _toastEnd.Tick += (_, _) => _session.HideToast();
-        }
-        _toastEnd.Stop();
-        if (!_toastHeld) _toastEnd.Start();
-    }
-
-    private void HoldToast(bool held)
-    {
-        _toastHeld = held;
-        if (_shown?.Toast is null) return;
-        _toastEnd?.Stop();
-        if (!held) _toastEnd?.Start();
-    }
+    private void DrawToast(CourseToast? toast, bool isNew) => _toast.Show(_look, _scale, toast?.Text, toast?.IsTrash == true ? "\uE74D" : "\uE73E",
+        toast is null or { Action: CourseToastAction.None } ? null : (_text(toast.Action == CourseToastAction.Undo ? "undo_524dfc" : "download_again_480ba9"), _session.Undo), isNew);
 }

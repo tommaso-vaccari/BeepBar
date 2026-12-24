@@ -28,6 +28,7 @@ internal sealed partial class ShellView : UserControl
     private readonly ShellSession _session;
     private readonly HomeSession _homePage;
     private readonly NewsSession _news;
+    private readonly WatchlistSession _watched;
     private readonly CourseSession _course;
     private readonly SettingsSession _settings;
     private readonly OrganizeSession _organize;
@@ -54,11 +55,13 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
+    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
     {
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
         (_organize, _modules, _menus, _folder) = (organize, modules, menus, folder);
         _course.AskExtension = AskExtension;
+        _watched = watchlist;
+        _watched.AskDelete = AskToDelete;
         InitializeComponent();
         ShowTheme(look.Theme);
 
@@ -69,6 +72,7 @@ internal sealed partial class ShellView : UserControl
         _newsItem.Content = Look.Row(8, null, new TextBlock { Text = text("what_s_new_4e976d") }, _toResolve);
         ToolTipService.SetToolTip(_newsItem, text("what_s_new_4e976d")); // the control gives one only to a plain text
         _newsItem.InfoBadge = _newsCount;
+        _watchlist.InfoBadge = _watchlistCount;
 
         Label(SearchButton, "search_courses_lessons_and_files_fdc523", "Ctrl+F");
         SearchBox.PlaceholderText = text("search_dd9969");
@@ -205,6 +209,7 @@ internal sealed partial class ShellView : UserControl
 
         DrawSheets(); // one may wait for a dialog from elsewhere
         if (_page == content.Page) return;
+        if (_page?.Kind == ShellPageKind.Watchlist) _watched.Close();
         if (_page?.Kind == ShellPageKind.News) _news.Close();
         if (_page?.Kind == ShellPageKind.Home) _homePage.Close();
         if (_page?.Kind == ShellPageKind.Course) _course.Close();
@@ -238,6 +243,8 @@ internal sealed partial class ShellView : UserControl
             BuildNavigation(model, look);
         (_courses, _unsynced) = (model.Courses, model.Unsynced);
 
+        Count(_watchlistCount, model.InWatchlist);
+        AutomationProperties.SetItemStatus(_watchlist, model.InWatchlist > 0 ? $"{model.InWatchlist}" : "");
         Count(_newsCount, model.News);
         Count(_toResolve, model.ToResolve);
         AutomationProperties.SetItemStatus(_newsItem, EngineText.Join(Said("new_cb6358", model.News), Said("to_resolve_ab4342", model.ToResolve)));
@@ -262,7 +269,7 @@ internal sealed partial class ShellView : UserControl
         if (model.HasWatchlist) Add(new(ShellPageKind.Watchlist), _watchlist);
         Add(new(ShellPageKind.News), _newsItem);
         // A plain number says how many, a coloured one asks for something.
-        (_newsCount.Background, _newsCount.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
+        foreach (var plain in new[] { _watchlistCount, _newsCount }) (plain.Background, plain.Foreground) = (new SolidColorBrush(Microsoft.UI.Colors.Transparent), look.Brush("Secondary"));
         (_toResolve.Background, _toResolve.Foreground) = (look.Brush("Warn"), look.OnWarn);
 
         if (model.Courses.Count > 0) Section("courses_e69edf", 0);
@@ -320,6 +327,7 @@ internal sealed partial class ShellView : UserControl
     private FrameworkElement Page(ShellPage page) => page.Kind switch
     {
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
+        ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text),
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text),
@@ -448,6 +456,7 @@ internal sealed partial class ShellView : UserControl
             int position = i;
             On(VirtualKey.Number4 + i, ctrl, () => _session.OpenCourse(position));
         }
+        On(VirtualKey.N, ctrl, AddLesson);
         On(VirtualKey.Left, VirtualKeyModifiers.Menu, _session.Back);
         On(comma, ctrl, () => _session.Go(new(ShellPageKind.Settings)));
         On(VirtualKey.O, ctrl | shift, () => _perform(ShellCommand.OpenFolder));

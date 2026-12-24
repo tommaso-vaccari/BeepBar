@@ -35,6 +35,7 @@ internal sealed partial class AppHost
     private ShellSession? _shell;
     private HomeSession? _home;
     private NewsSession? _news;
+    private WatchlistSession? _watchlist;
     private CourseSession? _course;
     private CourseMenuSession? _menus;
     private SettingsSession? _settings;
@@ -158,6 +159,7 @@ internal sealed partial class AppHost
             {
                 bool active = e.WindowActivationState != WindowActivationState.Deactivated;
                 _news?.Activated(active);
+                _watchlist?.Activated(active);
                 _home?.Activated(active);
                 _course?.Activated(active);
                 _settings?.Activated(active);
@@ -171,12 +173,13 @@ internal sealed partial class AppHost
         then?.Invoke();
     }
 
-    [MemberNotNull(nameof(_shell), nameof(_home), nameof(_news), nameof(_course), nameof(_settings))]
+    [MemberNotNull(nameof(_shell), nameof(_home), nameof(_watchlist), nameof(_news), nameof(_course), nameof(_settings))]
     private ShellView BuildView()
     {
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
+        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go);
         _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
@@ -191,7 +194,7 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout);
         _shell.Open();
         _organize.Start();
         if (_crash is not null) view.Loaded += OfferCrashReport;
@@ -203,11 +206,12 @@ internal sealed partial class AppHost
         _shell?.Close();
         _home?.Close();
         _news?.Close();
+        _watchlist?.Close();
         _course?.Close();
         _settings?.Close();
         _organize?.Dismiss();
         _modules?.Close();
-        (_shell, _home, _news, _course, _settings, _organize, _modules, _menus) = (null, null, null, null, null, null, null, null);
+        (_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus) = (null, null, null, null, null, null, null, null, null);
     }
 
     private static void Front(Window window)
@@ -628,6 +632,7 @@ internal sealed partial class AppHost
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
+        host.Published += kind => _watchlist?.Published(kind);
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _menus?.Published(kind);
@@ -646,6 +651,7 @@ internal sealed partial class AppHost
             _panel.Published(EngineEventKind.Settings);
             _shell?.EngineStarted();
             _home?.EngineStarted();
+            _watchlist?.EngineStarted();
             _news?.EngineStarted();
             _course?.EngineStarted();
             _settings?.EngineStarted();

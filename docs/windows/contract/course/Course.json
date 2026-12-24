@@ -40,6 +40,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     },
     {
@@ -56,6 +57,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": true,
+      "isAdded": false,
       "fraction": 0.4
     },
     {
@@ -72,6 +74,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     }
   ],
@@ -122,5 +125,17 @@
     "isBusy": false,
     "problem": null,
     "undo": null
+  },
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "hasArchive": false,
+    "isListed": false,
+    "isLoading": false,
+    "problem": null,
+    "updatedAt": null,
+    "canAddLessons": false,
+    "canMarkAll": false,
+    "allDone": false
   }
 }

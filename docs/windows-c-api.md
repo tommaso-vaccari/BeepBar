@@ -369,7 +369,7 @@ These signatures were decided by the owner (2026-12-18). They cover engine setti
 | `beepbar_settings_set_data_saver(e, int32_t enabled)` | 0, 1 |
 | `beepbar_settings_set_notifications_enabled(e, int32_t enabled)` | 0, 1 |
 | `beepbar_settings_set_agent_access(e, int32_t enabled)` | 0, 1. "Allow agents", off by default. No CLI command changes it. |
-| `beepbar_settings_set_agent_downloads(e, const char *path)` | Where agent downloads go: an absolute path, as in `config_json`; `NULL` or empty is the default, `downloadsDir`. No CLI command changes it. A folder inside the materials folder is refused by the download, not here. |
+| `beepbar_settings_set_agent_downloads(e, const char *path)` | Where agent downloads go: an absolute path, as in `config_json`; `NULL` or empty is the default, `downloadsDir`. No CLI command changes it. A folder inside the materials folder, or on the network, is refused by the download, not here. |
 | `beepbar_settings_set_moodle_site(e, const char *site)` | `MoodleSite.id`. See below. |
 | `beepbar_settings_set_onboarding_completed(e, int32_t completed)` | 0, 1 |
 | root path | `beepbar_root_set` |

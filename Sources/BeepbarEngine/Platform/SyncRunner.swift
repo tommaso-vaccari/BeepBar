@@ -53,14 +53,17 @@ public struct PendingChoiceCounts: Sendable, Equatable {
 }
 
 /// Core's keep-both on one conflict (#603). `path` is the user's file, relative to the folder;
-/// nil when there is no such open conflict.
+/// nil when there is no such open conflict. `alsoClosed` are the other conflicts of the same file
+/// that were closed with the requested one, as `PendingChoice.id`.
 public struct KeepBothResult: Sendable, Equatable {
     public var outcome: KeepBothOutcome
     public var path: String?
+    public var alsoClosed: [String] = []
 
-    public init(outcome: KeepBothOutcome, path: String? = nil) {
+    public init(outcome: KeepBothOutcome, path: String? = nil, alsoClosed: [String] = []) {
         self.outcome = outcome
         self.path = path
+        self.alsoClosed = alsoClosed
     }
 }
 
@@ -198,7 +201,7 @@ public struct CoreSyncRunner: SyncRunner {
         let store = try FileStore(root: URL(fileURLWithPath: rootPath))
         let path = conflict.relativePath.value
         guard case .present(let sha256) = try await store.inspect(conflict.relativePath) else {
-            return KeepBothResult(outcome: .localChanged, path: path)
+            return KeepBothResult(outcome: .localChanged(), path: path)
         }
         let resolver = ConflictResolver(database: database, fileStore: store, gate: gate)
         let outcome = dryRun

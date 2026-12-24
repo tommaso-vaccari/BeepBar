@@ -13,7 +13,8 @@ internal sealed record FolderAction(FolderAnswer Answer, string Title);
 /// <summary>What needs the user: a question about the courses folder, or a recovery that cannot finish.</summary>
 /// <param name="Question">The same when the same thing is asked again. Null for what never opens by itself.</param>
 /// <param name="MenuLine">For the menu of the icon, null while the folder in use works.</param>
-internal sealed record FolderPrompt(string Title, string Message, Values<FolderAction> Actions, long? ConfirmationId, string? Question, string? MenuLine, FolderNotice Notice);
+/// <param name="Problem">Why the folder of this question could not be taken after all.</param>
+internal sealed record FolderPrompt(string Title, string Message, Values<FolderAction> Actions, long? ConfirmationId, string? Question, string? MenuLine, FolderNotice Notice, string? Problem = null);
 
 /// <summary>The bar over the pages and in the panel, which opens the question.</summary>
 internal sealed record FolderNotice(string Title, string Detail);
@@ -40,7 +41,8 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
     public event Action? Changed;
 
     public FolderDialog? Dialog { get; private set; }
-    public FolderNotice? Notice => _latest?.Notice;
+    /// <summary>A question that was cancelled while the folder in use works says nothing more, as the Mac's menu.</summary>
+    public FolderNotice? Notice => _latest is { MenuLine: null, Problem: null, Question: { } question } && question == _declined ? null : _latest?.Notice;
     public string? MenuLine => _latest?.MenuLine;
 
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>, or has just started.</summary>
@@ -59,8 +61,8 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
         Changed?.Invoke();
     }
 
-    /// <summary>Not an answer: the next window asks again.</summary>
-    public void WindowClosed() => (_windowShown, Dialog) = (false, null);
+    /// <summary>Not an answer: the next window asks again. Windows does not always say that the view of a closed window is gone.</summary>
+    public void WindowClosed() => (_windowShown, Dialog, Changed) = (false, null, null);
 
     /// <summary>The user wants the question, also one that was cancelled.</summary>
     public void Ask()
@@ -92,8 +94,9 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
             Changed?.Invoke();
             return;
         }
-        // Any answer counts, not only «Annulla»: a picker closed without a folder leaves the question, which must not come back by itself.
-        if (answered.Prompt.Question is { } asked) _declined = asked;
+        // A picker closed without a folder leaves the question, which must not come back by itself. One that was confirmed may:
+        // with the reason, when the folder could not be taken after all.
+        if (action != FolderAnswer.Confirm && answered.Prompt.Question is { } asked) _declined = asked;
         Dialog = null;
         Refresh();
         Changed?.Invoke();
@@ -116,29 +119,37 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
         if (_latest is { Question: { } question } prompt && question != _declined) Dialog = Make(prompt, askedFor: false);
     }
 
-    private FolderDialog Make(FolderPrompt prompt, bool askedFor) => new(++_lastId, prompt, askedFor);
+    private FolderDialog Make(FolderPrompt prompt, bool askedFor) => new(++_lastId, prompt, askedFor, prompt.Problem);
 
     private FolderPrompt? Read()
     {
         var choices = Read<PendingChoicesModel>();
         if (choices?.IsRecovering == true) return null; // nothing to answer until it ends
-        bool isBlocked = Read<CoursesModel>()?.RecoveryBlocked == true;
+        var (root, courses) = (Read<RootModel>(), Read<CoursesModel>());
+        // A folder just picked waits for its answer, whatever became of the one before.
+        if (root?.Prompt is { Question: { } question } && question != _declined) return Prompt(root.Prompt, courses);
+        // The engine recovers only the folder of the account: signed out, the way out is to sign in.
+        bool isBlocked = courses?.RecoveryBlocked == true && (root is null || root.State == RootState.Authorized);
         if (isBlocked && choices?.HasPendingModuleMoves == true)
             return new(text("abandon_the_module_move_0f2155"), text("no_files_are_moved_or_deleted_beepbar_records_wh_805e77"),
                 new([new(FolderAnswer.AbandonMoves, text("abandon_move_1de276")), Retry()]), null, null, text("retry_recovery_c8ac50"),
                 new(text("move_interrupted_196cab"), text("the_move_is_pending_3a0bb2")));
-        if (Read<RootModel>()?.Prompt is { } prompt)
-            return new(prompt.Title, prompt.Message, new(prompt.Actions.Select(action => new FolderAction(action.Kind switch
-            {
-                RootPromptActionsItemKind.Confirm => FolderAnswer.Confirm,
-                RootPromptActionsItemKind.SignInWithOriginalAccount => FolderAnswer.SignIn,
-                RootPromptActionsItemKind.Retry => FolderAnswer.Retry,
-                _ => FolderAnswer.PickFolder,
-            }, action.Title))), prompt.ConfirmationId, prompt.Question, prompt.MenuLine,
-                prompt.MenuLine is { } line ? new(line, prompt.Title) : new(prompt.Title, ""));
-        if (!isBlocked) return null;
+        if (!isBlocked) return root?.Prompt is { } prompt ? Prompt(prompt, courses) : null;
         string title = text("beepbar_couldn_t_recover_the_folder_57e87f");
         return new(title, text("recovering_this_folder_didn_t_work_your_files_ar_e523ab"), new([Retry()]), null, null, text("retry_recovery_c8ac50"), new(title, ""));
+    }
+
+    private static FolderPrompt Prompt(RootPrompt prompt, CoursesModel? courses)
+    {
+        string? problem = prompt.ConfirmationId is not null && courses?.RootError is { Length: > 0 } error ? error : null;
+        return new(prompt.Title, prompt.Message, new(prompt.Actions.Select(action => new FolderAction(action.Kind switch
+        {
+            RootPromptActionsItemKind.Confirm => FolderAnswer.Confirm,
+            RootPromptActionsItemKind.SignInWithOriginalAccount => FolderAnswer.SignIn,
+            RootPromptActionsItemKind.Retry => FolderAnswer.Retry,
+            _ => FolderAnswer.PickFolder,
+        }, action.Title))), prompt.ConfirmationId, prompt.Question, prompt.MenuLine,
+            prompt.MenuLine is { } line ? new(line, problem ?? prompt.Title) : new(prompt.Title, problem ?? ""), problem);
     }
 
     private FolderAction Retry() => new(FolderAnswer.Retry, text("retry_recovery_c8ac50"));

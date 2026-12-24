@@ -37,10 +37,11 @@ internal sealed partial class ShellView
     private async void AskAboutFolder(FolderDialog asked)
     {
         var (prompt, look) = (asked.Prompt, Look.Of(this));
-        var problem = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning };
+        var problem = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning, Message = asked.Problem ?? "", IsOpen = asked.Problem is not null };
         var dialog = Question(prompt.Title, prompt.Actions[0].Title, new StackPanel { Spacing = 12, Children = { Wrapped(prompt.Message), problem } });
         // One that comes by itself must not be answered by an Enter meant for the page, nor a move given up by the first button.
-        dialog.DefaultButton = asked.AskedFor && prompt.Actions[0].Answer != FolderAnswer.AbandonMoves ? ContentDialogButton.Primary : ContentDialogButton.None;
+        // Without a default button the keyboard would start on the first one.
+        dialog.DefaultButton = asked.AskedFor && prompt.Actions[0].Answer != FolderAnswer.AbandonMoves ? ContentDialogButton.Primary : ContentDialogButton.Close;
         dialog.PrimaryButtonClick += (_, args) => Answer(args, prompt.Actions[0]);
         if (prompt.Actions.Count > 1)
         {

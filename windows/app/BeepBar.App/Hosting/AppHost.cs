@@ -96,7 +96,7 @@ internal sealed partial class AppHost
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
-        _folder = new FolderSession(() => LiveEngine, _strings.GetString, 
+        _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
         string preferences = Path.Combine(DataDirectory, "panel.json");
@@ -648,8 +648,6 @@ internal sealed partial class AppHost
         var content = (FrameworkElement)sender;
         content.Loaded -= OfferCrashReport;
         if (_crash is not { } crash) return;
-        _crash = null;
-        _marker.Offered(); // asked once
         var dialog = new ContentDialog
         {
             XamlRoot = content.XamlRoot,
@@ -660,7 +658,20 @@ internal sealed partial class AppHost
             CloseButtonText = _strings.GetString("CrashReportSkip"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        ContentDialogResult answer;
+        try
+        {
+            var shown = dialog.ShowAsync();
+            _crash = null;
+            _marker.Offered(); // asked once
+            answer = await shown;
+        }
+        catch (COMException error) // a question about the folder is already open: the next window asks
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+            return;
+        }
+        if (answer == ContentDialogResult.Primary)
             await Windows.System.Launcher.LaunchUriAsync(CrashMarker.IssueUri(crash, Environment.OSVersion.Version.ToString(), RuntimeInformation.OSArchitecture.ToString()));
     }
 

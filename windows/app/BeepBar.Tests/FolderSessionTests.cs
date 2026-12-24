@@ -75,6 +75,70 @@ public sealed class FolderSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_folder_that_could_not_be_taken_after_all_asks_again_and_says_why()
+    {
+        _session.WindowShown();
+        Root("Confirm");
+        _session.Answer(Dialog.Id, FolderAnswer.Confirm);
+        Assert.Null(_session.Dialog);
+        Put(Model.Courses, "courses", "Loading", courses => courses["rootError"] = "La cartella è cambiata.");
+        _session.Published(EngineEventKind.Courses);
+        Assert.Equal("La cartella è cambiata.", Dialog.Problem);
+        Assert.Equal("La cartella è cambiata.", _session.Notice!.Detail);
+    }
+
+    [Fact]
+    public void Another_folder_cancelled_while_the_one_in_use_works_is_forgotten()
+    {
+        _session.WindowShown();
+        Root("Confirm", root => root["prompt"]!["menuLine"] = null);
+        Assert.NotNull(_session.Notice);
+        _session.Answer(Dialog.Id, null);
+        Assert.Null(_session.Notice);
+        _session.FolderPicked();
+        Root("Confirm", root => (root["prompt"]!["menuLine"], root["prompt"]!["confirmationId"]) = (null, 4));
+        Assert.NotNull(_session.Dialog);
+    }
+
+    [Fact]
+    public void A_new_folder_is_asked_about_also_while_the_old_one_is_blocked()
+    {
+        _session.WindowShown();
+        Root("InUse");
+        Blocked(moves: true);
+        Assert.Equal("Spostamento interrotto", _session.Notice!.Title);
+        Root("Confirm", root => root["state"] = "authorized");
+        Assert.NotNull(Dialog.Prompt.ConfirmationId);
+        _session.Answer(Dialog.Id, null);
+        Assert.Equal("Spostamento interrotto", _session.Notice!.Title); // and then the old one can be recovered
+        Blocked(moves: false);
+        _session.Ask();
+        Assert.Equal(FolderAnswer.Retry, Dialog.Prompt.Actions[0].Answer);
+    }
+
+    [Fact]
+    public void Signed_out_no_recovery_is_offered_that_the_engine_would_refuse()
+    {
+        Root("InUse", root => root["state"] = "unverified");
+        Blocked(moves: true);
+        Assert.Equal((null, null), (_session.Notice, _session.MenuLine));
+        Blocked(moves: false);
+        Assert.Null(_session.Notice);
+    }
+
+    [Fact]
+    public void A_refusal_is_not_an_answer()
+    {
+        _session.WindowShown();
+        Root("Confirm");
+        _status = Status.State;
+        _session.Answer(Dialog.Id, FolderAnswer.Confirm);
+        Assert.Null(_session.Dialog);
+        Root("Confirm", root => root["prompt"]!["confirmationId"] = 4);
+        Assert.NotNull(_session.Dialog);
+    }
+
+    [Fact]
     public void A_cancelled_question_sends_nothing_and_comes_back_only_when_asked_for_or_after_another_folder()
     {
         _session.WindowShown();
@@ -167,6 +231,7 @@ public sealed class FolderSessionTests : IDisposable
         _session.Answer(Dialog.Id, FolderAnswer.Retry);
         Assert.Equal(["RecoveryRetry()"], _sent);
 
+        Root("InUse"); // the engine recovers, or gives up moves, only in a folder that is the account's
         Blocked(moves: true);
         Assert.Equal("Spostamento interrotto", _session.Notice!.Title);
         Assert.Equal("Riprova recupero", _session.MenuLine); // the engine's texts send the user to it

@@ -135,7 +135,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
 
     private PanelBanner? Banner(PanelModel.Source source) => source.Tray?.ShellState switch
     {
-        _ when source.Folder is { } folder => new(folder.Title, folder.Detail, text("manage_8becc5"), new(PanelCommand.AnswerFolder)), // nothing else goes on before it
+        _ when source.Folder is { } folder => new(folder.Title, folder.Detail, text("manage_8becc5"), new(PanelCommand.AnswerFolder)), // what the user has not answered yet
         TrayShellState.Pending => new(Plural("file_to_resolve_3f1d61_one", "file_to_resolve_3f1d61_other", Math.Max(1, source.Tray.PendingChoices)), text("choose_what_to_keep_bccf54"),
             text("resolve_ef1029"), new(PanelCommand.Resolve)),
         TrayShellState.Polimi => new(text("polimi_sign_in_expired_4d909a"), text("your_lessons_stay_here_aa1b3b"), text("sign_in_30c4f4"), new(PanelCommand.SignInPolimi)),

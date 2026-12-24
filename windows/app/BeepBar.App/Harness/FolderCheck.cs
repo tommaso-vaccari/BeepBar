@@ -22,7 +22,7 @@ internal sealed class FolderCheck(ShellView view, FolderSession folder, Action a
         int status = Status.Busy;
         context.Folders = (name, arguments) => { commands.Add($"{name}({string.Join(", ", arguments)})"); return status; };
         await Opening(() => { ask(); return Task.CompletedTask; });
-        Expect(Dialog is { DefaultButton: ContentDialogButton.None }, "a question that comes by itself has no default button");
+        Expect(Dialog is { DefaultButton: ContentDialogButton.Close } && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(view.XamlRoot) is Button { Name: "CloseButton" }, "in a question that comes by itself the keyboard is on the button that changes nothing");
         await Press("PrimaryButton");
         Expect(commands is ["RootConfirm(3)"] && Dialog is not null && Bars().Any(bar => bar.IsOpen && bar.Message.Length > 0), "while the engine is busy the question stays, and says why");
         status = Status.Ok;

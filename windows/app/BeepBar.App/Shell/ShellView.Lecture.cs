@@ -153,16 +153,22 @@ internal sealed partial class ShellView
         Add(Named("LectureFaster", PlayerPreferences.Label(clock.Speed, CultureInfo.CurrentCulture)), ">", () => _lecture.Step(1), clock.Speed < _lecture.Speeds.Last());
         Add(_text("slower_4d32b3"), "<", () => _lecture.Step(-1), clock.Speed > _lecture.Speeds.First());
         Line();
+        if (page.Audio is not null)
+        {
+            PlaybackMenu.Items.Add(new MenuFlyoutItem { Text = _text("enhanced_audio_36889d"), IsEnabled = false });
+            foreach (var item in view.Stage.AudioItems()) PlaybackMenu.Items.Add(item);
+            Line();
+        }
         Add(_text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8"), $"{shift}+F", _lecture.MarkDone, page.CanCheck);
         Add(_text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743"), "Ctrl+D", _lecture.Watch, page.CanWatch);
         Add(EngineText.Join(_text("next_lesson_d64477"), page.Next?.Number is { } number ? $"L{number}" : null), "Ctrl+Alt+→", _lecture.Next, page.Next is not null);
         Line();
-        Add(_text("open_on_webex_98c164"), "", () => _lecture.Link(copies: false), page.CanLink);
-        Add(_text("copy_link_eab3c5"), $"Ctrl+{shift}+C", () => _lecture.Link(copies: true), page.CanLink);
-        Line();
         Add(_text("full_screen_aa85dd"), "F", () => ResizeLecture(LectureSize.Full));
         Add(_text("zoom_in_on_slide_da1561"), "Ctrl++", () => view.Stage.Zoom(1));
         Add(_text("zoom_out_of_slide_ba5c9a"), "Ctrl+−", () => view.Stage.Zoom(-1));
+        Line();
+        Add(_text("open_on_webex_98c164"), "", () => _lecture.Link(copies: false), page.CanLink);
+        Add(_text("copy_lesson_link_999d02"), $"Ctrl+{shift}+C", () => _lecture.Link(copies: true), page.CanLink);
 
         void Line() => PlaybackMenu.Items.Add(new MenuFlyoutSeparator());
         void Add(string label, string keys, Action act, bool enabled = true)

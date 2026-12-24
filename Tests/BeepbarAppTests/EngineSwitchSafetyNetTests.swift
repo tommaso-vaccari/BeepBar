@@ -119,6 +119,7 @@ import Testing
         #expect(Set(try await database.scopes(rootID: Upgrade402Fixture.rootID).filter(\.enabled).map(\.courseID)) == Upgrade402Fixture.enabledCourseIDs)
 
         controller.selectSite(other)
+        await controller.waitForSiteChangeForTesting()
         await controller.waitForScopeWritesForTesting()
 
         #expect(controller.enabledCourseIDs.isEmpty)

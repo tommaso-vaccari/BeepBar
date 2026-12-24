@@ -141,7 +141,7 @@ struct TerminalAPITests {
         let unavailable = await fixture.controller.terminalResponse(["recordings", "--course", "1"])
         #expect(unavailable.exitCode == 1)
         #expect((try payload(unavailable)["error"] as? [String: String])?["code"] == "unavailable")
-        let invalid = await fixture.controller.terminalResponse(["sync", "--course", "1"])
+        let invalid = await fixture.controller.terminalResponse(["sync", "--offset", "1"])
         #expect(invalid.exitCode == 2)
         #expect((try payload(invalid)["error"] as? [String: String])?["code"] == "invalid_arguments")
         #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)

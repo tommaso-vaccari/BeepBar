@@ -198,6 +198,8 @@ struct MaterialsRuntime {
     var openCourseID: Int64?
     var read: Task<Void, Never>?
     var readSerial: UInt64 = 0
+    /// Reads of the page on screen so far, for the tests: a second one cancels the first.
+    var readsStarted = 0
     /// `problem` is about a read, so the next good read clears it; an action's stays until the next action.
     var problemIsRead = false
     /// The last action, retained until it has returned even after its account or root is gone.
@@ -282,6 +284,7 @@ extension BeepbarEngine {
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
         state.materials.loadingCourseID = courseID
+        materialsRuntime.readsStarted += 1
         intake.beginWork()
         materialsRuntime.read = Task { [weak self, intake] in
             defer { intake.endWork() }

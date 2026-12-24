@@ -84,7 +84,6 @@ enum AccountState: Equatable {
     @Published private(set) var menuPanelProgressStyle: MenuPanelProgressStyle = .histogram {
         didSet { if menuPanelProgressStyle != oldValue { refreshMenuBarSnapshot() } }
     }
-    private var recordingsPanelSubscriptions: [AnyCancellable] = []
     nonisolated static let menuPanelLayoutKey = "io.github.tvaccari.beepbar.menu-panel-layout.v1"
     nonisolated static let menuPanelProgressKey = "io.github.tvaccari.beepbar.menu-panel-progress.v1"
 #if DEBUG
@@ -281,7 +280,7 @@ enum AccountState: Equatable {
     let shellFilteredGroupsCache = DerivedValueCache<ShellLiveState.FilterInputs, ShellLiveState.Groups>()
     let courseArtwork = CourseArtworkCache()
 
-    @Published private var siteInfo: WeBeepSiteInfo? {
+    @Published private(set) var siteInfo: WeBeepSiteInfo? {
         didSet {
             // Only a controller that already exists can hold another account's session; one
             // created later checks the saved session's owner when it reads it.
@@ -316,13 +315,13 @@ enum AccountState: Equatable {
             RecordingsController.forgetWatchSummary(in: operationDefaults, notOwnedBy: userID)
             RecordingsController.forgetEmailOptOut(in: operationDefaults, notOwnedBy: userID)
             RecordingsController.forgetExpiryNotice(in: operationDefaults, notOwnedBy: userID)
-            recordingsStorage?.webBeepAccountChanged(to: userID)
+            recordingsIfCreated?.webBeepAccountChanged(to: userID)
             // After the forgets above, so a previous account's numbers can't be read back. Read
             // here, once per account, and never by creating the controller: the menu shows the
-            // last known numbers without a request (lazy guarantee of `recordingsStorage`).
-            let recordingsOn = (recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
+            // last known numbers without a request (lazy guarantee of `recordingsIfCreated`).
+            let recordingsOn = (recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
                 && selectedSite.university == .polimi
-            if recordingsOn, recordingsStorage == nil,
+            if recordingsOn, recordingsIfCreated == nil,
                let data = operationDefaults.data(forKey: RecordingsController.manualLessonsKey(owner: userID)),
                let linked = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) {
                 menu.updateManualLessons(linked)
@@ -344,7 +343,7 @@ enum AccountState: Equatable {
     /// handlers above. Everything observing `authentication` (every page, not only this sidebar)
     /// redraws when a saved summary changes: at a checkpoint, a completion or a listing change,
     /// never on ticks.
-    @Published private(set) var watchSummaries: [RecmanCourseKey: CourseWatchSummary] = [:] {
+    @Published var watchSummaries: [RecmanCourseKey: CourseWatchSummary] = [:] {
         didSet { if watchSummaries != oldValue { recordingMenuInputsChanged() } }
     }
 
@@ -354,7 +353,7 @@ enum AccountState: Equatable {
     /// controller, and does nothing without an account or with Recordings off.
     func seedWatchSummariesIfNeeded() {
         guard watchSummaries.isEmpty, let userID = siteInfo?.userID, selectedSite.university == .polimi,
-              recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults),
+              recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults),
               let stored = RecordingsController.storedWatchSummaries(in: operationDefaults, owner: userID) else { return }
         watchSummaries = stored
     }
@@ -424,9 +423,6 @@ enum AccountState: Equatable {
     @Published private(set) var moduleFolders: ModuleFoldersSnapshot?
     @Published private var foldersMoving = false
 
-    /// Created on first use (the window, a sign-out), so a launch with the window closed doesn't
-    /// read anything for a feature that may be off.
-    private var recordingsStorage: RecordingsController?
     /// Opens or reveals a file clicked in Attività; a fake in tests, so no test opens real apps.
     private let fileOpener: ActivityFileOpening
     /// Attività items whose click found a problem, shown on their row. Cleared whenever the
@@ -441,8 +437,8 @@ enum AccountState: Equatable {
     /// Owns settings, the account and the stored token (#464). Never ask it for a snapshot from an
     /// AppKit menu callback.
     let engineHost: EngineHost
-    private var apiClient: WeBeepAPIClient
-    private let credentialVault: CredentialVault
+    private(set) var apiClient: WeBeepAPIClient
+    let credentialVault: CredentialVault
     let notificationCoordinator: SyncNotificationCoordinator
     /// How long a scheduler callback keeps the system activity open for the recordings follow-up
     /// before calling `completion` anyway (#187). The follow-up's listings queue behind a Play in
@@ -453,9 +449,10 @@ enum AccountState: Equatable {
     private var followUpActivityHold: Duration = .seconds(120)
     private lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomaticSync() ?? .finished }
     private lazy var terminal = TerminalService(host: self)
-    private lazy var menu = MenuBarPresenter(host: self)
+    private(set) lazy var menu = MenuBarPresenter(host: self)
     private lazy var followUp = RecordingsFollowUp(host: self)
     private let termination = AppTermination()
+    private lazy var recordingsHost = RecordingsHost(host: self)
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -506,10 +503,6 @@ enum AccountState: Equatable {
     func setMaterialsAccountForTesting(_ userID: Int) {
         siteInfo = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL, availableFunctions: [])
     }
-    private var recordingsStoreForTesting: RecordingsSessionStore?
-    private var recordingsBrowserForTesting: (@MainActor () -> RecmanBrowsing)?
-    private var recordingsOpenURLForTesting: (@MainActor (URL) -> Void)?
-    private var recordingsCopyForTesting: (@MainActor (URL) -> Void)?
     /// Set by a test before the first use of `recordings`; the real player is never built in tests.
     var recordingsPlayerForTesting: (@MainActor () -> RecordingPlaying)?
     /// Replaces opening the window on the Recordings page (`showRecordingsCourse`), so a test can
@@ -949,13 +942,9 @@ enum AccountState: Equatable {
         // Over the default vault the engine starts signed in, as the controller says it is.
         let store = credentials ?? VaultCredentialStore(vault: vault, remove: remove, signedInAtLaunch: credentialVault == nil && !redirected)
         let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
-        recordingsStoreForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         // Without a store of its own a test controller saves nothing anywhere: no folder is left
         // behind, and nothing reaches the installed app's file.
         self.courseListStore = courseListStore ?? CourseListSnapshotStore { throw CocoaError(.fileNoSuchFile) }
-        recordingsBrowserForTesting = recordingsBrowser
-        recordingsOpenURLForTesting = recordingsOpenURL
-        recordingsCopyForTesting = recordingsCopy
         self.credentialVault = vault
         self.fileOpener = fileOpener
         selectedSite = site
@@ -1018,6 +1007,10 @@ enum AccountState: Equatable {
         self.rootID = rootID
         hasBootstrapped = true
         super.init()
+        recordingsHost.storeForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
+        recordingsHost.browserForTesting = recordingsBrowser
+        recordingsHost.openURLForTesting = recordingsOpenURL
+        recordingsHost.copyForTesting = recordingsCopy
         linked.controller = self
         backgroundScheduler.disableForTesting()
         rootAuthorization = engineHost.viewState.rootAuthorization
@@ -1297,23 +1290,6 @@ enum AccountState: Equatable {
         return rootAuthorization == .authorized || rootAuthorization == .unavailable(.recoveryFailed)
     }
 
-    /// The Recordings feature; startup creates it to enforce saved-session expiry.
-    var recordings: RecordingsController {
-        if let recordingsStorage { return recordingsStorage }
-        let controller = makeRecordings()
-        recordingsStorage = controller
-        return controller
-    }
-
-    /// The Recordings controller only if something already created it, for paths that must not
-    /// create it just to tell it nothing is happening (the window closing).
-    var recordingsIfCreated: RecordingsController? { recordingsStorage }
-
-    var recordingsForPrivacy: RecordingsController? {
-        if let recordingsStorage { return recordingsStorage }
-        return (operationDefaults.bool(forKey: RecordingsController.sessionDeletionPendingKey) || operationDefaults.bool(forKey: RecordingsController.studyDeletionPendingKey)) ? recordings : nil
-    }
-
     /// The WeBeep account the saved Polimi session is bound to; nil until the account is
     /// validated in this launch (`siteInfo`).
     var recordingsOwnerUserID: Int? {
@@ -1324,145 +1300,6 @@ enum AccountState: Equatable {
         return siteInfo?.userID
     }
 
-    private func makeRecordings() -> RecordingsController {
-        var store = RecordingsSessionStore.standard
-        var makeBrowser: @MainActor () -> RecmanBrowsing = { RecmanWebSession() }
-        var openURL: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
-        var copy: @MainActor (URL) -> Void = { url in
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        }
-        // The player fetches the course picture for Now Playing through `courseImage`, which
-        // holds the token; the player never sees it.
-        var makePlayer: @MainActor () -> RecordingPlaying = { [weak self] in
-            RecordingPlayerController(artworkLoader: { [weak self] url in
-                guard let self else { throw CancellationError() }
-                return try await self.courseImage(url)
-            })
-        }
-#if DEBUG
-        if let recordingsPlayerForTesting { makePlayer = recordingsPlayerForTesting }
-        if let recordingsStoreForTesting { store = recordingsStoreForTesting }
-        if let recordingsBrowserForTesting { makeBrowser = recordingsBrowserForTesting }
-        if let recordingsOpenURLForTesting { openURL = recordingsOpenURLForTesting }
-        if let recordingsCopyForTesting { copy = recordingsCopyForTesting }
-#endif
-#if DEBUG
-        if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
-            makeBrowser = { WatchlistPreviewBrowser() }
-            store = RecordingsSessionStore { FileManager.default.temporaryDirectory.appendingPathComponent("Beepbar-watchlist-preview-session", isDirectory: true) }
-        }
-#endif
-        let controller = RecordingsController(
-            makeBrowser: makeBrowser,
-            store: store,
-            defaults: operationDefaults,
-            ownerUserID: { [weak self] in self?.recordingsOwnerUserID },
-            isAvailable: { [weak self] in self?.selectedSite.university == .polimi },
-            openURL: openURL,
-            copy: copy,
-            makePlayer: makePlayer,
-            courses: { [weak self] in self?.courses ?? [] },
-            fetchProfileEmail: { [weak self] in await self?.profileEmail() },
-            // Scopes the on-disk listing cache (`RecordingsListingCache`) to the site as well as the account.
-            siteID: { [weak self] in self?.selectedSite.id },
-            warmEnvironment: .system
-        )
-        // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
-        // the controller's whole picture, `[:]` included: that one is a reset.
-        controller.onWatchSummaryChange = { [weak self] summaries in self?.watchSummaries = summaries }
-        // The panel's Recordings switch and Polimi session (wave 4, issue #347). `@Published`
-        // emits before the property changes, so the emitted value is stored, never re-read.
-        // Combine delivers on the setter's thread: the controller is `@MainActor`.
-        recordingsPanelSubscriptions = [
-            controller.$storedManualLessons.dropFirst().sink { [weak self] value in
-                self?.menu.updateManualLessons(value)
-            },
-            controller.$isEnabled.sink { [weak self] value in self?.menu.recordingsEnabled = value },
-            controller.$sessionExpiration.sink { [weak self] value in self?.menu.polimiExpiration = value },
-            controller.$access.sink { [weak self] value in
-                self?.menu.recordingsNeedsSignIn = if case .needsSignIn = value { true } else { false }
-            },
-        ]
-        // A menu Play that failed with no Recordings page on screen (session lapsed, lecture
-        // can't be opened): show that course's page, where the message or "Accedi con Polimi"
-        // explains it. Called on the main actor, never for a window Play.
-        controller.onMenuPlayNeedsPage = { [weak self] key in self?.showRecordingsCourse(for: key) }
-#if DEBUG
-        if AppPreferences.isUIPreview && ProcessInfo.processInfo.arguments.contains("--watchlist-preview") {
-            if let key = RecmanCourseKey(courseCode: WatchlistPreviewBrowser.showcaseCourseCode, academicYear: 2026) {
-                RecordingsController.previewUnseenIDs = WatchlistPreviewBrowser.unseen(for: key)
-                RecordingsController.previewProgress = WatchlistPreviewBrowser.progress(for: key)
-            }
-            if controllerDefaultsHaveNoWatchlist {
-                for course in courses {
-                    guard let key = RecmanCourseKey(course: course) else { continue }
-                    let lessons = WatchlistPreviewBrowser.lessons(for: key)
-                    let picked = key.courseCode == WatchlistPreviewBrowser.showcaseCourseCode ? WatchlistPreviewBrowser.showcaseBookmarkedIndices : (course.id == 1_000 || course.id == 1_001 ? [0] : [])
-                    for index in picked where lessons.indices.contains(index) {
-                        controller.toggleWatchlist(lessons[index], courseName: RecordingsPresentation.courseName(course))
-                    }
-                }
-                controller.selectDestination(.watchlist)
-            }
-            _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
-            controller.signIn()
-            WatchlistE2EScript.start(controller, courses: courses, visible: enabledCourseIDs.intersection(courses.map(\.id)))
-        }
-#endif
-        return controller
-    }
-
-    /// The address on the WeBeep profile, used for the Webex sign-in without a confirmation step
-    /// (#148, product decision 2026-10-11; `RecordingsController.learnEmail`, from the Settings
-    /// row or the first Play). Asked only when the site lists the function for this token. Every
-    /// failure (no function, no token, offline, an odd answer) is nil: the student then types the address, and
-    /// nothing reaches the sync status or the log. The address is personal data and is never
-    /// logged here.
-    /// The bytes of a WeBeep course picture (`RemoteCourseSummary.imageURL`) for the artwork of
-    /// the lecture playing in Now Playing (issue #148 follow-up). Runs on the main actor only to
-    /// read the client, the account and the token; the request itself is `fetchCourseImage`'s
-    /// (bounded, no redirects, image only, token never logged). A picture that arrives after the
-    /// account or the site changed is refused: it belongs to the previous identity.
-    func courseImage(_ url: URL) async throws -> Data {
-        let client = apiClient
-        let userID = siteInfo?.userID
-        try Task.checkCancellation()
-        let token = try await credentialVault.load(.nonInteractive)
-        try Task.checkCancellation()
-        guard apiClient === client, siteInfo?.userID == userID else { throw CancellationError() }
-        let data = try await client.fetchCourseImage(url, token: token)
-        // The account clause is what `aCoursePictureArrivingAfterAnAccountChangeIsDropped` pins.
-        // `apiClient === client` is a defensive duplicate for a site change: `selectSite` swaps
-        // the client but also clears `siteInfo`, so `userID` already differs; it is kept for the
-        // case where a future site switch keeps `siteInfo` (same user id on two sites).
-        guard apiClient === client, siteInfo?.userID == userID else { throw CancellationError() }
-        return data
-    }
-
-    private func profileEmail() async -> String? {
-        guard let info = siteInfo, info.availableFunctions.contains(WeBeepAPIClient.ownEmailFunction) else { return nil }
-        do {
-            let token = try await credentialVault.load(.nonInteractive)
-            let address = try await apiClient.fetchOwnEmail(userID: info.userID, token: token)
-            // Another account may have signed in while WeBeep answered: its address is not ours to offer.
-            return siteInfo?.userID == info.userID ? address : nil
-        } catch {
-            return nil
-        }
-    }
-
-#if DEBUG
-    /// The profile lookup Recordings uses, called directly so tests can check its own guards
-    /// (the listed function, the account after the answer) apart from Recordings' epochs.
-    func profileEmailForTesting() async -> String? { await profileEmail() }
-    /// The course-picture fetch the player is given, called directly to test its identity guard.
-    func courseImageForTesting(_ url: URL) async throws -> Data { try await courseImage(url) }
-
-    private var controllerDefaultsHaveNoWatchlist: Bool {
-        operationDefaults.data(forKey: RecordingsController.studyKey(owner: 1)) == nil
-    }
-#endif
 
     /// Forgets the stored token so another account, or another university, can be connected.
     /// The sync folder, its files and the course selection stay as they are; the Recordings
@@ -1656,7 +1493,7 @@ enum AccountState: Equatable {
     /// off for it, the Polimi session needs a sign-in), the course's Recordings page opens,
     /// where the usual message or "Accedi con Polimi" shows.
     func playNextRecording(_ target: RecordingMenuTarget) {
-        let switchOn = recordingsStorage?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)
+        let switchOn = recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults)
         guard let recording = Self.menuPlayRecording(target: target, owner: recordingsOwnerUserID, isPolimi: selectedSite.university == .polimi,
                                                      switchOn: switchOn, enabledIDs: enabledCourseIDs, summaries: watchSummaries) else {
             BeepbarLog.lifecycle.notice("Menu recording click ignored: no longer applies")
@@ -1705,7 +1542,7 @@ enum AccountState: Equatable {
     /// `onMenuPlayNeedsPage` hands over an archive key: the synced course with that key that the
     /// menu showed (the first in sidebar order, as `recordingMenuLines` picks it), else any course
     /// with it; with none (the course left the list meanwhile) the Recordings page opens as it was.
-    private func showRecordingsCourse(for key: RecmanCourseKey) {
+    func showRecordingsCourse(for key: RecmanCourseKey) {
         let matching = courses.filter { RecmanCourseKey(course: $0) == key }
         if let course = matching.first(where: { enabledCourseIDs.contains($0.id) }) ?? matching.first {
             showRecordingsCourse(course.id)
@@ -3143,4 +2980,21 @@ extension WeBeepAuthenticationController {
     nonisolated static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
         await AppTermination.wait(for: task, atMost: timeout)
     }
+}
+
+extension WeBeepAuthenticationController: RecordingsHostSource {
+    /// The Recordings feature; startup creates it to enforce saved-session expiry.
+    var recordings: RecordingsController { recordingsHost.controller }
+    /// The Recordings controller only if something already created it, for paths that must not
+    /// create it just to tell it nothing is happening (the window closing).
+    var recordingsIfCreated: RecordingsController? { recordingsHost.created }
+    var recordingsForPrivacy: RecordingsController? { recordingsHost.forPrivacy }
+    func courseImage(_ url: URL) async throws -> Data { try await recordingsHost.courseImage(url) }
+#if DEBUG
+    /// The profile lookup Recordings uses, called directly so tests can check its own guards
+    /// (the listed function, the account after the answer) apart from Recordings' epochs.
+    func profileEmailForTesting() async -> String? { await recordingsHost.profileEmail() }
+    /// The course-picture fetch the player is given, called directly to test its identity guard.
+    func courseImageForTesting(_ url: URL) async throws -> Data { try await courseImage(url) }
+#endif
 }

@@ -74,6 +74,10 @@ final class World: @unchecked Sendable {
     /// What the engine answers to `courses enable|disable`.
     var selection: (EngineStatus, changed: Bool) = (.ok, true)
     var selections: [String] = []
+    var settings = EngineSettings()
+    /// What the engine answers to `settings set`.
+    var settingAnswer: (EngineStatus, changed: Bool) = (.ok, true)
+    var settingChanges: [String] = []
     var enrolmentHost: AgentCLIEnrolmentHost?
     var openConflicts: [AgentCLIConflict] = []
     /// What the engine answers to `conflicts resolve`.
@@ -129,6 +133,11 @@ final class World: @unchecked Sendable {
             selectCourse: { id, enabled, epoch, apply in
                 self.lock.withLock { self.selections.append("\(id) \(enabled) \(epoch) \(apply)") }
                 return self.selection
+            },
+            settings: { self.settings },
+            changeSetting: { change, epoch, apply in
+                self.lock.withLock { self.settingChanges.append("\(change) \(epoch) \(apply)") }
+                return self.settingAnswer
             },
             conflicts: { _ in self.openConflicts },
             keepBoth: { id, epoch, dryRun in

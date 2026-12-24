@@ -74,6 +74,11 @@ final class World: @unchecked Sendable {
     /// What the engine answers to `courses enable|disable`.
     var selection: (EngineStatus, changed: Bool) = (.ok, true)
     var selections: [String] = []
+    var sync = AgentCLISyncState()
+    var syncStart = AgentCLISyncStart.started(World.runID)
+    var syncEnd: RunEnd?
+    var syncCalls: [String] = []
+    static let runID = UUID(uuidString: "00000000-0000-0000-0000-0000000000AA")!
     var settings = EngineSettings()
     /// What the engine answers to `settings set`.
     var settingAnswer: (EngineStatus, changed: Bool) = (.ok, true)
@@ -139,6 +144,14 @@ final class World: @unchecked Sendable {
                 self.lock.withLock { self.settingChanges.append("\(change) \(epoch) \(apply)") }
                 return self.settingAnswer
             },
+            sync: AgentCLISyncHost(
+                state: { self.sync },
+                start: { course, epoch in
+                    self.lock.withLock { self.syncCalls.append("start \(course.map(String.init) ?? "all") \(epoch)") }
+                    return self.syncStart
+                },
+                cancel: { id, epoch in self.lock.withLock { self.syncCalls.append("cancel \(id.uuidString) \(epoch)") } },
+                ended: { _ in self.syncEnd }),
             conflicts: { _ in self.openConflicts },
             keepBoth: { id, epoch, dryRun in
                 try self.lock.withLock {

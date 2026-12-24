@@ -882,12 +882,10 @@ import Testing
         // The swap leaves the replaced file at the stage's path. NTFS has no swap: it goes to `.displaced` beside
         // it and the stage is gone (`WindowsNTFSRoot.installReplacing`).
         #if os(Windows)
-        let movedAside = swapped
+        let beside = swapped ? String(artifact.stagePath.value.dropLast(".partial".count)) + ".displaced" : artifact.stagePath.value
         #else
-        let movedAside = false
+        let beside = artifact.stagePath.value
         #endif
-        let stagePath = artifact.stagePath.value
-        let beside = movedAside ? String(stagePath.dropLast(".partial".count)) + ".displaced" : stagePath
         let staged = install.root.appendingPathComponent(beside)
         let journal = try await install.database.pendingOperations(rootID: install.rootID)
         let baselines = try await install.database.baselines(rootID: install.rootID)

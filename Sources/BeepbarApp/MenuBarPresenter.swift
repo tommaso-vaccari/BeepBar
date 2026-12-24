@@ -33,8 +33,8 @@ import Foundation
     var hasStoredCredential: Bool { get }
     var recoveryBlocked: Bool { get }
     var canSynchronize: Bool { get }
-    var watchedPercentForTesting: [Int64: Int] { get }
 #if DEBUG
+    var watchedPercentForTesting: [Int64: Int] { get }
     var menuPanelStateOverride: ShellSyncState? { get }
 #endif
     var menuBarSnapshot: MenuBarSnapshot { get set }
@@ -81,8 +81,8 @@ import Foundation
     private var hasStoredCredential: Bool { host.hasStoredCredential }
     private var recoveryBlocked: Bool { host.recoveryBlocked }
     private var canSynchronize: Bool { host.canSynchronize }
-    private var watchedPercentForTesting: [Int64: Int] { host.watchedPercentForTesting }
 #if DEBUG
+    private var watchedPercentForTesting: [Int64: Int] { host.watchedPercentForTesting }
     private var menuPanelStateOverride: ShellSyncState? { host.menuPanelStateOverride }
 #endif
 

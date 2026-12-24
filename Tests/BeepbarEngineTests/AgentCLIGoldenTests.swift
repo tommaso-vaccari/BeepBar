@@ -31,9 +31,10 @@ private func makeWorld() -> World {
     world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
     world.openConflicts = [AgentCLIConflict(id: conflictUUID, courseID: 1, path: "C/a.pdf", detectedAt: Date(timeIntervalSince1970: 0))]
     world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: [try! RelativePath("C/a (1).pdf")]), path: "C/a.pdf"))
+    world.player = { _, _, _ in AgentCLIPlayedRecording(lessonID: "2026:058167:a", courseID: 1, title: "Lezione") }
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+        api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {}, openPage: { _ in true })
     return world
 }
 
@@ -55,13 +56,15 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth, settings, setSetting, sync, cancelSync, status, runs
+    case searchCourses, courseInfo, enrol, leaveCourse, joinedCourses, selectCourse, materials, download, operations, listConflicts, keepBoth, playRecording, settings, setSetting, sync, cancelSync, status, runs
 
     init(_ command: AgentCLICommand) {
         switch command {
         case .searchCourses: self = .searchCourses
         case .courseInfo: self = .courseInfo
         case .enrol: self = .enrol
+        case .leaveCourse: self = .leaveCourse
+        case .joinedCourses: self = .joinedCourses
         case .selectCourse: self = .selectCourse
         case .materials: self = .materials
         case .download: self = .download
@@ -74,6 +77,7 @@ private enum Command: CaseIterable {
         case .settings: self = .settings
         case .setSetting: self = .setSetting
         case .keepBoth: self = .keepBoth
+        case .playRecording: self = .playRecording
         }
     }
 
@@ -87,6 +91,11 @@ private enum Command: CaseIterable {
         case .enrol:
             (["courses", "enrol", "3"],
              #"{"courseId":"3","kind":"enrolment","operationId":"ID","schemaVersion":1,"state":"awaiting_confirmation"}"#)
+        case .leaveCourse:
+            (["courses", "leave", "1"],
+             #"{"changed":false,"courseId":"1","schemaVersion":1,"state":"page_opened","url":"https://webeep.polimi.it/enrol/self/unenrolself.php?enrolid=11"}"#)
+        case .joinedCourses:
+            (["courses", "joined"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
         case .selectCourse:
             (["courses", "disable", "1"], #"{"changed":true,"courseId":"1","enabled":false,"schemaVersion":1}"#)
         case .materials:
@@ -115,7 +124,10 @@ private enum Command: CaseIterable {
              #"{"items":[{"courseId":"1","detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
         case .keepBoth:
             (["conflicts", "resolve", conflictID, "--keep-both"],
-             #"{"changed":true,"copies":["C/a (1).pdf"],"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+             #"{"alsoClosed":[],"changed":true,"copies":["C/a (1).pdf"],"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+        case .playRecording:
+            (["recordings", "play", "a", "--at", "90"],
+             #"{"courseId":"1","lessonId":"2026:058167:a","outcome":"opening","schemaVersion":1,"startAt":90,"title":"Lezione"}"#)
         }
     }
 }
@@ -134,7 +146,8 @@ private func document(of error: AgentCLIError) -> (code: String, message: String
     case .enrolmentUnavailable:
         ("enrolment_unavailable",
          "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.",
-         1, .rateLimited(retryAfter: 7))
+         1, .pageNotOpened)
+    case .pageNotOpened: ("page_not_opened", "The site's page couldn't be opened.", 1, .rateLimited(retryAfter: 7))
     case .rateLimited:
         ("rate_limited",
          "Too many requests. Wait and run the same command without --refresh: what was already read is kept for a few minutes.",
@@ -160,15 +173,20 @@ private func document(of error: AgentCLIError) -> (code: String, message: String
     case .folderUnavailable: ("folder_unavailable", "The download folder couldn't be used.", 1, .notReady)
     case .notReady:
         ("not_ready", "BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again.", 1, .saveFailed)
-    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, .localChanged)
+    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, .localChanged(copies: []))
     case .localChanged:
-        ("local_changed", "The file changed or is missing: the conflict was left open. Try again.", 1, .copyChanged)
+        ("local_changed", "The file changed or is missing: the conflict was left open. Try again.", 1, .copyChanged(copies: []))
     case .copyChanged:
         ("copy_changed", "The copy changed before it was saved: the conflict was left open. Try again.", 1, .downloadUnfinished)
     case .downloadUnfinished:
         ("download_unfinished", "A download of this file is unfinished. Sync in BeepBar and try again.", 1, .conflictFailed)
     case .conflictFailed:
-        ("conflict_failed", "Couldn't finish resolving this conflict. Check the file and refresh before retrying.", 1, nil)
+        ("conflict_failed", "Couldn't finish resolving this conflict. Check the file and refresh before retrying.", 1, .playerUnavailable)
+    case .playerUnavailable: ("player_unavailable", "BeepBar's player can't be opened from here.", 1, .ambiguousID)
+    case .ambiguousID:
+        ("ambiguous_id", "The id names more than one lecture: use the full year:course:id.", 1, .recordingsOff)
+    case .recordingsOff: ("recordings_off", "Recordings aren't turned on in BeepBar.", 1, .recordingsSignInRequired)
+    case .recordingsSignInRequired: ("recordings_sign_in_required", "Sign in with Polimi on BeepBar's Recordings page.", 1, nil)
     }
 }
 
@@ -176,7 +194,8 @@ private func document(of state: AgentCLIEnrolmentState) -> (fields: String, exit
     switch state {
     case .awaitingConfirmation: (#""state":"awaiting_confirmation""#, 0, .enrolling)
     case .enrolling: (#""state":"enrolling""#, 0, .enrolled)
-    case .enrolled: (#""state":"enrolled""#, 0, .denied)
+    case .enrolled: (#""state":"enrolled""#, 0, .pendingApproval)
+    case .pendingApproval: (#""state":"pending_approval""#, 0, .denied)
     case .denied: (#""state":"denied""#, 4, .expired)
     case .expired: (#""state":"expired""#, 4, .cancelled)
     case .cancelled: (#""state":"cancelled""#, 4, .failed("wrong_key"))
@@ -359,7 +378,7 @@ struct AgentCLIGoldenTests {
         #expect(golden(await cli.execute(["conflicts", "list"]))
             == #"{"items":[{"courseId":null,"detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
         #expect(golden(await cli.execute(["conflicts", "resolve", conflictID, "--keep-both", "--dry-run"]))
-            == #"{"changed":true,"confirmationRequired":false,"copies":["C/a (1).pdf"],"dryRun":true,"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+            == #"{"alsoClosed":[],"changed":true,"confirmationRequired":false,"copies":["C/a (1).pdf"],"dryRun":true,"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
     }
 
     @Test func materialPagesLinksAndAmbiguousRows() async {
@@ -423,10 +442,10 @@ struct AgentCLIGoldenTests {
 
     @Test func everyEnrolmentState() {
         let request = AgentCLIPendingEnrolment(
-            id: UUID(), courseID: 3, courseName: "Course 3", teachers: [], keyRequired: false,
+            id: UUID(), siteID: "polimi", courseID: 3, courseName: "Course 3", teachers: [], keyRequired: false, onSite: false,
             expiresAt: Date(timeIntervalSinceReferenceDate: 600))
         for state in sequence(first: AgentCLIEnrolmentState.awaitingConfirmation, next: { document(of: $0).next }) {
-            let enrolment = AgentCLI.Enrolment(request: request, instanceID: 11, siteID: "polimi", accountEpoch: 1, state: state)
+            let enrolment = AgentCLI.Enrolment(request: request, instanceID: 11, userID: 7, accountEpoch: 1, state: state)
             let error: String? = switch state {
             case .denied: "confirmation_denied"
             case .expired: "confirmation_expired"
@@ -451,8 +470,9 @@ struct AgentCLIGoldenTests {
             let expected = document(of: error)
             let retry = expected.code == "rate_limited" ? #","retryAfter":7"# : ""
             let response = AgentCLIResponse.failure(error, language: .english)
+            let copies = ["local_changed", "copy_changed"].contains(expected.code) ? #""copies":[],"# : ""
             #expect(golden(response)
-                == #"{"error":{"code":"\#(expected.code)","message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
+                == #"{"error":{"code":"\#(expected.code)",\#(copies)"message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
             #expect(response.exitCode == expected.exitCode)
         }
     }

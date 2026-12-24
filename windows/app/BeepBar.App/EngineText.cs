@@ -10,6 +10,7 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     private CultureInfo Language => CultureInfo.GetCultureInfo(text("LanguageTag")); // Windows keeps the ones it made
 
     public string this[string key] => text(key);
+    public DateTimeOffset Now => time.GetUtcNow();
 
     public DateTimeOffset Local(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, time.LocalTimeZone);
     public bool IsToday(DateTimeOffset moment) => DaysAgo(moment) == 0;

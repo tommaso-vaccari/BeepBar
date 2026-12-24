@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import OSLog
 import BeepbarCore
+import enum BeepbarEngine.AgentCLIError
+import struct BeepbarEngine.AgentCLIPlayedRecording
 
 /// Why the Recordings page can't show something, in words for the user. The message is resolved
 /// when shown, so a language switch changes it.
@@ -252,6 +254,8 @@ struct RecordingsListing: Equatable {
     nonisolated static let playbackURLCapacity = 512
 
     @Published private(set) var listings: BoundedCache<RecmanCourseKey, RecordingsListing> { didSet { manualInputsRevision &+= 1 } }
+    /// Where an agent asked the Play under way to start (`agentPlay`).
+    private var agentStart: (identity: String, at: TimeInterval)?
     /// The recording whose player is being looked up, for its row's spinner.
     @Published private var opening: (recording: RecmanRecording, action: OpenAction)?
     var openingRecordingID: String? { opening?.recording.id }
@@ -2349,6 +2353,48 @@ struct RecordingsListing: Equatable {
         return true
     }
 
+    /// `recordings play` of the agent CLI (#603) until playback moves to the engine, which then
+    /// takes this over (`agentPlayer(show:)`): the rules of the menu's Play, for a lecture the app
+    /// holds in memory. `at` replaces the stored resume position for this one Play.
+    func agentPlay(_ id: String, at: TimeInterval?) throws -> AgentCLIPlayedRecording {
+        guard isEnabled else { throw AgentCLIError.recordingsOff }
+        switch access {
+        case .ready: break
+        case .signingIn: throw AgentCLIError.busy
+        case .off, .needsSignIn: throw AgentCLIError.recordingsSignInRequired
+        }
+        guard let owner = resumeOwner() else { throw AgentCLIError.notReady }
+        // `id` as `recordings` lists it, or `year:course:id` when two courses share it.
+        var found: [String: (recording: RecmanRecording, courseID: Int64?)] = [:]
+        func consider(_ recording: RecmanRecording, ownID: String, courseID: Int64?) {
+            let identity = RecordingsStudyState.identity(recording)
+            if identity == id || ownID == id { found[identity] = (recording, courseID) }
+        }
+        let courseList = courses()
+        for course in courseList {
+            guard let key = RecmanCourseKey(course: course) else { continue }
+            for recording in listings[key]?.recordings ?? [] { consider(recording, ownID: recording.id, courseID: course.id) }
+        }
+        let added = manualLessons
+        for lesson in added.lessons where !added.hiddenIDs.contains(lesson.id) {
+            consider(lesson.recording, ownID: lesson.id, courseID: lesson.courseID)
+        }
+        guard let (identity, lesson) = found.first else { throw AgentCLIError.notFound }
+        guard found.count == 1 else { throw AgentCLIError.ambiguousID }
+        let recording = lesson.recording
+        // A lecture already in the player is only brought forward, unless a place was asked for.
+        if ManualWebexLesson.isManual(recording) || (at != nil && stillShowing(recording)) {
+            lecturePlaybackRoute = nil
+            (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self, model: nil)
+            open(recording, .play)
+            if visiblePages == 0 { closesBrowserWhenIdle = true }
+        } else if !playFromMenu(recording, owner: owner, courseID: lesson.courseID) {
+            throw AgentCLIError.notFound
+        }
+        agentStart = at.map { (identity, $0) }
+        return AgentCLIPlayedRecording(lessonID: identity, courseID: lesson.courseID, title: RecmanPresentation.title(recording))
+    }
+
     /// Whether a stored next lecture (`CourseWatchSummary.next`, read back from UserDefaults and
     /// so untrusted) may be played for `key`: it belongs to that course and academic year, and
     /// its preview link is an archive preview link for its own id (`RecmanURLPolicy`, the check
@@ -2378,6 +2424,7 @@ struct RecordingsListing: Equatable {
     private func open(_ recording: RecmanRecording, _ action: OpenAction, lectureRoute: LectureRoute? = nil) {
         guard isEnabled, access == .ready else { return }
         if action == .play {
+            agentStart = nil
             lecturePlaybackRoute = lectureRoute
             // Clear chrome immediately, including a coalesced Play of the same lesson.
             (player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self,
@@ -3313,7 +3360,9 @@ struct RecordingsListing: Equatable {
         preparedExpiry?.cancel()
         preparedExpiry = nil
         preparedLecture = nil
-        startPlayer(stream, for: recording, startAt: RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
+        let asked = agentStart.flatMap { $0.identity == linkIdentity ? $0.at : nil }
+        agentStart = nil
+        startPlayer(stream, for: recording, startAt: asked ?? RecordingPlaybackProgress.startAt(stored: storedPosition(for: recording)))
         markOpened(recording)
     }
 

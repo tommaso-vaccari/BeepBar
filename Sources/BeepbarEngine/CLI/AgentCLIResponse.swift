@@ -20,7 +20,12 @@ public struct AgentCLIResponse: Sendable, Equatable {
 
     static func failure(_ error: AgentCLIError, language: AppLanguage) -> AgentCLIResponse {
         var body: [String: Any] = ["code": error.code, "message": error.message.text(for: language)]
-        if case .rateLimited(let seconds) = error { body["retryAfter"] = seconds }
+        switch error {
+        case .rateLimited(let seconds): body["retryAfter"] = seconds
+        // What keep-both left next to the user's file although the conflict stays open.
+        case .localChanged(let copies), .copyChanged(let copies): body["copies"] = copies
+        default: break
+        }
         return AgentCLIResponse(exitCode: error.exitCode, json: encode(["schemaVersion": schemaVersion, "error": body]))
     }
 
@@ -44,6 +49,8 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     /// The course is not selected for sync.
     case notSelected
     case enrolmentUnavailable
+    /// The site's page could not be shown to the user.
+    case pageNotOpened
     case rateLimited(retryAfter: Int)
     case offline
     case serviceUnavailable
@@ -62,13 +69,21 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     case notReady
     case saveFailed
     /// The user's file is missing or changed while keep-both ran; the conflict stays open.
-    case localChanged
+    case localChanged(copies: [String])
     /// A copy changed before the choice was saved; the conflict stays open.
-    case copyChanged
+    case copyChanged(copies: [String])
     /// A download of the file is unfinished; recovery has to settle it first.
     case downloadUnfinished
     /// Keep-both could not read or write what it needed; the conflict stays open.
     case conflictFailed
+    /// The host has no player to open a lecture in.
+    case playerUnavailable
+    /// The id names more than one lecture: the full `year:course:id` says which.
+    case ambiguousID
+    /// The recordings are switched off, or the university has none.
+    case recordingsOff
+    /// The user has to sign in with Polimi in BeepBar first.
+    case recordingsSignInRequired
 
     public var code: String {
         switch self {
@@ -81,6 +96,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .notEnrolled: "not_enrolled"
         case .notSelected: "not_selected"
         case .enrolmentUnavailable: "enrolment_unavailable"
+        case .pageNotOpened: "page_not_opened"
         case .rateLimited: "rate_limited"
         case .offline: "offline"
         case .serviceUnavailable: "service_unavailable"
@@ -97,6 +113,10 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .copyChanged: "copy_changed"
         case .downloadUnfinished: "download_unfinished"
         case .conflictFailed: "conflict_failed"
+        case .playerUnavailable: "player_unavailable"
+        case .ambiguousID: "ambiguous_id"
+        case .recordingsOff: "recordings_off"
+        case .recordingsSignInRequired: "recordings_sign_in_required"
         }
     }
 
@@ -122,6 +142,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .enrolmentUnavailable: BilingualText(
             "Qui non è possibile iscriversi a questo corso: manca la conferma in BeepBar o l’iscrizione autonoma non è disponibile.",
             "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.")
+        case .pageNotOpened: BilingualText("Impossibile aprire la pagina del sito.", "The site's page couldn't be opened.")
         // Said to agents too: starting over with `--refresh` could keep a long listing from ever finishing.
         case .rateLimited: BilingualText(
             "Troppe richieste. Attendi e ripeti lo stesso comando senza --refresh: quanto già letto resta in memoria per qualche minuto.",
@@ -147,6 +168,12 @@ public enum AgentCLIError: Error, Sendable, Equatable {
             "Un download di questo file non è concluso. Aggiorna da BeepBar e riprova.",
             "A download of this file is unfinished. Sync in BeepBar and try again.")
         case .conflictFailed: SyncCopy.conflictFailed
+        case .playerUnavailable: BilingualText("Qui non è possibile aprire il lettore di BeepBar.", "BeepBar's player can't be opened from here.")
+        case .ambiguousID: BilingualText(
+            "L’id indica più di una lezione: usa la forma completa anno:corso:id.", "The id names more than one lecture: use the full year:course:id.")
+        case .recordingsOff: BilingualText("Le registrazioni non sono attive in BeepBar.", "Recordings aren't turned on in BeepBar.")
+        case .recordingsSignInRequired: BilingualText(
+            "Accedi con Polimi nella pagina Registrazioni di BeepBar.", "Sign in with Polimi on BeepBar's Recordings page.")
         case .limitExceeded: BilingualText(
             "Troppi file o troppi dati: al massimo 200 file o 1 GiB per operazione e 5 GiB al giorno.",
             "Too many files or too much data: at most 200 files or 1 GiB per operation and 5 GiB per day.")

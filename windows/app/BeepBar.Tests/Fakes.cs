@@ -84,6 +84,9 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int CourseResetColors(nint engine) { Signals.Add("CourseResetColors"); return Status.Ok; }
     public int RecordingsSetEnabled(nint engine, bool enabled) { Signals.Add($"RecordingsSetEnabled {enabled}"); return Status.Ok; }
     public int RecordingsSignIn(nint engine) { Signals.Add($"RecordingsSignIn"); return Status.Ok; }
+    public int RecordingsShowAccount(nint engine) { Signals.Add("RecordingsShowAccount"); return Status.Ok; }
+    public int RecordingsSetEmail(nint engine, string? email) { Signals.Add("RecordingsSetEmail"); return Status.Ok; }
+    public int RecordingsForgetStudyData(nint engine) { Signals.Add("RecordingsForgetStudyData"); return Status.Ok; }
     public int RecordingsRefresh(nint engine, long courseId, bool force) { Signals.Add($"RecordingsRefresh {courseId} {force}"); return Status.Ok; }
     public int RecordingsMarkSeen(nint engine, long courseId) { Signals.Add($"RecordingsMarkSeen {courseId}"); return Status.Ok; }
     public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) { Signals.Add($"RecordingsSetDone {lessonId} {done} {leavesWatchlist}"); return Status.Ok; }

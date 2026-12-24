@@ -389,6 +389,7 @@ import Testing
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()  // its read-only open takes the first failure, alone
         await refreshed(engine, recorder)
         #expect(RootPrompt(engine.snapshot())?.actions == [.retry(.databaseUnavailable)])
         #expect(engine.submit(.retryRecovery) == .ok)
@@ -647,6 +648,7 @@ import Testing
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()  // its read-only open takes the first failure, alone
         await refreshed(engine, recorder)
         #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
         #expect(engine.snapshot().courses.rootError != nil)
@@ -667,6 +669,7 @@ import Testing
         let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()  // its read-only open takes the first failure, alone
         await helpers.askForSavedCourses(engine, recorder)
         #expect(engine.snapshot().courses.courses.isEmpty)
         await helpers.askForSavedCourses(engine, recorder)

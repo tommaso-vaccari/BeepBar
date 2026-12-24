@@ -80,6 +80,26 @@ import BeepbarEngine
             try CourseListSnapshotCodec.decode(Data(contentsOf: file), expecting: identity(token: token), now: Date())
         }
 
+        /// Records `MoodleRecordingProtocol`'s default user as the folder's owner: without one, a
+        /// sign-in after a signed-out launch is asked to confirm before anything is recovered.
+        func bindOwner() async throws {
+            let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 7))
+            _ = try await database.bindRoot(id: rootID, owner: owner)
+        }
+
+        /// The sync folder's files, byte for byte, without the database and the saved list kept in it.
+        func materials() throws -> [String: Data] {
+            var files: [String: Data] = [:]
+            for path in try FileManager.default.subpathsOfDirectory(atPath: root.path)
+            where !path.hasPrefix("support") && !path.hasPrefix("state.sqlite") {
+                var isDirectory: ObjCBool = false
+                let url = root.appending(path: path)
+                _ = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+                files[path] = isDirectory.boolValue ? Data() : try Data(contentsOf: url)
+            }
+            return files
+        }
+
         func remove() {
             try? FileManager.default.removeItem(at: root)
             removeTestDefaults(defaultsSuite)
@@ -760,24 +780,45 @@ import BeepbarEngine
         #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential")
     }
 
-    /// No credential at launch while a pending operation blocks recovery: the saved list is
-    /// deleted all the same (the blocked-recovery return used to skip it), whether the credential
-    /// is absent or unreadable as corrupt. Fails if the deletion waits for recovery.
+    /// No credential at launch over unfinished work: the saved list is deleted all the same, whether
+    /// the credential is absent or unreadable as corrupt, and the folder stays closed, so journal and
+    /// folder are left as they were. The owner signing in then recovers the folder, which here cannot
+    /// finish and is reported blocked.
     @Test(arguments: [false, true]) func aBlockedLaunchWithoutACredentialStillDeletesTheSavedList(corrupt: Bool) async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        try await install.bindOwner()
         try await install.save([course(1, "Analisi")], token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
         try await leaveAnUnresolvedModuleMove(in: install.database, root: install.root, rootID: install.rootID)
+        let journal = try await install.database.pendingModuleMoves(rootID: install.rootID)
+        let baselines = try await install.database.baselines(rootID: install.rootID)
+        let folder = try install.materials()
 
         let error: CredentialStorageError = corrupt ? .corrupt : .absent
-        let controller = install.launch(vault: CredentialVault(read: { _ in throw error }, write: { _ in }))
+        let stored = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let controller = install.launch(vault: CredentialVault(
+            read: { _ in
+                guard let token = stored.withLock({ $0 }) else { throw error }
+                return token
+            },
+            write: { new in stored.withLock { $0 = new } }))
         await controller.settleCoursesForTesting()
         await controller.waitForCourseListWriteForTesting()
+        #expect(!controller.recoveryBlocked)
+        #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential")
+        #expect(try await install.database.pendingModuleMoves(rootID: install.rootID) == journal)
+        #expect(try await install.database.baselines(rootID: install.rootID) == baselines)
+        #expect(try install.materials() == folder)
+
+        await controller.completeLoginForTesting(moodleLoginCallback(token: token))
+        await controller.settleCoursesForTesting()
         #expect(controller.recoveryBlocked)
-        #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential behind a blocked recovery")
+        #expect(controller.syncState == .recoveryBlocked)
+        #expect(try await install.database.pendingModuleMoves(rootID: install.rootID) == journal)
+        #expect(try install.materials() == folder)
     }
 
     /// A list older than 30 days goes at launch even if the window never opens, the only moment
@@ -850,6 +891,7 @@ import BeepbarEngine
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        try await install.bindOwner()
         try await leaveAnUnresolvedModuleMove(in: install.database, root: install.root, rootID: install.rootID)
         let stored = OSAllocatedUnfairLock<String?>(initialState: nil)
         let controller = install.launch(vault: CredentialVault(
@@ -1182,11 +1224,11 @@ import BeepbarEngine
         #expect(controller.courseLoadError != nil)
     }
 
-    /// A quit stops the network watch and, winding a sync down, starts no course refresh on its
-    /// way out, even with the window open over a connection failure (no Keychain or network work
-    /// while quitting). Fails if `prepareForTermination` leaves the watch running or
-    /// `endOperation` reloads during termination.
-    @Test func aQuitStopsTheWatchAndStartsNoCourseRefresh() async throws {
+    /// A quit ends the network watch at once, with the window open over a connection failure. That
+    /// no course request leaves the engine after shutdown is the engine's rule, tested by
+    /// `EngineCourseListVisibilityTests.nothingIsAskedForDuringShutdown` and
+    /// `EngineCourseWatchTests.shuttingDownEndsTheWatch`.
+    @Test func aQuitStopsTheWatch() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
@@ -1197,15 +1239,8 @@ import BeepbarEngine
         await controller.refreshOnWindowOpen().value
         try #require(controller.courseLoadError != nil)
         try #require(reachability.starts == 1)
-        MoodleRecordingProtocol.setOffline(token: token, false)
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
         _ = controller.prepareForTermination()
         try await waitUntil { reachability.terminated == 1 }
-        let requests = MoodleRecordingProtocol.requests(token: token).count
-        await controller.endRunForTesting()
-        await controller.waitForCourseLoadForTesting()
-        #expect(MoodleRecordingProtocol.requests(token: token).count == requests, "a quit started a course refresh")
     }
 
     /// A refresh that then fails for another reason (a server error, from the refresh button)

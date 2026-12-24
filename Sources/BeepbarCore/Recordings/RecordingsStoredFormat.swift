@@ -6,8 +6,10 @@ public enum RecordingsKey {
     public static let enabled = prefix + "recordings-enabled.v1"
     /// Set while a listing-cache deletion has not been confirmed.
     public static let listingsDeletionPending = prefix + "recordings-listing-cache-deletion-pending.v1"
+    /// Set by the Mac beside `sessionDiscarded`, and left alone by a deletion that failed.
     public static let sessionDeletionPending = prefix + "recordings-session-deletion-pending.v1"
     public static let sessionDiscarded = prefix + "recordings-session-discarded.v1"
+    /// The lectures already seen, before the history was kept per account (#106).
     public static let acknowledged = prefix + "recordings-acknowledged.v1"
     public static let baselined = prefix + "recordings-baselined.v1"
     public static let historyNamespace = prefix + "recordings-history-namespace.v2"

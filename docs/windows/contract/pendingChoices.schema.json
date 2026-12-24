@@ -3,9 +3,10 @@
   "title": "PENDING_CHOICES (schemaVersion 1)",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "generation", "count", "items"],
+  "required": ["schemaVersion", "generation", "count", "items", "resolvingId", "isRecovering", "hasPendingModuleMoves", "feedback"],
   "properties": {
     "schemaVersion": {"type": "integer", "enum": [1]}, "generation": {"type": "integer", "minimum": 0},
-    "count": {"type": "integer", "minimum": 0}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "kind", "courseId", "path", "name", "directory", "detectedAt", "isLocallyModified", "options"], "properties": {"id": {"type": "string"}, "kind": {"type": "string", "enum": ["conflict", "remoteRemoved", "remoteMoved", "remoteReuploaded"]}, "courseId": {"type": ["integer", "null"]}, "path": {"type": "string"}, "name": {"type": "string"}, "directory": {"type": "string"}, "detectedAt": {"type": "string", "format": "date-time"}, "isLocallyModified": {"type": "boolean"}, "options": {"type": "array", "items": {"type": "string", "enum": ["keepLocal", "useRemote", "moveMine", "leaveHere", "keep", "trash", "replaceNewCopy", "keepBoth"]}}}}}
+    "count": {"type": "integer", "minimum": 0}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "kind", "courseId", "path", "name", "directory", "detectedAt", "isLocallyModified", "options"], "properties": {"id": {"type": "string"}, "kind": {"type": "string", "enum": ["conflict", "remoteRemoved", "remoteMoved", "remoteReuploaded"]}, "courseId": {"type": ["integer", "null"]}, "path": {"type": "string"}, "name": {"type": "string"}, "directory": {"type": "string"}, "detectedAt": {"type": "string", "format": "date-time"}, "isLocallyModified": {"type": "boolean"}, "options": {"type": "array", "items": {"type": "string", "enum": ["keepLocal", "useRemote", "moveMine", "leaveHere", "keep", "trash", "replaceNewCopy", "keepBoth"]}}}}},
+    "resolvingId": {"type": ["string", "null"]}, "isRecovering": {"type": "boolean"}, "hasPendingModuleMoves": {"type": "boolean"}, "feedback": {"type": ["string", "null"]}
   }
 }

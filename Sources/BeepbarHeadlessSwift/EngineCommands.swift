@@ -1,6 +1,6 @@
-// 0.2 commands that reach the engine (#463). The ones whose slice has not landed are in EngineUnsupported.swift.
+// 0.2 commands that reach the engine (#463).
 //
-// Same precedence as there: NULL engine gives E_INVALID_ARGUMENT, a call from inside the observer and any
+// Precedence: NULL engine gives E_INVALID_ARGUMENT, a call from inside the observer and any
 // command after request_shutdown give E_STATE, anything else is the engine's own synchronous answer.
 
 import BeepbarEngine
@@ -39,6 +39,16 @@ public func beepbarAccountSignOut(_ engine: UnsafeMutableRawPointer?) -> Int32 {
 @_cdecl("beepbar_root_set")
 public func beepbarRootSet(_ engine: UnsafeMutableRawPointer?, _ absolutePath: UnsafePointer<CChar>?) -> Int32 {
     submit(to: engine) { EngineFactory.string(fromC: absolutePath).map { .setRoot($0) } }
+}
+
+/// The engine takes back the whole question; the host only names it, and an older one names nothing.
+@_cdecl("beepbar_root_confirm")
+public func beepbarRootConfirm(_ engine: UnsafeMutableRawPointer?, _ confirmationID: Int64) -> Int32 {
+    guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
+    if handle.gate.isInsideCallback() || handle.isShuttingDown { return EngineStatus.state.rawValue }
+    guard let id = UInt64(exactly: confirmationID), id > 0 else { return EngineStatus.invalidArgument.rawValue }
+    guard let question = handle.engine.snapshot().root.confirmation, question.generation == id else { return EngineStatus.state.rawValue }
+    return handle.engine.submit(.confirmRootOwnership(question)).rawValue
 }
 
 @_cdecl("beepbar_course_refresh")
@@ -90,4 +100,21 @@ public func beepbarEngineSyncStart(_ engine: UnsafeMutableRawPointer?, _ scope: 
 @_cdecl("beepbar_engine_sync_cancel")
 public func beepbarEngineSyncCancel(_ engine: UnsafeMutableRawPointer?) -> Int32 {
     submit(.cancelSync, to: engine)
+}
+
+// MARK: Choices and recovery
+
+@_cdecl("beepbar_choice_resolve")
+public func beepbarChoiceResolve(_ engine: UnsafeMutableRawPointer?, _ choiceID: UnsafePointer<CChar>?, _ option: Int32) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: choiceID).map { .resolveChoice(choiceID: $0, option: Int(option)) } }
+}
+
+@_cdecl("beepbar_recovery_retry")
+public func beepbarRecoveryRetry(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.retryRecovery, to: engine)
+}
+
+@_cdecl("beepbar_recovery_abandon_moves")
+public func beepbarRecoveryAbandonMoves(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.abandonPendingMoves, to: engine)
 }

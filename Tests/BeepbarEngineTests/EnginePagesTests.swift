@@ -5,6 +5,7 @@ import Testing
 
 extension BeepbarEngine {
     fileprivate var browserClose: Task<Void, Never>? { recordingsRuntime.warm.close }
+    fileprivate var heldCandidate: Bool { recordingsRuntime.candidate != nil }
 }
 
 /// The pages' life, the WeBeep sign-in's cookies, the saved next lecture and the undo of a tick (#488).
@@ -112,6 +113,46 @@ extension EngineRecordingsTests {
             _ = try await playing("a", setup, engine, recorder)
             let opened = setup.archive.seen.filter { $0.hasPrefix("open") }
             #expect(opened == ["open WEBEEP", "open SSO"], "\(setup.archive.seen)")
+        }
+    }
+
+    enum UnusableFile: CaseIterable { case otherAccount, undecodable, deletionOwed }
+
+    @Test(arguments: UnusableFile.allCases) func aStaleFileDoesNotCostTheNewSignInItsCookies(_ file: UnusableFile) async throws {
+        try await with { setup in
+            _ = await signedIn(setup)
+            switch file {
+            case .otherAccount: setup.session.value = try RecmanSessionCodec.encode([Self.cookie("OTHER")], ownerUserID: owner + 1)
+            case .undecodable: setup.session.value = Data("junk".utf8)
+            case .deletionOwed: setup.install.fakes.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+            }
+            let (engine, recorder) = await setup.launch()
+            setup.archive.clear()
+            await send(.offerSession(cookies: [Self.cookie("WEBEEP")], owner: owner), engine, recorder)
+            await send(.refresh(courseIDs: [1], force: true), engine, recorder)
+            #expect(setup.archive.seen.first { $0.hasPrefix("open") } == "open WEBEEP", "\(setup.archive.seen)")
+        }
+    }
+
+    /// The host may send them as soon as the account is connected, before Moodle has vouched for it.
+    @Test func cookiesOfferedBeforeTheAccountIsVouchedForAreHeld() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch(refreshes: false)
+            #expect(!engine.snapshot().recordings.canForgetStudyData, "nobody vouched for yet")
+            await send(.offerSession(cookies: [Self.cookie("WEBEEP")], owner: owner), engine, recorder)
+            await EngineCoursesTests().refreshed(engine, recorder)
+            await send(.refresh(courseIDs: [1], force: true), engine, recorder)
+            #expect(setup.archive.seen.first { $0.hasPrefix("open") } == "open WEBEEP", "\(setup.archive.seen)")
+        }
+    }
+
+    @Test func switchingTheRecordingsOffDropsTheCookies() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await send(.offerSession(cookies: [Self.cookie("WEBEEP")], owner: owner), engine, recorder)
+            #expect(await engine.heldCandidate)
+            await send(.setEnabled(false), engine, recorder)
+            #expect(await !engine.heldCandidate)
         }
     }
 

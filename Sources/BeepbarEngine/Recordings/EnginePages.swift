@@ -94,7 +94,8 @@ extension BeepbarEngine {
         recordingsRuntime.candidate = nil
         let now = platform.clock.now()
         let kept = cookies.filter { RecmanSessionCodec.keeps($0, now: now) }
-        guard !kept.isEmpty, recordingsRuntime.identity?.owner == owner, let vault = recordingsVault() else { return }
+        // Nobody vouched for yet: held for that owner. Somebody else: ignored.
+        guard !kept.isEmpty, areRecordingsOn, recordingsRuntime.identity.map({ $0.owner == owner }) ?? true, let vault = recordingsVault() else { return }
         recordingsRuntime.candidate = SessionCandidate(cookies: kept, owner: owner, epoch: vault.epoch)
         returnToReadyForCandidate()
     }
@@ -102,11 +103,11 @@ extension BeepbarEngine {
     /// Whether a candidate still describes the connected account.
     var usableCandidate: SessionCandidate? {
         guard let candidate = recordingsRuntime.candidate else { return nil }
-        guard recordingsRuntime.identity?.owner == candidate.owner, recordingsVault()?.epoch == candidate.epoch else {
+        guard recordingsVault()?.epoch == candidate.epoch else {
             recordingsRuntime.candidate = nil
             return nil
         }
-        return candidate
+        return recordingsRuntime.identity?.owner == candidate.owner ? candidate : nil
     }
 
     /// A page that already asked for the sign-in has something to try.

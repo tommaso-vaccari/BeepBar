@@ -115,12 +115,20 @@ extension BeepbarEngine {
         }
         let identity = wantedRecordingsIdentity
         guard identity != recordingsRuntime.identity else { return }
+        // A sign-in's cookies can come before Moodle has vouched for its account: they wait for it, unless a sign-out
+        // moved the vault's epoch meanwhile.
+        let held = recordingsRuntime.candidate.flatMap { $0.epoch == recordingsVault()?.epoch ? $0 : nil }
         clearRecordings()
         forgetAddress()
         recordingsRuntime.identity = identity
         guard let identity else { return }
         if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
         recordingsRuntime.lastOwner = identity.owner
+        // After the previous account's session went: that was not a sign-out of this one.
+        if var held, held.owner == identity.owner, let vault = recordingsVault() {
+            held.epoch = vault.epoch
+            recordingsRuntime.candidate = held
+        }
         loadStudy(owner: identity.owner)
         claimLegacyHistory(owner: identity.owner)
     }
@@ -140,9 +148,10 @@ extension BeepbarEngine {
         recordingsRuntime.cacheLoaded = false
         recordingsRuntime.sessionChecked = false
         recordingsRuntime.undos = [:]
+        recordingsRuntime.candidate = nil // cookies do not outlive the identity
     }
 
-    private var areRecordingsOn: Bool { isRecordingsAccount && platform.settings.value(RecordingsKey.enabled) != .bool(false) }
+    var areRecordingsOn: Bool { isRecordingsAccount && platform.settings.value(RecordingsKey.enabled) != .bool(false) }
     private var isRecordingsAccount: Bool { courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected }
 
     /// `nil` until Moodle has vouched for the account, in this process or for this very token before: nothing personal is
@@ -257,6 +266,7 @@ extension BeepbarEngine {
     /// `keepsPlaces`: they belong to the account, not to the switch.
     private func forgetRecordings(owner: Int?, keepsPlaces: Bool = false) {
         guard platform.recordings != nil else { return }
+        recordingsRuntime.candidate = nil
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
         platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         platform.settings.set(nil, for: RecordingsKey.expiryNotice)
@@ -405,10 +415,11 @@ extension BeepbarEngine {
         if command == .forgetStudyData { return forgetStudyData() }
         // Also with nobody there yet: the presence is remembered.
         if case .setPagePresence(let presence) = command { setPagePresence(presence); return CourseOutcome() }
+        // Kept for its account also when Moodle has not vouched for it yet.
+        if case .offerSession(let cookies, let owner) = command { offerSession(cookies, owner: owner); return CourseOutcome() }
         guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
         switch command {
-        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence: break
-        case .offerSession(let cookies, let owner): offerSession(cookies, owner: owner)
+        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession: break
         case .undoDone(let id): return undoDone(id)
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
@@ -573,7 +584,7 @@ extension BeepbarEngine {
     private func savedFileCookies(epoch: UInt64) async -> [HTTPCookie] {
         guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return [] }
         if platform.settings.value(RecordingsKey.sessionDiscarded) == .bool(true) {
-            discardRecordingsSession()
+            discardUnusableSession { discardRecordingsSession() }
             return []
         }
         let outcome = await vault.load(now: platform.clock.now()).value
@@ -585,16 +596,26 @@ extension BeepbarEngine {
             platform.log.log(.error, "saved Polimi session not readable")
             return []
         case .undecodable:
-            discardRecordingsSession()
+            discardUnusableSession { discardRecordingsSession() }
             return []
         case .session(let saved):
             guard saved.ownerUserID == owner else {
                 platform.log.log(.info, "saved Polimi session of another account dropped")
-                forgetRecordings(owner: saved.ownerUserID)
+                discardUnusableSession { forgetRecordings(owner: saved.ownerUserID) }
                 return []
             }
             return saved.cookies
         }
+    }
+
+    /// The engine's own clean-up of a saved session nobody here can use moves the vault's epoch without the account
+    /// having changed: a sign-in's cookies for this account outlive it (4.0.x `discardUnusableFile`, #234).
+    private func discardUnusableSession(_ discard: () -> Void) {
+        let kept = usableCandidate
+        discard()
+        guard var kept, let vault = recordingsVault() else { return }
+        kept.epoch = vault.epoch
+        recordingsRuntime.candidate = kept
     }
 
     func saveRecordingsSession(_ browser: any RecordingsBrowser, epoch: UInt64) async {

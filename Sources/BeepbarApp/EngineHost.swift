@@ -76,7 +76,10 @@ import Foundation
     /// The agent command line of this engine (#601), made by the first agent command and kept for
     /// its cache, limits and operations. Until then the app holds nothing for it.
     private let agent = AgentCLIReference()
-    private let makeAgent: @MainActor () async -> AgentCLI?
+    private let makeAgent: @MainActor (AgentCLIPlayer?) async -> AgentCLI?
+    /// What `recordings play` opens a lecture with. Set before the first agent command: the CLI
+    /// keeps the one it was made with.
+    var agentPlayer: AgentCLIPlayer?
     /// Current from the start: a host takes its initial values from here, then sets `onChange` in the
     /// same main-actor turn.
     private(set) var viewState: EngineViewState
@@ -118,12 +121,12 @@ import Foundation
         self.engine = engine
         defaults = dependencies.defaults
         let downloader = dependencies.downloader
-        makeAgent = { [weak engine] in
+        makeAgent = { [weak engine] player in
             // Without the database a download could not tell the sync folders it must stay out of.
             guard let opened = try? await database.database(), let engine else { return nil }
             return AgentCLI(engine: engine, database: opened, downloadsFolder: Self.defaultAgentDownloadFolder,
                             logFile: directory.appendingPathComponent("agent-cli.log"),
-                            moodle: { clients.api($0) }, downloader: { downloader(clients.api($0)) })
+                            moodle: { clients.api($0) }, downloader: { downloader(clients.api($0)) }, player: player)
         }
         needsOnboardingAtLaunch = launch.needsOnboarding
         let snapshot = engine.snapshot()
@@ -162,7 +165,7 @@ import Foundation
     /// `nil` when the sync database cannot be opened; asked again by the next command.
     func agentCLI() async -> AgentCLI? {
         if let cli = agent.cli { return cli }
-        guard let made = await makeAgent() else { return nil }
+        guard let made = await makeAgent(agentPlayer) else { return nil }
         // Another command may have made one meanwhile: there is only one.
         if let cli = agent.cli { return cli }
         agent.cli = made

@@ -265,6 +265,7 @@ public actor AgentCLI {
         case "materials", "download", "operations", "settings": true
         case "courses": ["search", "info", "enrol", "enable", "disable"].contains(next)
         case "conflicts": ["list", "resolve"].contains(next)
+        case "recordings": next == "play"
         case "sync": next == "cancel" || words.contains("--course")
         default: false
         }

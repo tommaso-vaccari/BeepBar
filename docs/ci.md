@@ -7,7 +7,7 @@ Three workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (W
 | Event | macOS (`ci.yml`) | Windows (`windows-core.yml`) |
 |---|---|---|
 | PR into `dev` | `Build tests`, then `Test shard (parallel)` and `Test shard (serial)`; the stable check is **`Test (dev)`**. Skipped, and passing, if no macOS-relevant path changed | **`Windows Core x64`**, skipped (passing) if no Windows-relevant path changed. arm64 does not run on ordinary PRs |
-| push to `dev` (a PR merged) | `Build tests` only: compiles all targets and tests, no tests run (the PR already ran them on the same tree), and refreshes the build cache | none |
+| push to `dev` (a PR merged) | `Build tests` only: compiles all targets and tests, no tests run (the PR already ran them on the same tree), and refreshes the build cache | `Windows build cache` only: compiles the tests and the DLL, runs nothing, saves the build cache |
 | PR into `windows` | none | `Windows Core x64` (**required** by the `windows` ruleset), arm64 informational |
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
@@ -20,8 +20,8 @@ macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.
 
 ### How the macOS PR job is built
 
-1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), tests the input-cache helper, restores timestamps for unchanged tracked Swift inputs using `.build/ci-inputs.json`, saves the current input manifest, runs `swift build --build-tests`, checks its warnings, and saves `.build` under the commit key.
-2. The two shards restore exactly that cache and run `swift test --skip-build` for their pass: `parallel` (Core and every suite that tolerates load) and `serial` (the AppKit, web-view and player suites that starve under load, plus the loopback metadata suite). The lists of serial suites and their minimum test counts are in `scripts/verify.sh`.
+1. `Build tests` restores `.build` from the cache (key: toolchain fingerprint + `Package.swift`/`Package.resolved` hash + commit; falls back to the newest cache of the same toolchain and lockfile, normally the one the last push to `dev` saved), tests the input-cache helper, restores timestamps for unchanged tracked Swift inputs using `.build/ci-inputs.json`, saves the current input manifest, runs `swift build --build-tests`, checks its warnings, and hands `.build` to the shards: on a PR as a one-day artifact (`build.tar.zst`), on a push to `dev` (and a manual run) as a cache under the commit key. PRs never save a cache, so the repository's 10 GB limit holds the entries PRs start from.
+2. The two shards unpack that artifact and run `swift test --skip-build` for their pass: `parallel` (Core and every suite that tolerates load) and `serial` (the AppKit, web-view and player suites that starve under load, plus the loopback metadata suite). The lists of serial suites and their minimum test counts are in `scripts/verify.sh`.
 3. `Test (dev)` passes when the shards passed or were skipped by the filter. New runs for a PR into `dev` cancel the entire older run for that PR, including queued shards; new dev pushes cancel older dev push runs, and other events use separate workflow concurrency groups.
 
 For macOS-relevant PRs into `dev`, the Ubuntu change-detection job first tests the wait checker and checks wait counts against the PR base. A PR must not increase counted real-time waits in any file, even if the allowlist is raised. Keep fast model tests separate from hosted tests while preserving coverage.
@@ -31,6 +31,12 @@ Compiler warnings: `Build tests` (and `verify.sh`) fails when a Swift file print
 Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
 Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps every GitHub Action together (`ci:` prefix, at most 2 open). Only the `github-actions` ecosystem is enabled; SHA-pinned actions are bumped too.
+
+### Windows build cache
+
+`Windows Core x64` restores `.build` and vcpkg's SQLite archives before building. The key holds the runner image and its version (MSVC, Windows SDK), the architecture, the Swift version, the hash of `Package.swift`, `Package.resolved`, the build scripts and the workflow, and the commit; it falls back to the newest cache with the same key except the commit. `scripts/ci-swift-inputs.py` gives a tracked Swift or C input its old mtime only if its content and mode are those of the cached build, so a changed file is recompiled. If any input was added or removed, no mtime is restored: our modules compile again and only the dependencies (BoringSSL) are reused.
+
+Only pushes (`dev`, `windows`, `feature/new-ui`) and manual runs save; pull requests only read, from their base branch. The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use, so a PR may find nothing and build from scratch. arm64 is not cached. To discard a bad cache, bump `winbuild-v1` in the workflow.
 
 ## Run the same thing locally
 
@@ -63,11 +69,12 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 ## Troubleshooting
 
 - **A required check is "Expected, waiting"**: a workflow with `on.paths` or a renamed job. Keep the filters at job level and the names stable.
-- **`Test shard` fails with "cache miss"**: the `Build tests` job's save failed or was evicted (10 GB repo cache limit); re-run the workflow.
+- **`Test shard` fails to download the build products**: the artifact is older than its one day; re-run all jobs, not only the failed one.
 - **Build is slow even with a cache**: SwiftPM compares file mtimes; the input manifest restores timestamps only when tracked input content and mode match the cached build. Compare the `Build tests` duration with a cold run before tuning.
 - **A serial-pass test times out**: reproduce with `scripts/ci-local.sh test serial`. Never raise a timeout: fix the wait (injectable clock).
 - **Unsupported macOS SDK**: edit the allowlist in `scripts/check-toolchain.sh` deliberately.
 - **Node 20 deprecation warnings**: all first-party actions are on Node 24 releases; `compnerd/gha-setup-swift` (SHA-pinned) still calls `actions/upload-artifact@v4` inside, which only upstream can fix.
+- **`Windows Core x64` builds from scratch**: no cache for this key (new runner image, changed manifest or script, or evicted). The next push to the base branch saves one.
 - Linux Core is not in CI. `bash scripts/linux-core-tests.sh` still works by hand.
 
 ## Not implemented: self-hosted runners (proposal)

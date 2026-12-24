@@ -59,9 +59,12 @@ struct EngineTickParityTests {
         #expect(h.engine.submit(.hostTick) == .ok)
         await h.fakes.network.waitForReads(1)
         await h.run(.setCourseEnabled(id: 2, enabled: true))
+        // 4.0.x: the callback had started, so it ends `finished` and the next date is an interval from then.
+        h.fakes.clock.advance(by: 60)
         read.open()
         await decided(h)
-        #expect(h.runner.requests.isEmpty && !h.schedule.retryPending && h.next != nil)
+        #expect(h.runner.requests.isEmpty && !h.schedule.retryPending)
+        #expect(h.next == h.fakes.clock.now().addingTimeInterval(TimeInterval(h.schedule.intervalSeconds)))
     }
 
     /// 4.0.x read every other input after the network answered: the run goes on, without the limit.

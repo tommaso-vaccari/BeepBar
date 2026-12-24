@@ -87,7 +87,7 @@ internal sealed class PanelSession(Func<Engine?> engine, PanelModelBuilder build
                 break;
             case PanelCommand.MarkDone or PanelCommand.Undo:
                 if (!perform(action)) { hide(); return; }
-                _undo = action.Command == PanelCommand.MarkDone ? new(PanelCommand.Undo, action.CourseId) : null;
+                _undo = action.Command == PanelCommand.MarkDone ? new(PanelCommand.Undo, action.CourseId, action.LessonId) : null;
                 _courses.Clear();
                 Refresh();
                 break;

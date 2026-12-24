@@ -24,8 +24,8 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         shell.Changed += content => page = content.Page;
 
         await Leads("home.course.open[1]", ShellPage.Course(102));
-        await Leads("home.course.play[0]", ShellPage.Course(101));
-        await Leads("home.toWatch.row[2]", ShellPage.Course(104));
+        await Leads("home.course.play[0]", ShellPage.Lesson("l101-15", 101));
+        await Leads("home.toWatch.row[2]", ShellPage.Lesson("l104-16", 104));
         await Leads("home.newFiles.banner", new(ShellPageKind.News));
         if (Find("home.newFiles.all") is not null) await Leads("home.newFiles.all", new(ShellPageKind.News));
 

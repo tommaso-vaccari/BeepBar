@@ -15,6 +15,9 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private HomePage.Source _source = Nothing;
     private Action<HomePage>? _draw;
     private HomePage? _shown;
+    private HomeToast? _toast;
+    /// <summary>The lesson that was marked last, which can be taken back.</summary>
+    private string? _marked;
 
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
     public void Open(Action<HomePage> draw)
@@ -24,7 +27,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
         Refresh();
     }
 
-    public void Close() => (_draw, _source, _shown) = (null, Nothing, null);
+    public void Close() => (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
 
     /// <summary>The engine started after the page opened.</summary>
     public void EngineStarted()
@@ -55,17 +58,54 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
                 _source = _source with { Tray = tray };
                 break;
             // Signing out forgets the courses and publishes the account alone.
-            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings: ReadAll(); break;
+            case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings or EngineEventKind.Recordings: ReadAll(); break;
             default: return;
         }
         Refresh();
     }
 
-    // Until the engine can play and mark a lesson for this app (#488, #490), both open its course, as in the panel.
     public void Play(HomeCard card)
     {
-        if (card.Next is { NeedsSignIn: true }) go(new(ShellPageKind.Settings));
-        else OpenCourse(card.Id);
+        if (card.Next is { } next) Play(next.LessonId, card.Id);
+    }
+
+    public void Play(HomeHero hero) => Play(hero.LessonId, hero.CourseId);
+    public void Play(HomeLessonRow lesson) => Play(lesson.Id, lesson.CourseId);
+
+    private void Play(string lesson, long course)
+    {
+        if (_source.Home?.Cards.FirstOrDefault(card => card.CourseId == course) is { } card && PanelModelBuilder.NeedsSignIn(card, _source.Tray)) engine()?.SignInToRecordings();
+        else go(ShellPage.Lesson(lesson, course));
+    }
+
+    /// <summary>«In aula»: the latest lesson of the course was seen there.</summary>
+    public void Mark(HomeCard card)
+    {
+        if (card.MarkTarget is { } id && _source.Course.GetValueOrDefault(card.Id)?.Lessons.FirstOrDefault(lesson => lesson.Id == id) is { } lesson) Mark(id, builder.Marked(lesson));
+    }
+
+    public void Tick(HomeLessonRow lesson)
+    {
+        if (lesson.CanCheck) Mark(lesson.Id, builder.Marked(lesson));
+    }
+
+    private void Mark(string lesson, HomeToast done)
+    {
+        bool taken = engine()?.SetLessonDone(lesson, true, leavesWatchlist: false) == Status.Ok;
+        (_marked, _toast) = taken ? (lesson, done) : (null, builder.Refused);
+        Refresh();
+    }
+
+    public void Undo()
+    {
+        if (_marked is { } lesson) engine()?.SetLessonDone(lesson, false, leavesWatchlist: false);
+        HideToast();
+    }
+
+    public void HideToast()
+    {
+        (_marked, _toast) = (null, null);
+        Refresh();
     }
 
     public void OpenCourse(long id) => go(ShellPage.Course(id));
@@ -97,7 +137,7 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private void Refresh()
     {
         if (_draw is null) return;
-        var page = builder.Build(_source);
+        var page = builder.Build(_source) with { Toast = _toast };
         if (page == _shown) return;
         _shown = page;
         _draw(page);

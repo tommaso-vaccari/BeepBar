@@ -60,6 +60,11 @@ internal sealed class CourseMenuSession(Func<Engine?> engine, Func<string, strin
         if (CourseFiles.Find(Read<SettingsModel>()?.RootPath, Actions(id)?.Folder, "") is { } folder) show(Path.TrimEndingDirectorySeparator(folder), false);
     }
 
+    /// <summary>What the menu can do with the lessons, null without an archive to ask.</summary>
+    public CourseRecordings? Lessons(long id) => Read<CourseModel>(id)?.Recordings is { IsEnabled: true, HasArchive: true } archive ? archive : null;
+    public void RefreshLessons(long id) => engine()?.RefreshRecordings(id, force: true);
+    public void MarkAll(long id, bool done) => engine()?.SetAllLessonsDone(id, done);
+
     public void Sync(long id) => engine()?.SyncCourse(id);
     public void OpenSite(long id) => browse($"{MoodleSite.With(Read<SettingsModel>()?.MoodleSite).Home}/course/view.php?id={id}");
 
@@ -115,9 +120,9 @@ internal sealed class CourseMenuSession(Func<Engine?> engine, Func<string, strin
 
     private static string? Failure(CoursesModel? courses, long id) => courses?.RenameErrors.FirstOrDefault(error => error.CourseId == id)?.Message;
 
-    private T? Read<T>() where T : class, IReadModel
+    private T? Read<T>(long argument = 0) where T : class, IReadModel
     {
-        try { return engine()?.Read<T>(0, out var model) == Status.Ok ? model : null; }
+        try { return engine()?.Read<T>(argument, out var model) == Status.Ok ? model : null; }
         catch (JsonException error) { Debug.WriteLine(error); return null; }
     }
 }

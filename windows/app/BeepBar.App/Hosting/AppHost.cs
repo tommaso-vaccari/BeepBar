@@ -310,8 +310,11 @@ internal sealed partial class AppHost
                 return true;
             case PanelCommand.OpenCourse or PanelCommand.OpenCourseFiles: OpenWindow(ShellPage.Course(action.CourseId)); return true;
             case PanelCommand.OpenApp: OpenWindow(); return true;
-            // The Core has no command for these yet: BeepBar opens where the user can go on.
-            case PanelCommand.Play or PanelCommand.MarkDone: OpenWindow(ShellPage.Course(action.CourseId)); return false;
+            case PanelCommand.Play: OpenWindow(ShellPage.Lesson(action.LessonId!, action.CourseId)); return true;
+            case PanelCommand.MarkDone or PanelCommand.Undo:
+                if (LiveEngine?.SetLessonDone(action.LessonId!, action.Command == PanelCommand.MarkDone, leavesWatchlist: false) == Status.Ok) return true;
+                OpenWindow(ShellPage.Course(action.CourseId)); // where the user can see why
+                return false;
             case PanelCommand.SignInWeBeep:
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });
                 return true;
@@ -320,7 +323,10 @@ internal sealed partial class AppHost
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.General); _settings?.ChooseFolder(); });
                 return true;
             case PanelCommand.AnswerFolder: OpenWindow(null, _folder.Ask); return true;
-            case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
+            case PanelCommand.SignInPolimi:
+                if (LiveEngine?.SignInToRecordings() == Status.Ok) return true; // in its own window
+                OpenWindow(new(ShellPageKind.Settings));
+                return false;
             default: OpenWindow(); return false;
         }
     }

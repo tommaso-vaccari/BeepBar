@@ -148,6 +148,9 @@ internal sealed partial class CourseList : ListView
         (ContainerFromItem(line) as Control)?.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>The selected rows, as the list has them now. «Select all» takes the titles too.</summary>
+    public IEnumerable<object> Selected => SelectedItems.OfType<Line>().Where(line => !line.Row.IsTitle).Select(line => line.Row.Data);
+
     /// <summary>What Enter does on a row, for the checks.</summary>
     internal void Enter(object data) => Entered?.Invoke(data);
 

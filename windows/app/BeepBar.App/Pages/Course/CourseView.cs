@@ -77,7 +77,8 @@ internal sealed partial class CourseView : UserControl
     private CoursePage? _shown;
     private bool _opened, _filled;
 
-    public CourseView(CourseSession session, long course, Func<string, string> text)
+    /// <param name="add">Asks for the link of a lesson to add.</param>
+    public CourseView(CourseSession session, long course, Func<string, string> text, Action add)
     {
         (_session, _text, _look) = (session, text, Look.Of(this));
         _lessonFilter = Filter("course.lessons.filter", "lessons_fd7e5a", (LessonFilter.ToDo, "to_do_a08145"), (LessonFilter.All, "all_cdafc0"));
@@ -85,8 +86,7 @@ internal sealed partial class CourseView : UserControl
         _lessonFilter.SelectionChanged += (bar, _) => { if (bar.SelectedItem?.Tag is LessonFilter filter && filter != _shown?.Choices.Lessons) _session.Show(filter); };
         _fileFilter.SelectionChanged += (bar, _) => { if (bar.SelectedItem?.Tag is FileFilter filter && filter != _shown?.Choices.Files) _session.Show(filter); };
 
-        // Nothing can be done with a lesson before the engine takes it from this app (#488).
-        _lessonList = new CourseList("course.lessons.list", text("lessons_fd7e5a"), row => Lesson((CourseLessonRow)row)) { SelectionMode = ListViewSelectionMode.None };
+        _lessonList = new CourseList("course.lessons.list", text("lessons_fd7e5a"), row => Lesson((CourseLessonRow)row));
         _fileList = new CourseList("course.materials.list", text("materials_c1d7e8"), row => row is Excluded title ? Title(title.Title, title.Note) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu };
         // As in Explorer: a click selects a file, a double click or Enter opens it. A folder opens and closes with one click.
         _fileList.Clicked += row => { if (row is CourseFileRow { Id: null } folder) _session.Fold(folder); };
@@ -97,7 +97,9 @@ internal sealed partial class CourseView : UserControl
             else if (row is CourseFileRow file) _session.OpenFile(file);
         };
 
-        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), _lessonFilter, _lessonList);
+        _lessons = new Pane("course.lessons", text("lessons_fd7e5a"), Look.Line(4, _lessonFilter, SetUpLessons(add)), _lessonList);
+        _lessons.Add(_lessonBars, 1);
+        _lessons.Add(_selection, 3);
         _files = new Pane("course.materials", text("materials_c1d7e8"), _fileFilter, _fileList);
         _files.Add(_columns, 1);
         _files.Add(_footer, 3);
@@ -174,17 +176,19 @@ internal sealed partial class CourseView : UserControl
         _hue = page.Cover.Hue;
         _fileList.DropFill = new SolidColorBrush(_look.Course(_hue).Color) { Opacity = .18 };
         _fileList.DropLine = _look.Course(_hue);
-        if (redraw || before!.Cover != page.Cover || before.NeedsSignIn != page.NeedsSignIn) DrawCover(page);
+        if (redraw || before!.Cover != page.Cover) DrawCover(page);
         (_problem.IsOpen, _problem.Message) = (page.Problem is not null, page.Problem ?? "");
         _problem.Visibility = page.Problem is null ? Visibility.Collapsed : Visibility.Visible;
 
         _lessons.Note.Text = page.LessonsNote;
+        DrawLessonBars(page);
         _files.Note.Text = page.FilesNote;
         Select(_lessonFilter, page.Choices.Lessons);
         Select(_fileFilter, page.Choices.Files);
         if (_filled)
         {
             if (redraw || !before!.Lessons.Equals(page.Lessons)) _lessonList.Show(LessonRows(page), redraw, _session.IsActive);
+            DrawSelection(redraw);
             if (redraw || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded)) _fileList.Show(FileRows(page), redraw, _session.IsActive);
         }
         // The rows take as long as the rest of the page: the click shows the page first (B6, #440) and they follow.
@@ -233,20 +237,18 @@ internal sealed partial class CourseView : UserControl
             var ink = _look.OnWarn; // dark in both themes, as on the boards
             var label = _look.Text(play, "BodyStrong");
             label.Foreground = ink;
-            var button = Look.Filled(Look.Line(8, Look.Dot(24, _look.CourseFill(cover.Hue), Look.Icon("\uF5B0", 9, white)), label), play, "course.cover.button[0]", white, _session.SignIn);
+            var button = Look.Filled(Look.Line(8, Look.Dot(24, _look.CourseFill(cover.Hue), Look.Icon("\uF5B0", 9, white)), label), play, "course.cover.button[0]", white, _session.PlayNext);
             (button.Height, button.Padding, button.MaxWidth) = (36 * _scale, new Thickness(8, 0, 14, 0), 320);
             ToolTipService.SetToolTip(button, play);
-            // Nothing plays before the engine has a command for it (#488, #490); signing in works.
-            Look.Enable(button, page.NeedsSignIn);
             buttons.Children.Add(button);
         }
         if (cover.Mark is { } mark)
         {
             var button = Look.Filled(Look.Line(8, Look.Check(11, white), White(_look.Text(_text("in_class_ebe6a9"), "BodyStrong"))), mark, "course.cover.button[1]",
-                new SolidColorBrush(white.Color) { Opacity = .18 }, () => { });
+                new SolidColorBrush(white.Color) { Opacity = .18 }, _session.Attend);
             (button.Height, button.Padding) = (36 * _scale, new Thickness(14, 0, 14, 0));
             (button.BorderBrush, button.BorderThickness) = (new SolidColorBrush(white.Color) { Opacity = .35 }, new Thickness(1));
-            Look.Enable(button, false); // nor marks a lesson (#488)
+            ToolTipService.SetToolTip(button, mark);
             buttons.Children.Add(button);
         }
         var row = Look.Row(Gap, null, words, buttons);
@@ -349,17 +351,7 @@ internal sealed partial class CourseView : UserControl
     private FrameworkElement Lesson(CourseLessonRow lesson)
     {
         if (lesson.Id is null) return Title(lesson.Title, lesson.Amount);
-        var box = new Border
-        {
-            Width = 20, Height = 20, CornerRadius = Look.SmallRadius, Margin = new Thickness(6, 0, 6, 0), Opacity = lesson.HasCheckbox ? 1 : 0,
-            BorderBrush = _look.Brush("Tertiary"), BorderThickness = new Thickness(lesson.IsDone ? 0 : 1), VerticalAlignment = VerticalAlignment.Center,
-        };
-        if (lesson.IsDone)
-        {
-            var check = Look.Check(11, _look.Brush("OnAccent"));
-            check.HorizontalAlignment = HorizontalAlignment.Center;
-            (box.Background, box.Child) = (_look.Brush("Accent"), check);
-        }
+        var box = LessonCheck.Of(lesson.Title, lesson.IsDone, lesson.HasCheckbox, lesson.CanCheck, "course.lessons.check", _text, () => _session.Tick(lesson));
         Grid? track = null;
         if (lesson.Progress is { } share)
         {

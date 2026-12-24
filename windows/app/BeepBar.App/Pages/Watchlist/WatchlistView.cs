@@ -35,7 +35,7 @@ internal sealed partial class WatchlistView : UserControl
         (_title.Text, _title.Style) = (text("watchlist_c24fbf"), (Style)Application.Current.Resources["BbSubtitleTextStyle"]);
         (_note.Text, _note.Style) = (text("the_lessons_you_want_to_watch_from_all_your_cour_95523b"), (Style)Application.Current.Resources["BbCaptionTextStyle"]);
         AutomationProperties.SetHeadingLevel(_title, AutomationHeadingLevel.Level2);
-        _add = new Button { Content = Look.Line(8, new FontIcon { Glyph = "\uE710", FontSize = 12 }, new TextBlock { Text = text("from_webex_link_2c8b48") }) };
+        _add = new Button { Content = Look.Line(8, new FontIcon { Glyph = "\uE710", FontSize = (double)Application.Current.Resources["BbTypeCaptionSize"] }, new TextBlock { Text = text("from_webex_link_2c8b48") }) };
         AutomationProperties.SetName(_add, text("add_from_webex_link_6ca650"));
         AutomationProperties.SetAutomationId(_add, "watchlist.add");
         ToolTipService.SetToolTip(_add, $"{text("add_a_lesson_with_a_webex_link_6b215e")} (Ctrl+N)");
@@ -134,15 +134,7 @@ internal sealed partial class WatchlistView : UserControl
             (group.MinHeight, group.Padding) = (GroupHeight, new Thickness(8, 8, 8, 0));
             return group;
         }
-        var check = new CheckBox { IsChecked = row.IsDone, IsEnabled = row.CanCheck, Opacity = row.HasCheckbox ? 1 : 0, MinWidth = 0, MinHeight = 32, Width = 32, Padding = new Thickness(0), Margin = new Thickness(6, 0, -8, 0) };
-        AutomationProperties.SetName(check, row.IsDone ? $"{_text("mark_as_to_do_220f3d")}: {row.Title}" : string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("mark_as_done_aa72a0"), row.Title));
-        AutomationProperties.SetAutomationId(check, "watchlist.check");
-        ToolTipService.SetToolTip(check, _text(row.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8"));
-        check.Click += (_, _) =>
-        {
-            check.IsChecked = row.IsDone; // the engine decides, and may refuse
-            _session.Tick(row);
-        };
+        var check = LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "watchlist.check", _text, () => _session.Tick(row));
         var pill = row.Hue is { } hue ? _look.CoursePill(row.Course, hue) : _look.Pill(row.Course, _look.Brush("Fill2"), _look.Brush("Secondary"));
         Grid? track = null;
         if (row is { Progress: { } share, Hue: { } colour })

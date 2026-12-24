@@ -25,7 +25,7 @@ public sealed class CourseFileActionTests : IDisposable
     {
         using var json = typeof(CourseFileActionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
         _documents = new ParityFixtures(json).Documents("WinCourse");
-        _engine = Engine.Create(new FixtureNative(_documents) { Folders = (name, arguments) => { _sent.Add($"{name}({string.Join(", ", arguments)})"); return _status; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+        _engine = Engine.Create(new FixtureNative(_documents) { Folders = (name, arguments) => { if (!name.StartsWith("Recordings", StringComparison.Ordinal)) _sent.Add($"{name}({string.Join(", ", arguments)})"); return _status; } }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
         _session = new CourseSession(() => _engine, new CourseBuilder(new EngineText(key => Italian[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock()), @"C:\Users\studente"), _ => { }, (_, _) => { })
         {
             AskExtension = name => { _asked.Add(name); return _asks; },

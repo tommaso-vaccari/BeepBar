@@ -54,6 +54,7 @@ internal sealed partial class HomeView : UserControl
     private readonly Grid _panes = new() { ColumnSpacing = Gap, RowSpacing = Gap };
     private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
     private readonly ScrollViewer _scroll;
+    private readonly Toast _toast;
     private HomeLayout _layout;
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
@@ -71,7 +72,17 @@ internal sealed partial class HomeView : UserControl
         _page.Children.Add(_notices);
         _page.Children.Add(_panes);
         Grid.SetRow(_panes, 1);
-        Content = _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        _toast = new Toast("home.toast", _page, session.HideToast);
+        Content = new Grid { Children = { _scroll, _toast } };
+        var undo = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Z, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        undo.Invoked += (_, e) =>
+        {
+            e.Handled = true;
+            session.Undo();
+        };
+        KeyboardAccelerators.Add(undo);
+        KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
         _scroll.SizeChanged += (_, _) => Arrange();
         _notices.SizeChanged += (_, _) => Arrange();
@@ -162,6 +173,8 @@ internal sealed partial class HomeView : UserControl
         if (redraw || !before!.Files.Equals(page.Files) || !before.OtherFiles.Equals(page.OtherFiles) || before.ToResolve != page.ToResolve
             || before.FilesEmpty != page.FilesEmpty || before.HasNewFiles != page.HasNewFiles) DrawFiles(page);
         (_files.Title.Text, _files.Note.Text) = (page.FilesTitle, page.FilesNote);
+        if (redraw || before!.Toast != page.Toast)
+            _toast.Show(_look, _scale, page.Toast?.Text, page.Toast?.CanUndo == false ? "\uE7BA" : "\uE73E", page.Toast?.CanUndo == true ? (_text("undo_524dfc"), _session.Undo) : null, before?.Toast != page.Toast);
         Arrange();
         if (focused is not null) KeepFocus(focused, state);
     }
@@ -200,22 +213,22 @@ internal sealed partial class HomeView : UserControl
         _lessons.Scroll.Content = rows;
     }
 
-    private Button Lesson(HomeLessonRow lesson, int index)
+    private Grid Lesson(HomeLessonRow lesson, int index)
     {
-        // The Core has no command to mark a lesson yet (#488): the box shows the state and does not take a click.
-        var box = new Border
-        {
-            Width = 20, Height = 20, CornerRadius = Look.SmallRadius, BorderBrush = _look.Brush("Tertiary"), BorderThickness = new Thickness(1), Margin = new Thickness(4, 0, 6, 0),
-            Opacity = lesson.HasCheckbox ? 1 : 0, VerticalAlignment = VerticalAlignment.Center,
-        };
-        var button = Row(Look.Row(Gap, Look.Line(Gap, box, _look.CoursePill(lesson.Course, lesson.Hue)),
+        // Over the row and not in it: a box inside a button could not be reached with the keyboard.
+        var check = LessonCheck.Of(lesson.Title, false, lesson.HasCheckbox, lesson.CanCheck, $"home.toWatch.check[{index}]", _text, () => _session.Tick(lesson));
+        (check.HorizontalAlignment, check.VerticalAlignment, check.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Center, new Thickness(12, 0, 0, 0));
+        var button = Row(Look.Row(Gap, Look.Line(Gap, new Border { Width = 30 }, _look.CoursePill(lesson.Course, lesson.Hue)),
             new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
             _look.Text(lesson.Amount, "Caption", "Secondary")),
-            Said(lesson.CourseName, lesson.Title, lesson.Detail, lesson.Amount), $"home.toWatch.row[{index}]", () => _session.OpenCourse(lesson.CourseId));
+            Said(lesson.CourseName, lesson.Title, lesson.Detail, lesson.Amount), $"home.toWatch.row[{index}]", () => _session.Play(lesson));
         button.Tag = $"lesson {lesson.Id}";
         ToolTipService.SetToolTip(button, lesson.Title);
-        AutomationProperties.SetHelpText(button, _text("open_the_course_in_beepbar_37023a"));
-        return button;
+        AutomationProperties.SetHelpText(button, _text("play_15ccab"));
+        var tick = Item("mark_as_done_fa58b8", () => _session.Tick(lesson));
+        tick.IsEnabled = lesson.CanCheck;
+        button.ContextFlyout = new MenuFlyout { Items = { Item("play_15ccab", () => _session.Play(lesson)), tick, Item("open_the_course_in_beepbar_37023a", () => _session.OpenCourse(lesson.CourseId)) } };
+        return new Grid { Children = { button, check } };
     }
 
     private void DrawFiles(HomePage page)

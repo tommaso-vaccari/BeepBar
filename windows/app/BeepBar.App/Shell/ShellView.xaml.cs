@@ -330,7 +330,7 @@ internal sealed partial class ShellView : UserControl
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
         ShellPageKind.Settings => new SettingsView(_settings, _text),
-        ShellPageKind.Course => new CourseView(_course, page.CourseId, _text),
+        ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
         _ => new TextBlock
         {
             Text = _text("ShellPageMissing"), Tag = page, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,

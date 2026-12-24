@@ -145,7 +145,7 @@ public sealed class PanelSessionTests : IDisposable
         var session = Opened();
         PanelLink? Mark() => Assert.IsType<PanelLesson>(Shown.Model.Hero).Mark;
         session.Perform(Mark()!.Action);
-        Assert.Equal(new PanelAction(PanelCommand.Undo, 101), Mark()!.Action);
+        Assert.Equal(new PanelAction(PanelCommand.Undo, 101, "l101-15"), Mark()!.Action);
         session.Perform(Mark()!.Action);
         Assert.Equal(PanelCommand.MarkDone, Mark()!.Action.Command);
 

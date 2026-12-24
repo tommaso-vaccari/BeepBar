@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -44,6 +45,12 @@ internal sealed partial class ShellView
             Add("OrganizeRestoreLayout", "\uE7A7", () => _organize.Open(id, restore: true));
         }
         Add("module_folders_c81e73", "\uE8B7", () => _modules.Open(id), canChange);
+        if (onPage && _menus.Lessons(id) is { } archive)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+            Add("refresh_the_recordings_4ad1d1", "\uE72C", () => _menus.RefreshLessons(id), archive is { IsLoading: false, Access: CourseRecordingsAccess.Ready });
+            Add(archive.AllDone ? "mark_all_as_unseen_c76eca" : "mark_all_as_completed_652d38", "\uE73E", () => _menus.MarkAll(id, !archive.AllDone), archive.CanMarkAll);
+        }
         if (!onPage && course is not null)
         {
             menu.Items.Add(new MenuFlyoutItem { Text = _text("colour_397c5f"), IsEnabled = false });

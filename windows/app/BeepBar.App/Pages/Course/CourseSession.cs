@@ -10,7 +10,7 @@ namespace BeepBar.App;
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
 internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder, Action<ShellPage> go, Action<string, bool> show)
 {
-    private static readonly CoursePage.Source Nothing = new(null, null, null, null);
+    private static readonly CoursePage.Source Nothing = new(null, null, null);
     private CoursePage.Source _source = Nothing;
     private CourseChoices _choices = new();
     private Action<CoursePage?>? _draw;
@@ -27,6 +27,8 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private long _wantsExcluded;
     /// <summary>How many actions could be undone at the last look. More means that one has just succeeded.</summary>
     private long? _depth;
+    /// <summary>Why the engine did not take the last command on a lesson, the key of its text.</summary>
+    private string? _lessonsProblem;
 
     private sealed record Rename(string Id, string Name, bool IsConfirmed);
     /// <param name="Before">What the engine said of the action before, null once it began with this one.</param>
@@ -44,6 +46,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>; null for a course the engine does not have.</param>
     public void Open(long id, Action<CoursePage?> draw)
     {
+        Leave();
         // Another course starts with its own filters, as on the Mac.
         if (id != Id) _choices = new() { Excluded = id == _wantsExcluded };
         _wantsExcluded = 0;
@@ -53,10 +56,19 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         ReadAll();
         _edits = _edits with { Old = _source.Course?.Materials.Problem };
         Refresh();
+        engine()?.RefreshRecordings(id, force: false); // the engine knows whether its list is old
+    }
+
+    /// <summary>What was new on the page is not any more.</summary>
+    private void Leave()
+    {
+        _lessonsProblem = null;
+        if (_source.Course is { Recordings.IsEnabled: true } left && left.Lessons.Any(lesson => lesson.IsNew)) engine()?.MarkRecordingsSeen(left.Course.Id);
     }
 
     public void Close()
     {
+        Leave();
         if (Id != 0) engine()?.ShowCourseFiles(0);
         (Id, _draw, _source, Shown, _choices, _edits, _doing, _question, _depth) = (0, null, Nothing, null, new(), new(), null, null, null);
     }
@@ -89,6 +101,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
                 if (before?.ShellState == tray?.ShellState && before?.LastSyncAt == tray?.LastSyncAt) return;
                 _source = _source with { Tray = tray };
                 break;
+            case EngineEventKind.Recordings: _source = _source with { Course = Read<CourseModel>(Id) }; break;
             // Signing out forgets the courses and publishes the account alone.
             case EngineEventKind.Account or EngineEventKind.Courses or EngineEventKind.News or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.Settings:
                 ReadAll();
@@ -131,7 +144,58 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
             Choose(_choices with { Folded = new(_choices.Folded.Contains(folder.Path) ? _choices.Folded.Where(path => path != folder.Path) : _choices.Folded.Append(folder.Path)) });
     }
 
-    public void SignIn() => go(new(ShellPageKind.Settings));
+    // ----- Lessons -----
+
+    public void SignIn() => engine()?.SignInToRecordings();
+    public void SortLessons(bool oldestFirst) => Choose(_choices with { OldestFirst = oldestFirst });
+
+    public void Play(CourseLessonRow lesson)
+    {
+        if (lesson is { Id: { } id, CanPlay: true }) go(ShellPage.Lesson(id, Id));
+    }
+
+    /// <summary>The button of the cover.</summary>
+    public void PlayNext()
+    {
+        if (Shown?.NeedsSignIn == true) SignIn();
+        else if (_source.Course is { TargetLessonId: { } id, Recordings.Access: CourseRecordingsAccess.Ready }) go(ShellPage.Lesson(id, Id));
+    }
+
+    public void Tick(CourseLessonRow lesson)
+    {
+        if (lesson is { Id: { } id, CanCheck: true }) Mark([id], !lesson.IsDone);
+    }
+
+    public void MarkDone(IEnumerable<CourseLessonRow> lessons) => Mark([.. lessons.Where(lesson => lesson is { Id: not null, CanCheck: true, IsDone: false }).Select(lesson => lesson.Id!)], true);
+
+    /// <summary>«In aula»: the latest lesson was seen there.</summary>
+    public void Attend()
+    {
+        if (_source.Course is { MarkTargetLessonId: { } id } course && course.Lessons.Any(lesson => lesson.Id == id && lesson.CheckboxEnabled)) Mark([id], true);
+    }
+
+    public void Watch(CourseLessonRow lesson)
+    {
+        if (lesson.Id is { } id) Ask([id], "couldn_t_save_the_watchlist_try_again_3740d8", (engine, id) => engine.SetLessonWatchlisted(id, Id, !lesson.InWatchlist));
+    }
+
+    public void AddToWatchlist(IEnumerable<CourseLessonRow> lessons) =>
+        Ask([.. lessons.Where(lesson => lesson is { Id: not null, InWatchlist: false }).Select(lesson => lesson.Id!)], "couldn_t_save_the_watchlist_try_again_3740d8", (engine, id) => engine.SetLessonWatchlisted(id, Id, true));
+
+    private void Mark(string[] lessons, bool done)
+    {
+        _choices = _choices with { Ticked = new(_choices.Ticked.Union(lessons)) };
+        Ask(lessons, "couldn_t_save_the_lesson_status_try_again_f8727e", (engine, id) => engine.SetLessonDone(id, done, leavesWatchlist: false));
+    }
+
+    private void Ask(string[] lessons, string refused, Func<Engine, string, int> command)
+    {
+        if (lessons.Length == 0 || engine() is not { } running) return;
+        _lessonsProblem = lessons.Count(id => command(running, id) != Status.Ok) > 0 ? refused : null;
+        Refresh();
+    }
+
+    // ----- Files -----
 
     public void OpenFile(CourseFileRow file) => Show(file, CourseFiles.Opens(file.Path));
     public void Reveal(CourseFileRow file) => Show(file, false);
@@ -300,14 +364,14 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
 
     private void ReadAll()
     {
-        _source = new(Read<CourseModel>(Id), Read<HomeModel>(), Read<TrayModel>(), Read<SettingsModel>());
+        _source = new(Read<CourseModel>(Id), Read<TrayModel>(), Read<SettingsModel>());
         Follow();
     }
 
     private void Refresh()
     {
         if (_draw is null) return;
-        var page = builder.Build(_source, _choices, _edits);
+        var page = builder.Build(_source, _choices, _edits, _lessonsProblem);
         if (_drawn && page == Shown) return;
         (Shown, _drawn) = (page, true);
         _draw(page);

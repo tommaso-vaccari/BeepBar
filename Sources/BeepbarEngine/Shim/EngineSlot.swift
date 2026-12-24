@@ -114,7 +114,7 @@ package final class EngineHandle: @unchecked Sendable {
     /// The agent CLI of this engine (#595). Idle until a command arrives.
     package let cli: AgentCLIBridge
     /// The host's browser for the recordings (#489). Nothing until the host has one.
-    package let pages = HostedPages()
+    package let pages: HostedPages
     private let lock = NSLock()
     private var shutdownAccepted = false
 
@@ -135,10 +135,11 @@ package final class EngineHandle: @unchecked Sendable {
     package let hostNetwork: HostNetworkStatus?
     package let hostPower: HostPowerStatus?
 
-    package init(engine: BeepbarEngine, gate: EngineObserverGate, cli: AgentCLIBridge, hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
+    package init(engine: BeepbarEngine, gate: EngineObserverGate, cli: AgentCLIBridge, pages: HostedPages = HostedPages(), hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
         self.engine = engine
         self.gate = gate
         self.cli = cli
+        self.pages = pages
         self.hostNetwork = hostNetwork
         self.hostPower = hostPower
     }

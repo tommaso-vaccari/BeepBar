@@ -146,6 +146,31 @@ enum Fx {
             move: PendingLayoutMove(id: rootID, rootID: rootID, courseID: 101, layout: layout, files: []), weekFolders: [:], fingerprint: "")
     }
 
+    /// Course 101 with an archive of three lectures, two of them on the Watchlist with one the archive lost and a lesson added by link.
+    static func recordings(_ language: AppLanguage = .italian, _ edit: (inout RecordingsSnapshot) -> Void = { _ in }) -> EngineSnapshot {
+        let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
+        func lecture(_ id: String, _ title: String, ageHours: Double) -> RecmanRecording {
+            RecmanRecording(
+                id: id, courseCode: key.courseCode, academicYear: key.academicYear, title: title, recordedAt: ago(ageHours), kind: "Lezione", duration: "90 min", size: nil,
+                previewURL: URL(string: "https://\(RecmanURLPolicy.archiveHost)\(RecmanURLPolicy.archivePath)?evn_preview_link&transfer_id=\(id)")!)
+        }
+        let list = [lecture("a", "Introduction", ageHours: 400), lecture("b", "Gradient descent", ageHours: 300), lecture("c", "Graph neural networks", ageHours: 100)]
+        return snapshot(language: language) { s in
+            var r = RecordingsSnapshot()
+            (r.isEnabled, r.access, r.canEditStudy, r.canAddLessons, r.keys) = (true, .ready, true, true, [101: key])
+            r.listings[key] = CourseRecordings(recordings: list, seenIDs: ["a", "b"], updatedAt: ago(1))
+            let entries = [RecordingWatchProgress.setManual(nil, done: true), RecordingWatchEntry(furthest: 0.4), RecordingWatchEntry.untouched]
+            for (recording, entry) in zip(list, entries) { r.progress[RecordingsStudyState.identity(recording)] = entry }
+            r.study.bookmarks = [list[1], list[2], lecture("gone", "Seminar", ageHours: 500)].map { .init(recording: $0, courseName: "NUMERICAL ANALYSIS") }
+            r.study.bookmarks[2].unavailable = true
+            r.added = ManualWebexLessons(lessons: [ManualWebexLesson(
+                id: ManualWebexLesson.idPrefix + "1", title: "Recovery lecture", courseName: "ADVANCED METHODS",
+                link: URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123")!, addedAt: ago(20), courseID: 102)])
+            edit(&r)
+            s.recordings = r
+        }
+    }
+
     static func organize(_ language: AppLanguage = .italian, _ edit: (inout OrganizeSnapshot) -> Void) -> EngineSnapshot {
         snapshot(language: language) { s in
             var sheet = OrganizeSnapshot(courseID: 101, folder: "NAML")
@@ -314,6 +339,21 @@ enum Fx {
             $0.step = .moving; $0.target = .week; $0.plan = organizePlan(); $0.planID = 3; $0.isLoading = true; $0.movedFiles = 2; $0.isCommitted = true
         }))
         out.append(entry(.organize, "Organize4", organize { $0.step = .done; $0.current = .week; $0.target = .week; $0.movedFiles = 5; $0.previous = .webeep }))
+        // WATCHLIST, and what the archive says on the course page (#488).
+        out.append(entry(.watchlist, "Watchlist", recordings()))
+        out.append(entry(.watchlist, "WatchlistEmpty", snapshot { ($0.recordings.isEnabled, $0.recordings.access, $0.recordings.canEditStudy, $0.recordings.canAddLessons) = (true, .ready, true, true) }))
+        out.append(entry(.watchlist, "WatchlistSignIn", recordings(.english) { ($0.access, $0.signInProblem, $0.listings, $0.progress) = (.needsSignIn, .unavailable, [:], [:]) }))
+        out.append(entry(.watchlist, "WatchlistOff", snapshot()))
+        let listed = recordings()
+        let failed = recordings { r in
+            for key in r.listings.keys {
+                r.listings[key]?.recordings = nil
+                r.listings[key]?.problem = .unavailable
+            }
+        }
+        out.append(entry(.course, "CourseRecordings", arg: 101, listed, PresentationInputs(listed)))
+        out.append(entry(.course, "CourseRecordingsFailed", arg: 101, failed, PresentationInputs(failed)))
+        out.append(entry(.home, "HomeRecordings", listed, PresentationInputs(listed)))
         // MODULE_FOLDERS (#658), after the Mac's ModuleDestinationsSheet: no board shows it.
         out.append(entry(.moduleFolders, "Closed", snapshot()))
         out.append(entry(.moduleFolders, "Loading", moduleFolders { $0.isLoading = true; $0.rows = [] }))

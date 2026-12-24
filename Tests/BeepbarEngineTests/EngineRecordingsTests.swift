@@ -74,11 +74,13 @@ struct EngineRecordingsTests {
         let install: EngineCoursesTests.Install
         let archive = Archive()
         let session = Box(), listings = Box()
+        let runner = FakeSyncRunner()
 
         func launch() async -> (BeepbarEngine, EventRecorder) {
             var platform = install.platform()
             let folder = install.storeFolder
-            let (archive, session, listings) = (archive, session, listings)
+            let (archive, session, listings, runner) = (archive, session, listings, runner)
+            platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
                 session: .init(load: { session.value }, save: { session.value = $0 }, delete: { session.value = nil }),
@@ -230,7 +232,7 @@ struct EngineRecordingsTests {
             #expect(engine.submit(.recordings(.setEnabled(true))) == .ok)
             await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
             let state = engine.snapshot().recordings
-            #expect(state.study.bookmarks.map(\.id) == [Self.identity("a")] && state.progress.isEmpty)
+            #expect(state.study.bookmarks.map(\.id) == [Self.identity("a")] && state.progress.values.allSatisfy { $0 == .untouched })
         }
     }
 
@@ -319,6 +321,47 @@ struct EngineRecordingsTests {
             #expect(kept.progress?.isCompleted == true && !kept.isWatchlisted)
             #expect(await run(.deleteLesson(lessonID: id), second, secondRecorder) == nil)
             #expect(second.snapshot().recordings.added.lessons.isEmpty)
+        }
+    }
+
+    /// The links on a course page become its lessons, once, and hide while the archive lists its own.
+    @Test func aSyncKeepsTheRecordingsLinkedOnTheCoursePages() async throws {
+        try await with { setup in
+            func link(_ id: Int) -> RemoteContentLink {
+                RemoteContentLink(
+                    moduleID: Int64(id), moduleName: "Lecture 0\(id) - October 25, 2026", sectionName: "Recordings",
+                    url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/\(id)123456789abcdef0123456789abcdef/playback")!)
+            }
+            setup.runner.setLinks([1: RemoteCourseLinks(links: [link(1), link(2)], isComplete: true)])
+            func sync(_ engine: BeepbarEngine, _ recorder: EventRecorder, runs: Int) async {
+                #expect(engine.submit(.startSync(.all)) == .ok)
+                while engine.snapshot().sync.recentRuns.count < runs || engine.snapshot().sync.isActive, !Task.isCancelled {
+                    await recorder.waitForGeneration(engine.snapshot().generation + 1)
+                }
+            }
+            func shown(_ engine: BeepbarEngine) -> [String] { PresentationInputs(engine.snapshot()).lessons.filter { $0.courseID == 1 }.map(\.title) }
+
+            let (engine, recorder) = await setup.launch()
+            await sync(engine, recorder, runs: 1)
+            #expect(engine.snapshot().recordings.added.lessons.count == 2 && shown(engine).count == 2)
+
+            // One the student deletes stays away as long as the page links it.
+            let gone = try #require(engine.snapshot().recordings.added.lessons.first)
+            #expect(await run(.deleteLesson(lessonID: RecordingsStudyState.identity(gone.recording)), engine, recorder) == nil)
+            await sync(engine, recorder, runs: 2)
+            #expect(engine.snapshot().recordings.added.lessons.count == 1)
+
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
+            #expect(shown(engine) == [RecmanPresentation.title(Self.lecture("a"))])
+            #expect(engine.snapshot().recordings.added.lessons.count == 1, "hidden, not removed")
+
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            setup.runner.setLinks([1: RemoteCourseLinks(links: [link(3)], isComplete: true)])
+            await sync(engine, recorder, runs: 3)
+            #expect(await run(.setEnabled(true), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.added.lessons.count == 1)
         }
     }
 

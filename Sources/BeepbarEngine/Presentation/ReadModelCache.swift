@@ -22,21 +22,22 @@ public final class ReadModelCache: @unchecked Sendable {
         return encodes
     }
 
+    /// `inputs`: what the engine cannot know; `nil` takes the engine's own, worked out only when there is something to build.
     /// `nil` for an unknown course (also cached). The build runs under the lock: it is a pure function
     /// of the arguments, so no caller can wait on anything but another build.
-    public func read(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> String? {
+    public func read(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs? = nil) -> String? {
         lock.lock()
         defer { lock.unlock() }
-        let key = (generation: snapshot.generation, revision: inputs.revision)
+        let key = (generation: snapshot.generation, revision: inputs?.revision ?? 0)
         if let current, (key.generation, key.revision) < (current.generation, current.revision) {
             encodes += 1
-            return ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs)?.compact()
+            return ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs ?? PresentationInputs(snapshot))?.compact()
         }
         if current == nil || current! != key { entries.removeAll(keepingCapacity: true); current = key }
         let entry = Key(model: model.rawValue, arg: arg)
         if let hit = entries[entry] { return hit }
         encodes += 1
-        let json = ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs)?.compact()
+        let json = ReadModels.build(model, arg: arg, snapshot: snapshot, inputs: inputs ?? PresentationInputs(snapshot))?.compact()
         entries[entry] = .some(json)
         return json
     }

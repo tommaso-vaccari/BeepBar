@@ -86,14 +86,18 @@ public struct CourseRecordings: Sendable, Equatable {
 }
 
 public struct RecordingsSnapshot: Sendable, Equatable {
+    /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
+    public internal(set) var isEnabled = false
     public internal(set) var access = RecordingsAccess.off
     /// Why the last sign-in failed; not set when the user closed the window.
     public internal(set) var signInProblem: RecordingsProblem?
+    /// The archive's name of each course; a course that is not in it has no archive.
+    public internal(set) var keys: [Int64: RecmanCourseKey] = [:]
     public internal(set) var listings: [RecmanCourseKey: CourseRecordings] = [:]
     public internal(set) var study = RecordingsStudyState()
     /// The lessons added with a Webex link, and those found on the course pages.
     public internal(set) var added = ManualWebexLessons()
-    /// By `RecordingsStudyState.identity`. A recording that is not in it was never touched.
+    /// By `RecordingsStudyState.identity`. What is not in it is not known yet.
     public internal(set) var progress: [String: RecordingWatchEntry] = [:]
     /// The last counts of every course, also of those not listed in this launch.
     public internal(set) var summaries: [RecmanCourseKey: CourseWatchSummary] = [:]
@@ -101,10 +105,6 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var studyProblem: BilingualText?
     public internal(set) var canEditStudy = false
     public internal(set) var canAddLessons = false
-    /// Whether `progress` was read, so that a lecture without an entry can be called unwatched.
-    func knows(_ recording: RecmanRecording, in key: RecmanCourseKey) -> Bool {
-        listings[key].map { !$0.isCached && $0.seenIDs != nil } ?? false
-    }
 
     /// The archive recording with this identity, wherever it is known from.
     func recording(_ identity: String) -> RecmanRecording? {
@@ -112,17 +112,6 @@ public struct RecordingsSnapshot: Sendable, Equatable {
             if let found = listing.recordings?.first(where: { RecordingsStudyState.identity($0) == identity }) { return found }
         }
         return study.bookmarks.first { $0.id == identity }?.recording
-    }
-
-    /// An added lesson hides while the archive has the course's own recordings (`LinkedLessonVisibility`).
-    func visibleLessons(keys: [Int64: RecmanCourseKey]) -> ManualWebexLessons {
-        guard added.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else { return added }
-        return added.applyingVisibility { courseID in
-            let key = keys[courseID]
-            let listing = key.flatMap { listings[$0] }
-            return .init(hasKey: key != nil, recordings: listing?.recordings, isLoading: listing?.isLoading == true,
-                         hasProblem: listing?.problem != nil, storedTotal: key.flatMap { summaries[$0]?.total })
-        }
     }
 }
 
@@ -132,7 +121,8 @@ public enum RecordingsCommand: Sendable, Equatable {
     case setEnabled(Bool)
     /// «Accedi con Polimi».
     case signIn
-    /// Reads the lists of these courses again if they are old, the first one first. `force`: also the fresh ones.
+    /// Reads the lists of these courses again if they are old, the first one first; none means every selected course.
+    /// `force`: also the fresh ones.
     case refresh(courseIDs: [Int64], force: Bool)
     /// The list of a course has been on screen: nothing in it is new any more.
     case markSeen(courseID: Int64)

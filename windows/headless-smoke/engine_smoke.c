@@ -91,6 +91,9 @@ static void *const exported[] = {
     (void *)beepbar_organize_apply, (void *)beepbar_organize_close,
     (void *)beepbar_module_folders_open, (void *)beepbar_module_folders_preview, (void *)beepbar_module_folders_apply,
     (void *)beepbar_module_folders_delete_rule, (void *)beepbar_module_folders_close,
+    (void *)beepbar_recordings_set_enabled, (void *)beepbar_recordings_sign_in, (void *)beepbar_recordings_refresh,
+    (void *)beepbar_recordings_mark_seen, (void *)beepbar_recordings_set_done, (void *)beepbar_recordings_set_all_done,
+    (void *)beepbar_recordings_set_watchlisted, (void *)beepbar_recordings_add_lesson, (void *)beepbar_recordings_delete_lesson,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
     (void *)beepbar_recovery_retry, (void *)beepbar_recovery_abandon_moves, (void *)beepbar_root_confirm,
@@ -223,6 +226,22 @@ int main(int argc, char **argv) {
     beepbar_string_free(json);
 
     /* Module folders: the same. */
+    /* The recordings (#488): argument, then account. */
+    CHECK(beepbar_recordings_set_enabled(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_enabled(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_sign_in(engine) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_refresh(engine, -1, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_refresh(engine, 0, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_mark_seen(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_done(engine, NULL, 1, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_done(engine, "x", 1, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recordings_set_all_done(engine, 1, 3) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_set_watchlisted(engine, "x", -1, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_add_lesson(engine, NULL, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_recordings_delete_lesson(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_WATCHLIST, 0, &json) == BEEPBAR_OK && json != NULL);
+    beepbar_string_free(json);
+    json = NULL;
     CHECK(beepbar_module_folders_open(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_module_folders_open(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_module_folders_preview(engine, 1, " ") == BEEPBAR_E_INVALID_ARGUMENT);

@@ -81,6 +81,7 @@ final class PlainGate: @unchecked Sendable {
 /// report progress, fail it or return a result. `started` yields once per `synchronize` call.
 final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
     typealias Progress = @Sendable (SyncProgress) async -> Void
+    private var foundLinks: [Int64: RemoteCourseLinks]?
     typealias Script = @Sendable (SyncRunRequest, Progress) async throws -> SyncProgress
 
     struct Injected: Error {}
@@ -155,6 +156,8 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         return PendingChoiceCounts(conflicts: conflicts, remoteChanges: choices.count - conflicts, choices: choices)
     }
 
+    /// The links the next runs find on the course pages.
+    func setLinks(_ links: [Int64: RemoteCourseLinks]?) { lock.withLock { foundLinks = links } }
     func script(_ script: @escaping Script) { lock.withLock { self.script = script } }
     func failPrepare(with error: (any Error)?) { lock.withLock { prepareFailure = error } }
     func setPending(_ result: Result<PendingChoiceCounts, any Error>) { lock.withLock { pending = result } }
@@ -175,9 +178,10 @@ final class FakeSyncRunner: SyncRunner, @unchecked Sendable {
         if let failure { throw failure }
     }
 
-    func synchronize(_ request: SyncRunRequest, progress: @escaping Progress) async throws -> SyncProgress {
-        let script = lock.withLock { () -> Script in requestLog.append(request); return self.script }
+    func synchronize(_ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping Progress) async throws -> SyncProgress {
+        let (script, found) = lock.withLock { () -> (Script, [Int64: RemoteCourseLinks]?) in requestLog.append(request); return (self.script, foundLinks) }
         startedContinuation.yield()
+        if let found { await links(found) }
         return try await script(request, progress)
     }
 

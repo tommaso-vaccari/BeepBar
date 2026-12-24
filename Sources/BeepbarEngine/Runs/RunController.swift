@@ -177,7 +177,8 @@ extension BeepbarEngine {
             let request = SyncRunRequest(
                 rootID: rootID, rootPath: rootPath, token: token, targets: targets, platformName: courseSite.platformName,
                 mode: runtime.trigger == .automatic ? .automatic : .manual, networkAccess: runtime.networkAccess)
-            let result = try await runner.synchronize(request, progress: progressSink(relay, operationID: operationID))
+            let result = try await runner.synchronize(
+                request, links: linkSink(operationID), progress: progressSink(relay, operationID: operationID))
             await completeSync(operationID, runner: runner, rootID: rootID, progress: result, only: only)
         } catch is CancellationError {
             cancelledSync(operationID)
@@ -315,6 +316,21 @@ extension BeepbarEngine {
             guard let update = relay.accept(progress) else { return }
             await self?.progressAccepted(update, relay: relay, operationID: operationID)
         }
+    }
+
+    /// The recordings a course publishes as links on its page: the run's own requests returned them (#488).
+    /// Worked out on the run's task. Dropped once the run was superseded, so never kept for another account.
+    private nonisolated func linkSink(_ operationID: UUID) -> SyncRunner.LinkSink {
+        return { [weak self] links in
+            let lessons = WeBeepLinkedRecordings.lessons(byCourse: links)
+            let complete = Set(links.filter(\.value.isComplete).keys)
+            await self?.linksFound(lessons, complete: complete, operationID: operationID)
+        }
+    }
+
+    private func linksFound(_ lessons: [ManualWebexLesson], complete: Set<Int64>, operationID: UUID) {
+        guard state.sync.activeOperationID == operationID, !state.isShutDown, let stamp = runtime.stamp, isCurrent(stamp) else { return }
+        adoptLinkedLessons(lessons, coursesRead: complete)
     }
 
     private func progressAccepted(_ update: SyncProgress, relay: ProgressRelay, operationID: UUID) {

@@ -88,7 +88,7 @@ extension EngineFactory {
             // User-only from creation: later private-directory calls leave an existing folder as it is.
             try PrivateFile.ensureDirectory(appURL)
             try FileManager.default.createDirectory(at: logURL, withIntermediateDirectories: true)
-            return try EngineEnvironment.production(appData: appURL, logs: logURL, credentials: DPAPICredentialStore(directory: appURL))
+            return try EngineEnvironment.production(appData: appURL, logs: logURL, credentials: DPAPICredentialStore(directory: appURL), recordingsSession: DPAPIRecordingsSession(directory: appURL).storage)
         }
 #else
         // Not available in this build (contract E_UNSUPPORTED). Explicit, never a silent null.
@@ -173,7 +173,6 @@ public func beepbarEngineRead(_ engine: UnsafeMutableRawPointer?, _ model: Int32
     guard let readModel = ReadModelID(rawValue: model) else { return EngineStatus.notFound.rawValue }
     let argumentValid = readModel == .course ? arg > 0 : arg == 0
     guard argumentValid else { return EngineStatus.invalidArgument.rawValue }
-    // Lessons, news and recordings have no engine source yet, so the presentation inputs are empty.
     guard let json = handle.readModels.read(readModel, arg: arg, snapshot: handle.engine.snapshot()) else {
         // Only COURSE builds nothing: no such course in the list.
         return (readModel == .course ? EngineStatus.notFound : EngineStatus.internalError).rawValue

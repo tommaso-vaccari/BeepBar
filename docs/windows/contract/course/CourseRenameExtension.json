@@ -125,5 +125,17 @@
       "text": "Conferma prima il cambio di estensione."
     },
     "undo": null
+  },
+  "recordings": {
+    "isEnabled": false,
+    "access": "off",
+    "hasArchive": false,
+    "isListed": false,
+    "isLoading": false,
+    "problem": null,
+    "updatedAt": null,
+    "canAddLessons": false,
+    "canMarkAll": false,
+    "allDone": false
   }
 }

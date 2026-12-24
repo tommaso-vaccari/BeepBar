@@ -3,7 +3,7 @@ import Foundation
 
 /// The numeric ids of `docs/windows-c-api.md` (fixed, append-only).
 public enum ReadModelID: Int32, CaseIterable, Sendable {
-    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications, organize, moduleFolders, root
+    case home = 1, courses, course, news, settings, tray, syncStatus, account, pendingChoices, tour, notifications, organize, moduleFolders, root, watchlist
 
     /// The directory and schema name under `docs/windows/contract`.
     public var name: String {
@@ -22,6 +22,7 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
         case .organize: "organize"
         case .moduleFolders: "moduleFolders"
         case .root: "root"
+        case .watchlist: "watchlist"
         }
     }
 }
@@ -58,6 +59,7 @@ public enum ReadModels {
         case .organize: organize(snapshot)
         case .moduleFolders: moduleFolders(snapshot)
         case .root: root(snapshot)
+        case .watchlist: watchlist(snapshot)
         }
     }
 
@@ -76,6 +78,7 @@ public enum ReadModels {
             ("onboardingCompleted", .bool(v.onboardingCompleted)),
             ("credentialExpired", .bool(v.credentialExpired)),
             ("enabledCourseIds", .array(v.enabledCourses.sorted().map { .int($0) })),
+            ("recordings", recordingsSettings(s)),
         ])
     }
 
@@ -333,6 +336,7 @@ public enum ReadModels {
             ("targetLessonId", .string(target?.id)), ("markTargetLessonId", .string(markTarget?.id)),
             ("lessons", .array(ordered.map { lessonJSON($0, gated: true) })),
             ("files", .array(files.map(materialJSON))), ("materials", materialsStatus(id, s)),
+            ("recordings", courseRecordings(id, s, ordered)),
         ])
     }
 

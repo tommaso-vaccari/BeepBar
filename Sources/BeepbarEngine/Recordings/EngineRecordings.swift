@@ -48,6 +48,10 @@ extension BeepbarEngine {
     /// Every publish: the recordings on screen are always those of the account, the site and the switch as they stand.
     func reconcileRecordings() {
         guard platform.recordings != nil else { return }
+        defer {
+            state.recordings.isEnabled = areRecordingsOn
+            if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
+        }
         let identity = wantedRecordingsIdentity
         guard identity != recordingsRuntime.identity else { return }
         stopRecordingsWork()
@@ -60,11 +64,14 @@ extension BeepbarEngine {
         loadStudy(owner: identity.owner)
     }
 
+    private var areRecordingsOn: Bool {
+        courseSite.id == MoodleSite.polimi.id && state.account.state != .notConnected && platform.settings.value(RecordingsKey.enabled) != .bool(false)
+    }
+
     /// `nil` until Moodle has vouched for the account in this process: nothing personal is read or written for nobody.
     /// `account.userID` is not enough, it can still name the previous person.
     private var wantedRecordingsIdentity: RecordingsIdentity? {
-        guard courseSite.id == MoodleSite.polimi.id, let owner = validatedIdentity.map({ Int($0.owner.userID) }),
-              platform.settings.value(RecordingsKey.enabled) != .bool(false) else { return nil }
+        guard areRecordingsOn, let owner = validatedIdentity.map({ Int($0.owner.userID) }) else { return nil }
         return RecordingsIdentity(owner: owner, site: courseSite.id)
     }
 
@@ -180,7 +187,7 @@ extension BeepbarEngine {
         case .setEnabled: break
         case .signIn: return beginRecordingsSignIn()
         case .refresh(let ids, let force):
-            let keys = ids.compactMap { recordingsKeys[$0] }
+            let keys = ids.isEmpty ? selectedArchives : ids.compactMap { recordingsKeys[$0] }
             guard state.recordings.access != .signingIn else { return .rejected(.busy) }
             enqueueRecordings(keys, force: force)
         case .markSeen(let id):
@@ -237,6 +244,8 @@ extension BeepbarEngine {
         return recordingsRuntime.keys.keys
     }
 
+    private var selectedArchives: [RecmanCourseKey] { state.courses.courses.filter(\.isEnabled).compactMap { recordingsKeys[$0.id] } }
+
     // MARK: Session
 
     private func beginRecordingsSignIn() -> CourseOutcome {
@@ -266,7 +275,7 @@ extension BeepbarEngine {
         state.recordings.access = .ready
         await saveRecordingsSession(browser, epoch: epoch)
         guard epoch == recordingsRuntime.epoch else { return }
-        queueRecordings(state.courses.courses.filter(\.isEnabled).compactMap { recordingsKeys[$0.id] }, force: true)
+        queueRecordings(selectedArchives, force: true)
         publish([.recordings], rejection: nil)
         await drainRecordings(epoch: epoch)
     }
@@ -351,7 +360,7 @@ extension BeepbarEngine {
         case .completed, .serviceFailure(.serviceUnavailable), .serviceFailure(.incompatibleResponse): break
         default: return
         }
-        enqueueRecordings(state.courses.courses.filter(\.isEnabled).compactMap { recordingsKeys[$0.id] }, force: trigger == .manual)
+        enqueueRecordings(selectedArchives, force: trigger == .manual)
     }
 
     /// Also when a page that shows them appears.
@@ -488,7 +497,7 @@ extension BeepbarEngine {
         let now = platform.clock.now()
         state.recordings.listings[key] = CourseRecordings(
             recordings: recordings, seenIDs: snapshot.seen, isLoading: recordingsRuntime.queue.contains(key), updatedAt: now)
-        for recording in recordings { state.recordings.progress[RecordingsStudyState.identity(recording)] = snapshot.progress[recording.id] }
+        for recording in recordings { state.recordings.progress[RecordingsStudyState.identity(recording)] = snapshot.progress[recording.id] ?? .untouched }
         if let cacheEpoch { recordingsCache()?.store(recordings, for: key, updatedAt: now, owner: identity.owner, site: identity.site, epoch: cacheEpoch) }
         updateSummary(key)
         _ = changeStudy { $0.reconcile(recordings, for: key) }
@@ -553,7 +562,7 @@ extension BeepbarEngine {
         // A list of the last launch can lack lectures: «all» must be all of them.
         guard let listing = state.recordings.listings[key], !listing.isCached, let recordings = listing.recordings else { return .rejected(.state) }
         write(recordings, in: key, done: done) { engine in
-            let ids = Set(engine.state.recordings.visibleLessons(keys: engine.recordingsKeys).recordings(courseID: courseID).map(\.id))
+            let ids = Set(engine.state.recordings.visibleLessons.recordings(courseID: courseID).map(\.id))
             guard !ids.isEmpty else { return }
             _ = engine.changeAdded { lessons in
                 for var lesson in lessons.lessons where ids.contains(lesson.id) {
@@ -576,7 +585,7 @@ extension BeepbarEngine {
             }
             guard engine.isCurrent(history, owner) else { return }
             engine.recordingsRuntime.revision += 1
-            for (recording, result) in zip(recordings, results) { engine.state.recordings.progress[RecordingsStudyState.identity(recording)] = result.entry }
+            for (recording, result) in zip(recordings, results) { engine.state.recordings.progress[RecordingsStudyState.identity(recording)] = result.entry ?? .untouched }
             engine.updateSummary(key)
             if done {
                 engine.dropCompletedNext(recordings, in: key)
@@ -666,6 +675,14 @@ extension BeepbarEngine {
         platform.settings.set(.data(data), for: RecordingsKey.added(owner))
         state.recordings.added = updated
         return CourseOutcome()
+    }
+
+    /// The recordings a sync found linked on the course pages. Refused, so dropped, while the recordings are off.
+    func adoptLinkedLessons(_ found: [ManualWebexLesson], coursesRead: Set<Int64>) {
+        guard !found.isEmpty || !coursesRead.isEmpty else { return }
+        let before = state.recordings
+        _ = changeAdded { $0.adopt(found, coursesRead: coursesRead) }
+        if state.recordings != before { publish([.recordings], rejection: nil) }
     }
 
     private func addedLesson(_ identity: String) -> ManualWebexLesson? {

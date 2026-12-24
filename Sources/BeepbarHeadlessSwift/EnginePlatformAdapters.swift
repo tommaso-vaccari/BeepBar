@@ -4,6 +4,9 @@
 import BeepbarCore
 import BeepbarEngine
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Wall clock. `sleep` honours cancellation through Task.sleep and returns at once for a past deadline.
 struct SystemEngineClock: EngineClock {
@@ -20,11 +23,20 @@ struct SystemEngineClock: EngineClock {
 extension EngineEnvironment {
     /// Portable, so every platform compiles it; only the credential store differs (DPAPI on Windows).
     /// Opens the sync database (`sync.sqlite` in `appData`) and nothing on the network.
-    static func production(appData: URL, logs: URL, credentials: any CredentialStore) throws -> EngineEnvironment {
+    static func production(appData: URL, logs: URL, credentials: any CredentialStore, recordingsSession: RecmanSessionVault.Storage?) throws -> EngineEnvironment {
         let database = try SyncDatabase(url: appData.appendingPathComponent("sync.sqlite", isDirectory: false))
         let services = EngineRootServices(database: database)
+        let log = EngineFileLog(directory: logs)
+        var recordings: (@Sendable (HostedPages) -> RecordingsPlatform)?
+        if let recordingsSession {
+            recordings = { pages in
+                RecordingsPlatform(
+                    makeBrowser: { RecmanSession(makePage: { pages.makePage() }, transport: NoPlaybackTransport(), clock: SystemEngineClock(), log: log) },
+                    session: recordingsSession, listings: RecordingsListingCache.fileStorage(directory: { appData }), historyDirectory: { appData })
+            }
+        }
         return EngineEnvironment(
-            clock: SystemEngineClock(), log: EngineFileLog(directory: logs),
+            clock: SystemEngineClock(), log: log,
             network: HostNetworkStatus(), power: HostPowerStatus(),
             credentials: credentials, settingsFile: PrivateSettingsFile(directory: appData),
             accountValidator: { WeBeepAPIClient(policy: $0.serverPolicy) },
@@ -36,8 +48,14 @@ extension EngineEnvironment {
                     apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
             },
             materials: services.materials(), courseFolders: { services.folders(apiClient: WeBeepAPIClient(policy: $0.serverPolicy)) },
-            database: database)
+            database: database,
+            recordings: recordings)
     }
+}
+
+/// Playback comes later (#488): until then nothing asks Webex for a stream.
+private struct NoPlaybackTransport: WebexHTTPTransport {
+    func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse { throw RecmanBrowserError.playbackUnavailable }
 }
 
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped

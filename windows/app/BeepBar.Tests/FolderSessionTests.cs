@@ -87,6 +87,52 @@ public sealed class FolderSessionTests : IDisposable
         Assert.Equal("La cartella è cambiata.", _session.Notice!.Detail);
     }
 
+    private void Failure(string? reason)
+    {
+        Put(Model.Courses, "courses", "Loading", courses => courses["rootError"] = reason);
+        _session.Published(EngineEventKind.Courses);
+    }
+
+    [Fact]
+    public void A_confirmed_question_does_not_come_back_while_the_folder_is_being_taken()
+    {
+        _session.WindowShown();
+        Root("Confirm");
+        _session.Answer(Dialog.Id, FolderAnswer.Confirm);
+        Failure("La cartella è cambiata.");
+        _session.Answer(Dialog.Id, FolderAnswer.Confirm);
+        Failure(null); // the engine tries again
+        Assert.Null(_session.Dialog);
+        _session.WindowClosed();
+        _session.WindowShown();
+        Assert.Null(_session.Dialog);
+        Failure("La cartella è cambiata.");
+        Assert.Equal("La cartella è cambiata.", Dialog.Problem);
+    }
+
+    [Fact]
+    public void After_a_confirmation_the_next_picked_folder_is_asked_about()
+    {
+        _session.WindowShown();
+        Root("Confirm");
+        _session.Answer(Dialog.Id, FolderAnswer.Confirm);
+        _session.FolderPicked();
+        Root("Confirm", root => root["prompt"]!["confirmationId"] = 4);
+        Assert.NotNull(_session.Dialog);
+    }
+
+    [Fact]
+    public void A_question_cancelled_and_then_confirmed_says_why_it_failed()
+    {
+        _session.WindowShown();
+        Root("Confirm");
+        _session.Answer(Dialog.Id, null);
+        _session.Ask();
+        _session.Answer(Dialog.Id, FolderAnswer.Confirm);
+        Failure("La cartella è cambiata.");
+        Assert.Equal("La cartella è cambiata.", Dialog.Problem);
+    }
+
     [Fact]
     public void Another_folder_cancelled_while_the_one_in_use_works_is_forgotten()
     {

@@ -422,6 +422,7 @@ internal static partial class ParityHarness
         window = null;
         string[] args = Environment.GetCommandLineArgs();
         if (Value("--parity") is not { } board || !Pages.TryGetValue(board, out var page)) return false;
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("it-IT"); // the numbers of the boards, whatever the region of the computer
         if (Value("--snapshot") is not { } snapshot || !snapshot.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine("--parity requires --snapshot with a PNG file path.");

@@ -157,6 +157,8 @@ enum RecordingsKey {
     static let listingsDeletionPending = prefix + "recordings-listing-cache-deletion-pending.v1"
     static let sessionDiscarded = prefix + "recordings-session-discarded.v1"
     static let historyNamespace = prefix + "recordings-history-namespace.v2"
+    /// The files of a forgotten history are still to delete (the Mac's `studyDeletionPendingKey`).
+    static let historyDeletionPending = prefix + "study-deletion-pending.v1"
     /// Where the student stopped in each lecture.
     static let resume = prefix + "recordings-resume.v1"
     static let summaries = prefix + "recordings-watch-summary.v1"

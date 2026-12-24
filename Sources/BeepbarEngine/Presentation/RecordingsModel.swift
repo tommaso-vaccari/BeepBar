@@ -14,6 +14,7 @@ extension PresentationInputs {
         polimiSignInNeeded = r.access == .needsSignIn
         let added = r.visibleLessons
         let marked = Set(r.study.bookmarks.map(\.id))
+        let addedCounts = added.summaries()
         for course in s.courses.courses {
             let key = r.keys[course.id]
             let listing = key.flatMap { r.listings[$0] }
@@ -25,6 +26,18 @@ extension PresentationInputs {
                 watchSummaries[course.id] = r.summaries[key]
             }
             let numbers = RecmanPresentation.numbers(archive ?? [])
+            let counted = key.flatMap { r.summaries[$0] }
+            if key != nil, counted == nil, course.isEnabled { trayUnknown.insert(course.id) }
+            if let counts = addedCounts[course.id].map({ counted?.including($0) ?? $0 }) ?? counted {
+                // The saved one is checked again before it is offered (4.0.x `validatedNext`).
+                let next = counts.next.flatMap { next in
+                    key == RecmanCourseKey(courseCode: next.courseCode, academicYear: next.academicYear)
+                        && RecmanURLPolicy.previewTransferID(next.previewURL) == next.id ? next : nil
+                }
+                trayLessons[course.id] = TrayLessons(
+                    toWatch: max(0, counts.total - counts.done), minutes: counts.remainingMinutes, new: counts.newCount ?? 0,
+                    nextID: next.map(RecordingsStudyState.identity), nextNumber: next.flatMap { numbers[$0.id] }, nextTitle: next.map(RecmanPresentation.title))
+            }
             lessons += (archive ?? []).map { Self.lesson($0, courseID: course.id, number: numbers[$0.id], r, isMarked: marked.contains(RecordingsStudyState.identity($0))) }
             lessons += added.recordings(courseID: course.id).map {
                 Self.lesson($0, courseID: course.id, number: nil, r, isMarked: added.lesson(id: $0.id)?.isWatchlisted == true)

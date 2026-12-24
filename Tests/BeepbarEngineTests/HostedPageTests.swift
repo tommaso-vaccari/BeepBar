@@ -52,6 +52,17 @@ import Testing
         pages.attach { host.note($0, $1, $2) }
     }
 
+    /// A host that is there but never answers.
+    @Test func aQuestionWithoutAnAnswerEnds() async {
+        let pages = HostedPages(sleep: { _ in })
+        pages.attach { _, _, _ in }
+        let page = await silentPage(pages)
+        #expect(await page.cookies().isEmpty)
+        await page.setCookies([HTTPCookie(properties: [.name: "a", .value: "b", .domain: ".polimi.it", .path: "/"])!])
+    }
+
+    @PageActor private func silentPage(_ pages: HostedPages) -> HostedPage { pages.makePage() as! HostedPage }
+
     @PageActor private func open() -> HostedPage {
         let page = pages.makePage() as! HostedPage
         page.delegate = delegate

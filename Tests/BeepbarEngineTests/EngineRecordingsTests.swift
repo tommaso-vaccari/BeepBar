@@ -86,6 +86,15 @@ struct EngineRecordingsTests {
     private final class Box: @unchecked Sendable {
         private let lock = NSLock()
         private var data: Data?
+        private var refusesDeletion = false
+        /// A file another program holds open.
+        var isLocked: Bool { get { lock.withLock { refusesDeletion } } set { lock.withLock { refusesDeletion = newValue } } }
+        func delete() throws {
+            try lock.withLock {
+                if refusesDeletion { throw CocoaError(.fileWriteNoPermission) }
+                data = nil
+            }
+        }
         var value: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
     }
 
@@ -102,8 +111,8 @@ struct EngineRecordingsTests {
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.value }, save: { session.value = $0 }, delete: { session.value = nil }),
-                listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { listings.value = nil }),
+                session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }),
+                listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
@@ -367,6 +376,46 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// One time limit after a sync is noise; three in a row, or one the user asked for, are not.
+    @Test func afterASyncPolimiNotAnsweringIsSaidFromTheThirdTime() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answer(Self.key, .failure(.unavailable))
+            for expected in [nil, nil, RecordingsProblem.unavailable] {
+                await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: .manual)
+                await engine.settleRecordings()
+                #expect(engine.snapshot().recordings.listings[Self.key]?.problem == expected)
+                #expect(engine.snapshot().recordings.listings[Self.key]?.isLoading == false)
+            }
+            setup.archive.answer(Self.key, .success([Self.lecture("a")]))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            setup.archive.answer(Self.key, .failure(.unavailable))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.problem == .unavailable)
+        }
+    }
+
+    /// The network can have become a metered one while the sync ran.
+    @Test func anAutomaticRefreshLooksAtTheNetworkAsItIsNow() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.install.fakes.clock.advance(by: 3_600)
+            #expect(engine.submit(.updateSettings([.dataSaver(true)])) == .ok)
+            #expect(await run(.markSeen(courseID: 1), engine, recorder) == nil)
+            setup.archive.clear()
+            setup.install.fakes.network.update(reachable: true, constraint: .metered)
+            await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: .automatic)
+            await engine.settleRecordings()
+            #expect(setup.archive.seen.isEmpty)
+            setup.install.fakes.network.update(reachable: true, constraint: .none)
+            await engine.refreshRecordings(after: .completed(conflicts: 0, failures: 0), trigger: .automatic)
+            await engine.settleRecordings()
+            #expect(setup.archive.seen.contains("list 058167"))
+        }
+    }
+
     @Test func polimiNotAnsweringEndsTheRound() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
@@ -400,6 +449,47 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
             let state = engine.snapshot().recordings
             #expect(state.study.bookmarks.map(\.id) == [Self.identity("a")] && state.progress.values.allSatisfy { $0 == .untouched })
+        }
+    }
+
+    /// Nobody may ever switch them on again: the next launch finishes what could not be deleted.
+    @Test func whatCouldNotBeDeletedGoesAtTheNextLaunch() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            let pending = [RecordingsKey.sessionDiscarded, RecordingsKey.listingsDeletionPending, RecordingsKey.historyDeletionPending]
+            let (engine, recorder) = await signedIn(setup)
+            #expect(setup.session.value != nil && setup.listings.value != nil)
+            (setup.session.isLocked, setup.listings.isLocked) = (true, true)
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(setup.session.value != nil && setup.listings.value != nil)
+            #expect(pending.map { settings.value($0) == .bool(true) } == [true, true, false])
+
+            // The history, cut off by the end of the process: a file of a namespace that is gone.
+            let left = setup.install.storeFolder.appendingPathComponent("recordings-seen-v2-\(UUID().uuidString).sqlite")
+            try Data("old".utf8).write(to: left)
+            settings.set(.bool(true), for: RecordingsKey.historyDeletionPending)
+            (setup.session.isLocked, setup.listings.isLocked) = (false, false)
+            let (second, _) = await setup.launch()
+            await second.settleRecordings()
+            #expect(setup.session.value == nil && setup.listings.value == nil && !FileManager.default.fileExists(atPath: left.path))
+            #expect(pending.allSatisfy { settings.value($0) == nil })
+        }
+    }
+
+    /// Another person signs in while the engine runs: nothing of the first one is on screen or on the disk.
+    @Test func anotherPersonSigningInFindsNothingOfTheFirst() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            setup.install.api.answer("B", userID: 22, .success(Self.courses))
+            setup.install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 22)))
+            _ = engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("B"), cookies: []))
+            await until(engine, recorder) { $0.access == .ready && $0.study.bookmarks.isEmpty }
+            await engine.settleRecordings()
+            let state = engine.snapshot().recordings
+            #expect(state.study.bookmarks.isEmpty && state.summaries.isEmpty && state.progress.isEmpty && state.listings.isEmpty)
+            #expect(setup.session.value == nil && setup.listings.value == nil)
         }
     }
 
@@ -468,6 +558,41 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.study.bookmarks.map(\.id) == [Self.identity("b")])
             #expect(await run(.setWatchlisted(lessonID: "2026:058167:nobody", courseID: 1, true), engine, recorder) == .notFound)
         }
+    }
+
+    /// The tick is saved after the next command: a newer choice for the lesson stands.
+    @Test func aNewerChoiceKeepsTheLessonOnTheWatchlist() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            await engine.tickThenKeep(Self.identity("a"))
+            await engine.settleRecordings()
+            let state = engine.snapshot().recordings
+            #expect(state.progress[Self.identity("a")]?.isCompleted == true && state.study.bookmarks.map(\.id) == [Self.identity("a")])
+        }
+    }
+
+    /// Before the first count nobody can say that all is seen; a saved count stands while the lists load.
+    @Test func theTrayCountsWithWhatWasSaved() {
+        func tray(_ edit: (inout RecordingsSnapshot) -> Void) -> String {
+            var s = Fx.recordings(.english, edit)
+            s.sync.phase = .synced(SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0, unchanged: 1, preservedLocal: 0, conflicts: 0, failures: 0))
+            return ReadModels.build(.tray, snapshot: s, inputs: PresentationInputs(s))!.compact()
+        }
+        let nothing = tray { r in (r.listings, r.progress, r.added) = ([:], [:], ManualWebexLessons()) }
+        #expect(!nothing.contains("caughtup") && nothing.contains("\"toWatchTotal\":0"))
+        let saved = tray { r in
+            r.listings[Self.key]?.isCached = true
+            r.progress = [:]
+            r.added = ManualWebexLessons()
+            r.summaries[Self.key] = CourseWatchSummary(done: 38, total: 40, remainingMinutes: 180, unknownDurationCount: 0, next: r.listings[Self.key]?.recordings?[1])
+        }
+        #expect(saved.contains("\"toWatchTotal\":2") && saved.contains("Gradient descent") && !saved.contains("caughtup"))
+        let done = tray { r in
+            r.added = ManualWebexLessons()
+            r.summaries[Self.key] = CourseWatchSummary(done: 40, total: 40, remainingMinutes: 0, unknownDurationCount: 0)
+        }
+        #expect(done.contains("caughtup"))
     }
 
     @Test func addedLessonsAreCheckedKeptAndDeleted() async throws {
@@ -556,14 +681,41 @@ struct EngineRecordingsTests {
             // A real browser ends what it was asked when it is closed.
             gate.open()
             await recorder.wait(for: .shutdownReady, generation: 0)
-            #expect(engine.snapshot().isShutDown && setup.archive.seen.last == "close")
+            // The list may be asked of it while it goes: the two run side by side.
+            #expect(engine.snapshot().isShutDown && setup.archive.seen.contains("close"))
+        }
+    }
+
+    /// A lecture ticked right before the app quits is also seen: one write asks for the other.
+    @Test func shutdownWaitsForWhatATickWrites() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answer(Self.key, .success(["a", "b", "c", "d"].map { Self.lecture($0) }))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await until(engine, recorder) { $0.summaries[Self.key]?.newCount == 1 }
+            await engine.settleRecordings()
+            #expect(engine.submit(.recordings(.setDone(lessonID: Self.identity("d"), true, leavesWatchlist: false))) == .ok)
+            engine.requestShutdown()
+            await recorder.wait(for: .shutdownReady, generation: 0)
+            let state = engine.snapshot().recordings
+            #expect(state.listings[Self.key]?.seenIDs?.contains("d") == true && state.summaries[Self.key]?.newCount == nil)
+            #expect(state.summaries[Self.key]?.done == 1)
         }
     }
 
     @Test func storedNamesNeverChange() {
+        #expect(RecordingsKey.historyDeletionPending == "io.github.tvaccari.beepbar.study-deletion-pending.v1")
         #expect(RecordingsKey.study(7) == "io.github.tvaccari.beepbar.recordings-study.v1.7")
         #expect(RecordingsKey.added(7) == "io.github.tvaccari.beepbar.recordings-manual.v1.7")
         #expect(RecordingsKey.summaries == "io.github.tvaccari.beepbar.recordings-watch-summary.v1")
         #expect(RecordingsKey.enabled == "io.github.tvaccari.beepbar.recordings-enabled.v1")
+    }
+}
+
+private extension BeepbarEngine {
+    /// In one turn of the actor: the tick cannot have been saved in between.
+    func tickThenKeep(_ identity: String) {
+        _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: true))
+        _ = perform(.setWatchlisted(lessonID: identity, courseID: 1, true))
     }
 }

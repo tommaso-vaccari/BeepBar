@@ -80,7 +80,19 @@ enum Fx {
         inputs.lessons = lessons
         inputs.recordingsEnabled = true
         inputs.lastSyncAt = ago(2)
+        count(&inputs)
         return inputs
+    }
+
+    /// The tray's counts, as the saved summaries of these lessons would give them.
+    static func count(_ inputs: inout PresentationInputs) {
+        inputs.trayLessons = Dictionary(grouping: inputs.lessons, by: \.courseID).mapValues { lessons in
+            let ordered = lessons.sorted(by: ReadModels.lessonOrder)
+            let left = ordered.filter { !$0.isDone }
+            let next = left.first { $0.fraction > 0 } ?? left.first
+            return TrayLessons(toWatch: left.count, minutes: ReadModels.minutesLeft(ordered), new: left.count { $0.isNew },
+                               nextID: next?.id, nextNumber: next?.number, nextTitle: next?.title)
+        }
     }
 
     static var pendingHomeInputs: PresentationInputs {
@@ -306,6 +318,7 @@ enum Fx {
         for (name, phase, editSnapshot, editInputs) in states {
             var inputs = homeInputs
             editInputs(&inputs)
+            count(&inputs)
             let s = snapshot(phase: phase, edit: editSnapshot)
             out.append(entry(.tray, name, s, inputs))
             out.append(entry(.syncStatus, name, s, inputs))

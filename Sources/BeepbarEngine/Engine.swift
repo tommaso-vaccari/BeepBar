@@ -511,6 +511,7 @@ public actor BeepbarEngine {
         intake.beginWork()
         launchBox.set(Task { [weak self, intake] in
             defer { intake.endWork() }
+            await self?.retryRecordingsDeletions()
             await self?.launchCourses()
             await self?.restoreSyncResult()
         })

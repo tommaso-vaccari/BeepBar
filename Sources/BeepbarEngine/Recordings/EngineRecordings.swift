@@ -45,12 +45,23 @@ struct RecordingsRuntime {
     var streams: UInt64 = 0
     var links = PlayerLinkMemory(capacity: 32)
     var email: PolimiEmail?
+    /// Lists only a sync waits for: when Polimi does not answer, nobody is told at once.
+    var quiet: Set<RecmanCourseKey> = []
+    /// Refreshes of that kind in a row that Polimi did not answer.
+    var unanswered = 0
+    /// The network is being asked whether an automatic refresh may go on.
+    var followUp: Task<Void, Never>?
+    /// The lessons a tick will take off the Watchlist once it is saved, unless the user chooses again meanwhile.
+    var removals: [String: UInt64] = [:]
+    var lastRemoval: UInt64 = 0
     var keys: (courses: [RemoteCourseSummary], keys: [Int64: RecmanCourseKey]) = ([], [:])
 }
 
 extension BeepbarEngine {
     /// A list younger than this is not asked for again (4.0.x `freshness`).
     static let recordingsFreshness: TimeInterval = 300
+    /// From which refresh in a row that nobody asked for the page says that Polimi does not answer (4.0.x `automaticFailuresBeforeBanner`).
+    static let recordingsQuietFailures = 3
 
     // MARK: Identity
 
@@ -68,6 +79,7 @@ extension BeepbarEngine {
         recordingsRuntime.playback = nil
         recordingsRuntime.links.removeAll()
         recordingsRuntime.email = nil
+        (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
         recordingsRuntime.identity = identity
         recordingsRuntime.cacheLoaded = false
         guard let identity else { return }
@@ -131,17 +143,28 @@ extension BeepbarEngine {
 
     func stopRecordings() async {
         leavePlayback()
+        recordingsRuntime.followUp?.cancel()
         stopRecordingsWork()
         await settleRecordings()
     }
 
     /// Returns when nothing asked for so far is going on any more.
     func settleRecordings() async {
+        await recordingsRuntime.followUp?.value
         while let worker = recordingsRuntime.worker { await worker.value }
         await recordingsRuntime.retired?.value
         await recordingsRuntime.closing?.value
-        await recordingsRuntime.writes?.value
-        await recordingsRuntime.cleanup?.value
+        // One write can ask for another: what is done is also seen.
+        var last: Task<Void, Never>?
+        while let write = recordingsRuntime.writes, write != last {
+            await write.value
+            last = write
+        }
+        last = nil
+        while let cleanup = recordingsRuntime.cleanup, cleanup != last {
+            await cleanup.value
+            last = cleanup
+        }
         await recordingsRuntime.vault?.settle()
         await recordingsRuntime.cache?.settle()
     }
@@ -165,30 +188,70 @@ extension BeepbarEngine {
         let namespace = UUID()
         let previous = recordingsHistory()
         settings.set(.string(namespace.uuidString), for: RecordingsKey.historyNamespace)
+        settings.set(.bool(true), for: RecordingsKey.historyDeletionPending)
         previous?.invalidate()
         let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         recordingsRuntime.history = current
         if let owner { forgetAddedProgress(owner: owner) }
         discardRecordingsSession()
         discardCachedListings()
-        let log = platform.log
+        deleteObsoleteHistory(after: previous, keeping: current)
+    }
+
+    /// At launch: what a deletion that failed, or was cut off by the end of the process, left on the disk (4.0.x, #200).
+    /// Nobody may ever sign in again to have it done later.
+    func retryRecordingsDeletions() {
+        guard platform.recordings != nil else { return }
+        let settings = platform.settings
+        if settings.value(RecordingsKey.sessionDiscarded) == .bool(true), let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
+        if settings.value(RecordingsKey.listingsDeletionPending) == .bool(true) { discardCachedListings() }
+        if settings.value(RecordingsKey.historyDeletionPending) == .bool(true), let history = recordingsHistory() {
+            deleteObsoleteHistory(after: nil, keeping: history)
+        }
+    }
+
+    /// Each deletion after the one before. Its flag goes only once the files are gone.
+    private func cleanUpRecordings(_ work: @escaping @Sendable (isolated BeepbarEngine) async -> Void) {
         let earlier = recordingsRuntime.cleanup
         intake.beginWork()
-        recordingsRuntime.cleanup = Task { [intake] in
+        recordingsRuntime.cleanup = Task { [weak self, intake] in
             defer { intake.endWork() }
             await earlier?.value
+            guard let self else { return }
+            await work(self)
+        }
+    }
+
+    private func deleteObsoleteHistory(after previous: RecordingsSeenHistory?, keeping current: RecordingsSeenHistory) {
+        cleanUpRecordings { engine in
+            // Its files are obsolete too: what fails here is tried again below.
             try? await previous?.invalidateAndDelete()
-            do { try await current.removeObsoleteFiles() } catch { log.log(.error, "obsolete recording history not deleted") }
+            do { try await current.removeObsoleteFiles() } catch { return engine.platform.log.log(.error, "obsolete recording history not deleted") }
+            guard engine.recordingsRuntime.history === current else { return }
+            engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending)
         }
     }
 
     private func discardRecordingsSession() {
-        _ = recordingsVault()?.discard()
+        guard let vault = recordingsVault() else { return }
+        confirmDiscard(vault.discard(), of: vault)
+    }
+
+    private func confirmDiscard(_ deletion: Task<RecmanSessionVault.DeleteOutcome, Never>, of vault: RecmanSessionVault) {
+        let epoch = vault.epoch
+        cleanUpRecordings { engine in
+            let outcome = await deletion.value
+            if case .failed(let type) = outcome { engine.platform.log.log(.error, "saved Polimi session not deleted: \(type)") }
+            // A newer discard has a deletion of its own.
+            if outcome == .deleted, vault.epoch == epoch { engine.platform.settings.set(nil, for: RecordingsKey.sessionDiscarded) }
+        }
     }
 
     private func discardCachedListings() {
-        let settings = platform.settings
-        recordingsCache()?.discard { deleted in if deleted { settings.set(nil, for: RecordingsKey.listingsDeletionPending) } }
+        let (settings, log) = (platform.settings, platform.log)
+        recordingsCache()?.discard { deleted in
+            if deleted { settings.set(nil, for: RecordingsKey.listingsDeletionPending) } else { log.log(.error, "saved recording lists not deleted") }
+        }
     }
 
     private func recordingsVault() -> RecmanSessionVault? {
@@ -341,7 +404,7 @@ extension BeepbarEngine {
     private func savedRecordingsCookies(epoch: UInt64) async -> [HTTPCookie] {
         guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return [] }
         if platform.settings.value(RecordingsKey.sessionDiscarded) == .bool(true) {
-            _ = vault.discard()
+            discardRecordingsSession()
             return []
         }
         let outcome = await vault.load(now: platform.clock.now()).value
@@ -352,7 +415,7 @@ extension BeepbarEngine {
             platform.log.log(.error, "saved Polimi session not readable")
             return []
         case .undecodable:
-            _ = vault.discard()
+            discardRecordingsSession()
             return []
         case .session(let saved):
             guard saved.ownerUserID == owner else {
@@ -400,13 +463,32 @@ extension BeepbarEngine {
         case .completed, .serviceFailure(.serviceUnavailable), .serviceFailure(.incompatibleResponse): break
         default: return
         }
-        enqueueRecordings(selectedArchives, force: trigger == .manual)
+        guard trigger == .automatic, state.settings.dataSaver else {
+            return enqueueRecordings(selectedArchives, force: trigger == .manual, quiet: true)
+        }
+        // The network can have changed while the run went.
+        guard let identity = recordingsRuntime.identity, state.recordings.access == .ready else { return }
+        let network = platform.network
+        recordingsRuntime.followUp?.cancel()
+        intake.beginWork()
+        recordingsRuntime.followUp = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            let now = await network.current()
+            guard !Task.isCancelled else { return }
+            await self?.refreshRecordings(on: now, for: identity)
+        }
+    }
+
+    private func refreshRecordings(on network: NetworkSnapshot, for identity: RecordingsIdentity) {
+        guard identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) else { return }
+        enqueueRecordings(selectedArchives, force: false, quiet: true)
+        publish([.recordings], rejection: nil)
     }
 
     /// Also when a page that shows them appears.
-    func enqueueRecordings(_ keys: [RecmanCourseKey], force: Bool) {
+    func enqueueRecordings(_ keys: [RecmanCourseKey], force: Bool, quiet: Bool = false) {
         guard state.recordings.access == .ready, !state.isShutDown else { return }
-        queueRecordings(keys, force: force)
+        queueRecordings(keys, force: force, quiet: quiet)
         guard recordingsRuntime.worker == nil, !recordingsRuntime.queue.isEmpty else { return }
         startRecordingsWorker { engine, epoch in
             await engine.showCachedListings(epoch: epoch)
@@ -416,9 +498,11 @@ extension BeepbarEngine {
     }
 
     /// The asked ones come first, those with nothing to show before the others.
-    private func queueRecordings(_ keys: [RecmanCourseKey], force: Bool) {
+    private func queueRecordings(_ keys: [RecmanCourseKey], force: Bool, quiet: Bool = false) {
+        if !quiet { recordingsRuntime.quiet.subtract(keys) }
         var wanted: [RecmanCourseKey] = []
         for key in keys where !wanted.contains(key) && key != recordingsRuntime.running && (force || isStale(key)) { wanted.append(key) }
+        if quiet { recordingsRuntime.quiet.formUnion(wanted.filter { !recordingsRuntime.queue.contains($0) }) }
         let first = wanted.first
         let isEmpty: (RecmanCourseKey) -> Bool = { $0 == first || self.state.recordings.listings[$0]?.recordings == nil }
         wanted = wanted.filter(isEmpty) + wanted.filter { !isEmpty($0) }
@@ -509,9 +593,15 @@ extension BeepbarEngine {
     private func fail(_ key: RecmanCourseKey, _ problem: RecordingsProblem) {
         platform.log.log(.error, "recordings not read: \(problem.rawValue)")
         let failed = problem == .unavailable ? [key] + recordingsRuntime.queue : [key]
-        if problem == .unavailable { recordingsRuntime.queue = [] }
+        if problem == .unavailable {
+            recordingsRuntime.queue = []
+            if recordingsRuntime.quiet.contains(key) { recordingsRuntime.unanswered += 1 }
+        }
         for key in failed {
-            state.recordings.listings[key]?.problem = problem
+            // One time limit after a sync is noise, not news.
+            let isQuiet = problem == .unavailable && recordingsRuntime.quiet.contains(key) && recordingsRuntime.unanswered < Self.recordingsQuietFailures
+            if !isQuiet { state.recordings.listings[key]?.problem = problem }
+            recordingsRuntime.quiet.remove(key)
             state.recordings.listings[key]?.isLoading = recordingsRuntime.queue.contains(key)
         }
     }
@@ -534,6 +624,8 @@ extension BeepbarEngine {
             guard epoch == recordingsRuntime.epoch else { return }
             return fail(key, .historyUnavailable)
         }
+        recordingsRuntime.unanswered = 0
+        recordingsRuntime.quiet.remove(key)
         let now = platform.clock.now()
         state.recordings.listings[key] = CourseRecordings(
             recordings: recordings, seenIDs: snapshot.seen, isLoading: recordingsRuntime.queue.contains(key), updatedAt: now)
@@ -562,17 +654,25 @@ extension BeepbarEngine {
         recordingsRuntime.history === history && recordingsRuntime.identity?.owner == owner
     }
 
+    private func historyWorks(for key: RecmanCourseKey) {
+        if state.recordings.listings[key]?.problem == .historyUnavailable { state.recordings.listings[key]?.problem = nil }
+    }
+
     func acknowledgeRecordings(_ ids: [String], in key: RecmanCourseKey) {
         guard let seen = state.recordings.listings[key]?.seenIDs else { return }
         let new = ids.filter { !seen.contains($0) }
         guard !new.isEmpty else { return }
         writeHistory { engine, history, owner in
             do { try await history.acknowledge(owner: owner, key: key, ids: new, legacy: .init(ids: [], baselines: [])) } catch {
-                if engine.isCurrent(history, owner) { engine.platform.log.log(.error, "seen recordings not saved") }
+                guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
+                engine.platform.log.log(.error, "seen recordings not saved")
+                engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable
+                engine.publish([.recordings], rejection: nil)
                 return
             }
             guard engine.isCurrent(history, owner) else { return }
             engine.recordingsRuntime.revision += 1
+            engine.historyWorks(for: key)
             engine.state.recordings.listings[key]?.seenIDs?.formUnion(new)
             engine.updateSummary(key)
             engine.publish([.recordings], rejection: nil)
@@ -580,7 +680,10 @@ extension BeepbarEngine {
     }
 
     private func setDone(_ identity: String, _ done: Bool, leavesWatchlist: Bool) -> CourseOutcome {
-        if !done { forgetCrossing { $0 == identity } }
+        if !done {
+            forgetCrossing { $0 == identity }
+            recordingsRuntime.removals[identity] = nil
+        }
         if let lesson = addedLesson(identity) {
             return changeAdded { lessons in
                 var lesson = lesson
@@ -591,8 +694,9 @@ extension BeepbarEngine {
         }
         guard let recording = state.recordings.recording(identity),
               let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return .rejected(.notFound) }
+        let removal = done && leavesWatchlist ? planRemoval(identity) : nil
         write([recording], in: key, event: .manual(done: done)) { engine in
-            if done, leavesWatchlist { engine.takeOffWatchlist(identity) }
+            if let removal { engine.takeOffWatchlist(identity, removal) }
         }
         return CourseOutcome()
     }
@@ -621,7 +725,16 @@ extension BeepbarEngine {
         if let playing = recordingsRuntime.playback?.identity, isIt(playing) { recordingsRuntime.playback?.session.resetCrossing() }
     }
 
-    func takeOffWatchlist(_ identity: String) {
+    /// The Watchlist changes once the tick is saved. What the user chooses for this lesson meanwhile is newer (4.0.x `pendingWatchlistTickRemoval`).
+    func planRemoval(_ identity: String) -> UInt64 {
+        recordingsRuntime.lastRemoval += 1
+        recordingsRuntime.removals[identity] = recordingsRuntime.lastRemoval
+        return recordingsRuntime.lastRemoval
+    }
+
+    func takeOffWatchlist(_ identity: String, _ removal: UInt64) {
+        guard recordingsRuntime.removals[identity] == removal else { return }
+        recordingsRuntime.removals[identity] = nil
         _ = changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
     }
 
@@ -644,6 +757,7 @@ extension BeepbarEngine {
             }
             guard engine.isCurrent(history, owner) else { return }
             engine.recordingsRuntime.revision += 1
+            engine.historyWorks(for: key)
             for (recording, result) in zip(recordings, results) { engine.state.recordings.progress[RecordingsStudyState.identity(recording)] = result.entry ?? .untouched }
             engine.updateSummary(key)
             let done = zip(recordings, results).filter { $1.entry?.isCompleted == true }.map(\.0)
@@ -750,6 +864,7 @@ extension BeepbarEngine {
     }
 
     private func setWatchlisted(_ identity: String, courseID: Int64?, _ on: Bool) -> CourseOutcome {
+        recordingsRuntime.removals[identity] = nil
         if var lesson = addedLesson(identity) {
             // One without a course is nowhere else: it can only be deleted.
             guard lesson.courseID != nil else { return .rejected(.state) }

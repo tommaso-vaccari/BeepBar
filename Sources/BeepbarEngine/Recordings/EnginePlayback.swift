@@ -182,8 +182,9 @@ extension BeepbarEngine {
                 if leavesWatchlist, lesson.courseID != nil { lesson.isWatchlisted = false }
             }
         } else if let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) {
+            let removal = leavesWatchlist ? planRemoval(identity) : nil
             write([recording], in: key, event: .checkpoint(session: session, closes: closes)) { engine in
-                if leavesWatchlist { engine.takeOffWatchlist(identity) }
+                if let removal { engine.takeOffWatchlist(identity, removal) }
             }
         }
         let update = RecordingPlaybackProgress.update(position: position, duration: playback.duration)

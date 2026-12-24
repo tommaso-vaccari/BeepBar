@@ -373,10 +373,7 @@ public enum ReadModels {
         var rows: [LessonInput] = []
         var newFiles: [(file: MaterialInput, course: Int64)] = []
         var recentFiles: [(file: MaterialInput, course: Int64)] = []
-        var nextLessons: [(course: CourseSnapshot, lesson: LessonInput)] = []
         var completed: [String] = []
-        var newCounts: [Int64: Int] = [:]
-        var toWatch: [Int64: Int] = [:]
     }
 
     // Port of `HomeModel.make` (no query, no `excluding`): the saved summary stands in for the lesson
@@ -400,10 +397,7 @@ public enum ReadModels {
             let total = saved?.total ?? ordered.count
             let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
             f.toWatchTotal += toWatch
-            f.newCounts[c.id] = left.filter(\.isNew).count + files.count
-            f.toWatch[c.id] = toWatch
             let next = saved == nil ? started ?? left.first : nil
-            if let next { f.nextLessons.append((c, next)) }
             let needsSignIn = inputs.needsPlaySignIn.contains(c.id)
             let playAction: String? = next == nil ? nil : (needsSignIn ? "signIn" : "play")
             let latestFile = files.max { $0.modified < $1.modified }
@@ -464,7 +458,11 @@ public enum ReadModels {
     }
 
     static func tray(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
-        let f = homeFacts(s, inputs)
+        let courses = s.courses.courses.filter(\.isEnabled).map { c in
+            (course: c, lessons: inputs.trayLessons[c.id], newFiles: (s.materials.files[c.id] ?? []).count { $0.state == .new })
+        }
+        let toWatch = courses.reduce(0) { $0 + ($1.lessons?.toWatch ?? 0) }
+        let isCounted = inputs.recordingsEnabled && inputs.trayUnknown.isEmpty && courses.contains { $0.lessons != nil }
         let phase = s.sync.phase
         let visible = visiblePause(s.sync.schedule, phase: phase, isActive: s.sync.isActive)
         let icon = TrayIconState.from(phase, dataSaverPaused: visible.pause != nil, pendingChoices: !s.choices.items.isEmpty,
@@ -475,21 +473,22 @@ public enum ReadModels {
         let shell = ShellSyncState.resolve(.init(
             syncState: phase, isSyncActive: s.sync.isActive, dataSaverPaused: visible.pause != nil, pendingChoices: s.choices.items.count,
             recordingsEnabled: inputs.recordingsEnabled, polimiSignInNeeded: inputs.polimiSignInNeeded,
-            lessonsToWatch: inputs.recordingsEnabled ? f.toWatchTotal : nil))
-        let next = f.nextLessons.first.map { pair in
-            ReadModelJSON.object([("courseId", .int(pair.course.id)), ("lessonId", .string(pair.lesson.id)), ("number", .int(pair.lesson.number.map(Int64.init))), ("title", .string(pair.lesson.title))])
+            lessonsToWatch: isCounted ? toWatch : nil))
+        let next = courses.first { $0.lessons?.nextID != nil }.map { row in
+            ReadModelJSON.object([("courseId", .int(row.course.id)), ("lessonId", .string(row.lessons?.nextID)), ("number", .int(row.lessons?.nextNumber.map(Int64.init))),
+                                  ("title", .string(row.lessons?.nextTitle))])
         } ?? .null
         return .document(generation: s.generation, [
             ("icon", .string(icon.rawValue)), ("progress", progress.map { .number($0) } ?? .null),
             ("shellState", .string(shell.rawValue)), ("canStop", .bool(s.sync.isActive)),
-            ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(f.newFiles.count)),
-            ("toWatchTotal", .int(f.toWatchTotal)), ("hoursTotal", .int(hours(fromMinutes: f.minutes))),
+            ("pendingChoices", .int(s.choices.items.count)), ("newFilesTotal", .int(courses.reduce(0) { $0 + $1.newFiles })),
+            ("toWatchTotal", .int(toWatch)), ("hoursTotal", .int(hours(fromMinutes: courses.reduce(0) { $0 + ($1.lessons?.minutes ?? 0) }))),
             ("lastSyncAt", .date(inputs.lastSyncAt ?? s.sync.summary?.completedAt)), ("nextAutomaticRun", .date(s.sync.nextAutomaticRun)),
             ("pause", pause(visible, s.language)),
             ("nextLesson", next),
-            ("courses", .array(s.courses.courses.filter(\.isEnabled).map { c in
-                .object([("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("hueIndex", .int(c.hueIndex)),
-                         ("newCount", .int(f.newCounts[c.id] ?? 0)), ("toWatch", .int(f.toWatch[c.id] ?? 0))])
+            ("courses", .array(courses.map { row in
+                .object([("courseId", .int(row.course.id)), ("shortName", .string(row.course.shortName)), ("hueIndex", .int(row.course.hueIndex)),
+                         ("newCount", .int((row.lessons?.new ?? 0) + row.newFiles)), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
             })),
         ])
     }

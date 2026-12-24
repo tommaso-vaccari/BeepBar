@@ -65,6 +65,35 @@ public class RealCoreTests
         finally { home.Delete(true); }
     }
 
+    /// <summary>The exports of the enrolment question and of the folder of the agents' downloads exist and take what the app sends.</summary>
+    [FactRealCore]
+    public async Task TheAgentsFolderIsSavedAndTheEnrolmentQuestionIsHosted()
+    {
+        var home = Directory.CreateTempSubdirectory("beepbar-agents-");
+        try
+        {
+            string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = Path.Combine(home.FullName, "data"), logDir = Path.Combine(home.FullName, "logs"), language = "it", channel = "beta" });
+            using var engine = Engine.Create(new BeepbarNative(), new PoolDispatcher(), TimeProvider.System, config, out int created);
+            Assert.True(engine is not null, $"status {created}");
+            string chosen = Path.Combine(home.FullName, "Agenti è"), usual = Folder();
+            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            engine.EventReceived += _ => { if (Folder() == chosen) changed.TrySetResult(); };
+            Assert.True(Path.IsPathFullyQualified(usual), usual);
+            Assert.Equal(Status.InvalidArgument, engine.SetAgentDownloads("Agenti"));
+            Assert.Equal(Status.Ok, engine.SetAgentDownloads(chosen));
+            await changed.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            Assert.Equal(Status.Ok, engine.HostEnrolment(_ => { }, _ => false));
+            Assert.Equal(Status.Ok, engine.AnswerEnrolment(Guid.NewGuid().ToString(), true, "chiave")); // nobody asked: nothing happens
+            Assert.Equal(Status.InvalidArgument, engine.AnswerEnrolment("x", false, null));
+            Assert.Equal(Status.Ok, engine.RequestShutdown());
+            await engine.ShutdownReady.WaitAsync(TimeSpan.FromSeconds(30));
+
+            string Folder() => engine.Read<SettingsModel>(0, out var settings) == Status.Ok ? settings!.AgentDownloadsDir : "";
+        }
+        finally { home.Delete(true); }
+    }
+
     /// <summary>The Core refuses a read from inside its callback.</summary>
     private sealed class PoolDispatcher : IUiDispatcher
     {

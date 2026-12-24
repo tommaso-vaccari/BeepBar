@@ -3829,17 +3829,17 @@ enum MaterialsRunEnd: Equatable, Sendable {
             while let self, !self.isTerminating, let item = self.engineHost.engine.snapshot().notifications.items.first {
                 var shown = item.id == self.shownNotificationID
                 if !shown {
-                    // A sign-out, another site or folder, or the switch going off during the permission
-                    // read supersedes the item (4.0.x `isCurrent`).
+                    // Superseded during the permission read (4.0.x `isCurrent`): the engine withdrew it, or
+                    // the account or folder shown here is not the one it was queued under.
                     let host = self.engineHost
-                    let queued = host.engine.snapshot()
-                    shown = await self.notificationCoordinator.deliver(item) {
+                    let epoch = host.engine.snapshot().account.accountEpoch
+                    let (root, folder, site, credential) = (self.rootID, self.rootURL, self.selectedSite, self.hasStoredCredential)
+                    shown = await self.notificationCoordinator.deliver(item) { [weak self] in
+                        guard let self else { return false }
                         let now = host.engine.snapshot()
-                        return now.account.accountEpoch == queued.account.accountEpoch
-                            && now.settings.rootID == queued.settings.rootID
-                            && now.settings.moodleSite == queued.settings.moodleSite
-                            && now.settings.notificationsEnabled
-                            && now.notifications.items.contains { $0.id == item.id }
+                        return now.account.accountEpoch == epoch && now.notifications.items.contains { $0.id == item.id }
+                            && self.rootID == root && self.rootURL == folder && self.selectedSite == site
+                            && self.hasStoredCredential == credential
                     }
                 }
                 self.shownNotificationID = shown ? item.id : nil

@@ -168,13 +168,63 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _folder.WindowClosed(); CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { Shell?.AbandonTour(); _folder.WindowClosed(); CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
+        if (page is not null || then is not null) Shell?.EndTour(back: false); // something else was asked for
         Front(_main);
         _folder.WindowShown();
         then?.Invoke();
+        if (page is null && then is null) OfferTour();
     }
+
+    private ShellView? Shell => _main?.Content as ShellView;
+
+    // ----- The guided tour -----
+
+    /// <summary>
+    /// Opens the tour the first time the window does after the first run. After what is already waiting: a question that comes
+    /// with the window goes first, and the tour then waits for the next time.
+    /// </summary>
+    private void OfferTour()
+    {
+        if (_look is { TourSeen: true } or { IsSetUp: false } || LiveEngine is null || Shell is not { } shell) return;
+        if (shell.IsLoaded) Start();
+        else shell.Loaded += Loaded;
+
+        void Loaded(object sender, RoutedEventArgs e)
+        {
+            shell.Loaded -= Loaded;
+            Start();
+        }
+
+        void Start()
+        {
+            bool isAsked = _crash is not null; // the crash report opens when the window has loaded
+            _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (!isAsked && !_quitting && !_look.TourSeen && Shell == shell) shell.TryStartTour();
+            });
+        }
+    }
+
+    private TourModel? ReadTour()
+    {
+        TourModel? tour = null;
+        try { LiveEngine?.Read(0, out tour); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        return tour;
+    }
+
+    private void TourOpened()
+    {
+        if (_look.TourSeen) return;
+        _look = _look with { TourSeen = true };
+        _look.Save(LookFile);
+    }
+
+    /// <summary>Never saved. Off shows the palette that is in use, also one chosen in the meantime.</summary>
+    private void DemoPalette(bool on) => Paint(!on ? _look.Palette : _look.Palette == Palette.Carta ? Palette.Nitido : Palette.Carta);
 
     [MemberNotNull(nameof(_shell), nameof(_home), nameof(_watchlist), nameof(_news), nameof(_course), nameof(_settings))]
     private ShellView BuildView()
@@ -204,7 +254,10 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show);
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show)
+        {
+            TourHost = new TourHost { Read = ReadTour, Opened = TourOpened, Demo = DemoPalette, Ui = new DispatcherQueueDispatcher(_queue) },
+        };
         _shell.Open();
         _organize.Start();
         if (_crash is not null) view.Loaded += OfferCrashReport;
@@ -457,7 +510,8 @@ internal sealed partial class AppHost
     {
         _look = _look with { Theme = theme };
         _look.Save(LookFile);
-        (_main?.Content as ShellView)?.ShowTheme(theme);
+        Shell?.SettleTour();
+        Shell?.ShowTheme(theme);
         if (_panelRoot is { } panel) panel.RequestedTheme = theme.ToElementTheme();
         _settings?.Refresh(); // the View menu changes it too
     }
@@ -483,6 +537,7 @@ internal sealed partial class AppHost
     /// <summary>As on the Mac, the window stays and everything in it is made again, on the same page.</summary>
     private void Rebuild(MainWindow window)
     {
+        Shell?.EndTour(back: true); // it speaks the other language
         var (page, tab, news, filter) = (_shell!.Page, _settings!.Tab, _news!.Tab, _news.Filter);
         CloseSessions();
         var view = BuildView();
@@ -506,8 +561,14 @@ internal sealed partial class AppHost
     {
         _look = _look with { Palette = palette };
         _look.Save(LookFile);
+        Shell?.SettleTour();
+        Paint(palette);
+    }
+
+    private void Paint(Palette palette)
+    {
         Look.Use(palette, _look.Custom);
-        (_main?.Content as ShellView)?.Recolour();
+        Shell?.Recolour();
         if (_panelRoot is not { } panel) return;
         panel.RequestedTheme = panel.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
         panel.RequestedTheme = _look.Theme.ToElementTheme();
@@ -589,6 +650,7 @@ internal sealed partial class AppHost
         // One still to come counts too: after an update BeepBar comes back as the user left it.
         bool hadWindow = _isWindowDue || Current?.AppWindow.IsVisible == true;
         _tray.Hide();
+        Shell?.AbandonTour();
         _lecture?.Close(); // the engine keeps the place by itself, but the sound would go on
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
@@ -708,6 +770,7 @@ internal sealed partial class AppHost
             _course?.EngineStarted();
             _settings?.EngineStarted();
             _organize?.Start();
+            OfferTour(); // the window may have opened before
         });
         return host;
     }

@@ -14,11 +14,11 @@ internal sealed class PlaybackCheck(ShellView view, LectureSession session, Lect
     /// <summary>The page opens while the engine still looks for the stream.</summary>
     public static void Prepare(ParityContext context) => Publish(context, "opening", null);
 
-    private static void Publish(ParityContext context, string phase, string? stream)
+    private static void Publish(ParityContext context, string phase, string? stream, int number = 1, double startAt = StartAt)
     {
         var model = JsonNode.Parse(context.Documents[(Model.Playback, 0)])!;
         var playback = model["playback"]!;
-        (playback["phase"], playback["streamUrl"], playback["startAt"], playback["duration"]) = (phase, stream, StartAt, null);
+        (playback["phase"], playback["streamId"], playback["streamUrl"], playback["startAt"], playback["duration"]) = (phase, number, stream, startAt, null);
         context.Documents[(Model.Playback, 0)] = model.ToJsonString();
     }
 
@@ -45,6 +45,15 @@ internal sealed class PlaybackCheck(ShellView view, LectureSession session, Lect
         Expect(step.ElapsedMilliseconds < 3500, $"four seconds at 2×: {step.ElapsedMilliseconds} ms");
         Say("fastest", (long)(100 * session.Speeds.Last()));
 
+        session.SetSpeed(1);
+        using var own = Process.GetCurrentProcess();
+        var used = own.TotalProcessorTime;
+        step.Restart();
+        from = player.Position;
+        await Until(() => player.Position > from + 8, "and at its own speed", every: 500); // looking more often would be most of the work
+        own.Refresh();
+        Say("cpu-percent", (long)Math.Round(100 * (own.TotalProcessorTime - used) / step.Elapsed));
+
         view.ResizeLecture(LectureSize.Full);
         from = player.Position;
         await Until(() => player.Position > from + 1, "it plays on over the whole screen");
@@ -56,6 +65,19 @@ internal sealed class PlaybackCheck(ShellView view, LectureSession session, Lect
         await Until(() => player.Position > from + 1, "and back in the page");
         session.PlayOrPause();
         await Until(() => !session.Clock.IsPlaying, "it pauses");
+
+        // Its address is over while it plays, and then the next one from the start.
+        string good = Environment.GetEnvironmentVariable(Stream)!;
+        // Windows reads far ahead, and gives up at the first segment that is refused.
+        Next(2, good.Replace("/lecture", "/soon/lecture"), StartAt);
+        session.PlayOrPause();
+        await Until(() => asked.Any(each => each.StartsWith("PlaybackFailed 2 1 60", StringComparison.Ordinal)), "the engine hears that the address is over, and where");
+        Next(3, good.Replace("/lecture", "/over/lecture"), 150);
+        await Until(() => asked.Any(each => each.StartsWith("PlaybackFailed 3 1 150", StringComparison.Ordinal)), "also when it never played");
+        Next(4, good, 150);
+        await Until(() => session.Clock.IsPlaying && player.Position > 150, "and goes on where it was, by itself");
+        Expect(asked.Count(each => each.StartsWith("PlaybackFailed", StringComparison.Ordinal)) == 2, $"it hears it once for each stream: {string.Join(", ", asked)}");
+        session.PlayOrPause();
         for (int i = 0; i < 3; i++)
         {
             step.Restart();
@@ -65,18 +87,23 @@ internal sealed class PlaybackCheck(ShellView view, LectureSession session, Lect
         }
         Console.WriteLine("playback-check passed");
 
+        void Next(int number, string stream, double startAt)
+        {
+            Publish(context, "ready", stream, number, startAt);
+            session.Published(EngineEventKind.Recordings);
+        }
         static void Say(string what, long value) => Console.WriteLine($"{what} {value}");
         static void Expect(bool condition, string what)
         {
             if (!condition) throw new InvalidOperationException($"FAILED: {what}");
         }
-        async Task Until(Func<bool> done, string what)
+        async Task Until(Func<bool> done, string what, int every = 5)
         {
             long limit = Environment.TickCount64 + 20_000;
             while (!done())
             {
                 if (Environment.TickCount64 > limit) throw new InvalidOperationException($"FAILED: {what}. {session.Clock} {string.Join(", ", asked)}");
-                await Task.Delay(5); // a real player has a real clock
+                await Task.Delay(every); // a real player has a real clock
             }
         }
     }

@@ -22,6 +22,16 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def do_GET(self):
+        """Under /over/ the address is over, under /soon/ the last minute is."""
+        _, _, place = self.path.rpartition("/")
+        segment = place.removeprefix("lecture").removesuffix(".ts")
+        if self.path.startswith("/over/") or self.path.startswith("/soon/") and segment.isdigit() and int(segment) >= 20:
+            self.send_error(403)
+            return
+        self.path = "/" + place
+        super().do_GET()
+
     def handle(self):
         try:
             super().handle()

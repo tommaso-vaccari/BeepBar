@@ -97,7 +97,12 @@ internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePla
         player.MediaFailed += (_, e) =>
         {
             var why = refused is { } status ? Cause(status) : e.Error == MediaPlayerError.NetworkError ? PlaybackFailure.Recoverable : PlaybackFailure.Unknown;
-            On(() => Failed?.Invoke(why));
+            On(() =>
+            {
+                _stream++; // Windows says it twice, and nothing else this stream says matters
+                StayAwake(false);
+                Failed?.Invoke(why);
+            });
         };
         var session = player.PlaybackSession;
         session.PlaybackStateChanged += (_, _) =>

@@ -451,7 +451,7 @@
   <data name="course_47b1e2_other" xml:space="preserve"><value>{0} courses</value><comment>{0=count} Mac: Sources/BeepbarApp/PagesModel.swift</comment></data>
   <data name="course_ca73fc" xml:space="preserve"><value>Course</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsViews.swift, Sources/BeepbarApp/ShellNavigation.swift, Sources/BeepbarApp/WatchlistAddSheet.swift</comment></data>
   <data name="course_colours_b538cd" xml:space="preserve"><value>Course colours</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
-  <data name="course_could_not_be_read_6c104a" xml:space="preserve"><value>Course could not be read</value><comment>Mac: Sources/BeepbarApp/NewsModel.swift</comment></data>
+  <data name="course_could_not_be_read_6c104a" xml:space="preserve"><value>Course could not be read</value><comment>Mac: Sources/BeepbarApp/NewsModel.swift, Sources/BeepbarEngine/Presentation/SyncNewsModel.swift</comment></data>
   <data name="course_folder_b6afcc" xml:space="preserve"><value>Course folder</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsScreen.swift, Sources/BeepbarApp/HomeScreen.swift</comment></data>
   <data name="course_layout_107b94" xml:space="preserve"><value>Course Layout</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="course_layout_f86746" xml:space="preserve"><value>Course layout</value><comment>Mac: Sources/BeepbarApp/HomeLayoutViews.swift</comment></data>
@@ -611,7 +611,7 @@
   <data name="i_sync_on_my_own_a_notification_tells_you_when_s_f4d6e8" xml:space="preserve"><value>I sync on my own. A notification tells you when something arrives or when you need to choose.</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="icons_f90942" xml:space="preserve"><value>Icons</value><comment>Mac: Sources/BeepbarApp/CourseMaterialsViews.swift</comment></data>
   <data name="if_a_file_changes_both_on_your_mac_and_on_you_ll_32105f" xml:space="preserve"><value>If a file changes both on your Mac and on {0}, you'll find it under To Resolve in What’s New: you decide which version to keep.</value><comment>{0=model.site.platformName} Mac: Sources/BeepbarApp/OnboardingView.swift</comment></data>
-  <data name="in_0c090c" xml:space="preserve"><value>in “{0}”</value><comment>{0=folder} Mac: Sources/BeepbarApp/NewsModel.swift</comment></data>
+  <data name="in_0c090c" xml:space="preserve"><value>in “{0}”</value><comment>{0=folder} Mac: Sources/BeepbarApp/NewsModel.swift, Sources/BeepbarEngine/Presentation/SyncNewsModel.swift</comment></data>
   <data name="in_1_course_7f2306" xml:space="preserve"><value>in 1 course</value><comment>Mac: Sources/BeepbarApp/MenuPanelPreview.swift</comment></data>
   <data name="in_class_7ea1f9" xml:space="preserve"><value>In class · {0}</value><comment>{0=$0} Mac: Sources/BeepbarApp/Components/ComponentMedia.swift</comment></data>
   <data name="in_class_ebe6a9" xml:space="preserve"><value>In class</value><comment>Mac: Sources/BeepbarApp/Components/ComponentMedia.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/CourseLessonsScreen.swift</comment></data>
@@ -619,7 +619,7 @@
   <data name="in_class_today_947ce0" xml:space="preserve"><value>In class today</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="in_courses_92d5f1" xml:space="preserve"><value>in {0} courses</value><comment>{0=courseCount} Mac: Sources/BeepbarApp/MenuPanelPreview.swift</comment></data>
   <data name="in_progress_f2029a" xml:space="preserve"><value>In progress…</value><comment>Mac: Sources/BeepbarApp/WeBeepAuthenticationController.swift</comment></data>
-  <data name="in_the_course_folder_9dfd7a" xml:space="preserve"><value>in the course folder</value><comment>Mac: Sources/BeepbarApp/NewsModel.swift</comment></data>
+  <data name="in_the_course_folder_9dfd7a" xml:space="preserve"><value>in the course folder</value><comment>Mac: Sources/BeepbarApp/NewsModel.swift, Sources/BeepbarEngine/Presentation/SyncNewsModel.swift</comment></data>
   <data name="in_trash_239ef6" xml:space="preserve"><value>“{0}” in Trash</value><comment>{0=name} Mac: Sources/BeepbarApp/CourseMaterialsActions.swift, Sources/BeepbarEngine/Courses/Materials.swift</comment></data>
   <data name="in_trash_will_no_longer_be_downloaded_a2111c" xml:space="preserve"><value>“{0}” in Trash · will no longer be downloaded</value><comment>{0=name} Mac: Sources/BeepbarApp/CourseMaterialsActions.swift, Sources/BeepbarEngine/Courses/Materials.swift</comment></data>
   <data name="in_watchlist_7f5322" xml:space="preserve"><value>In watchlist</value><comment>Mac: Sources/BeepbarApp/LectureScreen.swift</comment></data>
@@ -690,7 +690,7 @@
   <data name="lesson_46a4df" xml:space="preserve"><value>Lesson</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="lesson_a80e31_one" xml:space="preserve"><value>{0} lesson</value><comment>{0=total} Mac: Sources/BeepbarApp/CourseLessonsModel.swift</comment></data>
   <data name="lesson_a80e31_other" xml:space="preserve"><value>{0} lessons</value><comment>{0=total} Mac: Sources/BeepbarApp/CourseLessonsModel.swift</comment></data>
-  <data name="lesson_d0a814" xml:space="preserve"><value>Lesson {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/BeepbarShellView.swift, Sources/BeepbarApp/CourseLessonsModel.swift, Sources/BeepbarApp/HomeModel.swift +2</comment></data>
+  <data name="lesson_d0a814" xml:space="preserve"><value>Lesson {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/BeepbarShellView.swift, Sources/BeepbarApp/CourseLessonsModel.swift, Sources/BeepbarApp/HomeModel.swift +3</comment></data>
   <data name="lesson_fcf7e8" xml:space="preserve"><value>Lesson {0} · {1}</value><comment>{0=number; 1=name} Mac: Sources/BeepbarApp/HomeModel.swift, Sources/BeepbarApp/LectureModel.swift, Sources/BeepbarApp/WatchlistScreen.swift</comment></data>
   <data name="lesson_marked_as_done_1fa75f" xml:space="preserve"><value>Lesson {0} marked as done</value><comment>{0=mark.lesson.number} Mac: Sources/BeepbarApp/HomeModel.swift</comment></data>
   <data name="lesson_open_in_the_player_fc9c1c" xml:space="preserve"><value>Lesson open in the player</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
@@ -1371,7 +1371,7 @@
   <data name="thu_3_dec_lecture_8c5a6a" xml:space="preserve"><value>Thu 3 Dec · Lecture</value><comment>Mac: Sources/BeepbarApp/StyleGallery.swift</comment></data>
   <data name="title_244663" xml:space="preserve"><value>Title</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/WatchlistAddSheet.swift</comment></data>
   <data name="title_optional_ea4932" xml:space="preserve"><value>Title (optional)</value><comment>Mac: Sources/BeepbarApp/WatchlistAddSheet.swift</comment></data>
-  <data name="to_c9158a" xml:space="preserve"><value>to “{0}”</value><comment>{0=folder} Mac: Sources/BeepbarApp/NewsModel.swift</comment></data>
+  <data name="to_c9158a" xml:space="preserve"><value>to “{0}”</value><comment>{0=folder} Mac: Sources/BeepbarApp/NewsModel.swift, Sources/BeepbarEngine/Presentation/SyncNewsModel.swift</comment></data>
   <data name="to_catch_up_e3b64f" xml:space="preserve"><value>To catch up</value><comment>Mac: Sources/BeepbarApp/HomeScreen.swift</comment></data>
   <data name="to_do_034ae6" xml:space="preserve"><value>To Do</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="to_do_a08145" xml:space="preserve"><value>To do</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLessonList.swift, Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/Components/StyleComponents.swift +2</comment></data>

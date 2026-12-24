@@ -104,6 +104,9 @@ extension ReadModels {
             ("email", .string(s.recordings.email?.value)),
             ("sessionExpiresAt", .date(s.recordings.access == .ready ? s.recordings.sessionExpiresAt : nil)),
             ("canForgetStudyData", .bool(s.recordings.canForgetStudyData)),
+            ("enhancedAudio", s.recordings.enhancedAudio.map { audio in
+                .object([("choice", .string(audio.kind?.rawValue ?? "off")), ("kinds", .array(audio.kinds.map { .string($0.rawValue) }))])
+            } ?? .null),
         ])
     }
 
@@ -114,6 +117,7 @@ extension ReadModels {
                 ("phase", .string(p.phase.rawValue)), ("streamUrl", .string(p.stream?.absoluteString)),
                 ("startAt", p.startAt.map { .number($0) } ?? .null), ("duration", p.duration.map { .number($0) } ?? .null),
                 ("browserUrl", .string(p.browserLink?.absoluteString)), ("problem", .string(p.problem?.text(for: s.language))),
+                ("keepsPlace", .bool(p.keepsPlace)), ("audio", .string(p.audio.rawValue)),
                 ("fileIds", .array(fileIDs(of: p, s).map { .string($0) })),
             ])
         }

@@ -43,6 +43,7 @@ beepbar_organize_preview
 beepbar_playback_failed
 beepbar_playback_open
 beepbar_playback_report
+beepbar_playback_set_audio
 beepbar_recordings_add_lesson
 beepbar_recordings_delete_lesson
 beepbar_recordings_find_link

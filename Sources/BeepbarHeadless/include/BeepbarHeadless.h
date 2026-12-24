@@ -338,6 +338,11 @@ int32_t beepbar_playback_open(beepbar_engine_t engine, const char *lesson_id, in
 int32_t beepbar_playback_report(beepbar_engine_t engine, int64_t stream_id, int32_t kind, double position, double duration);
 /* The player gave up. position < 0: it never started. */
 int32_t beepbar_playback_failed(beepbar_engine_t engine, int64_t stream_id, int32_t cause, double position);
+/* Enhanced audio, for the lesson in the player and the next ones. UNSUPPORTED: not one of SETTINGS' `enhancedAudio.kinds`. */
+#define BEEPBAR_AUDIO_OFF      0
+#define BEEPBAR_AUDIO_LEVELLED 1
+#define BEEPBAR_AUDIO_ISOLATED 2
+int32_t beepbar_playback_set_audio(beepbar_engine_t engine, int32_t kind);
 
 /* 0.3. The host's browser for the recordings (#489). The engine says what to do; the host owns the
    browser and its thread, and reports back. Every command has a number, ascending; `text` is what it

@@ -22,6 +22,7 @@
     "isEnabled": true,
     "access": "ready",
     "signInProblem": null,
+    "enhancedAudio": null,
     "email": "mario.rossi@mail.polimi.it",
     "sessionExpiresAt": "2026-12-23T13:20:00Z",
     "canForgetStudyData": true

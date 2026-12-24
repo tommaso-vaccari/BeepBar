@@ -27,6 +27,9 @@ public struct PlaybackSnapshot: Sendable, Equatable {
     /// Signed and short-lived. Never logged, never saved.
     public internal(set) var stream: URL?
     public internal(set) var startAt: TimeInterval?
+    /// The stream takes the place of another of the same lecture: the host goes on where its player is.
+    public internal(set) var keepsPlace = false
+    public internal(set) var audio = PlaybackAudio.original
     public internal(set) var duration: TimeInterval?
     public internal(set) var browserLink: URL?
     public internal(set) var problem: BilingualText?
@@ -81,6 +84,8 @@ struct PlaybackRuntime {
     var position: TimeInterval?
     var duration: TimeInterval?
     var player: URL?
+    /// Webex's own stream, also while the enhanced one plays. Never logged, never saved.
+    var original: URL?
     var episode: PlaybackEpisode?
     /// The first number given to this lecture: its player can close while the engine gives it another.
     var firstStream: UInt64
@@ -171,6 +176,7 @@ extension BeepbarEngine {
         // A dead player can fail again while its recovery is on the way. One that was stopped can have gone on by itself.
         guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback, shown.streamID == streamID,
               shown.phase == .ready || shown.phase == .stopped, shown.stream != nil else { return CourseOutcome() }
+        if audioFailed(cause, position: position.flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }) { return CourseOutcome() }
         guard let reported = position, reported.isFinite, reported >= 0 else {
             openInBrowser()
             return CourseOutcome()
@@ -197,6 +203,7 @@ extension BeepbarEngine {
         guard recordingsRuntime.playback != nil else { state.recordings.playback = nil; return }
         let phase = state.recordings.playback?.phase
         if recordingsRuntime.playback?.position != nil { checkpoint(closes: closes) }
+        stopAudio()
         recordingsRuntime.playback = nil
         state.recordings.playback = nil
         recordingsRuntime.retry?.cancel()
@@ -343,6 +350,7 @@ extension BeepbarEngine {
 
     private func recover(at position: TimeInterval) {
         guard let episode = recordingsRuntime.playback?.episode else { return }
+        stopAudio()
         state.recordings.playback?.phase = .recovering
         let delay = PlaybackEpisode.delays[min(episode.attempts, PlaybackEpisode.delays.count - 1)]
         guard delay > 0 else { return findStream(at: position) }
@@ -415,7 +423,9 @@ extension BeepbarEngine {
 
     private func show(_ stream: RecordingStream, startAt: TimeInterval?) {
         guard let playback = recordingsRuntime.playback else { return }
+        stopAudio()
         recordingsRuntime.playback?.player = stream.player
+        recordingsRuntime.playback?.original = stream.url
         recordingsRuntime.playback?.episode?.resumedFrom = nil
         recordingsRuntime.playback?.duration = playback.duration ?? stream.duration
         recordingsRuntime.playback?.awaitedStart = startAt
@@ -427,6 +437,7 @@ extension BeepbarEngine {
         state.recordings.playback?.streamID = recordingsRuntime.streams
         state.recordings.playback?.stream = stream.url
         state.recordings.playback?.startAt = startAt
+        state.recordings.playback?.keepsPlace = false
         state.recordings.playback?.duration = stream.duration
         state.recordings.playback?.problem = nil
         if ManualWebexLesson.isManual(playback.recording) {
@@ -437,6 +448,7 @@ extension BeepbarEngine {
             recordingsRuntime.pendingLink = nil
             state.recordings.link = LessonLink(lessonID: playback.identity, url: link)
         }
+        startAudio()
         publish([.recordings], rejection: nil)
     }
 
@@ -487,6 +499,7 @@ extension BeepbarEngine {
     }
 
     private func showBrowserLink(_ link: URL) {
+        stopAudio()
         state.recordings.playback?.phase = .browser
         state.recordings.playback?.stream = nil
         state.recordings.playback?.browserLink = link
@@ -495,6 +508,7 @@ extension BeepbarEngine {
 
     func stopPlayback(_ problem: BilingualText) {
         guard state.recordings.playback != nil else { return }
+        stopAudio()
         state.recordings.playback?.phase = .stopped
         state.recordings.playback?.problem = problem
         publish([.recordings], rejection: nil)

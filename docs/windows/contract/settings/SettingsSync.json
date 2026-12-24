@@ -24,6 +24,7 @@
     "signInProblem": null,
     "email": null,
     "sessionExpiresAt": null,
-    "canForgetStudyData": false
+    "canForgetStudyData": false,
+    "enhancedAudio": null
   }
 }

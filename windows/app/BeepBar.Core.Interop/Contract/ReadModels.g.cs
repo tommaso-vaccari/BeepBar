@@ -30,6 +30,20 @@ public sealed record CourseCounts(
     long Files,
     long NewFiles);
 
+public enum CourseRecordingsAccess { Off, Ready, SigningIn, NeedsSignIn }
+
+public sealed record CourseRecordings(
+    bool IsEnabled,
+    CourseRecordingsAccess Access,
+    bool HasArchive,
+    bool IsListed,
+    bool IsLoading,
+    string? Problem,
+    DateTimeOffset? UpdatedAt,
+    bool CanAddLessons,
+    bool CanMarkAll,
+    bool AllDone);
+
 public sealed record CourseModel(
     int SchemaVersion,
     ulong Generation,
@@ -39,7 +53,8 @@ public sealed record CourseModel(
     CourseMaterial[] Files,
     CourseMaterialsStatus Materials,
     string? TargetLessonId,
-    string? MarkTargetLessonId) : IReadModel
+    string? MarkTargetLessonId,
+    CourseRecordings Recordings) : IReadModel
 {
     public static int ModelId => Model.Course;
 }
@@ -87,6 +102,7 @@ public sealed record CourseLesson(
     bool CheckboxVisible,
     bool CheckboxEnabled,
     bool InWatchlist,
+    bool IsAdded,
     double? Progress);
 
 public enum CourseMaterialIconKey { Pdf, Notebook, Zip, Md, Doc }
@@ -210,6 +226,7 @@ public sealed record HomeLesson(
     bool CheckboxVisible,
     bool CheckboxEnabled,
     bool InWatchlist,
+    bool IsAdded,
     double? Progress);
 
 public enum HomeMaterialIconKey { Pdf, Notebook, Zip, Md, Doc }
@@ -289,7 +306,7 @@ public sealed record NewsModel(
     public static int ModelId => Model.News;
 }
 
-public enum NotificationsItemsItemKind { Conflicts, NewMaterials, ExcludedUpdates, AuthenticationExpired, ServiceUnavailable, IncompatibleResponse, PartialSync }
+public enum NotificationsItemsItemKind { Conflicts, NewMaterials, ExcludedUpdates, AuthenticationExpired, ServiceUnavailable, IncompatibleResponse, PartialSync, NewRecordings, RecordingsSignInExpired }
 
 public enum NotificationsItemsItemDestination { Conflicts, Activity, Home, Recordings }
 
@@ -405,6 +422,35 @@ public sealed record PendingChoicesModel(
     public static int ModelId => Model.PendingChoices;
 }
 
+public enum PlaybackPlaybackPhase { Opening, Ready, Recovering, Stopped, Browser }
+
+public sealed record PlaybackPlayback(
+    long StreamId,
+    string LessonId,
+    long? CourseId,
+    string Title,
+    PlaybackPlaybackPhase Phase,
+    string? StreamUrl,
+    double? StartAt,
+    double? Duration,
+    string? BrowserUrl,
+    string? Problem,
+    string[] FileIds);
+
+public sealed record PlaybackLink(
+    string LessonId,
+    string? Url,
+    string? Problem);
+
+public sealed record PlaybackModel(
+    int SchemaVersion,
+    ulong Generation,
+    PlaybackPlayback? Playback,
+    PlaybackLink? Link) : IReadModel
+{
+    public static int ModelId => Model.Playback;
+}
+
 public enum RootState { NoRoot, Unverified, Authorized, NeedsConfirmation, DifferentOwner, ConflictingEvidence, Unusable, Unavailable }
 
 public enum RootPromptActionsItemKind { Confirm, ChooseAnotherFolder, ChooseFolder, SignInWithOriginalAccount, Retry }
@@ -436,6 +482,13 @@ public sealed record SettingsAutoSync(
     bool Enabled,
     long IntervalMinutes);
 
+public enum SettingsRecordingsAccess { Off, Ready, SigningIn, NeedsSignIn }
+
+public sealed record SettingsRecordings(
+    bool IsEnabled,
+    SettingsRecordingsAccess Access,
+    string? SignInProblem);
+
 public sealed record SettingsModel(
     int SchemaVersion,
     ulong Generation,
@@ -448,7 +501,8 @@ public sealed record SettingsModel(
     string? RootPath,
     bool OnboardingCompleted,
     bool CredentialExpired,
-    long[] EnabledCourseIds) : IReadModel
+    long[] EnabledCourseIds,
+    SettingsRecordings Recordings) : IReadModel
 {
     public static int ModelId => Model.Settings;
 }
@@ -618,3 +672,48 @@ public sealed record TrayModel(
 {
     public static int ModelId => Model.Tray;
 }
+
+public enum WatchlistAccess { Off, Ready, SigningIn, NeedsSignIn }
+
+public sealed record WatchlistModel(
+    int SchemaVersion,
+    ulong Generation,
+    bool IsEnabled,
+    WatchlistAccess Access,
+    string? SignInProblem,
+    string? Problem,
+    bool CanEdit,
+    bool CanAddLessons,
+    string? RemainingText,
+    WatchlistWatchlistLesson[] Lessons) : IReadModel
+{
+    public static int ModelId => Model.Watchlist;
+}
+
+public enum WatchlistWatchlistLessonGroup { Continuing, Queued, Added }
+
+public sealed record WatchlistWatchlistLesson(
+    WatchlistLesson Lesson,
+    long? CourseId,
+    string CourseName,
+    WatchlistWatchlistLessonGroup Group,
+    DateTimeOffset? AddedAt,
+    bool IsUnavailable,
+    bool CanLeave);
+
+public sealed record WatchlistLesson(
+    string Id,
+    long CourseId,
+    long? Number,
+    string Title,
+    string Kind,
+    DateTimeOffset Date,
+    long? Minutes,
+    double Fraction,
+    bool IsDone,
+    bool IsNew,
+    bool CheckboxVisible,
+    bool CheckboxEnabled,
+    bool InWatchlist,
+    bool IsAdded,
+    double? Progress);

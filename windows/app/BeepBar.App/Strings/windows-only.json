@@ -718,5 +718,15 @@
     "it": "File che hai spostato nel Cestino: non vengono più scaricati.",
     "en": "Files you moved to the Recycle Bin are no longer downloaded.",
     "comment": "Settings, Sync; the Mac says Trash"
+  },
+  "SettingsMediaControls": {
+    "it": "Mostra nei controlli multimediali",
+    "en": "Show in the media controls",
+    "comment": "Board WinSettingsLessons; the Mac says Control Center"
+  },
+  "SettingsMediaControlsDetail": {
+    "it": "Play, pausa e titolo della lezione nei controlli multimediali di Windows.",
+    "en": "Play, pause and the lecture title in the media controls of Windows.",
+    "comment": "Board WinSettingsLessons; the Mac says Now Playing"
   }
 }

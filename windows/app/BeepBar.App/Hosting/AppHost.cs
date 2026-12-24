@@ -183,8 +183,8 @@ internal sealed partial class AppHost
         _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
-            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom),
-            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
+            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
+            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = player => { _look = _look with { Player = player }; _look.Save(LookFile); }, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,

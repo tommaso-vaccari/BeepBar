@@ -6,10 +6,10 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-internal enum SettingsTab { General, Look, Sync, Account, Advanced }
+internal enum SettingsTab { General, Look, Sync, Lessons, Account, Advanced }
 
 /// <summary>What this computer keeps by itself, without the engine.</summary>
-internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette, CustomPalette? Custom = null);
+internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette, CustomPalette? Custom = null, PlayerPreferences? Player = null);
 
 /// <param name="CanCheck">False in a development build, which never updates itself, and without WinSparkle.</param>
 /// <param name="LastCheck">Null when it never checked.</param>
@@ -25,6 +25,7 @@ internal sealed class SettingsHost
     public required Action<Palette> SetPalette { get; init; }
     /// <summary>Saves the user's own palette and uses it.</summary>
     public required Action<CustomPalette> SaveCustom { get; init; }
+    public required Action<PlayerPreferences> SetPlayer { get; init; }
     public required Action ShowFolder { get; init; }
     /// <summary>Null when the user cancels.</summary>
     public required Func<Task<string?>> PickFolder { get; init; }
@@ -56,13 +57,19 @@ internal sealed record SettingsSync(int Minutes, bool DataSaver, bool Notificati
 /// <param name="Detail">When it last checked, or why it never does.</param>
 internal sealed record SettingsUpdates(string Version, string Detail, bool CanCheck, bool IsAutomatic);
 
+/// <summary>The recordings of the Polimi: their switch, and the sign-in they need.</summary>
+/// <param name="Detail">What the switch is for, or why it cannot be used now.</param>
+/// <param name="AccessDetail">The state of the sign-in, or what went wrong with the last one.</param>
+internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail, SettingsRecordingsAccess Access, string AccessDetail);
+
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
 /// <param name="Language">Null while the engine does not say.</param>
 /// <param name="Agents">If beepbar-cli.exe may command BeepBar. Null while the engine does not say.</param>
 /// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
+/// <param name="Lessons">Null for another university, which has no recordings, and while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -282,7 +289,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -340,6 +347,31 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         return new(settings?.AutoSync is { Enabled: true } auto ? (int)auto.IntervalMinutes : 0, settings?.DataSaver == true, settings?.NotificationsEnabled == true,
             settings?.NotificationsEnabled == true && _blocked, $"{last} {Text("SettingsSyncShortcut")}", list, held is null,
             courseList, Text(synced == 0 ? "sync_a_course_first_to_view_its_excluded_files_7838cd" : "SettingsExcludedDetail"), Text(waits ?? "courses_follow_webeeps_sections_you_can_organize_ba3f13"), waits is null);
+    }
+
+    public void SetPlayer(PlayerPreferences player) => Do(() => host.SetPlayer(player));
+
+    /// <summary>The engine publishes the settings when it takes it; a refusal turns the switch back.</summary>
+    public void SetRecordings(bool on)
+    {
+        if (engine()?.SetRecordingsEnabled(on) != Status.Ok && _shown is { } page) _draw?.Invoke(page);
+    }
+
+    public void SignInToRecordings() => engine()?.SignInToRecordings();
+
+    private SettingsLessons? ReadLessons()
+    {
+        if (Read<SettingsModel>() is not { } settings || MoodleSite.With(settings.MoodleSite).Id != "polimi") return null;
+        var recordings = settings.Recordings;
+        bool canChange = recordings.IsEnabled || Read<AccountModel>()?.State == AccountState.Connected;
+        return new(recordings.IsEnabled, canChange, Text(canChange ? "needs_the_polimi_sign_in_see_account_without_it_33b2d4" : "connect_your_webeep_account_first_65f379"), recordings.Access,
+            recordings.Access switch
+            {
+                SettingsRecordingsAccess.Ready => Text("connected_726f71"),
+                SettingsRecordingsAccess.SigningIn => Text("signing_in_to_polimi_88d6d7"),
+                SettingsRecordingsAccess.NeedsSignIn => recordings.SignInProblem is { Length: > 0 } problem ? problem : Text("polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45"),
+                _ => Text("turn_on_show_recorded_lectures_in_lessons_to_sig_bb408e"),
+            });
     }
 
     private SettingsAccount ReadAccount()

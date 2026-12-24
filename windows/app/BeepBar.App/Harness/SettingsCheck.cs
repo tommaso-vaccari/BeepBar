@@ -157,6 +157,19 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         shell.Go(new(ShellPageKind.Settings));
         await Later();
 
+        session.Show(SettingsTab.Lessons);
+        await Later();
+        var speed = (ComboBox)Find("settings.player.speed")!;
+        speed.Focus(FocusState.Keyboard);
+        speed.SelectedIndex = 4;
+        Expect(options().Player is { Speed: 1.5, MediaControls: true } && ReferenceEquals(Find("settings.player.speed"), speed), "the default speed is chosen here");
+        context.Folders = (name, _) => { commands.Add(name); return name == "RecordingsSetEnabled" ? Status.Busy : Status.Ok; };
+        var show = (ToggleSwitch)Find("settings.lessons.show")!;
+        bool wasOn = show.IsOn;
+        show.IsOn = !wasOn;
+        Expect(show.IsOn == wasOn && commands.Contains("RecordingsSetEnabled"), "a switch that the engine refuses turns back");
+        context.Folders = null;
+
         session.Show(SettingsTab.Advanced);
         await Later();
         var automatic = (ToggleSwitch)Find("settings.updates.automatic")!;
@@ -174,7 +187,7 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);
-        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Sync, SettingsTab.Advanced })
+        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Sync, SettingsTab.Lessons, SettingsTab.Account, SettingsTab.Advanced })
         {
             session.Show(each);
             view.UpdateLayout();

@@ -148,6 +148,8 @@
   <data name="SettingsLoginFailed" xml:space="preserve"><value>Non è stato possibile cambiare l’avvio al login.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginNotInstalled" xml:space="preserve"><value>Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginOffInWindows" xml:space="preserve"><value>È disattivata in Impostazioni di Windows, dove puoi riattivarla.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
+  <data name="SettingsMediaControls" xml:space="preserve"><value>Mostra nei controlli multimediali</value><comment>Board WinSettingsLessons; the Mac says Control Center</comment></data>
+  <data name="SettingsMediaControlsDetail" xml:space="preserve"><value>Play, pausa e titolo della lezione nei controlli multimediali di Windows.</value><comment>Board WinSettingsLessons; the Mac says Now Playing</comment></data>
   <data name="SettingsNotificationsBlocked" xml:space="preserve"><value>Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.</value><comment>Settings, Sync, under Notifications when Windows does not show them</comment></data>
   <data name="SettingsOpenWindows" xml:space="preserve"><value>Apri Impostazioni di Windows</value><comment>Settings, General</comment></data>
   <data name="SettingsPaletteAurora" xml:space="preserve"><value>Pastelli lilla, pesca e menta</value><comment>Settings, Appearance</comment></data>

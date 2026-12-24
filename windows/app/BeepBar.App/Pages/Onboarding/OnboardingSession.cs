@@ -19,11 +19,14 @@ internal sealed class OnboardingHost
     public required Action Done { get; init; }
 }
 
+/// <summary>The sign-in of the lecture recordings, which only the Polimi has and which can wait.</summary>
+internal sealed record OnboardingRecordings(string Detail, bool IsReady, bool CanSignIn);
+
 /// <param name="Folder">Without the user's own folder in front, null when none is chosen.</param>
 /// <param name="FolderProblem">Why the last folder was not taken, or may not be once there is an account.</param>
 /// <param name="Confirm">What the button says that answers the question in <paramref name="FolderProblem"/>, null without one.</param>
 internal sealed record OnboardingPage(int Step, MoodleSite Site, bool CanChooseSite, string? Folder, string? FolderProblem, string? Confirm,
-    bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem)
+    bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem, OnboardingRecordings? Recordings)
 {
     public const int Steps = 3;
     /// <summary>The account can wait, as on the Mac: only the folder is needed.</summary>
@@ -172,9 +175,26 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         var page = new OnboardingPage(_step, MoodleSite.With(settings?.MoodleSite), account?.State is null or AccountState.NotConnected && !busy, _root is null ? null : Short(_root), FolderProblem(),
             _asked?.Prompt is { ConfirmationId: not null } question ? question.Actions.FirstOrDefault(action => action.Kind == RootPromptActionsItemKind.Confirm)?.Title : null, connected, busy,
             !connected ? T("needed_to_download_your_materials_598721") : account!.DisplayName is { Length: > 0 } name ? text("connected_as_fff934", [name]) : T("account_connected_ec2ace"),
-            connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null);
+            connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null,
+            settings is null || MoodleSite.With(settings.MoodleSite).Id != "polimi" ? null : Recordings(settings.Recordings, connected));
         if (page == _shown) return;
         _draw(_shown = page);
+    }
+
+    private OnboardingRecordings Recordings(SettingsRecordings recordings, bool connected) => new(recordings.Access switch
+    {
+        SettingsRecordingsAccess.Ready => T("account_connected_ec2ace"),
+        SettingsRecordingsAccess.SigningIn => T("signing_in_to_polimi_88d6d7"),
+        SettingsRecordingsAccess.NeedsSignIn => recordings.SignInProblem is { Length: > 0 } problem ? problem : T("polimi_sign_in_needed_b3b265"),
+        _ => T("optional_you_can_do_this_later_from_settings_acc_e37eef"),
+    }, recordings is { IsEnabled: true, Access: SettingsRecordingsAccess.Ready }, recordings.Access != SettingsRecordingsAccess.SigningIn && (recordings.IsEnabled || connected));
+
+    /// <summary>Turning the recordings on asks for the sign-in too.</summary>
+    public void SignInToRecordings()
+    {
+        if (_shown?.Recordings is not { IsReady: false, CanSignIn: true }) return;
+        if (Read<SettingsModel>(engine())?.Recordings.IsEnabled == true) engine()?.SignInToRecordings();
+        else engine()?.SetRecordingsEnabled(true);
     }
 
     private string? FolderProblem()

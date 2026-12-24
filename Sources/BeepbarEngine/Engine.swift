@@ -104,6 +104,9 @@ public enum EngineCommand: Sendable, Equatable {
     case startSync(SyncRunScope)
     /// Cancels the running run; the run ends itself as cancelled when it unwinds. A no-op when none runs.
     case cancelSync
+    /// Withdraws a `.hostTick` still waiting for the network: it starts and pauses nothing. For a host
+    /// whose system scheduler gives up on the callback; never touches a run. A no-op otherwise.
+    case cancelHostTick
     /// The host showed these excluded-material updates (`SyncStatusSnapshot.excludedUpdates`): their
     /// revisions are recorded as notified for the account and folder they were reported for (#410).
     case acknowledgeExcludedUpdates([ExcludedUpdate])
@@ -277,6 +280,7 @@ final class SnapshotBox: @unchecked Sendable {
 struct QueuedCommand: Sendable {
     var command: EngineCommand
     var retryOf: UInt64?
+    var tickAnswer: TickAnswer?
 }
 
 /// The single entry to the command stream. `yield` happens under the lock so that "closed" and the
@@ -304,11 +308,11 @@ final class CommandIntake: @unchecked Sendable {
     }
 
     /// `retryOf`: the network watch that sent this command by itself.
-    func enqueue(_ command: EngineCommand, retryOf: UInt64? = nil) -> EngineStatus {
+    func enqueue(_ command: EngineCommand, retryOf: UInt64? = nil, answer: TickAnswer? = nil) -> EngineStatus {
         lock.lock()
         defer { lock.unlock() }
         guard !isClosed else { return .state }
-        if case .terminated = continuation.yield(QueuedCommand(command: command, retryOf: retryOf)) { return .state }
+        if case .terminated = continuation.yield(QueuedCommand(command: command, retryOf: retryOf, tickAnswer: answer)) { return .state }
         pending += 1
         return .ok
     }
@@ -431,6 +435,8 @@ public actor BeepbarEngine {
     var moduleFoldersRuntime = ModuleFoldersRuntime()
     var scheduleRuntime = ScheduleRuntime()
     let runBox = RunTaskBox()
+    /// The pending tick's network read, cancelled by shutdown and by `deinit` without the actor.
+    let tickBox = RunTaskBox()
     let rootChange = RootChangeBox()
     private let statusCoalescer = StatusCoalescer()
     private let notificationCoalescer = StatusCoalescer()
@@ -482,7 +488,7 @@ public actor BeepbarEngine {
         ownership.legacy = legacy
         credentialUnreadable = unreadable
         ownership.scheduledAtLaunch = launch
-        scheduleRuntime = ScheduleRuntime(configuration: launchSchedule)
+        scheduleRuntime = ScheduleRuntime(configuration: launchSchedule, selection: settings.enabledCourses, accountEpoch: account.accountEpoch)
 
         // Delivery is its own task, never the actor and never under a lock: a slow observer delays
         // later events, not the engine. One consumer keeps events in generation order.
@@ -502,7 +508,7 @@ public actor BeepbarEngine {
         Task { [weak self] in
             for await queued in commands {
                 guard let engine = self else { return }
-                await engine.execute(queued.command, retryOf: queued.retryOf)
+                await engine.execute(queued.command, retryOf: queued.retryOf, tickAnswer: queued.tickAnswer)
             }
         }
         // Local only (no network): ages out, deletes or restores the saved course list.
@@ -517,6 +523,7 @@ public actor BeepbarEngine {
     deinit {
         watchBox.cancelForShutdown()
         courseWatchBox.cancelForShutdown()
+        tickBox.cancelForShutdown()
         // Clear first: events still buffered must not reach a callback that may outlive its owner.
         observer.set(nil)
         let dropped = intake.finish()
@@ -676,12 +683,13 @@ public actor BeepbarEngine {
             guard box.read().sync.schedule.isWanted else { return .state }
         case .acknowledgeNotifications(let id):
             guard id >= 0, id <= box.read().notifications.lastID else { return .invalidArgument }
-        case .cancelSync, .setCourseListVisible:
+        case .cancelSync, .cancelHostTick, .setCourseListVisible:
             break
         case .wait(let deadline):
             guard !deadline.timeIntervalSinceReferenceDate.isNaN else { return .invalidArgument }
         case .shutdown:
             runBox.cancelForShutdown()
+            tickBox.cancelForShutdown()
             return intake.close().closed ? .ok : .state
         }
         switch command {
@@ -720,10 +728,11 @@ public actor BeepbarEngine {
         // A running run is cancelled now, not when the shutdown command reaches it (4.0.x
         // `prepareForTermination` cancels `syncTask` synchronously); the command then waits for it to unwind.
         runBox.cancelForShutdown()
+        tickBox.cancelForShutdown()
         return intake.close().wasPending
     }
 
-    private func execute(_ command: EngineCommand, retryOf: UInt64?) async {
+    private func execute(_ command: EngineCommand, retryOf: UInt64?, tickAnswer: TickAnswer?) async {
         // A retry whose watch ended while it waited in the queue asks for nothing.
         if let retryOf, !startQueuedRetry(of: retryOf, command) {
             intake.ran()
@@ -764,6 +773,10 @@ public actor BeepbarEngine {
                 event = .settings
                 if changesSite { extra = siteChanged(from: previousSite) }
             }
+        // A barrier behind a pending tick completes when the tick is decided (the end of this method).
+        case .wait(let deadline) where deadline == .distantPast && scheduleRuntime.pendingTick != nil:
+            scheduleRuntime.heldBarriers += 1
+            return
         case .wait(let deadline):
             let clock = platform.clock
             let work = Task { try await clock.sleep(until: deadline) }
@@ -932,6 +945,7 @@ public actor BeepbarEngine {
             event = .syncStatus
         case .cancelSync:
             stopNetworkWatch()
+            withdrawPendingTick()
             let outcome = cancelRun()
             rejection = outcome.rejection
             event = .syncStatus
@@ -944,8 +958,16 @@ public actor BeepbarEngine {
                 rejection = outcome.rejection
             }
             event = .syncStatus
+        case .cancelHostTick:
+            withdrawPendingTick()
+            event = .syncStatus
         case .hostTick:
-            let outcome = await beginHostTick()
+            let decided = if let tickAnswer { resumeHostTick(tickAnswer) } else { beginHostTick() }
+            // Pending, or the answer of a tick already withdrawn: nothing changed.
+            guard let outcome = decided else {
+                intake.ran()
+                return
+            }
             rejection = outcome.rejection
             extra = outcome.extra
             event = .syncStatus
@@ -964,6 +986,7 @@ public actor BeepbarEngine {
             rejection = outcome.rejection
             extra = outcome.extra
         case .shutdown:
+            withdrawPendingTick()
             watchBox.cancelForShutdown()
             courseWatchBox.cancelForShutdown()
             // A run in flight is cancelled and awaited first: it ends as cancelled (or superseded) and
@@ -999,7 +1022,13 @@ public actor BeepbarEngine {
         if event == .courses, state.courses == coursesBefore { event = .status }
         if event == .syncStatus, state.sync == syncBefore { event = .status }
         if let rejection { platform.log.log(.warning, "command \(command) rejected: \(rejection)") }
+        let released = scheduleRuntime.pendingTick == nil ? scheduleRuntime.heldBarriers : 0
+        if released > 0 {
+            scheduleRuntime.heldBarriers = 0
+            state.waitsCompleted += released
+        }
         publish(extra + [event], rejection: rejection)
+        for _ in 0..<released { intake.ran() }
         intake.ran()
         if case .shutdown = command { events.finish() }
     }
@@ -1264,6 +1293,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .confirmRootOwnership: "confirmRootOwnership"
         case .startSync: "startSync"
         case .cancelSync: "cancelSync"
+        case .cancelHostTick: "cancelHostTick"
         case .acknowledgeExcludedUpdates: "acknowledgeExcludedUpdates"
         case .hostTick: "hostTick"
         case .acknowledgeNotifications: "acknowledgeNotifications"

@@ -100,6 +100,22 @@ struct NetworkWatch {
 /// What a watch retries.
 enum NetworkRetry: Sendable { case schedule, courses }
 
+struct PendingTick {
+    var id: UInt64
+    var task: Task<Void, Never>
+    /// What the decision was asked under.
+    var generation: UInt64
+    var selectionSerial: UInt64
+    var stamp: CourseStamp
+    var rootID: UUID?
+}
+
+/// The network's answer to a pending tick, on its way through the command stream.
+struct TickAnswer: Sendable {
+    var id: UInt64
+    var network: NetworkSnapshot
+}
+
 /// Engine-private schedule bookkeeping; none of it is published.
 struct ScheduleRuntime {
     var configuration: ScheduleConfiguration?
@@ -110,8 +126,16 @@ struct ScheduleRuntime {
     /// The pause `watch` waits to see change; nil while it waits after a connection failure.
     var watchPause: SchedulePause?
     var lastWatchID: UInt64 = 0
-    /// A tick is waiting for `NetworkStatus.current()`.
-    var isReadingNetwork = false
+    /// A tick waiting for `NetworkStatus.current()`.
+    var pendingTick: PendingTick?
+    var lastTickID: UInt64 = 0
+    /// `.wait` barriers held until the pending tick is decided.
+    var heldBarriers = 0
+    var isReadingNetwork: Bool { pendingTick != nil }
+    /// The selection and account last seen; a change of either ends a Data Saver pause (4.0.x).
+    var selection: Set<Int64> = []
+    var accountEpoch: UInt64 = 0
+    var selectionSerial: UInt64 = 0
     /// The folder a pause was recorded for; a pause outlives neither a folder change nor Data Saver being turned off.
     var pauseRootID: UUID?
 }
@@ -142,6 +166,14 @@ extension BeepbarEngine {
         let scheduleBefore = state.sync.schedule
         let nextBefore = state.sync.nextAutomaticRun
         let settings = state.settings
+        // 4.0.x clears the pause when the selection or the account changes, even with the schedule
+        // unchanged, so the next date stays.
+        if settings.enabledCourses != scheduleRuntime.selection || state.account.accountEpoch != scheduleRuntime.accountEpoch {
+            if settings.enabledCourses != scheduleRuntime.selection { scheduleRuntime.selectionSerial += 1 }
+            scheduleRuntime.selection = settings.enabledCourses
+            scheduleRuntime.accountEpoch = state.account.accountEpoch
+            state.sync.schedule.pause = nil
+        }
         // 4.0.x clears the pause when Data Saver is turned off or the folder changes.
         if state.sync.schedule.pause != nil, !settings.dataSaver || scheduleRuntime.pauseRootID != settings.rootID {
             state.sync.schedule.pause = nil
@@ -176,31 +208,66 @@ extension BeepbarEngine {
     }
 
     /// `.hostTick`: 4.0.x `runAutomaticSync`. Only Data Saver looks at the network, and only when a run
-    /// would start: that read suspends the actor, so the schedule, the account and the folder are
-    /// checked again after it, and the decision is made from the state as it is then.
-    func beginHostTick() async -> CourseOutcome {
+    /// would start. The command does not wait for that read: it starts it and returns, so what the user
+    /// asks meanwhile (a setting, the selection, the folder, the account, a cancel) runs at once and
+    /// wins. The answer comes back through the command stream, behind everything already queued, and
+    /// `resumeHostTick` decides from the state as it is then. There is still one command in flight at a
+    /// time, and at most one tick pending. While one is, `.wait` barriers are held until it is decided,
+    /// so a host that settles after `.hostTick` sees the run it started. `nil` means pending.
+    func beginHostTick() -> CourseOutcome? {
         guard state.sync.schedule.isWanted, !state.isShutDown else { return .rejected(.state) }
-        // A second tick (the host's timer and a network return can both fire) while an automatic run goes.
-        if isAutomaticRunActive { return .rejected(.busy) }
-        var network: NetworkSnapshot?
-        if state.settings.dataSaver, automaticDecision() == .run {
-            let generation = scheduleRuntime.generation
-            let stamp = courseStamp
-            let rootID = state.settings.rootID
-            scheduleRuntime.isReadingNetwork = true
-            network = await readNetwork()
-            scheduleRuntime.isReadingNetwork = false
-            guard !intake.isShuttingDown, !state.isShutDown else { return .rejected(.state) }
-            // A rebuilt schedule has its own dates and, if it wants a run, its own tick to come.
-            guard generation == scheduleRuntime.generation, state.sync.schedule.isWanted else { return .rejected(.state) }
-            // No run can have started meanwhile: only a command starts one, and the queue is held.
-            // Another account or folder, or its permission changed: decided again by the next tick. No
-            // watch for it: `retryPending` and the host's timer are what bring that tick.
-            guard stamp == courseStamp, rootID == state.settings.rootID else {
-                finishSchedule(generation: generation, deferred: true, watchNetwork: false)
-                return .rejected(.state)
-            }
+        // A second tick (the host's timer and a network return can both fire) while one is going.
+        if isAutomaticRunActive || scheduleRuntime.pendingTick != nil { return .rejected(.busy) }
+        guard state.settings.dataSaver, automaticDecision() == .run else { return decideTick(network: nil) }
+        scheduleRuntime.lastTickID += 1
+        let id = scheduleRuntime.lastTickID
+        let network = platform.network
+        // Counted until its answer is queued: a host that is quitting waits for it.
+        intake.beginWork()
+        let read = Task { [intake] in
+            defer { intake.endWork() }
+            let snapshot = await network.current()
+            _ = intake.enqueue(.hostTick, answer: TickAnswer(id: id, network: snapshot))
         }
+        tickBox.set(read)
+        scheduleRuntime.pendingTick = PendingTick(
+            id: id, task: read, generation: scheduleRuntime.generation, selectionSerial: scheduleRuntime.selectionSerial,
+            stamp: courseStamp, rootID: state.settings.rootID)
+        return nil
+    }
+
+    /// The network answered. `nil`: for a tick already withdrawn, nothing to do.
+    func resumeHostTick(_ answer: TickAnswer) -> CourseOutcome? {
+        guard let tick = scheduleRuntime.pendingTick, tick.id == answer.id else { return nil }
+        scheduleRuntime.pendingTick = nil
+        tickBox.set(nil)
+        guard !intake.isShuttingDown, !state.isShutDown else { return .rejected(.state) }
+        // A rebuilt schedule has its own dates and, if it wants a run, its own tick to come.
+        guard tick.generation == scheduleRuntime.generation, state.sync.schedule.isWanted else { return .rejected(.state) }
+        // Another selection: 4.0.x drops the callback and keeps its timer.
+        guard tick.selectionSerial == scheduleRuntime.selectionSerial else {
+            finishSchedule(generation: tick.generation, deferred: false, watchNetwork: false)
+            return .rejected(.state)
+        }
+        // Another account or folder, or its permission changed: decided again by the next tick. No
+        // watch for it: `retryPending` and the host's timer are what bring that tick.
+        guard tick.stamp == courseStamp, tick.rootID == state.settings.rootID else {
+            finishSchedule(generation: tick.generation, deferred: true, watchNetwork: false)
+            return .rejected(.state)
+        }
+        return decideTick(network: answer.network)
+    }
+
+    /// `.cancelSync`, `.cancelHostTick` and shutdown: the pending tick starts nothing and pauses nothing.
+    func withdrawPendingTick() {
+        guard let tick = scheduleRuntime.pendingTick else { return }
+        scheduleRuntime.pendingTick = nil
+        tick.task.cancel()
+        tickBox.set(nil)
+        finishSchedule(generation: tick.generation, deferred: false, watchNetwork: false)
+    }
+
+    private func decideTick(network: NetworkSnapshot?) -> CourseOutcome {
         let generation = scheduleRuntime.generation
         // 4.0.x: the callback started, so the estimate is gone until it ends.
         state.sync.nextAutomaticRun = nil
@@ -243,16 +310,6 @@ extension BeepbarEngine {
         return AutomaticSyncPolicy.decision(
             lowPowerMode: platform.power.isLowPower, busy: busy, configured: configured, dataSaverEnabled: settings.dataSaver,
             network: conditions)
-    }
-
-    /// `current()` with the command queue held behind it; a shutdown cancels it.
-    private func readNetwork() async -> NetworkSnapshot {
-        let network = platform.network
-        let read = Task { await network.current() }
-        intake.track { read.cancel() }
-        let snapshot = await read.value
-        intake.track(nil)
-        return snapshot
     }
 
     /// Nothing is started and the state on screen is left alone: the pause is shown on top of it.

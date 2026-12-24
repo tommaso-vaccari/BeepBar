@@ -123,6 +123,37 @@ struct EngineChoicesTests {
         #expect(h.runner.resolutions.isEmpty)
     }
 
+    @Test func aChoiceIsCarriedOutWhileTheCourseListLoads() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi")]), hold: true)
+        #expect(h.engine.submit(.refreshCourses) == .ok)
+        await h.until { $0.courses.isLoading }
+        #expect(await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
+        await h.until { $0.choices.resolvingID == nil && $0.choices.items.isEmpty }
+        #expect(h.snapshot.courses.isLoading && h.snapshot.choices.feedback == nil)
+        #expect(h.runner.resolutions == [.conflict(Self.conflictA, .keepLocal)])
+        h.install.api.release(RunHarness.token)
+        await h.until { !$0.courses.isLoading }
+    }
+
+    @Test func aChoiceRefusedDuringAFolderRenameSaysSoAndStaysPending() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await seed(h, [Self.conflict(Self.conflictA)])
+        let gate = PlainGate()
+        h.install.scopes.holdNextRename(gate)
+        #expect(h.engine.submit(.renameCourseFolder(id: 1, name: "Altro")) == .ok)
+        await h.until { $0.courses.renamingCourseID == 1 }
+        #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .ok)
+        await h.until { $0.choices.feedback == SyncCopy.folderBusy }
+        #expect(h.snapshot.choices.resolvingID == nil && h.snapshot.choices.items.count == 1)
+        #expect(h.runner.resolutions.isEmpty)
+        gate.open()
+        await h.until { $0.courses.renamingCourseID == nil }
+    }
+
     @Test func aRunIsRefusedWhileAChoiceIsResolvedAndEventsFollowRealChangesOnly() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }

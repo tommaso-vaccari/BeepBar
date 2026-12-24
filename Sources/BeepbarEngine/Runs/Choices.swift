@@ -164,15 +164,21 @@ extension BeepbarEngine {
     // MARK: `.resolveChoice`
 
     /// Refusals follow 4.0.x `resolve(...)`, which returns silently while a run or another resolution
-    /// is going or recovery is blocked: here `.busy`, `.busy` and `.state`.
+    /// is going or recovery is blocked: here `.busy`, `.busy` and `.state`. A course list load refuses
+    /// nothing, as in 4.0.x: a refresh can start during a choice too, and the load changes neither the
+    /// account, the root nor the choice's records; its folder renames share the root's operation gate.
+    /// While course folders change the refusal is said in `feedback`: the host already got `.ok`.
     func beginResolveChoice(_ id: String, option: Int) -> CourseOutcome {
         guard let runner = platform.syncRunner?(courseSite) else { return .rejected(.unsupported) }
         guard state.account.state != .notConnected else { return .rejected(.notSignedIn) }
         guard let choice = state.choices.items.first(where: { $0.id == id }), let target = choice.target else { return .rejected(.notFound) }
         guard choice.options.indices.contains(option) else { return .rejected(.invalidArgument) }
         guard !state.courses.recoveryBlocked else { return .rejected(.state) }
-        guard !state.sync.isActive, choiceRuntime.task == nil, !courseRuntime.adoptingRoot,
-              !state.courses.isLoading, state.courses.renamingCourseID == nil else { return .rejected(.busy) }
+        guard !state.sync.isActive, choiceRuntime.task == nil else { return .rejected(.busy) }
+        guard !courseRuntime.adoptingRoot, !isChangingCourseFolders else {
+            state.choices.feedback = SyncCopy.folderBusy
+            return .rejected(.busy)
+        }
         guard let (rootID, rootPath) = authorizedRoot else { return .rejected(.state) }
         let chosen = choice.options[option]
         choiceRuntime.serial += 1

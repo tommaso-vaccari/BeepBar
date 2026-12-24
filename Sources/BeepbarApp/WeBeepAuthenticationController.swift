@@ -451,6 +451,7 @@ enum AccountState: Equatable {
     lazy var courseFiles = CourseFiles(host: self)
     private lazy var choices = ConflictChoices(host: self)
     private lazy var session = AccountSession(host: self)
+    private lazy var notifications = NotificationDelivery(host: self)
     var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -461,9 +462,6 @@ enum AccountState: Equatable {
     /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
     private var schedulerAwaitsRun = false
     private var recoveryTask: Task<Void, Never>?
-    private var notificationDelivery: Task<Void, Never>?
-    /// A notification shown whose acknowledgement the engine has not taken yet.
-    private var shownNotificationID: Int64?
 #if DEBUG
     private var previewSyncTask: Task<Void, Never>?
 #endif
@@ -543,7 +541,7 @@ enum AccountState: Equatable {
         case .recoveryBlocked(false): recoveryLifted()
         case .sync(let value): applySync(value)
         case .choices(let value): choices.apply(value)
-        case .notifications: deliverNotifications()
+        case .notifications: notifications.deliver()
         case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
         case .courseFolders: applyCourseFolders()
         case .courses(let value): applyCourses(value)
@@ -1159,7 +1157,7 @@ enum AccountState: Equatable {
     func waitForCourseLoadForTesting() async { await courseLoadTaskForTesting?.value }
     func setOperationForTesting(_ operationID: UUID?) { activeOperationID = operationID }
     func showProgressForTesting(_ progress: SyncProgress) { showProgress(progress) }
-    func waitForNotificationDeliveryForTesting() async { await notificationDelivery?.value }
+    func waitForNotificationDeliveryForTesting() async { await notifications.task?.value }
     func waitForRecoveryForTesting() async { await recoveryTask?.value }
 
     func setRootIDForTesting(_ id: UUID) { rootID = id }
@@ -2155,53 +2153,11 @@ enum AccountState: Equatable {
                 followUp.start(after: end, trigger: .automatic)
             }
             // A run refuses the acknowledgement of an excluded update: asked again now.
-            deliverNotifications()
+            notifications.deliver()
         }
     }
 
-    // MARK: Notifications
-
-    /// Shows what the engine queued, one at a time and in order: a shown item is acknowledged, one that
-    /// could not be shown is discarded (4.0.x dropped it), so nothing old appears later.
-    private func deliverNotifications() {
-        guard notificationDelivery == nil else { return }
-        notificationDelivery = Task { [weak self] in
-            defer { self?.notificationDelivery = nil }
-            var refused: Int64?
-            while let self, !self.isTerminating, let item = self.engineHost.engine.snapshot().notifications.items.first {
-                var shown = item.id == self.shownNotificationID
-                if !shown {
-                    // Superseded during the permission read (4.0.x `isCurrent`): the engine withdrew it, or
-                    // the account or folder shown here is not the one it was queued under.
-                    let host = self.engineHost
-                    let epoch = host.engine.snapshot().account.accountEpoch
-                    let (root, folder, site, credential) = (self.rootID, self.rootURL, self.selectedSite, self.hasStoredCredential)
-                    shown = await self.notificationCoordinator.deliver(item) { [weak self] in
-                        guard let self else { return false }
-                        let now = host.engine.snapshot()
-                        return now.account.accountEpoch == epoch && now.notifications.items.contains { $0.id == item.id }
-                            && self.rootID == root && self.rootURL == folder && self.selectedSite == site
-                            && self.hasStoredCredential == credential
-                    }
-                }
-                self.shownNotificationID = shown ? item.id : nil
-                let command: EngineCommand = shown ? .acknowledgeNotifications(upToID: item.id) : .discardNotification(id: item.id)
-                guard self.engineHost.submit(command) == .ok else { return }
-                await self.engineHost.settle()
-                let engine = self.engineHost.engine.snapshot()
-                guard engine.notifications.items.contains(where: { $0.id == item.id }) else { continue }
-                // A run is active: the next run end asks again, without showing this one twice.
-                if engine.sync.isActive { return }
-                // Asked once more in case a run has just ended. An excluded update that still cannot be
-                // recorded leaves the queue, so it does not hold back the others; a later session reports it.
-                if refused == item.id {
-                    guard self.engineHost.submit(.discardNotification(id: item.id)) == .ok else { return }
-                    await self.engineHost.settle()
-                }
-                refused = item.id
-            }
-        }
-    }
+    // MARK: Excluded updates and linked recordings
 
     /// The course's banner of excluded updates is on screen (#410).
     func acknowledgeShownExcludedUpdates(courseID: Int64) {
@@ -2392,7 +2348,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
         // What the engine already holds sends no change: choices and their rows.
         choices.apply(engineHost.engine.snapshot().choices)
         // Nor do the notifications a previous run of the app left queued.
-        deliverNotifications()
+        notifications.deliver()
         configureBackgroundScheduler()
     }
 
@@ -2450,3 +2406,5 @@ extension WeBeepAuthenticationController: AccountSessionHost {
         await session.handleCredentialStorageError(error, account: account)
     }
 }
+
+extension WeBeepAuthenticationController: NotificationDeliveryHost {}

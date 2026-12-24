@@ -61,6 +61,7 @@ struct RecordingsRuntime {
     /// The lesson whose link was asked for while a lecture was being opened, which goes first.
     var pendingLink: String?
     var audio = EnhancedAudioRuntime()
+    var warm = WarmRuntime()
     /// Refreshes of that kind in a row that Polimi did not answer.
     var unanswered = 0
     /// The network is being asked whether an automatic refresh may go on.
@@ -97,6 +98,7 @@ extension BeepbarEngine {
         recordingsRuntime.checkpoints.forget() // never written for another account
         recordingsRuntime.links.removeAll()
         recordingsRuntime.email = nil
+        forgetWarmState()
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
         (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
         recordingsRuntime.identity = identity
@@ -121,7 +123,8 @@ extension BeepbarEngine {
     }
 
     /// Whatever is going on ends without a result. What it was asked to write is written.
-    private func stopRecordingsWork() {
+    private func stopRecordingsWork(keepingQuiet: Bool = false) {
+        if !keepingQuiet { stopQuietWork() }
         recordingsRuntime.epoch += 1
         recordingsRuntime.queue = []
         recordingsRuntime.running = nil
@@ -142,7 +145,7 @@ extension BeepbarEngine {
         let lists = (recordingsRuntime.running.map { [$0] } ?? []) + recordingsRuntime.queue
         let browser = recordingsRuntime.browser
         recordingsRuntime.browser = nil
-        stopRecordingsWork()
+        stopRecordingsWork(keepingQuiet: true)
         recordingsRuntime.browser = browser
         return lists
     }
@@ -153,8 +156,13 @@ extension BeepbarEngine {
         enqueueRecordings(lists, force: true)
     }
 
-    private func closeRecordingsBrowser() {
+    func closeRecordingsBrowser() {
         guard let browser = recordingsRuntime.browser else { return }
+        // Its Webex ticket and what was prepared with it go too.
+        recordingsRuntime.warm.close?.cancel()
+        recordingsRuntime.warm.close = nil
+        recordingsRuntime.warm.ticketConfirmedAt = nil
+        forgetPrepared()
         recordingsRuntime.browser = nil
         let earlier = recordingsRuntime.closing
         recordingsRuntime.closing = Task { @PageActor in
@@ -176,6 +184,8 @@ extension BeepbarEngine {
         await recordingsRuntime.followUp?.value
         while let worker = recordingsRuntime.worker { await worker.value }
         await recordingsRuntime.retired?.value
+        while let quiet = recordingsRuntime.warm.task { await quiet.value }
+        await recordingsRuntime.warm.retired?.value
         await recordingsRuntime.closing?.value
         _ = await recordingsRuntime.legacyHistory?.isOwners.value
         await recordingsRuntime.audio.stopping?.value
@@ -320,9 +330,12 @@ extension BeepbarEngine {
     func perform(_ command: RecordingsCommand) -> CourseOutcome {
         guard platform.recordings != nil else { return .rejected(.unsupported) }
         if case .setEnabled(let on) = command { return setRecordingsEnabled(on) }
+        // Signals, not requests: with nothing to do they are not refused.
+        if case .warmUp(let signal, let active, let visible) = command { warmUp(signal, appIsActive: active, pageIsVisible: visible); return CourseOutcome() }
+        if case .intent(let intent, let id) = command { playbackIntent(intent, lessonID: id); return CourseOutcome() }
         guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
         switch command {
-        case .setEnabled: break
+        case .setEnabled, .warmUp, .intent: break
         case .signIn: return beginRecordingsSignIn()
         case .refresh(let ids, let force):
             let keys = ids.isEmpty ? selectedArchives : ids.compactMap { recordingsKeys[$0] }
@@ -432,6 +445,7 @@ extension BeepbarEngine {
         guard epoch == recordingsRuntime.epoch else { return }
         state.recordings.access = .ready
         recordingsRuntime.browserHasSession = true
+        (recordingsRuntime.warm.stopped, recordingsRuntime.warm.failedAt) = (false, nil)
         sessionWorks()
         await saveRecordingsSession(browser, epoch: epoch)
         guard epoch == recordingsRuntime.epoch else { return }
@@ -444,6 +458,8 @@ extension BeepbarEngine {
     /// `mayBeEmpty`: also without a session, for a lesson that has its own Webex link.
     func openRecordingsBrowser(epoch: UInt64, cookies given: [HTTPCookie]?, mayBeEmpty: Bool = false) async -> (any RecordingsBrowser)? {
         guard let recordings = platform.recordings else { return nil }
+        // A warm one, with its session.
+        if given == nil, let browser = recordingsRuntime.browser, recordingsRuntime.browserHasSession { return epoch == recordingsRuntime.epoch ? browser : nil }
         let cookies: [HTTPCookie]
         if let given { cookies = given } else { cookies = await savedRecordingsCookies(epoch: epoch) }
         guard epoch == recordingsRuntime.epoch else { return nil }
@@ -452,6 +468,7 @@ extension BeepbarEngine {
             sessionLapsed()
             return nil
         }
+        closeRecordingsBrowser() // one without a session, if any
         let browser = await recordings.makeBrowser()
         guard epoch == recordingsRuntime.epoch else { await browser.close(); return nil }
         recordingsRuntime.browser = browser
@@ -631,11 +648,15 @@ extension BeepbarEngine {
     func startRecordingsWorker(_ work: @escaping @Sendable (isolated BeepbarEngine, UInt64) async -> Void) {
         let epoch = recordingsRuntime.epoch
         let previous = recordingsRuntime.retired
+        cancelQuietLearning()
+        let quiet = (recordingsRuntime.warm.task, recordingsRuntime.warm.retired)
         intake.beginWork()
         recordingsRuntime.worker = Task { [weak self, intake] in
             defer { intake.endWork() }
             // One browser at a time: the one before has been told to end.
             await previous?.value
+            await quiet.0?.value
+            await quiet.1?.value
             await self?.runRecordings(epoch, work)
         }
     }
@@ -648,6 +669,7 @@ extension BeepbarEngine {
         findPendingLink()
         // Asked for while the session was being saved.
         if !recordingsRuntime.queue.isEmpty { enqueueRecordings([], force: false) }
+        startQuiet()
     }
 
     /// The lists of the last launch, so that the pages are not empty while the archive answers.
@@ -697,8 +719,8 @@ extension BeepbarEngine {
         guard epoch == recordingsRuntime.epoch else { return }
         if succeeded, let browser = recordingsRuntime.browser { await saveRecordingsSession(browser, epoch: epoch) }
         guard epoch == recordingsRuntime.epoch else { return }
-        // Nothing stays in memory for a list that has been read.
-        closeRecordingsBrowser()
+        // Nothing stays in memory for a list that has been read, unless the browser is kept warm.
+        releaseRecordingsBrowser()
     }
 
     /// What was on screen stays. When Polimi does not answer, the others would only wait for the same time limit.
@@ -1012,10 +1034,14 @@ extension BeepbarEngine {
         if courseID != nil, course == nil { return .rejected(.notFound) }
         var updated = state.recordings.added
         let now = platform.clock.now()
-        do { _ = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now) }
+        let lesson: ManualWebexLesson
+        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now) }
         catch ManualWebexLessons.AddError.duplicate { return .rejected(.busy) }
         catch { return .rejected(.invalidArgument) }
-        return changeAdded { $0 = updated }
+        let outcome = changeAdded { $0 = updated }
+        // Saved already: Webex is only asked to improve it, so adding never waits.
+        if outcome.rejection == nil { learnAddedLesson(lesson.id) }
+        return outcome
     }
 
     /// The progress of an added lesson is in the lesson, not in the history that is deleted.

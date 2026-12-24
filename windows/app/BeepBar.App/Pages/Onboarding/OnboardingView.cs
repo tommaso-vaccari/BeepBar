@@ -110,6 +110,14 @@ internal sealed partial class OnboardingView : UserControl
             AutomationProperties.SetAutomationId(words, "onboarding.problem");
             choices.Children.Add(words);
         }
+        if (page.Step > 1 && page.Confirm is { } confirm)
+        {
+            var use = new Button { Content = confirm, Height = ButtonHeight };
+            AutomationProperties.SetAutomationId(use, "onboarding.folder.confirm");
+            AutomationProperties.SetHelpText(use, problem ?? "");
+            use.Click += (_, _) => _session.ConfirmFolder();
+            choices.Children.Add(use);
+        }
         _body.Children.Add(choices);
         Footer(page);
         Fit(ActualWidth);

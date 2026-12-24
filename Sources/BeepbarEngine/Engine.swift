@@ -431,6 +431,10 @@ public actor BeepbarEngine {
     /// Excluded-file revisions whose notification left the queue unshown this session (`discardNotification`,
     /// the cap): not queued again until the next launch, so refused notifications do not fill the queue.
     var unshownExcluded: Set<String> = []
+    /// Items withdrawn this session that the host may have been showing: acknowledging exactly one of them
+    /// records it after all.
+    var withdrawnNotifications: [Int64: EngineNotificationKind] = [:]
+    var queuedConflictFingerprint: String?
     var choiceRuntime = ChoiceRuntime()
     var materialsRuntime = MaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
@@ -1031,6 +1035,11 @@ public actor BeepbarEngine {
         state.settings = new
         // Turning the switch off drops what was waiting for delivery (#458).
         if old.notificationsEnabled, !new.notificationsEnabled { purgeNotifications() }
+        // Another folder or site: what was waiting describes the one left behind.
+        // (A folder only getting its identity is the same folder.)
+        if (old.rootID != nil && old.rootID != new.rootID) || old.rootPath != new.rootPath || old.moodleSite != new.moodleSite {
+            withdrawNotifications(includingExcluded: true)
+        }
         if let language = new.language { state.language = language }
         return true
     }

@@ -213,6 +213,7 @@ extension BeepbarEngine {
         var queued = false
         if trigger == .automatic {
             if pending.conflicts > 0, deduplication.shouldNotify(condition: "conflicts", fingerprint: pending.conflictFingerprint, now: now) {
+                queuedConflictFingerprint = pending.conflictFingerprint
                 enqueueNotification(.conflicts, count: pending.conflicts)
                 queued = true
             }
@@ -258,10 +259,32 @@ extension BeepbarEngine {
     /// stays, so an id is never reused.
     func purgeNotifications() {
         unshownExcluded = []
+        withdrawnNotifications = [:]
         guard !state.notifications.items.isEmpty else { return }
         state.notifications.items.forEach(forgetUnshown)
         state.notifications.items = []
         persistNotifications()
+    }
+
+    /// 4.0.x sent nothing, and recorded nothing, once the result it described was no longer the current one
+    /// (`isCurrent`: a newer run or result, another folder or site; an account change purges). Excluded
+    /// updates are facts about a file revision: a newer run keeps them.
+    func withdrawNotifications(includingExcluded: Bool) {
+        let withdrawn = state.notifications.items.filter { includingExcluded || $0.excluded.isEmpty }
+        guard !withdrawn.isEmpty else { return }
+        for item in withdrawn {
+            forgetUnshown(item)
+            withdrawnNotifications[item.id] = item.kind
+        }
+        state.notifications.items.removeAll { withdrawnNotifications[$0.id] != nil }
+        persistNotifications()
+    }
+
+    /// The host was already showing this item when it was withdrawn: recorded, as 4.0.x did before a send.
+    private func recordShownAfterWithdrawal(id: Int64) {
+        guard let kind = withdrawnNotifications.removeValue(forKey: id), kind != .newMaterials, kind != .excludedUpdates,
+              let fingerprint = kind == .conflicts ? queuedConflictFingerprint : kind.rawValue else { return }
+        _ = deduplication.shouldNotify(condition: kind.rawValue, fingerprint: fingerprint, now: platform.clock.now())
     }
 
     private static func excludedKey(_ update: ExcludedUpdate, siteID: String?, rootID: UUID?) -> String {
@@ -298,6 +321,7 @@ extension BeepbarEngine {
     func acknowledgeNotifications(upTo upToID: Int64) async -> CourseOutcome {
         guard upToID >= 0, upToID <= state.notifications.lastID else { return .rejected(.invalidArgument) }
         guard upToID > 0 else { return CourseOutcome() }
+        recordShownAfterWithdrawal(id: upToID)
         var through = upToID
         var stopped: EngineStatus?
         // The queue and the account are read again after every await: a sign-in that completed meanwhile

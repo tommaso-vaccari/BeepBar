@@ -11,8 +11,8 @@ struct EngineNotificationDiscardTests {
     @Test func aDiscardedItemLeavesTheQueueForGoodAndKeepsItsIdTaken() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
-        await h.manualRun(added: 1, ends: 1)
-        await h.manualRun(added: 1, ends: 2)
+        await h.excludedRun(1, ends: 1)
+        await h.excludedRun(2, ends: 2)
         await h.run(.discardNotification(id: 1))
         #expect(h.items.map(\.id) == [2] && h.lastNotificationID == 2)
         await h.run(.discardNotification(id: 1))

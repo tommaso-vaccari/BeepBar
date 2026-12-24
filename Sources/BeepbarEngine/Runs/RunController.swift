@@ -74,6 +74,8 @@ extension BeepbarEngine {
         if case .course(let id) = scope, !state.courses.courses.contains(where: { $0.id == id }), !state.settings.enabledCourses.contains(id) {
             return .rejected(.notFound)
         }
+        // A newer run supersedes what was not shown yet.
+        withdrawNotifications(includingExcluded: false)
         let operationID = UUID()
         let stamp = courseStamp
         choiceRuntime.serial += 1

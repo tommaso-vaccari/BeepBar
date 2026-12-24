@@ -34,6 +34,8 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
 {
     private FolderPrompt? _latest;
     private string? _declined;
+    /// <summary>The engine took the user's yes and works on it: asked again, «Annulla» would stop nothing.</summary>
+    private string? _confirmed;
     private bool _windowShown;
     private int _lastId;
 
@@ -73,7 +75,7 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
     }
 
     /// <summary>What the engine asks next is a new question, even in the same words.</summary>
-    public void FolderPicked() => _declined = null;
+    public void FolderPicked() => _declined = _confirmed = null;
 
     /// <param name="action">Null for «Annulla».</param>
     public void Answer(int id, FolderAnswer? action)
@@ -94,9 +96,10 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
             Changed?.Invoke();
             return;
         }
-        // A picker closed without a folder leaves the question, which must not come back by itself. One that was confirmed may:
-        // with the reason, when the folder could not be taken after all.
-        if (action != FolderAnswer.Confirm && answered.Prompt.Question is { } asked) _declined = asked;
+        // A picker closed without a folder leaves the question, which must not come back by itself. One that was confirmed
+        // may only with the reason, when the folder could not be taken after all.
+        if (action != FolderAnswer.Confirm) _declined = answered.Prompt.Question ?? _declined;
+        else if (status == Status.Ok) (_declined, _confirmed) = (null, answered.Prompt.Question);
         Dialog = null;
         Refresh();
         Changed?.Invoke();
@@ -116,7 +119,7 @@ internal sealed class FolderSession(Func<Engine?> engine, Func<string, string> t
 
     private void OpenByItself()
     {
-        if (_latest is { Question: { } question } prompt && question != _declined) Dialog = Make(prompt, askedFor: false);
+        if (_latest is { Question: { } question } prompt && question != _declined && (question != _confirmed || prompt.Problem is not null)) Dialog = Make(prompt, askedFor: false);
     }
 
     private FolderDialog Make(FolderPrompt prompt, bool askedFor) => new(++_lastId, prompt, askedFor, prompt.Problem);

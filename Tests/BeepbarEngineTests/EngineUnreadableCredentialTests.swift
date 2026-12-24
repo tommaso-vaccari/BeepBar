@@ -131,7 +131,9 @@ struct EngineUnreadableCredentialTests {
         #expect(!engine.snapshot().account.credentialUnreadable)
         #expect(engine.snapshot().account.accountEpoch == 0)
         #expect(engine.snapshot().root.confirmation == nil)
-        #expect(legacy(install)?.fingerprint != nil)
+        // The record written now bound the folder without asking, and is retired once it has its owner.
+        #expect(try await install.database.rootOwner(id: install.rootID) != nil)
+        #expect(legacy(install) != nil && legacy(install)?.fingerprint == nil)
     }
 
     @Test(arguments: [CredentialStoreError.absent, .corrupt])

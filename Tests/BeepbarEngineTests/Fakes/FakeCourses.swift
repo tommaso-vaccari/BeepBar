@@ -103,6 +103,7 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var holdScopes = false
     private var recoveryGate: PlainGate?
     private var recoveryFails = false
+    private var recoveryUnresolved = false
     private var ownerGate: PlainGate?
     private var nextScopesGate: PlainGate?
     private var adopted: (@Sendable () async -> Void)?
@@ -206,11 +207,14 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
         startedContinuation.yield("recover")
         await lock.withLock { recoveryGate }?.wait()
         if lock.withLock({ recoveryFails }) { throw Injected() }
+        if lock.withLock({ recoveryUnresolved }) { return false }
         return try await inner.recoverRoot(rootID: rootID, rootPath: rootPath)
     }
     /// Holds every recovery until the gate opens.
     func holdRecovery(_ gate: PlainGate) { lock.withLock { recoveryGate = gate } }
     func failRecovery(_ failing: Bool) { lock.withLock { recoveryFails = failing } }
+    /// Recovery runs and leaves work it cannot finish: the folder opens blocked.
+    func leaveRecoveryUnresolved() { lock.withLock { recoveryUnresolved = true } }
 
     func scopes(rootID: UUID) async throws -> [SyncScope] {
         let (hold, fail) = lock.withLock { () -> (Bool, (any Error)?) in events.append("scopes"); return (holdScopes, failScopes) }

@@ -814,5 +814,8 @@ private extension BeepbarEngine {
 
 extension BeepbarEngine {
     /// The state a discarded restore leaves: choices listed, no result on screen.
-    fileprivate func dropShownResultForTesting() { state.sync.phase = .readyUnchecked }
+    fileprivate func dropShownResultForTesting() {
+        state.sync.phase = .readyUnchecked
+        publish([.status], rejection: nil)
+    }
 }

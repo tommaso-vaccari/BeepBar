@@ -198,6 +198,12 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
 
     // MARK: Values the app changed itself (#464)
 
+    /// The engine's run status is relayed apart from the mirrored values, also while one is held: it
+    /// moves the schedule and the next run, which no local choice sets.
+    private func settingValues(_ changes: [EngineViewChange]) -> [EngineViewChange] {
+        changes.filter { if case .sync = $0 { false } else { true } }
+    }
+
     /// The engine has run the older choice and not the newer one (held behind it): its older value
     /// must not replace the newer local one.
     @Test func anOlderValueDoesNotReplaceANewerLocalChoice() async throws {
@@ -215,14 +221,11 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         for await _ in clock.held { break }
         #expect(!harness.host.engine.snapshot().settings.dataSaver)
         harness.host.apply(harness.host.engine.snapshot())
-        // The sync model is the engine's own and arrives whole; only the values are held.
-        #expect(delivered == [.sync(harness.host.engine.snapshot().sync)])
-        delivered = []
+        #expect(settingValues(delivered) == [])
 
         clock.release()
         await harness.host.settle()
-        let values = delivered.filter { if case .sync = $0 { false } else { true } }
-        #expect(values == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
+        #expect(settingValues(delivered) == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
         await harness.remove()
     }
 
@@ -267,8 +270,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(harness.host.submit(.updateSettings([.dataSaver(true)])) == .ok)
         for await _ in clock.held { break }
         harness.host.apply(harness.host.engine.snapshot())
-        // The schedule follows the interval, in the sync model.
-        #expect(delivered == [.automaticSyncInterval(interval), .sync(harness.host.engine.snapshot().sync)])
+        #expect(settingValues(delivered) == [.automaticSyncInterval(interval)])
 
         clock.release()
         await harness.host.settle()

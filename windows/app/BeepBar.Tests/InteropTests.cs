@@ -133,6 +133,17 @@ public class InteropTests
     }
 
     [Fact]
+    public void The_folder_of_the_agents_goes_to_the_core_and_null_is_the_default()
+    {
+        var engine = NewEngine();
+        Assert.Equal(Status.Ok, engine.SetAgentDownloads(@"D:\Università"));
+        engine.SetAgentDownloads(null);
+        Assert.Equal([@"agent downloads D:\Università", "agent downloads null"], _native.Signals);
+        engine.Dispose();
+        Assert.Equal(Status.State, engine.SetAgentDownloads(null));
+    }
+
+    [Fact]
     public void What_goes_wrong_while_a_page_opens_stays_out_of_the_core()
     {
         using var engine = NewEngine();

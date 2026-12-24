@@ -87,6 +87,8 @@ public sealed unsafe class Engine : IDisposable
     public int Set(EngineSetting setting, int value) => _disposed ? Status.State : _native.SettingsSet(_handle.DangerousGetHandle(), setting, value);
     /// <summary>The Moodle site to sign in to. The engine refuses it while an account is connected.</summary>
     public int SetMoodleSite(string site) => _disposed ? Status.State : _native.SettingsSetMoodleSite(_handle.DangerousGetHandle(), site);
+    /// <summary>Where the downloads of the agents go: an absolute path, null for the default. SETTINGS has the folder in effect.</summary>
+    public int SetAgentDownloads(string? path) => _disposed ? Status.State : _native.SettingsSetAgentDownloads(_handle.DangerousGetHandle(), path);
     /// <summary>«it» or «en». After the SETTINGS event every model has other texts.</summary>
     public int SetLanguage(string language) => _disposed ? Status.State : _native.SettingsSetLanguage(_handle.DangerousGetHandle(), language);
     /// <summary>Every pending notification up to this id has been handed to Windows. The engine drops them.</summary>

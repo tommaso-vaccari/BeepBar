@@ -79,6 +79,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int SettingsSet(nint engine, EngineSetting setting, int value) => Set?.Invoke(setting, value) ?? Status.Ok;
     public Func<string, int>? SetSite { get; init; }
     public Func<string, int>? SetLanguage { get; set; }
+    public int SettingsSetAgentDownloads(nint engine, string? path) => Folders?.Invoke(nameof(SettingsSetAgentDownloads), [path]) ?? Status.Ok;
     public int SettingsSetLanguage(nint engine, string language) => SetLanguage?.Invoke(language) ?? Status.Ok;
     public int SettingsSetMoodleSite(nint engine, string site) => SetSite?.Invoke(site) ?? Status.Ok;
     public int EngineNotificationsAck(nint engine, long upToId) => Status.Ok;

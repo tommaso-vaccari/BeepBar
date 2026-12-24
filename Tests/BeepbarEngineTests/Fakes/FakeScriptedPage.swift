@@ -7,7 +7,7 @@ import FoundationNetworking
 
 /// A browser that goes where the test tells it: `onLoad` plays the server and `onRun` the page.
 /// Nothing happens by itself and nothing waits for the clock.
-@MainActor final class FakeScriptedPage: ScriptedPage {
+@PageActor final class FakeScriptedPage: ScriptedPage {
     enum Event: Equatable { case load, run, show, cookies }
 
     weak var delegate: (any ScriptedPageDelegate)?
@@ -22,7 +22,7 @@ import FoundationNetworking
     private var navigation: UInt64 = 0
 
     var onLoad: (FakeScriptedPage, URL) -> Void = { _, _ in }
-    var onRun: (FakeScriptedPage, PageScript, @escaping @MainActor (String?) -> Void) -> Void = { _, _, _ in }
+    var onRun: (FakeScriptedPage, PageScript, @escaping @PageActor (String?) -> Void) -> Void = { _, _, _ in }
 
     /// What the session did, in order, for a test to await.
     let events: AsyncStream<Event>
@@ -42,7 +42,7 @@ import FoundationNetworking
 
     func stopLoading() {}
 
-    func run(_ script: PageScript, completion: @escaping @MainActor (String?) -> Void) {
+    func run(_ script: PageScript, completion: @escaping @PageActor (String?) -> Void) {
         runs.append(script)
         onRun(self, script, completion)
         continuation.yield(.run)

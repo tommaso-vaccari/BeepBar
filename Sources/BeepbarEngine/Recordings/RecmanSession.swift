@@ -18,7 +18,7 @@ import FoundationNetworking
 ///   the page. Interrupting reaches scripts still waiting for the browser (#112).
 /// - Nothing polls: every wait ends on a page event or on one deadline from the engine clock.
 /// - Logged lines are step names and hosts only: never an address, a cookie, a title or the email.
-@MainActor public final class RecmanSession: ScriptedPageDelegate {
+@PageActor public final class RecmanSession: ScriptedPageDelegate {
     public struct Timing: Sendable, Equatable {
         /// How long a script-triggered page load (a search, "prossima", a preview) may take.
         public var load: Duration = .seconds(30)
@@ -42,7 +42,7 @@ import FoundationNetworking
     /// Where a warm-up's Webex sign-in is sent back to: a playback page of no recording.
     private static let renewalReturnPage = WebexPlayerLink.playbackPage(fromPlayerURL: URL(string: "https://\(WebexSite.host)/webappng/sites/\(WebexSite.name)/recording/playback/00000000000000000000000000000000")!)!
 
-    private let makePage: @MainActor () -> any ScriptedPage
+    private let makePage: @PageActor () -> any ScriptedPage
     private let transport: any WebexHTTPTransport
     private let clock: any EngineClock
     private let log: any EngineLog
@@ -69,7 +69,7 @@ import FoundationNetworking
     private var streamWork: Task<RecordingStream, Error>?
 
     /// `makePage` is called on `open`, and again only if an operation runs on a closed session.
-    public init(makePage: @escaping @MainActor () -> any ScriptedPage, transport: any WebexHTTPTransport,
+    public init(makePage: @escaping @PageActor () -> any ScriptedPage, transport: any WebexHTTPTransport,
                 clock: any EngineClock, log: any EngineLog, timing: Timing = Timing()) {
         self.makePage = makePage
         self.transport = transport
@@ -310,7 +310,7 @@ import FoundationNetworking
 
     /// A Webex sign-in in progress: whether the user has the window, and whoever awaits the
     /// outcome. It ends exactly once.
-    @MainActor private final class WebexLogin {
+    @PageActor private final class WebexLogin {
         let loginURL: URL
         let interactive: Bool
         var windowShown = false
@@ -400,7 +400,7 @@ import FoundationNetworking
             try await withTaskCancellationHandler {
                 try await login.wait()
             } onCancel: {
-                Task { @MainActor in login.finish(.failure(CancellationError()), reason: "task-cancelled") }
+                Task { @PageActor in login.finish(.failure(CancellationError()), reason: "task-cancelled") }
             }
         } catch {
             diagnose("stream: step=sign-in ended result=\(login.endReason ?? "unknown") window=\(login.windowShown ? "shown" : "hidden") error=\(PlaybackDiagnostics.errorName(error)) trail=\(login.trail.joined(separator: ">"))")
@@ -479,7 +479,7 @@ import FoundationNetworking
     // MARK: Entering the archive
 
     /// An entry in progress: the navigator's state, its timers and whoever awaits its outcome.
-    @MainActor private final class Entry {
+    @PageActor private final class Entry {
         var navigator: RecmanEntryNavigator
         var timers: [Task<Void, Never>] = []
         var outcome: RecmanEntryNavigator.Outcome?
@@ -511,7 +511,7 @@ import FoundationNetworking
                 }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.feed(.cancelled, to: entry) }
+            Task { @PageActor [weak self] in self?.feed(.cancelled, to: entry) }
         }
     }
 
@@ -665,7 +665,7 @@ import FoundationNetworking
 
     /// A page load something is waiting for: the first main-frame load to finish after `after`.
     /// It can finish before anyone awaits it, so the result is kept until `wait()`.
-    @MainActor private final class LoadWaiter {
+    @PageActor private final class LoadWaiter {
         let after: Int
         private var result: Result<Void, Error>?
         private var continuation: CheckedContinuation<Void, Error>?
@@ -707,7 +707,7 @@ import FoundationNetworking
         try await withTaskCancellationHandler {
             try await waiter.wait()
         } onCancel: {
-            Task { @MainActor in waiter.resolve(.failure(CancellationError())) }
+            Task { @PageActor in waiter.resolve(.failure(CancellationError())) }
         }
         try ensureCurrent(operation)
     }
@@ -800,7 +800,7 @@ import FoundationNetworking
     }
 
     /// One deadline on the engine clock, fixed when it is armed. Cancel the task to disarm it.
-    private func after(_ delay: Duration, _ action: @escaping @MainActor () -> Void) -> Task<Void, Never> {
+    private func after(_ delay: Duration, _ action: @escaping @PageActor () -> Void) -> Task<Void, Never> {
         let clock = self.clock
         let deadline = clock.now().addingTimeInterval(delay.timeInterval)
         return Task {

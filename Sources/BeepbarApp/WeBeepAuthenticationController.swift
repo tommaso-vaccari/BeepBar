@@ -976,20 +976,20 @@ enum AccountState: Equatable {
     /// Re-runs the recovery of the current folder without picking it again.
     func retryRecovery() {
         // Also the «Riprova» of a folder that could not be opened: the engine opens it again.
-        recover(.retryRecovery, when: recoveryBlocked || isFolderUnavailable)
+        recover(.retryRecovery, reopensFolder: true, when: recoveryBlocked || isFolderUnavailable)
     }
 
     /// Gives up on every module move recovery cannot finish (issue #49). Files are never touched.
     func abandonPendingModuleMoves() {
-        recover(.abandonPendingMoves, when: recoveryBlocked && hasPendingModuleMoves)
+        recover(.abandonPendingMoves, reopensFolder: false, when: recoveryBlocked && hasPendingModuleMoves)
     }
 
-    private func recover(_ command: EngineCommand, when possible: Bool) {
+    private func recover(_ command: EngineCommand, reopensFolder: Bool, when possible: Bool) {
         guard possible, !isSyncActive, !isLoadingCourses, renamingCourseID == nil, recoveryTask == nil else { return }
         recoveryTask = Task { [weak self] in
             guard let self else { return }
             defer { self.recoveryTask = nil }
-            guard await self.authorizeForRecovery() else { return }
+            guard await self.authorizeForRecovery(reopensFolder: reopensFolder) else { return }
             guard self.engineHost.submit(command) == .ok else { return }
             await self.engineHost.settle()
             await self.engineHost.finishChoiceWork()
@@ -1010,13 +1010,14 @@ enum AccountState: Equatable {
     private var isFolderUnavailable: Bool { if case .unavailable = rootAuthorization { true } else { false } }
 
     /// Recovery the student starts writes in the folder, so it waits for the engine's answer on whose
-    /// folder it is. A folder the engine could not recover itself is let through: this is the retry.
-    private func authorizeForRecovery() async -> Bool {
-        if rootAuthorization != .authorized, !isFolderUnavailable {
+    /// folder it is. The retry opens a folder the engine could not open or recover, so it is let through.
+    private func authorizeForRecovery(reopensFolder: Bool) async -> Bool {
+        let opensItself = reopensFolder && isFolderUnavailable
+        if rootAuthorization != .authorized, !opensItself {
             _ = await engineHost.refreshCourses()
             applyCourseState()
         }
-        return rootAuthorization == .authorized || isFolderUnavailable
+        return rootAuthorization == .authorized || reopensFolder && isFolderUnavailable
     }
 
     /// The WeBeep account the saved Polimi session is bound to; nil until the account is

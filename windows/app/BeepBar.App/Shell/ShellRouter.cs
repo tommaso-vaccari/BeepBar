@@ -30,6 +30,9 @@ internal sealed class ShellRouter
         Page = target;
     }
 
+    /// <summary>Another page in place of the open one, which does not go behind it: the tour leaves no trace.</summary>
+    public void Replace(ShellPage target) => Page = target;
+
     /// <summary>To the newest page behind that <paramref name="isValid"/> accepts and that is not the open one, which would look like a dead click.</summary>
     public void Back(Func<ShellPage, bool> isValid)
     {

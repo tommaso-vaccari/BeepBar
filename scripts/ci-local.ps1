@@ -53,13 +53,7 @@ if ($Arch -eq 'arm64') {
     }
     return
 }
-Invoke-Step 'Build tests' { swift build --build-tests }
-foreach ($config in @('serial', 'parallel1', 'parallel2', 'parallel3')) {
-    Write-Host "EXPERIMENT config=$config"
-    $flag = @(if ($config -eq 'serial') { '--no-parallel' })
-    swift test --skip-build @flag 2>&1 | Select-String 'recorded an issue|failed after|Test run with|Suite .+ passed after .{0,8}[0-9]{1,}\.[0-9]+ sec|Test .+ passed after .{0,8}[0-9]{2,}\.' 
-}
-return
+Invoke-Step 'Build and run supported Core tests' { swift test --no-parallel }
 if ($Fast) { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }

@@ -73,7 +73,7 @@ jobs:
   windows-core-arm64:
     name: Windows Core arm64
     needs: [changes]
-    if: false && (github.event_name != 'pull_request' || github.head_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
+    if: (github.event_name != 'pull_request' || github.head_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.windows == 'true')
     timeout-minutes: 45
     # Same job as "Run the Core tests (arm64)" in windows-release.yml, minus packaging, signing
     # and publishing.

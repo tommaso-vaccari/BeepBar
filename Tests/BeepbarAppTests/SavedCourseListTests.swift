@@ -175,6 +175,8 @@ import BeepbarEngine
         await controller.refreshOnWindowOpen().value
         let selected = try #require(controller.courses.first { $0.id == 1 })
         controller.setCourse(selected, enabled: true)
+        // The engine runs a tick only for a wanted schedule; the system never fires one otherwise.
+        controller.setAutomaticSync(enabled: true)
         MoodleRecordingProtocol.holdCourseLists(token: a)
         let run = Task { await controller.runAutomaticSyncForTesting() }
         try await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: a) == 1 }

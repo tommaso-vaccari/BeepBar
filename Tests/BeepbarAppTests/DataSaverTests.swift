@@ -801,7 +801,11 @@ private final class NetworkSequence: Sendable {
 /// States a test cannot reach quickly through commands: the exact previous result a run must put
 /// back, and a blocked recovery without a real interrupted move.
 private extension BeepbarEngine {
-    func showPhaseForDataSaverTest(_ phase: EngineSyncState) { state.sync.phase = phase }
+    func showPhaseForDataSaverTest(_ phase: EngineSyncState) {
+        state.sync.phase = phase
+        // Published, as a run's own end is: the app must not compare the next phase with an older one.
+        publish([.syncStatus], rejection: nil)
+    }
 
     func blockRecoveryForDataSaverTest(_ blocked: Bool) {
         state.courses.recoveryBlocked = blocked
@@ -861,6 +865,7 @@ private extension BeepbarEngine {
     func show(_ state: AppSyncState) async {
         await controller.settleEngineForTesting()
         await controller.engineHostForTesting.engine.showPhaseForDataSaverTest(state)
+        await controller.settleEngineForTesting()
         controller.setSyncStateForTesting(state)
     }
 

@@ -254,7 +254,7 @@ extension AgentCLI {
         return courses.contains { $0.id == courseID }
     }
 
-    private static func reason(_ error: any Error) -> String {
+    static func reason(_ error: any Error) -> String {
         switch error as? CourseDiscoveryError {
         case .wrongKey?: "wrong_key"
         case .keyRequired?: "key_required"

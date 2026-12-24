@@ -73,7 +73,7 @@ internal sealed partial class HomeView : UserControl
         _page.Children.Add(_panes);
         Grid.SetRow(_panes, 1);
         _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        _toast = new Toast("home.toast", _page, session.HideToast);
+        _toast = new Toast("home.toast", _scroll, session.HideToast);
         Content = new Grid { Children = { _scroll, _toast } };
         var undo = new KeyboardAccelerator { Key = Windows.System.VirtualKey.Z, Modifiers = Windows.System.VirtualKeyModifiers.Control };
         undo.Invoked += (_, e) =>

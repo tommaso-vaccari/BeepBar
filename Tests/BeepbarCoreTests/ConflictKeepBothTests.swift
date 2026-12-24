@@ -99,16 +99,84 @@ struct ConflictKeepBothTests {
         try await fixture.expectUntouched()
     }
 
-    @Test func anEditAfterTheCopyIsKept() async throws {
+    /// Every conflict of the file closes together or none does, so a repeat with the same id
+    /// always has the job left to finish.
+    @Test(arguments: KeepBothStep.allCases)
+    func twoConflictsCloseTogetherWhereverItStops(_ step: KeepBothStep) async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let newer = try await fixture.addConflict(remote: "newer", revision: "3")
+        let interrupted = fixture.resolver { reached in if reached == step { throw Crash() } }
+
+        await #expect(throws: Crash.self) { _ = try await fixture.keepBoth(interrupted) }
+
+        let open = try await fixture.database.conflicts(rootID: fixture.rootID)
+        #expect(open.count == (step == .resolved ? 0 : 2))
+        #expect(fixture.contents("notes.txt") == "local")
+
+        let repeated = try await fixture.keepBoth()
+        let both = [try RelativePath("Course/notes (1).txt"), try RelativePath("Course/notes (2).txt")]
+        #expect(repeated == (step == .resolved ? .notOpen : .kept(copies: both)))
+        #expect(fixture.names() == ["notes (1).txt", "notes (2).txt", "notes.txt"])
+        #expect(try await fixture.database.conflicts(rootID: fixture.rootID).isEmpty)
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: "file")?.remoteRevision == newer.remoteRevision)
+    }
+
+    @Test func anEditMidwayClosesNothing() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let newer = try await fixture.addConflict(remote: "newer", revision: "3")
+        let file = fixture.url("notes.txt")
+        let racing = fixture.resolver { step in if step == .copied { try Data("typing".utf8).write(to: file) } }
+
+        #expect(try await fixture.keepBoth(racing) == .localChanged)
+
+        #expect(fixture.contents("notes.txt") == "typing")
+        #expect(Set(try await fixture.database.conflicts(rootID: fixture.rootID).map(\.id)) == [fixture.conflict.id, newer.id])
+        #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: "file") == nil)
+    }
+
+    @Test func anEditAfterTheCopyIsRefusedAndTheCopyIsReused() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let file = fixture.url("notes.txt")
         let racing = fixture.resolver { step in if step == .copied { try Data("typing".utf8).write(to: file) } }
 
-        #expect(try await fixture.keepBoth(racing) == .kept(copies: [try RelativePath("Course/notes (1).txt")]))
+        #expect(try await fixture.keepBoth(racing) == .localChanged)
+        try await fixture.expectUntouched()
 
+        let typed = try #require(try await fixture.hash("notes.txt"))
+        #expect(try await fixture.keepBoth(expected: typed) == .kept(copies: [try RelativePath("Course/notes (1).txt")]))
+        #expect(fixture.names() == ["notes (1).txt", "notes.txt"])
         #expect(fixture.contents("notes.txt") == "typing")
-        #expect(fixture.contents("notes (1).txt") == "remote")
+    }
+
+    /// The earlier copy is found by its contents at whatever number it has.
+    @Test func aRepeatMakesNoSecondCopyWhenALowerNumberWasFreed() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        try fixture.write("mine", to: "notes (1).txt")
+        let interrupted = fixture.resolver { step in if step == .copied { throw Crash() } }
+        await #expect(throws: Crash.self) { _ = try await fixture.keepBoth(interrupted) }
+        try FileManager.default.removeItem(at: fixture.url("notes (1).txt"))
+
+        #expect(try await fixture.keepBoth() == .kept(copies: [try RelativePath("Course/notes (2).txt")]))
+
+        #expect(fixture.names() == ["notes (2).txt", "notes.txt"])
+    }
+
+    @Test func aCopyEditedBeforeTheSaveKeepsTheConflictOpen() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let copy = fixture.url("notes (1).txt")
+        let racing = fixture.resolver { step in if step == .copied { try Data("edited".utf8).write(to: copy) } }
+
+        #expect(try await fixture.keepBoth(racing) == .copyChanged)
+        try await fixture.expectUntouched()
+
+        #expect(try await fixture.keepBoth() == .kept(copies: [try RelativePath("Course/notes (2).txt")]))
+        #expect(fixture.contents("notes (1).txt") == "edited")
+        #expect(fixture.contents("notes (2).txt") == "remote")
     }
 
     @Test func keepsEveryVersionWhenMoodleChangedAgain() async throws {
@@ -208,6 +276,11 @@ struct ConflictKeepBothTests {
         func expectUntouched() async throws {
             #expect(try await database.conflicts(rootID: rootID).map(\.id) == [conflict.id])
             #expect(try await store.conflictArtifact(at: conflict.incomingPath)?.sha256 == conflict.remoteSHA256)
+        }
+
+        func hash(_ name: String) async throws -> String? {
+            guard case .present(let sha256) = try await store.inspect(RelativePath("Course/\(name)")) else { return nil }
+            return sha256
         }
 
         func url(_ name: String) -> URL { root.appending(path: "Course/\(name)") }

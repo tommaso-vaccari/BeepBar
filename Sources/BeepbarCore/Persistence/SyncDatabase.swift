@@ -1710,6 +1710,23 @@ public actor SyncDatabase {
         return conflict
     }
 
+    /// Accepts Moodle's revision for several open conflicts and closes them all, or none. The
+    /// baseline keeps the last one's revision. Throws if any of them is no longer open.
+    public func acceptRemoteAndResolve(ids: [UUID]) throws {
+        try execute("BEGIN IMMEDIATE")
+        do {
+            for id in ids {
+                guard let conflict = try conflict(id: id) else { throw SyncDatabaseError.execution }
+                try upsertBaseline(rootID: conflict.rootID, baseline: Baseline(remoteID: conflict.remoteID, relativePath: conflict.relativePath, sha256: conflict.remoteSHA256, remoteRevision: conflict.remoteRevision))
+                try markResolved(id: id)
+            }
+            try execute("COMMIT")
+        } catch {
+            try? execute("ROLLBACK")
+            throw error
+        }
+    }
+
     public func markResolved(id: UUID) throws {
         try withStatement("UPDATE conflicts SET status = 'resolved' WHERE id = ? AND status = 'open'") { statement in
             try bind(id.uuidString, to: statement, index: 1)

@@ -4,8 +4,11 @@ public enum KeepBothOutcome: Sendable, Equatable {
     /// Both versions are on disk and the conflict is resolved. `copies` are Moodle's versions saved
     /// next to the user's file, oldest first; empty when the file already had those contents.
     case kept(copies: [RelativePath])
-    /// The user's file is missing or no longer has the contents the caller read.
+    /// The user's file is missing or no longer has the contents the caller read. No conflict was
+    /// closed; copies already written stay.
     case localChanged
+    /// A copy stopped being Moodle's version before the choice was saved. No conflict was closed.
+    case copyChanged
     /// No open conflict with this id in this folder: already resolved, or never there.
     case notOpen
     /// A download of this file is unfinished: recovery has to settle it first.
@@ -16,11 +19,11 @@ public enum KeepBothOutcome: Sendable, Equatable {
 
 /// A point between two steps of keep-both, where a crash or another program can come in.
 enum KeepBothStep: Sendable, Equatable, CaseIterable {
-    /// Moodle's version is copied to staging; nothing visible has changed.
+    /// A version of Moodle's is copied to staging; its visible copy is not there yet.
     case staged
-    /// The copy is next to the user's file; the conflict is still open.
+    /// A copy is next to the user's file; every conflict is still open.
     case copied
-    /// The conflict is resolved; its hidden artifact is still there.
+    /// Every conflict is resolved; their hidden artifacts are still there.
     case resolved
 }
 
@@ -48,13 +51,14 @@ public actor ConflictResolver {
     ///
     /// `expectedLocalSHA256` is the user's file as the caller read it when it decided to do this.
     ///
-    /// Older open conflicts of the same file are settled first, each keeping its own copy:
-    /// accepting an older revision after a newer one would make the next sync download the newer
-    /// one again.
+    /// Every open conflict of the same file is settled with it, each version keeping its own
+    /// copy, and the newest revision is accepted: accepting an older one after a newer one would
+    /// make the next sync download the newer one again.
     ///
-    /// There is no journal row. The order is copy, then database: a crash between the two leaves
-    /// the conflict open with the copy already there, and the next call finds that copy by its
-    /// contents and finishes without making another.
+    /// There is no journal row. All copies are made first, then the user's file and every copy
+    /// are checked again, then one database transaction closes all the conflicts, so they are
+    /// all open or all closed. A crash before it leaves copies with the conflicts still open,
+    /// and only another call for the same file finishes: it finds them by their contents.
     public func keepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
         try await gate.withLease(.resolving(id)) {
             try await self.performKeepBoth(id: id, rootID: rootID, owner: owner, expectedLocalSHA256: expectedLocalSHA256)
@@ -69,44 +73,47 @@ public actor ConflictResolver {
         let path = requested.relativePath
         guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .localChanged }
 
+        // Oldest first: the transaction leaves the last one's revision as the accepted one.
         let conflicts = try await database.conflicts(rootID: rootID)
             .filter { $0.remoteID == requested.remoteID && $0.relativePath == path }
             .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) }
-        var copies: [RelativePath] = []
+        var copies: [(path: RelativePath, sha256: String)] = []
+        for conflict in conflicts where conflict.remoteSHA256 != expectedLocalSHA256 {
+            guard let copy = try await saveCopy(of: conflict, expectedLocalSHA256: expectedLocalSHA256) else { return .localChanged }
+            if !copies.contains(where: { $0.path == copy }) { copies.append((copy, conflict.remoteSHA256)) }
+            try interruption?(.copied)
+        }
+
+        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .localChanged }
+        for copy in copies {
+            guard await holds(copy.path, sha256: copy.sha256) else { return .copyChanged }
+        }
+        try await database.acceptRemoteAndResolve(ids: conflicts.map(\.id))
+        try interruption?(.resolved)
         for conflict in conflicts {
-            if conflict.remoteSHA256 != expectedLocalSHA256 {
-                guard let copy = try await saveCopy(of: conflict, expectedLocalSHA256: expectedLocalSHA256) else { return .localChanged }
-                if !copies.contains(copy) { copies.append(copy) }
-                try interruption?(.copied)
-            }
-            _ = try await database.acceptRemoteAndResolve(id: conflict.id)
-            try interruption?(.resolved)
             try? await fileStore.discardConflictArtifact(at: conflict.incomingPath, expectedSHA256: conflict.remoteSHA256)
         }
-        return .kept(copies: copies)
+        return .kept(copies: copies.map(\.path))
+    }
+
+    /// Whether `path` is a readable file with these contents.
+    private func holds(_ path: RelativePath, sha256: String) async -> Bool {
+        (try? await fileStore.inspect(path)) == .present(sha256: sha256)
     }
 
     /// Where Moodle's version of `conflict` now is next to the user's file; `nil` when that file
     /// changed before the copy was put there.
     private func saveCopy(of conflict: ConflictRecord, expectedLocalSHA256: String) async throws -> RelativePath? {
         let claimed = try await claimedPaths(rootID: conflict.rootID)
+        if let existing = try await existingCopy(of: conflict, excluding: claimed) { return existing }
         var artifact: StagedArtifact?
         var suffix = 0
         while suffix < 999 {
             try Task.checkCancellation()
             suffix += 1
             let candidate = try Self.copyPath(for: conflict.relativePath, suffix: suffix)
-            guard !claimed.contains(candidate.comparisonKey) else { continue }
-            if try await fileStore.downloadDestinationIsOccupied(candidate) {
-                // An earlier call that stopped before resolving left its copy here. The state is
-                // checked first: opening a FIFO to hash it would never return.
-                if case .regular = try await fileStore.openableFileState(candidate),
-                   try await fileStore.inspect(candidate) == .present(sha256: conflict.remoteSHA256) {
-                    if let artifact { try? await fileStore.discard(artifact) }
-                    return candidate
-                }
-                continue
-            }
+            guard !claimed.contains(candidate.comparisonKey),
+                  try await !fileStore.downloadDestinationIsOccupied(candidate) else { continue }
             let staged: StagedArtifact
             if let artifact {
                 staged = artifact
@@ -124,6 +131,21 @@ public actor ConflictResolver {
         }
         if let artifact { try? await fileStore.discard(artifact) }
         throw FileStoreError.destinationExists
+    }
+
+    /// A numbered sibling that already holds this version, at any number: an earlier call that
+    /// stopped before resolving left it, and a lower number may have been freed since. Only files
+    /// of the same size are read.
+    private func existingCopy(of conflict: ConflictRecord, excluding claimed: Set<String>) async throws -> RelativePath? {
+        guard let folder = conflict.relativePath.components.dropLast().nilIfEmpty,
+              let version = try await fileStore.conflictArtifact(at: conflict.incomingPath) else { return nil }
+        var numbers: [String: Int] = [:]
+        for suffix in 1...999 { numbers[try Self.copyPath(for: conflict.relativePath, suffix: suffix).comparisonKey] = suffix }
+        let siblings = try await fileStore.regularFiles(under: RelativePath(folder.joined(separator: "/")))
+            .filter { $0.size == version.size && numbers[$0.path.comparisonKey] != nil && !claimed.contains($0.path.comparisonKey) }
+            .sorted { numbers[$0.path.comparisonKey, default: 0] < numbers[$1.path.comparisonKey, default: 0] }
+        for sibling in siblings where await holds(sibling.path, sha256: conflict.remoteSHA256) { return sibling.path }
+        return nil
     }
 
     /// Paths BeepBar holds for some file, on disk or not: a copy must not take one.
@@ -188,4 +210,8 @@ public actor ConflictResolver {
             return outcome
         }
     }
+}
+
+private extension ArraySlice {
+    var nilIfEmpty: ArraySlice? { isEmpty ? nil : self }
 }

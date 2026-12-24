@@ -148,11 +148,12 @@ A conflict happens when a file was edited both by you and on Moodle. Moodle's ve
 | Situation | What BeepBar does |
 |---|---|
 | Keep both | Your file is not written to. Moodle's version is saved next to it with the first free number, e.g. `Slides (1).pdf`, and the conflict is resolved. The copy is yours and is not tracked; a later update by the teacher opens a new conflict on your file |
-| Moodle published more than one version while you had not chosen | Each pending version is saved with its own number, and the newest one is the accepted one |
+| Moodle published more than one version while you had not chosen | Each pending version is saved with its own number, the newest one is the accepted one, and the conflicts close together or not at all |
 | Your file already has exactly Moodle's contents | The conflict is resolved without a copy |
-| Your file is missing, or changed since the caller read it | Nothing; the conflict stays open |
+| Your file is missing, or changed since the caller read it or while the copies were made | The conflict stays open and your file is not written to. Copies already made stay |
+| A copy changed before the choice was saved | The conflict stays open; asking again makes a new copy and leaves the changed one |
 | The folder is not recorded as this account's, or a download of the file is unfinished | Nothing; the conflict stays open |
-| Interrupted | Your file is intact. Either nothing visible changed, or the copy is already there with the conflict still open (asking again finishes it without a second copy, unless that copy was edited meanwhile), or the choice is complete |
+| Interrupted | Your file is intact. A crash before the choice is saved leaves the conflict open, possibly with copies already made, and only asking again for the same file finishes it (unedited copies are reused); afterwards the choice is complete |
 
 While a conflict is open, that file is neither moved nor updated automatically (see section 4). You can rename or move it inside BeepBar: the conflict follows your copy (section 2.1).
 

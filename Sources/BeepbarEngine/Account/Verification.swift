@@ -63,13 +63,8 @@ extension BeepbarEngine {
             platform: platform, settings: state.settings, token: token, legacy: ownership.legacy)
         state.sync.phase = Self.initialPhase(account: state.account, settings: state.settings)
         listVisibility.wantsRefresh = listVisibility.visible
-        readSavedCourseList()
-        // The launch task's `openReadOnlyRoot` found no token: offline, this is the only one left to ask.
-        intake.beginWork()
-        Task { [weak self, intake] in
-            defer { intake.endWork() }
-            await self?.openReadOnlyRoot()
-        }
+        // Asked while there was no account to read it for. Nobody looking: the next ask reads it.
+        if listVisibility.visible { readSavedCourseList() }
         return true
     }
 

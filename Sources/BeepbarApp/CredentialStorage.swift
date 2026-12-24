@@ -192,3 +192,9 @@ enum PreviewMode {
 #endif
     }
 }
+
+enum CredentialStorageError: Error, Sendable, Equatable {
+    case write
+    case absent
+    case corrupt
+}

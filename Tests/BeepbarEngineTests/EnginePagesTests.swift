@@ -49,6 +49,7 @@ extension EngineRecordingsTests {
             let close = try #require(await engine.browserClose)
             setup.install.fakes.clock.advance(by: BrowserWarmPolicy.defaultIdleWindow)
             await close.value
+            await setup.archive.wait(for: "close") // the host is told on its own thread
             #expect(setup.archive.seen == ["close"])
         }
     }
@@ -210,6 +211,36 @@ extension EngineRecordingsTests {
             await send(.undoDone(lessonID: id), engine, recorder)
             let after = engine.snapshot().recordings
             #expect(after.progress[id]?.isCompleted != true && after.study.bookmarks.isEmpty)
+        }
+    }
+
+    // MARK: What could not be deleted
+
+    @Test func aSessionThatCannotBeDeletedIsSaidAndRetriedWithTheRecordingsOff() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.session.isLocked = true
+            await send(.setEnabled(false), engine, recorder)
+            #expect(engine.snapshot().recordings.sessionDeletionFailed && setup.session.value != nil)
+            setup.session.isLocked = false
+            await send(.retrySessionDeletion, engine, recorder)
+            #expect(!engine.snapshot().recordings.sessionDeletionFailed && setup.session.value == nil)
+            await send(.setEnabled(true), engine, recorder)
+            #expect(engine.submit(.recordings(.retrySessionDeletion)) == .state)
+        }
+    }
+
+    @Test func aHistoryThatCannotBeDeletedIsSaidAndItsIdentityChanges() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let first = engine.snapshot().recordings.historyID
+            setup.disk.isLocked = true
+            await send(.forgetStudyData, engine, recorder)
+            #expect(engine.snapshot().recordings.studyDeletionFailed)
+            #expect(engine.snapshot().recordings.historyID != first)
+            setup.disk.isLocked = false
+            await send(.retryStudyDeletion, engine, recorder)
+            #expect(!engine.snapshot().recordings.studyDeletionFailed)
         }
     }
 }

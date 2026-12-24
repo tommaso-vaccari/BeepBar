@@ -74,6 +74,11 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
     public internal(set) var isEnabled = false
     public internal(set) var access = RecordingsAccess.off
+    /// The history or the Polimi session that should be gone could not be deleted: Settings offers to try again.
+    public internal(set) var studyDeletionFailed = false
+    public internal(set) var sessionDeletionFailed = false
+    /// Changes each time the history of what was seen is replaced, so that a host's own marks do not outlive it.
+    public internal(set) var historyID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     /// Why the last sign-in failed; not set when the user closed the window.
     public internal(set) var signInProblem: RecordingsProblem?
     /// The archive's name of each course; a course that is not in it has no archive.
@@ -171,6 +176,9 @@ public enum RecordingsCommand: Sendable, Equatable {
     /// The pointer rests on a lecture (`.hover`, `lessonID` nil when it leaves) or its page is on screen: finds its
     /// stream ahead (`RecordingsSnapshot.prepared`). Marks nothing.
     case intent(PlaybackIntent, lessonID: String?)
+    case retryStudyDeletion
+    /// Refused while the recordings are on: the session in use is not the one that should be gone.
+    case retrySessionDeletion
     /// Where the recordings pages are: the session check and the saved lists on the first visit, the browser kept
     /// while one shows, and what only they wanted stopped when they go.
     case setPagePresence(RecordingsPagePresence)

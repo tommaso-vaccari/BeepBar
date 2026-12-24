@@ -1023,6 +1023,9 @@ import BeepbarEngine
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        // An earlier launch confirmed this sign-in as the folder's owner; only then does a saved
+        // list show the folder's names (#581).
+        _ = await launchAndSave(install, token: token)
         try await install.save([course(1, "Analisi matematica"), course(2, "Fisica")], token: token)
         let before = try await install.database.scopes(rootID: install.rootID)
 

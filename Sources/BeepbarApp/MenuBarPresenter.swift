@@ -31,7 +31,7 @@ import Foundation
     var rootPrompt: RootPrompt? { get }
     var accountState: AccountState { get }
     var hasStoredCredential: Bool { get }
-    var recoveryBlocked: Bool { get }
+    var needsRecovery: Bool { get }
     var canSynchronize: Bool { get }
 #if DEBUG
     var watchedPercentForTesting: [Int64: Int] { get }
@@ -79,7 +79,7 @@ import Foundation
     private var rootPrompt: RootPrompt? { host.rootPrompt }
     private var accountState: AccountState { host.accountState }
     private var hasStoredCredential: Bool { host.hasStoredCredential }
-    private var recoveryBlocked: Bool { host.recoveryBlocked }
+    private var needsRecovery: Bool { host.needsRecovery }
     private var canSynchronize: Bool { host.canSynchronize }
 #if DEBUG
     private var watchedPercentForTesting: [Int64: Int] { host.watchedPercentForTesting }
@@ -467,7 +467,7 @@ import Foundation
         }
         return MenuBarActionPolicy.action(
             syncActive: isSyncActive,
-            recoveryBlocked: recoveryBlocked,
+            recoveryBlocked: needsRecovery,
             hasConflicts: !conflicts.isEmpty,
             account: account,
             hasRoot: rootURL != nil

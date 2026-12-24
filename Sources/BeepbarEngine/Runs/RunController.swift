@@ -650,7 +650,12 @@ extension BeepbarEngine {
         guard state.sync.activeOperationID == nil else { return }
         let phase = state.sync.phase
         let derived: EngineSyncState?
-        if state.courses.recoveryBlocked {
+        // A folder whose recovery could not run is not granted and not `recoveryBlocked`, and asks for
+        // the same action (4.0.x showed it for a launch recovery that threw). The failure of a run
+        // that tried it again stays.
+        var recoveryFailed = rootAuthorization == .unavailable(.recoveryFailed)
+        if recoveryFailed, case .failed(.local) = phase { recoveryFailed = false }
+        if state.courses.recoveryBlocked || recoveryFailed {
             // A retry shows "starting" while it runs (4.0.x `retryRecovery` sets it).
             derived = state.choices.isRecovering ? .starting : .recoveryBlocked
         } else if state.account.state == .expired {

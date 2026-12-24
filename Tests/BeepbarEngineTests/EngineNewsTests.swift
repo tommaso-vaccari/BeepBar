@@ -42,7 +42,7 @@ struct EngineNewsTests {
 
     // MARK: NEWS
 
-    @Test func everyKindOfChangeIsANewsItemInTheMacsOrder() throws {
+    @Test func everyKindOfChangeIsANewsItemInTheOrderOfTheResult() throws {
         let moved = [MovedSyncItem(id: "m", name: "m.pdf", folder: "Lab 1", outcome: .moved), MovedSyncItem(id: "r", name: "r.pdf", folder: "", outcome: .moved),
                      MovedSyncItem(id: "k", name: "k.pdf", folder: "Lab 2", outcome: .keptEdited)]
         let s = Self.synced([
@@ -164,19 +164,18 @@ struct EngineNewsTests {
         #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int } == [2, 0, 0])
     }
 
-    /// With all lessons seen the Mac's rows drop the files, and the total stays in the header.
-    @Test func whenAllIsSeenTheRowsOfTheTrayDropTheFiles() throws {
+    /// All lessons seen and nothing added; a file that moved is not a new one.
+    @Test func whenAllIsSeenTheTrayCountsNothing() throws {
         var s = Fx.recordings { r in
             r.keys = [101: r.keys[101]!]
             r.added = ManualWebexLessons()
             for recording in r.listings.values.flatMap({ $0.recordings ?? [] }) { r.progress[RecordingsStudyState.identity(recording)] = RecordingWatchProgress.setManual(nil, done: true) }
             r.summaries[r.keys[101]!] = CourseWatchSummary(done: 3, total: 3, remainingMinutes: 0, unknownDurationCount: 0)
         }
-        s.sync.phase = .synced(SyncCompletionSummary(completedAt: Fx.ago(2), added: 0, updated: 0, unchanged: 1, preservedLocal: 0, conflicts: 0, failures: 0,
-                                                     perCourse: [Self.course(101, "NAML", [Self.added("a")])]))
+        s.sync.phase = .synced(Self.summary([Self.course(101, "NAML", moved: [MovedSyncItem(id: "m", name: "m.pdf", folder: "", outcome: .moved)])]))
         let tray = try Self.read(.tray, s)
         try #require(tray["shellState"] as? String == "caughtup")
-        #expect(tray["newFilesTotal"] as? Int == 1)
+        #expect(tray["newFilesTotal"] as? Int == 0)
         #expect(try Self.rows(tray, "courses").compactMap { $0["newCount"] as? Int } == [0, 0, 0])
     }
 

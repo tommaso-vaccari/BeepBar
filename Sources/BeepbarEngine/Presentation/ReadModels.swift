@@ -494,7 +494,7 @@ public enum ReadModels {
             ("nextLesson", next),
             ("courses", .array(courses.map { row in
                 .object([("courseId", .int(row.course.id)), ("shortName", .string(row.course.shortName)), ("hueIndex", .int(row.course.hueIndex)),
-                         ("newCount", .int((row.lessons?.new ?? 0) + (shell == .caughtup ? 0 : row.newFiles))), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
+                         ("newCount", .int((row.lessons?.new ?? 0) + row.newFiles)), ("toWatch", .int(row.lessons?.toWatch ?? 0))])
             })),
         ])
     }

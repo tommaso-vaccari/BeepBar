@@ -117,8 +117,8 @@ public struct PresentationInputs: Sendable, Equatable {
     public var trayUnknown: Set<Int64> = []
     /// Courses whose cards offer sign-in in place of Play.
     public var needsPlaySignIn: Set<Int64> = []
-    /// In the Mac's order: the last sync course by course, then the lessons. NEWS puts the newest first and keeps
-    /// this order inside one date.
+    /// The last sync course by course, then the lessons course by course. NEWS sorts by exact date, newest first,
+    /// and keeps this order between equal dates.
     public var news: [NewsInput] = []
     public var recordingsEnabled = false
     public var polimiSignInNeeded = false

@@ -283,6 +283,58 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// The host learns at the call that a sign-in is needed, and does not wait for an event.
+    @Test func aLessonThatNeedsASignInIsRefusedAtTheCall() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(engine.submit(.recordings(.play(lessonID: "nobody", courseID: 1))) == .notFound)
+            setup.archive.answerStream(.failure(RecmanBrowserError.needsSignIn))
+            #expect(engine.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .ok)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            await engine.settleRecordings()
+            #expect(engine.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .state)
+            #expect(engine.submit(.recordings(.findLink(lessonID: Self.identity("a")))) == .state)
+        }
+    }
+
+    @Test func theLinkOfALessonIsFoundOnceAndTheListsGoOn() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let gate = PlainGate()
+            setup.archive.holdLists(gate)
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.isLoading == true }
+            setup.archive.answerLink(.success(Self.playerLink))
+            setup.archive.clear()
+            #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
+            setup.archive.holdLists(nil)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("d", day: 4)]))
+            gate.open()
+            await until(engine, recorder) { $0.link?.url != nil }
+            #expect(engine.snapshot().recordings.link == LessonLink(lessonID: Self.identity("a"), url: Self.playerLink))
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.recordings?.contains { $0.id == "d" } == true)
+            #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.link?.url == Self.playerLink)
+            #expect(setup.archive.seen.filter { $0 == "link a" }.count == 1)
+        }
+    }
+
+    @Test func aLinkThatIsNotFoundSaysWhyAndAnEndedSessionAsksForASignIn() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answerLink(.failure(RecmanBrowserError.unavailable))
+            #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
+            await until(engine, recorder) { $0.link?.problem != nil }
+            #expect(engine.snapshot().recordings.link?.url == nil && engine.snapshot().recordings.access == .ready)
+            await engine.settleRecordings()
+            setup.archive.answerLink(.failure(RecmanBrowserError.needsSignIn))
+            #expect(await run(.findLink(lessonID: Self.identity("b")), engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .needsSignIn && $0.link?.problem != nil }
+            await engine.settleRecordings()
+        }
+    }
+
     /// Closing the player ends the search, and a list it had pushed aside is read after all.
     @Test func closingWhileTheStreamIsFoundEndsTheSearchAndTheListsGoOn() async throws {
         try await with { setup in

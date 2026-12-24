@@ -107,6 +107,7 @@ extension BeepbarEngine {
         recordingsRuntime.queue = []
         recordingsRuntime.running = nil
         recordingsRuntime.isFindingStream = false
+        state.recordings.link = nil
         recordingsRuntime.retry?.cancel()
         recordingsRuntime.retry = nil
         if let worker = recordingsRuntime.worker {
@@ -304,6 +305,7 @@ extension BeepbarEngine {
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
             if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
             return changeAdded { $0.remove(id: lesson.id) }
+        case .findLink(let id): return findLink(id)
         case .play(let id, let courseID): return play(id, courseID: courseID)
         case .report(let kind, let stream, let position, let duration): _ = report(kind, streamID: stream, position: position, duration: duration)
         case .playbackFailed(let cause, let stream, let position): return playbackFailed(cause, streamID: stream, position: position)
@@ -316,6 +318,11 @@ extension BeepbarEngine {
         guard platform.recordings != nil else { return .unsupported }
         let current = snapshot()
         guard current.account.state != .notConnected else { return .notSignedIn }
+        switch command {
+        // Said at the call: the host asks for the sign-in then.
+        case .play(let id, _), .findLink(let id): return current.recordings.refusal(ofLesson: id)
+        default: break
+        }
         guard case .addLesson(let link, let title, let courseID) = command else { return nil }
         if let courseID, !current.courses.courses.contains(where: { $0.id == courseID }) { return .notFound }
         var added = current.recordings.added

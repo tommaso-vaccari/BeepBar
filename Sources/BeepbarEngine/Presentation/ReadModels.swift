@@ -256,7 +256,7 @@ public enum ReadModels {
             ("title", .string(l.title)), ("kind", .string(l.kind)), ("date", .date(l.date)), ("minutes", .int(l.minutes.map(Int64.init))),
             ("progress", progress.map { .number(min(max($0, 0), 1)) } ?? .null), ("isDone", .bool(gated ? l.known && l.isDone : l.isDone)),
             ("isNew", .bool(l.isNew)), ("checkboxVisible", .bool(l.known)), ("checkboxEnabled", .bool(l.known && l.canEdit)),
-            ("inWatchlist", .bool(l.inWatchlist)), ("fraction", .number(fraction)),
+            ("inWatchlist", .bool(l.inWatchlist)), ("isAdded", .bool(l.isAdded)), ("fraction", .number(fraction)),
         ])
     }
 

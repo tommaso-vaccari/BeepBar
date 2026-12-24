@@ -40,6 +40,7 @@
       "checkboxVisible": true,
       "checkboxEnabled": true,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     },
     {
@@ -56,6 +57,7 @@
       "checkboxVisible": false,
       "checkboxEnabled": false,
       "inWatchlist": false,
+      "isAdded": false,
       "fraction": 0.0
     }
   ],

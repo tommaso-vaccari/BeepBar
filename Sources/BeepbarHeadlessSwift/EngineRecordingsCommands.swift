@@ -67,6 +67,11 @@ public func beepbarRecordingsDeleteLesson(_ engine: UnsafeMutableRawPointer?, _ 
     submit(to: engine) { EngineFactory.string(fromC: lessonID).map { .recordings(.deleteLesson(lessonID: $0)) } }
 }
 
+@_cdecl("beepbar_recordings_find_link")
+public func beepbarRecordingsFindLink(_ engine: UnsafeMutableRawPointer?, _ lessonID: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) { EngineFactory.string(fromC: lessonID).map { .recordings(.findLink(lessonID: $0)) } }
+}
+
 // MARK: Playback
 
 @_cdecl("beepbar_playback_open")

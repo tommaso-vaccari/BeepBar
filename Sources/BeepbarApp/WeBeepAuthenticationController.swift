@@ -638,6 +638,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
     /// Runs already recorded: `RunEnd.generation` only grows.
     private var lastRunEndGeneration: UInt64 = 0
     /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
+    /// «Sincronizza ora» sent to the engine and not yet taken.
+    private var pendingManualStarts = 0
     private var schedulerAwaitsRun = false
     private var recoveryTask: Task<Void, Never>?
     private var choiceRecordsTask: Task<Void, Never>?
@@ -2909,6 +2911,12 @@ enum MaterialsRunEnd: Equatable, Sendable {
         guard renamingCourseID == nil else { setSyncState(.failed(.local(Self.busyFolderMessage))); return }
         // «Sincronizza ora» always downloads, on any network: nothing is paused any more.
         guard engineHost.submit(.startSync(onlyCourseID.map(SyncRunScope.course) ?? .all)) == .ok else { return }
+        // Until the engine has taken the start, «Interrompi» must reach it although no run is shown yet.
+        pendingManualStarts += 1
+        Task {
+            await engineHost.settle()
+            pendingManualStarts -= 1
+        }
         dataSaverPause = nil
         pruneExpiredCourseList()
         // Through the helper, not the coordinator directly: it also refreshes the Settings footer.
@@ -2951,7 +2959,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
 #if DEBUG
         if Self.isUIPreview { previewSyncTask?.cancel(); return }
 #endif
-        guard activeOperationID != nil else { return }
+        // Commands run in order: a cancel sent behind a start cancels that run.
+        guard activeOperationID != nil || pendingManualStarts > 0 else { return }
         engineHost.submit(.cancelSync)
     }
 
@@ -3662,15 +3671,23 @@ enum MaterialsRunEnd: Equatable, Sendable {
         schedulerAwaitsRun = true
         defer { schedulerAwaitsRun = false }
         guard engineHost.submit(.hostTick) == .ok else { return .finished }
-        await engineHost.settle()
-        if let started = engineHost.engine.snapshot().sync.activeOperationID, started != before {
-            await engineHost.finishRun(started)
+        // A cancelled callback withdraws a tick still reading the network. The wait itself outlives the
+        // cancellation, so what follows reads the engine after it has decided.
+        let engine = engineHost.engine
+        await withTaskCancellationHandler {
+            await Task { await engineHost.settle() }.value
+        } onCancel: {
+            _ = engine.submit(.cancelHostTick)
         }
+        let started = engine.snapshot().sync.activeOperationID.flatMap { $0 == before ? nil : $0 }
+        if let started { await engineHost.finishRun(started) }
         let sync = engineHost.engine.snapshot().sync
         let ended = sync.recentRuns.last { $0.generation > floor && $0.trigger == .automatic }
+        let ran = started != nil || ended != nil
         let end = ended.map { Self.materialsEnd($0.outcome) }
-            ?? Self.skippedRunEnd(schedule: sync.schedule, lowPowerMode: lowPowerMode)
-        let outcome: AutomaticSyncOutcome = Task.isCancelled || end == .cancelled ? .cancelled
+            ?? (Task.isCancelled && !ran ? .scheduleChanged : Self.skippedRunEnd(schedule: sync.schedule, lowPowerMode: lowPowerMode))
+        // As 4.0.x: a callback cancelled before any run started is finished, not cancelled.
+        let outcome: AutomaticSyncOutcome = (Task.isCancelled && ran) || end == .cancelled ? .cancelled
             : sync.schedule.retryPending ? .deferred : .finished
         // After the run and before the scheduler's `completion`: the system activity that ran the
         // materials covers the recordings listings too. Held at most `followUpActivityHold`, so

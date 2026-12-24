@@ -87,7 +87,9 @@ import Testing
         await before.settleEngineForTesting()
         before.selectSite(MoodleSite.unipd[0])
         #expect(before.selectedSite == MoodleSite.unipd[0])
-        await before.waitForScopeWritesForTesting()
+        await before.waitForSiteChangeForTesting()
+        // Before the second controller exists: it shares the database and must not race this write.
+        #expect(try await folder.database.scope(rootID: folder.rootID, courseID: 1)?.enabled == false)
 
         let token = MoodleRecordingProtocol.register(courses: [(1, "Unipd course")], files: [1: ["unipd.pdf"]], userID: 9)
         let vault = CredentialVault(read: { _ in token }, write: { _ in })

@@ -82,7 +82,7 @@ $capture = {
     finally { if ($process) { $process.Dispose() } }
 }
 # These also click through the page. Another window that opens meanwhile takes the focus and closes their flyouts.
-$interactive = 'WinHome', 'WinCourse', 'WinOnboarding1', 'WinShortcuts', 'WinNews', 'WinSheetOrganize', 'WinTray'
+$interactive = 'WinHome', 'WinCourse', 'WinOnboarding1', 'WinShortcuts', 'WinNews', 'WinSheetOrganize', 'WinTray', 'WinLecture', 'WinWatchlist'
 $failures = @($Boards | Where-Object { $_ -cin $interactive } | ForEach-Object -ThrottleLimit 1 -Parallel $capture)
 $failures += @($Boards | Where-Object { $_ -cnotin $interactive } | ForEach-Object -ThrottleLimit $Parallel -Parallel $capture)
 

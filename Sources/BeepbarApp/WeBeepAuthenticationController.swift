@@ -1413,12 +1413,12 @@ enum AccountState: Equatable {
 
     // MARK: What waited for a run
 
-    /// What waited for the run: the course pages' rows and a course list asked for meanwhile.
+    /// What waited for the run: a course list asked for meanwhile. The engine reads the course page
+    /// on screen again itself.
     func runFinished() {
         stateBeforeSync = nil
         // Quitting: nothing new starts on the way out (no Keychain or network work, #168).
         guard !isTerminating else { return }
-        courseFiles.requestRefresh()
         // A window that opened during the run (#98): the engine hears of it now.
         if courseListVisibilityDeferred, isWindowOpen {
             let generation = windowGeneration

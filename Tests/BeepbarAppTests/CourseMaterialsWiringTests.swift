@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Foundation
 import Testing
+@testable import BeepbarEngine
 @testable import BeepbarCore
 @testable import BeepbarApp
 
@@ -97,6 +98,27 @@ private struct MaterialsWiringFixture: Sendable {
         #expect(files.first { $0.path == ".tracked" }?.isHiddenLocal == false)
         let recent = try #require(HomeLive.courses(controller).first?.recentFiles)
         #expect(Set(recent.map(\.name)) == ["Notes.pdf", "visible", ".tracked"])
+        await fixture.remove()
+    }
+
+    /// The engine reads the page on screen at a run's end; the app must not ask for it again.
+    @Test func aRunReadsTheCoursePageOnScreenOnce() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let account = FakeAccount(courses: [(1, "Synthetic")])
+        let runner = ScriptedSyncRunner()
+        let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
+            database: fixture.database, rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+            credentialVault: account.vault, deleteCredential: {}, materialsFileStore: fixture.store, syncRunner: runner)
+        await controller.loadEngineCoursesForTesting()
+        await controller.refreshCourseMaterials(courseID: 1)
+        let host = controller.engineHostForTesting
+        let before = await host.engine.materialsRuntime.readsStarted
+
+        #expect(await controller.syncForTesting(runner))
+        await host.finishMaterialsReads()
+
+        #expect(runner.requests.count == 1)
+        #expect(await host.engine.materialsRuntime.readsStarted == before + 1)
         await fixture.remove()
     }
 
@@ -605,6 +627,11 @@ extension ProbeHostedUI {
             try Data("later".utf8).write(to: fixture.root.appendingPathComponent("Other/later.txt"))
             await controller.endRunForTesting()
             #expect(controller.courseMaterialsFiles[2]?.count == 1)
+            // The engine, which reads at a run's end, no longer has a page on screen.
+            let engine = controller.engineHostForTesting.engine
+            let reads = await engine.materialsRuntime.readsStarted
+            await engine.refreshOpenMaterials()
+            #expect(await engine.materialsRuntime.readsStarted == reads)
             await fixture.remove()
         }
     }

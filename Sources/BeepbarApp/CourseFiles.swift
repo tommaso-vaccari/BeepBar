@@ -187,12 +187,6 @@ import Foundation
         host.engineHost.submit(.showMaterials(courseID: nil))
     }
 
-    func requestRefresh() {
-        // Refresh a known listing only; background sync never scans a page nobody opened.
-        guard !host.isTerminating, canLoad, let courseID = shownCourseID else { return }
-        host.engineHost.submit(.showMaterials(courseID: courseID))
-    }
-
     /// One visible action at a time; the engine owns the wait, every point-of-action check and Undo.
     /// Cancellation is forwarded to the engine rather than merely hiding its eventual result.
     func perform(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {

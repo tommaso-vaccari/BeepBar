@@ -11,6 +11,8 @@ namespace BeepBar.App;
 internal sealed class RecordingsPage(Engine engine, string folder, Func<string> title)
 {
     private RecordingsBrowser? _browser;
+    /// <summary>The engine asked for the user: a browser that takes the place of a lost one must be seen too.</summary>
+    private bool _isShown;
 
     /// <summary>For the check, which answers for the site.</summary>
     public Action<Microsoft.Web.WebView2.Core.CoreWebView2>? Prepare { get; init; }
@@ -27,21 +29,33 @@ internal sealed class RecordingsPage(Engine engine, string folder, Func<string> 
         _browser = null;
     }
 
+    public void Hide() => _browser?.Hide();
+
     private void CarryOut(PageCommand command, ulong number, string? text)
     {
         switch (command)
         {
             case PageCommand.Open:
                 Stop();
-                _browser = Open();
+                (_browser, _isShown) = (Open(), false);
                 break;
             case PageCommand.Close:
                 Stop();
+                return;
+            // While the user signs in the engine loads again for as long as the browser is lost. One that never got to a
+            // page would be lost for ever.
+            case PageCommand.Load when _isShown && _browser is { IsGone: true, HasLoaded: false }:
+                _browser.GiveUp(number);
                 return;
             // The browser's processes are gone: the engine starts over with a load.
             case PageCommand.Load when _browser is { IsGone: true }:
                 Stop();
                 _browser = Open();
+                _browser.CarryOut(command, number, text);
+                if (_isShown) _browser.CarryOut(PageCommand.Show, number, null);
+                return;
+            case PageCommand.Show or PageCommand.Hide:
+                _isShown = command == PageCommand.Show;
                 break;
         }
         if (_browser is null) engine.AnswerPage(number, null, null, false);

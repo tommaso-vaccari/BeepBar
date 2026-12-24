@@ -147,6 +147,8 @@ internal static partial class RecordingsCheck
         await Expect(() => log.Any(line => line.StartsWith("ProcessEnded", StringComparison.Ordinal)), "so does a browser that ends");
         Send(PageCommand.Load, Site + "/form");
         await Expect(() => log.Contains("LoadFinished /form False"), "and another one takes its place");
+        if (page.Window is not { IsVisible: true }) failures.Add("a user who was signing in sees the new one");
+        Send(PageCommand.Hide);
 
         ulong last = Send(PageCommand.Cookies);
         Send(PageCommand.Close);

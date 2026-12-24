@@ -39,6 +39,9 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
     /// <summary>It never started, or its processes ended.</summary>
     public bool IsGone { get; private set; }
 
+    /// <summary>It got as far as a load that the engine allowed.</summary>
+    public bool HasLoaded { get; private set; }
+
     public async Task StartAsync()
     {
         try
@@ -76,6 +79,16 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
             Lost();
         }
         while (!_ended && _waiting.TryDequeue(out var next)) CarryOut(next.Command, next.Number, next.Text);
+    }
+
+    /// <summary>Out of the user's sight at once, whatever is still going on.</summary>
+    public void Hide() => _window?.Hide();
+
+    /// <summary>The user cannot go on in this window.</summary>
+    public void GiveUp(ulong number)
+    {
+        _done = number;
+        Report(PageEvent.WindowClosed);
     }
 
     public void End()
@@ -131,7 +144,9 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
                             cookie.Path, cookie.IsSecure, cookie.IsHttpOnly, cookie.IsSession ? null : cookie.Expires)), s_json);
                         break;
                     case PageCommand.SetCookies:
-                        foreach (var cookie in JsonSerializer.Deserialize<PageCookie[]>(text!, s_json)!) Set(core.CookieManager, cookie);
+                        foreach (var cookie in JsonSerializer.Deserialize<PageCookie[]>(text!, s_json)!)
+                            try { Set(core.CookieManager, cookie); }
+                            catch (Exception error) when (error is ArgumentException or COMException) { Debug.WriteLine(error.GetType()); } // the others still count
                         await core.CookieManager.GetCookiesAsync(""); // answered after them
                         break;
                     case PageCommand.DeleteCookie:
@@ -175,28 +190,32 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.ScriptDialogOpening += (_, e) => { if (e.Kind == CoreWebView2ScriptDialogKind.Beforeunload) e.Accept(); };
         core.BasicAuthenticationRequested += (_, e) => e.Cancel = _window?.IsVisible != true;
+        core.ClientCertificateRequested += (_, e) => e.Handled = e.Cancel = _window?.IsVisible != true;
         core.NavigationStarting += (_, e) =>
         {
-            if (!Ask(PageQuestion.Navigation, e.Uri, 1)) { (e.Cancel, _isLoading) = (true, false); return; }
-            (_navigation, _isLoading) = ((e.NavigationId, _done), true);
+            // A redirect belongs to the load that it redirects, which a newer command may have replaced meanwhile.
+            ulong command = e.IsRedirected && e.NavigationId == _navigation.Id ? _navigation.Command : _done;
+            if (!Ask(PageQuestion.Navigation, e.Uri, 1, command)) { (e.Cancel, _isLoading) = (true, false); return; }
+            (_navigation, _isLoading, HasLoaded) = ((e.NavigationId, command), true, true);
             Report(e.IsRedirected ? PageEvent.LoadRedirected : PageEvent.LoadStarted, e.Uri);
         };
-        core.FrameNavigationStarting += (_, e) => e.Cancel = !Ask(PageQuestion.Navigation, e.Uri, 0);
+        core.FrameNavigationStarting += (_, e) => e.Cancel = !Ask(PageQuestion.Navigation, e.Uri, 0, _done);
         core.NavigationCompleted += (_, e) =>
         {
             if (e.NavigationId != _navigation.Id) return;
             _isLoading = false;
             // The status comes with the page and not before it, as on the Mac: a page in front of nobody.
-            if (e.HttpStatusCode >= 500 && !Ask(PageQuestion.ServerError, null, e.HttpStatusCode)) return;
-            if (e.IsSuccess || e.HttpStatusCode != 0) Report(PageEvent.LoadFinished);
-            // Stopped, replaced or refused: not a failure of the network.
-            else if (e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted)) Report(PageEvent.LoadFailed);
+            if (e.HttpStatusCode >= 500 && !Ask(PageQuestion.ServerError, null, e.HttpStatusCode, _navigation.Command)) return;
+            // Stopped, replaced or refused: not a failure of the network, nor a page to read, although it can have a status.
+            if (!e.IsSuccess && e.WebErrorStatus is CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted) return;
+            // A page that says «not found» is a page; one with a good status that did not arrive whole is not.
+            Report(e.IsSuccess || e.HttpStatusCode >= 400 ? PageEvent.LoadFinished : PageEvent.LoadFailed);
         };
         core.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
             // A frame that exists gets the page by itself: here there is never one.
-            if (Ask(PageQuestion.NewWindow, e.Uri, 0)) core.Navigate(e.Uri);
+            if (Ask(PageQuestion.NewWindow, e.Uri, 0, _done)) core.Navigate(e.Uri);
         };
         // WebView2 does not say that a cookie changed. The ones that matter come with an answer.
         core.WebResourceResponseReceived += (_, e) => { if (e.Response.Headers.Contains("Set-Cookie")) Report(PageEvent.CookiesChanged); };
@@ -237,7 +256,7 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
         engine.ReportPage(what, isLoad ? _navigation.Command : _done, isLoad ? _navigation.Id : 0, address ?? Address, _isLoading);
     }
 
-    private bool Ask(PageQuestion question, string? address, int value) => !_ended && engine.AskPage(question, _done, address, value);
+    private bool Ask(PageQuestion question, string? address, int value, ulong command) => !_ended && engine.AskPage(question, command, address, value);
 
     private void Fill()
     {

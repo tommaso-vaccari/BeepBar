@@ -118,7 +118,9 @@ internal sealed partial class AppHost
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
         Program.Launches.Listen(() => _queue.TryEnqueue(OpenWindow));
         Task.Run(LaunchAtLogin.ApplyDefault);
-        Task.Run(() => PrivateBrowser.Forget(BrowserFolder)); // what a crash or a quit left
+        // What a crash or a quit left: named now, so that a browser opened meanwhile keeps its folder.
+        if (Directory.Exists(BrowserFolder) && Directory.GetDirectories(BrowserFolder) is { Length: > 0 } left)
+            Task.Run(() => Array.ForEach(left, PrivateBrowser.Forget));
     }
 
     public static bool IsBackground(string? arguments) => arguments?.Contains(LaunchAtLogin.BackgroundArgument, StringComparison.Ordinal) == true;
@@ -526,6 +528,7 @@ internal sealed partial class AppHost
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
+        _recordings?.Hide();
         Current?.AppWindow.Hide();
         if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
         try

@@ -85,6 +85,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_MODULE_FOLDERS  13  /* the open module folders sheet, or null */
 #define BEEPBAR_MODEL_ROOT            14  /* what the sync folder needs from the user */
 #define BEEPBAR_MODEL_WATCHLIST       15
+#define BEEPBAR_MODEL_PLAYBACK        16  /* holds a signed address: never log or save it */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run). */
@@ -97,7 +98,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_EVENT_PENDING_CHOICES  7
 #define BEEPBAR_EVENT_RUN_ENDED        8
 #define BEEPBAR_EVENT_SHUTDOWN_READY   9
-#define BEEPBAR_EVENT_RECORDINGS      10  /* COURSE, HOME, TRAY, WATCHLIST and SETTINGS may have changed */
+#define BEEPBAR_EVENT_RECORDINGS      10  /* COURSE, HOME, TRAY, WATCHLIST, PLAYBACK and SETTINGS may have changed */
 
 /* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0
@@ -309,6 +310,22 @@ int32_t beepbar_recordings_set_watchlisted(beepbar_engine_t engine, const char *
 int32_t beepbar_recordings_add_lesson(beepbar_engine_t engine, const char *link, const char *title, int64_t course_id);
 /* Only a lesson that was added, with its progress. Not undoable: the host asks first. */
 int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *lesson_id);
+
+/* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
+   While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the
+   default browser, can play it. `playback` null: the player closes. */
+#define BEEPBAR_PLAYBACK_PLAYING 0  /* every few seconds: in memory only, no event */
+#define BEEPBAR_PLAYBACK_PAUSED  1
+#define BEEPBAR_PLAYBACK_CLOSED  2  /* also before another lesson and before the app quits */
+#define BEEPBAR_PLAYBACK_CAUSE_UNKNOWN     0
+#define BEEPBAR_PLAYBACK_CAUSE_RECOVERABLE 1  /* the network, HTTP 401, 403, 404, 410, 5xx */
+#define BEEPBAR_PLAYBACK_CAUSE_PERMANENT   2  /* the address cannot be played at all */
+#define BEEPBAR_PLAYBACK_CAUSE_STALE       3  /* Play after 10 minutes of pause or a sleep */
+int32_t beepbar_playback_open(beepbar_engine_t engine, const char *lesson_id, int64_t course_id);
+/* `stream_id` is the one in PLAYBACK; what is said of an earlier one is ignored. Seconds; a duration <= 0 is not known. */
+int32_t beepbar_playback_report(beepbar_engine_t engine, int64_t stream_id, int32_t kind, double position, double duration);
+/* The player gave up. position < 0: it never started. */
+int32_t beepbar_playback_failed(beepbar_engine_t engine, int64_t stream_id, int32_t cause, double position);
 
 /* 0.3. The host's browser for the recordings (#489). The engine says what to do; the host owns the
    browser and its thread, and reports back. Every command has a number, ascending; `text` is what it

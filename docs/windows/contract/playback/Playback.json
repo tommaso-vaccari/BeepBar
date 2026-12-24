@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "playback": {
+    "streamId": 3,
+    "lessonId": "2026:058167:b",
+    "courseId": 101,
+    "title": "Gradient descent",
+    "phase": "ready",
+    "streamUrl": "https://example.invalid/stream.m3u8",
+    "startAt": 900.0,
+    "duration": 5400.0,
+    "browserUrl": null,
+    "problem": null
+  }
+}

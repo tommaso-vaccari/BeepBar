@@ -29,12 +29,21 @@ struct EngineRecordingsTests {
         private var log: [String] = []
         private var listGate: PlainGate?
         private var signInGate: PlainGate?
+        private var streams: [Result<RecordingStream, any Error>] = []
+        private var streamGate: PlainGate?
 
         var seen: [String] { lock.withLock { log } }
         func note(_ line: String) { lock.withLock { log.append(line) } }
         func clear() { lock.withLock { log = [] } }
         func answer(_ key: RecmanCourseKey, _ result: Result<[RecmanRecording], RecmanBrowserError>) { lock.withLock { answers[key] = result } }
         func answerSignIn(_ result: Result<Void, any Error>) { lock.withLock { signIns.append(result) } }
+        func answerStream(_ result: Result<RecordingStream, any Error>) { lock.withLock { streams.append(result) } }
+        func holdStreams(_ gate: PlainGate?) { lock.withLock { streamGate = gate } }
+        func stream(_ what: String) async throws -> RecordingStream {
+            note(what)
+            await lock.withLock { streamGate }?.wait()
+            return try lock.withLock { streams.isEmpty ? .failure(RecmanBrowserError.unavailable) : streams.removeFirst() }.get()
+        }
         func holdLists(_ gate: PlainGate?) { lock.withLock { listGate = gate } }
         func holdSignIn(_ gate: PlainGate?) { lock.withLock { signInGate = gate } }
         func list(_ key: RecmanCourseKey) async throws -> [RecmanRecording] {
@@ -57,6 +66,16 @@ struct EngineRecordingsTests {
         func cookies() async -> [HTTPCookie] { held.isEmpty ? [EngineRecordingsTests.cookie("SSO")] : held }
         func signIn() async throws { try await archive.signIn() }
         func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] { try await archive.list(key) }
+        func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream {
+            try await archive.stream("stream \(recording.id)\(email == nil ? "" : " with email")")
+        }
+        func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream {
+            try await archive.stream("recover \(recording.id)\(email == nil ? "" : " with email")")
+        }
+        func playbackURL(for recording: RecmanRecording) async throws -> URL {
+            archive.note("link \(recording.id)")
+            return EngineRecordingsTests.playerLink
+        }
         func close() { archive.note("close") }
     }
 
@@ -88,7 +107,7 @@ struct EngineRecordingsTests {
                 historyDirectory: {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
-                })
+                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil })
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }
@@ -135,6 +154,154 @@ struct EngineRecordingsTests {
         await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
         await engine.settleRecordings()
         return (engine, recorder)
+    }
+
+    // MARK: Playback
+
+    fileprivate static let playerLink = URL(string: "https://politecnicomilano.webex.com/politecnicomilano/ldr.php?RCID=abc123")!
+    private static func stream(_ name: String = "one") -> RecordingStream {
+        RecordingStream(url: URL(string: "https://example.invalid/\(name).m3u8")!, title: nil, duration: 5_400, player: playerLink)
+    }
+
+    /// Plays `id` and returns the snapshot once the stream is there.
+    private func playing(_ id: String, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws -> PlaybackSnapshot {
+        setup.archive.answerStream(.success(Self.stream()))
+        #expect(engine.submit(.recordings(.play(lessonID: Self.identity(id), courseID: 1))) == .ok)
+        await until(engine, recorder) { $0.playback?.phase == .ready && $0.playback?.lessonID == Self.identity(id) }
+        await engine.settleRecordings()
+        return try #require(engine.snapshot().recordings.playback)
+    }
+
+    /// The place comes back at the next Play, also in the next launch, and the end makes the lecture done.
+    @Test func aLectureResumesWhereItStoppedAndIsDoneAtItsEnd() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            let first = try await playing("a", setup, engine, recorder)
+            #expect(first.startAt == nil && first.stream == Self.stream().url && first.lessonID == Self.identity("a"))
+            let before = engine.snapshot().generation
+            #expect(engine.submit(.recordings(.report(.playing, streamID: first.streamID, position: 600, duration: 5_400))) == .ok)
+            #expect(await run(.report(.closed, streamID: first.streamID, position: 900, duration: 5_400), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.playback == nil && engine.snapshot().generation <= before + 4, "a place alone announces nothing")
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.furthest == 900.0 / 5_400)
+
+            let (second, secondRecorder) = await setup.launch()
+            #expect(second.submit(.recordings(.refresh(courseIDs: [], force: true))) == .ok)
+            await until(second, secondRecorder) { $0.listings[Self.key]?.updatedAt != nil && $0.listings[Self.key]?.isCached == false }
+            await second.settleRecordings()
+            let again = try await playing("a", setup, second, secondRecorder)
+            #expect(again.startAt == 900)
+            #expect(await run(.report(.closed, streamID: again.streamID, position: 5_399, duration: 5_400), second, secondRecorder) == nil)
+            await second.settleRecordings()
+            let state = second.snapshot().recordings
+            #expect(state.progress[Self.identity("a")]?.isCompleted == true && state.study.bookmarks.isEmpty)
+            let fromTheTop = try await playing("a", setup, second, secondRecorder)
+            #expect(fromTheTop.startAt == nil)
+        }
+    }
+
+    /// A report about a stream that was replaced says nothing about the one on screen.
+    @Test func aLateReportOfAnEarlierStreamIsIgnored() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let first = try await playing("a", setup, engine, recorder)
+            let second = try await playing("b", setup, engine, recorder)
+            #expect(second.streamID != first.streamID)
+            #expect(await run(.report(.closed, streamID: first.streamID, position: 1_000, duration: 5_400), engine, recorder) == nil)
+            #expect(await run(.playbackFailed(.recoverable, streamID: first.streamID, position: 5), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.playback == second)
+        }
+    }
+
+    @Test func aStreamThatBreaksOffIsAskedAgainWithGrowingWaitsThenLeftToTheBrowser() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            var now = try await playing("a", setup, engine, recorder)
+            setup.archive.clear()
+            for attempt in 0..<4 {
+                setup.archive.answerStream(.success(Self.stream("\(attempt)")))
+                #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: now.streamID, position: 700))) == .ok)
+                if attempt > 0 {
+                    await setup.install.fakes.clock.waitForSleepers(1)
+                    setup.install.fakes.clock.advance(by: PlaybackEpisode.delays[attempt])
+                }
+                let old = now.streamID
+                await until(engine, recorder) { $0.playback?.phase == .ready && $0.playback?.streamID != old }
+                now = try #require(engine.snapshot().recordings.playback)
+                #expect(now.startAt == 700)
+                await engine.settleRecordings()
+            }
+            #expect(await run(.playbackFailed(.recoverable, streamID: now.streamID, position: 700), engine, recorder) == nil)
+            let shown = try #require(engine.snapshot().recordings.playback)
+            #expect(shown.phase == .browser && shown.browserLink == Self.playerLink && shown.stream == nil)
+            #expect(setup.archive.seen.filter { $0 == "recover a" }.count == 4)
+        }
+    }
+
+    /// The address is asked of WeBeep only when Webex wants it, and once.
+    @Test func webexGetsTheAddressOnlyWhenItAsks() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.clear()
+            setup.archive.answerStream(.failure(RecmanStreamFailure(player: Self.playerLink, underlying: RecmanBrowserError.needsEmail)))
+            _ = try await playing("a", setup, engine, recorder)
+            _ = try await playing("b", setup, engine, recorder)
+            #expect(setup.archive.seen.filter { $0.hasPrefix("stream") || $0.hasPrefix("recover") } == ["stream a", "recover a with email", "stream b with email"])
+        }
+    }
+
+    @Test func whatNativePlaybackCannotDoGoesToTheBrowserAndAMissingSessionSaysSo() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answerStream(.failure(RecmanBrowserError.playbackUnavailable))
+            #expect(engine.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .ok)
+            await until(engine, recorder) { $0.playback?.phase == .browser }
+            #expect(engine.snapshot().recordings.playback?.browserLink == Self.playerLink)
+
+            setup.archive.answerStream(.failure(RecmanBrowserError.needsSignIn))
+            #expect(engine.submit(.recordings(.play(lessonID: Self.identity("b"), courseID: 1))) == .ok)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.playback?.phase == .stopped && engine.snapshot().recordings.playback?.problem != nil)
+            #expect(await run(.play(lessonID: Self.identity("b"), courseID: 1), engine, recorder) == .state)
+            #expect(setup.archive.seen.last == "close")
+        }
+    }
+
+    /// Closing the player ends the search, and a list it had pushed aside is read after all.
+    @Test func closingWhileTheStreamIsFoundEndsTheSearchAndTheListsGoOn() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let gate = PlainGate()
+            setup.archive.holdLists(gate)
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.isLoading == true }
+            setup.archive.holdStreams(gate)
+            #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), engine, recorder) == nil)
+            let opening = try #require(engine.snapshot().recordings.playback)
+            #expect(await run(.report(.closed, streamID: opening.streamID, position: 0, duration: nil), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.playback == nil)
+            setup.archive.holdLists(nil)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("d", day: 4)]))
+            gate.open()
+            await engine.settleRecordings()
+            let state = engine.snapshot().recordings
+            #expect(state.playback == nil && state.listings[Self.key]?.recordings?.count == 2 && state.listings[Self.key]?.isLoading == false)
+        }
+    }
+
+    @Test func signingOutForgetsThePlacesAndEndsThePlayer() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let shown = try await playing("a", setup, engine, recorder)
+            #expect(await run(.report(.paused, streamID: shown.streamID, position: 900, duration: 5_400), engine, recorder) == nil)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.resume) != nil)
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { $0.access == .off }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.playback == nil && setup.install.fakes.settings.value(RecordingsKey.resume) == nil)
+        }
     }
 
     // MARK: Session

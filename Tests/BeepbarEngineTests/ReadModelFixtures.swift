@@ -354,6 +354,21 @@ enum Fx {
         out.append(entry(.course, "CourseRecordings", arg: 101, listed, PresentationInputs(listed)))
         out.append(entry(.course, "CourseRecordingsFailed", arg: 101, failed, PresentationInputs(failed)))
         out.append(entry(.home, "HomeRecordings", listed, PresentationInputs(listed)))
+        // PLAYBACK (#488).
+        let player = PlaybackSnapshot(lessonID: "2026:058167:b", courseID: 101, title: "Gradient descent", streamID: 3)
+        out.append(entry(.playback, "Playback", recordings { r in
+            r.playback = player
+            r.playback?.phase = .ready
+            r.playback?.stream = URL(string: "https://example.invalid/stream.m3u8")
+            (r.playback!.startAt, r.playback!.duration) = (900, 5_400)
+        }))
+        out.append(entry(.playback, "PlaybackOpening", recordings { $0.playback = player }))
+        out.append(entry(.playback, "PlaybackStopped", recordings(.english) { r in
+            r.playback = player
+            r.playback?.phase = .stopped
+            r.playback?.problem = RecordingsProblem.unavailable.message
+        }))
+        out.append(entry(.playback, "PlaybackNone", snapshot()))
         // MODULE_FOLDERS (#658), after the Mac's ModuleDestinationsSheet: no board shows it.
         out.append(entry(.moduleFolders, "Closed", snapshot()))
         out.append(entry(.moduleFolders, "Loading", moduleFolders { $0.isLoading = true; $0.rows = [] }))

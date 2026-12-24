@@ -53,10 +53,11 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
             beepbar_http_perform(url.absoluteString, request.httpMethod ?? "GET", headers,
                                  bytes.bindMemory(to: UInt8.self).baseAddress, length, timeout,
                                  cancellation, Unmanaged.passUnretained(self).toOpaque(),
-                                 { context, status, contentType, length in
+                                 { context, status, contentType, location, length in
                 let task = Unmanaged<WindowsHTTPTask>.fromOpaque(context!).takeUnretainedValue()
                 var headers: [String: String] = [:]
                 if let contentType { headers["Content-Type"] = String(cString: contentType) }
+                if let location { headers["Location"] = String(cString: location) }
                 if length >= 0 { headers["Content-Length"] = String(length) }
                 guard let url = task.request.url,
                       let response = HTTPURLResponse(url: url, statusCode: Int(status), httpVersion: nil, headerFields: headers)
@@ -71,6 +72,28 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
         }
         return WindowsHTTPResult.error(for: result)
     }
+}
+
+/// The Webex requests on Windows (the Mac's `WebexURLSessionTransport`): no cookie but the ones the request carries, no
+/// cache, no redirect followed, and nothing read past the limit. Each request has its own connection.
+public final class WindowsWebexTransport: WebexHTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var isClosed = false
+
+    public init() {}
+
+    public func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse {
+        if lock.withLock({ isClosed }) { throw CancellationError() }
+        let receiver = BoundedMetadataResponse(limit: limit, acceptsAnyStatus: true, acceptsContentType: { _ in true })
+        do {
+            let body = try await receiver.run(request, using: WindowsHTTPTransport(defaultTimeout: 30))
+            guard let response = receiver.response else { throw WebexTransportError.notHTTP }
+            return WebexHTTPResponse(status: response.statusCode, location: response.value(forHTTPHeaderField: "Location"), body: body)
+        } catch WeBeepAPIError.responseTooLarge { throw WebexTransportError.tooLarge }
+    }
+
+    public func finish() { lock.withLock { isClosed = true } }
+    public func start() { lock.withLock { isClosed = false } }
 }
 
 /// Result codes of `beepbar_http_perform`, kept outside the task so tests can pin the mapping.

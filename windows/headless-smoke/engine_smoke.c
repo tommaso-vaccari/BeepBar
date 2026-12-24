@@ -94,6 +94,7 @@ static void *const exported[] = {
     (void *)beepbar_recordings_set_enabled, (void *)beepbar_recordings_sign_in, (void *)beepbar_recordings_refresh,
     (void *)beepbar_recordings_mark_seen, (void *)beepbar_recordings_set_done, (void *)beepbar_recordings_set_all_done,
     (void *)beepbar_recordings_set_watchlisted, (void *)beepbar_recordings_add_lesson, (void *)beepbar_recordings_delete_lesson,
+    (void *)beepbar_playback_open, (void *)beepbar_playback_report, (void *)beepbar_playback_failed,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
     (void *)beepbar_recovery_retry, (void *)beepbar_recovery_abandon_moves, (void *)beepbar_root_confirm,
@@ -239,6 +240,14 @@ int main(int argc, char **argv) {
     CHECK(beepbar_recordings_set_watchlisted(engine, "x", -1, 1) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_add_lesson(engine, NULL, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_recordings_delete_lesson(engine, "x") == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_playback_open(engine, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_playback_open(engine, "x", 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_playback_report(engine, 1, 9, 0, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_playback_failed(engine, 0, 0, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PLAYBACK, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"playback\":null") != NULL);
+    beepbar_string_free(json);
+    json = NULL;
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_WATCHLIST, 0, &json) == BEEPBAR_OK && json != NULL);
     beepbar_string_free(json);
     json = NULL;

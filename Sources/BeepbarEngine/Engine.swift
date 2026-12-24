@@ -847,7 +847,14 @@ public actor BeepbarEngine {
             extra = outcome.extra
             event = .account
         case .recordings(let command):
-            rejection = perform(command).rejection
+            if case .report(let kind, let stream, let position, let duration) = command {
+                // The place of a playing lecture: nothing to announce.
+                guard report(kind, streamID: stream, position: position, duration: duration) else {
+                    intake.ran()
+                    return
+                }
+            } else { rejection = perform(command).rejection }
+            event = .recordings
         case .clearRenameError(let id):
             state.courses.renameErrors[id] = nil
             event = .courses

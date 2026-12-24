@@ -5,7 +5,7 @@ import FoundationNetworking
 #endif
 
 // What the engine keeps of the lecture recordings (#488): the non-UI half of the Mac's `RecordingsController`,
-// with the same stored formats and keys, so the two can be compared entry by entry. Playback comes later.
+// with the same stored formats and keys, so the two can be compared entry by entry. Playback: `EnginePlayback.swift`.
 
 /// The browser session behind the archive. `RecmanSession` in production.
 @PageActor public protocol RecordingsBrowser: AnyObject, Sendable {
@@ -14,6 +14,10 @@ import FoundationNetworking
     /// Returns once the archive is reached; the user may have had to sign in. `CancellationError`: they gave up.
     func signIn() async throws
     func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording]
+    /// These two may show the Webex sign-in.
+    func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream
+    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream
+    func playbackURL(for recording: RecmanRecording) async throws -> URL
     func close()
 }
 
@@ -27,13 +31,17 @@ public struct RecordingsPlatform: Sendable {
     public var listings: RecordingsListingCache.Storage
     /// Where `recordings-seen-v2.sqlite` is.
     public var historyDirectory: @Sendable () throws -> URL
+    /// The address in the WeBeep profile of this user (id, token), for the Webex sign-in. Never logged.
+    public var profileEmail: (@Sendable (Int, String) async -> String?)?
 
     public init(makeBrowser: @escaping @PageActor @Sendable () -> any RecordingsBrowser, session: RecmanSessionVault.Storage,
-                listings: RecordingsListingCache.Storage, historyDirectory: @escaping @Sendable () throws -> URL) {
+                listings: RecordingsListingCache.Storage, historyDirectory: @escaping @Sendable () throws -> URL,
+                profileEmail: (@Sendable (Int, String) async -> String?)? = nil) {
         self.makeBrowser = makeBrowser
         self.session = session
         self.listings = listings
         self.historyDirectory = historyDirectory
+        self.profileEmail = profileEmail
     }
 }
 
@@ -105,6 +113,8 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var studyProblem: BilingualText?
     public internal(set) var canEditStudy = false
     public internal(set) var canAddLessons = false
+    /// `nil`: no lecture in the player.
+    public internal(set) var playback: PlaybackSnapshot?
 
     /// The archive recording with this identity, wherever it is known from.
     func recording(_ identity: String) -> RecmanRecording? {
@@ -133,6 +143,11 @@ public enum RecordingsCommand: Sendable, Equatable {
     case addLesson(link: String, title: String, courseID: Int64?)
     /// Only a lesson that was added. With its progress; the host asks first.
     case deleteLesson(lessonID: String)
+    /// Finds the stream of a lesson: `RecordingsSnapshot.playback`. The one in the player leaves it.
+    case play(lessonID: String, courseID: Int64?)
+    case report(PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?)
+    /// `position` nil: the stream never started.
+    case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)
 }
 
 /// The keys of 4.0.x. This file and `RecordingsController` are the only places that spell them.
@@ -142,6 +157,8 @@ enum RecordingsKey {
     static let listingsDeletionPending = prefix + "recordings-listing-cache-deletion-pending.v1"
     static let sessionDiscarded = prefix + "recordings-session-discarded.v1"
     static let historyNamespace = prefix + "recordings-history-namespace.v2"
+    /// Where the student stopped in each lecture.
+    static let resume = prefix + "recordings-resume.v1"
     static let summaries = prefix + "recordings-watch-summary.v1"
     static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
     static func added(_ owner: Int) -> String { prefix + "recordings-manual.v1.\(owner)" }

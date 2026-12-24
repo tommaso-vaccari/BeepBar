@@ -4,9 +4,6 @@
 import BeepbarCore
 import BeepbarEngine
 import Foundation
-#if canImport(FoundationNetworking)
-import FoundationNetworking
-#endif
 
 /// Wall clock. `sleep` honours cancellation through Task.sleep and returns at once for a past deadline.
 struct SystemEngineClock: EngineClock {
@@ -28,13 +25,18 @@ extension EngineEnvironment {
         let services = EngineRootServices(database: database)
         let log = EngineFileLog(directory: logs)
         var recordings: (@Sendable (HostedPages) -> RecordingsPlatform)?
+#if os(Windows)
         if let recordingsSession {
             recordings = { pages in
                 RecordingsPlatform(
-                    makeBrowser: { RecmanSession(makePage: { pages.makePage() }, transport: NoPlaybackTransport(), clock: SystemEngineClock(), log: log) },
-                    session: recordingsSession, listings: RecordingsListingCache.fileStorage(directory: { appData }), historyDirectory: { appData })
+                    makeBrowser: { RecmanSession(makePage: { pages.makePage() }, transport: WindowsWebexTransport(), clock: SystemEngineClock(), log: log) },
+                    session: recordingsSession, listings: RecordingsListingCache.fileStorage(directory: { appData }), historyDirectory: { appData },
+                    profileEmail: { user, token in
+                        (try? await WeBeepAPIClient(policy: MoodleSite.polimi.serverPolicy).fetchOwnEmail(userID: user, token: token)) ?? nil
+                    })
             }
         }
+#endif
         return EngineEnvironment(
             clock: SystemEngineClock(), log: log,
             network: HostNetworkStatus(), power: HostPowerStatus(),
@@ -51,11 +53,6 @@ extension EngineEnvironment {
             database: database,
             recordings: recordings)
     }
-}
-
-/// Playback comes later (#488): until then nothing asks Webex for a stream.
-private struct NoPlaybackTransport: WebexHTTPTransport {
-    func send(_ request: URLRequest, limit: Int) async throws -> WebexHTTPResponse { throw RecmanBrowserError.playbackUnavailable }
 }
 
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped

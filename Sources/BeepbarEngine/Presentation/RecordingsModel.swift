@@ -89,6 +89,18 @@ extension ReadModels {
         ])
     }
 
+    static func playback(_ s: EngineSnapshot) -> ReadModelJSON {
+        let shown = s.recordings.playback.map { p -> ReadModelJSON in
+            .object([
+                ("streamId", .int(Int64(p.streamID))), ("lessonId", .string(p.lessonID)), ("courseId", .int(p.courseID)), ("title", .string(p.title)),
+                ("phase", .string(p.phase.rawValue)), ("streamUrl", .string(p.stream?.absoluteString)),
+                ("startAt", p.startAt.map { .number($0) } ?? .null), ("duration", p.duration.map { .number($0) } ?? .null),
+                ("browserUrl", .string(p.browserLink?.absoluteString)), ("problem", .string(p.problem?.text(for: s.language))),
+            ])
+        }
+        return .document(generation: s.generation, [("playback", shown ?? .null)])
+    }
+
     static func watchlist(_ s: EngineSnapshot) -> ReadModelJSON {
         let r = s.recordings
         let enabled = s.courses.courses.filter(\.isEnabled)

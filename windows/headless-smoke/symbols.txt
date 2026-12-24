@@ -40,6 +40,9 @@ beepbar_organize_back
 beepbar_organize_close
 beepbar_organize_open
 beepbar_organize_preview
+beepbar_playback_failed
+beepbar_playback_open
+beepbar_playback_report
 beepbar_recordings_add_lesson
 beepbar_recordings_delete_lesson
 beepbar_recordings_mark_seen

@@ -290,6 +290,9 @@ Any command can also return:
 | `beepbar_recordings_set_watchlisted(e, lesson_id, course_id, on)` | yes | as `mark_seen`; `STATE` also when the saved Watchlist cannot be read | `RECORDINGS` |
 | `beepbar_recordings_add_lesson(e, link, title, course_id)` | yes | `INVALID_ARGUMENT` (not a Webex recording link), `BUSY` (already there), `NOT_FOUND` (course), `STATE` | `RECORDINGS` |
 | `beepbar_recordings_delete_lesson(e, lesson_id)` | yes | `NOT_FOUND` (not an added lesson), `STATE` | `RECORDINGS` |
+| `beepbar_playback_open(e, lesson_id, course_id)` | yes | `NOT_FOUND`, `STATE` (a sign-in is needed), `BUSY` (one is running) | `RECORDINGS` |
+| `beepbar_playback_report(e, stream_id, kind, position, duration)` | yes | an earlier `stream_id` is ignored | `RECORDINGS`; none for `PLAYING` |
+| `beepbar_playback_failed(e, stream_id, cause, position)` | yes | an earlier `stream_id` is ignored | `RECORDINGS` |
 | `beepbar_host_page_event(e, event, command, navigation, url, is_loading)` | no | — | none |
 | `beepbar_host_page_answer(e, request, text, url, is_loading)` | no | — | none |
 | `beepbar_host_page_decide(e, question, command, url, value)` | yes, 1 or 0 | — | none |
@@ -307,6 +310,7 @@ Argument rules:
 - `file_move` `folder` is relative to the course, `/` separated; `""` is the course folder itself. A path that leaves the course is `E_INVALID_ARGUMENT`.
 - `file_undo` takes back the last file action of the session, of any course. `COURSE.materials.undo` has its text and how many are left. **Windows:** undoing `file_trash` always fails, because Windows does not say where the file went. `file_undo` returns `OK`, `materials.problem` explains it and the entry is dropped. Offer `file_download_again` for a synced file, or the Recycle Bin.
 - `organize_*`: one sheet at a time, in model `ORGANIZE`. "Continue" works for a choice with `isEnabled` and without `isCurrent`; when none is enabled and `isLoading` is false, the sheet can only be closed or opened again. A `close` sent right after `apply`, before `step` is `moving`, can return `OK` and change nothing. Nothing moves before `organize_apply`, which takes the `plan.id` that the student confirmed. If the course changed in the meantime nothing moves: `problem` says so and a new plan, with a new id, waits for its own confirmation. While files move (`step` `moving`) the host hides the sheet instead of closing it; signing in or out and changing the folder are `BUSY` while `isCommitted`. Quitting waits for a move that has begun.
+- `playback_*`: one lesson at a time. The host reports `PLAYING` every few seconds, `PAUSED` at a pause and `CLOSED` when the lesson leaves the player; the place, the progress and the Watchlist follow from that. After a failure the engine asks for a fresh stream (at once, then after 1, 3 and 8 s, within 90 s) and gives it a new `streamId`, or offers `browserUrl`.
 - `recordings_*`: the lists are read one at a time, in the host's hidden browser, which is closed after the last one. Before the sign-in window is needed the browser is not shown.
 - `module_folders_*`: one sheet at a time, in model `MODULE_FOLDERS`; opening one replaces the last. A blank `folder` is `INVALID_ARGUMENT`, and one the engine cannot use comes back in `problem`. There is no command to discard a plan: the host stops showing that `plan.id`, and nothing moves. A preview or an apply that fails clears `plan` and sets `problem`. After a change the rules are read again: `problem` can then be about that reading, while `modules` shows the rules of before. If the course's folder was renamed under the sheet, the next command only reads the sheet again (`problem` says so when a plan was lost). A change that has begun goes on after `close`, but its error is then not shown; quitting waits for it.
 - `root_set` is asynchronous: `SETTINGS.rootPath` shows an adopted folder and `COURSES.rootError` says why one was refused. A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is the exception: `root_set` returns `OK`, `rootPath` does not change, `rootError` stays empty and `ROOT.prompt` has the question.
@@ -369,6 +373,7 @@ The checks run in this order:
 | 13 | `MODULE_FOLDERS` | 0 |
 | 14 | `ROOT` | 0 |
 | 15 | `WATCHLIST` | 0 |
+| 16 | `PLAYBACK` | 0 |
 
 The ids are fixed and append-only.
 
@@ -421,6 +426,7 @@ Summary of the final shapes (all follow the encoding convention above):
 
 - **SETTINGS:** `language` (`it|en`), `autoSync {enabled, intervalMinutes}`, `dataSaver`, `notificationsEnabled`, `agentAccess`, `moodleSite` (nullable), `rootPath` (nullable), `onboardingCompleted`, `credentialExpired`, `enabledCourseIds`, `recordings {isEnabled, access, signInProblem}` (`access`: `off|ready|signingIn|needsSignIn`; `off` with `isEnabled` true means that Moodle has not said yet whose account it is).
 - **WATCHLIST:** `isEnabled`, `access` and `signInProblem` as in `SETTINGS`, `problem` (saved data that cannot be read or written, nullable localized text), `canEdit`, `canAddLessons`, `remainingText` (what is left to watch, nullable) and `lessons[] {lesson, courseId, courseName, group, addedAt, isUnavailable, canLeave}`, course by course as in the sidebar and the newest first in each. `lesson` is the lesson of `COURSE` (its `courseId` is 0 when the course is not known), `group` is `continuing|queued|added`, and a lesson with `canLeave` false can only be deleted.
+- **PLAYBACK:** `playback`, `null` when no lesson is in the player: `streamId`, `lessonId`, `courseId`, `title`, `phase` (`opening|ready|recovering|stopped|browser`), `streamUrl`, `startAt` and `duration` (seconds), `browserUrl`, `problem` (localized), nullable but for the first, `lessonId`, `title` and `phase`. `streamUrl` is signed and short-lived: never log or save it.
 - **ACCOUNT:** `state` (`connected|notConnected|expired`), `displayName` (nullable), `isAuthenticating`, `feedback` (nullable localized text), `userId` (nullable). `displayName` is the name Moodle gave when it validated the token, so it is `null` after a relaunch until Moodle answers. `userId` is `null` after a relaunch until Moodle answers.
 - **SYNC_STATUS** (coalesced, <= 10 events/s): `phase` is one of `starting`, `loginRequired`, `needsFolder`, `ready`, `checking`, `syncing`, `cancelling`, `synced`, `conflicts`, `partial`, `failed`, `recoveryBlocked` (*resolved: owner decision on #441, 2026-12-19: the 12 engine phases are exported; the earlier six-value list `idle|running|cancelling|failed|completed|paused` is replaced*), `progress {done, total, currentCourseId}` (nullable; `currentCourseId` is null until the engine has a source), `summary` (nullable: `completedAt`, counts, per-course counts), `failure {kind, message}` (nullable; `message` only for `local`), `conflictCount`, `excludedUpdateCount`, `nextAutomaticRun` (nullable, an estimate) and `schedule {isWanted, intervalSeconds, retryPending, pause}` (`pause` is null or `{kind: hotspot|lowDataMode|metered, title, compactDetail, detail}` with the localized words of the Data Saver pause). `recentRuns` lists the last 8 ended runs, newest last, as `{operationId, trigger: manual|automatic, outcome}`; `outcome` is `completed`, `pendingChoicesUnreadable`, `cancelled`, `serviceFailure`, `localFailure`, `unconfigured`, `credentialUnavailable`, `pausedMidRun` or `deferredWhileBusy`. A host that receives several `RUN_ENDED` before it reads finds each run by `operationId`. Older entries are dropped, and the list is in memory only.
 - **TRAY:** `icon` (`idle|syncing|cancelling|needsYou|retrying|dimmed`), `progress` (nullable), `shellState` (the eleven states `ok|syncing|pending|polimi|webeep|offline|saver|incomplete|nofolder|norec|caughtup`), `canStop`, counts, `lastSyncAt`, `nextAutomaticRun`, `pause` (as in `SYNC_STATUS.schedule.pause`), `nextLesson`, `courses[]`.
@@ -451,7 +457,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 | 7 | `PENDING_CHOICES` | `PENDING_CHOICES` |
 | 8 | `RUN_ENDED` | `SYNC_STATUS` |
 | 9 | `SHUTDOWN_READY` | — |
-| 10 | `RECORDINGS` | `COURSE`, `HOME`, `TRAY`, `WATCHLIST`, `SETTINGS` |
+| 10 | `RECORDINGS` | `COURSE`, `HOME`, `TRAY`, `WATCHLIST`, `PLAYBACK`, `SETTINGS` |
 
 ### Generation
 

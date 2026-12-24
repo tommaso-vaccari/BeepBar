@@ -36,6 +36,15 @@ struct RecordingsRuntime {
     var writes: Task<Void, Never>?
     /// The files of an identity that is gone.
     var cleanup: Task<Void, Never>?
+    var playback: PlaybackRuntime?
+    /// The wait before another try at a stream.
+    var retry: Task<Void, Never>?
+    /// The worker is looking for a stream, not reading lists.
+    var isFindingStream = false
+    /// How many streams were shown: the last one's name.
+    var streams: UInt64 = 0
+    var links = PlayerLinkMemory(capacity: 32)
+    var email: PolimiEmail?
     var keys: (courses: [RemoteCourseSummary], keys: [Int64: RecmanCourseKey]) = ([], [:])
 }
 
@@ -56,6 +65,9 @@ extension BeepbarEngine {
         guard identity != recordingsRuntime.identity else { return }
         stopRecordingsWork()
         state.recordings = RecordingsSnapshot()
+        recordingsRuntime.playback = nil
+        recordingsRuntime.links.removeAll()
+        recordingsRuntime.email = nil
         recordingsRuntime.identity = identity
         recordingsRuntime.cacheLoaded = false
         guard let identity else { return }
@@ -80,12 +92,31 @@ extension BeepbarEngine {
         recordingsRuntime.epoch += 1
         recordingsRuntime.queue = []
         recordingsRuntime.running = nil
+        recordingsRuntime.isFindingStream = false
+        recordingsRuntime.retry?.cancel()
+        recordingsRuntime.retry = nil
         if let worker = recordingsRuntime.worker {
             worker.cancel()
             recordingsRuntime.retired = worker
             recordingsRuntime.worker = nil
         }
         closeRecordingsBrowser()
+    }
+
+    /// Makes room for a stream and returns the lists still to read. The browser stays.
+    func interruptRecordings() -> [RecmanCourseKey] {
+        let lists = (recordingsRuntime.running.map { [$0] } ?? []) + recordingsRuntime.queue
+        let browser = recordingsRuntime.browser
+        recordingsRuntime.browser = nil
+        stopRecordingsWork()
+        recordingsRuntime.browser = browser
+        return lists
+    }
+
+    /// After a search for a stream that nobody waits for any more.
+    func resumeLists(_ lists: [RecmanCourseKey]) {
+        closeRecordingsBrowser()
+        enqueueRecordings(lists, force: true)
     }
 
     private func closeRecordingsBrowser() {
@@ -99,6 +130,7 @@ extension BeepbarEngine {
     }
 
     func stopRecordings() async {
+        leavePlayback()
         stopRecordingsWork()
         await settleRecordings()
     }
@@ -129,6 +161,7 @@ extension BeepbarEngine {
         settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         settings.set(.bool(true), for: RecordingsKey.listingsDeletionPending)
         settings.set(nil, for: RecordingsKey.summaries)
+        settings.set(nil, for: RecordingsKey.resume)
         let namespace = UUID()
         let previous = recordingsHistory()
         settings.set(.string(namespace.uuidString), for: RecordingsKey.historyNamespace)
@@ -199,7 +232,11 @@ extension BeepbarEngine {
         case .addLesson(let link, let title, let courseID): return addLesson(link: link, title: title, courseID: courseID)
         case .deleteLesson(let id):
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
+            if recordingsRuntime.playback?.identity == id { leavePlayback() }
             return changeAdded { $0.remove(id: lesson.id) }
+        case .play(let id, let courseID): return play(id, courseID: courseID)
+        case .report(let kind, let stream, let position, let duration): _ = report(kind, streamID: stream, position: position, duration: duration)
+        case .playbackFailed(let cause, let stream, let position): return playbackFailed(cause, streamID: stream, position: position)
         }
         return CourseOutcome()
     }
@@ -253,7 +290,9 @@ extension BeepbarEngine {
         // The saved session has just been refused: trying it again would only cost time.
         let isFresh = state.recordings.access == .needsSignIn
         stopLoading()
+        let wasFinding = recordingsRuntime.isFindingStream
         stopRecordingsWork()
+        if wasFinding { stopPlayback(Self.signInToPlay) }
         state.recordings.access = .signingIn
         state.recordings.signInProblem = nil
         startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
@@ -281,13 +320,14 @@ extension BeepbarEngine {
     }
 
     /// A browser with the saved session in it. `nil` when the work is over: somebody else's now, or nobody has signed in.
-    private func openRecordingsBrowser(epoch: UInt64, cookies given: [HTTPCookie]?) async -> (any RecordingsBrowser)? {
+    /// `mayBeEmpty`: also without a session, for a lesson that has its own Webex link.
+    func openRecordingsBrowser(epoch: UInt64, cookies given: [HTTPCookie]?, mayBeEmpty: Bool = false) async -> (any RecordingsBrowser)? {
         guard let recordings = platform.recordings else { return nil }
         let cookies: [HTTPCookie]
         if let given { cookies = given } else { cookies = await savedRecordingsCookies(epoch: epoch) }
         guard epoch == recordingsRuntime.epoch else { return nil }
         // Without a session every request would end at the sign-in: no browser for that.
-        if cookies.isEmpty, state.recordings.access != .signingIn {
+        if cookies.isEmpty, state.recordings.access != .signingIn, !mayBeEmpty {
             sessionLapsed()
             return nil
         }
@@ -324,7 +364,7 @@ extension BeepbarEngine {
         }
     }
 
-    private func saveRecordingsSession(_ browser: any RecordingsBrowser, epoch: UInt64) async {
+    func saveRecordingsSession(_ browser: any RecordingsBrowser, epoch: UInt64) async {
         guard let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner else { return }
         let vaultEpoch = vault.epoch
         let cookies = await browser.cookies()
@@ -339,7 +379,7 @@ extension BeepbarEngine {
     }
 
     /// Nothing more can be read until the user signs in. The caller publishes.
-    private func sessionLapsed() {
+    func sessionLapsed() {
         state.recordings.access = .needsSignIn
         stopLoading()
         recordingsRuntime.queue = []
@@ -395,7 +435,7 @@ extension BeepbarEngine {
         return platform.clock.now().timeIntervalSince(updatedAt) > Self.recordingsFreshness
     }
 
-    private func startRecordingsWorker(_ work: @escaping @Sendable (isolated BeepbarEngine, UInt64) async -> Void) {
+    func startRecordingsWorker(_ work: @escaping @Sendable (isolated BeepbarEngine, UInt64) async -> Void) {
         let epoch = recordingsRuntime.epoch
         let previous = recordingsRuntime.retired
         intake.beginWork()
@@ -431,7 +471,7 @@ extension BeepbarEngine {
         publish([.recordings], rejection: nil)
     }
 
-    private func drainRecordings(epoch: UInt64) async {
+    func drainRecordings(epoch: UInt64) async {
         var succeeded = false, reopened = false
         while epoch == recordingsRuntime.epoch, let browser = recordingsRuntime.browser, !recordingsRuntime.queue.isEmpty {
             let key = recordingsRuntime.queue.removeFirst()
@@ -522,7 +562,7 @@ extension BeepbarEngine {
         recordingsRuntime.history === history && recordingsRuntime.identity?.owner == owner
     }
 
-    private func acknowledgeRecordings(_ ids: [String], in key: RecmanCourseKey) {
+    func acknowledgeRecordings(_ ids: [String], in key: RecmanCourseKey) {
         guard let seen = state.recordings.listings[key]?.seenIDs else { return }
         let new = ids.filter { !seen.contains($0) }
         guard !new.isEmpty else { return }
@@ -540,6 +580,7 @@ extension BeepbarEngine {
     }
 
     private func setDone(_ identity: String, _ done: Bool, leavesWatchlist: Bool) -> CourseOutcome {
+        if !done { forgetCrossing { $0 == identity } }
         if let lesson = addedLesson(identity) {
             return changeAdded { lessons in
                 var lesson = lesson
@@ -550,8 +591,8 @@ extension BeepbarEngine {
         }
         guard let recording = state.recordings.recording(identity),
               let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return .rejected(.notFound) }
-        write([recording], in: key, done: done) { engine in
-            if done, leavesWatchlist { _ = engine.changeStudy { $0.bookmarks.removeAll { $0.id == identity } } }
+        write([recording], in: key, event: .manual(done: done)) { engine in
+            if done, leavesWatchlist { engine.takeOffWatchlist(identity) }
         }
         return CourseOutcome()
     }
@@ -561,7 +602,8 @@ extension BeepbarEngine {
         guard let key = recordingsKeys[courseID] else { return .rejected(.notFound) }
         // A list of the last launch can lack lectures: «all» must be all of them.
         guard let listing = state.recordings.listings[key], !listing.isCached, let recordings = listing.recordings else { return .rejected(.state) }
-        write(recordings, in: key, done: done) { engine in
+        if !done { forgetCrossing { identity in recordings.contains { RecordingsStudyState.identity($0) == identity } } }
+        write(recordings, in: key, event: .manual(done: done)) { engine in
             let ids = Set(engine.state.recordings.visibleLessons.recordings(courseID: courseID).map(\.id))
             guard !ids.isEmpty else { return }
             _ = engine.changeAdded { lessons in
@@ -574,10 +616,27 @@ extension BeepbarEngine {
         return CourseOutcome()
     }
 
-    private func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, done: Bool, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
+    /// The lecture in the player is not done any more: only passing the end again makes it so.
+    private func forgetCrossing(of isIt: (String) -> Bool) {
+        if let playing = recordingsRuntime.playback?.identity, isIt(playing) { recordingsRuntime.playback?.session.resetCrossing() }
+    }
+
+    func takeOffWatchlist(_ identity: String) {
+        _ = changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+    }
+
+    func updateAdded(_ id: String, _ change: (inout ManualWebexLesson) -> Void) {
+        _ = changeAdded { lessons in
+            guard var lesson = lessons.lessons.first(where: { $0.id == id }) else { return }
+            change(&lesson)
+            lessons.replace(lesson)
+        }
+    }
+
+    func write(_ recordings: [RecmanRecording], in key: RecmanCourseKey, event: RecordingProgressEvent, then: @escaping @Sendable (isolated BeepbarEngine) -> Void) {
         writeHistory { engine, history, owner in
             let results: [RecordingProgressResult]
-            do { results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: .manual(done: done)) } catch {
+            do { results = try await history.applyProgress(owner: owner, key: key, ids: recordings.map(\.id), event: event) } catch {
                 guard engine.isCurrent(history, owner), !(error is CancellationError) else { return }
                 engine.state.recordings.listings[key, default: CourseRecordings()].problem = .historyUnavailable
                 engine.publish([.recordings], rejection: nil)
@@ -587,9 +646,10 @@ extension BeepbarEngine {
             engine.recordingsRuntime.revision += 1
             for (recording, result) in zip(recordings, results) { engine.state.recordings.progress[RecordingsStudyState.identity(recording)] = result.entry ?? .untouched }
             engine.updateSummary(key)
-            if done {
-                engine.dropCompletedNext(recordings, in: key)
-                engine.acknowledgeRecordings(recordings.map(\.id), in: key)
+            let done = zip(recordings, results).filter { $1.entry?.isCompleted == true }.map(\.0)
+            if !done.isEmpty {
+                engine.dropCompletedNext(done, in: key)
+                engine.acknowledgeRecordings(done.map(\.id), in: key)
             }
             then(engine)
             engine.publish([.recordings], rejection: nil)

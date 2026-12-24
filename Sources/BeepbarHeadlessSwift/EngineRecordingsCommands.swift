@@ -66,3 +66,30 @@ public func beepbarRecordingsAddLesson(
 public func beepbarRecordingsDeleteLesson(_ engine: UnsafeMutableRawPointer?, _ lessonID: UnsafePointer<CChar>?) -> Int32 {
     submit(to: engine) { EngineFactory.string(fromC: lessonID).map { .recordings(.deleteLesson(lessonID: $0)) } }
 }
+
+// MARK: Playback
+
+@_cdecl("beepbar_playback_open")
+public func beepbarPlaybackOpen(_ engine: UnsafeMutableRawPointer?, _ lessonID: UnsafePointer<CChar>?, _ courseID: Int64) -> Int32 {
+    submit(to: engine) {
+        guard let id = EngineFactory.string(fromC: lessonID), courseID >= 0 else { return nil }
+        return .recordings(.play(lessonID: id, courseID: courseID == 0 ? nil : courseID))
+    }
+}
+
+@_cdecl("beepbar_playback_report")
+public func beepbarPlaybackReport(_ engine: UnsafeMutableRawPointer?, _ streamID: Int64, _ kind: Int32, _ position: Double, _ duration: Double) -> Int32 {
+    submit(to: engine) {
+        guard streamID > 0, let kind = PlaybackReport(rawValue: kind) else { return nil }
+        // A negative or non-finite one is not known.
+        return .recordings(.report(kind, streamID: UInt64(streamID), position: position, duration: duration > 0 ? duration : nil))
+    }
+}
+
+@_cdecl("beepbar_playback_failed")
+public func beepbarPlaybackFailed(_ engine: UnsafeMutableRawPointer?, _ streamID: Int64, _ cause: Int32, _ position: Double) -> Int32 {
+    submit(to: engine) {
+        guard streamID > 0, let cause = PlaybackFailureCause(rawValue: cause) else { return nil }
+        return .recordings(.playbackFailed(cause, streamID: UInt64(streamID), position: position >= 0 ? position : nil))
+    }
+}

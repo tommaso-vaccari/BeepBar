@@ -1,0 +1,368 @@
+import BeepbarCore
+import Foundation
+
+// Playing a lecture (#488): the non-UI half of the Mac's `RecordingsController` playback. The engine finds the
+// stream and keeps the place; the host plays it and says where the student is.
+
+/// The lecture in the host's player.
+public struct PlaybackSnapshot: Sendable, Equatable {
+    public enum Phase: String, Sendable, Equatable {
+        /// The stream is being found.
+        case opening
+        case ready
+        /// It broke off: a fresh one is on its way. The player stays where it stopped.
+        case recovering
+        /// It cannot go on: `problem` says why.
+        case stopped
+        /// Only Webex's own page can play it: `browserLink`.
+        case browser
+    }
+
+    public internal(set) var lessonID: String
+    public internal(set) var courseID: Int64?
+    public internal(set) var title: String
+    public internal(set) var phase = Phase.opening
+    /// Names the stream, or the search for one, in what the host reports: a report about an earlier one is ignored.
+    public internal(set) var streamID: UInt64
+    /// Signed and short-lived. Never logged, never saved.
+    public internal(set) var stream: URL?
+    public internal(set) var startAt: TimeInterval?
+    public internal(set) var duration: TimeInterval?
+    public internal(set) var browserLink: URL?
+    public internal(set) var problem: BilingualText?
+}
+
+/// What the host says of the player.
+public enum PlaybackReport: Int32, Sendable, Equatable { case playing = 0, paused, closed }
+
+/// Why the player gave up, as far as it helps to decide whether a fresh stream will do (the Mac's `RecordingStreamPolicy.Cause`).
+public enum PlaybackFailureCause: Int32, Sendable, Equatable {
+    case unknown = 0
+    /// The network, an expired or refused address (401, 403, 404, 410), a 5xx.
+    case recoverable
+    case permanent
+    /// The student went on after a pause so long that the address must have expired.
+    case stale
+}
+
+/// How often a stream that broke off is asked for again. The numbers are the Mac's (`RecordingStreamPolicy`): change both.
+struct PlaybackEpisode {
+    static let delays: [TimeInterval] = [0, 1, 3, 8]
+    static let timeout: TimeInterval = 90
+    /// Seconds of lecture after which a recovery has worked and its attempts are forgotten.
+    static let stablePlayback: TimeInterval = 30
+
+    var startedAt: Date
+    var attempts = 0
+    /// Where the fresh stream started counting.
+    var resumedFrom: TimeInterval?
+    /// Paused by the student since: what breaks next is a new interruption.
+    var studentPaused = false
+
+    static func limit(_ cause: PlaybackFailureCause) -> Int {
+        switch cause {
+        case .recoverable, .stale: delays.count
+        case .unknown: 1
+        case .permanent: 0
+        }
+    }
+    func mayRetry(_ cause: PlaybackFailureCause, now: Date) -> Bool {
+        attempts < Self.limit(cause) && now.timeIntervalSince(startedAt) < Self.timeout
+    }
+}
+
+struct PlaybackRuntime {
+    var recording: RecmanRecording
+    var identity: String
+    var session = RecordingWatchSession(start: nil)
+    /// The last place reported, for a lecture that goes without a word.
+    var position: TimeInterval?
+    var duration: TimeInterval?
+    var player: URL?
+    var episode: PlaybackEpisode?
+}
+
+extension BeepbarEngine {
+    // MARK: Commands
+
+    func play(_ identity: String, courseID: Int64?) -> CourseOutcome {
+        let manual = state.recordings.added.lessons.first { RecordingsStudyState.identity($0.recording) == identity }
+        guard let recording = manual?.recording ?? state.recordings.recording(identity) else { return .rejected(.notFound) }
+        switch state.recordings.access {
+        case .off: return .rejected(.state)
+        case .signingIn: return .rejected(.busy)
+        // A lesson added by its link does not need the archive.
+        case .needsSignIn: if manual == nil { return .rejected(.state) }
+        case .ready: break
+        }
+        leavePlayback()
+        recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity)
+        recordingsRuntime.streams += 1
+        state.recordings.playback = PlaybackSnapshot(
+            lessonID: identity, courseID: manual?.courseID ?? courseID, title: RecmanPresentation.title(recording), streamID: recordingsRuntime.streams)
+        findStream(at: nil)
+        return CourseOutcome()
+    }
+
+    /// `true`: something on screen changed. The place of a playing lecture is kept in memory only.
+    func report(_ report: PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?) -> Bool {
+        guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback, shown.streamID == streamID else { return false }
+        if let duration, duration.isFinite, duration > 0 { playback.duration = duration }
+        let isKnown = position.isFinite && position >= 0
+        if isKnown { playback.position = position }
+        switch report {
+        case .playing:
+            guard isKnown else { return false }
+            if var episode = playback.episode {
+                if let from = episode.resumedFrom, position - from >= PlaybackEpisode.stablePlayback { playback.episode = nil } else {
+                    // A seek back counts from there.
+                    episode.resumedFrom = min(episode.resumedFrom ?? position, position)
+                    playback.episode = episode
+                }
+            }
+            if let fraction = playback.fraction { playback.session.observe(fraction) }
+            recordingsRuntime.playback = playback
+            return false
+        case .paused:
+            if playback.episode?.resumedFrom != nil, !playback.isAtEnd { playback.episode?.studentPaused = true }
+            recordingsRuntime.playback = playback
+            checkpoint(closes: false)
+        case .closed:
+            recordingsRuntime.playback = playback
+            leavePlayback()
+        }
+        return true
+    }
+
+    /// `position` nil: it never started.
+    func playbackFailed(_ cause: PlaybackFailureCause, streamID: UInt64, position: TimeInterval?) -> CourseOutcome {
+        // A dead player can fail again while its recovery is on the way.
+        guard var playback = recordingsRuntime.playback, let shown = state.recordings.playback, shown.streamID == streamID, shown.phase == .ready else {
+            return CourseOutcome()
+        }
+        guard let position, position.isFinite, position >= 0 else {
+            openInBrowser()
+            return CourseOutcome()
+        }
+        let now = platform.clock.now()
+        if cause == .stale || playback.episode?.studentPaused == true { playback.episode = nil }
+        let episode = playback.episode ?? PlaybackEpisode(startedAt: now)
+        playback.episode = episode
+        playback.position = position
+        recordingsRuntime.playback = playback
+        checkpoint(closes: false)
+        if episode.mayRetry(cause, now: now) { recover(at: position) } else { openInBrowser() }
+        return CourseOutcome()
+    }
+
+    // MARK: The place
+
+    /// The lecture leaves the player, whatever the reason: its place is saved, a search for its stream ends.
+    func leavePlayback() {
+        guard recordingsRuntime.playback != nil else { state.recordings.playback = nil; return }
+        let phase = state.recordings.playback?.phase
+        if recordingsRuntime.playback?.position != nil { checkpoint(closes: true) }
+        recordingsRuntime.playback = nil
+        state.recordings.playback = nil
+        recordingsRuntime.retry?.cancel()
+        recordingsRuntime.retry = nil
+        if phase == .opening || phase == .recovering, recordingsRuntime.isFindingStream { resumeLists(interruptRecordings()) }
+    }
+
+    private func checkpoint(closes: Bool) {
+        guard var playback = recordingsRuntime.playback, let position = playback.position, let owner = recordingsRuntime.identity?.owner else { return }
+        if let fraction = playback.fraction { playback.session.observe(fraction) }
+        recordingsRuntime.playback = playback
+        let (recording, session, identity) = (playback.recording, playback.session, playback.identity)
+        let leavesWatchlist = RecordingWatchProgress.removesFromWatchlist(session, closes: closes)
+        if ManualWebexLesson.isManual(recording) {
+            updateAdded(recording.id) { lesson in
+                if let entry = RecordingWatchProgress.applyCheckpoint(lesson.progress, session: session, closes: closes) { lesson.progress = entry }
+                _ = lesson.learn(title: nil, duration: playback.duration)
+                if leavesWatchlist, lesson.courseID != nil { lesson.isWatchlisted = false }
+            }
+        } else if let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) {
+            write([recording], in: key, event: .checkpoint(session: session, closes: closes)) { engine in
+                if leavesWatchlist { engine.takeOffWatchlist(identity) }
+            }
+        }
+        let update = RecordingPlaybackProgress.update(position: position, duration: playback.duration)
+        var points = resumePoints(owner: owner)
+        if points.apply(update, for: identity) {
+            platform.settings.set(points.entries.isEmpty ? nil : (try? PropertyListEncoder().encode(points)).map { .data($0) }, for: RecordingsKey.resume)
+        }
+    }
+
+    /// Another account's are never read.
+    private func resumePoints(owner: Int) -> RecordingResumePoints {
+        guard case .data(let data)? = platform.settings.value(RecordingsKey.resume),
+              let saved = try? PropertyListDecoder().decode(RecordingResumePoints.self, from: data), saved.owner == owner else { return RecordingResumePoints(owner: owner) }
+        return saved
+    }
+
+    // MARK: The stream
+
+    private func recover(at position: TimeInterval) {
+        guard let episode = recordingsRuntime.playback?.episode else { return }
+        state.recordings.playback?.phase = .recovering
+        let delay = PlaybackEpisode.delays[min(episode.attempts, PlaybackEpisode.delays.count - 1)]
+        guard delay > 0 else { return findStream(at: position) }
+        let (clock, streamID) = (platform.clock, state.recordings.playback?.streamID)
+        let deadline = clock.now().addingTimeInterval(delay)
+        recordingsRuntime.retry?.cancel()
+        recordingsRuntime.retry = Task { [weak self] in
+            do { try await clock.sleep(until: deadline) } catch { return }
+            await self?.retryStream(streamID, at: position)
+        }
+    }
+
+    private func retryStream(_ streamID: UInt64?, at position: TimeInterval) {
+        guard !Task.isCancelled, let shown = state.recordings.playback, shown.phase == .recovering, shown.streamID == streamID else { return }
+        recordingsRuntime.retry = nil
+        findStream(at: position)
+    }
+
+    /// Before any list: what was being read is read again afterwards. `at`: the place of a recovery.
+    private func findStream(at position: TimeInterval?) {
+        // Back in the queue at once: a search that is itself interrupted must not take them with it.
+        recordingsRuntime.queue = interruptRecordings()
+        recordingsRuntime.isFindingStream = true
+        if position != nil { recordingsRuntime.playback?.episode?.attempts += 1 }
+        startRecordingsWorker { engine, epoch in
+            await engine.lookUpStream(at: position, epoch: epoch)
+            guard epoch == engine.recordingsRuntime.epoch else { return }
+            engine.recordingsRuntime.isFindingStream = false
+            await engine.drainRecordings(epoch: epoch)
+        }
+    }
+
+    private func lookUpStream(at position: TimeInterval?, epoch: UInt64) async {
+        guard let playback = recordingsRuntime.playback, let owner = recordingsRuntime.identity?.owner else { return }
+        let (recording, identity) = (playback.recording, playback.identity)
+        let isManual = ManualWebexLesson.isManual(recording)
+        var browser = recordingsRuntime.browser
+        if browser == nil { browser = await openRecordingsBrowser(epoch: epoch, cookies: nil, mayBeEmpty: isManual) }
+        guard epoch == recordingsRuntime.epoch else { return }
+        guard let browser else { return stopPlayback(Self.signInToPlay) }
+        do {
+            let known = playback.player ?? recordingsRuntime.links.link(owner: owner, identity: identity, now: platform.clock.now())
+            let stream = try await askStream(of: recording, player: known, browser: browser, owner: owner)
+            guard epoch == recordingsRuntime.epoch else { return }
+            if let player = stream.player { recordingsRuntime.links.store(player, owner: owner, identity: identity, now: platform.clock.now()) }
+            show(stream, startAt: position ?? RecordingPlaybackProgress.startAt(stored: resumePoints(owner: owner).position(for: identity)))
+            if state.recordings.access == .ready { await saveRecordingsSession(browser, epoch: epoch) }
+        } catch {
+            guard epoch == recordingsRuntime.epoch else { return }
+            let failure = error as? RecmanStreamFailure
+            await streamNotFound(failure?.underlying ?? error, player: failure?.player, at: position, browser: browser, epoch: epoch)
+        }
+    }
+
+    /// The address Webex wants is asked of WeBeep only when Webex wants it.
+    private func askStream(of recording: RecmanRecording, player: URL?, browser: any RecordingsBrowser, owner: Int) async throws -> RecordingStream {
+        func ask(_ player: URL?, _ email: PolimiEmail?) async throws -> RecordingStream {
+            if let player { return try await browser.recoverStream(for: recording, player: player, email: email) }
+            return try await browser.stream(for: recording, email: email)
+        }
+        do { return try await ask(player, recordingsRuntime.email) } catch {
+            let failure = error as? RecmanStreamFailure
+            guard recordingsRuntime.email == nil, (failure?.underlying ?? error) as? RecmanBrowserError == .needsEmail,
+                  let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken(), recordingsRuntime.identity?.owner == owner,
+                  let email = await fetch(owner, token).flatMap(PolimiEmail.init), recordingsRuntime.identity?.owner == owner else { throw error }
+            recordingsRuntime.email = email
+            try Task.checkCancellation()
+            return try await ask(failure?.player ?? player, email)
+        }
+    }
+
+    private func show(_ stream: RecordingStream, startAt: TimeInterval?) {
+        guard let playback = recordingsRuntime.playback else { return }
+        recordingsRuntime.playback?.player = stream.player
+        recordingsRuntime.playback?.episode?.resumedFrom = nil
+        recordingsRuntime.playback?.duration = playback.duration ?? stream.duration
+        recordingsRuntime.streams += 1
+        state.recordings.playback?.phase = .ready
+        state.recordings.playback?.streamID = recordingsRuntime.streams
+        state.recordings.playback?.stream = stream.url
+        state.recordings.playback?.startAt = startAt
+        state.recordings.playback?.duration = stream.duration
+        state.recordings.playback?.problem = nil
+        if ManualWebexLesson.isManual(playback.recording) {
+            updateAdded(playback.recording.id) { _ = $0.learn(title: stream.title, duration: stream.duration, recordedAt: stream.recordedAt) }
+            if let lesson = state.recordings.added.lesson(id: playback.recording.id) { state.recordings.playback?.title = RecmanPresentation.title(lesson.recording) }
+        } else if let key = RecmanCourseKey(courseCode: playback.recording.courseCode, academicYear: playback.recording.academicYear) {
+            acknowledgeRecordings([playback.recording.id], in: key)
+        }
+        publish([.recordings], rejection: nil)
+    }
+
+    private func streamNotFound(_ cause: any Error, player: URL?, at position: TimeInterval?, browser: any RecordingsBrowser, epoch: UInt64) async {
+        guard let playback = recordingsRuntime.playback else { return }
+        // The type and never the text: it could carry an address.
+        platform.log.log(.info, "stream not found: \(PlaybackDiagnostics.errorName(cause))")
+        if cause is CancellationError {
+            // The student closed the sign-in window.
+            if position != nil { return stopPlayback(Self.signInToPlay) }
+            recordingsRuntime.playback = nil
+            state.recordings.playback = nil
+            return publish([.recordings], rejection: nil)
+        }
+        switch cause as? RecmanBrowserError {
+        case .needsSignIn:
+            stopPlayback(Self.signInToPlay)
+            if !ManualWebexLesson.isManual(playback.recording) { sessionLapsed() }
+        case .unavailable:
+            if let position, let episode = playback.episode, episode.mayRetry(.recoverable, now: platform.clock.now()) {
+                recover(at: position)
+                publish([.recordings], rejection: nil)
+            } else { stopPlayback(RecordingsProblem.unavailable.message) }
+        case .needsEmail: stopPlayback(RecordingsProblem.playbackUnavailable.message)
+        default:
+            if let owner = recordingsRuntime.identity?.owner { recordingsRuntime.links.discard(owner: owner, identity: playback.identity) }
+            if let link = player ?? ManualWebexLesson.playerLink(for: playback.recording) { return showBrowserLink(link) }
+            do {
+                let link = try await browser.playbackURL(for: playback.recording)
+                guard epoch == recordingsRuntime.epoch else { return }
+                showBrowserLink(link)
+            } catch {
+                guard epoch == recordingsRuntime.epoch else { return }
+                stopPlayback(RecordingsProblem(error).message)
+            }
+        }
+    }
+
+    /// The stream was found, but it does not play: Webex's page of it is the last resort.
+    private func openInBrowser() {
+        guard let playback = recordingsRuntime.playback else { return }
+        if let owner = recordingsRuntime.identity?.owner { recordingsRuntime.links.discard(owner: owner, identity: playback.identity) }
+        if let link = playback.player ?? ManualWebexLesson.playerLink(for: playback.recording) { showBrowserLink(link) }
+        else { stopPlayback(RecordingsProblem.playbackUnavailable.message) }
+    }
+
+    private func showBrowserLink(_ link: URL) {
+        state.recordings.playback?.phase = .browser
+        state.recordings.playback?.stream = nil
+        state.recordings.playback?.browserLink = link
+        publish([.recordings], rejection: nil)
+    }
+
+    func stopPlayback(_ problem: BilingualText) {
+        guard state.recordings.playback != nil else { return }
+        state.recordings.playback?.phase = .stopped
+        state.recordings.playback?.problem = problem
+        publish([.recordings], rejection: nil)
+    }
+
+    static let signInToPlay = BilingualText("Accedi di nuovo con Polimi per continuare.", "Sign in with Polimi again to continue.")
+}
+
+extension PlaybackRuntime {
+    var fraction: Double? {
+        position.flatMap { RecordingWatchProgress.fraction(position: $0, playerDuration: duration, archiveMinutes: recording.minutes) }
+    }
+    /// A pause that is the end of the lecture is not the student's.
+    var isAtEnd: Bool {
+        guard let position, let duration else { return false }
+        return position > duration - RecordingPlaybackProgress.startMargin
+    }
+}

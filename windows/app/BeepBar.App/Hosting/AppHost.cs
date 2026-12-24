@@ -360,6 +360,7 @@ internal sealed partial class AppHost
                 break;
             case NotificationTarget.Recordings: OpenWindow(new(ShellPageKind.Watchlist)); break;
             case NotificationTarget.SignIn: OpenWindow(new(ShellPageKind.Settings), SignInAgain); break;
+            case NotificationTarget.SignInPolimi: OpenWindow(new(ShellPageKind.Watchlist), SignInToPolimiAgain); break;
             default: OpenWindow(new(ShellPageKind.Home)); break;
         }
     }
@@ -370,6 +371,17 @@ internal sealed partial class AppHost
         await Task.WhenAny(_engine); // the click may have started BeepBar
         // An old notification: signed in since then, there is nothing to sign in to.
         if (!_quitting && !IsSignedIn()) _settings?.SignIn();
+    }
+
+    private async void SignInToPolimiAgain()
+    {
+        await Task.WhenAny(_engine); // the click may have started BeepBar
+        if (_quitting) return;
+        SettingsModel? settings = null;
+        try { LiveEngine?.Read(0, out settings); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        // Signed in since then: the page is open, and that is all there is to do.
+        if (settings?.Recordings.Access == SettingsRecordingsAccess.NeedsSignIn) LiveEngine?.SignInToRecordings();
     }
 
     private bool IsSignedIn()

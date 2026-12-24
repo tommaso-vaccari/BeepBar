@@ -5,7 +5,7 @@ using BeepBar.Core.Interop.Contract;
 namespace BeepBar.App;
 
 /// <summary>What a click on a notification opens. The names stay in notifications already delivered: never rename one.</summary>
-internal enum NotificationTarget { Home, Activity, Conflicts, Recordings, SignIn }
+internal enum NotificationTarget { Home, Activity, Conflicts, Recordings, SignIn, SignInPolimi }
 
 /// <summary>An engine notification as Windows wants it: the engine's texts, one button for its action and, as on the board, one to leave it.</summary>
 internal static class NotificationPayload
@@ -23,6 +23,8 @@ internal static class NotificationPayload
                 NotificationsItemsItemKind.Conflicts => ("resolve_ef1029", target, "NotificationLater"),
                 NotificationsItemsItemKind.NewMaterials or NotificationsItemsItemKind.ExcludedUpdates => ("open_50fe3c", target, "NotificationIgnore"),
                 NotificationsItemsItemKind.AuthenticationExpired => ("sign_in_again_3f7896", nameof(NotificationTarget.SignIn), null),
+                NotificationsItemsItemKind.NewRecordings => ("open_50fe3c", target, "NotificationIgnore"),
+                NotificationsItemsItemKind.RecordingsSignInExpired => ("sign_in_again_3f7896", nameof(NotificationTarget.SignInPolimi), null),
                 _ => ("open_beepbar_769d77", target, (string?)null),
             };
             var actions = new XElement("actions", Button(text(label), opens, "foreground"));

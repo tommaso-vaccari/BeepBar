@@ -133,6 +133,8 @@ public sealed class NotificationTests
     [InlineData(NotificationsItemsItemKind.Conflicts, NotificationsItemsItemDestination.Conflicts, "Conflicts", "resolve_ef1029=Conflicts NotificationLater=dismiss")]
     [InlineData(NotificationsItemsItemKind.NewMaterials, NotificationsItemsItemDestination.Activity, "Activity", "open_50fe3c=Activity NotificationIgnore=dismiss")]
     [InlineData(NotificationsItemsItemKind.AuthenticationExpired, NotificationsItemsItemDestination.Home, "Home", "sign_in_again_3f7896=SignIn")]
+    [InlineData(NotificationsItemsItemKind.NewRecordings, NotificationsItemsItemDestination.Recordings, "Recordings", "open_50fe3c=Recordings NotificationIgnore=dismiss")]
+    [InlineData(NotificationsItemsItemKind.RecordingsSignInExpired, NotificationsItemsItemDestination.Recordings, "Recordings", "sign_in_again_3f7896=SignInPolimi")]
     [InlineData(NotificationsItemsItemKind.PartialSync, NotificationsItemsItemDestination.Home, "Home", "open_beepbar_769d77=Home")]
     public void A_click_opens_the_destination_and_the_buttons_say_what_they_do(object kind, object destination, string launch, string buttons)
     {
@@ -145,6 +147,7 @@ public sealed class NotificationTests
     [Theory]
     [InlineData("Conflicts", "Conflicts")]
     [InlineData("SignIn", "SignIn")]
+    [InlineData("SignInPolimi", "SignInPolimi")]
     [InlineData("", "Home")]
     [InlineData("77", "Home")]
     [InlineData("fromANewerBuild", "Home")]

@@ -93,3 +93,5 @@ $installed = [math]::Round((Get-ChildItem $Payload -Recurse -File | Measure-Obje
 - Left after uninstall: user data in %LOCALAPPDATA%\BeepBar; HKCU\Software\BeepBar values: $(if ($left) { $left } else { 'none' })
 "@ | Tee-Object -Append -FilePath ($env:GITHUB_STEP_SUMMARY ?? "$logs\summary.md")
 Check ($size -le 150) 'B7 size budget'
+# A failed check throws. Without this the step ends with the last program's code: 1, of the command that BeepBar refused.
+exit 0

@@ -151,6 +151,7 @@ internal sealed partial class LectureView : UserControl
             _materials.Visibility = page.Files.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             _files.Show([.. page.Files.Select((row, i) => new CourseList.Row(row.Id!, $"lecture.materials.row[{i}]", row, string.Join(", ", new[] { row.Name, row.Badge, Place(row) }.Where(part => part.Length > 0))))],
                 redraw, _session.IsActive);
+            _preview?.Refresh();
         }
         if (redraw || !before!.Upcoming.Equals(page.Upcoming))
             _list.Show([.. page.Upcoming.Select((row, i) => new CourseList.Row(row.Id, $"lecture.next.row[{i}]", row, string.Join(", ", new[] { row.Title, row.IsDone ? _text("done_e41fd4") : "", row.Detail, row.Amount }.Where(part => part.Length > 0))))],

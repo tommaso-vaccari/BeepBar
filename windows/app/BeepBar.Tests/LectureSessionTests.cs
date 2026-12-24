@@ -108,7 +108,11 @@ public sealed class LectureSessionTests : IDisposable
 
     private void Link(string? id, string? url = null, string? problem = null)
     {
-        Edit(Model.Playback, 0, model => model["link"] = id is null ? null : new JsonObject { ["lessonId"] = id, ["url"] = url, ["problem"] = problem });
+        Edit(Model.Playback, 0, model =>
+        {
+            model["generation"] = (int)model["generation"]! + 1;
+            model["link"] = id is null ? null : new JsonObject { ["lessonId"] = id, ["url"] = url, ["problem"] = problem };
+        });
         _links.Published(EngineEventKind.Recordings);
         _session.Published(EngineEventKind.Recordings);
     }
@@ -196,6 +200,31 @@ public sealed class LectureSessionTests : IDisposable
         Assert.False(Shown.CanLink);
         _session.Link(copies: false);
         Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public void An_answer_to_an_earlier_click_and_a_second_click_change_nothing()
+    {
+        OpenAndPlay();
+        _session.Link(copies: false);
+        Link("l101-15", problem: "Il Politecnico non risponde.");
+        _session.Link(copies: false);
+        _session.Link(copies: false);
+        Assert.Equal(2, _asked.Count(call => call == "RecordingsFindLink l101-15"));
+        _links.Published(EngineEventKind.Recordings); // something else of the recordings, with the old problem still there
+        Assert.Null(Shown.Problem);
+        Link("l101-15", "https://webex.example.invalid/15");
+        Assert.Single(_browsed);
+    }
+
+    [Fact]
+    public void Files_that_were_dropped_with_their_folder_are_asked_again()
+    {
+        Open();
+        _listed.Clear();
+        Edit(Model.Course, 101, model => model["materials"] = new JsonObject { ["isLoaded"] = false, ["isLoading"] = false, ["isBusy"] = false, ["problem"] = null, ["undo"] = null });
+        _session.Published(EngineEventKind.Courses);
+        Assert.Equal(["CourseShowFiles 101"], _listed);
     }
 
     [Fact]

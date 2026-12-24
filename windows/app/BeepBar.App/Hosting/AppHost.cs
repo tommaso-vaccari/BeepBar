@@ -373,15 +373,25 @@ internal sealed partial class AppHost
         if (!_quitting && !IsSignedIn()) _settings?.SignIn();
     }
 
-    private async void SignInToPolimiAgain()
+    /// <summary>The click may have started BeepBar: the sign-in waits until the engine knows whose recordings they are.</summary>
+    private bool _wantsPolimi;
+
+    private void SignInToPolimiAgain()
     {
-        await Task.WhenAny(_engine); // the click may have started BeepBar
-        if (_quitting) return;
+        _wantsPolimi = true;
+        SignInToPolimi();
+    }
+
+    private void SignInToPolimi()
+    {
+        if (!_wantsPolimi || _quitting) return;
         SettingsModel? settings = null;
         try { LiveEngine?.Read(0, out settings); }
         catch (JsonException error) { Debug.WriteLine(error); }
-        // Signed in since then: the page is open, and that is all there is to do.
-        if (settings?.Recordings.Access == SettingsRecordingsAccess.NeedsSignIn) LiveEngine?.SignInToRecordings();
+        if (settings?.Recordings.Access is null or SettingsRecordingsAccess.Off) return;
+        _wantsPolimi = false;
+        // Also when it looks signed in: until a list is read nobody knows, and a session that still works opens no window.
+        LiveEngine?.SignInToRecordings();
     }
 
     private bool IsSignedIn()
@@ -671,6 +681,7 @@ internal sealed partial class AppHost
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
         host.Published += kind => _links?.Published(kind);
+        host.Published += kind => { if (kind is EngineEventKind.Recordings or EngineEventKind.Account) SignInToPolimi(); };
         host.Published += kind => _watchlist?.Published(kind);
         host.Published += kind => _lecture?.Published(kind);
         host.Published += kind => _news?.Published(kind);

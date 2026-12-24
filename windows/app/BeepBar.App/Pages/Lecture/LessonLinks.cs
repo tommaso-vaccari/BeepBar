@@ -11,11 +11,16 @@ internal sealed class LessonLinks(Func<Engine?> engine, EngineText text, Action<
 {
     /// <summary>Only the last click counts, as on the Mac.</summary>
     private (string Id, bool Copies, Action<string?> Done)? _wanted;
+    /// <summary>The generation in which it was asked: a link published until then answers an earlier click.</summary>
+    private ulong _asked;
 
     /// <param name="done">Gets null when the link is open or copied, otherwise what to say.</param>
     public void Ask(string id, bool copies, Action<string?> done)
     {
+        // It takes seconds and shows nothing: a second click is impatience, and would start the search again.
+        if (_wanted is { } wanted && wanted.Id == id && wanted.Copies == copies) { _wanted = wanted with { Done = done }; return; }
         _wanted = null;
+        _asked = Read()?.Generation ?? 0;
         int status = engine()?.FindLessonLink(id) ?? Status.State;
         if (status == Status.Ok) _wanted = (id, copies, done);
         else done(text[status switch
@@ -35,7 +40,7 @@ internal sealed class LessonLinks(Func<Engine?> engine, EngineText text, Action<
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
     public void Published(int kind)
     {
-        if (kind != EngineEventKind.Recordings || _wanted is not { } wanted || Read() is not { } link || link.LessonId != wanted.Id || link is { Url: null, Problem: null }) return;
+        if (kind != EngineEventKind.Recordings || _wanted is not { } wanted || Read() is not { Link: { } link } model || model.Generation <= _asked || link.LessonId != wanted.Id || link is { Url: null, Problem: null }) return;
         _wanted = null;
         if (Uri.TryCreate(link.Url, UriKind.Absolute, out var address) && address.Scheme == Uri.UriSchemeHttps)
         {
@@ -45,9 +50,9 @@ internal sealed class LessonLinks(Func<Engine?> engine, EngineText text, Action<
         else wanted.Done(link.Problem ?? text["operation_failed_try_again_d9a59d"]);
     }
 
-    private PlaybackLink? Read()
+    private PlaybackModel? Read()
     {
-        try { return engine()?.Read<PlaybackModel>(0, out var model) == Status.Ok ? model?.Link : null; }
+        try { return engine()?.Read<PlaybackModel>(0, out var model) == Status.Ok ? model : null; }
         catch (JsonException error) { Debug.WriteLine(error); return null; }
     }
 }

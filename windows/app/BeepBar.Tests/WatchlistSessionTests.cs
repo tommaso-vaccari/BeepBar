@@ -158,6 +158,7 @@ public sealed class WatchlistSessionTests : IDisposable
     public void The_page_of_a_lesson_on_Webex_opens_from_its_row()
     {
         var opened = new List<string>();
+        int generation = 1;
         var text = new EngineText(key => Texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
         var links = new LessonLinks(() => _engine, text, opened.Add, _ => { });
         var session = new WatchlistSession(() => _engine, new WatchlistBuilder(text), _went.Add, links);
@@ -171,11 +172,12 @@ public sealed class WatchlistSessionTests : IDisposable
         Answer("https://webex.example.invalid/8", null);
         Assert.Equal("https://webex.example.invalid/8", Assert.Single(opened));
 
+
         void Answer(string? url, string? problem)
         {
             _documents[(Model.Playback, 0)] = new JsonObject
             {
-                ["schemaVersion"] = 1, ["generation"] = 2, ["playback"] = null, ["link"] = new JsonObject { ["lessonId"] = "l104-8", ["url"] = url, ["problem"] = problem },
+                ["schemaVersion"] = 1, ["generation"] = ++generation, ["playback"] = null, ["link"] = new JsonObject { ["lessonId"] = "l104-8", ["url"] = url, ["problem"] = problem },
             }.ToJsonString();
             links.Published(EngineEventKind.Recordings);
         }

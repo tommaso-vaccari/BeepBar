@@ -141,6 +141,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         if (_draw is null || kind is not (EngineEventKind.Recordings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Settings)) return;
         bool waited = _source is { Refused: not Status.Ok, Settings.Recordings.Access: not SettingsRecordingsAccess.Ready };
         ReadAll(_source.Refused, _source.IsAsked && kind != EngineEventKind.Recordings);
+        // The files were refused before, or dropped with the folder they were in. A reading that failed would fail for ever.
+        if (kind != EngineEventKind.Recordings && _source.Course?.Materials is { IsLoaded: false, IsLoading: false, Problem: null }) ListFiles(_course);
         // It was refused for want of a sign-in, which is there now.
         if (waited && _source.Settings?.Recordings.Access == SettingsRecordingsAccess.Ready) { Start(); return; }
         Follow();

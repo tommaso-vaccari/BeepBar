@@ -69,6 +69,7 @@
 		A10000000000000000000008 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* Sparkle */; };
 		A100000000000000000000B2 /* RecmanWebSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B3 /* RecmanWebSession.swift */; };
 		A100000000000000000488F2 /* MacRecordingsPlatform.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000488F1 /* MacRecordingsPlatform.swift */; };
+		A100000000000000000488F4 /* RecordingsViewMapping.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000488F3 /* RecordingsViewMapping.swift */; };
 		B148000000000000000E0001 /* WebexURLSessionTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B148000000000000000E0002 /* WebexURLSessionTransport.swift */; };
 		A100000000000000000000B8 /* LessonPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B9 /* LessonPresentation.swift */; };
 		A100000000000000000000B6 /* RecordingsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B7 /* RecordingsController.swift */; };
@@ -227,6 +228,7 @@
 		A10000000000000000000021 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		A100000000000000000000B3 /* RecmanWebSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecmanWebSession.swift; sourceTree = "<group>"; };
 		A100000000000000000488F1 /* MacRecordingsPlatform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRecordingsPlatform.swift; sourceTree = "<group>"; };
+		A100000000000000000488F3 /* RecordingsViewMapping.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsViewMapping.swift; sourceTree = "<group>"; };
 		B148000000000000000E0002 /* WebexURLSessionTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebexURLSessionTransport.swift; sourceTree = "<group>"; };
 		A100000000000000000000B9 /* LessonPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LessonPresentation.swift; sourceTree = "<group>"; };
 		A100000000000000000000B7 /* RecordingsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsController.swift; sourceTree = "<group>"; };
@@ -437,6 +439,7 @@
 				A100000000000000000000AB /* ModuleDestinationsSheet.swift */,
 				A100000000000000000000B3 /* RecmanWebSession.swift */,
 				A100000000000000000488F1 /* MacRecordingsPlatform.swift */,
+				A100000000000000000488F3 /* RecordingsViewMapping.swift */,
 				B148000000000000000E0002 /* WebexURLSessionTransport.swift */,
 				A100000000000000000000B9 /* LessonPresentation.swift */,
 				A100000000000000000000B7 /* RecordingsController.swift */,
@@ -676,6 +679,7 @@
 				A100000000000000000000AA /* ModuleDestinationsSheet.swift in Sources */,
 				A100000000000000000000B2 /* RecmanWebSession.swift in Sources */,
 				A100000000000000000488F2 /* MacRecordingsPlatform.swift in Sources */,
+				A100000000000000000488F4 /* RecordingsViewMapping.swift in Sources */,
 				B148000000000000000E0001 /* WebexURLSessionTransport.swift in Sources */,
 				A100000000000000000000B8 /* LessonPresentation.swift in Sources */,
 				A100000000000000000000B6 /* RecordingsController.swift in Sources */,

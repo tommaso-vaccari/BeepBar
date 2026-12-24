@@ -1,4 +1,5 @@
 import Foundation
+import BeepbarEngine
 import Testing
 import BeepbarCore
 @testable import BeepbarApp

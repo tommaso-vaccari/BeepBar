@@ -43,7 +43,8 @@ struct RunHarness {
         prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil,
         realRunner: ((EngineCoursesTests.Install) -> any SyncRunner)? = nil,
         materials: ((EngineCoursesTests.Install) -> any MaterialsStore)? = nil,
-        folders: ((EngineCoursesTests.Install) -> any CourseFolderStore)? = nil
+        folders: ((EngineCoursesTests.Install) -> any CourseFolderStore)? = nil,
+        watchesNetwork: Bool = true
     ) async throws -> RunHarness {
         let install = try await EngineCoursesTests.Install.make(token: token, seed: seed)
         if bothEnabled {
@@ -54,6 +55,7 @@ struct RunHarness {
         try await prepare?(install)
         let runner = FakeSyncRunner()
         var platform = install.platform(withAccess: withAccess)
+        platform.watchesNetworkForSchedule = watchesNetwork
         let used: any SyncRunner = realRunner?(install) ?? runner
         platform.syncRunner = { _ in used }
         platform.materials = materials?(install)
@@ -272,6 +274,17 @@ struct EngineRunsTests {
         await h.runToEnd(ends: 1)
         #expect(h.install.api.fetchCount == 1)
         #expect(h.snapshot.courses.freshness == .current)
+        #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
+    }
+
+    /// Only the courses that are both ticked and still in Moodle's list are targets (was
+    /// `automaticSyncOnlyTargetsCoursesStillEnrolled` in the app tests).
+    @Test func aTickedCourseMoodleNoLongerListsIsNotSynced() async throws {
+        let h = try await RunHarness.make(bothEnabled: true, confirm: false, prepare: {
+            $0.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi"), remoteCourse(3, "Chimica")]))
+        })
+        defer { h.remove() }
+        await h.runToEnd(ends: 1)
         #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
     }
 

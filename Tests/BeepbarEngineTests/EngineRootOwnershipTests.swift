@@ -618,6 +618,28 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.root.state == .unusable && app.snapshot.settings.rootID == nil)
     }
 
+    /// Moodle has not confirmed the stored sign-in yet. The chosen folder is only remembered, and the
+    /// status does not ask for a folder again, also after a restart; "Sync now" checks it (#581).
+    @Test func aFolderChosenBeforeTheAccountIsConfirmedIsNotAskedForAgain() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let empty = try folder("unconfirmed")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let first = await start(install)
+        await first.choose(empty)
+        #expect(first.snapshot.settings.rootPath == empty.path && first.snapshot.settings.rootID == nil)
+        #expect(first.snapshot.root.state == .unverified)
+        #expect(first.snapshot.sync.phase == .readyUnchecked)
+
+        let runner = FakeSyncRunner()
+        let app = await start(install, runner: runner)
+        #expect(app.snapshot.sync.phase == .readyUnchecked)
+        #expect(await app.run(.startSync(.all)) == .ok)
+        await app.until { !$0.sync.isActive && !$0.sync.recentRuns.isEmpty }
+        #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID != nil)
+        #expect(runner.requests.count == 1)
+    }
+
     // MARK: Offline restart
 
     @Test func anOfflineRestartShowsFolderNamesOnlyForTheSameSignIn() async throws {
@@ -827,7 +849,9 @@ struct EngineRootOwnershipTests {
         await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
         #expect(!app.snapshot.courses.courses.isEmpty)
         #expect(app.snapshot.root.state == .unverified)
-        #expect(app.engine.submit(.showMaterials(courseID: 1)) == .state)
+        // A folder not checked yet can at most be open for reading (`EngineReadOnlyFolderTests`): nothing changes in it.
+        #expect(app.engine.submit(.changeMaterial(courseID: 1, id: "remote", .trash)) == .state)
+        #expect(app.engine.submit(.undoMaterialChange) == .state)
     }
 
     @Test func anExcludedUpdateIsNotRecordedInAClosedFolder() async throws {
@@ -970,6 +994,7 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await inner.hasPendingFolderRename(rootID: rootID) }
+    func hasPendingRecovery(rootID: UUID) async throws -> Bool { try await inner.hasPendingRecovery(rootID: rootID) }
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await inner.canonicalRoot(for: root) }
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         try await inner.classifyRoot(root, owner: owner)

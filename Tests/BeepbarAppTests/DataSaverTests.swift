@@ -2,6 +2,7 @@ import Foundation
 import os
 import Testing
 @testable import BeepbarCore
+@testable import BeepbarEngine
 @testable import BeepbarApp
 
 /// "Risparmio dati" (Data Saver), end to end through the controller against a local Moodle (see
@@ -13,28 +14,28 @@ import Testing
     /// A nonempty selection keeps the original deadline; empty selection and recovery stop activity.
     @Test func schedulerKeepsDeadlineAndTracksRecovery() async throws {
         let schedule = TestSchedule()
-        let harness = try await Harness(networks: [.hotspot], schedule: schedule)
+        let harness = try await Harness(networks: [.hotspot], schedule: schedule, courses: Harness.twoCourses)
         defer { harness.remove() }
         #expect(schedule.registrations == 1)
         let deadline = schedule.deadline
         schedule.now = 120
         let second = RemoteCourseSummary(id: 2, shortName: "Second", displayName: "Second", isVisible: nil, startDate: nil, endDate: nil)
-        harness.controller.setCourse(second, enabled: true)
+        await harness.setCourse(second, enabled: true)
         #expect(schedule.registrations == 1)
         #expect(schedule.deadline == deadline)
-        harness.controller.setCourse(harness.controller.courses[0], enabled: false)
+        await harness.setCourse(harness.controller.courses[0], enabled: false)
         #expect(schedule.registrations == 1)
-        harness.controller.setCourse(second, enabled: false)
+        await harness.setCourse(second, enabled: false)
         #expect(!schedule.active)
-        harness.controller.setCourse(second, enabled: true)
+        await harness.setCourse(second, enabled: true)
         #expect(schedule.registrations == 2 && schedule.active)
-        harness.controller.setRecoveryBlockedForTesting(true)
+        await harness.setRecoveryBlocked(true)
         #expect(!schedule.active)
-        harness.controller.setRecoveryBlockedForTesting(true)
+        await harness.setRecoveryBlocked(true)
         #expect(schedule.registrations == 2)
-        harness.controller.setRecoveryBlockedForTesting(false)
+        await harness.setRecoveryBlocked(false)
         #expect(schedule.registrations == 3 && schedule.active)
-        harness.controller.setRecoveryBlockedForTesting(false)
+        await harness.setRecoveryBlocked(false)
         #expect(schedule.registrations == 3)
     }
 
@@ -43,9 +44,9 @@ import Testing
         let schedule = TestSchedule()
         let harness = try await Harness(networks: [.hotspot], schedule: schedule)
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setAutomaticSync(enabled: false)
-        harness.controller.setAutomaticSync(enabled: true)
+        await harness.setDataSaver(true)
+        await harness.setAutomaticSync(false)
+        await harness.setAutomaticSync(true)
         #expect(await schedule.fire(0) == .finished)
         #expect(harness.networkReads == 0)
         #expect(harness.controller.dataSaverPause == nil)
@@ -57,15 +58,16 @@ import Testing
     /// Selection changes clear a pause and reject pending path answers without replacing the timer.
     @Test func selectionInvalidatesPathButNotDeadline() async throws {
         let schedule = TestSchedule()
-        let harness = try await Harness(networks: [.hotspot, .hotspot], schedule: schedule)
+        let harness = try await Harness(networks: [.hotspot, .hotspot], schedule: schedule, courses: Harness.twoCourses)
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         #expect(await schedule.fire(0) == .deferred)
         let deadline = schedule.deadline
         let first = harness.controller.courses[0]
         harness.controller.setCourse(RemoteCourseSummary(id: 2, shortName: "Second", displayName: "Second", isVisible: nil, startDate: nil, endDate: nil), enabled: true)
         #expect(harness.controller.dataSaverPause == nil)
         #expect(schedule.registrations == 1 && schedule.deadline == deadline)
+        await harness.controller.settleEngineForTesting()
         harness.sequence.onRead(2) { harness.controller.setCourse(first, enabled: false) }
         #expect(await schedule.fire(0) == .finished)
         #expect(harness.controller.dataSaverPause == nil)
@@ -85,14 +87,23 @@ import Testing
         #expect(harness.downloaded("a.txt"))
     }
 
-    /// Cancellation after delivery of a network error must not schedule a retry or show failure.
+    /// A cancelled run that ends with a network error must not schedule a retry or show failure.
     @Test func cancellingAfterNetworkErrorWasDeliveredDoesNotRetry() async throws {
         let schedule = TestSchedule()
-        let harness = try await Harness(networks: [.unrestricted], schedule: schedule)
+        let runner = ScriptedSyncRunner()
+        let harness = try await Harness(networks: [.unrestricted], schedule: schedule, runner: runner)
         defer { harness.remove() }
-        MoodleRecordingProtocol.setOffline(token: harness.token, true)
-        harness.controller.setBeforeAutomaticFailureForTesting { [weak controller = harness.controller] in controller?.cancelSynchronization() }
-        #expect(await schedule.fire(0) == .finished)
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        runner.script { _, _ in
+            signal.yield()
+            try? await RunGate().wait()  // Ends only when the run is cancelled.
+            throw WeBeepAPIError.network(.offline)
+        }
+        let fired = Task { @MainActor in await schedule.fire(0) }
+        for await _ in started { break }
+        await harness.controller.settleEngineForTesting()
+        harness.controller.cancelSynchronization()
+        #expect(await fired.value == .finished)
         #expect(harness.controller.syncState == .readyUnchecked)
         #expect(!harness.controller.isSyncActive)
     }
@@ -120,8 +131,8 @@ import Testing
     func pausesBeforeSendingAnything(_ network: NetworkPathConditions, _ pause: DataSaverPause, _ menuDetail: String) async throws {
         let harness = try await Harness(networks: [network])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         let requestsBefore = harness.requests.count
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
@@ -166,7 +177,7 @@ import Testing
     @Test func withDataSaverOnAnOrdinaryNetworkDownloadsWithLimits() async throws {
         let harness = try await Harness(networks: [.unrestricted])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
 
@@ -183,18 +194,21 @@ import Testing
     @Test func lowPowerModeAndABusyAppDeferWithoutAPause() async throws {
         let harness = try await Harness(networks: [.hotspot], lowPowerMode: true)
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         #expect(await harness.controller.runAutomaticSyncForTesting() == .deferred)
         #expect(harness.controller.dataSaverPause == nil)
         #expect(harness.networkReads == 0)
 
-        let busy = try await Harness(networks: [.hotspot])
+        let runner = ScriptedSyncRunner()
+        let busy = try await Harness(networks: [.hotspot], runner: runner)
         defer { busy.remove() }
-        busy.controller.setDataSaver(enabled: true)
-        busy.controller.setOperationForTesting(UUID())
+        await busy.setDataSaver(true)
+        let held = await busy.controller.startRunForTesting(runner)
+        #expect(held != nil)
         #expect(await busy.controller.runAutomaticSyncForTesting() == .deferred)
         #expect(busy.controller.dataSaverPause == nil)
         #expect(busy.networkReads == 0)
+        await busy.controller.cancelRunForTesting()
     }
 
     /// Proves that a signed-out app is never shown as paused: the real problem, signing in, stays
@@ -202,8 +216,9 @@ import Testing
     @Test func aSignedOutAppIsNeverPaused() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.signOut()
+        await harness.setDataSaver(true)
+        await harness.controller.signOut()
+        await harness.controller.settleEngineForTesting()
         #expect(harness.controller.accountState == .notConnected)
 
         #expect(await harness.controller.runAutomaticSyncForTesting() == .finished)
@@ -219,10 +234,11 @@ import Testing
     @Test func aRunThatCannotSyncClearsThePause() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         #expect(await harness.controller.runAutomaticSyncForTesting() == .deferred)
         #expect(harness.controller.dataSaverPause == .hotspot)
         harness.controller.setDisconnectedForTesting()
+        await harness.controller.settleEngineForTesting()
 
         #expect(await harness.controller.runAutomaticSyncForTesting() == .finished)
         #expect(harness.controller.dataSaverPause == nil)
@@ -237,8 +253,8 @@ import Testing
     @Test func aHotspotMidwayPausesInsteadOfReportingNoConnection() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
@@ -262,7 +278,7 @@ import Testing
         let schedule = TestSchedule()
         let harness = try await Harness(networks: [.unrestricted, networkAfterwards], schedule: schedule)
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
 
         #expect(await schedule.fire(0) == .deferred)
@@ -280,8 +296,8 @@ import Testing
     @Test func switchingDataSaverOffMidwayShowsNeitherPauseNorFailure() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
         harness.sequence.onRead(2) { harness.controller.setDataSaver(enabled: false) }
 
@@ -299,8 +315,8 @@ import Testing
     @Test func cancellingWhileTheRefusalIsCheckedCancels() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
         harness.sequence.onRead(2) { harness.controller.cancelSynchronization() }
 
@@ -317,22 +333,28 @@ import Testing
     func manualRunWithoutCoursesRestoresPreviousState(_ previous: AppSyncState, _ expected: AppSyncState) async throws {
         let harness = try await Harness(networks: [.unrestricted])
         defer { harness.remove() }
-        harness.controller.setCourse(harness.controller.courses[0], enabled: false)
-        harness.controller.setSyncStateForTesting(previous)
+        await harness.setCourse(harness.controller.courses[0], enabled: false)
+        await harness.show(previous)
         harness.controller.synchronizeNow()
-        await harness.controller.waitForSyncForTesting()
+        await harness.controller.settleRunsForTesting()
         #expect(harness.controller.syncState == expected)
     }
 
     /// Cancelling a manual run restores its exact previous result, or Ready for an old error.
     @Test(arguments: [(AppSyncState.synced(lastResult), AppSyncState.synced(lastResult)), (.partial(lastResult), .partial(lastResult)), (.conflicts(2, lastResult), .conflicts(2, lastResult)), (.failed(.connectivity), .readyUnchecked)])
     func cancellingManualRunRestoresPreviousState(_ previous: AppSyncState, _ expected: AppSyncState) async throws {
-        let harness = try await Harness(networks: [.unrestricted])
+        let runner = ScriptedSyncRunner()
+        let harness = try await Harness(networks: [.unrestricted], runner: runner)
         defer { harness.remove() }
-        harness.controller.setSyncStateForTesting(previous)
+        await harness.show(previous)
+        // The scripted runner does not read the database: the pending choices are given to it too.
+        if case .conflicts(let count, _) = previous { runner.setPending(.success(PendingChoiceCounts(conflicts: count, remoteChanges: 0))) }
         harness.controller.synchronizeNow()
+        await harness.controller.settleEngineForTesting()
+        #expect(await runner.nextRun() != nil)
         harness.controller.cancelSynchronization()
-        await harness.controller.waitForSyncForTesting()
+        await harness.controller.settleRunsForTesting()
+        await harness.settleChoicesReload()
         #expect(harness.controller.syncState == expected)
         #expect(!harness.controller.isSyncActive)
     }
@@ -341,33 +363,31 @@ import Testing
     @Test func busyFolderDeferralRestoresPreviousState() async throws {
         let harness = try await Harness(networks: [.unrestricted])
         defer { harness.remove() }
-        harness.controller.setSyncStateForTesting(synced: await EncodedSyncSummary.encode(Self.lastResult))
+        await harness.show(.synced(Self.lastResult))
         let lease = try await harness.controller.acquireOperationGateForTesting(.renaming(1))
         let outcome = await harness.controller.runAutomaticSyncForTesting()
         await lease.release()
         #expect(outcome == .deferred)
         #expect(harness.controller.syncState == .synced(Self.lastResult))
-        #expect(harness.controller.summaryEncodedOnMainThreadForTesting == nil)
     }
 
-    /// Proves that a run whose operation was replaced while it read the network leaves the new
-    /// operation alone: no pause, no state of its own. Guards against a stale run painting a pause
-    /// and an old result over whatever replaced it.
+    /// Proves that a run whose account is retired while it reads the network leaves the signed-out
+    /// state alone: no pause, no old result. Guards against a stale run painting over it.
     @Test func aRunReplacedWhileTheRefusalIsCheckedLeavesTheNewOneAlone() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
-        harness.sequence.onRead(2) { harness.controller.setOperationForTesting(UUID()) }
+        harness.sequence.onRead(2) { harness.controller.setDisconnectedForTesting() }
 
         await harness.controller.runAutomaticSyncForTesting()
+        await harness.controller.settleRunsForTesting()
 
         #expect(harness.networkReads == 2)
         #expect(harness.controller.dataSaverPause == nil)
-        #expect(harness.controller.syncState == .syncing)
-        #expect(harness.controller.isSyncActive)
-        harness.controller.setOperationForTesting(nil)
+        #expect(harness.controller.syncState == .loginRequired)
+        #expect(!harness.controller.isSyncActive)
     }
 
     /// Proves that a run paused midway still shows what waits in Conflicts, as a finished run
@@ -376,8 +396,8 @@ import Testing
     @Test func aPauseMidwayStillShowsConflicts() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
         // Stands in for a conflict recorded before the refusal, which the controller has not read.
         try await harness.database.insertConflict(ConflictRecord(id: UUID(), rootID: harness.rootID, remoteID: "pending",
@@ -386,6 +406,8 @@ import Testing
         #expect(harness.controller.conflicts.isEmpty)
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
+        // The engine reads the pending choices after the run has ended.
+        await harness.settleChoicesReload()
 
         #expect(outcome == .deferred)
         #expect(harness.controller.conflicts.count == 1)
@@ -399,8 +421,8 @@ import Testing
     @Test func aPauseMidwayDoesNotBringBackAnOldError() async throws {
         let harness = try await Harness(networks: [.unrestricted, .hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.failed(.serviceUnavailable))
+        await harness.setDataSaver(true)
+        await harness.show(.failed(.serviceUnavailable))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
@@ -423,7 +445,7 @@ import Testing
         (.failed(.partialSync), .readyUnchecked)
     ])
     func aPauseMidwayPutsBackWhatIsStillTrue(_ before: AppSyncState, _ expected: AppSyncState) {
-        #expect(WeBeepAuthenticationController.stateAfterPauseMidway(before) == expected)
+        #expect(EngineSyncState.afterRun(restoring: before) == expected)
     }
 
     /// Proves that turning automatic sync off while a run reads the network stops that run: no
@@ -435,8 +457,8 @@ import Testing
     func turningAutomaticSyncOffWhileTheNetworkIsReadStopsTheRun(_ network: NetworkPathConditions, _ backOnAtOnce: Bool) async throws {
         let harness = try await Harness(networks: [network])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         harness.sequence.onRead(1) {
             harness.controller.setAutomaticSync(enabled: false)
             if backOnAtOnce { harness.controller.setAutomaticSync(enabled: true) }
@@ -456,8 +478,8 @@ import Testing
     @Test func cancelledNetworkReadDoesNotStartAutomaticSync() async throws {
         let harness = try await Harness(networks: [nil])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         let requestsBefore = harness.requests.count
         let task = Task { await harness.controller.runAutomaticSyncForTesting() }
         harness.sequence.onRead(1) { task.cancel() }
@@ -476,14 +498,14 @@ import Testing
     @Test func syncNowOnAHotspotClearsThePauseAndDownloads() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
 
         harness.controller.synchronizeNow()
         #expect(harness.controller.dataSaverPause == nil)
-        await harness.controller.waitForSyncForTesting()
+        await harness.controller.settleRunsForTesting()
 
         #expect(harness.downloaded("a.txt"))
         guard case .synced = harness.controller.syncState else {
@@ -492,12 +514,61 @@ import Testing
         }
     }
 
+    /// "Sincronizza ora" never asks, on any network, and lifts the restriction for that run alone:
+    /// the next automatic run on the same hotspot pauses again and downloads nothing.
+    @Test func syncNowDownloadsOnAHotspotForThatRunOnly() async throws {
+        let harness = try await Harness(networks: [.hotspot, .hotspot])
+        defer { harness.remove() }
+        await harness.setDataSaver(true)
+        MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
+
+        harness.controller.synchronizeNow()
+        await harness.controller.settleRunsForTesting()
+        #expect(harness.downloaded("a.txt"))
+        #expect(harness.downloads.allSatisfy { $0.allowsExpensiveNetworkAccess })
+
+        MoodleRecordingProtocol.setFiles(token: harness.token, files: [1: ["a.txt", "b.txt"]])
+        let requestsBefore = harness.requests.count
+        #expect(await harness.controller.runAutomaticSyncForTesting() == .deferred)
+        #expect(harness.requests.count == requestsBefore)
+        #expect(harness.controller.dataSaverPause == .hotspot)
+        #expect(!harness.downloaded("b.txt"))
+    }
+
+    /// The network turns into a hotspot between two files of one run: the file already installed
+    /// stays, the refused one is not there, and the app shows the pause.
+    @Test func aPauseMidwayKeepsWhatWasInstalled() async throws {
+        let runner = ScriptedSyncRunner()
+        let harness = try await Harness(networks: [.unrestricted, .hotspot], runner: runner)
+        defer { harness.remove() }
+        let database = harness.database
+        let token = harness.token
+        runner.script { request, _ in
+            // Two passes of the real runner stand for the two halves of one transfer.
+            let real = EngineRootServices(database: database).runner(apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader())
+            _ = try await real.synchronize(request, links: { _ in }, progress: { _ in })
+            MoodleRecordingProtocol.setFiles(token: token, files: [1: ["a.txt", "b.txt"]])
+            MoodleRecordingProtocol.setOnHotspot(token: token, true)
+            return try await real.synchronize(request, links: { _ in }, progress: { _ in })
+        }
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
+
+        let outcome = await harness.controller.runAutomaticSyncForTesting()
+
+        #expect(outcome == .deferred)
+        #expect(harness.downloaded("a.txt"))
+        #expect(!harness.downloaded("b.txt"))
+        #expect(harness.controller.dataSaverPause == .hotspot)
+        #expect(!harness.controller.isSyncActive)
+    }
+
     /// Proves that the pause ends when the next automatic run finds an ordinary network, and that
     /// run downloads. Guards against a pause that sticks after the Mac is back on Wi-Fi.
     @Test func theNextRunOnWiFiClearsThePause() async throws {
         let harness = try await Harness(networks: [.hotspot, .unrestricted])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         #expect(await harness.controller.runAutomaticSyncForTesting() == .deferred)
         #expect(harness.controller.dataSaverPause == .hotspot)
 
@@ -513,32 +584,34 @@ import Testing
     @Test func turningThingsOffClearsThePause() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
 
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
-        harness.controller.setDataSaver(enabled: false)
+        await harness.setDataSaver(false)
         #expect(harness.controller.dataSaverPause == nil)
         #expect(await harness.controller.runAutomaticSyncForTesting() == .finished)
         #expect(harness.downloaded("a.txt"))
 
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
-        harness.controller.setAutomaticSync(enabled: false)
+        await harness.setAutomaticSync(false)
         #expect(harness.controller.dataSaverPause == nil)
 
-        harness.controller.setAutomaticSync(enabled: true)
+        await harness.setAutomaticSync(true)
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
         harness.controller.setAutomaticSyncInterval(3_600)
+        await harness.controller.settleEngineForTesting()
         #expect(harness.controller.automaticSyncInterval == 3_600)
         #expect(harness.controller.dataSaverPause == nil)
 
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
-        harness.controller.signOut()
+        await harness.controller.signOut()
+        await harness.controller.settleEngineForTesting()
         #expect(harness.controller.dataSaverPause == nil)
     }
 
@@ -549,7 +622,7 @@ import Testing
     @Test func anExpiredSignInDoesNotBringThePauseBack() async throws {
         let harness = try await Harness(networks: [.hotspot])
         defer { harness.remove() }
-        harness.controller.setDataSaver(enabled: true)
+        await harness.setDataSaver(true)
         await harness.controller.runAutomaticSyncForTesting()
         #expect(harness.controller.dataSaverPause == .hotspot)
 
@@ -557,6 +630,7 @@ import Testing
         MoodleRecordingProtocol.revoke(token: harness.token)
         harness.controller.loadCourses()
         await harness.controller.waitForCourseLoadForTesting()
+        await harness.controller.settleEngineForTesting()
         #expect(harness.controller.accountState == .expired)
         #expect(harness.controller.dataSaverPause == nil)
         // Credential expiry disables the scheduler: no stale next-attempt time may survive
@@ -584,8 +658,8 @@ import Testing
         defer { harness.remove() }
         let pushed = IconLog()
         harness.controller.onMenuBarIconChange = { pushed.states.append($0) }
-        harness.controller.setDataSaver(enabled: true)
-        harness.controller.setSyncStateForTesting(.synced(Self.lastResult))
+        await harness.setDataSaver(true)
+        await harness.show(.synced(Self.lastResult))
         // `.idle` is the status item's starting icon, so nothing is pushed for it.
         #expect(harness.controller.menuBarSnapshot.iconState == .idle)
         #expect(harness.controller.menuBarSnapshot.title != "In pausa per Risparmio dati")
@@ -595,7 +669,7 @@ import Testing
         #expect(pushed.states.last == .dimmed)
         #expect(harness.controller.menuBarSnapshot.title == "In pausa per Risparmio dati")
 
-        harness.controller.setDataSaver(enabled: false)
+        await harness.setDataSaver(false)
         #expect(harness.controller.visibleDataSaverPause == nil)
         #expect(pushed.states == [.dimmed, .idle], "idle, then dimmed for the pause, then idle again")
     }
@@ -618,17 +692,19 @@ import Testing
     /// Proves that Data Saver is off on a first launch and that turning it on survives a relaunch.
     /// Guards against a default that would silently hold back every existing user's downloads on
     /// a hotspot, and against a switch that forgets itself.
-    @Test func theSettingIsOffByDefaultAndPersists() {
+    @Test func theSettingIsOffByDefaultAndPersists() async {
         let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
         defer { removeTestDefaults(suite) }
         let first = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, defaults: UserDefaults(suiteName: suite)!)
         #expect(!first.dataSaverEnabled)
 
         first.setDataSaver(enabled: true)
+        await first.settleEngineForTesting()  // The engine writes it; a quit waits for that.
         let relaunched = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, defaults: UserDefaults(suiteName: suite)!)
         #expect(relaunched.dataSaverEnabled)
 
         relaunched.setDataSaver(enabled: false)
+        await relaunched.settleEngineForTesting()
         let again = WeBeepAuthenticationController(testRootURL: FileManager.default.temporaryDirectory, defaults: UserDefaults(suiteName: suite)!)
         #expect(!again.dataSaverEnabled)
     }
@@ -718,12 +794,29 @@ private final class NetworkSequence: Sendable {
             await harness.controller.runAutomaticSyncForTesting()
         } else {
             harness.controller.synchronizeNow()
-            await harness.controller.waitForSyncForTesting()
+            await harness.controller.settleRunsForTesting()
         }
 
         #expect(harness.controller.syncState == .failed(.local(WeBeepAuthenticationController.unreadableMoveMessage(destination))))
         #expect(WeBeepAuthenticationController.unreadableMoveMessage(destination).italian.contains("«Course/Moved/a.txt»"))
         #expect(WeBeepAuthenticationController.unreadableMoveMessage(destination).english.contains("“Course/Moved/a.txt”"))
+    }
+}
+
+/// States a test cannot reach quickly through commands: the exact previous result a run must put
+/// back, and a blocked recovery without a real interrupted move.
+private extension BeepbarEngine {
+    func showPhaseForDataSaverTest(_ phase: EngineSyncState) {
+        state.sync.phase = phase
+        // Published, as a run's own end is: the app must not compare the next phase with an older one.
+        publish([.syncStatus], rejection: nil)
+    }
+
+    func settleChoicesReloadForDataSaverTest() async { await choiceRuntime.reload?.value }
+
+    func blockRecoveryForDataSaverTest(_ blocked: Bool) {
+        state.courses.recoveryBlocked = blocked
+        publish([.status], rejection: nil)
     }
 }
 
@@ -737,7 +830,12 @@ private final class NetworkSequence: Sendable {
     let rootID: UUID
     let sequence: NetworkSequence
 
-    init(networks: [NetworkPathConditions?], lowPowerMode: Bool = false, schedule: TestSchedule? = nil) async throws {
+    static let twoCourses: [(id: Int64, name: String)] = [(1, "Course"), (2, "Second")]
+
+    /// `runner` nil: the engine's real runner, against the local Moodle. A test that must hold a run
+    /// passes a scripted one.
+    init(networks: [NetworkPathConditions?], lowPowerMode: Bool = false, schedule: TestSchedule? = nil,
+         courses: [(id: Int64, name: String)] = [(1, "Course")], runner: ScriptedSyncRunner? = nil) async throws {
         root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
@@ -746,7 +844,7 @@ private final class NetworkSequence: Sendable {
         try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
         self.database = database
         self.rootID = rootID
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], files: [1: ["a.txt"]])
+        let token = MoodleRecordingProtocol.register(courses: courses, files: [1: ["a.txt"]])
         self.token = token
         let sequence = NetworkSequence(networks)
         self.sequence = sequence
@@ -754,7 +852,11 @@ private final class NetworkSequence: Sendable {
         // The stored token, which a renewed sign-in replaces, as it replaces the real one.
         let stored = OSAllocatedUnfairLock(initialState: token)
         let vault = CredentialVault(read: { _ in stored.withLock { $0 } }, write: { renewed in stored.withLock { $0 = renewed } })
-        controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(), credentialVault: vault, deleteCredential: {}, automaticSyncEnvironment: environment)
+        // The engine reads the network and Low Power Mode from its platform, as the app's does.
+        let network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { await sequence.next() }))
+        let power = ScriptedPower()
+        power.isLowPower = lowPowerMode
+        controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(), credentialVault: vault, deleteCredential: {}, automaticSyncEnvironment: environment, network: network, syncRunner: runner, power: power)
         await controller.completeLoginForTesting(moodleLoginCallback(token: token))
         // Signed in through the local Moodle, with course 1 selected: every run below can sync.
         #expect(controller.courseLoadError == nil)
@@ -763,6 +865,50 @@ private final class NetworkSequence: Sendable {
         if let schedule { controller.setBackgroundSchedulerForTesting { interval, callback in schedule.register(interval, callback) } }
         controller.setAutomaticSync(enabled: true)
         #expect(controller.automaticSyncEnabled)
+        await controller.settleEngineForTesting()
+    }
+
+    /// Puts a result on screen as the engine's own, which is what a later run puts back.
+    func show(_ state: AppSyncState) async {
+        // A state that counts conflicts has them recorded: the engine reads them again after a run without a result.
+        if case .conflicts(let count, _) = state {
+            for index in 0..<count {
+                do {
+                    try await database.insertConflict(ConflictRecord(id: UUID(), rootID: rootID, remoteID: "seeded-\(index)",
+                        relativePath: try RelativePath("Course/seeded-\(index).pdf"), incomingPath: try RelativePath(internal: ".beepbar/conflicts/seeded-\(index).pdf"),
+                        baseSHA256: "base", localSHA256: "local", remoteSHA256: "remote", remoteRevision: "2", detectedAt: .now, status: .open))
+                } catch { Issue.record(error) }
+            }
+        }
+        await controller.settleEngineForTesting()
+        await controller.engineHostForTesting.engine.showPhaseForDataSaverTest(state)
+        await controller.settleEngineForTesting()
+        controller.setSyncStateForTesting(state)
+    }
+
+    func settleChoicesReload() async {
+        await controller.engineHostForTesting.engine.settleChoicesReloadForDataSaverTest()
+        await controller.settleEngineForTesting()
+    }
+
+    func setRecoveryBlocked(_ blocked: Bool) async {
+        await controller.engineHostForTesting.engine.blockRecoveryForDataSaverTest(blocked)
+        await controller.settleEngineForTesting()
+    }
+
+    func setDataSaver(_ enabled: Bool) async {
+        controller.setDataSaver(enabled: enabled)
+        await controller.settleEngineForTesting()
+    }
+
+    func setAutomaticSync(_ enabled: Bool) async {
+        controller.setAutomaticSync(enabled: enabled)
+        await controller.settleEngineForTesting()
+    }
+
+    func setCourse(_ course: RemoteCourseSummary, enabled: Bool) async {
+        controller.setCourse(course, enabled: enabled)
+        await controller.settleEngineForTesting()
     }
 
     var requests: [MoodleRecordingProtocol.RecordedRequest] { MoodleRecordingProtocol.requests(token: token) }
@@ -787,7 +933,7 @@ private final class NetworkSequence: Sendable {
         callbacks.append(callback)
         deadline = now + interval
         active = true
-        return BackgroundActivityRegistration { self.active = false; self.deadline = nil }
+        return BackgroundActivityRegistration(invalidate: { self.active = false; self.deadline = nil }, shouldDefer: { false })
     }
     func fire(_ index: Int) async -> NSBackgroundActivityScheduler.Result {
         let callback = callbacks[index]

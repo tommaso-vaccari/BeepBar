@@ -1,4 +1,5 @@
 @testable import BeepbarCore
+@testable import BeepbarEngine
 import Foundation
 import Testing
 import os
@@ -21,11 +22,11 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     private let state: OSAllocatedUnfairLock<State>
     /// Runs inside every permission read, before it answers: lets a test change the switch while
     /// the read is pending.
-    private let onAuthorizationRead: (@MainActor @Sendable () -> Void)?
+    private let onAuthorizationRead: (@MainActor @Sendable () async -> Void)?
     /// Runs after every send: lets a test change the switch between two sends of the same run.
-    private let onSend: (@MainActor @Sendable () -> Void)?
+    private let onSend: (@MainActor @Sendable () async -> Void)?
 
-    init(authorization: NotificationAuthorization = .allowed, afterRequest: NotificationAuthorization = .allowed, onAuthorizationRead: (@MainActor @Sendable () -> Void)? = nil, onSend: (@MainActor @Sendable () -> Void)? = nil) {
+    init(authorization: NotificationAuthorization = .allowed, afterRequest: NotificationAuthorization = .allowed, onAuthorizationRead: (@MainActor @Sendable () async -> Void)? = nil, onSend: (@MainActor @Sendable () async -> Void)? = nil) {
         state = OSAllocatedUnfairLock(initialState: State(authorization: authorization, authorizationAfterRequest: afterRequest))
         self.onAuthorizationRead = onAuthorizationRead
         self.onSend = onSend
@@ -43,9 +44,72 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
         return state.withLock { $0.authorizationReads += 1; return $0.authorization }
     }
     func requestAuthorization() async { state.withLock { $0.requests += 1; $0.authorization = $0.authorizationAfterRequest } }
-    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async {
+    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
         state.withLock { $0.sent.append(Sent(identifier: identifier, title: title, destination: destination)); $0.bodies.append(body) }
         await onSend?()
+        return true
+    }
+}
+
+/// The whole path a run's notification takes: the engine decides and queues it, the controller hands it
+/// to the coordinator, which asks macOS. Runs are scripted; automatic sync is on.
+@MainActor private struct NotifyingApp {
+    let fixture: ScriptedRunFixture
+    var controller: WeBeepAuthenticationController { fixture.controller }
+
+    static func make(_ center: FakeNotificationCenter, defaults: UserDefaults? = nil) async throws -> NotifyingApp {
+        let fixture = try await ScriptedRunFixture.make(defaults: defaults, notificationCenter: center)
+        let app = NotifyingApp(fixture: fixture)
+        await app.enableAutomaticSync()
+        return app
+    }
+
+    func remove() { fixture.remove() }
+
+    /// Through the engine, not the controller: turning it on there would prompt for notifications.
+    func enableAutomaticSync() async {
+        #expect(await controller.sendForTesting(.updateSettings([.autoSync(true)])) == .ok)
+    }
+
+    /// The "Notifiche" switch as the engine knows it.
+    func setNotifications(_ enabled: Bool) async {
+        #expect(await controller.sendForTesting(.updateSettings([.notificationsEnabled(enabled)])) == .ok)
+    }
+
+    func automaticRun(installed: Int = 0, conflicts: [ConflictRecord] = [], failures: Int = 0) async {
+        fixture.runner.setPending(.success(PendingChoiceCounts(
+            conflicts: conflicts.count, remoteChanges: 0, conflictFingerprint: conflicts.isEmpty ? "" : NotificationFingerprint.conflicts(conflicts))))
+        #expect(await controller.automaticSyncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(added: installed, failures: failures)))
+        await drainMainQueue()
+        await controller.waitForNotificationDeliveryForTesting()
+    }
+
+    func automaticRun(failingWith error: any Error) async {
+        guard let run = await controller.startAutomaticRunForTesting(fixture.runner) else {
+            Issue.record("The automatic run did not start")
+            return
+        }
+        await controller.failRunForTesting(run, with: error)
+        await drainMainQueue()
+        await controller.waitForNotificationDeliveryForTesting()
+    }
+
+    func manualRun(added: Int) async {
+        #expect(await controller.syncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(added: added)))
+        await drainMainQueue()
+        await controller.waitForNotificationDeliveryForTesting()
+    }
+
+    /// The account goes away, as when a result is superseded.
+    func retireAccount() async {
+        controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
+    }
+
+    func signInAgain() async {
+        await controller.completeLoginForTesting(moodleLoginCallback(token: fixture.account.token))
+        await controller.loadEngineCoursesForTesting()
+        await enableAutomaticSync()
     }
 }
 
@@ -66,10 +130,11 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     /// kind carries the page a click should open.
     @Test func onByDefaultEachNotificationCarriesItsPage() async throws {
         let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.notifyAutomaticRun(installed: 2, conflicts: [try conflict("a")], failures: 0)
-        await coordinator.notifyManualRun(added: 1)
-        await coordinator.notify(issue: .authenticationExpired)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        await app.automaticRun(installed: 2, conflicts: [try conflict("a")])
+        await app.manualRun(added: 1)
+        await app.automaticRun(failingWith: WeBeepAPIError.invalidToken)
         #expect(center.sent.map(\.destination) == [.conflicts, .activity, .activity, .home])
         #expect(center.sent.first?.identifier == "beepbar-conflicts")
         #expect(center.sent.last?.identifier == "beepbar-authenticationExpired")
@@ -136,14 +201,15 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     @Test func withTheSwitchOffNothingReachesMacOS() async throws {
         turnOff()
         let center = FakeNotificationCenter(authorization: .notDetermined)
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.requestAuthorizationIfNeeded()
-        await coordinator.notifyAutomaticRun(installed: 3, conflicts: [try conflict("a")], failures: 0)
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: [], failures: 2)
-        await coordinator.notifyManualRun(added: 4)
-        for issue in [AutomaticNotificationIssue.authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync] {
-            await coordinator.notify(issue: issue)
-        }
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        await SyncNotificationCoordinator(defaults: defaults, center: center).requestAuthorizationIfNeeded()
+        await app.automaticRun(installed: 3, conflicts: [try conflict("a")])
+        await app.automaticRun(failures: 2)
+        await app.manualRun(added: 4)
+        await app.automaticRun(failingWith: WeBeepAPIError.transport(503))
+        await app.automaticRun(failingWith: WeBeepAPIError.invalidResponse)
+        await app.automaticRun(failingWith: WeBeepAPIError.invalidToken)
         #expect(center.contacts == 0)
     }
 
@@ -151,28 +217,30 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     /// once they are back on, the next run still announces it.
     @Test func aConflictFromWhileOffIsAnnouncedOnceBackOn() async throws {
         let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
         let open = [try conflict("a")]
-        turnOff()
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.setNotifications(false)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.isEmpty)
 
-        turnOn()
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.setNotifications(true)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.map(\.identifier) == ["beepbar-conflicts"])
 
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.count == 1, "deduplication still applies once notified")
     }
 
     /// Same for an account or sync problem that started while notifications were off.
-    @Test func anIssueFromWhileOffIsAnnouncedOnceBackOn() async {
+    @Test func anIssueFromWhileOffIsAnnouncedOnceBackOn() async throws {
         let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        turnOff()
-        await coordinator.notify(issue: .serviceUnavailable)
-        turnOn()
-        await coordinator.notify(issue: .serviceUnavailable)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        await app.setNotifications(false)
+        await app.automaticRun(failingWith: WeBeepAPIError.transport(503))
+        await app.setNotifications(true)
+        await app.automaticRun(failingWith: WeBeepAPIError.transport(503))
         #expect(center.sent.map(\.identifier) == ["beepbar-serviceUnavailable"])
     }
 
@@ -197,19 +265,20 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
             guard turnOffOnRead.withLock({ $0 }) else { return }
             defaults.set(false, forKey: NotificationPolicy.enabledKey)
         })
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
         let open = [try conflict("a")]
-        await coordinator.notifyManualRun(added: 2)
+        await app.manualRun(added: 2)
         #expect(center.sent.isEmpty)
 
         turnOn()
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.isEmpty)
         #expect(!NotificationPolicy.isEnabled(storedValue: defaults.object(forKey: NotificationPolicy.enabledKey)), "the switch went off during the read")
 
         turnOffOnRead.withLock { $0 = false }
         turnOn()
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.map(\.identifier) == ["beepbar-conflicts"], "not recorded while off, so announced now")
     }
 
@@ -220,8 +289,9 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
         let center = FakeNotificationCenter(onSend: {
             defaults.set(false, forKey: NotificationPolicy.enabledKey)
         })
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.notifyAutomaticRun(installed: 3, conflicts: [try conflict("a")], failures: 0)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        await app.automaticRun(installed: 3, conflicts: [try conflict("a")])
         #expect(center.sent.map(\.destination) == [.conflicts])
     }
 
@@ -229,22 +299,24 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     /// back after being resolved are announced as new, not suppressed as already notified.
     @Test func conflictsResolvedWhileOffAreAnnouncedAgainWhenTheyReturn() async throws {
         let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
         let open = [try conflict("a")]
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
-        turnOff()
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: [], failures: 0)
-        turnOn()
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.automaticRun(conflicts: open)
+        await app.setNotifications(false)
+        await app.automaticRun()
+        await app.setNotifications(true)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.map(\.identifier) == ["beepbar-conflicts", "beepbar-conflicts"])
     }
 
     /// An automatic run with failures reports the incomplete sync (to Courses) instead of the new
     /// materials, which may be incomplete.
-    @Test func anAutomaticRunWithFailuresReportsTheIncompleteSync() async {
+    @Test func anAutomaticRunWithFailuresReportsTheIncompleteSync() async throws {
         let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.notifyAutomaticRun(installed: 2, conflicts: [], failures: 1)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        await app.automaticRun(installed: 2, failures: 1)
         #expect(center.sent == [.init(identifier: "beepbar-partialSync", title: "Sincronizzazione incompleta", destination: .home)])
     }
 
@@ -262,28 +334,32 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     /// An automatic result invalidated during authorization must neither send its conflicts nor
     /// record them; the same conflicts remain eligible when a current run later announces them.
     @Test func obsoleteAutomaticRunDoesNotRecordConflicts() async throws {
-        let current = OSAllocatedUnfairLock(initialState: true)
         let invalidateOnRead = OSAllocatedUnfairLock(initialState: true)
+        let retire = OSAllocatedUnfairLock<(@MainActor @Sendable () async -> Void)?>(initialState: nil)
         let center = FakeNotificationCenter(onAuthorizationRead: {
-            if invalidateOnRead.withLock({ $0 }) { current.withLock { $0 = false } }
+            if invalidateOnRead.withLock({ $0 }) { await retire.withLock { $0 }?() }
         })
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        retire.withLock { $0 = { await app.retireAccount() } }
         let open = [try conflict("a")]
-        await coordinator.notifyAutomaticRun(installed: 2, conflicts: open, failures: 0, isCurrent: { current.withLock { $0 } })
+        await app.automaticRun(installed: 2, conflicts: open)
         #expect(center.sent.isEmpty)
         invalidateOnRead.withLock { $0 = false }
-        current.withLock { $0 = true }
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0, isCurrent: { current.withLock { $0 } })
+        await app.signInAgain()
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.map(\.destination) == [.conflicts])
     }
 
     /// A result can be superseded while its first notification reaches macOS; the second notice
     /// must not announce the older run's materials or failure after that suspension.
     @Test(arguments: [0, 1]) func obsoleteRunStopsBetweenNotifications(failures: Int) async throws {
-        let current = OSAllocatedUnfairLock(initialState: true)
-        let center = FakeNotificationCenter(onSend: { current.withLock { $0 = false } })
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.notifyAutomaticRun(installed: 2, conflicts: [try conflict("a")], failures: failures, isCurrent: { current.withLock { $0 } })
+        let retire = OSAllocatedUnfairLock<(@MainActor @Sendable () async -> Void)?>(initialState: nil)
+        let center = FakeNotificationCenter(onSend: { await retire.withLock { $0 }?() })
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
+        retire.withLock { $0 = { await app.retireAccount() } }
+        await app.automaticRun(installed: 2, conflicts: [try conflict("a")], failures: failures)
         #expect(center.sent.map(\.destination) == [.conflicts])
     }
 
@@ -291,12 +367,13 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
     /// conflict is announced once the user allows notifications in System Settings.
     @Test func withoutMacOSPermissionNothingIsSentOrRecorded() async throws {
         let center = FakeNotificationCenter(authorization: .denied)
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
+        let app = try await NotifyingApp.make(center, defaults: defaults)
+        defer { app.remove() }
         let open = [try conflict("a")]
-        await coordinator.notifyAutomaticRun(installed: 1, conflicts: open, failures: 0)
+        await app.automaticRun(installed: 1, conflicts: open)
         #expect(center.sent.isEmpty)
         center.setAuthorization(.allowed)
-        await coordinator.notifyAutomaticRun(installed: 0, conflicts: open, failures: 0)
+        await app.automaticRun(conflicts: open)
         #expect(center.sent.map(\.destination) == [.conflicts])
     }
 }
@@ -421,16 +498,20 @@ struct NotificationMappingTests {
     }
 
     /// On for an install that never touched it; turning it off is stored and stops notifications.
-    @Test func turningItOffStopsNotificationsAndIsRemembered() async {
+    @Test func turningItOffStopsNotificationsAndIsRemembered() async throws {
         let center = FakeNotificationCenter()
-        let controller = controller(center)
+        let fixture = try await ScriptedRunFixture.make(notificationCenter: center)
+        defer { fixture.remove() }
+        let controller = fixture.controller
         #expect(controller.notificationsEnabled)
         await controller.setNotifications(enabled: false)
         #expect(!controller.notificationsEnabled)
-        await controller.notifyManualRunForTesting(added: 2)
+        await controller.syncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(added: 2))
+        await drainMainQueue()
         #expect(center.sent.isEmpty)
         await controller.setNotifications(enabled: true)
-        await controller.notifyManualRunForTesting(added: 2)
+        await controller.syncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(added: 2))
+        await drainMainQueue()
         #expect(center.sent.map(\.destination) == [.activity])
     }
 

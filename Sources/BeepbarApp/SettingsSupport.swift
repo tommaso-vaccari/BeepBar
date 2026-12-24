@@ -62,7 +62,7 @@ struct SignOutConfirmation: ViewModifier {
             title: tr("Disconnettere l'account \(authentication.selectedSite.platformName)?", "Sign out of the \(authentication.selectedSite.platformName) account?"),
             message: tr("Il token salvato viene eliminato da questo Mac. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul Mac.", "The saved token is removed from this Mac. The materials folder, sync database and saved study choices remain on this Mac."),
             symbol: "rectangle.portrait.and.arrow.right",
-            confirmTitle: tr("Disconnetti", "Sign Out"), destructive: true) { authentication.signOut() }
+            confirmTitle: tr("Disconnetti", "Sign Out"), destructive: true) { Task { await authentication.signOut() } }
     }
 }
 

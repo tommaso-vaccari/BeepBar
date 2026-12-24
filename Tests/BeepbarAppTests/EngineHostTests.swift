@@ -196,6 +196,87 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         harness.install.remove()
     }
 
+    // MARK: Values the app changed itself (#464)
+
+    /// The engine's run status is relayed apart from the mirrored values, also while one is held: it
+    /// moves the schedule and the next run, which no local choice sets.
+    private func settingValues(_ changes: [EngineViewChange]) -> [EngineViewChange] {
+        changes.filter { if case .sync = $0 { false } else { true } }
+    }
+
+    /// The engine has run the older choice and not the newer one (held behind it): its older value
+    /// must not replace the newer local one.
+    @Test func anOlderValueDoesNotReplaceANewerLocalChoice() async throws {
+        let clock = HeldClock()
+        let (harness, _) = try Harness.make(.signedIn, clock: clock)
+        await harness.host.settle()
+        var delivered: [EngineViewChange] = []
+        harness.host.onChange = { delivered.append($0) }
+        let older: [SettingsChange] = [.dataSaver(false), .autoSync(false), .autoSyncInterval(3_600), .notificationsEnabled(false)]
+        let newer: [SettingsChange] = [.dataSaver(true), .autoSync(true), .autoSyncInterval(14_400), .notificationsEnabled(true)]
+
+        #expect(harness.host.submit(.updateSettings(older)) == .ok)
+        #expect(harness.host.submit(.wait(until: HeldClock.deadline)) == .ok)
+        #expect(harness.host.submit(.updateSettings(newer)) == .ok)
+        for await _ in clock.held { break }
+        #expect(!harness.host.engine.snapshot().settings.dataSaver)
+        harness.host.apply(harness.host.engine.snapshot())
+        #expect(settingValues(delivered) == [])
+
+        clock.release()
+        await harness.host.settle()
+        #expect(settingValues(delivered) == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
+        await harness.remove()
+    }
+
+    /// Accepted by `submit` and refused when run (a site change while signed in refuses the whole
+    /// batch): the engine's value, unchanged, is delivered again to correct the local one.
+    @Test func aRefusedChangeIsCorrectedWithTheEnginesValue() async throws {
+        let (harness, _) = try Harness.make(.signedIn)
+        await harness.host.settle()
+        let before = harness.host.viewState
+        var delivered: [EngineViewChange] = []
+        harness.host.onChange = { delivered.append($0) }
+        let other = try #require(MoodleSite.all.first { $0.id != before.selectedSite.id })
+
+        #expect(harness.host.submit(.updateSettings([
+            .moodleSite(other.id), .dataSaver(!before.dataSaverEnabled), .autoSync(!before.automaticSyncEnabled),
+            .autoSyncInterval(3_600), .notificationsEnabled(!before.notificationsEnabled),
+        ])) == .ok)
+        await harness.host.settle()
+
+        #expect(delivered == [
+            .selectedSite(before.selectedSite), .automaticSyncEnabled(before.automaticSyncEnabled),
+            .automaticSyncInterval(before.automaticSyncInterval), .dataSaverEnabled(before.dataSaverEnabled),
+            .notificationsEnabled(before.notificationsEnabled),
+            // The selection goes with the university, so it is held and delivered again with it.
+            .enabledCourseIDs(before.enabledCourseIDs),
+        ])
+        await harness.remove()
+    }
+
+    /// A value nobody changed locally arrives at once, also while another one is being held.
+    @Test func otherValuesArriveWhileOneIsHeld() async throws {
+        let clock = HeldClock()
+        let (harness, _) = try Harness.make(.signedIn, clock: clock)
+        await harness.host.settle()
+        var delivered: [EngineViewChange] = []
+        harness.host.onChange = { delivered.append($0) }
+        let interval = harness.host.viewState.automaticSyncInterval == 3_600 ? 14_400 : 3_600
+
+        // Past the host, as a change the engine makes by itself would be.
+        #expect(harness.host.engine.submit(.updateSettings([.autoSyncInterval(interval)])) == .ok)
+        #expect(harness.host.submit(.wait(until: HeldClock.deadline)) == .ok)
+        #expect(harness.host.submit(.updateSettings([.dataSaver(true)])) == .ok)
+        for await _ in clock.held { break }
+        harness.host.apply(harness.host.engine.snapshot())
+        #expect(settingValues(delivered) == [.automaticSyncInterval(interval)])
+
+        clock.release()
+        await harness.host.settle()
+        await harness.remove()
+    }
+
     // MARK: What launching records
 
     /// #581 binds a folder without asking only from what this record holds.
@@ -366,7 +447,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         changes = []
         next.sync.phase = .failed(.credentialUnavailable)
         harness.host.apply(next)
-        #expect(changes == [.credentialUnavailable(true)])
+        #expect(changes == [.credentialUnavailable(true), .sync(next.sync)])
 
         changes = []
         // Read by the mapping, published by nothing.
@@ -415,6 +496,8 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         new.accountFullName = "Nome Finto"
         new.rootID = Upgrade402Fixture.rootID
         new.rootURL = url
+        new.rootAuthorization = .authorized
+        new.rootMessage = text
         new.rootPrompt = prompt
         new.rootError = text
         new.recoveryBlocked = true
@@ -426,15 +509,16 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         new.courseLoadError = text
         new.courseRenameErrors = [1: text]
         new.renamingCourseID = 1
+        new.courseHues = [1: 3]
 
         #expect(prompt != nil)
         #expect(new.changes(from: old) == [
             .language(.english), .selectedSite(site), .needsOnboarding(true), .automaticSyncEnabled(true),
             .automaticSyncInterval(1_800), .dataSaverEnabled(true), .notificationsEnabled(false), .hasStoredCredential(true),
             .accountState(.connected), .credentialUnavailable(true), .isAuthenticating(true), .authenticationFeedback(text), .accountFullName("Nome Finto"),
-            .rootID(Upgrade402Fixture.rootID), .rootURL(url), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
+            .root(id: Upgrade402Fixture.rootID, url: url, authorization: .authorized), .rootMessage(text), .rootPrompt(prompt), .rootError(text), .recoveryBlocked(true),
             .enabledCourseIDs([1]), .courseFolders([1: "a"]), .courses([course]), .courseListFreshness(.current),
-            .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1),
+            .isLoadingCourses(true), .courseLoadError(text), .courseRenameErrors([1: text]), .renamingCourseID(1), .courseHues([1: 3]),
         ])
         #expect(new.changes(from: new).isEmpty)
     }

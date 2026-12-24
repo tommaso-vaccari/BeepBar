@@ -147,6 +147,10 @@ struct BeepbarApp: App {
         }
     }
 
+    nonisolated func applicationDidUnhide(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.authentication.mainWindowShown() }
+    }
+
     /// Reopening from the Dock/Finder always brings the main window to the front: `show`
     /// deminiaturizes a minimized window and also covers a hidden or other-Space window, or
     /// Settings/the player being the only visible window. Read the live onboarding gate only after
@@ -302,6 +306,8 @@ final class StatusItemController: NSObject {
     private var window: NSWindow?
     private var presentation: Presentation?
     private var onboardingObservation: AnyCancellable?
+    /// The window the folder's question may be asked over (#621): the main shell, never onboarding.
+    var promptWindow: NSWindow? { presentation == .main && suspended == nil ? window : nil }
     /// What a minimized main window keeps while its view tree is released (#387): nil means hosted.
     private var suspended: Suspension?
     private struct Suspension {
@@ -555,6 +561,7 @@ final class StatusItemController: NSObject {
             window.makeKeyAndOrderFront(nil)
         }
         authentication.refreshOnWindowOpen(refreshPendingChoices: refreshPendingChoices)
+        authentication.mainWindowShown()
     }
 
     /// Builds the window `show` opens, apart from its delegate and saved frame, so tests can host
@@ -790,6 +797,8 @@ final class StatusItemController: NSObject {
                 self.suspendWindow()
             } else if self.suspended != nil, let authentication = self.authentication, window.isVisible {
                 self.show(authentication)
+            } else {
+                self.authentication?.mainWindowShown()
             }
         }
     }

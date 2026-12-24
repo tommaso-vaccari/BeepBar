@@ -10,4 +10,6 @@ public final class InMemorySettingsStore: SettingsStore, @unchecked Sendable {
     public func value(_ key: String) -> SettingValue? { lock.withLock { values[key] } }
 
     public func set(_ value: SettingValue?, for key: String) { lock.withLock { values[key] = value } }
+
+    public func keys(withPrefix prefix: String) -> [String]? { lock.withLock { values.keys.filter { $0.hasPrefix(prefix) } } }
 }

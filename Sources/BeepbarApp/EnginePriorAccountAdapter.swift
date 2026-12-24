@@ -15,7 +15,7 @@ enum MacPriorAccount {
     ) -> @Sendable () -> PriorAccount? {
         {
             guard let support = try? applicationSupport() else { return nil }
-            return PriorAccount.read(databaseDirectory: WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: support))
+            return PriorAccount.read(databaseDirectory: AppPreferences.installedDatabaseDirectory(applicationSupport: support))
         }
     }
 }

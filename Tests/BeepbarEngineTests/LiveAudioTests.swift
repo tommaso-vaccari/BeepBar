@@ -30,7 +30,8 @@ struct LiveAudioTests {
         func ask(_ path: String) async -> LoopbackHTTP.Response { await lock.withLock { served }!(path) }
         private func pass(_ what: String) async throws {
             note(what)
-            await lock.withLock { gates[what] }?.wait()
+            let gate = lock.withLock { gates[what] }
+            await withTaskCancellationHandler { await gate?.wait() } onCancel: { note("cancelled \(what)") }
             try Task.checkCancellation()
             if let error = lock.withLock({ refusals[what] }) { throw error }
         }
@@ -149,7 +150,8 @@ struct LiveAudioTests {
             async let left = world.ask(root + "seg0.ts")
             while !world.seen.contains("out0") { await Task.yield() }
             let stopping = Task { await session.stop(); world.note("stopped") }
-            while !world.seen.contains("server stopped") { await Task.yield() }
+            // The server stops first: only once the held program is cancelled has the pipeline begun to stop.
+            while !world.seen.contains("cancelled out0") { await Task.yield() }
             world.note("program ends")
             gate.open()
             await stopping.value

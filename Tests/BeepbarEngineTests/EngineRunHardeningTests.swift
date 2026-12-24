@@ -226,6 +226,7 @@ struct EngineRunHardeningTests {
         await h.until { $0.sync.recentRuns.count == 1 && !$0.sync.isActive }
         #expect(h.snapshot.sync.recentRuns[0].outcome == .cancelled)
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+        #expect(h.snapshot.notifications.items.isEmpty)
     }
 
     // MARK: L1, L2 excluded updates
@@ -342,11 +343,12 @@ struct EngineRunHardeningTests {
         #expect(h.install.fakes.settings.value(EngineSettings.Key.savedResultRoots) == nil)
     }
 
-    /// Results saved before the index existed (4.0.x) join it when the folder is restored at launch;
-    /// and with no index at all, the current folder is still cleared and nothing else is.
+    /// In a store that cannot list keys, results saved before the index existed (4.0.x) join it when
+    /// the folder is restored at launch; and with no index at all, the current folder is still cleared and nothing else is.
     @Test func resultsOfEarlierVersionsJoinTheIndexAndAFolderWithoutOneIsStillCleared() async throws {
         let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
         let h = try await RunHarness.make { install in
+            install.fakes.settings.listsKeys = false
             EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
@@ -371,6 +373,7 @@ struct EngineRunHardeningTests {
 
     @Test func withoutAnIndexOnlyTheCurrentFolderIsCleared() async throws {
         let h = try await RunHarness.make(confirm: false) { install in
+            install.fakes.settings.listsKeys = false
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
@@ -382,6 +385,44 @@ struct EngineRunHardeningTests {
         await h.until { $0.account.state == .notConnected }
         #expect(settings.value(h.timeKey) == nil)
         #expect(EngineSettings.lastSuccessfulReconciliation(in: settings, root: stranger) != nil)
+    }
+
+    /// A store that lists its keys reaches the results nobody indexed (4.0.x wrote no index), and
+    /// removes nothing else.
+    @Test func signOutRemovesEveryFoldersResultAndNothingElse() async throws {
+        let saved = SyncCompletionSummary(completedAt: Date(timeIntervalSince1970: 100), added: 3, updated: 0, unchanged: 7, preservedLocal: 0, conflicts: 0, failures: 0)
+        let h = try await RunHarness.make { install in
+            EngineSettings.setLastSuccessfulSummary(try JSONEncoder().encode(saved), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        let settings = h.install.fakes.settings
+        #expect(settings.value(EngineSettings.Key.savedResultRoots) == nil, "a restore needs no index where keys are listed")
+        let stranger = UUID()
+        EngineSettings.setLastSuccessfulSummary(Data([1]), in: settings, root: stranger)
+        EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 6), in: settings, root: stranger)
+        let unrelated = ["io.github.tvaccari.beepbar.last-successful-other.v1." + stranger.uuidString, "other." + h.summaryKey]
+        for key in unrelated { settings.set(.bool(true), for: key) }
+
+        #expect(h.engine.submit(.signOut) == .ok)
+        await h.until { $0.account.state == .notConnected }
+
+        for prefix in [EngineSettings.Key.lastSuccessfulSummaryPrefix, EngineSettings.Key.lastSuccessfulReconciliationPrefix] {
+            #expect(settings.keys(withPrefix: prefix) == [])
+        }
+        for key in unrelated { #expect(settings.value(key) == .bool(true), "\(key)") }
+    }
+
+    /// A timestamp-only 4.0.x install gets its summary written by the first restore, and never again.
+    @Test func aTimestampOnlyResultIsConvertedOnce() async throws {
+        let h = try await RunHarness.make { install in
+            EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
+        }
+        defer { h.remove() }
+        let settings = h.install.fakes.settings
+        #expect(h.savedSummary?.completedAt == Date(timeIntervalSince1970: 100))
+        await h.engine.restoreSyncResult()
+        #expect(settings.writes.filter { $0 == h.summaryKey }.count == 1)
+        #expect(settings.writes.filter { $0 == h.timeKey }.count == 1, "only the seed wrote the time")
     }
 
     // MARK: A new sign-in and the last result (#464)

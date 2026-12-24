@@ -1,3 +1,4 @@
+import BeepbarEngine
 import Foundation
 import BeepbarCore
 
@@ -113,7 +114,7 @@ struct TerminalRun {
             (conflicts > 0 || failures > 0 || (pendingChoiceCount ?? 0) > 0 ? "completed_with_issues" : "completed", nil)
         case .cancelled, .scheduleChanged: ("cancelled", nil)
         case .superseded: ("superseded", "identity_changed")
-        case .serviceFailure(let error): ("failed", Self.serviceReason(SyncServiceFailure(error)))
+        case .serviceFailure(let failure): ("failed", Self.serviceReason(failure))
         case .pendingChoicesUnreadable: ("failed", "pending_choices_unreadable")
         case .localFailure: ("failed", "local_failure")
         case .pausedMidRun(let pause): ("paused", Self.pauseReason(pause))

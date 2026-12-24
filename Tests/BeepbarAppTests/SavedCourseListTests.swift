@@ -4,6 +4,7 @@ import Testing
 import os
 @testable import BeepbarCore
 @testable import BeepbarApp
+import BeepbarEngine
 
 /// The course list saved between launches (#98), through the real controller: a local Moodle
 /// (`MoodleRecordingProtocol`), a real sync database and a throwaway folder for the saved list.
@@ -18,6 +19,8 @@ import os
         let database: SyncDatabase
         let rootID: UUID
         let storeFolder: URL
+        /// Shared by the launches of one installation, as a relaunch finds it.
+        let defaultsSuite = WeBeepAuthenticationController.throwawayDefaultsSuite()
 
         static func make() async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appending(path: "SavedCourseListTests-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -39,17 +42,21 @@ import os
             return CourseListSnapshotStore { folder }
         }
 
-        /// A controller as one launch of the app makes it, signed in with `token`.
+        /// A new controller over the installation, signed in with `token`. Its engine launches; the
+        /// app's own launch does not run.
         @MainActor func launch(token: String) -> WeBeepAuthenticationController {
             launch(vault: CredentialVault(read: { _ in token }, write: { _ in }))
         }
 
-        @MainActor func launch(vault: CredentialVault) -> WeBeepAuthenticationController {
-            WeBeepAuthenticationController(
+        /// `runningLaunch` runs the app's launch (`AppLaunch`): `waitForBootstrap()` waits for it.
+        @MainActor func launch(vault: CredentialVault, runningLaunch: Bool = false) -> WeBeepAuthenticationController {
+            let database = self.database
+            let openDatabase: (@Sendable () async throws -> SyncDatabase)? = runningLaunch ? { @Sendable in database } : nil
+            return WeBeepAuthenticationController(
                 testRootURL: root, database: database, rootID: rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
-                credentialVault: vault, deleteCredential: {},
-                courseListStore: store()
+                credentialVault: vault, deleteCredential: {}, defaults: UserDefaults(suiteName: defaultsSuite),
+                courseListStore: store(), launchDatabase: openDatabase
             )
         }
 
@@ -59,7 +66,7 @@ import os
                 testRootURL: root, database: database, rootID: rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
                 credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {},
-                reachabilityChanges: reachability.changes,
+                network: reachability,
                 courseListStore: store()
             )
         }
@@ -77,7 +84,30 @@ import os
             try CourseListSnapshotCodec.decode(Data(contentsOf: file), expecting: identity(token: token), now: Date())
         }
 
-        func remove() { try? FileManager.default.removeItem(at: root) }
+        /// Records `MoodleRecordingProtocol`'s default user as the folder's owner: without one, a
+        /// sign-in after a signed-out launch is asked to confirm before anything is recovered.
+        func bindOwner() async throws {
+            let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 7))
+            _ = try await database.bindRoot(id: rootID, owner: owner)
+        }
+
+        /// The sync folder's files, byte for byte, without the database and the saved list kept in it.
+        func materials() throws -> [String: Data] {
+            var files: [String: Data] = [:]
+            for path in try FileManager.default.subpathsOfDirectory(atPath: root.path)
+            where !path.hasPrefix("support") && !path.hasPrefix("state.sqlite") {
+                var isDirectory: ObjCBool = false
+                let url = root.appending(path: path)
+                _ = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+                files[path] = isDirectory.boolValue ? Data() : try Data(contentsOf: url)
+            }
+            return files
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: root)
+            removeTestDefaults(defaultsSuite)
+        }
     }
 
     /// What the window shows each time `courseListFreshness` changes.
@@ -96,38 +126,91 @@ import os
         return controller
     }
 
-    /// An encoded result or failure for account A cannot replace account B after sign-in.
-    @Test(arguments: [false, true]) func newAccountDuringSyncCannotReceiveOldResult(_ oldFailure: Bool) async throws {
+    /// The folder's recovery could not run when it was opened: "Action required" and "Retry
+    /// recovery", as 4.0.2, and nothing to sync until the retry repairs it.
+    @Test(.timeLimit(.minutes(2))) func aRecoveryThatCannotRunIsRetriedFromTheMac() async throws {
         let install = try await Install.make()
         defer { install.remove() }
-        let a = MoodleRecordingProtocol.register(courses: [], userID: 11)
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        // A file where the staging folder goes: recovery throws before it looks at any operation.
+        try FileManager.default.createDirectory(at: install.root.appending(path: ".beepbar"), withIntermediateDirectories: true)
+        let obstacle = install.root.appending(path: ".beepbar/staging")
+        try Data().write(to: obstacle)
+
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .unavailable(.recoveryFailed))
+        #expect(controller.syncState == .recoveryBlocked)
+        #expect(!controller.canSynchronize)
+        #expect(["Riprova recupero", "Retry recovery"].contains(controller.menuBarSnapshot.actionTitle))
+
+        try FileManager.default.removeItem(at: obstacle)
+        controller.performMenuBarAction()
+        await controller.waitForRecoveryForTesting()
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .authorized)
+        #expect(controller.syncState == .readyUnchecked)
+        #expect(controller.canSynchronize)
+    }
+
+    /// The «Riprova» of a folder that was not there is the same command.
+    @Test(.timeLimit(.minutes(2))) func retryOpensAFolderThatCameBack() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
+        defer { MoodleRecordingProtocol.revoke(token: token) }
+        let away = install.root.appendingPathExtension("away")
+        defer { try? FileManager.default.removeItem(at: away) }
+        try FileManager.default.moveItem(at: install.root, to: away)
+
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .unavailable(.folderNotReachable))
+
+        // The launch wrote its own support folder where the folder was.
+        try? FileManager.default.removeItem(at: install.root)
+        try FileManager.default.moveItem(at: away, to: install.root)
+        controller.retryRecovery()
+        await controller.waitForRecoveryForTesting()
+        await controller.settleCoursesForTesting()
+        #expect(controller.rootAuthorization == .authorized)
+    }
+
+    /// An encoded result or failure for account A cannot replace account B after sign-in.
+    @Test(.timeLimit(.minutes(2)), arguments: [false, true]) func newAccountDuringSyncCannotReceiveOldResult(_ oldFailure: Bool) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let a = MoodleRecordingProtocol.register(courses: [(1, "Analisi")], userID: 11)
         let b = MoodleRecordingProtocol.register(courses: [], userID: 22)
         defer { MoodleRecordingProtocol.revoke(token: a); MoodleRecordingProtocol.revoke(token: b) }
         let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
         defer { removeTestDefaults(suite) }
         let defaults = CountingDefaults(suiteName: suite)!
+        let runner = ScriptedSyncRunner()
+        let held = PlainGate()
+        let entered = AsyncStream<Void>.makeStream()
+        runner.script { _, _ in
+            entered.continuation.yield()
+            await held.wait()
+            if oldFailure { throw ScriptedSyncRunner.Injected() }
+            return ScriptedSyncRunner.progress(added: 7)
+        }
         let controller = WeBeepAuthenticationController(testRootURL: install.root, database: install.database, rootID: install.rootID,
             apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
             credentialVault: CredentialVault(read: { _ in a }, write: { _ in }), deleteCredential: {}, defaults: defaults,
-            courseListStore: install.store())
+            courseListStore: install.store(), syncRunner: runner)
         await controller.refreshOnWindowOpen().value
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
-        controller.setSyncStateForTesting(.syncing)
-        let started = AsyncStream<Void>.makeStream()
-        let release = AsyncStream<Void>.makeStream()
-        controller.setBeforeReconciliationStateForTesting {
-            started.continuation.yield()
-            for await _ in release.stream { break }
-        }
-        let completion = Task { await controller.completeSyncForTesting(operation, summary: SyncProgress(completed: 1, total: 1, added: 7, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)) }
-        var iterator = started.stream.makeAsyncIterator()
-        _ = await iterator.next()
+        let host = controller.engineHostForTesting
+        host.submit(.startSync(.all))
+        for await _ in entered.stream { break }
+        await host.settle()
         await controller.completeLoginForTesting(moodleLoginCallback(token: b))
         let state = controller.syncState
-        if oldFailure { await controller.failSyncForTesting(operation) }
-        release.continuation.yield()
-        await completion.value
+        held.open()
+        await controller.settleRunsForTesting()
         #expect(controller.syncState == state)
         #expect(!controller.isSyncActive)
         #expect(defaults.data(forKey: "io.github.tvaccari.beepbar.last-successful-summary.v1." + install.rootID.uuidString) == nil)
@@ -145,6 +228,9 @@ import os
         await controller.refreshOnWindowOpen().value
         let selected = try #require(controller.courses.first { $0.id == 1 })
         controller.setCourse(selected, enabled: true)
+        // The engine runs a tick only for a wanted schedule; the system never fires one otherwise.
+        controller.setAutomaticSync(enabled: true)
+        await controller.settleEngineForTesting()
         MoodleRecordingProtocol.holdCourseLists(token: a)
         let run = Task { await controller.runAutomaticSyncForTesting() }
         try await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: a) == 1 }
@@ -175,7 +261,7 @@ import os
         #expect(controller.accountFullName == nil)
         await controller.completeLoginForTesting(moodleLoginCallback(token: a))
         #expect(controller.accountFullName == "Ada Lovelace")
-        controller.signOut()
+        await controller.signOut()
         #expect(controller.accountFullName == nil)
     }
 
@@ -203,6 +289,7 @@ import os
         await controller.refreshOnWindowOpen().value
         #expect(controller.accountFullName == "Ada Lovelace")
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         controller.selectSite(try #require(MoodleSite.unipd.first))
         #expect(controller.accountFullName == nil)
     }
@@ -230,15 +317,18 @@ import os
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
-        let start = ContinuousClock.now
-        let controller = install.launch(token: token)
-        controller.setCourseListClockForTesting { start }
+        let clock = ManualEngineClock()
+        let controller = WeBeepAuthenticationController(
+            testRootURL: install.root, database: install.database, rootID: install.rootID,
+            apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
+            credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {},
+            clock: clock, courseListStore: install.store())
         await controller.refreshOnWindowOpen().value
         try #require(controller.courseListFreshness == .current)
         let fetches = courseListRequests(token: token)
         try #require(fetches >= 1)
         controller.windowClosed()
-        controller.setCourseListClockForTesting { start.advanced(by: .seconds(299)) }
+        clock.advance(by: 299)
 
         await controller.refreshOnWindowOpen().value
         #expect(courseListRequests(token: token) == fetches, "a list confirmed 299 s ago was fetched again at open")
@@ -246,91 +336,27 @@ import os
         #expect(!controller.isPreparingCourseList)
     }
 
-    /// The freshness ends at five minutes: the same reopen after 300 s fetches. Guards against a
-    /// confirmation that never expires.
-    @Test func reopeningTheWindowAfterFiveMinutesFetchesTheCourseList() async throws {
+    /// A confirmation dated after the current time (the clock was set back) never counts: the
+    /// next opening asks Moodle.
+    @Test func aConfirmationFromTheFutureNeverCounts() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
-        let start = ContinuousClock.now
-        let controller = install.launch(token: token)
-        controller.setCourseListClockForTesting { start }
-        await controller.refreshOnWindowOpen().value
-        let fetches = courseListRequests(token: token)
-        controller.windowClosed()
-        controller.setCourseListClockForTesting { start.advanced(by: .seconds(300)) }
-
-        await controller.refreshOnWindowOpen().value
-        #expect(courseListRequests(token: token) == fetches + 1)
-    }
-
-    /// A failed fetch keeps the five-minute exemption from applying: with the list confirmed 100 s
-    /// ago but the last fetch (the refresh button's) failed and the error still shown, reopening the
-    /// window asks Moodle again instead of leaving the error on screen. Guards against the exemption
-    /// ignoring `courseLoadError` (#277 review).
-    @Test func reopeningTheWindowOverAFailedFetchFetchesTheCourseListAgain() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        let start = ContinuousClock.now
-        let controller = install.launch(token: token)
-        controller.setCourseListClockForTesting { start }
+        let clock = ManualEngineClock()
+        let controller = WeBeepAuthenticationController(
+            testRootURL: install.root, database: install.database, rootID: install.rootID,
+            apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
+            credentialVault: CredentialVault(read: { _ in token }, write: { _ in }), deleteCredential: {},
+            clock: clock, courseListStore: install.store())
         await controller.refreshOnWindowOpen().value
         try #require(controller.courseListFreshness == .current)
-
-        MoodleRecordingProtocol.setOffline(token: token, true)
-        controller.loadCourses()
-        await controller.waitForCourseLoadForTesting()
-        try #require(controller.courseLoadError != nil)
-        controller.windowClosed()
-        MoodleRecordingProtocol.setOffline(token: token, false)
-        controller.setCourseListClockForTesting { start.advanced(by: .seconds(100)) }
-        let fetches = courseListRequests(token: token)
-
-        await controller.refreshOnWindowOpen().value
-        #expect(courseListRequests(token: token) == fetches + 1, "the window reopened over a failed fetch did not ask Moodle")
-        #expect(controller.courseLoadError == nil)
-    }
-
-    /// A new account (here: the credential gone and signed in again) never inherits the previous
-    /// account's confirmation (principle 8): the open right after fetches. Guards against a
-    /// confirmation that survives `forgetCourseList`.
-    @Test func anAccountChangeDiscardsTheConfirmationOfTheOldList() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        let start = ContinuousClock.now
-        let controller = install.launch(token: token)
-        controller.setCourseListClockForTesting { start }
-        await controller.refreshOnWindowOpen().value
         let fetches = courseListRequests(token: token)
         controller.windowClosed()
-        controller.forgetCourseListForTesting()
+        clock.advance(by: -60)
 
         await controller.refreshOnWindowOpen().value
         #expect(courseListRequests(token: token) == fetches + 1)
-    }
-
-    /// The decision itself, case by case: only a current list, without error, confirmed under the
-    /// same epoch and site less than five minutes ago, is spared. Guards each condition separately.
-    @Test func theOpenRefreshDecisionSparesOnlyAFreshConfirmedListOfTheSameAccount() {
-        let now = ContinuousClock.now
-        let fresh = WeBeepAuthenticationController.CourseListConfirmation(at: now.advanced(by: .seconds(-10)), epoch: 3, siteID: "a")
-        func refreshes(freshness: CourseListFreshness = .current, error: Bool = false, _ confirmation: WeBeepAuthenticationController.CourseListConfirmation? = fresh, epoch: Int = 3, site: String = "a", at: ContinuousClock.Instant = now) -> Bool {
-            WeBeepAuthenticationController.shouldRefreshCourseListOnOpen(freshness: freshness, hasLoadError: error, confirmation: confirmation, epoch: epoch, siteID: site, now: at)
-        }
-        #expect(!refreshes())
-        #expect(refreshes(error: true), "an errored list must refresh")
-        #expect(refreshes(freshness: .saved(Date())), "a saved list is not confirmed")
-        #expect(refreshes(freshness: .unknown))
-        #expect(refreshes(nil), "no confirmation")
-        #expect(refreshes(epoch: 4), "another account")
-        #expect(refreshes(site: "b"), "another university")
-        #expect(refreshes(at: now.advanced(by: .seconds(290))), "stale (300 s after the confirmation)")
-        #expect(refreshes(at: now.advanced(by: .seconds(-60))), "a confirmation from the future never counts")
     }
 
     /// A hang detector, not a timing bound: on the 3-core CI runner an actor hop can wait behind a
@@ -343,7 +369,7 @@ import os
     }
 
     /// The main path: a list Moodle confirmed is saved, and the next launch shows it, with the
-    /// folders the database holds and the "saved" state, before any request reaches Moodle;
+    /// folders the database holds and the "saved" state, while Moodle has not answered yet;
     /// Moodle's answer then replaces it and marks it current. Fails if the restore is removed,
     /// runs after the network, or takes the folders from anywhere but the database.
     @Test func aRelaunchShowsTheSavedListBeforeAskingMoodle() async throws {
@@ -367,7 +393,12 @@ import os
             ))
         }
         defer { subscription.cancel() }
-        await relaunched.refreshOnWindowOpen().value
+        // Moodle's answer is held back: the saved list has to show without it.
+        MoodleRecordingProtocol.holdCourseLists(token: token)
+        let refresh = relaunched.refreshOnWindowOpen()
+        try await waitUntil { !seen.isEmpty }
+        MoodleRecordingProtocol.releaseCourseLists(token: token)
+        await refresh.value
 
         try #require(seen.count == 2, "expected the saved list, then Moodle's")
         guard case .saved = seen[0].freshness else {
@@ -376,7 +407,6 @@ import os
         }
         #expect(seen[0].courseIDs == [1, 2])
         #expect(seen[0].firstFolder == "Analisi I", "the saved list's folder did not come from the database")
-        #expect(seen[0].requestsSoFar == 0, "the saved list waited for the network")
         #expect(seen[1].freshness == .current)
         #expect(seen[1].requestsSoFar > 0)
         #expect(relaunched.courses.map(\.id) == [1, 2])
@@ -394,6 +424,8 @@ import os
 
         let relaunched = install.launch(token: token)
         await relaunched.refreshOnWindowOpen().value
+        // The saved list is read beside the request, which can fail first.
+        try await waitUntil { relaunched.courseListFreshness != .unknown }
         #expect(relaunched.courses.map(\.id) == [1, 2])
         guard case .saved = relaunched.courseListFreshness else {
             Issue.record("Offline, the saved list was not kept as saved: \(relaunched.courseListFreshness)")
@@ -432,7 +464,7 @@ import os
         let controller = await launchAndSave(install, token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
 
-        controller.signOut()
+        await controller.signOut()
         await controller.waitForCourseListWriteForTesting()
         #expect(!controller.hasStoredCredential)
         #expect(controller.courses.isEmpty)
@@ -452,12 +484,20 @@ import os
         let path = install.root.appending(path: old)
         try FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
         try Data("local".utf8).write(to: path.appending(path: "local.txt"))
+        // The engine recovers the folder once, when it first grants it: the failed rename is
+        // left after that, as one that fails while the app runs.
+        let controller = install.launch(token: token)
+        controller.loadCourses()
+        await controller.waitForCourseLoadForTesting()
+        await controller.settleCoursesForTesting()
         let store = try FileStore(root: install.root)
         let identity = try #require(try await store.topLevelDirectoryIdentity(old))
         try await install.database.upsertScope(SyncScope(rootID: install.rootID, courseID: 1, displayName: name, localFolder: old, enabled: true, managedDirectory: identity))
-        let controller = install.launch(token: token)
-        controller.courseRenameFileStoreForTesting = { root in
-            try FileStore(root: root, beforeMove: nil, syncDirectory: { _ in throw FileStoreError.ioFailure })
+        // The rename happens on disk but the sync folder cannot be flushed: its journal row stays.
+        let failingFlush = try FileStore(root: install.root, beforeMove: nil, syncDirectory: { _ in throw FileStoreError.ioFailure })
+        await #expect(throws: FileStoreError.mutationNotDurable) {
+            try await CourseFolderRenamer(database: install.database, fileStore: failingFlush, gate: RootOperationGate())
+                .rename(rootID: install.rootID, courseID: 1, from: old, to: "gpus-heterogeneous-systems")
         }
         controller.loadCourses()
         await controller.waitForCourseLoadForTesting()
@@ -479,9 +519,9 @@ import os
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")], files: [1: ["a.txt"]])
         defer { MoodleRecordingProtocol.revoke(token: token) }
-        let controller = await launchAndSave(install, token: token)
-        controller.synchronizeNow()
-        await controller.waitForSyncForTesting()
+        let previous = await launchAndSave(install, token: token)
+        previous.synchronizeNow()
+        await previous.waitForSyncForTesting()
         let store = try FileStore(root: install.root)
         let identity = try #require(try await store.topLevelDirectoryIdentity("Analisi I"))
         try await install.database.upsertScope(SyncScope(rootID: install.rootID, courseID: 1, displayName: "Analisi", localFolder: "Analisi I", enabled: true, managedDirectory: identity))
@@ -491,8 +531,10 @@ import os
         let obstacle = install.root.appending(path: "obstacle.txt")
         try Data("unrelated".utf8).write(to: obstacle)
         try await install.database.beginModuleMove(PendingModuleMove(rootID: install.rootID, courseID: 2, moduleID: 99, action: .set, oldFolder: nil, newFolder: "Custom", lastKnownName: "Fixture", files: [PendingModuleMoveFile(remoteID: "missing", oldPath: try RelativePath("missing.txt"), newPath: try RelativePath("obstacle.txt"), source: .missing)]))
-        controller.setRecoveryBlockedForTesting(true)
-        await controller.restorePersistedSyncStateForTesting()
+        let controller = install.launch(token: token)
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.recoveryBlocked)
         controller.retryRecovery()
         await controller.waitForRecoveryForTesting()
         #expect(controller.recoveryBlocked)
@@ -699,7 +741,7 @@ import os
         #expect(controller.isPreparingCourseList, "the page said no courses while the list was only waiting for the sync")
         #expect(!MoodleRecordingProtocol.requests(token: token).contains { $0.function == "core_enrol_get_users_courses" })
 
-        await controller.failSyncForTesting(operation)
+        await controller.endRunForTesting()
         // Nil, and so no wait, if ending the sync started no load.
         await controller.waitForCourseLoadForTesting()
         #expect(controller.courses.map(\.id) == [1, 2], "the list the window asked for did not load when the sync ended")
@@ -721,12 +763,14 @@ import os
         let operation = UUID()
         relaunched.setOperationForTesting(operation)
         await relaunched.refreshOnWindowOpen().value
+        // The engine reads the saved list in its own task.
+        await relaunched.settleCoursesForTesting()
         guard case .saved = relaunched.courseListFreshness else {
             Issue.record("The saved list was not shown during the sync: \(relaunched.courseListFreshness)")
             return
         }
         #expect(relaunched.isPreparingCourseList)
-        await relaunched.failSyncForTesting(operation)
+        await relaunched.endRunForTesting()
         await relaunched.waitForCourseLoadForTesting()
         #expect(relaunched.courseListFreshness == .current)
 
@@ -736,7 +780,7 @@ import os
         await closing.refreshOnWindowOpen().value
         closing.windowClosed()
         let requests = MoodleRecordingProtocol.requests(token: token).count
-        await closing.failSyncForTesting(second)
+        await closing.endRunForTesting()
         await closing.waitForCourseLoadForTesting()
         #expect(MoodleRecordingProtocol.requests(token: token).count == requests, "a closed window still loaded the list when the sync ended")
     }
@@ -795,29 +839,52 @@ import os
         try await install.save([course(1, "Analisi")], token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
 
-        let controller = install.launch(token: token)
-        await controller.applyBootstrapWithoutCredentialForTesting()
+        let controller = install.launch(vault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }), runningLaunch: true)
+        await controller.waitForBootstrap()
         await controller.waitForCourseListWriteForTesting()
         #expect(!controller.hasStoredCredential)
         #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential")
     }
 
-    /// No credential at launch while a pending operation blocks recovery: the saved list is
-    /// deleted all the same (the blocked-recovery return used to skip it), whether the credential
-    /// is absent or unreadable as corrupt. Fails if the deletion waits for recovery.
+    /// No credential at launch over unfinished work: the saved list is deleted all the same, whether
+    /// the credential is absent or unreadable as corrupt, and the folder stays closed, so journal and
+    /// folder are left as they were. The owner signing in then recovers the folder, which here cannot
+    /// finish and is reported blocked.
     @Test(arguments: [false, true]) func aBlockedLaunchWithoutACredentialStillDeletesTheSavedList(corrupt: Bool) async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        try await install.bindOwner()
         try await install.save([course(1, "Analisi")], token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
+        try await leaveAnUnresolvedModuleMove(in: install.database, root: install.root, rootID: install.rootID)
+        let journal = try await install.database.pendingModuleMoves(rootID: install.rootID)
+        let baselines = try await install.database.baselines(rootID: install.rootID)
+        let folder = try install.materials()
 
-        let controller = install.launch(token: token)
-        await controller.applyBootstrapWithoutCredentialForTesting(recoveryBlocked: true, corrupt: corrupt)
+        let error: CredentialStorageError = corrupt ? .corrupt : .absent
+        let stored = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let controller = install.launch(vault: CredentialVault(
+            read: { _ in
+                guard let token = stored.withLock({ $0 }) else { throw error }
+                return token
+            },
+            write: { new in stored.withLock { $0 = new } }))
+        await controller.settleCoursesForTesting()
         await controller.waitForCourseListWriteForTesting()
+        #expect(!controller.recoveryBlocked)
+        #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential")
+        #expect(try await install.database.pendingModuleMoves(rootID: install.rootID) == journal)
+        #expect(try await install.database.baselines(rootID: install.rootID) == baselines)
+        #expect(try install.materials() == folder)
+
+        await controller.completeLoginForTesting(moodleLoginCallback(token: token))
+        await controller.settleCoursesForTesting()
         #expect(controller.recoveryBlocked)
-        #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential behind a blocked recovery")
+        #expect(controller.syncState == .recoveryBlocked)
+        #expect(try await install.database.pendingModuleMoves(rootID: install.rootID) == journal)
+        #expect(try install.materials() == folder)
     }
 
     /// A list older than 30 days goes at launch even if the window never opens, the only moment
@@ -830,13 +897,13 @@ import os
         try await install.store().save([course(1, "Analisi")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge + 3_600))
 
         let first = install.launch(token: token)
-        await first.applyBootstrapWithCredentialForTesting()
+        await first.settleCoursesForTesting()
         await first.waitForCourseListWriteForTesting()
         #expect(FileManager.default.fileExists(atPath: install.file.path), "a list within 30 days was deleted at launch")
 
         try await install.store().save([course(1, "Analisi"), course(2, "Fisica")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge - 3_600))
         let second = install.launch(token: token)
-        await second.applyBootstrapWithCredentialForTesting()
+        await second.settleCoursesForTesting()
         await second.waitForCourseListWriteForTesting()
         #expect(second.hasStoredCredential)
         #expect(!FileManager.default.fileExists(atPath: install.file.path), "an expired list outlived the launch")
@@ -851,11 +918,16 @@ import os
         defer { MoodleRecordingProtocol.revoke(token: token) }
         try await install.store().save([course(1, "Analisi")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge - 3_600))
 
+        try await leaveAnUnresolvedModuleMove(in: install.database, root: install.root, rootID: install.rootID)
+
         let controller = install.launch(token: token)
-        await controller.applyBootstrapWithCredentialForTesting(recoveryBlocked: true)
+        await controller.settleCoursesForTesting()
         await controller.waitForCourseListWriteForTesting()
-        #expect(controller.recoveryBlocked)
         #expect(!FileManager.default.fileExists(atPath: install.file.path), "an expired list outlived a blocked launch")
+        // The folder is recovered once the account is validated, which the window asks for.
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.recoveryBlocked)
     }
 
     @Test func aBlockedLaunchCompletesAccountInitializationOnRetry() async throws {
@@ -863,9 +935,13 @@ import os
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        try await leaveAnUnresolvedModuleMove(in: install.database, root: install.root, rootID: install.rootID)
         let controller = install.launch(token: token)
-        await controller.applyBootstrapWithCredentialForTesting(recoveryBlocked: true)
+        await controller.refreshOnWindowOpen().value
+        await controller.settleCoursesForTesting()
+        #expect(controller.recoveryBlocked)
         controller.setSyncStateForTesting(.failed(.authenticationExpired))
+        try FileManager.default.removeItem(at: install.root.appending(path: "obstacle.txt"))
         controller.retryRecovery()
         await controller.waitForRecoveryForTesting()
         #expect(!controller.recoveryBlocked)
@@ -881,11 +957,21 @@ import os
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
-        let controller = install.launch(token: token)
-        await controller.applyBootstrapWithoutCredentialForTesting(recoveryBlocked: true)
+        try await install.bindOwner()
+        try await leaveAnUnresolvedModuleMove(in: install.database, root: install.root, rootID: install.rootID)
+        let stored = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let controller = install.launch(vault: CredentialVault(
+            read: { _ in
+                guard let token = stored.withLock({ $0 }) else { throw CredentialStorageError.absent }
+                return token
+            },
+            write: { new in stored.withLock { $0 = new } }))
+        await controller.settleCoursesForTesting()
         await controller.completeLoginForTesting(moodleLoginCallback(token: token))
+        await controller.settleCoursesForTesting()
         #expect(controller.recoveryBlocked)
         #expect(controller.syncState == .recoveryBlocked)
+        try FileManager.default.removeItem(at: install.root.appending(path: "obstacle.txt"))
         controller.retryRecovery()
         await controller.waitForRecoveryForTesting()
         #expect(!controller.recoveryBlocked)
@@ -916,10 +1002,14 @@ import os
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
-        try await install.store().save([course(1, "Analisi")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge - 3_600))
-
         let controller = install.launch(token: token)
-        controller.setCoursesForTesting([course(1, "Analisi")])
+        // The session's current list, then the file as old as if Moodle had confirmed it weeks ago.
+        await controller.loadEngineCoursesForTesting()
+        await controller.waitForCourseListWriteForTesting()
+        // Through the app's own store, the file's one writer, which keeps what it last wrote.
+        try await controller.courseListStore.delete()
+        try await controller.courseListStore.save([course(1, "Analisi")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge - 3_600))
+        #expect(FileManager.default.fileExists(atPath: install.file.path))
         controller.synchronizeNow()
         await controller.waitForSyncForTesting()
         await controller.waitForCourseListWriteForTesting()
@@ -953,6 +1043,7 @@ import os
 
         let controller = install.launch(token: token)
         controller.setDisconnectedForTesting()
+        await controller.settleEngineForTesting()
         let other = try #require(MoodleSite.unipd.first { $0 != controller.selectedSite })
         controller.selectSite(other)
         await controller.waitForCourseListWriteForTesting()
@@ -987,31 +1078,6 @@ import os
         #expect(controller.courses.map(\.id) == [3])
     }
 
-    /// The second check in a refresh: a sign-out while the folders are being read, after Moodle
-    /// answered, still drops the answer instead of publishing it, and saves nothing.
-    @Test func aSignOutDuringTheFolderReadDropsTheRefresh() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        let controller = install.launch(token: token)
-        var published: [[Int64]] = []
-        let subscription = controller.$courses.dropFirst().sink { published.append($0.map(\.id)) }
-        defer { subscription.cancel() }
-        controller.setBeforeScopeRestoreForTesting {
-            controller.setDisconnectedForTesting()
-            controller.forgetCourseListForTesting()
-        }
-
-        controller.loadCourses()
-        await controller.waitForCourseLoadForTesting()
-        let nothingPublished = published.allSatisfy { $0.isEmpty }
-        #expect(nothingPublished, "a refresh that began for the previous account was published: \(published)")
-        #expect(controller.courseListFreshness == .unknown)
-        await controller.waitForCourseListWriteForTesting()
-        #expect(!FileManager.default.fileExists(atPath: install.file.path))
-    }
-
     /// The restore only reads: a saved name that differs from the database's (renamed on Moodle
     /// since) is shown, but no record is updated and no folder renamed until Moodle confirms it;
     /// the folder shown is the database's. Fails if the restore goes through `restoreScopes`, or
@@ -1021,10 +1087,14 @@ import os
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        // An earlier launch confirmed this sign-in as the folder's owner; only then does a saved
+        // list show the folder's names (#581).
+        _ = await launchAndSave(install, token: token)
         try await install.save([course(1, "Analisi matematica"), course(2, "Fisica")], token: token)
         let before = try await install.database.scopes(rootID: install.rootID)
 
         let controller = install.launch(token: token)
+        await controller.settleCoursesForTesting()
         await controller.restoreSavedCourseListForTesting()
         #expect(controller.isShowingSavedCourseList)
         #expect(controller.courses.map(\.displayName).contains("Analisi matematica"))
@@ -1045,7 +1115,7 @@ import os
         controller.renameFolder(for: controller.courses.first { $0.id == 1 }!, to: "Analisi rinominata")
         #expect(controller.renamingCourseID == nil, "a rename started over a saved list")
         #expect(controller.courseRenameErrors.isEmpty)
-        try await Task.sleep(for: .milliseconds(100))
+        await controller.settleCoursesForTesting()
         #expect(try await install.database.scopes(rootID: install.rootID).map(\.localFolder) == before.map(\.localFolder))
         #expect(!FileManager.default.fileExists(atPath: install.root.appending(path: "Analisi rinominata").path))
     }
@@ -1141,7 +1211,7 @@ import os
         controller.setOperationForTesting(operation)
         await controller.refreshOnWindowOpen().value
         #expect(controller.courseLoadError != nil, "the error went away without a refresh")
-        await controller.failSyncForTesting(operation)
+        await controller.endRunForTesting()
         await controller.waitForCourseLoadForTesting()
         #expect(controller.courseLoadError == nil, "the error of a refresh before the sync stayed up after it")
         #expect(controller.courseListFreshness == .current)
@@ -1157,45 +1227,9 @@ import os
         await controller.refreshOnWindowOpen().value
         controller.windowClosed()
         let requests = MoodleRecordingProtocol.requests(token: token).count
-        await controller.failSyncForTesting(second)
+        await controller.endRunForTesting()
         await controller.waitForCourseLoadForTesting()
         #expect(MoodleRecordingProtocol.requests(token: token).count == requests, "a closed window reloaded the list when the sync ended")
-    }
-
-    /// The reported bug: the window opens right after waking, before Wi-Fi is up, and the refresh
-    /// fails. When the network comes back the refresh is retried by itself and the banner goes.
-    /// A retry that fails again keeps the same watch (one per failure, so no loop of requests),
-    /// and confirming the list stops it, so nothing watches the network at rest. Fails if the
-    /// watch is never started, retries nothing, or outlives the confirmed list.
-    @Test func aRefreshThatFailedOfflineIsRetriedWhenTheNetworkReturns() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        _ = await launchAndSave(install, token: token)
-        MoodleRecordingProtocol.setOffline(token: token, true)
-        let reachability = FakeReachability()
-        let controller = install.launch(token: token, reachability: reachability)
-        await controller.refreshOnWindowOpen().value
-        try #require(controller.courseLoadError != nil)
-        #expect(reachability.starts == 1, "a connection failure in an open window started no watch")
-
-        // A route appears but Moodle still can't be reached: one retry, which fails, same watch.
-        var requests = MoodleRecordingProtocol.requests(token: token).count
-        reachability.send(true)
-        try await waitUntil { MoodleRecordingProtocol.requests(token: token).count > requests && !controller.isLoadingCourses && controller.courseLoadError != nil }
-        await controller.waitForCourseLoadForTesting()
-        #expect(reachability.starts == 1, "a failed retry started another watch")
-
-        MoodleRecordingProtocol.setOffline(token: token, false)
-        requests = MoodleRecordingProtocol.requests(token: token).count
-        reachability.send(true)
-        try await waitUntil { controller.courseListFreshness == .current }
-        await controller.waitForCourseLoadForTesting()
-        #expect(MoodleRecordingProtocol.requests(token: token).count > requests)
-        #expect(controller.courseLoadError == nil)
-        try await waitUntil { reachability.terminated == 1 }
-        #expect(reachability.starts == 1)
     }
 
     /// Closing the window ends the watch: a failure nobody sees is not retried, and no monitor
@@ -1214,30 +1248,6 @@ import os
 
         controller.windowClosed()
         try await waitUntil { reachability.terminated == 1 }
-    }
-
-    /// Only a connection failure is watched: a server answer that isn't a course list doesn't end
-    /// when the network changes, and a failure while the window is closed has nobody to show it
-    /// to. Fails if either starts a watch.
-    @Test func onlyAConnectionFailureInAnOpenWindowWatchesTheNetwork() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        MoodleRecordingProtocol.setMalformedCourseLists(token: token, true)
-        let reachability = FakeReachability()
-        let controller = install.launch(token: token, reachability: reachability)
-        await controller.refreshOnWindowOpen().value
-        try #require(controller.courseLoadError != nil)
-        #expect(reachability.starts == 0, "a server error started watching the network")
-
-        let closed = install.launch(token: token, reachability: reachability)
-        MoodleRecordingProtocol.setMalformedCourseLists(token: token, false)
-        MoodleRecordingProtocol.setOffline(token: token, true)
-        closed.loadCourses()
-        await closed.waitForCourseLoadForTesting()
-        try #require(closed.courseLoadError != nil)
-        #expect(reachability.starts == 0, "a failure with the window closed started watching the network")
     }
 
     // MARK: Review round 1 (#168)
@@ -1260,7 +1270,7 @@ import os
         let operation = UUID()
         controller.setOperationForTesting(operation)
         let requests = MoodleRecordingProtocol.requests(token: token).count
-        await controller.failSyncForTesting(operation)
+        await controller.endRunForTesting()
         await controller.waitForCourseLoadForTesting()
         #expect(MoodleRecordingProtocol.requests(token: token).count == requests, "a sync with no refresh error reloaded the list")
     }
@@ -1281,17 +1291,17 @@ import os
         let operation = UUID()
         controller.setOperationForTesting(operation)
         let requests = courseListRequests(token)
-        await controller.failSyncForTesting(operation)
+        await controller.endRunForTesting()
         await controller.waitForCourseLoadForTesting()
         #expect(courseListRequests(token) == requests, "a server error was retried at the end of a sync")
         #expect(controller.courseLoadError != nil)
     }
 
-    /// A quit stops the network watch and, winding a sync down, starts no course refresh on its
-    /// way out, even with the window open over a connection failure (no Keychain or network work
-    /// while quitting). Fails if `prepareForTermination` leaves the watch running or
-    /// `endOperation` reloads during termination.
-    @Test func aQuitStopsTheWatchAndStartsNoCourseRefresh() async throws {
+    /// A quit ends the network watch at once, with the window open over a connection failure. That
+    /// no course request leaves the engine after shutdown is the engine's rule, tested by
+    /// `EngineCourseListVisibilityTests.nothingIsAskedForDuringShutdown` and
+    /// `EngineCourseWatchTests.shuttingDownEndsTheWatch`.
+    @Test func aQuitStopsTheWatch() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
@@ -1302,15 +1312,8 @@ import os
         await controller.refreshOnWindowOpen().value
         try #require(controller.courseLoadError != nil)
         try #require(reachability.starts == 1)
-        MoodleRecordingProtocol.setOffline(token: token, false)
-        let operation = UUID()
-        controller.setOperationForTesting(operation)
         _ = controller.prepareForTermination()
         try await waitUntil { reachability.terminated == 1 }
-        let requests = MoodleRecordingProtocol.requests(token: token).count
-        await controller.failSyncForTesting(operation)
-        await controller.waitForCourseLoadForTesting()
-        #expect(MoodleRecordingProtocol.requests(token: token).count == requests, "a quit started a course refresh")
     }
 
     /// A refresh that then fails for another reason (a server error, from the refresh button)
@@ -1332,26 +1335,6 @@ import os
         await controller.waitForCourseLoadForTesting()
         try #require(controller.courseLoadError != nil)
         try await waitUntil { reachability.terminated == 1 }
-    }
-
-    /// A watch whose stream ends by itself (no path monitor available) does not block the next
-    /// one: a later connection failure watches again. Fails if the finished watch stays recorded
-    /// as running.
-    @Test func aWatchWhoseStreamEndedLetsTheNextFailureWatch() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        MoodleRecordingProtocol.setOffline(token: token, true)
-        let reachability = FakeReachability()
-        let controller = install.launch(token: token, reachability: reachability)
-        await controller.refreshOnWindowOpen().value
-        try #require(reachability.starts == 1)
-        reachability.finish()
-        try await waitUntil { !controller.isWatchingForNetworkReturnForTesting }
-        controller.loadCourses()
-        await controller.waitForCourseLoadForTesting()
-        #expect(reachability.starts == 2, "an ended watch kept the next failure from watching")
     }
 
     /// `NWPathMonitor` reports the current path at once: if the route is already back when the
@@ -1381,25 +1364,6 @@ import os
         #expect(controller.courseLoadError == nil)
     }
 
-    /// "WeBeep isn't responding" is a connection failure too: it is watched and retried when the
-    /// network changes. Fails if the timeout branch starts no watch.
-    @Test func aTimeoutIsRetriedWhenTheNetworkReturns() async throws {
-        let install = try await Install.make()
-        defer { install.remove() }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
-        defer { MoodleRecordingProtocol.revoke(token: token) }
-        MoodleRecordingProtocol.setTimingOut(token: token, true)
-        let reachability = FakeReachability()
-        let controller = install.launch(token: token, reachability: reachability)
-        await controller.refreshOnWindowOpen().value
-        try #require(controller.courseLoadError != nil)
-        #expect(reachability.starts == 1, "a timeout started no watch")
-        MoodleRecordingProtocol.setTimingOut(token: token, false)
-        reachability.send(true)
-        try await waitUntil { controller.courseListFreshness == .current }
-        #expect(controller.courseLoadError == nil)
-    }
-
     /// Signing out, or the sign-in expiring, ends the watch: the network coming back fixes
     /// neither. Fails if either leaves the path monitor running with the window open.
     @Test(arguments: [false, true]) func losingTheAccountStopsWatchingTheNetwork(expire: Bool) async throws {
@@ -1418,7 +1382,7 @@ import os
             reachability.send(true)
             try await waitUntil { controller.accountState == .expired }
         } else {
-            controller.signOut(removeFile: { _ in })
+            await controller.signOut()
         }
         try await waitUntil { reachability.terminated == 1 }
     }
@@ -1426,32 +1390,30 @@ import os
 
 /// Network-path changes a test sends by hand in place of `NWPathMonitor` (#168). Counts the
 /// watches started and ended, so a test can tell whether anything still watches the network.
-final class FakeReachability: Sendable {
+final class FakeReachability: NetworkStatus {
     /// What a new watch hears first, as `NWPathMonitor` reports the current path at once; `nil`
     /// sends nothing until `send(_:)`.
     private let initial: Bool?
     init(initial: Bool? = nil) { self.initial = initial }
 
     private struct State {
-        var continuation: AsyncStream<Bool>.Continuation?
+        var continuation: AsyncStream<NetworkSnapshot>.Continuation?
         var starts = 0
         var terminated = 0
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
 
-    var changes: @Sendable () -> AsyncStream<Bool> {
-        { [self] in
-            let (stream, continuation) = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
-            continuation.onTermination = { [self] _ in state.withLock { $0.terminated += 1 } }
-            state.withLock { $0.continuation = continuation; $0.starts += 1 }
-            if let initial { continuation.yield(initial) }
-            return stream
-        }
+    func current() async -> NetworkSnapshot { NetworkSnapshot(isReachable: initial ?? true) }
+
+    func changes() -> AsyncStream<NetworkSnapshot> {
+        let (stream, continuation) = AsyncStream<NetworkSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        continuation.onTermination = { [self] _ in state.withLock { $0.terminated += 1 } }
+        state.withLock { $0.continuation = continuation; $0.starts += 1 }
+        if let initial { continuation.yield(NetworkSnapshot(isReachable: initial)) }
+        return stream
     }
 
-    func send(_ reachable: Bool) { _ = state.withLock { $0.continuation }?.yield(reachable) }
-    /// Ends the current watch's stream, as a monitor that stops delivering would.
-    func finish() { state.withLock { $0.continuation }?.finish() }
+    func send(_ reachable: Bool) { _ = state.withLock { $0.continuation }?.yield(NetworkSnapshot(isReachable: reachable)) }
     var starts: Int { state.withLock { $0.starts } }
     var terminated: Int { state.withLock { $0.terminated } }
 }

@@ -61,6 +61,9 @@ public struct RootSnapshot: Sendable, Equatable {
     public internal(set) var confirmation: RootConfirmation?
     /// Why the configured folder is not usable, and what to do; `nil` when it is, or none is configured.
     public internal(set) var message: BilingualText?
+    /// Set while the folder is still `.unverified` but its files may be listed and opened, never changed
+    /// (offline after a restart): the Moodle user the folder is recorded for.
+    public internal(set) var readOnlyUserID: Int64?
 }
 
 /// The account 4.0.x last accepted (`materials-accepted-account-v1.json`). Only ever evidence against
@@ -117,6 +120,16 @@ struct VerifiedIdentityRecord: Codable, Equatable {
     var fingerprint: String
 }
 
+/// Read access to the folder before Moodle has confirmed the account in this process. Apart from
+/// `OwnershipRuntime.grant`, so that no path that writes can pick it up.
+struct ReadOnlyGrant: Equatable {
+    var rootID: UUID
+    var path: String
+    var owner: SyncRootOwner
+    var fingerprint: String
+    var accountEpoch: UInt64
+}
+
 /// Engine-private; only `RootSnapshot` is published.
 struct OwnershipRuntime {
     var identity: ValidatedIdentity?
@@ -124,6 +137,8 @@ struct OwnershipRuntime {
     var generation: UInt64 = 0
     var grant: (rootID: UUID, path: String, owner: SyncRootOwner, accountEpoch: UInt64)?
     var verdict: (state: RootAuthorization, path: String, identity: ValidatedIdentity)?
+    /// Given when the host asks for the saved courses (`openReadOnlyRoot`); read it through `readOnlyRoot`.
+    var readGrant: ReadOnlyGrant?
     /// The question on screen. `folder` is the directory it was asked about, `nil` when it could not be
     /// examined then.
     var pending: (confirmation: RootConfirmation, identity: ValidatedIdentity, folder: DirectoryIdentity?)?
@@ -207,6 +222,7 @@ extension BeepbarEngine {
         }
         let identity = ValidatedIdentity(owner: owner, fingerprint: fingerprint(token), accountEpoch: state.account.accountEpoch)
         ownership.identity = identity
+        if let grant = ownership.readGrant, grant.owner != owner { dropReadGrant() }
         let record = VerifiedIdentityRecord(siteID: owner.siteID, userID: owner.userID, fingerprint: identity.fingerprint)
         if storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity) != record {
             store(record, EngineSettings.Key.verifiedIdentity)
@@ -221,6 +237,7 @@ extension BeepbarEngine {
 
     /// The stored token is not the one that was validated: its identity is unknown until asked again.
     func revokeIdentity() {
+        dropReadGrant()
         guard ownership.identity != nil else { return }
         ownership.identity = nil
         ownership.generation += 1
@@ -228,6 +245,7 @@ extension BeepbarEngine {
 
     /// The account is gone.
     func forgetIdentity() {
+        dropReadGrant()
         ownership.identity = nil
         ownership.grant = nil
         ownership.verdict = nil
@@ -244,6 +262,62 @@ extension BeepbarEngine {
               grant.accountEpoch == identity.accountEpoch, grant.rootID == state.settings.rootID,
               grant.path == state.settings.rootPath else { return nil }
         return (grant.rootID, grant.path)
+    }
+
+    /// The folder for the listings alone, while nothing authorizes it. Only `readableRoot` reads this.
+    var readOnlyRoot: (id: UUID, path: String)? {
+        guard let grant = ownership.readGrant, grant.accountEpoch == state.account.accountEpoch,
+              state.account.state != .notConnected, !state.courses.recoveryBlocked, grant.owner.siteID == courseSite.id,
+              grant.rootID == state.settings.rootID, grant.path == state.settings.rootPath,
+              validatedIdentity.map({ $0.owner == grant.owner }) ?? true, rootAuthorization == .unverified else { return nil }
+        return (grant.rootID, grant.path)
+    }
+
+    /// Where a listing may read. Everything that writes asks `authorizedRoot`.
+    var readableRoot: (id: UUID, path: String)? { authorizedRoot ?? readOnlyRoot }
+
+    /// The read access ends without an authorization taking its place: what it listed goes too.
+    func dropReadGrant() {
+        guard ownership.readGrant != nil else { return }
+        ownership.readGrant = nil
+        purgeMaterials()
+    }
+
+    /// The stored token was read again: another one than the grant was made for ends it.
+    func checkReadGrant(token: String) {
+        guard let grant = ownership.readGrant, grant.fingerprint != fingerprint(token) else { return }
+        dropReadGrant()
+        publish([.courses], rejection: nil)
+    }
+
+    /// When the host asks for the saved courses, before Moodle answers: the files 4.0.x would list offline, and only them. All of it is
+    /// read from the database and the settings; nothing is registered, recovered or written. The stored
+    /// token is the last validated one, its user is the folder's recorded owner and no journal holds an
+    /// interrupted operation (4.0.x ran the recovery before it listed: here it waits for Moodle, and so
+    /// do the files).
+    func openReadOnlyRoot() async {
+        guard !state.isShutDown, !intake.isClosing, authorizedRoot == nil, readOnlyRoot == nil,
+              state.account.state != .notConnected, let store = platform.courseScopes,
+              let rootID = state.settings.rootID, let path = state.settings.rootPath,
+              let record = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity),
+              record.version == 1, record.siteID == courseSite.id,
+              let token = (try? platform.credentials.load()) ?? nil, record.fingerprint == fingerprint(token),
+              let owner = SyncRootOwner(siteID: record.siteID, userID: record.userID) else { return }
+        let stamp = courseStamp
+        do {
+            // A quit waits for the read in flight and asks for no other.
+            guard try await store.rootID(rootPath: path) == rootID, !intake.isClosing,
+                  try await store.rootOwner(rootID: rootID) == owner, !intake.isClosing,
+                  try await !store.hasPendingRecovery(rootID: rootID) else { return }
+        } catch {
+            platform.log.log(.error, "folder not opened for reading errorType=\(String(reflecting: type(of: error)))")
+            return
+        }
+        guard !state.isShutDown, !intake.isClosing, isCurrent(stamp), authorizedRoot == nil else { return }
+        ownership.readGrant = ReadOnlyGrant(
+            rootID: rootID, path: path, owner: owner, fingerprint: record.fingerprint, accountEpoch: state.account.accountEpoch)
+        guard readOnlyRoot != nil else { ownership.readGrant = nil; return }
+        publish([.courses], rejection: nil)
     }
 
     var rootAuthorization: RootAuthorization {
@@ -287,7 +361,8 @@ extension BeepbarEngine {
         let authorization = rootAuthorization
         return RootSnapshot(
             state: authorization, path: state.settings.rootPath, confirmation: currentConfirmation,
-            message: RootOwnershipMessages.message(authorization))
+            message: RootOwnershipMessages.message(authorization),
+            readOnlyUserID: readOnlyRoot != nil ? ownership.readGrant?.owner.userID : nil)
     }
 
     /// The only way a grant is made. The folder's saved names are in memory first, and the records
@@ -335,6 +410,8 @@ extension BeepbarEngine {
             return false
         }
         ownership.grant = (id, path, identity.owner, identity.accountEpoch)
+        // Replaced, not dropped: the listings on screen stay until they are read again.
+        ownership.readGrant = nil
         ownership.ownerMatched = (id, path, identity.owner)
         ownership.verdict = nil
         ownership.pending = nil
@@ -365,6 +442,7 @@ extension BeepbarEngine {
     /// the next refresh, run or retry tries again. The names on screen stay.
     func rootUnavailable(_ reason: RootUnavailableReason) {
         guard let identity = validatedIdentity, let path = state.settings.rootPath else { return }
+        dropReadGrant()
         ownership.grant = nil
         ownership.verdict = (.unavailable(reason), path, identity)
         state.courses.rootError = RootOwnershipMessages.unavailable(reason)
@@ -375,6 +453,7 @@ extension BeepbarEngine {
     /// A blocked answer about the configured folder, held until the identity or the folder changes.
     func setVerdict(_ blocked: RootAuthorization) {
         guard let identity = validatedIdentity, let path = state.settings.rootPath else { return }
+        dropReadGrant()
         ownership.grant = nil
         ownership.verdict = (blocked, path, identity)
         courseRuntime.folders = [:]

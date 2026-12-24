@@ -443,17 +443,13 @@ public enum ReadModels {
         ])
     }
 
-    /// DUPLICATION for #464: `WeBeepAuthenticationController.visibleDataSaverPause`. The pause stands in only
+    /// The pause stands in only
     /// for states the next automatic run would replace anyway (the last result, "Pronto", an earlier
     /// "Connessione assente"); anything that asks the user to act, an incomplete sync, other failures and
     /// a running sync stay in front. SYNC_STATUS keeps the raw pause.
     static func visiblePause(_ schedule: ScheduleSnapshot, phase: EngineSyncState, isActive: Bool) -> ScheduleSnapshot {
         var visible = schedule
-        let shows: Bool = switch phase {
-        case .readyUnchecked, .synced, .failed(.connectivity): !isActive
-        default: false
-        }
-        if !shows { visible.pause = nil }
+        if !SchedulePauseCopy.stands(in: phase, isActive: isActive) { visible.pause = nil }
         return visible
     }
 

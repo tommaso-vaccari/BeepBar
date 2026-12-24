@@ -31,8 +31,6 @@ internal sealed partial class SignInWindow : Window
     private ulong _navigation;
     private readonly DispatcherQueueTimer _retry;
     private bool _closed, _focused;
-    /// <summary>The event that deletes the files comes from here after the window has gone: until then someone must hold it.</summary>
-    private static readonly HashSet<CoreWebView2Environment> s_ending = [];
 
     /// <summary>For the check, which answers for the site.</summary>
     public Action<CoreWebView2>? Prepare { get; init; }
@@ -84,7 +82,7 @@ internal sealed partial class SignInWindow : Window
         _retry = DispatcherQueue.CreateTimer();
         (_retry.Interval, _retry.IsRepeating) = (TimeSpan.FromSeconds(1), false);
         _retry.Tick += (_, _) => Load();
-        MainWindow.Place(this, 920, 720);
+        MainWindow.Place(AppWindow, 920, 720);
         root.Loaded += (_, _) => { Colour(); Start(); };
         root.ActualThemeChanged += (_, _) => Colour();
         Closed += (_, _) => EndBrowser();
@@ -123,14 +121,9 @@ internal sealed partial class SignInWindow : Window
     {
         try
         {
-            var environment = await CoreWebView2Environment.CreateWithOptionsAsync("", _folder, new CoreWebView2EnvironmentOptions { IsCustomCrashReportingEnabled = true }); // a crash report could carry a password: none goes to Microsoft
-            // The files are in use until the last browser process is gone, a moment after the window.
-            string folder = _folder;
-            environment.BrowserProcessExited += (sender, _) => { s_ending.Remove(sender); Task.Run(() => Forget(folder)); };
-            var options = environment.CreateCoreWebView2ControllerOptions();
-            options.IsInPrivateModeEnabled = true;
+            var (environment, options) = await PrivateBrowser.CreateAsync(_folder);
             if (_closed) return;
-            s_ending.Add(environment);
+            PrivateBrowser.Hold(environment);
             await _web.EnsureCoreWebView2Async(environment, options);
         }
         catch (Exception error) // whatever it is, BeepBar goes on without this window
@@ -140,7 +133,8 @@ internal sealed partial class SignInWindow : Window
             return;
         }
         if (_closed || _web.CoreWebView2 is not { } core) return;
-        (core.Settings.AreDevToolsEnabled, core.Settings.IsPasswordAutosaveEnabled, core.Settings.IsGeneralAutofillEnabled, core.Settings.AreHostObjectsAllowed, core.Settings.IsWebMessageEnabled) = (false, false, false, false, false);
+        // The address with the token is a navigation of the page, not one for another program.
+        PrivateBrowser.Restrict(core);
         core.NavigationStarting += (_, e) =>
         {
             e.Cancel = !Follow(e.Uri);
@@ -148,17 +142,12 @@ internal sealed partial class SignInWindow : Window
             _navigation = e.NavigationId;
             Wait();
         };
-        // An address for another program, from a frame too. The one with the token is a navigation of the page: it never gets here.
-        core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-        core.ServerCertificateErrorDetected += (_, e) => e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
         core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) DispatcherQueue.TryEnqueue(Fail); };
         core.NewWindowRequested += (_, e) =>
         {
             e.Handled = true;
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps) core.Navigate(e.Uri);
         };
-        core.PermissionRequested += (_, e) => (e.State, e.Handled) = (CoreWebView2PermissionState.Deny, true);
-        core.DownloadStarting += (_, e) => (e.Cancel, e.Handled) = (true, true);
         core.NavigationCompleted += (_, e) =>
         {
             if (e.NavigationId != _navigation) return;
@@ -202,12 +191,5 @@ internal sealed partial class SignInWindow : Window
             case SignInStep.Done: DispatcherQueue.TryEnqueue(() => { if (_closed) return; _done(address); if (!_closed) Close(); }); return false; // closed: the university may have changed
             default: return false;
         }
-    }
-
-    /// <summary>Private mode writes no cookie or password; this takes the empty profile away too. Not on the UI thread.</summary>
-    public static void Forget(string folder)
-    {
-        try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Debug.WriteLine(error); } // the next launch tries again
     }
 }

@@ -52,6 +52,22 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
         return Status.Ok;
     }
 
+    private delegate* unmanaged<nint, int, ulong, nint, void> _page;
+    public Action<PageEvent, ulong, ulong, string?, bool>? PageReported { get; init; }
+    public Action<ulong, string?>? PageAnswered { get; init; }
+    public Func<PageQuestion, string?, int, bool>? PageAsked { get; init; }
+    public int HostSetPage(nint engine, delegate* unmanaged<nint, int, ulong, nint, void> callback, nint context) { _page = callback; return Status.Ok; }
+    public int HostPageEvent(nint engine, int what, ulong command, ulong navigation, string? url, bool isLoading) { PageReported?.Invoke((PageEvent)what, command, navigation, url, isLoading); return Status.Ok; }
+    public int HostPageAnswer(nint engine, ulong request, string? text, string? url, bool isLoading) { PageAnswered?.Invoke(request, text); return Status.Ok; }
+    public int HostPageDecide(nint engine, int question, ulong command, string? url, int value) => PageAsked?.Invoke((PageQuestion)question, url, value) == true ? 1 : 0;
+    /// <summary>The engine tells the browser of the recordings what to do.</summary>
+    public void Page(PageCommand command, ulong number, string? text = null)
+    {
+        nint copy = Marshal.StringToCoTaskMemUTF8(text);
+        _page(_context, (int)command, number, copy);
+        Marshal.FreeCoTaskMem(copy);
+    }
+
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Status.Ok;
     public Func<string, int>? SetRoot { get; init; }
     public int RootSet(nint engine, string absolutePath) => SetRoot?.Invoke(absolutePath) ?? Status.Ok;

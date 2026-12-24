@@ -241,7 +241,7 @@ internal static partial class ParityHarness
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
             : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
-            : tab == SettingsTab.Account ? SignInCheck.RunAsync(context.Text)
+            : tab == SettingsTab.Account ? BrowsersAsync(context.Text)
             : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }, context).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
@@ -249,6 +249,12 @@ internal static partial class ParityHarness
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;
     }, 1328, 808, dark, state);
+
+    private static async Task BrowsersAsync(Func<string, string> text)
+    {
+        await SignInCheck.RunAsync(text);
+        await RecordingsCheck.RunAsync();
+    }
 
     /// <summary>A menu is a window of its own, which a capture does not have: here its picture is laid over the page, on a plain ground.</summary>
     private static async Task ShowMenuAsync(ShellView view, (long Course, double X, double Y) menu, bool onPage)

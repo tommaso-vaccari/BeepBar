@@ -69,6 +69,34 @@ public class InteropTests
     }
 
     [Fact]
+    public void Page_commands_reach_the_ui_in_order_and_what_it_says_goes_back()
+    {
+        var engine = NewEngine();
+        var seen = new List<(PageCommand, ulong, string?)>();
+        Assert.Equal(Status.Ok, engine.HostPage((command, number, text) => seen.Add((command, number, text))));
+        _native.Page(1, 1, null);
+        _native.Page(2, 2, "https://aunica.polimi.it/à");
+        Assert.Empty(seen); // nothing runs on the Core thread
+        _ui.Pump();
+        Assert.Equal([(PageCommand.Open, 1ul, null), (PageCommand.Load, 2ul, "https://aunica.polimi.it/à")], seen);
+
+        Assert.True(engine.AskPage(PageQuestion.Navigation, 2, "https://a/", 1));
+        _native.Decision = 0;
+        Assert.False(engine.AskPage(PageQuestion.NewWindow, 2, "https://a/", 0));
+        _native.Decision = Status.State;
+        Assert.False(engine.AskPage(PageQuestion.ServerError, 2, null, 503)); // no answer is a no
+        engine.ReportPage(PageEvent.LoadFinished, 2, 7, "https://a/", isLoading: false);
+        engine.AnswerPage(3, null, null, isLoading: true);
+        Assert.Equal(["page ask 1 https://a/ 1", "page ask 3 https://a/ 0", "page ask 2  503", "page event 3 command=2 navigation=7 https://a/ False", "page answer 3 null True"], _native.Signals);
+
+        _native.Page(10, 4, null);
+        engine.Dispose();
+        _ui.Pump();
+        Assert.Equal(2, seen.Count);
+        Assert.False(engine.AskPage(PageQuestion.Navigation, 2, "https://a/", 1));
+    }
+
+    [Fact]
     public void Event_queued_before_dispose_is_dropped()
     {
         var engine = NewEngine();

@@ -23,7 +23,11 @@ beepbar_file_move
 beepbar_file_rename
 beepbar_file_trash
 beepbar_file_undo
+beepbar_host_page_answer
+beepbar_host_page_decide
+beepbar_host_page_event
 beepbar_host_set_network
+beepbar_host_set_page
 beepbar_host_set_power
 beepbar_host_tick
 beepbar_module_folders_apply

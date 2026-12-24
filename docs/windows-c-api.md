@@ -25,7 +25,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 | 0.0 | `create`, `start`, `state`, `cancel`, `destroy` (PR #317), no version function |
 | 0.1 | `beepbar_abi_version`, `beepbar_sync_set_observer` |
 | 0.2 | The engine (#463) |
-| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `config_json.downloadsDir` (#595) |
+| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `config_json.downloadsDir` (#595). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489) |
 
 ## Ownership
 
@@ -188,6 +188,31 @@ int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json,
 - Confirming or denying an operation is not reachable through this function. `courses enrol` answers `enrolment_unavailable` until the shell can ask the user (#602).
 - Commands are recorded in `agent.log` in `logDir`, without tokens, keys or names from the site.
 
+## Recordings page (0.3)
+
+The Polimi archive and Webex are used through a real browser. The engine decides every step; the host owns the browser (WebView2 on Windows), carries out commands and reports what happens (#489).
+
+```c
+typedef void (*beepbar_page_callback_t)(void *context, int32_t command, uint64_t number, const char *text);
+int32_t beepbar_host_set_page(beepbar_engine_t engine, beepbar_page_callback_t callback, void *context);
+int32_t beepbar_host_page_event(beepbar_engine_t engine, int32_t event, uint64_t command, uint64_t navigation,
+                                const char *url, int32_t is_loading);
+int32_t beepbar_host_page_answer(beepbar_engine_t engine, uint64_t request, const char *text, const char *url,
+                                 int32_t is_loading);
+int32_t beepbar_host_page_decide(beepbar_engine_t engine, int32_t question, uint64_t command, const char *url,
+                                 int32_t value);
+```
+
+- **Commands** arrive one at a time, numbered in ascending order, on a Core thread or on the host's own thread while it is inside `decide`. The callback always queues them for the browser's thread, never carries one out in place, and returns; it calls no `beepbar_*` function (`E_STATE`). `text` is valid only during the callback. The host carries out what it can and never reports a failure of a command: a script that gives no string is answered with `NULL`, cookies that cannot be read with `NULL`.
+- **`OPEN`** makes a new, empty browser: no data of an earlier page or of the user's own browser. **`CLOSE`** discards it with its data. One page exists at a time. `LOAD`, `STOP`, `RUN`, `COOKIES`, `SET_COOKIES` and `DELETE_COOKIE` come only between the two. The engine keeps the session itself; the host saves nothing.
+- **`command`** is the number of the last command the browser had carried out. For what belongs to a load (`LOAD_*`, its redirects and its server error) it is the command that load started under, so that the end of a replaced load is not taken for the end of the new one. The engine drops what belongs to a load that has since been replaced, stopped or closed, and refuses its navigations.
+- **Answers:** `RUN`, `COOKIES`, `SET_COOKIES` and `DELETE_COOKIE` are answered once each, with the command's number. A script that hangs needs nothing from the host: the engine has a time limit for it. After `PROCESS_ENDED` the engine takes every request up to that report's `command` as answered with nothing.
+- **Cookies** are JSON objects: `name`, `value`, `domain` (with its leading dot, if any), `path`, `secure`, `httpOnly` and, unless they are session cookies, `expires` in seconds since 1970.
+- **`LOAD_FAILED`** is for a network failure only. A load that was stopped, replaced or refused by `decide` is not reported.
+- **`decide`** answers 1 (go on), 0 (do not) or a negative status, which also means no. It waits for the engine, which never waits for the host: calling it on the browser's thread is safe. The questions are a navigation in any frame, a main-frame response with status 500 or above, and a new window; "yes" to the last loads the address in the same page.
+- `set_page(NULL)`, `request_shutdown` and `destroy` end the page: nothing more is sent, and `destroy` and `set_page` return only when no callback is running.
+- Addresses, cookies and script results are personal data: neither side logs them.
+
 ## Status codes
 
 Fixed values (§5.3, `EngineStatus` in `Sources/BeepbarEngine/Engine.swift`). Append-only.
@@ -255,6 +280,10 @@ Any command can also return:
 | `beepbar_host_tick(e)` | yes | `STATE` (no schedule wanted); a tick during an automatic run returns OK and is dropped | the events of any run it starts |
 | `beepbar_host_set_network(e, reachable, metered)` | yes | — | `SYNC_STATUS`, if it changes |
 | `beepbar_host_set_power(e, low_power)` | yes | — | none |
+| `beepbar_host_set_page(e, callback, context)` | yes | — | none |
+| `beepbar_host_page_event(e, event, command, navigation, url, is_loading)` | no | — | none |
+| `beepbar_host_page_answer(e, request, text, url, is_loading)` | no | — | none |
+| `beepbar_host_page_decide(e, question, command, url, value)` | yes, 1 or 0 | — | none |
 
 Argument rules:
 

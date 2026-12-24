@@ -18,6 +18,12 @@ public unsafe interface IBeepbarNative
     int EngineRequestShutdown(nint engine);
     /// <summary>Ok means <paramref name="callback"/> is then called exactly once, on a Core thread (0.3).</summary>
     int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context);
+    /// <summary>The browser for the recordings (0.3). <paramref name="callback"/> runs on a Core thread, one command at a time.</summary>
+    int HostSetPage(nint engine, delegate* unmanaged<nint, int, ulong, nint, void> callback, nint context);
+    int HostPageEvent(nint engine, int what, ulong command, ulong navigation, string? url, bool isLoading);
+    int HostPageAnswer(nint engine, ulong request, string? text, string? url, bool isLoading);
+    /// <summary>1 when the browser goes on.</summary>
+    int HostPageDecide(nint engine, int question, ulong command, string? url, int value);
     int AccountCompleteLogin(nint engine, string callbackUrl);
     int AccountSignOut(nint engine);
     int RootSet(nint engine, string absolutePath);

@@ -15,7 +15,7 @@ public sealed partial class MainWindow : Window
         Title = "BeepBar";
         Show(shell);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
-        Place(this, 1328, 808);
+        Place(AppWindow, 1328, 808);
         Activated += OnFirstActivated;
     }
 
@@ -39,12 +39,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>That size, smaller on a small screen, in the middle of it.</summary>
-    internal static void Place(Window window, double wide, double high)
+    internal static void Place(AppWindow window, double wide, double high)
     {
-        double scale = GetDpiForWindow(WindowNative.GetWindowHandle(window)) / 96.0;
-        var area = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        double scale = GetDpiForWindow(Microsoft.UI.Win32Interop.GetWindowFromWindowId(window.Id)) / 96.0;
+        var area = DisplayArea.GetFromWindowId(window.Id, DisplayAreaFallback.Nearest).WorkArea;
         int width = (int)Math.Min(wide * scale, area.Width * .95), height = (int)Math.Min(high * scale, area.Height * .95);
-        window.AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+        window.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
     }
 
     /// <summary>In physical pixels, so again for each screen.</summary>

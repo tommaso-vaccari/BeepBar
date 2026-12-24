@@ -112,7 +112,9 @@ struct EngineReadOnlyFolderTests {
             #expect(install.scopes.log.isEmpty)
             return
         }
-        await helpers.until(engine, recorder) { $0.root.readOnlyUserID == 1 }
+        // The read asked before the token came back can open the folder just before the next one
+        // restores the list: the files are listed once both are there.
+        await helpers.until(engine, recorder) { $0.root.readOnlyUserID == 1 && !$0.courses.courses.isEmpty }
         await show(engine, recorder)
     }
 

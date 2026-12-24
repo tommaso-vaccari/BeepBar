@@ -44,6 +44,19 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         filter.SelectedItem = filter.Items[0];
         Expect(Name("course.lessons.row[0]").StartsWith("15 ·", StringComparison.Ordinal), "what is to do starts from the oldest");
 
+        var shellView = (ShellView)view;
+        string[] Menu() => ShellCheck.Menu(shellView);
+        string[] filters = ["Lezioni", "Da fare *", "Tutte", "Materiali", "Tutti *", "Nuovi", "Tuoi", "Mostra i file esclusi", "Tema dell'app"];
+        Expect(Menu().Take(filters.Length).SequenceEqual(filters) && !Menu().Contains("Disposizione dei corsi"), $"the view menu of a course: {string.Join(", ", Menu())}");
+        foreach (string filterName in new[] { "Tutte", "Nuovi", "Mostra i file esclusi" })
+        {
+            await ShellCheck.ChooseAsync(shellView, filterName);
+            Expect(Menu().Contains(filterName + " *"), $"«{filterName}» is chosen in the view menu");
+        }
+        Expect(session.Shown!.Choices is { Lessons: LessonFilter.All, Files: FileFilter.New, Excluded: true }, "the page follows the view menu");
+        foreach (string filterName in new[] { "Da fare", "Tutti", "Mostra i file esclusi" }) await ShellCheck.ChooseAsync(shellView, filterName);
+        await Later();
+
         // A folder keeps the keyboard when it closes, and so does a file when others arrive over it.
         var folder = (ListViewItem)Find("course.materials.row[0]")!;
         folder.Focus(FocusState.Keyboard);

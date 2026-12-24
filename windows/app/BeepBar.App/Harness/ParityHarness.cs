@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -85,6 +86,7 @@ internal static partial class ParityHarness
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
         ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
         ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
+        ["WinMenuView"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, _, _) => ShowMenuAsync(view, view.VisibleMenu, 685, 98)),
         ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
         {
             var flyout = new MenuFlyout();
@@ -143,6 +145,27 @@ internal static partial class ParityHarness
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinPaletteCustom"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
         ["WinPaletteCustomDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteColorPicker"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#14295C", -.8, Palette.Politecnico), files: async (view, _, _) =>
+        {
+            var editor = Look.Below(view).OfType<PaletteEditor>().Single();
+            var shown = new TaskCompletionSource<ContentDialog>();
+            editor.PickerOpened = shown.SetResult;
+            _ = editor.PickAsync();
+            var dialog = await shown.Task;
+            var sheet = Look.Below(dialog).OfType<Border>().First(border => border.Name == "BackgroundElement");
+            var place = sheet.TransformToVisual(null).TransformPoint(new(0, 0));
+            await LayAsync(view, sheet, place.X, place.Y);
+            dialog.Hide();
+        }),
+        ["WinHomeCustom"] = Shell(state: "WinHome", palette: Palette.Custom, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinMarked"] = Shell(state: "WinHome", files: (view, _, _) =>
+        {
+            var mark = Look.Below(view).OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "home.course.attendance[0]");
+            var clicked = new TaskCompletionSource();
+            mark.Click += (_, _) => clicked.SetResult();
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(mark)).Invoke();
+            return clicked.Task;
+        }),
         ["WinPaletteCustomWarn"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico)),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
         ["WinOnboarding1"] = Onboarding(1),
@@ -178,7 +201,7 @@ internal static partial class ParityHarness
 
     private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
     {
-        Look.Use(palette);
+        Look.Use(palette, palette == Palette.Custom ? draft : null);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
         var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
@@ -231,7 +254,8 @@ internal static partial class ParityHarness
             folder.WindowShown();
             if (folder.Dialog is null) folder.Ask();
         };
-        if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
+        if (draft is not null && palette != Palette.Custom) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return files is null ? Task.CompletedTask : files(view, course, context); };
+        else if (files is not null && page is null) context.Ready = () => files(view, course, context);
         if (size != LectureSize.Page) context.Ready = () => { view.ResizeLecture(size); view.UpdateLayout(); return Task.CompletedTask; };
         if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
         else if (question is not null) context.Ready = async () =>

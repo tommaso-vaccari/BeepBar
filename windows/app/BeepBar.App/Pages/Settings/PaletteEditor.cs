@@ -179,11 +179,15 @@ internal sealed partial class PaletteEditor : UserControl
 
     private static string Ratio(double ratio) => ratio.ToString("0.0", CultureInfo.CurrentCulture);
 
-    private async Task PickAsync()
+    /// <summary>For the board: the picker is fully open.</summary>
+    internal Action<ContentDialog>? PickerOpened { get; set; }
+
+    internal async Task PickAsync()
     {
         var accent = Colour(PaletteMaker.Parse(Draft.Accent)!.Value);
         var picker = new ColorPicker { Color = accent, PreviousColor = accent, IsAlphaEnabled = false, IsMoreButtonVisible = false, IsColorChannelTextInputVisible = false };
         var dialog = new ContentDialog { XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = _text("PaletteShowColours"), Content = picker, PrimaryButtonText = "OK", CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary };
+        dialog.Opened += (_, _) => PickerOpened?.Invoke(dialog);
         try { if (await dialog.ShowAsync() != ContentDialogResult.Primary) return; }
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); return; } // another dialog is open
         var editor = this;

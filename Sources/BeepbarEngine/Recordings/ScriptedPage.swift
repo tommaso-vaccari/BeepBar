@@ -1,4 +1,7 @@
+#if canImport(BeepbarCore)
+// The Mac's probe scripts compile this file into one module with Core's sources.
 import BeepbarCore
+#endif
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking

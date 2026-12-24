@@ -1,4 +1,6 @@
+#if canImport(BeepbarEngine)
 import BeepbarEngine
+#endif
 import Dispatch
 import Foundation
 

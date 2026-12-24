@@ -717,7 +717,9 @@ public actor FileStore {
     /// than failing the whole walk: a file in it is simply not recognized, and recognition only
     /// ever avoids a download. At most `limit` files are returned; past it the walk stops, so a
     /// course folder holding someone's whole photo library cannot make a sync unbounded.
-    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+    ///
+    /// With `recursive` false only the files directly in `folder`: no subfolder is opened.
+    public func regularFiles(under folder: RelativePath, recursive: Bool = true, limit: Int = 50_000) throws -> [LocalFileEntry] {
         try requireMovablePath(folder)
         func hiddenFlag(_ metadata: stat) -> Bool {
             #if canImport(Darwin)
@@ -742,7 +744,7 @@ public actor FileStore {
                 guard fstatat(directory, name, &metadata, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
                 switch metadata.st_mode & S_IFMT {
                 case S_IFDIR:
-                    if components.count < 64 { pending.append((components + [name], directoryHidden || name.hasPrefix(".") || hiddenFlag(metadata))) }
+                    if recursive, components.count < 64 { pending.append((components + [name], directoryHidden || name.hasPrefix(".") || hiddenFlag(metadata))) }
                 case S_IFREG:
                     guard let path = try? RelativePath((components + [name]).joined(separator: "/")) else { continue }
                     found.append(LocalFileEntry(

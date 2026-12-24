@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Text;
 using BeepBar.Core.Interop;
 
 namespace BeepBar.App;
@@ -112,28 +110,16 @@ internal sealed class EnrolmentSession(Func<Engine?> engine, Func<string, string
     private EnrolmentDialog Make(EnrolmentRequest request)
     {
         // The names are written by others on the site.
-        List<string> lines = [text("EnrolAsker"), Format("EnrolSite", Plain(request.SiteName), Plain(request.SiteArea))];
-        if (request.Teachers.Count > 0) lines.Add(Format("EnrolTeachers", Plain(string.Join(", ", request.Teachers.Take(MostTeachers)))));
+        List<string> lines = [text("EnrolAsker"), Format("EnrolSite", request.SiteName, request.SiteArea)];
+        if (request.Teachers.Count > 0) lines.Add(Format("EnrolTeachers", Cut(string.Join(", ", request.Teachers.Take(MostTeachers)))));
         if (request.OnSite) lines.Add(text("EnrolOnSite"));
         lines.Add(text("EnrolWarning"));
-        return new(request.Id, Format("EnrolTitle", Plain(request.CourseName)), new(lines), text(request.OnSite ? "EnrolOpenPage" : "EnrolConfirm"), request.KeyRequired);
+        return new(request.Id, Format("EnrolTitle", Cut(request.CourseName)), new(lines), text(request.OnSite ? "EnrolOpenPage" : "EnrolConfirm"), request.KeyRequired);
     }
 
     private string Format(string key, params object[] values) => string.Format(text(key), values);
 
-    /// <summary>On one line, without characters that nobody sees, and not too long: a name must not pass for a line of the question.</summary>
-    private static string Plain(string name)
-    {
-        var plain = new StringBuilder();
-        foreach (var rune in name.EnumerateRunes())
-        {
-            if (Rune.IsWhiteSpace(rune) || Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format)
-            {
-                if (plain.Length > 0 && plain[^1] != ' ') plain.Append(' ');
-            }
-            else if (plain.Length + rune.Utf16SequenceLength > Longest) break; // never half a character
-            else plain.Append(rune.ToString());
-        }
-        return plain.ToString().TrimEnd();
-    }
+    /// <summary>Not too long, and never half a character. The engine has already made it one line of plain text.</summary>
+    private static string Cut(string name) =>
+        name.Length <= Longest ? name : name[..(char.IsHighSurrogate(name[Longest - 1]) ? Longest - 1 : Longest)];
 }

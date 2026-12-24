@@ -100,6 +100,7 @@ On the first launch after updating nothing moves: BeepBar starts recording each 
 | The file has your edits | Same: your version is in the Trash, recoverable | Under «Esclusi», that it had your edits |
 | The Trash cannot take it (on Windows: a drive without Recycle Bin, a file over its maximum size, a path over 260 characters; on the Mac: a volume without Trash) | The file stays where it is, tracked; nothing is excluded and nothing is ever deleted for good | The reason |
 | The file changed since the check, or is open in a program that blocks it (Windows) | Changes nothing (guarantee 3) | The reason |
+| On Windows, a program saves the file by putting a new one in its place at the very moment it goes to the Recycle Bin | The new file may go to the Recycle Bin, where you can restore it; nothing is excluded. On the Mac it goes back to its place | The reason |
 | Open conflict or entry under To resolve | Changes nothing | «Risolvi prima la scelta in Novità» |
 | A file BeepBar does not track | A plain move to the Trash; nothing is excluded | — |
 | A sync is running | The action waits for it to finish, then runs | — |

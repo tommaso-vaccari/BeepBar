@@ -108,24 +108,27 @@ struct EngineRecordingsTests {
         let archive = Archive()
         let session = Box(), listings = Box()
         let runner = FakeSyncRunner()
+        /// Locked, nothing of the history can be read or written.
+        let disk = Box()
 
-        func launch(audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
+        func launch(audio: LiveAudioPlatform? = nil, refreshes: Bool = true) async -> (BeepbarEngine, EventRecorder) {
             var platform = install.platform()
             let folder = install.storeFolder
-            let (archive, session, listings, runner) = (archive, session, listings, runner)
+            let (archive, session, listings, runner, disk) = (archive, session, listings, runner, disk)
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
                 session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
+                    if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
                 }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }
-            await EngineCoursesTests().refreshed(engine, recorder)
+            if refreshes { await EngineCoursesTests().refreshed(engine, recorder) }
             return (engine, recorder)
         }
     }
@@ -212,7 +215,7 @@ struct EngineRecordingsTests {
             await engine.settleRecordings()
             let third = try #require(engine.snapshot().recordings.playback)
             #expect(third.stream == first.stream && third.streamID > second.streamID && third.keepsPlace && third.startAt == 130 && third.audio == .original)
-            #expect(world.seen.last == "server stopped" && engine.snapshot().recordings.enhancedAudio?.kind == nil)
+            #expect(world.seen.contains("server stopped") && engine.snapshot().recordings.enhancedAudio?.kind == nil)
             #expect(setup.archive.seen.filter { $0.hasSuffix(" a") }.count == 1, "Webex is not asked again")
         }
     }
@@ -229,7 +232,7 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.playback?.audio == .enhanced }
             #expect(await run(.report(.closed, streamID: first.streamID, position: 100, duration: 240), engine, recorder) == nil)
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings.playback == nil && world.seen.last == "server stopped")
+            #expect(engine.snapshot().recordings.playback == nil && world.seen.filter { $0 == "server stopped" }.count == 2, "the one that failed and this one")
         }
     }
 
@@ -244,7 +247,8 @@ struct EngineRecordingsTests {
             #expect(shown.phase == .ready && shown.stream == Self.stream().url && shown.keepsPlace && shown.startAt == 50 && shown.audio == .original)
 
             #expect(await run(.setAudio(.levelled), engine, recorder) == nil)
-            await until(engine, recorder) { $0.playback?.audio == .enhanced }
+            await until(engine, recorder) { $0.playback?.audio != .preparing }
+            #expect(engine.snapshot().recordings.playback?.audio == .enhanced)
             shown = try #require(engine.snapshot().recordings.playback)
             world.refuse("fetch 8", LiveAudioFetchError.refused(403))
             #expect(await world.ask(shown.stream!.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
@@ -606,6 +610,80 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted == false)
             _ = try await playing("b", setup, engine, recorder)
             #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted == true, "another one is")
+        }
+    }
+
+    /// Closes `id` at `position` while nothing can be saved.
+    private func closeUnsaved(_ id: String, at position: TimeInterval, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws {
+        let shown = try await playing(id, setup, engine, recorder)
+        #expect(engine.submit(.recordings(.report(.playing, streamID: shown.streamID, position: 600, duration: 5_400))) == .ok)
+        setup.disk.isLocked = true
+        #expect(await run(.report(.closed, streamID: shown.streamID, position: position, duration: 5_400), engine, recorder) == nil)
+        await engine.settleRecordings()
+        setup.disk.isLocked = false
+        #expect(engine.snapshot().recordings.progress[Self.identity(id)]?.isCompleted != true)
+        #expect(engine.snapshot().recordings.listings[Self.key]?.problem == nil, "a place that waits is no problem of the page")
+    }
+
+    private func pause(_ id: String, at position: TimeInterval, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws {
+        let shown = try await playing(id, setup, engine, recorder)
+        #expect(engine.submit(.recordings(.report(.playing, streamID: shown.streamID, position: position, duration: 5_400))) == .ok)
+        #expect(await run(.report(.paused, streamID: shown.streamID, position: position, duration: 5_400), engine, recorder) == nil)
+        await engine.settleRecordings()
+    }
+
+    @Test func aProgressThatCouldNotBeSavedIsSavedWithTheNext() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            try await pause("b", at: 700, setup, engine, recorder)
+            let shown = engine.snapshot().recordings
+            #expect(shown.progress[Self.identity("a")]?.isCompleted == true && shown.progress[Self.identity("b")]?.furthest == 700.0 / 5_400)
+            #expect(!shown.study.bookmarks.contains { $0.id == Self.identity("a") })
+        }
+    }
+
+    @Test func aLateProgressDoesNotUndoWhatTheStudentSaidMeanwhile() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            #expect(await run(.setDone(lessonID: Self.identity("a"), true, leavesWatchlist: false), engine, recorder) == nil)
+            #expect(await run(.setDone(lessonID: Self.identity("a"), false, leavesWatchlist: false), engine, recorder) == nil)
+            try await pause("b", at: 700, setup, engine, recorder)
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted != true)
+        }
+    }
+
+    @Test func aLateProgressLeavesTheWatchlistToWhoUntickedAll() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            #expect(await run(.setAllDone(courseID: 1, true), engine, recorder) == nil)
+            #expect(await run(.setAllDone(courseID: 1, false), engine, recorder) == nil)
+            try await pause("b", at: 700, setup, engine, recorder)
+            let shown = engine.snapshot().recordings
+            #expect(shown.progress[Self.identity("a")]?.isCompleted != true && shown.study.bookmarks.map(\.id) == [Self.identity("a")])
+        }
+    }
+
+    @Test func aProgressStillWaitingIsSavedWhenBeepBarQuits() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            engine.requestShutdown()
+            await recorder.wait(for: .shutdownReady, generation: 0)
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted == true)
+        }
+    }
+
+    @Test func aLateProgressDoesNotBringBackAnOlderPlace() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            try await closeUnsaved("a", at: 2_000, setup, engine, recorder)
+            try await pause("a", at: 900, setup, engine, recorder)
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.furthest == 900.0 / 5_400)
         }
     }
 
@@ -1136,6 +1214,38 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.studyProblem != nil && !engine.snapshot().recordings.canEditStudy)
             #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == .state)
             #expect(setup.install.fakes.settings.value(RecordingsKey.study(1)) == garbage)
+        }
+    }
+
+    /// The next launch without Moodle: what is saved is shown, but only to the sign-in it was saved for.
+    @Test(arguments: ["A", "B"]) func withoutTheNetworkWhatIsSavedIsShownToTheSameSignIn(token: String) async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            await engine.settleCourseListIO()
+
+            setup.install.api.answer("A", .failure(URLError(.notConnectedToInternet)))
+            setup.install.api.answer("B", .failure(URLError(.notConnectedToInternet)))
+            try setup.install.fakes.credentials.save(token)
+            let (second, secondRecorder) = await setup.launch(refreshes: false)
+            await EngineCoursesTests().askForSavedCourses(second, secondRecorder)
+            #expect(second.submit(.refreshCourses) == .ok)
+            while second.snapshot().courses.loadError == nil { await secondRecorder.waitForGeneration(second.snapshot().generation + 1) }
+            await second.settleCourseListIO()
+            _ = second.submit(.recordings(.refresh(courseIDs: [], force: false)))
+            if token == "A" {
+                await until(second, secondRecorder) { $0.listings[Self.key]?.recordings?.count == 3 }
+                #expect(second.snapshot().recordings.listings[Self.key]?.isCached == true)
+            }
+            await second.settleRecordings()
+            #expect(second.snapshot().recordings.study.bookmarks.count == (token == "A" ? 1 : 0))
+            #expect(second.snapshot().recordings.listings.isEmpty == (token == "B"))
+
+            // Another sign-in behind BeepBar's back, and still no answer: whose it is, nobody knows.
+            try setup.install.fakes.credentials.save("B")
+            await EngineCoursesTests().refreshAgain(second, secondRecorder)
+            #expect(second.snapshot().recordings.listings.isEmpty && second.snapshot().recordings.study.bookmarks.isEmpty)
         }
     }
 

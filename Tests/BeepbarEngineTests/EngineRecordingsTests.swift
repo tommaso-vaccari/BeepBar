@@ -494,7 +494,7 @@ struct EngineRecordingsTests {
                 #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: now.streamID, position: 700))) == .ok)
                 if attempt > 0 {
                     await setup.install.fakes.clock.waitForSleepers(1)
-                    setup.install.fakes.clock.advance(by: PlaybackEpisode.delays[attempt])
+                    setup.install.fakes.clock.advance(by: RecordingStreamPolicy.delays[attempt])
                 }
                 let old = now.streamID
                 await until(engine, recorder) { $0.playback?.phase == .ready && $0.playback?.streamID != old }
@@ -858,7 +858,7 @@ struct EngineRecordingsTests {
             let (engine, recorder) = await signedIn(setup)
             let shown = try await playing("a", setup, engine, recorder)
             #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: shown.streamID, position: 700))) == .ok)
-            for delay in PlaybackEpisode.delays.dropFirst() {
+            for delay in RecordingStreamPolicy.delays.dropFirst() {
                 await setup.install.fakes.clock.waitForSleepers(1)
                 setup.install.fakes.clock.advance(by: delay)
             }

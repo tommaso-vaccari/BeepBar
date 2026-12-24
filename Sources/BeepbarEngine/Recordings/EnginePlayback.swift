@@ -48,13 +48,8 @@ public enum PlaybackFailureCause: Int32, Sendable, Equatable {
     case stale
 }
 
-/// How often a stream that broke off is asked for again. The numbers are the Mac's (`RecordingStreamPolicy`): change both.
+/// How often a stream that broke off is asked for again, by `RecordingStreamPolicy`'s numbers.
 struct PlaybackEpisode {
-    static let delays: [TimeInterval] = [0, 1, 3, 8]
-    static let timeout: TimeInterval = 90
-    /// Seconds of lecture after which a recovery has worked and its attempts are forgotten.
-    static let stablePlayback: TimeInterval = 30
-
     var startedAt: Date
     var attempts = 0
     /// Where the fresh stream started counting.
@@ -64,13 +59,13 @@ struct PlaybackEpisode {
 
     static func limit(_ cause: PlaybackFailureCause) -> Int {
         switch cause {
-        case .recoverable, .stale: delays.count
+        case .recoverable, .stale: RecordingStreamPolicy.maximumAttempts
         case .unknown: 1
         case .permanent: 0
         }
     }
     func mayRetry(_ cause: PlaybackFailureCause, now: Date) -> Bool {
-        attempts < Self.limit(cause) && now.timeIntervalSince(startedAt) < Self.timeout
+        attempts < Self.limit(cause) && now.timeIntervalSince(startedAt) < RecordingStreamPolicy.episodeTimeout
     }
 }
 
@@ -161,7 +156,7 @@ extension BeepbarEngine {
         case .playing:
             guard isKnown else { return false }
             if var episode = playback.episode {
-                if let from = episode.resumedFrom, position - from >= PlaybackEpisode.stablePlayback { playback.episode = nil } else {
+                if let from = episode.resumedFrom, position - from >= RecordingStreamPolicy.stablePlayback { playback.episode = nil } else {
                     // A seek back counts from there.
                     episode.resumedFrom = min(episode.resumedFrom ?? position, position)
                     playback.episode = episode
@@ -362,7 +357,7 @@ extension BeepbarEngine {
         guard let episode = recordingsRuntime.playback?.episode else { return }
         stopAudio()
         state.recordings.playback?.phase = .recovering
-        let delay = PlaybackEpisode.delays[min(episode.attempts, PlaybackEpisode.delays.count - 1)]
+        let delay = RecordingStreamPolicy.delays[min(episode.attempts, RecordingStreamPolicy.delays.count - 1)]
         guard delay > 0 else { return findStream(at: position) }
         let (clock, streamID) = (platform.clock, state.recordings.playback?.streamID)
         let deadline = clock.now().addingTimeInterval(delay)

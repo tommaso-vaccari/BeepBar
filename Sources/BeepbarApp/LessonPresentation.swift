@@ -495,7 +495,7 @@ struct RecordingsSignInPage: View {
                 RecordingsBanner(text: problem.text)
             }
             if case .needsSignIn(let problem?) = recordings.access {
-                RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark")
+                RecordingsBanner(text: problem.message.text, systemImage: "wifi.exclamationmark")
             }
             PagePlaceholder {
                 Label(tr("Registrazioni delle lezioni", "Lecture recordings"), systemImage: "play.rectangle.fill")

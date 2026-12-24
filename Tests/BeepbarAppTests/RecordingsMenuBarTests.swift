@@ -33,7 +33,7 @@ struct RecordingsMenuBarTests {
 
     /// Saves summaries for `owner` the way an earlier launch's controller did.
     private func storeSummaries(_ courses: [RecmanCourseKey: CourseWatchSummary], owner: Int, in defaults: UserDefaults) throws {
-        let stored = RecordingsController.StoredWatchSummaries(owner: owner, courses: Dictionary(uniqueKeysWithValues: courses.map { ("\($0.key.courseCode)-\($0.key.academicYear)", $0.value) }))
+        let stored = StoredWatchSummaries(owner: owner, courses: Dictionary(uniqueKeysWithValues: courses.map { ("\($0.key.courseCode)-\($0.key.academicYear)", $0.value) }))
         defaults.set(try PropertyListEncoder().encode(stored), forKey: RecordingsController.watchSummaryKey)
     }
 

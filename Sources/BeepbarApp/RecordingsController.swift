@@ -5,42 +5,6 @@ import BeepbarCore
 import enum BeepbarEngine.AgentCLIError
 import struct BeepbarEngine.AgentCLIPlayedRecording
 
-/// Why the Recordings page can't show something, in words for the user. The message is resolved
-/// when shown, so a language switch changes it.
-enum RecordingsProblem: Equatable {
-    case unavailable
-    case unrecognized
-    case incomplete
-    case yearUnavailable
-    case playbackUnavailable
-    case historyUnavailable
-
-    init(_ error: Error) {
-        switch error as? RecmanBrowserError {
-        case .unavailable: self = .unavailable
-        case .incomplete: self = .incomplete
-        case .yearUnavailable: self = .yearUnavailable
-        // `needsEmail` comes only from `stream(for:email:)` (native playback, #148): the product
-        // decision is the same sentence as for any recording that can't be opened, with no
-        // Webex email page shown to the user. It reaches the page only when Webex needs a
-        // sign-in and no Polimi email was confirmed in Settings.
-        case .playbackUnavailable, .needsEmail: self = .playbackUnavailable
-        case .unrecognized, .needsSignIn, nil: self = .unrecognized
-        }
-    }
-
-    var message: String {
-        switch self {
-        case .unavailable: tr("Il Politecnico non risponde. Controlla la connessione e riprova.", "Polimi isn't responding. Check your connection and try again.")
-        case .unrecognized: tr("L'archivio delle registrazioni è diverso dal solito e BeepBar non riesce a leggerlo.", "The recordings archive looks different from usual and BeepBar can't read it.")
-        case .incomplete: tr("L'elenco è arrivato incompleto. Riprova tra poco.", "The list came back incomplete. Try again shortly.")
-        case .yearUnavailable: tr("L'archivio non ha ancora le registrazioni di quest'anno accademico.", "The archive doesn't have this academic year's recordings yet.")
-        case .historyUnavailable: tr("Non è stato possibile salvare lo stato delle registrazioni. Riprova.", "Couldn’t save recording history. Try again.")
-        case .playbackUnavailable: tr("Non è stato possibile aprire questa registrazione.", "Couldn't open this recording.")
-        }
-    }
-}
-
 /// Whether the Recordings page can reach Polimi's archive.
 enum RecordingsAccess: Equatable {
     /// The switch in Settings is off.
@@ -178,43 +142,43 @@ struct RecordingsListing: Equatable {
 @MainActor final class RecordingsController: ObservableObject {
     /// Session-only Watchlist disclosure state, retained when the window closes.
     @Published var collapsedWatchlistSections: Set<String> = []
-    nonisolated static let enabledKey = "io.github.tvaccari.beepbar.recordings-enabled.v1"
+    nonisolated static let enabledKey = RecordingsKey.enabled
     /// Set while a listing-cache deletion has not been confirmed; `init` retries it.
-    nonisolated static let listingCacheDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-listing-cache-deletion-pending.v1"
-    nonisolated static let sessionDeletionPendingKey = "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1"
+    nonisolated static let listingCacheDeletionPendingKey = RecordingsKey.listingsDeletionPending
+    nonisolated static let sessionDeletionPendingKey = RecordingsKey.sessionDeletionPending
     /// The session file is obsolete (turn-off, logout, account change, damage): never read it.
     /// Cleared when its deletion is confirmed (`trackSessionDeletion`) or a new session is saved.
     /// While set, every new controller and every session read retries the deletion (#200).
-    private static let sessionDiscardedKey = "io.github.tvaccari.beepbar.recordings-session-discarded.v1"
+    private static let sessionDiscardedKey = RecordingsKey.sessionDiscarded
 
     /// The switch as saved: on by default, and off wherever the feature isn't available. Shared by
     /// `init` and by readers that must not create the controller.
     nonisolated static func storedEnabled(in defaults: UserDefaults, isAvailable: Bool) -> Bool {
         (defaults.object(forKey: enabledKey) as? Bool ?? true) && isAvailable
     }
-    static let acknowledgedKey = "io.github.tvaccari.beepbar.recordings-acknowledged.v1"
-    static let baselinedKey = "io.github.tvaccari.beepbar.recordings-baselined.v1"
+    static let acknowledgedKey = RecordingsKey.acknowledged
+    static let baselinedKey = RecordingsKey.baselined
     /// Durable reset tombstone: a failed file removal can never reuse the old namespace.
-    static let historyNamespaceKey = "io.github.tvaccari.beepbar.recordings-history-namespace.v2"
+    static let historyNamespaceKey = RecordingsKey.historyNamespace
     /// Where the student stopped in each lecture (`RecordingResumePoints`), for one account.
     /// Removed on disconnect, university change and account change.
-    nonisolated static let resumePointsKey = "io.github.tvaccari.beepbar.recordings-resume.v1"
+    nonisolated static let resumePointsKey = RecordingsKey.resume
     /// The last known `CourseWatchSummary` of each course, for one account
     /// (`StoredWatchSummaries`), so the menu bar can show it without a network request or a
     /// controller. Written only when a value changes; removed with the session.
-    nonisolated static let watchSummaryKey = "io.github.tvaccari.beepbar.recordings-watch-summary.v1"
+    nonisolated static let watchSummaryKey = RecordingsKey.summaries
     /// The WeBeep account (numeric user id) whose student removed the Polimi email in Settings:
     /// the profile's address is then never taken again for that account, also after a relaunch
     /// (an empty session file can't tell "removed" from "never set"). Holds no address. Removed
     /// with the session's identity (turn-off, disconnect, account change) and when the student
     /// enters an address again.
-    nonisolated static let emailDeclinedKey = "io.github.tvaccari.beepbar.recordings-email-declined.v1"
+    nonisolated static let emailDeclinedKey = RecordingsKey.emailDeclined
     /// The per-account record of the "Polimi sign-in expired" notification
     /// (`RecordingsSessionExpiryNotice.Record`, #295): armed once a Polimi session worked, spent
     /// once this expiry was notified or the student started the sign-in. Holds only the WeBeep
     /// user id and a phase. Removed with the session's identity (turn-off, disconnect, account
     /// change); an older build ignores the unknown key.
-    nonisolated static let expiryNoticeKey = "io.github.tvaccari.beepbar.recordings-expiry-notice.v1"
+    nonisolated static let expiryNoticeKey = RecordingsKey.expiryNotice
     /// A course shown again within this time isn't asked for again unless the user refreshes.
     static let freshness: TimeInterval = 300
 
@@ -224,7 +188,7 @@ struct RecordingsListing: Equatable {
     enum OpenAction: Equatable { case play, browser, copyLink }
 
     @Published private(set) var studyDeletionFailed = false
-    nonisolated static let studyDeletionPendingKey = "io.github.tvaccari.beepbar.study-deletion-pending.v1"
+    nonisolated static let studyDeletionPendingKey = RecordingsKey.historyDeletionPending
     @Published private(set) var sessionDeletionFailed = false
     private var sessionExpirationTask: Task<Void, Never>?
     /// Existing lifecycle read, retained until its owner is known; never read by the panel (#347).
@@ -373,11 +337,11 @@ struct RecordingsListing: Equatable {
     private var enhancedStartAt: TimeInterval?
     /// Whether the student last left "Audio migliorato" on: every lecture then starts filtered.
     /// One switch for all lectures, saved like the speed.
-    nonisolated static let prefersEnhancedAudioKey = "io.github.tvaccari.beepbar.recordings-enhanced-audio"
+    nonisolated static let prefersEnhancedAudioKey = RecordingsKey.enhancedAudio
     /// The kind the student chose last (`AudioEnhancementKind.rawValue`), kept when they turn
     /// enhanced audio off so the selector's kinds and the next Play bring back "the last kind
     /// used". Read only through `resolveEnhancedAudioKind`.
-    nonisolated static let enhancedAudioKindKey = "io.github.tvaccari.beepbar.recordings-enhanced-audio-kind"
+    nonisolated static let enhancedAudioKindKey = RecordingsKey.enhancedAudioKind
 
     /// The kind to use for a stored value: an absent or unrecognised one is `.isolated`, what
     /// the switch did before there was a choice, so a student who had it on hears the same.
@@ -933,7 +897,7 @@ struct RecordingsListing: Equatable {
     private var studyOwner: Int?
     private var studyLoaded = false
     private var studyUnreadable = false
-    nonisolated static func studyKey(owner: Int) -> String { "io.github.tvaccari.beepbar.recordings-study.v1.\(owner)" }
+    nonisolated static func studyKey(owner: Int) -> String { RecordingsKey.study(owner) }
 
     /// Lessons the student added to the Watchlist with a Webex link (`ManualWebexLesson`), owned
     /// by the same account as `study` and loaded, isolated and forgotten with it. A key of their
@@ -943,7 +907,7 @@ struct RecordingsListing: Equatable {
     /// The saved manual lessons couldn't be decoded: they are shown as none and never
     /// overwritten, like an unreadable `study`.
     private var manualLessonsUnreadable = false
-    nonisolated static let manualLessonsKeyPrefix = "io.github.tvaccari.beepbar.recordings-manual.v1."
+    nonisolated static let manualLessonsKeyPrefix = RecordingsKey.addedPrefix
     nonisolated static func manualLessonsKey(owner: Int) -> String { manualLessonsKeyPrefix + String(owner) }
 
     /// Forgets the watch progress saved inside every account's lessons added by link, keeping
@@ -2563,7 +2527,7 @@ struct RecordingsListing: Equatable {
     }
 
     nonisolated static func baselineID(courseCode: String, academicYear: Int) -> String {
-        "\(courseCode)-\(academicYear)"
+        StoredWatchSummaries.courseID(courseCode: courseCode, academicYear: academicYear)
     }
 
     private func scheduleAcknowledge(_ ids: [String], for key: RecmanCourseKey, opening: Int? = nil) {
@@ -4531,46 +4495,13 @@ struct RecordingsListing: Equatable {
         watchSummaries = updated
     }
 
-    /// What `watchSummaryKey` holds: one account's counts and minimal next-lecture targets,
-    /// by "code-year". The menu rebuilds its text in the current language.
-    struct StoredWatchSummaries: Codable, Equatable {
-        let owner: Int
-        let courses: [String: CourseWatchSummary]
-
-        private enum CodingKeys: String, CodingKey { case owner, courses }
-
-        init(owner: Int, courses: [String: CourseWatchSummary]) {
-            self.owner = owner
-            self.courses = courses
-        }
-
-        init(from decoder: Decoder) throws {
-            let values = try decoder.container(keyedBy: CodingKeys.self)
-            owner = try values.decode(Int.self, forKey: .owner)
-            courses = try values.decode([String: StoredCourseWatchSummary].self, forKey: .courses).mapValues(\.summary)
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var values = encoder.container(keyedBy: CodingKeys.self)
-            try values.encode(owner, forKey: .owner)
-            try values.encode(courses.mapValues { StoredCourseWatchSummary($0) }, forKey: .courses)
-        }
-    }
-
     /// The saved summaries of `owner`, or nil when there are none, they are unreadable, or they
     /// belong to another account. For the menu bar at launch, without a controller.
     nonisolated static func storedWatchSummaries(in defaults: UserDefaults, owner: Int) -> [RecmanCourseKey: CourseWatchSummary]? {
         guard let data = defaults.data(forKey: watchSummaryKey),
               let stored = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data),
               stored.owner == owner else { return nil }
-        var result: [RecmanCourseKey: CourseWatchSummary] = [:]
-        for (id, summary) in stored.courses {
-            // "code-year": the year is after the last dash, whatever the code contains.
-            guard let dash = id.lastIndex(of: "-"), let year = Int(id[id.index(after: dash)...]),
-                  let key = RecmanCourseKey(courseCode: String(id[..<dash]), academicYear: year) else { continue }
-            result[key] = summary
-        }
-        return result
+        return stored.summaries
     }
 
     /// Removes saved summaries that don't belong to `owner`, without a controller (the pattern of
@@ -4818,7 +4749,7 @@ struct RecordingsListing: Equatable {
                     // Same decision as for Play: no Webex page for the student, only the sentence.
                     // The window stays, paused at the place it stopped, and says it too (#197).
                     openingFailure = (RecordingsStudyState.identity(recording), .play, RecordingsProblem(cause))
-                    reportStoppedLecture(recording, message: RecordingsProblem(cause).message)
+                    reportStoppedLecture(recording, message: RecordingsProblem(cause).message.text)
                     log.notice("Fresh stream needs a confirmed email")
                     return
                 }
@@ -4842,7 +4773,7 @@ struct RecordingsListing: Equatable {
             if error is CancellationError { throw error }
             openingFailure = (RecordingsStudyState.identity(recording), .play, RecordingsProblem(error))
             // A second mid-lecture failure leaves its window open: it says why too (#197).
-            reportStoppedLecture(recording, message: RecordingsProblem(error).message)
+            reportStoppedLecture(recording, message: RecordingsProblem(error).message.text)
             log.error("Couldn't open a failed lecture in the browser")
         }
     }

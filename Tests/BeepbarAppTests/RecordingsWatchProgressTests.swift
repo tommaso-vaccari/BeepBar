@@ -1059,7 +1059,7 @@ struct RecordingsWatchProgressTests {
     /// `forgetWatchSummary`.
     @Test func anotherAccountsSummaryIsDroppedWithoutAController() throws {
         let summary = CourseWatchSummary(done: 12, total: 30, remainingMinutes: 840, unknownDurationCount: 0)
-        let stored = RecordingsController.StoredWatchSummaries(owner: 42, courses: ["058167-2026": summary])
+        let stored = StoredWatchSummaries(owner: 42, courses: ["058167-2026": summary])
         defaults.set(try PropertyListEncoder().encode(stored), forKey: RecordingsController.watchSummaryKey)
         #expect(RecordingsController.storedWatchSummaries(in: defaults, owner: 42) == [course: summary])
         #expect(RecordingsController.storedWatchSummaries(in: defaults, owner: 7) == nil)

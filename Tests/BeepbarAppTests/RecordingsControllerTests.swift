@@ -2490,7 +2490,7 @@ struct RecordingsControllerTests {
         #expect(RecordingsProblem(CocoaError(.fileReadUnknown)) == .unrecognized)
         #expect(RecordingsProblem(RecmanBrowserError.incomplete) == .incomplete)
         for problem in [RecordingsProblem.unavailable, .unrecognized, .incomplete, .yearUnavailable, .playbackUnavailable] {
-            #expect(!problem.message.isEmpty)
+            #expect(!problem.message.text.isEmpty)
         }
     }
     @Test func playbackRemovesOnlyTheWatchedBookmark() async {
@@ -4239,7 +4239,7 @@ struct RecordingsControllerTests {
             #expect(controller.openingProblem == nil)
         case "needsEmail":
             await settle("problem shown") { controller.openingProblem == .playbackUnavailable }
-            #expect(controller.openingProblem?.message == "Non è stato possibile aprire questa registrazione.")
+            #expect(controller.openingProblem?.message.text == "Non è stato possibile aprire questa registrazione.")
             #expect(world.opened.isEmpty, "no Webex page is shown to the student")
             #expect(browser.playCalls.isEmpty)
         case "needsSignIn":
@@ -5260,8 +5260,8 @@ struct RecordingsControllerTests {
         }
         await settle("the window was told") { world.player.problems.contains { $0 != RecordingsController.reopeningMessage } }
         let expected: String = switch name {
-        case "needs email": RecordingsProblem.playbackUnavailable.message
-        case "browser link unavailable": RecordingsProblem.unavailable.message
+        case "needs email": RecordingsProblem.playbackUnavailable.message.text
+        case "browser link unavailable": RecordingsProblem.unavailable.message.text
         default: RecordingsController.signInToContinueMessage
         }
         #expect(world.player.problems.filter { $0 != RecordingsController.reopeningMessage } == [expected])
@@ -6336,7 +6336,7 @@ struct RecordingsControllerTests {
         await settle("a playing") { world.player.plays.count == 1 }
         world.player.failDuringPlayback(at: 400)
         await settle("problem shown") { controller.openingProblem == .playbackUnavailable }
-        #expect(controller.openingProblem?.message == "Non è stato possibile aprire questa registrazione.")
+        #expect(controller.openingProblem?.message.text == "Non è stato possibile aprire questa registrazione.")
         #expect(world.opened.isEmpty)
         #expect(browser.playCalls.isEmpty)
         #expect(world.player.isOpen)

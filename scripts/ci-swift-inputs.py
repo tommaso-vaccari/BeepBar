@@ -17,7 +17,50 @@ def inputs():
     return sorted(os.fsdecode(path) for path in paths if path)
 
 
+def digest_of(fd):
+    digest = hashlib.sha256()
+    while chunk := os.read(fd, 1024 * 1024):
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def new_mtime(result, restore):
+    """The mtime to set: the cached build's for identical content and mode, otherwise one that
+    differs from it, so a changed file is never mistaken for the one that was built."""
+    if result['sha256'] == restore['sha256'] and result['mode'] == restore['mode']:
+        return restore['mtime_ns']
+    if result['mtime_ns'] == restore['mtime_ns']:
+        return result['mtime_ns'] + 1_000_000_000
+    return None
+
+
+def inspect_windows(path, restore=None):
+    # No openat, O_NOFOLLOW or utime on a descriptor on Windows: refuse links (symlinks and
+    # junctions) in every component, then work by path. The checkout is not changed concurrently.
+    try:
+        current = ROOT
+        for part in path.split('/'):
+            current = current / part
+            info = os.lstat(current)
+            if stat.S_ISLNK(info.st_mode) or getattr(info, 'st_file_attributes', 0) & 0x400:
+                return None
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        fd = os.open(current, os.O_RDONLY | os.O_BINARY)
+        try:
+            result = {'sha256': digest_of(fd), 'mode': stat.S_IMODE(info.st_mode), 'mtime_ns': info.st_mtime_ns}
+        finally:
+            os.close(fd)
+        if restore and (mtime := new_mtime(result, restore)) is not None:
+            os.utime(current, ns=(info.st_atime_ns, mtime))
+        return result
+    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+        return None
+
+
 def inspect(path, restore=None):
+    if os.name == 'nt':
+        return inspect_windows(path, restore)
     parts = path.split('/')
     parent = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -30,15 +73,9 @@ def inspect(path, restore=None):
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode):
                 return None
-            digest = hashlib.sha256()
-            while chunk := os.read(fd, 1024 * 1024):
-                digest.update(chunk)
-            result = {'sha256': digest.hexdigest(), 'mode': stat.S_IMODE(info.st_mode), 'mtime_ns': info.st_mtime_ns}
-            if restore:
-                if result['sha256'] == restore['sha256'] and result['mode'] == restore['mode']:
-                    os.utime(fd, ns=(info.st_atime_ns, restore['mtime_ns']))
-                elif info.st_mtime_ns == restore['mtime_ns']:
-                    os.utime(fd, ns=(info.st_atime_ns, info.st_mtime_ns + 1_000_000_000))
+            result = {'sha256': digest_of(fd), 'mode': stat.S_IMODE(info.st_mode), 'mtime_ns': info.st_mtime_ns}
+            if restore and (mtime := new_mtime(result, restore)) is not None:
+                os.utime(fd, ns=(info.st_atime_ns, mtime))
             return result
         finally:
             os.close(fd)

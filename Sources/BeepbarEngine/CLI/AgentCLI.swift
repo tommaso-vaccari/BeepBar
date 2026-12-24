@@ -655,10 +655,10 @@ public actor AgentCLI {
 
     private static func fields(_ course: DiscoveredCourse, enrolled: Bool) -> [String: Any] {
         var fields: [String: Any] = [
-            "id": String(course.id), "shortName": course.shortName, "name": course.displayName,
-            "teachers": course.teachers, "enrolmentMethods": course.enrolmentMethods, "enrolled": enrolled,
+            "id": String(course.id), "shortName": displayName(course.shortName), "name": displayName(course.displayName),
+            "teachers": displayNames(course.teachers), "enrolmentMethods": course.enrolmentMethods, "enrolled": enrolled,
         ]
-        fields["category"] = course.categoryName
+        fields["category"] = course.categoryName.map(displayName)
         fields["startDate"] = course.startDate.map(text)
         fields["endDate"] = course.endDate.map(text)
         return fields
@@ -666,7 +666,7 @@ public actor AgentCLI {
 
     private static func fields(_ detail: EnrolmentDetail) -> [String: Any] {
         var fields: [String: Any] = ["method": detail.method.type, "keyRequired": detail.keyRequired.map { $0 as Any } ?? NSNull()]
-        fields["name"] = detail.method.name
+        fields["name"] = detail.method.name.map(displayName)
         switch detail.method.availability {
         case .available:
             fields["available"] = true

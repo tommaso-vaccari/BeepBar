@@ -1,11 +1,14 @@
 import AppKit
 import BeepbarCore
 import BeepbarEngine
+import os
 
 /// The native dialog that asks the user to confirm an enrolment an agent requested (#602): a sheet on
 /// the main window when it is visible, otherwise an alert of its own, like the folder prompt.
 ///
-/// Only a press on its confirm button confirms, and that button never has a key. Cancel, Escape and
+/// Only a press on its confirm button confirms, and that button never has a key. It stays disabled for
+/// one second after the dialog appears, and again whenever its window becomes key or the app active, so
+/// that a click already on its way cannot enrol; Cancel is always live. Cancel, Escape and
 /// closing the window under the sheet refuse; a request the engine withdraws (ten minutes, account,
 /// site or "Allow agents" changed) closes it unanswered.
 ///
@@ -31,7 +34,14 @@ import BeepbarEngine
     private let language: @MainActor () -> AppLanguage
     private let activate: @MainActor () -> Void
     private let screen: RootPromptDialog.Screen
+    private let sleep: @Sendable (Duration) async throws -> Void
     private var shown: Shown?
+    /// Counted as AppKit posts, without a hop: the click that activated the window comes right after.
+    private nonisolated let activations = OSAllocatedUnfairLock(initialState: 0)
+    /// The activation the confirm button has waited its second after.
+    private var armedFor: Int?
+    /// The second under way.
+    private(set) var arming: Task<Void, Never>?
     /// Answered here: the engine may still report it until it has heard.
     private var answered: UUID?
     /// Only the newest `refresh` may change the screen.
@@ -44,13 +54,15 @@ import BeepbarEngine
         mainWindow: @escaping @MainActor () -> NSWindow?,
         language: @escaping @MainActor () -> AppLanguage = { AppLanguage.current },
         activate: @escaping @MainActor () -> Void = { NSApp.activate() },
-        screen: RootPromptDialog.Screen = .system
+        screen: RootPromptDialog.Screen = .system,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.requests = requests
         self.mainWindow = mainWindow
         self.language = language
         self.activate = activate
         self.screen = screen
+        self.sleep = sleep
         super.init()
     }
 
@@ -103,7 +115,6 @@ import BeepbarEngine
             field.placeholderString = text("Chiave di iscrizione", "Enrolment key")
             field.delegate = self
             alert.accessoryView = field
-            confirm.isEnabled = false
             key = field
         }
         // `layout` first: it assigns the default key equivalents that are replaced below.
@@ -113,6 +124,7 @@ import BeepbarEngine
             button.action = #selector(pressed(_:))
         }
         confirm.keyEquivalent = ""
+        confirm.isEnabled = false
         cancel.keyEquivalent = "\u{1b}"
         // A sheet would otherwise refuse Quit, logout and Sparkle's relaunch.
         alert.window.preventsApplicationTerminationWhenModal = false
@@ -128,21 +140,52 @@ import BeepbarEngine
             // Asked while the user is in a terminal: it must not open behind it.
             alert.window.level = .floating
         }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(activated(_:)), name: NSWindow.didBecomeKeyNotification, object: alert.window)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(activated(_:)), name: NSApplication.didBecomeActiveNotification, object: nil)
         activate()
         screen.show(alert.window, parent)
+        arm()
+    }
+
+    private func arm() {
+        guard shown != nil else { return }
+        armedFor = nil
+        arming?.cancel()
+        let activation = activations.withLock { $0 }
+        updateConfirm()
+        let sleep = sleep
+        arming = Task { [weak self] in
+            do { try await sleep(.seconds(1)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.armedFor = activation
+            self.updateConfirm()
+        }
+    }
+
+    private var isArmed: Bool { armedFor == activations.withLock { $0 } }
+
+    private func updateConfirm() {
+        guard let shown else { return }
+        shown.alert.buttons.first?.isEnabled = isArmed && shown.key?.stringValue.isEmpty != true
     }
 
     private func dismiss() {
         guard let shown else { return }
         self.shown = nil
         shown.key?.stringValue = ""
-        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        arming?.cancel()
+        armedFor = nil
+        for name in [NSWindow.willCloseNotification, NSWindow.didBecomeKeyNotification, NSApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.removeObserver(self, name: name, object: nil)
+        }
         screen.hide(shown.alert.window, shown.parent)
     }
 
     /// Takes the dialog down and tells the engine, once.
     private func answer(confirmed: Bool) {
-        guard let shown else { return }
+        guard let shown, !confirmed || isArmed else { return }
         let key = shown.key?.stringValue
         if confirmed, shown.request.keyRequired, key?.isEmpty != false { return }
         let id = shown.request.id
@@ -155,13 +198,13 @@ import BeepbarEngine
         }
     }
 
-    private func enableConfirm() {
-        guard let shown, let key = shown.key else { return }
-        shown.alert.buttons.first?.isEnabled = !key.stringValue.isEmpty
+    nonisolated func controlTextDidChange(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.updateConfirm() }
     }
 
-    nonisolated func controlTextDidChange(_ notification: Notification) {
-        Task { @MainActor [weak self] in self?.enableConfirm() }
+    @objc nonisolated private func activated(_ notification: Notification) {
+        activations.withLock { $0 += 1 }
+        Task { @MainActor [weak self] in self?.arm() }
     }
 
     /// The task holds the button, so a later dialog's button cannot take its identity.

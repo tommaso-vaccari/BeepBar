@@ -46,7 +46,7 @@ extension AgentCLI {
                     "courseId": String($0.courseID), "joinedAt": Self.text($0.joinedAt), "enrolled": names[$0.courseID] != nil,
                     "url": Self.page("course/view.php", "id", $0.courseID, siteID: $0.siteID).absoluteString,
                 ]
-                fields["name"] = names[$0.courseID]
+                fields["name"] = names[$0.courseID].map(Self.displayName)
                 return fields
             }
         return .success(["items": items, "total": items.count, "nextOffset": NSNull()])

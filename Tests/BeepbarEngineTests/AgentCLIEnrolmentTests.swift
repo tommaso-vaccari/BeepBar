@@ -319,6 +319,39 @@ struct AgentCLIEnrolmentTests {
         #expect(try cliCode(await cli.execute(["courses", "leave", "1"])) == "rate_limited")
     }
 
+    /// A name cannot write lines of the dialog, reorder them or hide text in it (#602).
+    @Test(arguments: [
+        ("Ada\n\nBeepBar can undo the enrolment", "Ada BeepBar can undo the enrolment"),
+        ("Ada\u{2028}Love\u{2029}lace\r\n\t!", "Ada Love lace !"),
+        ("Ada \u{202E}ecalevoL\u{202C}", "Ada ecalevoL"),
+        ("\u{FEFF}  Ada\u{200B}\u{00A0}\u{3000} L\u{E0041}  ", "Ada L"),
+        ("Niccolò D’Alò", "Niccolò D’Alò"),
+        ("Zoe\u{0308} Łukasz 王秀英", "Zoe\u{0308} Łukasz 王秀英"),
+        // Joiners: kept where emoji and scripts need them, a space where they only hide.
+        ("Lab 👩\u{200D}💻 🏳\u{FE0F}\u{200D}🌈", "Lab 👩\u{200D}💻 🏳\u{FE0F}\u{200D}🌈"),
+        ("می\u{200C}شود", "می\u{200C}شود"),
+        ("En\u{200D}rol\u{200C}", "En rol"),
+        ("\n\u{202E}", ""),
+    ])
+    func namesOfTheSiteAreOneLineOfPlainText(_ name: String, _ cleaned: String) {
+        #expect(Array(AgentCLI.displayName(name).unicodeScalars) == Array(cleaned.unicodeScalars))
+    }
+
+    @Test func theDialogAndTheAnswersCarryCleanedNames() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.found = [DiscoveredCourse(
+            id: 3, shortName: "C\n3", displayName: "Course\u{202E} 3", teachers: ["Ada\n\nProf", "\u{200B}", "Niccolò"])]
+        let cli = world.makeCLI()
+        _ = await cli.execute(enrol)
+        let pending = try #require(await cli.pendingEnrolment())
+        #expect(pending.courseName == "Course 3" && pending.teachers == ["Ada Prof", "Niccolò"])
+        let course = try #require(try cliObject(await cli.execute(["courses", "info", "3"]))["course"] as? [String: Any])
+        #expect(course["name"] as? String == "Course 3" && course["shortName"] as? String == "C 3")
+        #expect(course["teachers"] as? [String] == ["Ada Prof", "Niccolò"])
+    }
+
     /// The only place outside Core that can call `enrolSelf` is the confirmed path (#600).
     @Test func onlyTheConfirmedPathCallsEnrolSelf() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

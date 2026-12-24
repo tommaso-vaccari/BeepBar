@@ -32,11 +32,16 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_engine_request_shutdown(nint engine);
     [LibraryImport(Dll)] internal static partial void beepbar_engine_destroy(nint engine);
 
+    // ----- 0.3 -----
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_cli_execute(nint engine, string argvJson, delegate* unmanaged<nint, int, nint, void> callback, nint context);
+
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_account_complete_login(nint engine, string callbackUrl);
     [LibraryImport(Dll)] internal static partial int beepbar_account_sign_out(nint engine);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_root_set(nint engine, string absolutePath);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_refresh(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_course_set_enabled(nint engine, long courseId, int enabled);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_course_rename_folder(nint engine, long courseId, string name);
@@ -78,6 +83,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_settings_set_moodle_site(nint engine, string site);
     [LibraryImport(Dll)] internal static partial int beepbar_settings_set_onboarding_completed(nint engine, int completed);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_agent_access(nint engine, int enabled);
 
     [LibraryImport(Dll)] internal static partial int beepbar_host_tick(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_host_set_network(nint engine, int reachable, int metered);

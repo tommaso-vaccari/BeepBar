@@ -41,6 +41,7 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
     }
 
     public func scopes(rootID: UUID) async throws -> [SyncScope] { try await lazyDatabase.database().scopes(rootID: rootID) }
+    public func disableScopes(rootID: UUID) async throws { try await lazyDatabase.database().disableScopes(rootID: rootID) }
 
     public func upsertScope(_ scope: SyncScope) async throws { try await lazyDatabase.database().upsertScope(scope) }
 
@@ -224,7 +225,9 @@ extension BeepbarEngine {
         let serial = courseRuntime.rootSerial
         // One adoption at a time: two recoveries of the root gate would collide as busy.
         let previous = courseRuntime.rootTask
-        courseRuntime.rootTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.rootTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             await self?.holdRootChange()
             let result: Result<AccessibleRoot, any Error>

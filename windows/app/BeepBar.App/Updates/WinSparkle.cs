@@ -29,14 +29,25 @@ internal static unsafe partial class WinSparkle
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void SetAutomaticChecks(int enabled);
 
-    [LibraryImport(Library, EntryPoint = "win_sparkle_set_update_check_interval")]
-    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
-    public static partial void SetCheckInterval(int seconds);
-
     /// <summary>Called on a WinSparkle thread with the downloaded file, after its signature was verified. 1: the app installs it.</summary>
     [LibraryImport(Library, EntryPoint = "win_sparkle_set_user_run_installer_callback")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void SetRunInstallerCallback(delegate* unmanaged[Cdecl]<char*, int> callback);
+
+    /// <returns>Seconds since 1970, -1 before the first check.</returns>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_get_last_check_time")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial long GetLastCheckTime();
+
+    /// <summary>Checks now and shows its window, also to say that there is nothing new.</summary>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_check_update_with_ui")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Check();
+
+    /// <summary>Checks now and shows its window only for a new version. A failure says nothing and leaves <see cref="GetLastCheckTime"/> as it was.</summary>
+    [LibraryImport(Library, EntryPoint = "win_sparkle_check_update_without_ui")]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void CheckQuietly();
 
     [LibraryImport(Library, EntryPoint = "win_sparkle_init")]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

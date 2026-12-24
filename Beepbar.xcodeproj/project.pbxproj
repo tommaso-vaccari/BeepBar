@@ -51,7 +51,7 @@
 		A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000B5 /* RecordingsSessionStore.swift */; };
 		A100000000000000000000C0 /* UIContentReadiness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C1 /* UIContentReadiness.swift */; };
 		A100000000000000000000C2 /* UIPerformanceHarness.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000C3 /* UIPerformanceHarness.swift */; };
-		B12300000000000000000001 /* RecordingsStudyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000002 /* RecordingsStudyState.swift */; };
+		B12300000000000000000001 /* WatchlistPreviewBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000002 /* WatchlistPreviewBrowser.swift */; };
 		B12300000000000000000F01 /* ShellNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = B12300000000000000000F02 /* ShellNavigation.swift */; };
 		C337000000000000000000B1 /* ShellCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000000F1 /* ShellCommands.swift */; };
 		C337000000000000000001B1 /* ShellSyncState.swift in Sources */ = {isa = PBXBuildFile; fileRef = C337000000000000000001F1 /* ShellSyncState.swift */; };
@@ -185,7 +185,7 @@
 		A100000000000000000000B5 /* RecordingsSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsSessionStore.swift; sourceTree = "<group>"; };
 		A100000000000000000000C1 /* UIContentReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIContentReadiness.swift; sourceTree = "<group>"; };
 		A100000000000000000000C3 /* UIPerformanceHarness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIPerformanceHarness.swift; sourceTree = "<group>"; };
-		B12300000000000000000002 /* RecordingsStudyState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsStudyState.swift; sourceTree = "<group>"; };
+		B12300000000000000000002 /* WatchlistPreviewBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchlistPreviewBrowser.swift; sourceTree = "<group>"; };
 		B12300000000000000000F02 /* ShellNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellNavigation.swift; sourceTree = "<group>"; };
 		C337000000000000000000F1 /* ShellCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellCommands.swift; sourceTree = "<group>"; };
 		C337000000000000000001F1 /* ShellSyncState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellSyncState.swift; sourceTree = "<group>"; };
@@ -369,7 +369,7 @@
 				A100000000000000000000B9 /* LessonPresentation.swift */,
 				A100000000000000000000B7 /* RecordingsController.swift */,
 				A100000000000000000000B5 /* RecordingsSessionStore.swift */,
-				B12300000000000000000002 /* RecordingsStudyState.swift */,
+				B12300000000000000000002 /* WatchlistPreviewBrowser.swift */,
 				B12300000000000000000F02 /* ShellNavigation.swift */,
 				C337000000000000000000F1 /* ShellCommands.swift */,
 				C337000000000000000001F1 /* ShellSyncState.swift */,
@@ -584,7 +584,7 @@
 				A100000000000000000000B8 /* LessonPresentation.swift in Sources */,
 				A100000000000000000000B6 /* RecordingsController.swift in Sources */,
 				A100000000000000000000B4 /* RecordingsSessionStore.swift in Sources */,
-				B12300000000000000000001 /* RecordingsStudyState.swift in Sources */,
+				B12300000000000000000001 /* WatchlistPreviewBrowser.swift in Sources */,
 				B12300000000000000000F01 /* ShellNavigation.swift in Sources */,
 				C337000000000000000000B1 /* ShellCommands.swift in Sources */,
 				C337000000000000000001B1 /* ShellSyncState.swift in Sources */,

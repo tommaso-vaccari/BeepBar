@@ -19,10 +19,16 @@ final class ShimHarness: @unchecked Sendable {
     let access = FakeRootAccess()
     /// Replaces `access` when a test needs to know the resolution started.
     var rootAccess: (any RootAccess)?
+    /// Set both before `create` to test what the host reports; `fakes` otherwise.
+    var hostNetwork: HostNetworkStatus?
+    var hostPower: HostPowerStatus?
     let runner = FakeSyncRunner()
     let scopes = MemoryCourseScopes()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-shim-\(UUID().uuidString)", isDirectory: true)
     let settingsFile = CountingSettingsFile()
+    /// One element per delivered RUN_ENDED, after `record`. Waiting on it cannot miss one, as a wait on a
+    /// generation can: several events share a generation.
+    let runsEnded = AsyncStream.makeStream(of: Void.self)
 
     init(slot: EngineSlot = EngineSlot(), token: String? = nil) {
         self.slot = slot
@@ -34,7 +40,7 @@ final class ShimHarness: @unchecked Sendable {
     var environment: EngineEnvironment {
         let directory = directory
         return EngineEnvironment(
-            clock: fakes.clock, log: fakes.log, network: fakes.network, power: fakes.power, credentials: fakes.credentials,
+            clock: fakes.clock, log: fakes.log, network: hostNetwork ?? fakes.network, power: hostPower ?? fakes.power, credentials: fakes.credentials,
             settingsFile: settingsFile, accountValidator: { [validator = fakes.validator] _ in validator },
             courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
             syncRunner: { [runner] _ in runner })
@@ -75,8 +81,10 @@ final class ShimHarness: @unchecked Sendable {
         let handle = try #require(engineHandle(engine))
         let recorder = EventRecorder()
         let gate = handle.gate
+        let ended = runsEnded.continuation
         handle.engine.setObserver { event, generation in
             gate.deliver(event, generation)
+            if event == .runEnded { ended.yield() }
             recorder.record(event, generation)
         }
         return recorder
@@ -116,6 +124,13 @@ final class MemoryCourseScopes: CourseScopeStore, @unchecked Sendable {
     func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool { true }
     func scopes(rootID: UUID) async throws -> [SyncScope] { lock.withLock { (rows[rootID]?.values).map(Array.init) ?? [] } }
     func upsertScope(_ scope: SyncScope) async throws { lock.withLock { rows[scope.rootID, default: [:]][scope.courseID] = scope } }
+    func disableScopes(rootID: UUID) async throws {
+        lock.withLock {
+            rows[rootID] = rows[rootID]?.mapValues {
+                SyncScope(rootID: $0.rootID, courseID: $0.courseID, displayName: $0.displayName, localFolder: $0.localFolder, enabled: false)
+            }
+        }
+    }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {}
     func hasPendingFolderRename(rootID: UUID) async -> Bool { false }
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { root }

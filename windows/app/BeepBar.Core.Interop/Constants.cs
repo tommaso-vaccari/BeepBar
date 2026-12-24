@@ -24,6 +24,9 @@ public static class Model
 /// <summary>BEEPBAR_LAYOUT_*.</summary>
 public enum LayoutChoice { Webeep = 0, Module = 1, Week = 2 }
 
+/// <summary>The settings the engine takes as a number; a switch is 0 or 1.</summary>
+public enum EngineSetting { AutoSync, AutoSyncMinutes, DataSaver, Notifications, OnboardingCompleted, AgentAccess }
+
 /// <summary>Event ids passed to the observer.</summary>
 public static class EngineEventKind
 {

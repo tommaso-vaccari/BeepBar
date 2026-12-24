@@ -52,8 +52,29 @@ static int wait_for_event(seen_t *seen, int32_t event) {
     return 0;
 }
 
+/* One agent CLI command: what its callback received. */
+typedef struct {
+    int calls;
+    int32_t exit_code;
+    char json[512];
+} reply_t;
+static void on_reply(void *context, int32_t exit_code, const char *json) {
+    reply_t *reply = (reply_t *)context;
+    reply->exit_code = exit_code;
+    strncpy(reply->json, json, sizeof(reply->json) - 1);
+    __atomic_add_fetch(&reply->calls, 1, __ATOMIC_RELEASE);
+}
+static int wait_for_reply(reply_t *reply) {
+    for (int i = 0; i < 1000; ++i) {
+        if (__atomic_load_n(&reply->calls, __ATOMIC_ACQUIRE) == 1) return 1;
+        pause_short();
+    }
+    return 0;
+}
+
 /* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
 static void *const exported[] = {
+    (void *)beepbar_cli_execute, (void *)beepbar_settings_set_agent_access,
     (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
@@ -83,9 +104,9 @@ static int escape_path(char *out, size_t cap, const char *in) {
 int main(int argc, char **argv) {
     CHECK(argc == 3);
     CHECK(exported[0] != NULL);
-    /* 0.2 = (0 << 16) | 2, and the shell and DLL agree. */
+    /* 0.3 = (0 << 16) | 3, and the shell and DLL agree. */
     CHECK(beepbar_abi_version() == BEEPBAR_ABI_VERSION);
-    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 2u));
+    CHECK(BEEPBAR_ABI_VERSION == ((0u << 16) | 3u));
 
     /* Config rejections are portable: they come before any platform work. */
     int32_t status = -999;
@@ -129,7 +150,14 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_engine_read(engine, 99, 0, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 0, &json) == BEEPBAR_E_INVALID_ARGUMENT && json == NULL);
-    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PENDING_CHOICES, 0, &json) == BEEPBAR_E_UNSUPPORTED && json == NULL);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 1, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
+    const int32_t presentation[] = {BEEPBAR_MODEL_HOME, BEEPBAR_MODEL_NEWS, BEEPBAR_MODEL_TRAY, BEEPBAR_MODEL_TOUR};
+    for (size_t i = 0; i < sizeof presentation / sizeof presentation[0]; ++i) {
+        CHECK(beepbar_engine_read(engine, presentation[i], 0, &json) == BEEPBAR_OK && json != NULL);
+        CHECK(strstr(json, "\"schemaVersion\":1") != NULL);
+        beepbar_string_free(json);
+    }
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK && json != NULL);
     CHECK(strstr(json, "\"schemaVersion\":1") != NULL && strstr(json, "\"language\":\"it\"") != NULL);
     beepbar_string_free(json);
@@ -152,14 +180,46 @@ int main(int argc, char **argv) {
     CHECK(beepbar_course_set_enabled(engine, 1, 1) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_course_rename_folder(engine, 1, "..") == BEEPBAR_E_INVALID_ARGUMENT);
 
+    /* Sync runs: none can start without an account, and cancelling nothing is OK. */
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_SYNC_STATUS, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"phase\":\"loginRequired\"") != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_sync_start(engine, 2, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_engine_sync_cancel(engine) == BEEPBAR_OK);
+
+    /* Notifications: nothing is pending on a new data directory, so no id above 0 can be acknowledged. */
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_NOTIFICATIONS, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"lastId\":0") != NULL && strstr(json, "\"items\":[]") != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_notifications_ack(NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_OK);
+
+    /* Settings: arguments are checked before anything is queued. */
+    CHECK(beepbar_settings_set_data_saver(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_auto_sync_interval(engine, 45) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_language(engine, "fr") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_moodle_site(engine, "nowhere") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_data_saver(engine, 0) == BEEPBAR_OK); /* already off: no SETTINGS event before SHUTDOWN_READY */
+
     /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_settings_set_data_saver(engine, 1) == BEEPBAR_E_UNSUPPORTED);
-    CHECK(beepbar_engine_sync_start(engine, BEEPBAR_SCOPE_ALL, 0) == BEEPBAR_E_UNSUPPORTED);
+    CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_UNSUPPORTED);
+
+    /* Host reports. No account or folder here, so no schedule is wanted and a tick is refused. */
+    CHECK(beepbar_host_tick(NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_tick(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_host_set_network(engine, 2, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_network(engine, 1, 1) == BEEPBAR_OK);
+    CHECK(beepbar_host_set_power(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_power(engine, 1) == BEEPBAR_OK);
 
     /* Clean shutdown: accepted once, then E_STATE; SHUTDOWN_READY is the last event; reads keep working. */
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_OK);
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_E_STATE);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     /* Returns only once the callback has returned, so its results are complete. */
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);
@@ -180,7 +240,36 @@ int main(int argc, char **argv) {
         pause_short();
     }
     CHECK(again != NULL && status == BEEPBAR_OK);
+    /* Agent CLI: off until the typed setter turns it on; arguments are checked before any callback. */
+    reply_t off = {0}, unknown = {0}, signed_out = {0};
+    CHECK(beepbar_cli_execute(again, NULL, on_reply, &off) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_cli_execute(again, "[]", NULL, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &off) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&off));
+    CHECK(off.exit_code == 1 && strstr(off.json, "\"agent_access_disabled\"") != NULL);
+    CHECK(beepbar_settings_set_agent_access(again, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_access(again, 1) == BEEPBAR_OK);
+    int allowed = 0;
+    for (int i = 0; i < 1000 && !allowed; ++i) {
+        CHECK(beepbar_engine_read(again, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
+        allowed = strstr(json, "\"agentAccess\":true") != NULL;
+        beepbar_string_free(json);
+        if (!allowed) pause_short();
+    }
+    CHECK(allowed);
+    CHECK(beepbar_cli_execute(again, "[\"settings\",\"set\",\"agent-access\",\"false\"]", on_reply, &unknown) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&unknown));
+    CHECK(unknown.exit_code == 2 && strstr(unknown.json, "\"invalid_arguments\"") != NULL);
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &signed_out) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&signed_out));
+    CHECK(signed_out.exit_code == 1 && strstr(signed_out.json, "\"sign_in_expired\"") != NULL);
+    CHECK(beepbar_settings_set_agent_access(again, 0) == BEEPBAR_OK);
+
+    /* destroy returns only after the callback of a command in flight: answered or cancelled, once. */
+    reply_t last = {0};
+    CHECK(beepbar_cli_execute(again, "[\"operations\"]", on_reply, &last) == BEEPBAR_OK);
     beepbar_engine_destroy(again);
+    CHECK(__atomic_load_n(&last.calls, __ATOMIC_ACQUIRE) == 1);
     return 0;
 #endif
 }

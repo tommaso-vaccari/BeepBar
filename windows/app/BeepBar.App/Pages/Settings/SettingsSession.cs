@@ -6,10 +6,14 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
-internal enum SettingsTab { General, Look, Account }
+internal enum SettingsTab { General, Look, Sync, Account, Advanced }
 
 /// <summary>What this computer keeps by itself, without the engine.</summary>
-internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette);
+internal sealed record SettingsOptions(LoginItemStatus Login, bool CanChangeLogin, PanelPreferences Panel, ShellTheme Theme, Palette Palette, CustomPalette? Custom = null);
+
+/// <param name="CanCheck">False in a development build, which never updates itself, and without WinSparkle.</param>
+/// <param name="LastCheck">Null when it never checked.</param>
+internal sealed record UpdateStatus(string Version, bool CanCheck, bool IsAutomatic, DateTimeOffset? LastCheck);
 
 /// <summary>What the page asks the app for.</summary>
 internal sealed class SettingsHost
@@ -19,25 +23,42 @@ internal sealed class SettingsHost
     public required Action<PanelPreferences> SetPanel { get; init; }
     public required Action<ShellTheme> SetTheme { get; init; }
     public required Action<Palette> SetPalette { get; init; }
+    /// <summary>Saves the user's own palette and uses it.</summary>
+    public required Action<CustomPalette> SaveCustom { get; init; }
     public required Action ShowFolder { get; init; }
     /// <summary>Null when the user cancels.</summary>
     public required Func<Task<string?>> PickFolder { get; init; }
     public required Action OpenWindowsStartup { get; init; }
+    /// <summary>Windows does not show the notifications of BeepBar.</summary>
+    public required Func<Task<bool>> NotificationsBlocked { get; init; }
+    public required Action OpenWindowsNotifications { get; init; }
     public required Action<MoodleSite> SignIn { get; init; }
+    public required Func<UpdateStatus> Updates { get; init; }
+    public required Action CheckForUpdates { get; init; }
+    public required Action<bool> SetAutomaticUpdates { get; init; }
 }
 
 /// <param name="SignIn">What the button to sign in says, null when there is nothing to sign in to.</param>
 internal sealed record SettingsAccount(string Platform, string Name, string Detail, AccountState State, bool IsBusy, string? SignIn, bool CanSignOut);
 
+/// <param name="Minutes">Between two checks, 0 for never.</param>
+/// <param name="Courses">How many are synced, or why the list cannot be read again now.</param>
+internal sealed record SettingsSync(int Minutes, bool DataSaver, bool Notifications, bool NotificationsBlocked, string LastSync, string Courses, bool CanRefresh);
+
+/// <param name="Detail">When it last checked, or why it never does.</param>
+internal sealed record SettingsUpdates(string Version, string Detail, bool CanCheck, bool IsAutomatic);
+
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
+/// <param name="Language">Null while the engine does not say.</param>
+/// <param name="Agents">If beepbar-cli.exe may command BeepBar. Null while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsAccount? Account);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents = null);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="home">The user's own folder, which says nothing in a path.</param>
-internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string> text, SettingsHost host, string home)
+internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, SettingsHost host, string home)
 {
     private Action<SettingsPage>? _draw;
     private SettingsPage? _shown;
@@ -46,7 +67,9 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     /// <summary>The last folder the user picked, what its command answered if not OK, and the reason of the engine that was already seen.</summary>
     private string? _picked, _notTaken, _seen;
     private MoodleSite _site = MoodleSite.With(null);
-    private bool _loginFailed, _signOutHeld, _signInFailed, _picking;
+    private bool _loginFailed, _signOutHeld, _signInFailed, _picking, _blocked, _refreshHeld;
+    private SyncStatusPhase? _phase;
+    private string Text(string key) => text[key];
 
     /// <summary>This window has the keyboard.</summary>
     public bool IsActive { get; private set; } = true;
@@ -67,10 +90,18 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
     public void Published(int kind)
     {
-        if (_draw is null || kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
+        if (_draw is null) return;
+        if (kind == EngineEventKind.SyncStatus && Tab == SettingsTab.Sync)
+        {
+            // Published many times in a run: the page only shows whether there is one, and when the last one was.
+            if (Read<SyncStatusModel>()?.Phase != _phase) Refresh();
+            return;
+        }
+        if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;
         if (kind == EngineEventKind.Account) _signInFailed = false;
+        if (kind is EngineEventKind.Courses or EngineEventKind.RunEnded) _refreshHeld = false;
         ReadRoot();
         Refresh();
     }
@@ -82,12 +113,24 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         if (!active) return;
         _loginFailed = false;
         Refresh();
+        AskWindows();
     }
 
     public void Show(SettingsTab tab)
     {
-        (Tab, _loginFailed, _signOutHeld, _signInFailed) = (tab, false, false, false);
+        (Tab, _loginFailed, _signOutHeld, _signInFailed, _refreshHeld) = (tab, false, false, false, false);
         ForgetPick();
+        Refresh();
+        AskWindows();
+    }
+
+    /// <summary>Windows may answer late: the page is drawn before, and again if notifications are blocked.</summary>
+    private async void AskWindows()
+    {
+        if (_draw is null || Tab != SettingsTab.Sync) return;
+        bool blocked = await host.NotificationsBlocked();
+        if (blocked == _blocked) return;
+        _blocked = blocked;
         Refresh();
     }
 
@@ -97,9 +140,19 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         Refresh();
     }
 
+    /// <summary>The engine publishes it, and the app makes its window again.</summary>
+    public void SetLanguage(SettingsLanguage language)
+    {
+        bool taken = engine()?.SetLanguage(language == SettingsLanguage.It ? "it" : "en") == Status.Ok;
+        if (_shown is { } page) _draw?.Invoke(_shown = taken ? page with { Language = language } : page); // as Set below
+    }
+
     public void SetPanel(PanelPreferences panel) => Do(() => host.SetPanel(panel));
     public void SetTheme(ShellTheme theme) => Do(() => host.SetTheme(theme));
     public void SetPalette(Palette palette) => Do(() => host.SetPalette(palette));
+    public void SaveCustom(CustomPalette custom) => Do(() => host.SaveCustom(custom));
+    public void SetAutomaticUpdates(bool isAutomatic) => Do(() => host.SetAutomaticUpdates(isAutomatic));
+    public void CheckForUpdates() => host.CheckForUpdates();
     public void ShowFolder() => host.ShowFolder();
 
     /// <summary>From the panel too. The engine publishes the folder, or why it cannot be used.</summary>
@@ -147,6 +200,39 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     }
 
     public void OpenWindowsStartup() => host.OpenWindowsStartup();
+    public void OpenWindowsNotifications() => host.OpenWindowsNotifications();
+
+    /// <param name="minutes">0 turns the automatic sync off and keeps the interval for the next time, as on the Mac.</param>
+    public void SetMinutes(int minutes)
+    {
+        if (minutes <= 0 || Set(EngineSetting.AutoSyncMinutes, minutes, sync => sync)) Set(EngineSetting.AutoSync, minutes > 0 ? 1 : 0, sync => sync with { Minutes = minutes });
+    }
+
+    public void SetDataSaver(bool on) => Set(EngineSetting.DataSaver, on ? 1 : 0, sync => sync with { DataSaver = on });
+    public void SetNotifications(bool on) => Set(EngineSetting.Notifications, on ? 1 : 0, sync => sync with { Notifications = on, NotificationsBlocked = on && _blocked });
+
+    /// <summary>
+    /// The page shows what the engine took at once: SETTINGS comes later, and a second change before it is one from the first.
+    /// What the engine refuses is drawn back, because the control already shows it.
+    /// </summary>
+    private bool Set(EngineSetting setting, int value, Func<SettingsSync, SettingsSync> change)
+    {
+        bool taken = engine()?.Set(setting, value) == Status.Ok;
+        if (_shown is { Sync: { } sync } page) _draw?.Invoke(_shown = taken ? page with { Sync = change(sync) } : page);
+        return taken;
+    }
+
+    public void SetAgents(bool on)
+    {
+        bool taken = engine()?.Set(EngineSetting.AgentAccess, on ? 1 : 0) == Status.Ok;
+        if (_shown is { } page) _draw?.Invoke(_shown = taken ? page with { Agents = on } : page);
+    }
+
+    public void RefreshCourses()
+    {
+        _refreshHeld = engine()?.RefreshCourses() != Status.Ok;
+        if (_refreshHeld) Refresh();
+    }
 
     private void Do(Action change)
     {
@@ -161,7 +247,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), text(detail), needsWindows, Tab == SettingsTab.Account ? ReadAccount() : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -178,10 +264,41 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
     }
 
     private string FolderDetail() =>
-        _notTaken == FolderBusy ? text(FolderBusy)
+        _notTaken == FolderBusy ? Text(FolderBusy)
         // The row is titled with the folder in use: a refusal names the other one.
-        : (_notTaken is { } key ? text(key) : _rootError != _seen ? _rootError : null) is { Length: > 0 } reason ? PickRefused ? $"{_picked}: {reason}" : reason
-        : text(_root is { Length: > 0 } ? "SettingsFolderDetail" : "beepbar_will_create_a_subfolder_for_each_enabled_09ef28");
+        : (_notTaken is { } key ? Text(key) : _rootError != _seen ? _rootError : null) is { Length: > 0 } reason ? PickRefused ? $"{_picked}: {reason}" : reason
+        : Text(_root is { Length: > 0 } ? "SettingsFolderDetail" : "beepbar_will_create_a_subfolder_for_each_enabled_09ef28");
+
+    private T? Read<T>() where T : class, IReadModel
+    {
+        T? model = null;
+        try { engine()?.Read(0, out model); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        return model;
+    }
+
+    private SettingsUpdates ReadUpdates()
+    {
+        var (version, canCheck, isAutomatic, last) = host.Updates();
+        return new(version, !canCheck ? Text("SettingsUpdatesNone") : last is { } at ? text.Format("SettingsUpdatesChecked", text.At(at)) : Text("SettingsUpdatesNever"), canCheck, canCheck && isAutomatic);
+    }
+
+    private SettingsSync ReadSync()
+    {
+        var (settings, courses) = (Read<SettingsModel>(), Read<CoursesModel>());
+        _phase = Read<SyncStatusModel>()?.Phase;
+        string? held = Read<AccountModel>()?.State != AccountState.Connected ? "sign_in_under_account_to_refresh_courses_7f201d"
+            : courses?.RecoveryBlocked == true ? "complete_local_recovery_before_refreshing_course_96ba0a"
+            : courses?.IsLoading == true ? "refreshing_courses_af07b7"
+            : _phase is SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling ? "wait_for_sync_to_finish_before_refreshing_course_e2fa5a" : null;
+        int all = courses?.Courses.Length ?? 0, synced = courses?.Courses.Count(course => course.IsEnabled) ?? 0;
+        string list = held is not null ? Text(held) : _refreshHeld ? Text(FolderBusy) : courses?.LoadError is { Length: > 0 } error ? error : text.Format("synced_not_turn_a_course_off_or_on_with_a_right_a21455", synced, all - synced);
+        string last = Read<TrayModel>()?.LastSyncAt is not { } at ? Text("not_synced_yet_a749df") + "."
+            : text.IsToday(at) ? text.Format("last_sync_today_at_7f54b7", text.Clock(at))
+            : text.Format("last_sync_on_at_594099", text.ShortDay(text.Local(at).DateTime), text.Clock(at));
+        return new(settings?.AutoSync is { Enabled: true } auto ? (int)auto.IntervalMinutes : 0, settings?.DataSaver == true, settings?.NotificationsEnabled == true,
+            settings?.NotificationsEnabled == true && _blocked, $"{last} {Text("SettingsSyncShortcut")}", list, held is null);
+    }
 
     private SettingsAccount ReadAccount()
     {
@@ -190,13 +307,13 @@ internal sealed class SettingsSession(Func<Engine?> engine, Func<string, string>
         catch (JsonException error) { Debug.WriteLine(error); }
         var state = account?.State ?? AccountState.NotConnected;
         bool busy = account?.IsAuthenticating == true;
-        string detail = busy ? text("signing_in_d218b2")
-            : _signOutHeld ? text("wait_for_sync_to_finish_before_signing_out_b8e75b")
-            : _signInFailed ? text("SettingsSignInFailed")
+        string detail = busy ? Text("signing_in_d218b2")
+            : _signOutHeld ? Text("wait_for_sync_to_finish_before_signing_out_b8e75b")
+            : _signInFailed ? Text("SettingsSignInFailed")
             : account?.Feedback is { Length: > 0 } feedback ? feedback // always something that went wrong, a sign-out included
-            : text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });
+            : Text(state switch { AccountState.Connected => "connected_726f71", AccountState.Expired => "sign_in_expired_dd5e20", _ => "no_account_connected_2b935b" });
         string name = state == AccountState.NotConnected ? _site.Name : account?.DisplayName is { Length: > 0 } user ? user : _site.Platform;
-        string? signIn = state switch { AccountState.Connected => null, AccountState.Expired => text("sign_in_again_3f7896"), _ => text("sign_in_30c4f4") };
+        string? signIn = state switch { AccountState.Connected => null, AccountState.Expired => Text("sign_in_again_3f7896"), _ => Text("sign_in_30c4f4") };
         return new(_site.Platform, name, detail, state, busy, signIn, state != AccountState.NotConnected);
     }
 

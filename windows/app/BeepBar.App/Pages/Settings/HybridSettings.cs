@@ -33,8 +33,7 @@ internal sealed partial class HomePreview
     private static async Task<SettingsModel?> ReadLiveSettings(string language)
     {
         var native = new BeepbarNative();
-        const uint settingsAbi = 2;
-        if (!AbiCheck.IsCompatible(settingsAbi, native.AbiVersion())) return null;
+        if (!AbiCheck.IsCompatible(AbiCheck.Expected, native.AbiVersion())) return null;
 
         string appDataDir = Environment.GetEnvironmentVariable("BEEPBAR_TEST_APP_DATA_DIR")
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeepBar");

@@ -85,7 +85,7 @@
   <data name="HybridSettingsReadOnly" xml:space="preserve"><value>Dal Core di BeepBar · Sola lettura</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsSchedule" xml:space="preserve"><value>Quando sincronizzare</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsSetup" xml:space="preserve"><value>Configurazione iniziale</value><comment>Settings preview with live Core values</comment></data>
-  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.</value><comment>Settings preview with live Core values</comment></data>
+  <data name="HybridSettingsUnavailable" xml:space="preserve"><value>Impostazioni non disponibili. Verifica che la DLL Core 0.3 e le sue dipendenze siano nella cartella dell’app.</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsUnset" xml:space="preserve"><value>Non configurato</value><comment>Settings preview with live Core values</comment></data>
   <data name="HybridSettingsYes" xml:space="preserve"><value>Sì</value><comment>Settings preview with live Core values</comment></data>
   <data name="KeyDelete" xml:space="preserve"><value>Canc</value><comment>Key cap</comment></data>
@@ -104,8 +104,11 @@
   <data name="NewsReuploaded" xml:space="preserve"><value>Su {0} è stato ricaricato in un’altra cartella. La tua copia è modificata. Prima di spostarla nel Cestino o sostituire quella nuova, BeepBar verifica che il download sia disponibile.</value><comment>{0=platform} What's New, pending choice; the read model does not say which folder</comment></data>
   <data name="NotificationIgnore" xml:space="preserve"><value>Ignora</value><comment>Notification of new files: the button that closes it</comment></data>
   <data name="NotificationLater" xml:space="preserve"><value>Più tardi</value><comment>Notification of a choice to make: the button that closes it</comment></data>
-  <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
-  <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.</value><comment>Windows first-run account board</comment></data>
+  <data name="OnboardingFolderHasFiles" xml:space="preserve"><value>Questa cartella contiene già dei file. Se non è una cartella di BeepBar, scegline una vuota: in una con altri file BeepBar non sincronizza.</value><comment>First run: the engine does not take a folder with files that are not its own (#621)</comment></data>
+  <data name="OnboardingGuideConflict" xml:space="preserve"><value>Se un file cambia sia sul tuo PC sia su {0}, lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.</value><comment>{0=WeBeep or Moodle} How BeepBar works; the Mac says Mac</comment></data>
+  <data name="OnboardingGuideTray" xml:space="preserve"><value>Nativo e leggero: vive nell'area di notifica, senza appesantire il PC.</value><comment>How BeepBar works; the Mac says menu bar</comment></data>
+  <data name="OnboardingMoodleAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del tuo ateneo. L'accesso resta su questo PC, cifrato da Windows.</value><comment>Windows first-run account board for a Moodle area</comment></data>
+  <data name="OnboardingPolimiAccountWindows" xml:space="preserve"><value>Accedi una volta con le credenziali del Politecnico. L'accesso resta su questo PC, cifrato da Windows.</value><comment>Windows first-run account board</comment></data>
   <data name="OnboardingPreviewAccount" xml:space="preserve"><value>Collega account di prova</value><comment>Confirmation for the first-run account fixture</comment></data>
   <data name="OnboardingPreviewAccountNote" xml:space="preserve"><value>L’anteprima usa un account di prova. Non servono credenziali.</value><comment>Makes the fixture boundary visible before sign-in</comment></data>
   <data name="OnboardingPreviewFolderNote" xml:space="preserve"><value>Scegli una cartella di esempio per l’anteprima.</value><comment>The first-run fixture does not touch the user's filesystem</comment></data>
@@ -117,12 +120,29 @@
   <data name="OrganizeMoving_other" xml:space="preserve"><value>Sposto {0} file di {1} nelle nuove cartelle.</value><comment>Organize folders, step 3, as on the Mac; {0=files; 1=course}</comment></data>
   <data name="OrganizeRestoreLayout" xml:space="preserve"><value>Ripristina il layout di WeBeep…</value><comment>Course page, menu «…»: named by the last step of Organize folders</comment></data>
   <data name="OrganizeStep" xml:space="preserve"><value>Passaggio {0} di 4: {1}</value><comment>Organize folders, said by Narrator at each step; {0=step number; 1=step name}</comment></data>
+  <data name="PaletteAccentDetail" xml:space="preserve"><value>Pulsanti, selezione e interruttori. Il blu resta riservato a «Nuovo».</value><comment>Board WinPaletteCustom</comment></data>
+  <data name="PaletteBoth" xml:space="preserve"><value>Serve una correzione</value><comment>Board WinPaletteCustomWarn</comment></data>
+  <data name="PaletteBothDetail" xml:space="preserve"><value>Il testo sui pulsanti avrebbe contrasto {0}:1 (ne servono {1}:1) e il colore somiglia troppo al blu di «Nuovo».</value><comment>{0=ratio, 1=needed} Board WinPaletteCustomWarn</comment></data>
+  <data name="PaletteCustomDetail" xml:space="preserve"><value>Scegli accento, neutri e sfondo.</value><comment>Board WinSettingsAspetto</comment></data>
+  <data name="PaletteIntensity" xml:space="preserve"><value>Intensità dello sfondo</value><comment>Palette editor: spoken name of the slider</comment></data>
+  <data name="PaletteLow" xml:space="preserve"><value>Contrasto troppo basso</value><comment>Palette editor</comment></data>
+  <data name="PaletteLowDetail" xml:space="preserve"><value>Il testo sui pulsanti avrebbe contrasto {0}:1; ne servono almeno {1}:1. Salva resta disattivato finché non correggi.</value><comment>{0=ratio, 1=needed} Palette editor</comment></data>
+  <data name="PaletteMinimum" xml:space="preserve"><value>contrasto minimo {0} : 1</value><comment>{0=ratio} Board WinPaletteCustom</comment></data>
+  <data name="PaletteName" xml:space="preserve"><value>La mia palette</value><comment>Name of the user's palette until they write one</comment></data>
+  <data name="PaletteNear" xml:space="preserve"><value>Troppo vicino al blu di «Nuovo»</value><comment>Palette editor</comment></data>
+  <data name="PaletteNearDetail" xml:space="preserve"><value>Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.</value><comment>Palette editor</comment></data>
+  <data name="PaletteSaturation" xml:space="preserve"><value>Saturazione dei colori dei corsi</value><comment>Palette editor: spoken name of the slider</comment></data>
+  <data name="PaletteShowColours" xml:space="preserve"><value>Visualizza colori</value><comment>Board WinPaletteColorPicker: opens the color picker</comment></data>
+  <data name="SettingsAgents" xml:space="preserve"><value>Consenti agli agenti</value><comment>Settings, Advanced: the switch of #594</comment></data>
+  <data name="SettingsAgentsDetail" xml:space="preserve"><value>Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, sincronizzarli e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.</value><comment>Settings, Advanced: under the switch</comment></data>
+  <data name="SettingsCommandLine" xml:space="preserve"><value>Riga di comando</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Resta nell’area di notifica e controlla le novità.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginFailed" xml:space="preserve"><value>Non è stato possibile cambiare l’avvio al login.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginNotInstalled" xml:space="preserve"><value>Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginOffInWindows" xml:space="preserve"><value>È disattivata in Impostazioni di Windows, dove puoi riattivarla.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
+  <data name="SettingsNotificationsBlocked" xml:space="preserve"><value>Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.</value><comment>Settings, Sync, under Notifications when Windows does not show them</comment></data>
   <data name="SettingsOpenWindows" xml:space="preserve"><value>Apri Impostazioni di Windows</value><comment>Settings, General</comment></data>
   <data name="SettingsPaletteAurora" xml:space="preserve"><value>Pastelli lilla, pesca e menta</value><comment>Settings, Appearance</comment></data>
   <data name="SettingsPaletteClassica" xml:space="preserve"><value>Grafite sobrio, come Windows</value><comment>Settings, Appearance</comment></data>
@@ -135,7 +155,11 @@
   <data name="SettingsSignOutDetail" xml:space="preserve"><value>Il token salvato viene eliminato da questo PC. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul PC.</value><comment>The Mac's sign-out confirmation, with PC instead of Mac</comment></data>
   <data name="SettingsStartup" xml:space="preserve"><value>Avvio</value><comment>Settings, General</comment></data>
   <data name="SettingsStartupPreview" xml:space="preserve"><value>Anteprima di avvio</value><comment>Settings preview with live Core values</comment></data>
+  <data name="SettingsSyncShortcut" xml:space="preserve"><value>Sincronizza ora con Ctrl+R.</value><comment>Settings, Sync, after when the last sync was</comment></data>
   <data name="SettingsThemeDetail" xml:space="preserve"><value>Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.</value><comment>Settings, Appearance</comment></data>
+  <data name="SettingsUpdatesChecked" xml:space="preserve"><value>Ultimo controllo {0}.</value><comment>Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»</comment></data>
+  <data name="SettingsUpdatesNever" xml:space="preserve"><value>Nessun controllo finora.</value><comment>Settings, Advanced, under the version</comment></data>
+  <data name="SettingsUpdatesNone" xml:space="preserve"><value>Questa copia non si aggiorna da sola.</value><comment>Settings, Advanced, under the version</comment></data>
   <data name="ShellFileRange" xml:space="preserve"><value>Intervallo di file</value><comment>Shortcuts, selecting files with Shift</comment></data>
   <data name="ShellGoTo" xml:space="preserve"><value>Vai a</value><comment>View menu</comment></data>
   <data name="ShellNoCourse" xml:space="preserve"><value>Nessun corso trovato</value><comment>Main window, search</comment></data>

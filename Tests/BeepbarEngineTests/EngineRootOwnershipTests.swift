@@ -605,6 +605,19 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID != nil)
     }
 
+    /// Its drive or its cloud service changed meanwhile: only another folder helps, not another try.
+    @Test func aFolderChosenWhileSignedOutAndRefusedAtSignInIsUnusable() async throws {
+        let install = try await Install.make(token: nil)
+        defer { install.remove() }
+        let empty = try folder("later")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let app = await start(install)
+        await app.choose(empty)
+        install.access.refuse(empty.path, as: .cloud)
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .unusable && app.snapshot.settings.rootID == nil)
+    }
+
     // MARK: Offline restart
 
     @Test func anOfflineRestartShowsFolderNamesOnlyForTheSameSignIn() async throws {

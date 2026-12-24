@@ -101,24 +101,19 @@ import Testing
     /// error. No crash is needed. That row used to stay unresolved at the next launch and block
     /// every sync behind "Intervento richiesto"; recovery now drops it and the next sync installs
     /// the file as usual.
-    #if os(Windows)
-    @Test(.disabled("NTFS directories ignore POSIX 0o555; needs a Windows FileStore install hook (#509)"))
-    #else
-    @Test
-    #endif
-    func installFailingAfterItWasJournaledDoesNotBlockLaterSyncs() async throws {
+    @Test func installFailingAfterItWasJournaledDoesNotBlockLaterSyncs() async throws {
         let fixture = try await Fixture(remoteData: Data("base".utf8))
         defer { fixture.remove() }
         let course = fixture.destination.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: course, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: course.path)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: course.path) }
+        try setWritable(course, false)
+        defer { try? setWritable(course, true) }
         let engine = fixture.engine()
         await #expect(throws: (any Error).self) {
             _ = try await engine.sync(file: fixture.file(revision: "1"), destination: fixture.path, token: "token")
         }
         #expect(try await fixture.database.pendingOperations().count == 1, "precondition: the install failed after journaling")
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: course.path)
+        try setWritable(course, true)
 
         let report = try await RecoveryCoordinator(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.store).recover()
 

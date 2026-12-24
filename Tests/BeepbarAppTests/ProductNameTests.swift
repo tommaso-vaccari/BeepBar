@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BeepbarApp
+import BeepbarEngine
 
 /// Issue #56: the product is spelled `BeepBar` in everything the user reads, while every name that
 /// existing installs already depend on keeps the old `Beepbar` spelling.

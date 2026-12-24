@@ -39,6 +39,8 @@ import Foundation
         var database: LazySyncDatabase?
         /// `nil`: the saved course list beside the database.
         var courseListCache: CourseListSnapshotStore?
+        /// The adapters of the lecture recordings; `nil`: the engine answers `.unsupported`, and reads and writes nothing of them.
+        var recordings: RecordingsPlatform?
     }
 
     /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
@@ -412,6 +414,7 @@ import Foundation
             courseListCache: dependencies.courseListCache ?? CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
             syncRunner: dependencies.syncRunner ?? runner,
             materials: services.materials(fileStore: dependencies.materialsFileStore), courseFolders: { services.folders(apiClient: clients.api($0)) },
+            recordings: dependencies.recordings,
             priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }),
             // The system scheduler retries on the Mac: no resident network monitor.
             watchesNetworkForSchedule: false)

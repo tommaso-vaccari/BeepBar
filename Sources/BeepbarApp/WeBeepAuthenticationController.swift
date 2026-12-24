@@ -737,6 +737,10 @@ enum AccountState: Equatable {
         var dependencies = EngineHost.Dependencies(defaults: AppPreferences.defaults, applicationSupport: applicationSupport)
         dependencies.gate = gate
         dependencies.database = database
+        // The address in the WeBeep profile, for the Webex sign-in. Never logged.
+        dependencies.recordings = .mac(store: .standard) { user, token in
+            (try? await WeBeepAPIClient(policy: MoodleSite.polimi.serverPolicy).fetchOwnEmail(userID: user, token: token)) ?? nil
+        }
         // Resolved once here (a path lookup, no file is touched): the store calls it off the main
         // actor, where the preview flags can't be read.
         let courseListFolder = AppPreferences.courseListDirectory()

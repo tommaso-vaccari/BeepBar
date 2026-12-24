@@ -145,6 +145,10 @@ internal static partial class ParityHarness
         ["WinPaletteCustomDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
         ["WinPaletteCustomWarn"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico)),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
+        ["EnrolQuestion"] = Shell(state: "WinHome", enrol: EnrolmentCheck.Request),
+        ["EnrolQuestionDark"] = Shell(dark: true, state: "WinHome", enrol: EnrolmentCheck.Request),
+        ["EnrolOnSite"] = Shell(state: "WinHome", enrol: EnrolmentCheck.Request with { KeyRequired = false, OnSite = true }),
+        ["EnrolLongNames"] = Shell(dark: true, state: "WinHome", enrol: EnrolmentCheck.Longest),
         ["WinOnboarding1"] = Onboarding(1),
         ["WinOnboarding2"] = Onboarding(2),
         ["WinOnboarding3"] = Onboarding(3),
@@ -176,7 +180,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -216,7 +220,8 @@ internal static partial class ParityHarness
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
         var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
         var folder = new FolderSession(() => context.Engine, context.Text, () => { }, () => { });
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var enrolment = new EnrolmentSession(() => context.Engine, context.Text, () => { });
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -231,6 +236,7 @@ internal static partial class ParityHarness
             folder.WindowShown();
             if (folder.Dialog is null) folder.Ask();
         };
+        if (enrol is not null) question = _ => enrolment.Received(enrol);
         if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
         if (size != LectureSize.Page) context.Ready = () => { view.ResizeLecture(size); view.UpdateLayout(); return Task.CompletedTask; };
         if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
@@ -264,6 +270,7 @@ internal static partial class ParityHarness
         if (size != LectureSize.Page) context.Attach = null; // the screen stays as it is
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
+            : enrol is not null ? new EnrolmentCheck(view, enrolment, enrol, context).RunAsync()
             : stream is not null ? new PlaybackCheck(view, lecture, real!, context).RunAsync()
             : size != LectureSize.Page ? Task.CompletedTask
             : page?.Kind == ShellPageKind.Lesson ? new LectureCheck(view, session, lecture, player, context).RunAsync()

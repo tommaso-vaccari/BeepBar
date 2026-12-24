@@ -128,7 +128,7 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     }
 
     /// The archive recording with this identity, wherever it is known from.
-    func recording(_ identity: String) -> RecmanRecording? {
+    public func recording(_ identity: String) -> RecmanRecording? {
         for listing in listings.values {
             if let found = listing.recordings?.first(where: { RecordingsStudyState.identity($0) == identity }) { return found }
         }
@@ -194,4 +194,6 @@ public enum RecordingsCommand: Sendable, Equatable {
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)
     /// Enhanced audio, for the lecture in the player and the next ones; `nil` turns it off.
     case setAudio(AudioEnhancementKind?)
+    /// The page the Recordings were last on (`RecordingsStudyState.destination`), so it is found again.
+    case setDestination(RecordingsDestination)
 }

@@ -87,6 +87,8 @@ struct RecordingsRuntime {
     var candidate: SessionCandidate?
     /// The open browser has the candidate's cookies and nothing has proved them yet.
     var browserHasCandidate = false
+    /// The bookmarks taken off last, by identity. Forgotten with the account.
+    var unbookmarked: [String: RecordingsStudyState.Bookmark] = [:]
     /// By lesson, what the last tick replaced.
     var undos: [String: TickUndo] = [:]
     /// Refreshes of that kind in a row that Polimi did not answer.
@@ -155,6 +157,7 @@ extension BeepbarEngine {
         recordingsRuntime.cacheLoaded = false
         recordingsRuntime.sessionChecked = false
         recordingsRuntime.undos = [:]
+        recordingsRuntime.unbookmarked = [:]
         recordingsRuntime.candidate = nil // cookies do not outlive the identity
     }
 
@@ -230,6 +233,16 @@ extension BeepbarEngine {
         recordingsRuntime.lookup?.cancel()
         stopRecordingsWork()
         await settleRecordings()
+    }
+
+    /// Returns once the history writes accepted so far have landed, or failed. A screen that disables a tick while
+    /// it is saved waits for this, and not for `settleRecordings`: a list being read can take a minute (#488).
+    public func settleRecordingWrites() async {
+        var last: Task<Void, Never>?
+        while let write = recordingsRuntime.writes, write != last {
+            await write.value
+            last = write
+        }
     }
 
     /// Returns when nothing asked for so far is going on any more.
@@ -450,6 +463,7 @@ extension BeepbarEngine {
         switch command {
         case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion: break
         case .undoDone(let id): return undoDone(id)
+        case .setDestination(let destination): return changeStudy { $0.destination = destination }
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
         case .signIn: return beginRecordingsSignIn()
@@ -1327,10 +1341,18 @@ extension BeepbarEngine {
             lesson.isWatchlisted = on
             return changeAdded { $0.replace(lesson) }
         }
-        guard on else { return changeStudy { $0.bookmarks.removeAll { $0.id == identity } } }
-        guard let recording = state.recordings.recording(identity) else { return .rejected(.notFound) }
-        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? recording.courseCode
-        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(.init(recording: recording, courseName: name)) } }
+        guard on else {
+            // Kept for an «Annulla»: a lesson the archive no longer lists is known only by its bookmark.
+            if let removed = state.recordings.study.bookmarks.first(where: { $0.id == identity }) {
+                if recordingsRuntime.unbookmarked.count >= 20 { recordingsRuntime.unbookmarked = [:] }
+                recordingsRuntime.unbookmarked[identity] = removed
+            }
+            return changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+        }
+        let removed = recordingsRuntime.unbookmarked[identity]
+        guard let recording = state.recordings.recording(identity) ?? removed?.recording else { return .rejected(.notFound) }
+        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? removed?.courseName ?? recording.courseCode
+        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(removed ?? .init(recording: recording, courseName: name)) } }
     }
 
     private func addLesson(link: String, title: String, courseID: Int64?) -> CourseOutcome {

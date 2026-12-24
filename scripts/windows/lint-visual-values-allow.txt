@@ -3,7 +3,7 @@
 #   windows/app/BeepBar.App/Views/Foo.xaml      # whole file
 windows/app/BeepBar.App/Pages/Lecture/LecturePreview.cs:18  # win.css .pfull uses a fixed video matte in all app palettes.
 windows/app/BeepBar.App/Harness/SelfTestPage.cs  # parity.py checks the capture against these exact colours.
-windows/app/BeepBar.App/Pages/Settings/PaletteEditor.cs:204 # turns the colours that the user chooses into those of WinUI
+windows/app/BeepBar.App/Pages/Settings/PaletteEditor.cs:211 # turns the colours that the user chooses into those of WinUI
 windows/app/BeepBar.App/Harness/ParityHarness.cs:147 # the user's palette on the board
 windows/app/BeepBar.App/Harness/ParityHarness.cs:148 # the user's palette on the board
 windows/app/BeepBar.App/Harness/ParityHarness.cs:146 # the user's palette on the board

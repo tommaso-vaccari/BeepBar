@@ -422,7 +422,17 @@ internal static partial class ParityHarness
         window = null;
         string[] args = Environment.GetCommandLineArgs();
         if (Value("--parity") is not { } board || !Pages.TryGetValue(board, out var page)) return false;
-        if (Value("--size") is { } size && page.Width > 900) page = page with { Width = int.Parse(size.Split('x')[0]), Height = int.Parse(size.Split('x')[1]) };
+        if (Value("--size") is { } size)
+        {
+            if (size.Split('x') is not [var w, var h] || !int.TryParse(w, out int width) || !int.TryParse(h, out int height) || width <= 0 || height <= 0)
+            {
+                Console.Error.WriteLine("--size requires WIDTHxHEIGHT.");
+                Environment.ExitCode = 2;
+                Application.Current.Exit();
+                return true;
+            }
+            if (page.Width > 900) page = page with { Width = width, Height = height }; // the boards of a part keep their own size
+        }
         CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("it-IT"); // the numbers of the boards, whatever the region of the computer
         if (Value("--snapshot") is not { } snapshot || !snapshot.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {

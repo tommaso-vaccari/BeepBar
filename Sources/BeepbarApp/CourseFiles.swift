@@ -236,9 +236,13 @@ import Foundation
         guard host.courseMaterialsIdentity == identity else { return }
         apply(host.engineHost.viewState.materials)
         // A course that is not on screen is read again by the request `applyMaterials` just made.
-        await host.engineHost.finishMaterialsReads()
-        guard host.courseMaterialsIdentity == identity else { return }
-        apply(host.engineHost.viewState.materials)
+        // A cancelled action does not wait for it: the read waits for the folder, which a sync may
+        // still hold, and the page would stay busy until the sync ends.
+        if !Task.isCancelled {
+            await host.engineHost.finishMaterialsReads()
+            guard host.courseMaterialsIdentity == identity else { return }
+            apply(host.engineHost.viewState.materials)
+        }
         host.courseMaterialsBusy = mirroredMaterials?.isBusy == true
         host.courseMaterialsProblem = mirroredMaterials?.problem.map { CourseMaterialsFailure($0) }
         // A move, Undo or recovery may have moved an open conflict (#367). Refresh Activity.

@@ -166,10 +166,10 @@ import Foundation
         await wait { $0.materials.loadingCourseID == nil && $0.materials.listingCourseIDs.isEmpty }
     }
 
-    /// Returns once the file action is over and the listing it asked for again has been read.
+    /// Returns once the file action is over; the listing it asked for again can still be under way.
     func finishMaterialsAction() async {
         await settle()
-        await wait { !$0.materials.isBusy && $0.materials.loadingCourseID == nil }
+        await wait { !$0.materials.isBusy }
     }
 
     /// Returns once no journaled folder move is going.

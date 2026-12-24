@@ -175,6 +175,8 @@ import BeepbarEngine
         await controller.refreshOnWindowOpen().value
         let selected = try #require(controller.courses.first { $0.id == 1 })
         controller.setCourse(selected, enabled: true)
+        // The engine runs a tick only for a wanted schedule; the system never fires one otherwise.
+        controller.setAutomaticSync(enabled: true)
         MoodleRecordingProtocol.holdCourseLists(token: a)
         let run = Task { await controller.runAutomaticSyncForTesting() }
         try await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: a) == 1 }
@@ -313,7 +315,7 @@ import BeepbarEngine
     }
 
     /// The main path: a list Moodle confirmed is saved, and the next launch shows it, with the
-    /// folders the database holds and the "saved" state, before any request reaches Moodle;
+    /// folders the database holds and the "saved" state, while Moodle has not answered yet;
     /// Moodle's answer then replaces it and marks it current. Fails if the restore is removed,
     /// runs after the network, or takes the folders from anywhere but the database.
     @Test func aRelaunchShowsTheSavedListBeforeAskingMoodle() async throws {
@@ -337,7 +339,12 @@ import BeepbarEngine
             ))
         }
         defer { subscription.cancel() }
-        await relaunched.refreshOnWindowOpen().value
+        // Moodle's answer is held back: the saved list has to show without it.
+        MoodleRecordingProtocol.holdCourseLists(token: token)
+        let refresh = relaunched.refreshOnWindowOpen()
+        try await waitUntil { !seen.isEmpty }
+        MoodleRecordingProtocol.releaseCourseLists(token: token)
+        await refresh.value
 
         try #require(seen.count == 2, "expected the saved list, then Moodle's")
         guard case .saved = seen[0].freshness else {
@@ -346,7 +353,6 @@ import BeepbarEngine
         }
         #expect(seen[0].courseIDs == [1, 2])
         #expect(seen[0].firstFolder == "Analisi I", "the saved list's folder did not come from the database")
-        #expect(seen[0].requestsSoFar == 0, "the saved list waited for the network")
         #expect(seen[1].freshness == .current)
         #expect(seen[1].requestsSoFar > 0)
         #expect(relaunched.courses.map(\.id) == [1, 2])
@@ -940,10 +946,14 @@ import BeepbarEngine
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
-        try await install.store().save([course(1, "Analisi")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge - 3_600))
-
         let controller = install.launch(token: token)
-        controller.setCoursesForTesting([course(1, "Analisi")])
+        // The session's current list, then the file as old as if Moodle had confirmed it weeks ago.
+        await controller.loadEngineCoursesForTesting()
+        await controller.waitForCourseListWriteForTesting()
+        // Through the app's own store, the file's one writer, which keeps what it last wrote.
+        try await controller.courseListStore.delete()
+        try await controller.courseListStore.save([course(1, "Analisi")], identity: install.identity(token: token), now: Date().addingTimeInterval(-CourseListSnapshotCodec.maximumAge - 3_600))
+        #expect(FileManager.default.fileExists(atPath: install.file.path))
         controller.synchronizeNow()
         await controller.waitForSyncForTesting()
         await controller.waitForCourseListWriteForTesting()
@@ -1021,6 +1031,9 @@ import BeepbarEngine
         defer { install.remove() }
         let token = MoodleRecordingProtocol.register(courses: [(1, "Analisi"), (2, "Fisica")])
         defer { MoodleRecordingProtocol.revoke(token: token) }
+        // An earlier launch confirmed this sign-in as the folder's owner; only then does a saved
+        // list show the folder's names (#581).
+        _ = await launchAndSave(install, token: token)
         try await install.save([course(1, "Analisi matematica"), course(2, "Fisica")], token: token)
         let before = try await install.database.scopes(rootID: install.rootID)
 

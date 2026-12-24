@@ -164,7 +164,16 @@ struct VaultCredentialStore: CredentialStore, @unchecked Sendable {
         assumed = OSAllocatedUnfairLock(initialState: signedInAtLaunch ? "synthetic-launch-token" : nil)
     }
 
+    /// A saved token the vault's backing store did not keep (a test vault whose write does nothing),
+    /// with what that store answered instead. It stands until the store answers something else, as
+    /// the vault's own cache kept it when the vault was the token's only owner.
+    private let unkept = OSAllocatedUnfairLock<(token: String, stored: String?)?>(initialState: nil)
+
     func load() throws -> String? {
+        if let unkept = unkept.withLock({ $0 }) {
+            if (try? vault.readStored(.nonInteractive)) == unkept.stored { return unkept.token }
+            self.unkept.withLock { $0 = nil }
+        }
         do { return try vault.readStored(.nonInteractive) }
         catch CredentialStorageError.absent { return assumed.withLock { $0 } }
         catch CredentialStorageError.corrupt { throw CredentialStoreError.corrupt }
@@ -173,11 +182,14 @@ struct VaultCredentialStore: CredentialStore, @unchecked Sendable {
 
     func save(_ token: String) throws {
         try vault.writeStored(token)
+        let stored = try? vault.readStored(.nonInteractive)
+        unkept.withLock { $0 = stored == token ? nil : (token, stored) }
         assumed.withLock { $0 = nil }
     }
 
     func delete() throws {
         try remove()
+        unkept.withLock { $0 = nil }
         assumed.withLock { $0 = nil }
     }
 }

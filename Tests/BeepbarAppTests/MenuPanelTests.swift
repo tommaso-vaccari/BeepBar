@@ -311,8 +311,9 @@ struct MenuPanelTests {
     /// timing and the cached session expiry, even without siteInfo ever being loaded (#347).
     @Test func failureRetainsTimingAndSignOutClearsIdentity() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "menu-panel-\(UUID().uuidString)")
-        let controller = WeBeepAuthenticationController(testRootURL: root, deleteCredential: {}, defaults: MemoryCountingDefaults.isolated())
+        let controller = WeBeepAuthenticationController(testRootURL: root, rootID: UUID(), deleteCredential: {}, defaults: MemoryCountingDefaults.isolated())
         controller.setAutomaticSync(enabled: true, interval: 3_600)
+        await controller.settleEngineForTesting()
         controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
         let now = ShellPreview.lastSync.completedAt.addingTimeInterval(60)
         controller.setMenuPanelRecordingsForTesting(enabled: true, expiration: now.addingTimeInterval(7 * 86_400))
@@ -346,8 +347,13 @@ struct MenuPanelTests {
         let database = try SyncDatabase(url: fixture.appending(path: "state.sqlite"))
         let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: folderA.path)
+        // A confirmed account: a folder chosen without one is only remembered (#581).
+        let account = FakeAccount(courses: [(101, "Corso")])
         let controller = WeBeepAuthenticationController(testRootURL: folderA, database: database, rootID: rootID,
+                                                       apiClient: account.client, downloader: account.downloader,
+                                                       credentialVault: account.vault, deleteCredential: {},
                                                        defaults: MemoryCountingDefaults.isolated())
+        await controller.loadEngineCoursesForTesting()
         controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
         let now = ShellPreview.lastSync.completedAt.addingTimeInterval(60)
         let previousTime = AccountPresentation.syncTimeText(ShellPreview.lastSync.completedAt, now: now, calendar: .current, locale: BeepbarStyle.locale)
@@ -369,9 +375,10 @@ struct MenuPanelTests {
 
     /// Offline promises a retry on network return, even with an automatic attempt registered.
     /// Removing the offline guard appends a second, scheduled retry promise (#347).
-    @Test func offlineSubtitleOmitsScheduledRetry() throws {
+    @Test func offlineSubtitleOmitsScheduledRetry() async throws {
         let controller = try makeController()
         controller.setAutomaticSync(enabled: true, interval: 3_600)
+        await controller.settleEngineForTesting()
         controller.setSyncStateForTesting(.synced(ShellPreview.lastSync))
         let now = ShellPreview.lastSync.completedAt.addingTimeInterval(60)
         let previousTime = AccountPresentation.syncTimeText(ShellPreview.lastSync.completedAt, now: now, calendar: .current, locale: BeepbarStyle.locale)
@@ -385,9 +392,10 @@ struct MenuPanelTests {
 
     /// A manual run cannot postpone an already registered automatic attempt; turning automatic
     /// sync off removes its estimate. Guards against deriving it from the last run (#347).
-    @Test func manualRunDoesNotRescheduleThePanelEstimate() throws {
+    @Test func manualRunDoesNotRescheduleThePanelEstimate() async throws {
         let controller = try makeController()
         controller.setAutomaticSync(enabled: true, interval: 3_600)
+        await controller.settleEngineForTesting()
         controller.menuPanelStateOverride = .incomplete
         let before = controller.menuPanelInputs().presentation.subtitle.components(separatedBy: "riprovo alle ").last
         #expect(controller.menuPanelInputs().presentation.subtitle.contains("riprovo alle"))
@@ -396,6 +404,7 @@ struct MenuPanelTests {
         controller.setSyncStateForTesting(.synced(futureRun))
         #expect(controller.menuPanelInputs().presentation.subtitle.components(separatedBy: "riprovo alle ").last == before)
         controller.setAutomaticSync(enabled: false)
+        await controller.settleEngineForTesting()
         #expect(!controller.menuPanelInputs().presentation.subtitle.contains("riprovo alle"))
     }
 
@@ -638,7 +647,8 @@ struct MenuPanelTests {
     private func makeController(defaults: UserDefaults? = nil) throws -> WeBeepAuthenticationController {
         let root = FileManager.default.temporaryDirectory.appending(path: "menu-panel-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        return WeBeepAuthenticationController(testRootURL: root, defaults: defaults ?? UserDefaults(suiteName: "menu-panel-\(UUID().uuidString)"))
+        // The folder's id too: without both the engine has no folder, and schedules nothing.
+        return WeBeepAuthenticationController(testRootURL: root, rootID: UUID(), defaults: defaults ?? UserDefaults(suiteName: "menu-panel-\(UUID().uuidString)"))
     }
 
     // MARK: Isolation guards (issues #30, #31)

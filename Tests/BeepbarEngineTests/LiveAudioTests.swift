@@ -220,6 +220,30 @@ struct LiveAudioTests {
         for pipeline in pipelines { await pipeline.stop() }
     }
 
+    /// A seek backwards drops the output of segment 10 and keeps its fragment, so it wakes up and would fetch
+    /// fragment 11, dropped by then, with a download nobody cancels and `stop` waits for.
+    @Test func anOutputThatASeekEndedFetchesNothingMore() async throws {
+        try await with(World(segments: 40)) { world, session, root, _ in
+            let gate = PlainGate()
+            world.hold("fetch 11", gate)
+            async let left = world.ask(root + "seg10.ts")
+            await world.until("fetch 11")
+            #expect(await world.ask(root + "seg7.ts").status == 200)
+            gate.open()
+            let folder = try #require(try FileManager.default.contentsOfDirectory(at: world.directory, includingPropertiesForKeys: nil).first)
+            let deadline = ContinuousClock.now + .seconds(10)
+            while !FileManager.default.fileExists(atPath: folder.appendingPathComponent("frag10.m4s").path) {
+                guard ContinuousClock.now < deadline else { Issue.record("fragment 10 never arrived"); break }
+                await Task.yield()
+            }
+            // One more turn of the pipeline: what waited for the fragment has run before the stop.
+            _ = await world.ask(root + "index.m3u8")
+            await session.stop()
+            #expect(await left.status == 502)
+            #expect(world.seen.filter { $0 == "fetch 12" }.count == 1, "\(world.seen)")
+        }
+    }
+
     @Test func stoppingDeletesTheFiles() async throws {
         let world = World()
         try await with(world) { world, session, root, reports in

@@ -225,6 +225,9 @@ actor LiveAudioPipeline {
     }
 
     private func produce(_ index: Int, of lecture: Lecture, hasPrevious: Bool) async throws -> Data {
+        // Here and before each new task below: work that was ended must start none, nothing would cancel it.
+        try Task.checkCancellation()
+        try checkRunning()
         let context = AudioEnhancement.audioContext(for: index, count: lecture.segments.count, hasPrevious: hasPrevious)
         for k in context { _ = fragment(k, of: lecture) } // side by side
         var files: [String] = []
@@ -249,7 +252,9 @@ actor LiveAudioPipeline {
         defer { try? FileManager.default.removeItem(at: file) }
         try await platform.run(ffmpeg, arguments(output), folder)
         try Task.checkCancellation()
-        guard let data = try? Data(contentsOf: file), !data.isEmpty else { throw ProgramFailed() }
+        // Not `try?`: the log names why a read was refused.
+        let data = try Data(contentsOf: file)
+        guard !data.isEmpty else { throw ProgramFailed() }
         return data
     }
 
@@ -266,10 +271,10 @@ actor LiveAudioPipeline {
 
     private func fragmentFile(_ k: Int, of lecture: Lecture) async throws -> String {
         for _ in 0..<2 {
+            try Task.checkCancellation()
+            try checkRunning()
             let task = fragment(k, of: lecture)
             do { return try await task.value } catch let error where Self.isCancellation(error) {
-                try Task.checkCancellation()
-                try checkRunning()
                 if fragments[k] == task { fragments[k] = nil }
             } catch {
                 if fragments[k] == task { fragments[k] = nil }
@@ -281,6 +286,8 @@ actor LiveAudioPipeline {
 
     /// Where the audio of fragment `k` starts, looked up once.
     private func audioStart(_ k: Int, of lecture: Lecture) async throws -> Double {
+        try Task.checkCancellation()
+        try checkRunning()
         let task = starts[k] ?? Task {
             let file = try await fragmentFile(k, of: lecture)
             let packets = try await run("probe\(k)", "txt") { AudioEnhancement.probeArguments(input: AudioEnhancement.concatInput([Self.initFile, file]), output: $0) }

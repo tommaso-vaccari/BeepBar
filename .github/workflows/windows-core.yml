@@ -116,10 +116,6 @@ jobs:
         run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly:$${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
       # Pull requests only read: their caches would be visible to that PR alone and would push the
       # shared ones out of the repository's 10 GB.
-      - name: TEMPORARY cache sizes
-        shell: pwsh
-        run: |
-          foreach ($d in '.build', 'C:/vcpkg/installed', "$env:LOCALAPPDATA/clang/ModuleCache") { "$d $((Get-ChildItem -Recurse -File $d -ErrorAction SilentlyContinue | Measure-Object -Sum Length).Sum)" }
       - name: Save the build products
         if: github.event_name != 'pull_request' && steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5

@@ -51,6 +51,30 @@ extension EngineCoursesTests {
         #expect(engine.snapshot().settings.moodleSite == nil)
     }
 
+    /// `courses enable|disable` of the agent CLI (#603): asking for what is already so changes nothing and
+    /// writes nothing, and a dry run only says what would change.
+    @Test func anAgentEnablingOrDisablingTwiceChangesNothingTheSecondTime() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        let (engine, recorder) = await launch(install)
+        await refreshed(engine, recorder)
+        let epoch = engine.snapshot().account.accountEpoch
+        func select(_ enabled: Bool, apply: Bool = true) async -> String {
+            let (status, changed) = await engine.agentSelectCourse(2, enabled: enabled, accountEpoch: epoch, apply: apply)
+            return "\(status) \(changed)"
+        }
+        #expect(await select(true, apply: false) == "ok true")
+        #expect(!engine.snapshot().settings.enabledCourses.contains(2))
+        for enabled in [true, false] {
+            #expect(await select(enabled) == "ok true")
+            #expect(await select(enabled) == "ok false")
+            #expect(engine.snapshot().settings.enabledCourses.contains(2) == enabled)
+        }
+        await engine.awaitScopeWrites()
+        #expect(install.scopes.log.filter { $0.hasPrefix("upsert:2") } == ["upsert:2:true", "upsert:2:false"])
+    }
+
     // MARK: command surface
 
     /// 4.0.x compares resolved sites: nil, an unknown id and "polimi" are one site, so naming it keeps

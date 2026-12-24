@@ -50,6 +50,14 @@ extension WeBeepAuthenticationController {
         await waitForRootChangeForTesting()
     }
 
+    /// Returns once a university change asked of the engine has turned the old records off: the
+    /// engine takes the command first and writes them on a task of its own, which
+    /// `waitForScopeWritesForTesting()` (the app's own writes) does not wait for.
+    func waitForSiteChangeForTesting() async {
+        await settleEngineForTesting()
+        await engineHostForTesting.engine.awaitScopeWrites()
+    }
+
     func waitForCourseListWriteForTesting() async {
         await courseListPruneForTesting?.value
         await settleCoursesForTesting()

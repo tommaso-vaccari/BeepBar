@@ -555,6 +555,19 @@ public sealed class SettingsSessionTests : IDisposable
     private void Recordings(bool on, string access, string? problem = null) =>
         Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem });
 
+    /// <summary>The engine says what changed of the recordings, also of their settings, with their own event.</summary>
+    [Fact]
+    public void The_recordings_settings_follow_the_engine()
+    {
+        Account("connected");
+        Recordings(false, "off");
+        var session = Session();
+        session.Show(SettingsTab.Lessons);
+        Recordings(true, "ready");
+        session.Published(EngineEventKind.Recordings);
+        Assert.True(Shown.Lessons!.IsOn);
+    }
+
     [Fact]
     public void The_recordings_wait_for_the_account_and_go_to_the_engine()
     {

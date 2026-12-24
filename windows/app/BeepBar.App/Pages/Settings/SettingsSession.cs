@@ -114,6 +114,12 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
             if (Read<SyncStatusModel>()?.Phase != _phase) Refresh();
             return;
         }
+        // Published for each list that is read: only two pages show anything of theirs.
+        if (kind == EngineEventKind.Recordings)
+        {
+            if (Tab is SettingsTab.Lessons or SettingsTab.Account && ReadLessons() != _shown?.Lessons) Refresh();
+            return;
+        }
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
         if (kind == EngineEventKind.RunEnded) _signOutHeld = false;
         if (kind is EngineEventKind.RunEnded or EngineEventKind.PendingChoices && _notTaken == FolderBusy) _notTaken = null;

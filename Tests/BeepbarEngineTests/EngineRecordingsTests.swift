@@ -108,17 +108,20 @@ struct EngineRecordingsTests {
         let archive = Archive()
         let session = Box(), listings = Box()
         let runner = FakeSyncRunner()
+        /// Locked, nothing of the history can be read or written.
+        let disk = Box()
 
         func launch(audio: LiveAudioPlatform? = nil) async -> (BeepbarEngine, EventRecorder) {
             var platform = install.platform()
             let folder = install.storeFolder
-            let (archive, session, listings, runner) = (archive, session, listings, runner)
+            let (archive, session, listings, runner, disk) = (archive, session, listings, runner, disk)
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
                 session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
+                    if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
                 }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil }, liveAudio: audio)
@@ -606,6 +609,57 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted == false)
             _ = try await playing("b", setup, engine, recorder)
             #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted == true, "another one is")
+        }
+    }
+
+    /// Closes `id` at `position` while nothing can be saved.
+    private func closeUnsaved(_ id: String, at position: TimeInterval, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws {
+        let shown = try await playing(id, setup, engine, recorder)
+        #expect(engine.submit(.recordings(.report(.playing, streamID: shown.streamID, position: 600, duration: 5_400))) == .ok)
+        setup.disk.isLocked = true
+        #expect(await run(.report(.closed, streamID: shown.streamID, position: position, duration: 5_400), engine, recorder) == nil)
+        await engine.settleRecordings()
+        setup.disk.isLocked = false
+        #expect(engine.snapshot().recordings.progress[Self.identity(id)]?.isCompleted != true)
+        #expect(engine.snapshot().recordings.listings[Self.key]?.problem == nil, "a place that waits is no problem of the page")
+    }
+
+    private func pause(_ id: String, at position: TimeInterval, _ setup: Setup, _ engine: BeepbarEngine, _ recorder: EventRecorder) async throws {
+        let shown = try await playing(id, setup, engine, recorder)
+        #expect(engine.submit(.recordings(.report(.playing, streamID: shown.streamID, position: position, duration: 5_400))) == .ok)
+        #expect(await run(.report(.paused, streamID: shown.streamID, position: position, duration: 5_400), engine, recorder) == nil)
+        await engine.settleRecordings()
+    }
+
+    @Test func aProgressThatCouldNotBeSavedIsSavedWithTheNext() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            try await pause("b", at: 700, setup, engine, recorder)
+            let shown = engine.snapshot().recordings
+            #expect(shown.progress[Self.identity("a")]?.isCompleted == true && shown.progress[Self.identity("b")]?.furthest == 700.0 / 5_400)
+            #expect(!shown.study.bookmarks.contains { $0.id == Self.identity("a") })
+        }
+    }
+
+    @Test func aLateProgressDoesNotUndoWhatTheStudentSaidMeanwhile() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            try await closeUnsaved("a", at: 5_300, setup, engine, recorder)
+            #expect(await run(.setDone(lessonID: Self.identity("a"), true, leavesWatchlist: false), engine, recorder) == nil)
+            #expect(await run(.setDone(lessonID: Self.identity("a"), false, leavesWatchlist: false), engine, recorder) == nil)
+            try await pause("b", at: 700, setup, engine, recorder)
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.isCompleted != true)
+        }
+    }
+
+    @Test func aLateProgressDoesNotBringBackAnOlderPlace() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            try await closeUnsaved("a", at: 2_000, setup, engine, recorder)
+            try await pause("a", at: 900, setup, engine, recorder)
+            #expect(engine.snapshot().recordings.progress[Self.identity("a")]?.furthest == 900.0 / 5_400)
         }
     }
 

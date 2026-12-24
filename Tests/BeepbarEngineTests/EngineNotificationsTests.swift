@@ -207,7 +207,7 @@ struct EngineNotificationsTests {
         #expect(h.engine.submit(.startSync(.all)) == .ok)
         await h.until { $0.sync.phase == .syncing }  // `runner.started` still holds the earlier runs
         #expect(h.engine.submit(.acknowledgeNotifications(upToID: 2)) == .ok)
-        await h.until { $0.lastRejection == .busy }  // the refusal itself, not any publish
+        await h.untilRefused(.busy)
         #expect(h.items.map(\.id) == [2] && h.runner.acknowledged.isEmpty)
         gate.open()
         await h.untilRuns(3)

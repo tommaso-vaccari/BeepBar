@@ -191,7 +191,7 @@ extension BeepbarEngine {
         guard platform.rootAccess != nil, platform.courseScopes != nil else { return rejectRootChange(.unsupported) }
         guard currentConfirmation == confirmation else { return rejectRootChange(.state) }
         guard !isFolderBusy else { return rejectRootChange(.busy) }
-        // The question stays until the folder is adopted, so a failed confirmation can be repeated.
+        // The question stays until the folder is adopted or refused for good, so a confirmation that failed can be repeated.
         state.courses.rootError = nil
         enqueueAdoption(path: confirmation.path, confirmation: confirmation)
         return CourseOutcome(extra: [.courses])
@@ -302,7 +302,11 @@ extension BeepbarEngine {
     private func rootFailed(serial: UInt64, error: (any Error)?) {
         guard isNewestRoot(serial) else { return }
         if !(error is CancellationError) {
-            state.courses.rootError = error is RootOperationGateError ? SyncCopy.folderBusy : CourseMessages.rootUnusable
+            state.courses.rootError = switch error {
+            case let refusal as RootRefusal: refusal.message
+            case is RootOperationGateError: SyncCopy.folderBusy
+            default: CourseMessages.rootUnusable
+            }
         }
         settleRootChange()
         publish([.courses], rejection: nil)

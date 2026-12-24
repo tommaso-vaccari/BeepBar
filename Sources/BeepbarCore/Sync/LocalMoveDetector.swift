@@ -14,7 +14,7 @@ struct RejectedContentCandidate: Hashable, Sendable {
     let modified: Int64
     let changed: Int64
 
-    /// `nil` when the listing has no timestamps (Windows): without them an edit that keeps the
+    /// `nil` when the listing has no timestamps (the volume does not keep them): without them an edit that keeps the
     /// size could not be told apart, so nothing is remembered.
     init?(rootID: UUID, baseline: Baseline, entry: LocalFileEntry) {
         guard let modified = entry.modified, let changed = entry.changed else { return nil }
@@ -35,7 +35,7 @@ struct RejectedContentCandidate: Hashable, Sendable {
 /// stays missing (its download keeps failing) would otherwise re-read every same-size file of
 /// its course folder at every sync (principle 3, review of #362). A file whose state changes,
 /// or a baseline whose contents change, is compared again, so a file renamed later is still
-/// recognized. Only files whose listing carries timestamps are remembered (not on Windows).
+/// recognized. Only files whose listing carries timestamps are remembered.
 ///
 /// In memory for the process, keyed by root (the app creates a `SyncCoordinator` per run), and
 /// bounded: past `limit` entries it starts over, which costs one more comparison per file. A

@@ -2,6 +2,7 @@ import Foundation
 import os
 import Testing
 @testable import BeepbarCore
+@testable import BeepbarEngine
 @testable import BeepbarApp
 
 /// The Recordings refresh that follows a materials sync (package C of "refresh recordings at every
@@ -349,12 +350,13 @@ import Testing
     /// another refresh, and that the extra sync is not held back by it. Guards against two WebKit
     /// listing runs at once (one browser, one page operation at a time).
     @Test(.timeLimit(.minutes(2))) func aSecondManualSyncMergesWithTheRunningFollowUp() async throws {
-        let harness = try await Harness()
+        let harness = try await Harness(scripted: true)
+        let runner = try #require(harness.runner)
         defer { harness.remove() }
         let gate = FakeRecmanBrowser.Gate()
         defer { gate.release() }
         harness.seam.gate = gate
-        harness.controller.synchronizeNow()
+        #expect(await harness.controller.syncForTesting(runner))
         let started = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
                 while !Task.isCancelled {
@@ -370,21 +372,19 @@ import Testing
         }
         guard started else {
             gate.release()
-            harness.controller.cancelSynchronization()
-            await harness.controller.waitForSyncForTesting()
             Issue.record("follow-up did not reach the gate")
             return
         }
         let first = try #require(harness.controller.recordingsFollowUpForTesting)
 
-        harness.controller.synchronizeNow()
+        let second = try #require(await harness.controller.startRunForTesting(runner))
         #expect(harness.controller.isSyncActive, "the second sync did not start")
         let watchdog = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(45)) } catch { return false }
             gate.release()
             return true
         }
-        await harness.controller.waitForSyncForTesting()
+        await harness.controller.finishRunForTesting(second)
         #expect(gate.isWaiting, "the follow-up must still be blocked")
         watchdog.cancel()
         #expect(await watchdog.value == false, "second sync did not finish")
@@ -402,75 +402,41 @@ import Testing
 
     // MARK: Independence from the materials result
 
+    /// Every run gets its own follow-up while macOS has not yet answered for the first one's
+    /// notification (the permission read is held).
     @Test func overlappingNotificationTailsPreserveBothRunFollowUps() async throws {
-        let harness = try await Harness()
+        let harness = try await Harness(scripted: true)
         defer { harness.remove() }
-        let gates = [FakeRecmanBrowser.Gate(), FakeRecmanBrowser.Gate()]
-        var notifications = 0
-        harness.controller.setBeforeNotificationForTesting {
-            let gate = gates[notifications]
-            notifications += 1
-            await gate.wait()
-        }
-        let summary = SyncProgress(completed: 0, total: 0, added: 0, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
-        let firstID = UUID()
-        harness.controller.setOperationForTesting(firstID)
-        let first = Task { @MainActor in
-            await harness.controller.completeSyncForTesting(firstID, summary: summary)
-            await harness.controller.startFollowUpForTesting(firstID, trigger: .manual)?.value
-        }
-        guard await Self.waitUntilWaiting(gates[0], "the first notification did not reach its gate") else {
-            gates.forEach { $0.release() }
-            await first.value
-            return
-        }
+        let runner = try #require(harness.runner)
+        harness.center.holdAuthorization(fromCall: 1)
+        defer { harness.center.releaseAuthorization() }
+        #expect(await harness.controller.syncForTesting(runner, result: ScriptedSyncRunner.progress(added: 1)))
+        await harness.controller.recordingsFollowUpForTesting?.value
         #expect(!harness.controller.isSyncActive)
-        let secondID = UUID()
-        harness.controller.setOperationForTesting(secondID)
-        let second = Task { @MainActor in
-            await harness.controller.completeSyncForTesting(secondID, summary: summary)
-            await harness.controller.startFollowUpForTesting(secondID, trigger: .manual)?.value
-        }
-        guard await Self.waitUntilWaiting(gates[1], "the second notification did not reach its gate") else {
-            gates.forEach { $0.release() }
-            await first.value
-            await second.value
-            return
-        }
-
-        gates[0].release()
-        await first.value
         #expect(harness.seam.calls.count == 1)
-        gates[1].release()
-        await second.value
+        #expect(await harness.controller.syncForTesting(runner, result: ScriptedSyncRunner.progress(added: 1)))
+        await harness.controller.recordingsFollowUpForTesting?.value
         #expect(harness.seam.calls.count == 2)
         #expect(harness.seam.calls.allSatisfy { $0.keys == [Self.key] && $0.force })
     }
 
+    /// The folder changes while the run's notification still waits for macOS: the old folder's run
+    /// must leave no follow-up behind.
     @Test func changingTheRootWhileNotificationWaitsRetiresTheOldRunFollowUp() async throws {
-        let harness = try await Harness()
+        let harness = try await Harness(scripted: true)
         defer { harness.remove() }
-        let gate = FakeRecmanBrowser.Gate()
-        harness.controller.setBeforeNotificationForTesting { await gate.wait() }
-        let operationID = UUID()
-        harness.controller.setOperationForTesting(operationID)
-        let completed = Task { @MainActor in
-            await harness.controller.completeSyncForTesting(operationID, summary: SyncProgress(completed: 0, total: 0, added: 0, updated: 0, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-            await harness.controller.startFollowUpForTesting(operationID, trigger: .manual)?.value
-        }
-        guard await Self.waitUntilWaiting(gate, "the notification did not reach its gate") else {
-            gate.release()
-            await completed.value
-            return
-        }
+        let runner = try #require(harness.runner)
+        harness.center.holdAuthorization(fromCall: 1)
+        defer { harness.center.releaseAuthorization() }
+        #expect(await harness.controller.syncForTesting(runner, result: ScriptedSyncRunner.progress(added: 1)))
         let newRoot = harness.root.appending(path: "new-root", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
         await harness.controller.useRootForTesting(newRoot)
         #expect(harness.controller.rootURL == newRoot)
         #expect(harness.controller.enabledCourseIDs == [1])
 
-        gate.release()
-        await completed.value
+        harness.center.releaseAuthorization()
+        await harness.controller.settleRunsForTesting()
         #expect(harness.seam.calls.isEmpty)
         #expect(harness.controller.lastRecordingsOutcome == nil)
     }
@@ -531,12 +497,16 @@ import Testing
         (.invalidToken, false),
     ])
     func serviceFailuresRefreshButConnectivityDoesNot(_ error: WeBeepAPIError, _ refreshes: Bool) async throws {
-        let harness = try await Harness()
+        let harness = try await Harness(scripted: true)
         defer { harness.remove() }
-        let operationID = UUID()
-        harness.controller.setOperationForTesting(operationID)
-        await harness.controller.failSyncForTesting(operationID, error: error, automatic: false)
-        let followUp = harness.controller.startFollowUpForTesting(operationID, trigger: .manual)
+        let runner = try #require(harness.runner)
+        let gate = FakeRecmanBrowser.Gate()
+        defer { gate.release() }
+        harness.seam.gate = gate
+        let run = try #require(await harness.controller.startRunForTesting(runner))
+        await harness.controller.failRunForTesting(run, with: error)
+        let followUp = harness.controller.recordingsFollowUpForTesting
+        gate.release()
 
         await followUp?.value
         #expect((followUp != nil) == refreshes)
@@ -546,11 +516,11 @@ import Testing
     /// Proves that a sync cancelled by the student starts no follow-up. Guards against mapping
     /// `cancelledSync` to a finished run.
     @Test func cancellingTheMaterialsRunStartsNoFollowUp() async throws {
-        let harness = try await Harness()
+        let harness = try await Harness(scripted: true)
         defer { harness.remove() }
-        harness.controller.synchronizeNow()
-        harness.controller.cancelSynchronization()
-        await harness.settle()
+        let runner = try #require(harness.runner)
+        _ = try #require(await harness.controller.startRunForTesting(runner))
+        await harness.controller.cancelRunForTesting()
 
         #expect(harness.seam.calls.isEmpty)
         #expect(harness.controller.recordingsFollowUpForTesting == nil)
@@ -717,7 +687,7 @@ import Testing
         }
         let followUp = try #require(harness.controller.recordingsFollowUpForTesting)
         harness.controller.synchronizeNow()
-        await harness.controller.waitForSyncForTesting()
+        await harness.controller.settleRunsForTesting()
         #expect(harness.seam.calls.count == 1)
 
         let watchdog = Task { @MainActor in
@@ -931,25 +901,27 @@ import Testing
         #expect(WeBeepAuthenticationController.recordingsOutcome(for: .superseded) == nil)
     }
 
-    /// Proves the ending paths record what the table says, and only for the active operation:
-    /// `failedSync` with a WeBeep error, with none, and a run that is no longer active. Guards
-    /// against a path forgetting to record (silently no follow-up) or a superseded one recording.
+    /// Proves the ending paths record what the table says, and only for a run that is going on: a
+    /// WeBeep error, another error, and a run that already ended.
     @Test func endingPathsRecordTheirRunEnd() async throws {
-        let harness = try await Harness()
+        let harness = try await Harness(scripted: true)
         defer { harness.remove() }
-        let first = UUID()
-        harness.controller.setOperationForTesting(first)
-        await harness.controller.failSyncForTesting(first, error: .transport(503), automatic: false)
-        #expect(harness.controller.takeRunEndForTesting(first) == .serviceFailure(.transport(503)))
+        let runner = try #require(harness.runner)
+        let engine = harness.controller.engineHostForTesting.engine
+        func lastEnd() -> MaterialsRunEnd? {
+            engine.snapshot().sync.recentRuns.last.map { WeBeepAuthenticationController.materialsEnd($0.outcome) }
+        }
+        let first = try #require(await harness.controller.startRunForTesting(runner))
+        await harness.controller.failRunForTesting(first, with: WeBeepAPIError.transport(503))
+        #expect(lastEnd() == .serviceFailure(.transport(503)))
 
-        let second = UUID()
-        harness.controller.setOperationForTesting(second)
-        await harness.controller.failSyncForTesting(second, error: nil, automatic: false)
-        #expect(harness.controller.takeRunEndForTesting(second) == .localFailure)
+        let second = try #require(await harness.controller.startRunForTesting(runner))
+        await harness.controller.failRunForTesting(second, with: ScriptedSyncRunner.Injected())
+        #expect(lastEnd() == .localFailure)
 
-        let stale = UUID()
-        await harness.controller.failSyncForTesting(stale, error: nil, automatic: false)
-        #expect(harness.controller.takeRunEndForTesting(stale) == nil)
+        let recorded = engine.snapshot().sync.recentRuns.count
+        await harness.controller.failRunForTesting(second, with: ScriptedSyncRunner.Injected())
+        #expect(engine.snapshot().sync.recentRuns.count == recorded)
     }
 }
 
@@ -1013,6 +985,18 @@ private final class NetworkSequence: Sendable {
     }
 }
 
+/// The engine's view of the same network sequence the controller reads.
+private struct SequencedNetwork: NetworkStatus {
+    let sequence: NetworkSequence
+
+    func current() async -> NetworkSnapshot {
+        guard let path = await sequence.next() else { return NetworkSnapshot() }
+        return NetworkSnapshot(isReachable: path.isSatisfied, constraint: path.isExpensive ? .hotspot : path.isConstrained ? .lowDataMode : .none)
+    }
+
+    func changes() -> AsyncStream<NetworkSnapshot> { AsyncStream { _ in } }
+}
+
 /// A controller signed in to a local Moodle where course 1, "058167 - ANALISI 2 [2026-27]" (a
 /// Recman key), is selected and lists `a.txt`, with the refresh seam faked and a recording
 /// notification center.
@@ -1024,8 +1008,10 @@ private final class NetworkSequence: Sendable {
     let center = RecordingCenter()
     let sequence: NetworkSequence
     let defaults: UserDefaults
+    let runner: ScriptedSyncRunner?
 
-    init(networks: [NetworkPathConditions?] = [.unrestricted], lowPowerMode: Bool = false, schedule: TestSchedule? = nil, site: MoodleSite = .polimi, switchedOn: Bool = true, defaults sharedDefaults: UserDefaults? = nil, realRefresh: Bool = false) async throws {
+    /// `scripted`: the runs are the test's to hold and end; otherwise Core runs them against the local Moodle.
+    init(scripted: Bool = false, networks: [NetworkPathConditions?] = [.unrestricted], lowPowerMode: Bool = false, schedule: TestSchedule? = nil, site: MoodleSite = .polimi, switchedOn: Bool = true, defaults sharedDefaults: UserDefaults? = nil, realRefresh: Bool = false) async throws {
         root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
@@ -1036,14 +1022,21 @@ private final class NetworkSequence: Sendable {
         self.token = token
         let sequence = NetworkSequence(networks)
         self.sequence = sequence
+        let power = ScriptedPower()
+        power.isLowPower = lowPowerMode
         let environment = AutomaticSyncEnvironment(isLowPowerModeEnabled: { lowPowerMode }, currentNetwork: { await sequence.next() })
         let stored = OSAllocatedUnfairLock(initialState: token)
         let vault = CredentialVault(read: { _ in stored.withLock { $0 } }, write: { renewed in stored.withLock { $0 = renewed } })
+        let runner = scripted ? ScriptedSyncRunner() : nil
+        self.runner = runner
         let defaults = sharedDefaults ?? UserDefaults(suiteName: "recordings-sync-followup-\(UUID().uuidString)")!
         self.defaults = defaults
+        // A relaunch over the same settings brings its own folder and database.
+        defaults.removeObject(forKey: EngineSettings.Key.rootPath)
+        defaults.removeObject(forKey: EngineSettings.Key.rootID)
         // The switch defaults to on; the "other university" case keeps it on too, so only the site decides.
         if !switchedOn { defaults.set(false, forKey: RecordingsController.enabledKey) }
-        controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, notificationCenter: center, apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(), credentialVault: vault, deleteCredential: {}, defaults: defaults, automaticSyncEnvironment: environment, site: site)
+        controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, notificationCenter: center, apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(), credentialVault: vault, deleteCredential: {}, defaults: defaults, automaticSyncEnvironment: environment, network: SequencedNetwork(sequence: sequence), site: site, syncRunner: runner, power: power)
         let seam = seam
         // `realRefresh`: the real `RecordingsController.refreshForSync` against the throwaway empty
         // session folder, which finds no session and ends `.needsSignIn` (then skips).
@@ -1052,6 +1045,7 @@ private final class NetworkSequence: Sendable {
         #expect(controller.courseLoadError == nil)
         if let schedule { controller.setBackgroundSchedulerForTesting { interval, callback in schedule.register(interval, callback) } }
         controller.setAutomaticSync(enabled: true)
+        await controller.settleEngineForTesting()
     }
 
     var networkReads: Int { sequence.reads }
@@ -1100,11 +1094,7 @@ private final class NetworkSequence: Sendable {
     }
 
     /// Lets a manual sync end and anything it would start get going, for "nothing happened" checks.
-    func settle() async {
-        let deadline = ContinuousClock.now + .seconds(15)
-        while controller.isSyncActive, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
-        try? await Task.sleep(for: .milliseconds(100))
-    }
+    func settle() async { await controller.settleRunsForTesting() }
 
     func remove() { try? FileManager.default.removeItem(at: root) }
 }

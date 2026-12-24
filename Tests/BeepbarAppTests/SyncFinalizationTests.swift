@@ -260,21 +260,26 @@ struct SyncFinalizationTests {
 
     /// The account's choices are read by the controller on its own: a read that comes back after the
     /// account or the folder is gone publishes nothing.
-    @Test(arguments: ["signout", "root"]) @MainActor
-    func delayedPendingChoicesCannotReplaceNewAccountOrSyncState(_ action: String) async throws {
+    @Test(arguments: ["unchanged", "account", "root"]) @MainActor
+    func delayedPendingChoicesCannotReplaceNewAccountOrSyncState(_ change: String) async throws {
         let fixture = try await ScriptedRunFixture.make()
         defer { fixture.remove() }
         try await fixture.database.insertConflict(Self.pendingConflict(fixture.rootID))
         let controller = fixture.controller
-        let reads = controller.choiceRecordReadsForTesting
-        // Both on the main actor with no suspension between: the read cannot publish before the change.
-        controller.refreshConflicts()
-        #expect(controller.choiceRecordReadsForTesting == reads + 1)
-        if action == "root" { controller.setRootIDForTesting(UUID()) }
-        else { controller.setDisconnectedForTesting() }
-        _ = try await fixture.database.conflicts(rootID: fixture.rootID)
-        await drainMainQueue()
-        #expect(controller.conflicts.isEmpty)
+        await controller.settleEngineForTesting()
+        let release = AsyncStream<Void>.makeStream()
+        let read = try #require(controller.holdPendingChoicesReadForTesting {
+            for await _ in release.stream { break }
+        })
+        // Changes of the app only, so that nothing starts a newer read: each is dropped by one check.
+        if change == "account" { controller.forgetCourseListForTesting() }
+        if change == "root" { controller.setRootIDForTesting(UUID()) }
+        await controller.settleEngineForTesting()
+        // A cancelled read would publish nothing whatever the account and the folder are.
+        #expect(!read.isCancelled)
+        release.continuation.yield()
+        await read.value
+        #expect(controller.conflicts.count == (change == "unchanged" ? 1 : 0))
     }
 
     private static func pendingConflict(_ rootID: UUID) throws -> ConflictRecord {
@@ -507,11 +512,6 @@ private actor SuspendedNotificationCenter: NotificationCenterClient {
     }
 }
 
-/// Lets the delivery that was held run to its end: its hops are the main queue and the center.
-@MainActor private func finishDelivery() async {
-    for _ in 0..<10 { await drainMainQueue() }
-}
-
 extension SyncFinalizationTests {
     /// Old notices must be dropped after disconnect, folder changes, a newer run or its successful
     /// result; a discarded failure must also leave a subsequent genuine failure eligible.
@@ -542,14 +542,15 @@ extension SyncFinalizationTests {
         }
         await controller.settleEngineForTesting()
         center.release.continuation.yield()
-        await finishDelivery()
+        await controller.waitForNotificationDeliveryForTesting()
         #expect(await center.sent.isEmpty)
         if newerRun != nil { await controller.cancelRunForTesting() }
         // After a disconnect or a folder change there is no run left to fail.
         if failed && (replacement == "new-run" || replacement == "new-result") {
             let run = try #require(await controller.startAutomaticRunForTesting(runner))
             await controller.failRunForTesting(run, with: ScriptedSyncRunner.Injected())
-            await finishDelivery()
+            await controller.settleEngineForTesting()
+            await controller.waitForNotificationDeliveryForTesting()
             #expect(await center.sent == [.home], "discarded failure must not suppress the next genuine failure")
         }
     }
@@ -578,7 +579,7 @@ extension SyncFinalizationTests {
         else { newerRun = await controller.startRunForTesting(runner) }
         await controller.settleEngineForTesting()
         center.release.continuation.yield()
-        await finishDelivery()
+        await controller.waitForNotificationDeliveryForTesting()
         #expect(await center.sent == [.conflicts])
         if newerRun != nil { await controller.cancelRunForTesting() }
     }

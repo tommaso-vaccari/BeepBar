@@ -7,6 +7,7 @@
 - Every sync checks your course list on Moodle before it starts.
 - An operation interrupted by a quit or a crash is now completed only after Moodle has confirmed your account, also if BeepBar starts offline. Until then BeepBar writes nothing in the materials folder.
 - Lesson progress and time left now follow where you stopped, also after going back. A lesson counts as watched, and leaves the Watchlist, only if you close the player near its end.
+- Files you excluded stay excluded in that folder after you sign out, change account or change university.
 
 ## 2026-12-20
 

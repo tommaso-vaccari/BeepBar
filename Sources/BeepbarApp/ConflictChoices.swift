@@ -31,6 +31,7 @@ import Foundation
 
 #if DEBUG
     private(set) var readsForTesting = 0
+    var beforeReadForTesting: (@MainActor () async -> Void)?
 #endif
 
     init(host: any ConflictChoicesHost) {
@@ -84,6 +85,9 @@ import Foundation
         readsForTesting += 1
 #endif
         let task = Task { [weak self] in
+#if DEBUG
+            await self?.beforeReadForTesting?()
+#endif
             guard let read = try? await PendingChoiceRecords.read(database, rootID: rootID) else { return }
             guard !Task.isCancelled, let self, self.courseListEpoch == epoch, self.rootID == rootID,
                   self.hasStoredCredential, self.rootAuthorization == .authorized else { return }

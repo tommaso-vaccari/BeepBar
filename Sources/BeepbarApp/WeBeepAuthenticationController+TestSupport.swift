@@ -178,6 +178,11 @@ extension WeBeepAuthenticationController {
     }
 
     func reloadPendingChoicesForTesting() async { await choices.reload()?.value }
+    /// A read of the pending choices held before it reaches the database until `gate` returns.
+    func holdPendingChoicesReadForTesting(_ gate: @escaping @MainActor () async -> Void) -> Task<Void, Never>? {
+        choices.beforeReadForTesting = gate
+        return choices.reload()
+    }
     func lastSuccessfulTimestampForTesting() -> Double {
         guard let rootID else { return 0 }
         return operationDefaults.double(forKey: AppPreferences.lastSuccessfulReconciliationKey + rootID.uuidString)

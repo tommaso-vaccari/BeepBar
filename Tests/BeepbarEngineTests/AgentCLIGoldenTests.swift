@@ -31,6 +31,7 @@ private func makeWorld() -> World {
     world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
     world.openConflicts = [AgentCLIConflict(id: conflictUUID, courseID: 1, path: "C/a.pdf", detectedAt: Date(timeIntervalSince1970: 0))]
     world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: [try! RelativePath("C/a (1).pdf")]), path: "C/a.pdf"))
+    world.player = { _, _, _ in AgentCLIPlayedRecording(lessonID: "2026:058167:a", courseID: 1, title: "Lezione") }
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
         api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
@@ -460,8 +461,9 @@ struct AgentCLIGoldenTests {
             let expected = document(of: error)
             let retry = expected.code == "rate_limited" ? #","retryAfter":7"# : ""
             let response = AgentCLIResponse.failure(error, language: .english)
+            let copies = ["local_changed", "copy_changed"].contains(expected.code) ? #""copies":[],"# : ""
             #expect(golden(response)
-                == #"{"error":{"code":"\#(expected.code)","message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
+                == #"{"error":{"code":"\#(expected.code)",\#(copies)"message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
             #expect(response.exitCode == expected.exitCode)
         }
     }

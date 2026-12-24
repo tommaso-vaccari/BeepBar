@@ -129,7 +129,7 @@ struct ConflictKeepBothTests {
         let file = fixture.url("notes.txt")
         let racing = fixture.resolver { step in if step == .copied { try Data("typing".utf8).write(to: file) } }
 
-        #expect(try await fixture.keepBoth(racing) == .localChanged())
+        #expect(try await fixture.keepBoth(racing) == .localChanged(copies: [try RelativePath("Course/notes (1).txt")]))
 
         #expect(fixture.contents("notes.txt") == "typing")
         #expect(Set(try await fixture.database.conflicts(rootID: fixture.rootID).map(\.id)) == [fixture.conflict.id, newer.id])
@@ -142,7 +142,7 @@ struct ConflictKeepBothTests {
         let file = fixture.url("notes.txt")
         let racing = fixture.resolver { step in if step == .copied { try Data("typing".utf8).write(to: file) } }
 
-        #expect(try await fixture.keepBoth(racing) == .localChanged())
+        #expect(try await fixture.keepBoth(racing) == .localChanged(copies: [try RelativePath("Course/notes (1).txt")]))
         try await fixture.expectUntouched()
 
         let typed = try #require(try await fixture.hash("notes.txt"))

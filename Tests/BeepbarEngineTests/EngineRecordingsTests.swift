@@ -364,18 +364,24 @@ struct EngineRecordingsTests {
             let (engine, recorder) = await signedIn(setup)
             let shown = ShownPlayer()
             let cli = agent(setup, engine, shown: shown)
-            #expect(try cliCode(await cli.execute(["recordings", "play", "nope"])) == "not_found")
+            let foundResponse = await cli.execute(["recordings", "play", "nope"])
+            let foundCode = try cliCode(foundResponse)
+            #expect(foundCode == "not_found")
             #expect(engine.submit(.recordings(.refresh(courseIDs: [2], force: true))) == .ok)
             await until(engine, recorder) { $0.listings[Self.other]?.updatedAt != nil }
             await engine.settleRecordings()
-            #expect(try cliCode(await cli.execute(["recordings", "play", "a"])) == "ambiguous_id")
+            let idResponse = await cli.execute(["recordings", "play", "a"])
+            let idCode = try cliCode(idResponse)
+            #expect(idCode == "ambiguous_id")
             setup.archive.answerStream(.success(Self.stream()))
             #expect(await cli.execute(["recordings", "play", Self.identity("a", Self.other)]).exitCode == 0)
             await engine.settleRecordings()
 
             #expect(await run(.setEnabled(false), engine, recorder) == nil)
             await engine.settleRecordings()
-            #expect(try cliCode(await cli.execute(["recordings", "play", Self.identity("a")])) == "recordings_off")
+            let offResponse = await cli.execute(["recordings", "play", Self.identity("a")])
+            let offCode = try cliCode(offResponse)
+            #expect(offCode == "recordings_off")
             #expect(shown.times == 1)
         }
     }

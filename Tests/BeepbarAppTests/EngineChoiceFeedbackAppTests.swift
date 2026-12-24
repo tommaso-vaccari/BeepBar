@@ -84,6 +84,7 @@ struct EngineChoiceFeedbackAppTests {
         controller.accountState = .connected
         let history = await controller.terminalResponse(["runs"])
         let runs = try #require(try JSONSerialization.jsonObject(with: history.json) as? [String: Any])
-        #expect((runs["items"] as? [[String: Any]])?.compactMap { $0["runId"] as? String } == [fields["runId"] as? String])
+        let runID = try #require(fields["runId"] as? String)
+        #expect((runs["items"] as? [[String: Any]])?.compactMap { $0["runId"] as? String } == [runID])
     }
 }

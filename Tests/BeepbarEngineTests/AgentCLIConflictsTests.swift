@@ -248,6 +248,22 @@ struct AgentCLIConflictsTests {
         #expect(h.items.map(\.kind) == [.agentKeptBoth])
     }
 
+    @Test func aSignOutDiscardsTheNoticeStillBeingGathered() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        let cli = allow(h)
+        open(h, [EngineChoicesTests.conflict(id)])
+        #expect(await run(cli, id).exitCode == 0)
+
+        #expect(h.engine.submit(.signOut) == .ok)
+        await h.until { $0.account.state == .notConnected }
+        // A quit queues whatever is still being gathered, so this needs no wait for the 30 seconds.
+        h.engine.requestShutdown()
+        await h.until { $0.isShutDown }
+
+        #expect(h.items.isEmpty, "one account's files are not told to the next")
+    }
+
     @Test func withNotificationsOffNoNoticeIsRaised() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }

@@ -50,13 +50,13 @@
     "comment": "Windows device wording for first run"
   },
   "OnboardingPolimiAccountWindows": {
-    "it": "Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.",
-    "en": "Sign in once with your Polimi credentials. They stay in Windows Credential Manager.",
+    "it": "Accedi una volta con le credenziali del Politecnico. L'accesso resta su questo PC, cifrato da Windows.",
+    "en": "Sign in once with your Polimi credentials. Your sign-in stays on this PC, encrypted by Windows.",
     "comment": "Windows first-run account board"
   },
   "OnboardingMoodleAccountWindows": {
-    "it": "Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.",
-    "en": "Sign in once with your university credentials. They stay in Windows Credential Manager.",
+    "it": "Accedi una volta con le credenziali del tuo ateneo. L'accesso resta su questo PC, cifrato da Windows.",
+    "en": "Sign in once with your university credentials. Your sign-in stays on this PC, encrypted by Windows.",
     "comment": "Windows first-run account board for a Moodle area"
   },
   "OnboardingPreviewAccount": {

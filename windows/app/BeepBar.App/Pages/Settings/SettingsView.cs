@@ -1,3 +1,4 @@
+using BeepBar.Core.Interop;
 using System.Globalization;
 using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Xaml;
@@ -276,7 +277,16 @@ internal sealed partial class SettingsView : UserControl
         speed.SelectionChanged += (_, _) => { if (speed.SelectedIndex is >= 0 and var index && index != Chosen(_shown!)) _session.SetPlayer(Player(_shown!) with { Speed = PlayerPreferences.Speeds[index] }); };
         _follow += page => speed.SelectedIndex = Chosen(page);
         Card("default_speed_c50665", null, speed);
-        // The row of the enhanced audio comes with it (#491).
+        static AudioKind[] Kinds(SettingsPage page) => [AudioKind.Off, .. page.Lessons?.Audio?.Kinds ?? new([])];
+        static int Heard(SettingsPage page) => Array.IndexOf(Kinds(page), page.Lessons?.Audio?.Choice ?? AudioKind.Off);
+        string aboutAudio = _text(lessons.Audio is null ? "enhanced_audio_is_unavailable_reinstall_beepbar_bd6673" : "SettingsAudioDetail");
+        var audio = new ComboBox { MinWidth = 180, ItemsSource = Kinds(page).Select(kind => _text(LectureAudio.Key(kind))).ToArray(), SelectedIndex = Heard(page), IsEnabled = lessons.Audio is not null };
+        AutomationProperties.SetName(audio, _text("enhanced_audio_36889d"));
+        AutomationProperties.SetHelpText(audio, aboutAudio);
+        AutomationProperties.SetAutomationId(audio, "settings.player.audio");
+        audio.SelectionChanged += (_, _) => { if (audio.SelectedIndex is >= 0 and var index && index != Heard(_shown!)) _session.SetAudio(Kinds(_shown!)[index]); };
+        _follow += page => audio.SelectedIndex = Heard(page);
+        Card("enhanced_audio_36889d", aboutAudio, audio);
         Card("skip_with_a1fc71", null, Fixed("skip_with_a1fc71", "settings.player.skip", string.Format(_text("seconds_dacd10"), PlayerPreferences.SkipSeconds)));
         string about = _text("SettingsMediaControlsDetail");
         Card("SettingsMediaControls", about, Toggle("SettingsMediaControls", "settings.player.controls", about, page => Player(page).MediaControls, on => _session.SetPlayer(Player(_shown!) with { MediaControls = on })));

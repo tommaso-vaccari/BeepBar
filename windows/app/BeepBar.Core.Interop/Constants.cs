@@ -33,6 +33,9 @@ public enum PlaybackReportKind { Playing = 0, Paused = 1, Closed = 2 }
 /// <summary>BEEPBAR_PLAYBACK_CAUSE_*: why the player gave up.</summary>
 public enum PlaybackFailure { Unknown = 0, Recoverable = 1, Permanent = 2, Stale = 3 }
 
+/// <summary>BEEPBAR_AUDIO_*: what a lecture is heard through.</summary>
+public enum AudioKind { Off = 0, Levelled = 1, Isolated = 2 }
+
 /// <summary>BEEPBAR_PAGE_*: what the engine tells the browser of the recordings.</summary>
 public enum PageCommand { Open = 1, Load = 2, Stop = 3, Run = 4, Cookies = 5, SetCookies = 6, DeleteCookie = 7, Show = 8, Hide = 9, Close = 10 }
 

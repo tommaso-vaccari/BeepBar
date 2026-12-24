@@ -60,7 +60,7 @@ internal sealed record SettingsUpdates(string Version, string Detail, bool CanCh
 /// <summary>The recordings of the Polimi: their switch, and the sign-in they need.</summary>
 /// <param name="Detail">What the switch is for, or why it cannot be used now.</param>
 /// <param name="AccessDetail">The state of the sign-in, or what went wrong with the last one.</param>
-internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail, SettingsRecordingsAccess Access, string AccessDetail);
+internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail, SettingsRecordingsAccess Access, string AccessDetail, LectureAudio? Audio);
 
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
@@ -112,6 +112,12 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         {
             // Published many times in a run: the page only shows whether there is one, and when the last one was.
             if (Read<SyncStatusModel>()?.Phase != _phase) Refresh();
+            return;
+        }
+        // Published for each list that is read: only two pages show anything of theirs.
+        if (kind == EngineEventKind.Recordings)
+        {
+            if (Tab is SettingsTab.Lessons or SettingsTab.Account && ReadLessons() != _shown?.Lessons) Refresh();
             return;
         }
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
@@ -357,6 +363,11 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (engine()?.SetRecordingsEnabled(on) != Status.Ok && _shown is { } page) _draw?.Invoke(page);
     }
 
+    public void SetAudio(AudioKind kind)
+    {
+        if (engine()?.SetAudio(kind) != Status.Ok && _shown is { } page) _draw?.Invoke(page);
+    }
+
     public void SignInToRecordings() => engine()?.SignInToRecordings();
 
     private SettingsLessons? ReadLessons()
@@ -371,7 +382,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
                 SettingsRecordingsAccess.SigningIn => Text("signing_in_to_polimi_88d6d7"),
                 SettingsRecordingsAccess.NeedsSignIn => recordings.SignInProblem is { Length: > 0 } problem ? problem : Text("polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45"),
                 _ => Text("turn_on_show_recorded_lectures_in_lessons_to_sig_bb408e"),
-            });
+            }, LectureAudio.Of(settings));
     }
 
     private SettingsAccount ReadAccount()

@@ -1,3 +1,4 @@
+using BeepBar.Core.Interop;
 using System.Globalization;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -38,7 +39,7 @@ internal sealed partial class LectureStage : UserControl
     private readonly Grid _controls = new() { ColumnSpacing = 4, RowSpacing = 4, ColumnDefinitions = { new() { Width = GridLength.Auto }, new(), new() { Width = GridLength.Auto } }, RowDefinitions = { new(), new() { Height = GridLength.Auto } } };
     private readonly Grid _timeline;
     private readonly StackPanel _options = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
-    private readonly Button _play, _back, _forward, _speed, _mute;
+    private readonly Button _play, _back, _forward, _speed, _audio, _mute;
     private readonly TextBlock _elapsed, _total;
     private readonly Slider _slider = new() { Minimum = 0, StepFrequency = 1, SmallChange = PlayerPreferences.SkipSeconds, LargeChange = 60, MinWidth = 28, VerticalAlignment = VerticalAlignment.Center, IsThumbToolTipEnabled = true };
     private readonly DispatcherQueueTimer _rest;
@@ -112,6 +113,10 @@ internal sealed partial class LectureStage : UserControl
         var speeds = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top };
         speeds.Opening += (_, _) => FillSpeeds(speeds);
         _speed.Flyout = speeds;
+        _audio = Chip(null, text("enhanced_audio_36889d"), "lecture.audio");
+        var kinds = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top };
+        kinds.Opening += (_, _) => FillAudio(kinds);
+        _audio.Flyout = kinds;
         _mute = Button("", "", "lecture.mute", session.ToggleMute);
 
         var transport = Look.Line(4, _play, _back, _forward);
@@ -155,6 +160,15 @@ internal sealed partial class LectureStage : UserControl
                 _slider.Resources[part] = _look.Course(page.Hue);
         }
         if (before?.Notice != page.Notice) DrawNotice(page.Notice);
+        if (before is null || before.Audio != page.Audio)
+        {
+            string name = _text("enhanced_audio_36889d"), kind = _text(LectureAudio.Key(page.Audio?.Choice ?? AudioKind.Off));
+            bool isOn = page.Audio is { Choice: not AudioKind.Off };
+            _audio.Content = _look.Text(isOn ? kind : name, "CaptionStrong");
+            AutomationProperties.SetName(_audio, $"{name}: {kind}");
+            ToolTipService.SetToolTip(_audio, $"{name}: {kind}");
+            ShowAudio();
+        }
         if (Size == LectureSize.Full && (before is null || before.IsDone != page.IsDone || before.InWatchlist != page.InWatchlist || before.Name != page.Name || before.Next != page.Next
             || before.CanCheck != page.CanCheck || before.CanWatch != page.CanWatch)) DrawFull(page);
     }
@@ -216,6 +230,8 @@ internal sealed partial class LectureStage : UserControl
         _speed.Visibility = _mute.Visibility = size == LectureSize.Mini ? Visibility.Collapsed : Visibility.Visible;
         _options.Children.Clear();
         _options.Children.Add(_mute);
+        _options.Children.Add(_audio);
+        ShowAudio();
         _options.Children.Add(_speed);
         switch (size)
         {
@@ -316,6 +332,20 @@ internal sealed partial class LectureStage : UserControl
         Grid.SetColumnSpan(_timeline, narrow ? 3 : 1);
         Grid.SetRow((FrameworkElement)_controls.Children[0], narrow ? 1 : 0);
         Grid.SetRow(_options, narrow ? 1 : 0);
+    }
+
+    private void ShowAudio() => _audio.Visibility = Size == LectureSize.Mini || _page?.Audio is null ? Visibility.Collapsed : Visibility.Visible;
+
+    private void FillAudio(MenuFlyout menu)
+    {
+        menu.Items.Clear();
+        if (_page?.Audio is not { } audio) return;
+        foreach (var kind in audio.Kinds.Prepend(AudioKind.Off))
+        {
+            var item = new RadioMenuFlyoutItem { Text = _text(LectureAudio.Key(kind)), GroupName = "Audio", IsChecked = kind == audio.Choice };
+            item.Click += (_, _) => _session.SetAudio(kind);
+            menu.Items.Add(item);
+        }
     }
 
     private void FillSpeeds(MenuFlyout menu)

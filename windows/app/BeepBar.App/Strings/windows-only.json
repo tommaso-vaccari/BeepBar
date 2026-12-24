@@ -724,6 +724,11 @@
     "en": "Show in the media controls",
     "comment": "Board WinSettingsLessons; the Mac says Control Center"
   },
+  "SettingsAudioDetail": {
+    "it": "Rende uniforme il volume della voce del docente.",
+    "en": "Evens out the volume of the teacher's voice.",
+    "comment": "Settings, Lessons: the Mac's text names voice isolation and an ffmpeg of the user's, which Windows does not have (#491)"
+  },
   "SettingsMediaControlsDetail": {
     "it": "Play, pausa e titolo della lezione nei controlli multimediali di Windows.",
     "en": "Play, pause and the lecture title in the media controls of Windows.",

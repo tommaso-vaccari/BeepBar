@@ -10,6 +10,17 @@ internal enum LectureAction { None, SignIn, Play, Browser }
 /// <param name="IsBusy">The sign-in is under way.</param>
 internal sealed record LectureNotice(string Text, string? Button, LectureAction Action, bool IsBusy = false);
 
+/// <summary>What the student hears a lecture through, and what else there is besides <see cref="AudioKind.Off"/>.</summary>
+internal sealed record LectureAudio(AudioKind Choice, Values<AudioKind> Kinds)
+{
+    /// <summary>Null when this BeepBar cannot enhance it.</summary>
+    public static LectureAudio? Of(SettingsModel? settings) => settings?.Recordings.EnhancedAudio is not { } audio ? null
+        : new(Enum.Parse<AudioKind>(audio.Choice.ToString()), new([.. audio.Kinds.Select(kind => Enum.Parse<AudioKind>(kind.ToString()))]));
+
+    /// <summary>The key of its name.</summary>
+    public static string Key(AudioKind kind) => kind switch { AudioKind.Levelled => "leveled_voice_fa531e", AudioKind.Isolated => "isolated_voice_ae0eaa", _ => "off_afa9b7" };
+}
+
 /// <summary>A lesson after the open one.</summary>
 /// <param name="Name">«Lezione 16 · Adam and adaptive methods», the long form of the full screen.</param>
 internal sealed record LectureRow(string Id, string Title, string Name, string Detail, string Amount, bool IsNew, bool IsDone, bool HasCheckbox, bool CanCheck, long? Number);
@@ -26,6 +37,7 @@ internal sealed record LecturePage(string Title, string Day, string Name, string
     public Values<CourseFileRow> Files { get; init; } = new([]);
     /// <summary>Its page on Webex can be looked for.</summary>
     public bool CanLink { get; init; }
+    public LectureAudio? Audio { get; init; }
 
     /// <param name="Refused">What the engine answered to the last request to play, <see cref="Status.Ok"/> also before the first one.</param>
     /// <param name="IsAsked">It took the request, and has not said anything about it yet.</param>
@@ -75,8 +87,9 @@ internal sealed class LectureBuilder(EngineText text)
             lesson is not null && source.Watchlist?.CanEdit == true && (saved is null || saved.CanLeave), Notice(source), new(upcoming),
             source.Course is not { } model ? "" : model.Counts is { CountsKnown: true, ToWatch: { } left }
                 ? EngineText.Join(course, left > 0 ? text.Format("to_watch_bb659b", left) : text["all_done_d636f4"]) : course,
-            refused)
+            refused ?? (playback?.Audio == PlaybackPlaybackAudio.Failed ? text["enhanced_audio_didn_t_work_for_this_lecture_you_3bc822"] : null))
         {
+            Audio = LectureAudio.Of(source.Settings),
             CanLink = source.Settings?.Recordings.Access == SettingsRecordingsAccess.Ready,
             Files = new([.. (playback?.FileIds ?? []).Select(id => source.Course?.Files.FirstOrDefault(file => file.Id == id)).OfType<CourseMaterial>()
                 .Where(file => !CourseFiles.IsClutter(file.Path)).Select(file => CourseBuilder.File(text, file, 0))]),

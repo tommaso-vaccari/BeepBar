@@ -177,7 +177,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         }
         if (playback is not { Phase: PlaybackPlaybackPhase.Ready, StreamUrl: { } url } || playback.StreamId == _stream) return;
         Stop(ref _stall);
-        (_stream, _startAt, _isThere, _isOpen, _isPlaying, _isWaiting, _ran) = (playback.StreamId, playback.StartAt ?? 0, playback.StartAt is null or 0, false, false, false, false);
+        // The engine heard where the lecture was some seconds ago; the player knows.
+        double from = !playback.KeepsPlace || _stream == 0 ? playback.StartAt ?? 0 : _isThere ? player.Position : _startAt;
+        (_stream, _startAt, _isThere, _isOpen, _isPlaying, _isWaiting, _ran) = (playback.StreamId, from, from <= 0, false, false, false, false);
         var chosen = host.Read();
         if (!Uri.TryCreate(url, UriKind.Absolute, out var stream) || stream.Scheme is not ("https" or "http")) { Broke(PlaybackFailure.Permanent); return; }
         var page = builder.Build(_source, _id, null);
@@ -319,6 +321,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         int at = Array.IndexOf(speeds, Speed);
         if (at >= 0 && at + by >= 0 && at + by < speeds.Length) SetSpeed(speeds[at + by]);
     }
+
+    public void SetAudio(AudioKind kind) => Ask("operation_failed_try_again_d9a59d", live => live.SetAudio(kind));
 
     public void ToggleMute()
     {

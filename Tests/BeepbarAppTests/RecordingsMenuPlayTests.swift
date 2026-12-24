@@ -262,6 +262,8 @@ struct RecordingsMenuPlayTests {
 
     @Test func anAgentPlaysALectureWhereItAsks() async throws {
         defer { cleanUp() }
+        // The agent finds lectures through the WeBeep courses whose archive lists are loaded.
+        world.courses = [RemoteCourseSummary(id: 7, shortName: "058167 - SEZ A [2026-27]", displayName: "058167 - SEZ A [2026-27]", isVisible: true, startDate: nil, endDate: nil)]
         let controller = await listedController([recording("a", daysAgo: 2), recording("b", daysAgo: 1)])
         controller.windowClosed()
         browser.streamResults["a"] = [.success(stream("a"))]
@@ -269,6 +271,7 @@ struct RecordingsMenuPlayTests {
         #expect(throws: AgentCLIError.notFound) { try controller.agentPlay("nope", at: nil) }
         let played = try controller.agentPlay("a", at: 90)
         #expect(played.lessonID == RecordingsStudyState.identity(recording("a", daysAgo: 2)))
+        #expect(played.courseID == 7)
         await settle("a playing") { world.player.plays.count == 1 }
         #expect(world.player.plays.first?.startAt == 90)
         controller.turnOff()

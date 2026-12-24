@@ -969,6 +969,8 @@ extension BeepbarEngine {
     }
 
     private func refreshRecordings(on network: NetworkSnapshot, for identity: RecordingsIdentity) {
+        // Again, on the actor: a cancel, or a newer look, can have come between the task's own check and this hop.
+        guard !Task.isCancelled else { return }
         recordingsRuntime.isCheckingNetwork = false
         if identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) { enqueueSynced(force: false) }
         publish([.recordings], rejection: nil)

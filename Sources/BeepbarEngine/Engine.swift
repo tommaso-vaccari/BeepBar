@@ -1072,7 +1072,8 @@ public actor BeepbarEngine {
         if old.notificationsEnabled, !new.notificationsEnabled { purgeNotifications() }
         // Another folder or site: what was waiting describes the one left behind.
         // (A folder only getting its identity is the same folder.)
-        if (old.rootID != nil && old.rootID != new.rootID) || old.rootPath != new.rootPath || old.moodleSite != new.moodleSite {
+        if (old.rootID != nil && old.rootID != new.rootID) || old.rootPath != new.rootPath 
+            || MoodleSite.site(id: old.moodleSite).id != MoodleSite.site(id: new.moodleSite).id {
             withdrawNotifications(includingExcluded: true)
         }
         if let language = new.language { state.language = language }

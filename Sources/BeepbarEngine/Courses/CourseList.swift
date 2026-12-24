@@ -192,7 +192,7 @@ extension BeepbarEngine {
         courseRuntime.refreshSerial += 1
         let serial = courseRuntime.refreshSerial
         // A changed token never reuses the old id.
-        if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
+        revokeIdentity(unlessOf: token)
         let known = validatedIdentity.map { Int($0.owner.userID) }
         let stamp = courseStamp
         let api = factory(courseSite)
@@ -547,7 +547,7 @@ extension BeepbarEngine {
         }
         courseRuntime.list = CourseFolders.orderedForDisplay(summaries, enabledCourseIDs: state.settings.enabledCourses)
         state.courses.freshness = .saved(snapshot.savedAt)
-        if let owner { recordingsRuntime.savedOwner = (owner, stamp) }
+        if let owner { recordingsRuntime.savedOwner = (owner, identity.credential, stamp) }
         rebuildCourseSnapshot()
         publish(owner == nil ? [.courses] : [.courses, .recordings], rejection: nil)
     }

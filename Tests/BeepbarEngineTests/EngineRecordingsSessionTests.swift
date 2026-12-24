@@ -288,4 +288,55 @@ extension EngineRecordingsTests {
             #expect(engine.submit(.recordings(.setEmail(Self.typed))) == .state)
         }
     }
+
+    // MARK: Data and privacy
+
+    /// The save of the account before ends after the change: it neither writes nor retires the new account's cookies.
+    @Test func anOldAccountsLateSaveLeavesTheNewAccountsCookies() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let (asked, answer) = (PlainGate(), PlainGate())
+            setup.archive.holdCookies(asked: asked, answer: answer)
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await asked.wait()
+            connect("B", userID: 22, setup, engine)
+            await connected(22, engine, recorder)
+            #expect(engine.submit(.recordings(.offerSession(cookies: [Self.cookie("NEW")], owner: 22))) == .ok)
+            answer.open()
+            await switched(to: 22, engine, recorder)
+            let file = try saved(setup)
+            #expect(file == nil)
+            setup.archive.clear()
+            await refresh(engine, recorder)
+            #expect(opened(setup) == ["open NEW"], "\(setup.archive.seen)")
+        }
+    }
+
+    /// Without a known account a session is never written: nothing could tell later whose it is.
+    @Test func noSessionIsSavedWithoutAnOwner() async throws {
+        try await with { setup in
+            let gate = PlainGate()
+            setup.archive.holdSignIn(gate)
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await setup.archive.wait(for: "signIn")
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { $0.access == .off }
+            gate.open()
+            await engine.settleRecordings()
+            #expect(setup.session.value == nil)
+        }
+    }
+
+    @Test func forgettingStudyDataGrantsNoAccess() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch()
+            #expect(await run(.setPagePresence(.visible), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .needsSignIn)
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .needsSignIn && setup.archive.seen.isEmpty)
+        }
+    }
 }

@@ -116,6 +116,6 @@ struct EngineRunAppTests {
         await controller.settleEngineForTesting()
         #expect(await controller.runAutomaticSyncForTesting() == .deferred)
         #expect(!controller.isSyncActive)
-        #expect(await controller.engineHostForTesting.engine.snapshot().sync.recentRuns.isEmpty)
+        #expect(controller.engineHostForTesting.engine.snapshot().sync.recentRuns.isEmpty)
     }
 }

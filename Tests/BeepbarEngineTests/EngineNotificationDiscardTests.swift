@@ -79,4 +79,18 @@ struct EngineNotificationDiscardTests {
         await h.automaticRun(ends: 2)
         #expect(h.items.map(\.kind) == [.conflicts])
     }
+
+    @Test func conflictsPurgedUnshownByTheSwitchAreAnnouncedAgain() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.runner.script { _, _ in FakeSyncRunner.progress(conflicts: 1) }
+        h.runner.setPending(.success(PendingChoiceCounts(conflicts: 1, remoteChanges: 0, conflictFingerprint: "a")))
+        await h.automaticRun(ends: 1)
+        await h.run(.updateSettings([.notificationsEnabled(false)]))
+        #expect(h.items.isEmpty)
+        await h.run(.updateSettings([.notificationsEnabled(true)]))
+        await h.automaticRun(ends: 2)
+        #expect(h.items.map(\.kind) == [.conflicts])
+    }
 }

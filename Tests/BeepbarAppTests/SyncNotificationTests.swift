@@ -81,6 +81,7 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
             conflicts: conflicts.count, remoteChanges: 0, conflictFingerprint: conflicts.isEmpty ? "" : NotificationFingerprint.conflicts(conflicts))))
         #expect(await controller.automaticSyncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(added: installed, failures: failures)))
         await drainMainQueue()
+        await controller.waitForNotificationDeliveryForTesting()
     }
 
     func automaticRun(failingWith error: any Error) async {
@@ -90,11 +91,13 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
         }
         await controller.failRunForTesting(run, with: error)
         await drainMainQueue()
+        await controller.waitForNotificationDeliveryForTesting()
     }
 
     func manualRun(added: Int) async {
         #expect(await controller.syncForTesting(fixture.runner, result: ScriptedSyncRunner.progress(added: added)))
         await drainMainQueue()
+        await controller.waitForNotificationDeliveryForTesting()
     }
 
     /// The account goes away, as when a result is superseded.

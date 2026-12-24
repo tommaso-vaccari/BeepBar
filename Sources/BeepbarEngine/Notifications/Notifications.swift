@@ -185,6 +185,7 @@ extension BeepbarEngine {
         while state.notifications.items.count > Self.notificationCap {
             let dropped = state.notifications.items.removeFirst()
             unshownExcluded.formUnion(Self.excludedKeys(of: dropped))
+            forgetUnshown(dropped)
             platform.log.log(.warning, "notification \(dropped.id) dropped at the cap of \(Self.notificationCap)")
         }
         persistNotifications()
@@ -247,11 +248,18 @@ extension BeepbarEngine {
         }
     }
 
+    /// 4.0.x recorded nothing for what it did not send: an item that leaves the queue unshown forgets its
+    /// record, so the same conflicts or failure are announced later. New materials have none.
+    private func forgetUnshown(_ item: EngineNotificationItem) {
+        if item.kind != .newMaterials { deduplication.resolve(condition: item.kind.rawValue) }
+    }
+
     /// Drops every pending item and its payload: an account was retired, or the switch went off. `lastID`
     /// stays, so an id is never reused.
     func purgeNotifications() {
         unshownExcluded = []
         guard !state.notifications.items.isEmpty else { return }
+        state.notifications.items.forEach(forgetUnshown)
         state.notifications.items = []
         persistNotifications()
     }
@@ -274,8 +282,7 @@ extension BeepbarEngine {
         guard let index = state.notifications.items.firstIndex(where: { $0.id == id }) else { return CourseOutcome() }
         let item = state.notifications.items.remove(at: index)
         unshownExcluded.formUnion(Self.excludedKeys(of: item))
-        // New materials have no record.
-        if item.kind != .newMaterials { deduplication.resolve(condition: item.kind.rawValue) }
+        forgetUnshown(item)
         persistNotifications()
         return CourseOutcome()
     }

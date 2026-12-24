@@ -1454,6 +1454,8 @@ enum MaterialsRunEnd: Equatable, Sendable {
             publishSyncState(engineHost.engine.snapshot().sync.phase)
             // What the engine already holds sends no change: choices and their rows.
             applyChoices(engineHost.engine.snapshot().choices)
+            // Nor do the notifications a previous run of the app left queued.
+            deliverNotifications()
             configureBackgroundScheduler()
         case .absent:
             siteInfo = nil
@@ -3826,7 +3828,20 @@ enum MaterialsRunEnd: Equatable, Sendable {
             var refused: Int64?
             while let self, !self.isTerminating, let item = self.engineHost.engine.snapshot().notifications.items.first {
                 var shown = item.id == self.shownNotificationID
-                if !shown { shown = await self.notificationCoordinator.deliver(item) }
+                if !shown {
+                    // A sign-out, another site or folder, or the switch going off during the permission
+                    // read supersedes the item (4.0.x `isCurrent`).
+                    let host = self.engineHost
+                    let queued = host.engine.snapshot()
+                    shown = await self.notificationCoordinator.deliver(item) {
+                        let now = host.engine.snapshot()
+                        return now.account.accountEpoch == queued.account.accountEpoch
+                            && now.settings.rootID == queued.settings.rootID
+                            && now.settings.moodleSite == queued.settings.moodleSite
+                            && now.settings.notificationsEnabled
+                            && now.notifications.items.contains { $0.id == item.id }
+                    }
+                }
                 self.shownNotificationID = shown ? item.id : nil
                 let command: EngineCommand = shown ? .acknowledgeNotifications(upToID: item.id) : .discardNotification(id: item.id)
                 guard self.engineHost.submit(command) == .ok else { return }

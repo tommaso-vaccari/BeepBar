@@ -154,6 +154,22 @@ import Testing
         #expect(await open().cookies().isEmpty, "nobody to ask")
     }
 
+    /// A browser that died answers nothing of what it had been asked; what was asked later is the next one's.
+    @Test func aBrowserThatDiesAnswersWhatItWasAsked() async {
+        let page = await open()
+        let answers = Answers()
+        await page.run(PageScript("1")) { answers.all.append($0) }
+        let asked = host.last.number
+        await page.run(PageScript("2")) { answers.all.append($0) }
+        pages.received(.processEnded, command: asked, url: nil, isLoading: false)
+        settle()
+        #expect(await answers.all == [nil])
+        #expect(await delegate.events == [.processEnded])
+        pages.answered(asked + 1, "two", url: nil, isLoading: false)
+        settle()
+        #expect(await answers.all == [nil, "two"])
+    }
+
     @Test func aSecondPageEndsTheFirst() async {
         let first = await open()
         let old = host.last.number
@@ -161,7 +177,7 @@ import Testing
         pages.received(.windowClosed, command: old, url: nil, isLoading: false)
         settle()
         #expect(await delegate.events.isEmpty)
-        #expect(await first !== second)
+        #expect(first !== second)
         #expect(host.sent.map(\.command) == [.open, .close, .open])
     }
 }

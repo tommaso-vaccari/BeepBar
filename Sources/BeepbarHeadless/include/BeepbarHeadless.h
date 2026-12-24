@@ -308,7 +308,7 @@ typedef void (*beepbar_page_callback_t)(void *context, int32_t command, uint64_t
 int32_t beepbar_host_set_page(beepbar_engine_t engine, beepbar_page_callback_t callback, void *context);
 /* In the calls below `command` is the number of the last command the browser had carried out, and `url`
    (or NULL) and `is_loading` are the browser's at that moment. What belongs to a load that has been
-   replaced is dropped. `navigation` numbers the browser's main-frame loads. */
+   replaced is dropped: a load is reported under the command it started with. `navigation` numbers the browser's main-frame loads. */
 #define BEEPBAR_PAGE_LOAD_STARTED     1
 #define BEEPBAR_PAGE_LOAD_REDIRECTED  2
 #define BEEPBAR_PAGE_LOAD_FINISHED    3

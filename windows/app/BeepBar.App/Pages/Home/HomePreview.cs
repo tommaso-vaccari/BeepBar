@@ -410,7 +410,13 @@ internal sealed partial class HomePreview
                 await PreviewCapture.Save(root, Path.GetFullPath(path), includeBounds);
             }
             catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
-            finally { window.Close(); }
+            finally
+            {
+                // Hidden first. A window destroyed while it is active tells its TitleBar control so, which lets go of its input source
+                // in the middle of the destruction, and Windows App SDK 2.7.2 stops the process (0xC0000602).
+                window.AppWindow.Hide();
+                window.Close();
+            }
         }
     }
 

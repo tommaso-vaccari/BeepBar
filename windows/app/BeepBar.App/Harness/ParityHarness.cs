@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using BeepBar.Core.Interop;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -85,6 +86,7 @@ internal static partial class ParityHarness
         ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
         ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
         ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
+        ["WinMenuView"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, _, _) => ShowMenuAsync(view, view.VisibleMenu, 685, 98)),
         ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
         {
             var flyout = new MenuFlyout();
@@ -143,6 +145,27 @@ internal static partial class ParityHarness
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinPaletteCustom"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
         ["WinPaletteCustomDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteColorPicker"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#14295C", -.8, Palette.Politecnico), files: async (view, _, _) =>
+        {
+            var editor = Look.Below(view).OfType<PaletteEditor>().Single();
+            var shown = new TaskCompletionSource<ContentDialog>();
+            editor.PickerOpened = shown.SetResult;
+            _ = editor.PickAsync();
+            var dialog = await shown.Task;
+            var sheet = Look.Below(dialog).OfType<Border>().First(border => border.Name == "BackgroundElement");
+            var place = sheet.TransformToVisual(null).TransformPoint(new(0, 0));
+            await LayAsync(view, sheet, place.X, place.Y);
+            dialog.Hide();
+        }),
+        ["WinHomeCustom"] = Shell(state: "WinHome", palette: Palette.Custom, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinMarked"] = Shell(state: "WinHome", files: (view, _, _) =>
+        {
+            var mark = Look.Below(view).OfType<Button>().First(button => AutomationProperties.GetAutomationId(button) == "home.course.attendance[0]");
+            var clicked = new TaskCompletionSource();
+            mark.Click += (_, _) => clicked.SetResult();
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(mark)).Invoke();
+            return clicked.Task;
+        }),
         ["WinPaletteCustomWarn"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico)),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
         ["EnrolQuestion"] = Shell(state: "WinHome", enrol: EnrolmentCheck.Request),
@@ -179,11 +202,25 @@ internal static partial class ParityHarness
         ["WinTrayCaughtUp"] = Panel(dark: true),
         ["WinTray3"] = Panel(dark: true),
         ["WinTray5"] = Panel(),
+        // Each step as it ends: the mockups of the tour are of the Mac.
+        ["TourWelcome"] = Shell(state: "WinCourse", tour: 0),
+        ["TourTray"] = Shell(state: "WinCourse", tour: 1),
+        ["TourSidebar"] = Shell(state: "WinCourse", tour: 2),
+        ["TourSidebarDark"] = Shell(dark: true, state: "WinCourse", tour: 2),
+        ["TourLessons"] = Shell(state: "WinCourse", tour: 3),
+        ["TourMaterials"] = Shell(state: "WinCourse", tour: 4),
+        ["TourMaterialsDark"] = Shell(dark: true, state: "WinCourse", tour: 4),
+        ["TourLecture"] = Shell(state: "WinCourse", tour: 5),
+        ["TourNews"] = Shell(state: "WinNews", tour: 6),
+        ["TourLook"] = Shell(state: "WinHome", tour: 7),
+        ["TourLookDark"] = Shell(dark: true, state: "WinHome", tour: 7),
+        ["TourEnd"] = Shell(state: "WinHome", tour: 8),
+        ["TourEndDark"] = Shell(dark: true, state: "WinHome", tour: 8),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null) => new(context =>
     {
-        Look.Use(palette);
+        Look.Use(palette, palette == Palette.Custom ? draft : null);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
         var session = new ShellSession(() => context.Engine, new ShellModelBuilder(texts));
         var home = new HomeSession(() => context.Engine, new HomeBuilder(texts), session.Go, (_, _) => { });
@@ -223,7 +260,8 @@ internal static partial class ParityHarness
         var folder = new FolderSession(() => context.Engine, context.Text, () => { }, () => { });
         var pause = new HeldTime();
         var enrolment = new EnrolmentSession(() => context.Engine, context.Text, () => { }, pause, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var tours = new TourCheck(context, on => { Look.Use(on ? Palette.Carta : options.Palette, options.Custom); view!.Recolour(); });
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, enrolment, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -239,7 +277,9 @@ internal static partial class ParityHarness
             if (folder.Dialog is null) folder.Ask();
         };
         if (enrol is not null) question = _ => enrolment.Received(enrol);
-        if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
+        if (draft is not null && palette != Palette.Custom) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return files is null ? Task.CompletedTask : files(view, course, context); };
+        else if (files is not null && page is null) context.Ready = () => files(view, course, context);
+        if (tour is { } step) context.Ready = () => tours.ShowAsync(view, step);
         if (size != LectureSize.Page) context.Ready = () => { view.ResizeLecture(size); view.UpdateLayout(); return Task.CompletedTask; };
         if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
         else if (question is not null) context.Ready = async () =>
@@ -270,7 +310,7 @@ internal static partial class ParityHarness
         };
         context.Attach = view.Attach;
         if (size != LectureSize.Page) context.Attach = null; // the screen stays as it is
-        context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+        context.Check = () => tour is not null ? tours.RunAsync(view, session, settings) : shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
             : enrol is not null ? new EnrolmentCheck(view, enrolment, enrol, pause, context).RunAsync()
             : stream is not null ? new PlaybackCheck(view, lecture, real!, context).RunAsync()
@@ -407,6 +447,18 @@ internal static partial class ParityHarness
         window = null;
         string[] args = Environment.GetCommandLineArgs();
         if (Value("--parity") is not { } board || !Pages.TryGetValue(board, out var page)) return false;
+        if (Value("--size") is { } size)
+        {
+            if (size.Split('x') is not [var w, var h] || !int.TryParse(w, out int width) || !int.TryParse(h, out int height) || width <= 0 || height <= 0)
+            {
+                Console.Error.WriteLine("--size requires WIDTHxHEIGHT.");
+                Environment.ExitCode = 2;
+                Application.Current.Exit();
+                return true;
+            }
+            if (page.Width > 900) page = page with { Width = width, Height = height }; // the boards of a part keep their own size
+        }
+        CultureInfo.DefaultThreadCurrentCulture = CultureInfo.GetCultureInfo("it-IT"); // the numbers of the boards, whatever the region of the computer
         if (Value("--snapshot") is not { } snapshot || !snapshot.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
         {
             Console.Error.WriteLine("--parity requires --snapshot with a PNG file path.");

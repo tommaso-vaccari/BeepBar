@@ -63,6 +63,13 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         if (_open) Refresh();
     }
 
+    /// <summary>For the tour, which shows its pages without leaving them behind.</summary>
+    public void Replace(ShellPage page)
+    {
+        _router.Replace(page);
+        if (_open) Refresh();
+    }
+
     public void Back()
     {
         _router.Back(page => page != _shown?.Page && _model?.Shows(page) == true); // the same rule as CanGoBack below

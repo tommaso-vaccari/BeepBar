@@ -177,6 +177,7 @@ internal sealed partial class PreviewTrayHost
     {
         if (exiting) return;
         exiting = true;
+        main.AppWindow.Hide(); // see HomePreview.CaptureOnLoad
         main.Close();
     }
 

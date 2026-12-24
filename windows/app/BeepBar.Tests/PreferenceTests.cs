@@ -72,4 +72,13 @@ public sealed class PreferenceTests : IDisposable
         Assert.Equal(ShellTheme.System, ShellPreferences.Load(File).Theme);
         Assert.Equal(new PanelPreferences(), PanelPreferences.Load(File));
     }
+
+    [Fact]
+    public void TheTourIsRememberedOnceItWasSeen()
+    {
+        new ShellPreferences(ShellTheme.Dark, IsSetUp: true).Save(File);
+        Assert.False(ShellPreferences.Load(File).TourSeen);
+        new ShellPreferences(TourSeen: true).Save(File);
+        Assert.True(ShellPreferences.Load(File).TourSeen);
+    }
 }

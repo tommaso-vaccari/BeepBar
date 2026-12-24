@@ -36,6 +36,9 @@ beepbar_organize_back
 beepbar_organize_close
 beepbar_organize_open
 beepbar_organize_preview
+beepbar_recovery_abandon_moves
+beepbar_recovery_retry
+beepbar_root_confirm
 beepbar_root_set
 beepbar_settings_set_agent_access
 beepbar_settings_set_auto_sync_enabled

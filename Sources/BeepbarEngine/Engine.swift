@@ -538,14 +538,16 @@ public actor BeepbarEngine {
             guard current.account.state != .notConnected else { return .notSignedIn }
             guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
             guard option < choice.options.count else { return .invalidArgument }
-            guard !current.courses.recoveryBlocked else { return .state }
-            guard !current.sync.isActive, !current.choices.isBusy, !rootChange.isPending else { return .busy }
+            // The same refusals as `beginResolveChoice`: a refusal there sends no event the host could wait for.
+            guard !current.courses.recoveryBlocked, current.root.state == .authorized else { return .state }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
             var unopened = false
             if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
-            guard current.courses.recoveryBlocked || unopened else { return .state }
+            // Blocked but signed out, or in the hands of another account: the way out is `RootPrompt`, or signing in.
+            guard current.courses.recoveryBlocked && current.root.state == .authorized || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .completeLogin:

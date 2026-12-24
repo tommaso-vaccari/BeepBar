@@ -71,12 +71,14 @@ final class ShimHarness: @unchecked Sendable {
 
     /// Waits on delivered events (not on the clock) until the model satisfies `condition`.
     func until(
-        _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, _ model: ReadModelID, arg: Int64 = 0, _ condition: ([String: Any]) -> Bool
+        _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, _ model: ReadModelID, arg: Int64 = 0, on event: EngineEvent? = nil, _ condition: ([String: Any]) -> Bool
     ) async throws {
         while true {
             let document = try #require(read(engine, model, arg: arg))
             if condition(document) { return }
-            await events.waitForGeneration(UInt64(try #require(document["generation"] as? Int)) + 1)
+            // With `event`, only what a host is told to read the model again for: a change without it never ends the wait.
+            let next = UInt64(try #require(document["generation"] as? Int)) + 1
+            if let event { await events.wait(for: event, generation: next) } else { await events.waitForGeneration(next) }
             try Task.checkCancellation()
         }
     }

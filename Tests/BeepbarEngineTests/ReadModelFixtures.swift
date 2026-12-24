@@ -244,6 +244,12 @@ enum Fx {
         // PENDING_CHOICES: TrayPending (WinTrayPending, parity-boards.json); Empty has no board.
         out.append(entry(.pendingChoices, "TrayPending", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices }))
         out.append(entry(.pendingChoices, "Empty", snapshot()))
+        out.append(entry(.pendingChoices, "Resolving", snapshot(phase: .conflicts(2, nil)) { $0.choices.items = choices; $0.choices.resolvingID = choices[0].id }))
+        out.append(entry(.pendingChoices, "LeftOpen", snapshot(phase: .conflicts(2, nil)) { s in
+            s.choices.items = choices
+            s.choices.feedback = BilingualText("Il file locale è cambiato. Conflitto lasciato aperto.", "The local file changed. Conflict left open.")
+        }))
+        out.append(entry(.pendingChoices, "Recovering", snapshot(phase: .starting) { $0.choices.isRecovering = true; $0.choices.hasPendingModuleMoves = true }))
         // SETTINGS: AppSettings / WinSettings, AppSettingsSync.
         out.append(entry(.settings, "Settings", snapshot()))
         out.append(entry(.settings, "SettingsSync", snapshot(language: .english) { s in
@@ -316,6 +322,17 @@ enum Fx {
         }
         out.append(entry(.moduleFolders, "Working", moduleFolders { $0.plan = modulePlan(nil, name: ""); $0.isWorking = true }))
         out.append(entry(.moduleFolders, "Problem", moduleFolders { $0.problem = ModulePathMigrationError.planChanged.bilingualMessage }))
+        // ROOT (#670), after the Mac's RootPromptDialog.
+        out.append(entry(.root, "InUse", snapshot { $0.root.state = .authorized }))
+        for (state, language) in [("Confirm", AppLanguage.italian), ("ConfirmEnglish", .english)] {
+            out.append(entry(.root, state, snapshot(language: language) { s in
+                s.root.state = .needsConfirmation(.folderNotEmpty)
+                s.root.confirmation = RootConfirmation(path: "/Users/test/Università", reason: .folderNotEmpty, userID: 4242, siteID: "polimi", generation: 3)
+                s.account.displayName = "Ada Prova"
+            }))
+        }
+        out.append(entry(.root, "OtherOwner", snapshot { $0.root.state = .differentOwner }))
+        out.append(entry(.root, "RecoveryFailed", snapshot { $0.root.state = .unavailable(.recoveryFailed) }))
         return out
     }
 }

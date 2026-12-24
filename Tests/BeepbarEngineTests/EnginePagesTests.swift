@@ -384,7 +384,9 @@ extension EngineRecordingsTests {
         await engine.publish([.recordings] + events, rejection: nil)
     }
 
-    @Test(arguments: [false, true]) func theRefreshAfterASyncCanBeDroppedUnlessAManualSyncWaitsForIt(manualToo: Bool) async throws {
+    enum AlsoWants: CaseIterable { case nobody, manualSync, page }
+
+    @Test(arguments: AlsoWants.allCases) func theRefreshAfterASyncCanBeDroppedUnlessSomeoneElseWantsIt(also: AlsoWants) async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)
             setup.install.fakes.clock.advance(by: 3_600)
@@ -395,16 +397,19 @@ extension EngineRecordingsTests {
             await endRun(engine, .automatic)
             #expect(engine.snapshot().recordings.isRefreshingAfterSync)
             await setup.archive.wait(for: "list \(Self.key.courseCode)")
-            if manualToo { await endRun(engine, .manual) }
-            #expect(engine.submit(.recordings(.cancelSyncRefresh)) == .ok)
-            await until(engine, recorder) { manualToo ? $0.isRefreshingAfterSync : !$0.isRefreshingAfterSync }
+            if also == .manualSync { await endRun(engine, .manual) }
+            // Asked by a page after the sync asked for it.
+            if also == .page { #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil) }
+            #expect(await run(.cancelSyncRefresh, engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.isRefreshingAfterSync == (also == .manualSync))
             setup.archive.holdLists(nil)
             gate.open()
             await engine.settleRecordings()
             let after = engine.snapshot()
             #expect(!after.recordings.isRefreshingAfterSync && after.recordings.listings[Self.key]?.isLoading == false)
-            #expect((after.recordings.listings[Self.key]?.recordings?.count == 2) == manualToo)
-            #expect(after.notifications.items.isEmpty != manualToo)
+            #expect((after.recordings.listings[Self.key]?.recordings?.count == 2) == (also != .nobody))
+            // Only the manual sync is still owed the news.
+            #expect(after.notifications.items.isEmpty == (also != .manualSync))
         }
     }
 

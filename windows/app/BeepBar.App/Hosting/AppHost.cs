@@ -52,6 +52,8 @@ internal sealed partial class AppHost
     private CrashReport? _crash;
     private bool _quitting;
     private bool _relaunch;
+    /// <summary>A window was asked for that cannot be shown before the engine is there.</summary>
+    private bool _isWindowDue;
     private bool _finished;
     private string? _installer;
 
@@ -136,7 +138,8 @@ internal sealed partial class AppHost
         if (_main is null && !_look.IsSetUp)
         {
             // Only the engine knows whether this is the first run. Once it is over, nothing waits here.
-            if (!_engine.IsCompleted) { OpenWhenReady(page, then); return; }
+            if (!_engine.IsCompleted) { _isWindowDue = true; OpenWhenReady(page, then); return; }
+            _isWindowDue = false;
             var isNeeded = OnboardingSession.IsNeeded(LiveEngine);
             if (isNeeded == true) { OpenOnboarding(); return; }
             if (isNeeded == false) EndOnboarding(); // unknown is asked again the next time
@@ -521,7 +524,8 @@ internal sealed partial class AppHost
     {
         if (_quitting) return;
         _quitting = true;
-        bool hadWindow = Current?.AppWindow.IsVisible == true;
+        // One still to come counts too: after an update BeepBar comes back as the user left it.
+        bool hadWindow = _isWindowDue || Current?.AppWindow.IsVisible == true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();

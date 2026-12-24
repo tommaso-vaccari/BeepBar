@@ -86,10 +86,24 @@ public final class WindowsWebexTransport: WebexHTTPTransport, @unchecked Sendabl
         if lock.withLock({ isClosed }) { throw CancellationError() }
         let receiver = BoundedMetadataResponse(limit: limit, acceptsAnyStatus: true, acceptsContentType: { _ in true })
         do {
-            let body = try await receiver.run(request, using: WindowsHTTPTransport(defaultTimeout: 30))
+            // WinHTTP's own limit starts again with every byte: a server that trickles would hold a Play.
+            let body = try await Self.withinLimit { try await receiver.run(request, using: WindowsHTTPTransport(defaultTimeout: 30)) }
             guard let response = receiver.response else { throw WebexTransportError.notHTTP }
             return WebexHTTPResponse(status: response.statusCode, location: response.value(forHTTPHeaderField: "Location"), body: body)
         } catch WeBeepAPIError.responseTooLarge { throw WebexTransportError.tooLarge }
+    }
+
+    static func withinLimit<T: Sendable>(sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+                                         _ work: @escaping @Sendable () async throws -> T) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            defer { group.cancelAll() }
+            group.addTask(operation: work)
+            group.addTask {
+                try await sleep(.seconds(30))
+                throw URLError(.timedOut)
+            }
+            return try await group.next()!
+        }
     }
 
     public func finish() { lock.withLock { isClosed = true } }

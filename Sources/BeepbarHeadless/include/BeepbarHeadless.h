@@ -316,13 +316,14 @@ int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *le
    default browser, can play it. `playback` null: the player closes. */
 #define BEEPBAR_PLAYBACK_PLAYING 0  /* every few seconds: in memory only, no event */
 #define BEEPBAR_PLAYBACK_PAUSED  1
-#define BEEPBAR_PLAYBACK_CLOSED  2  /* also before another lesson and before the app quits */
+#define BEEPBAR_PLAYBACK_CLOSED  2  /* the student is done with it. Not when the app quits: the engine saves the place itself */
 #define BEEPBAR_PLAYBACK_CAUSE_UNKNOWN     0
 #define BEEPBAR_PLAYBACK_CAUSE_RECOVERABLE 1  /* the network, HTTP 401, 403, 404, 410, 5xx */
 #define BEEPBAR_PLAYBACK_CAUSE_PERMANENT   2  /* the address cannot be played at all */
 #define BEEPBAR_PLAYBACK_CAUSE_STALE       3  /* Play after 10 minutes of pause or a sleep */
 int32_t beepbar_playback_open(beepbar_engine_t engine, const char *lesson_id, int64_t course_id);
-/* `stream_id` is the one in PLAYBACK; what is said of an earlier one is ignored. Seconds; a duration <= 0 is not known. */
+/* `stream_id` is the one in PLAYBACK; what is said of an earlier one is ignored, but CLOSED counts for every stream of
+   the lesson. Seconds. position < 0: not known, as until the player has reached `startAt`; duration <= 0: not known. */
 int32_t beepbar_playback_report(beepbar_engine_t engine, int64_t stream_id, int32_t kind, double position, double duration);
 /* The player gave up. position < 0: it never started. */
 int32_t beepbar_playback_failed(beepbar_engine_t engine, int64_t stream_id, int32_t cause, double position);

@@ -323,6 +323,9 @@ private struct MaterialsWiringFixture: Sendable {
             notified: [file.id: "v2"], transferred: [:], forgotten: [], at: date)
         let update = ExcludedUpdate(remoteID: file.id, courseID: 1, fileName: file.name, revision: "v2")
         await controller.endRunForTesting(excludedUpdates: [update])
+        // A real run ends with the engine reading the page on screen again; the made-up end above
+        // does not reach the engine.
+        await controller.refreshCourseMaterials(courseID: 1)
         #expect(controller.courseMaterialsUpdates == [update])
         #expect(controller.courseMaterialsSource(courseID: 1)?.excludedUpdates == [update])
         #expect(controller.courseMaterialsFiles[1]?.first?.updatedOnMoodle == true)
@@ -492,7 +495,8 @@ private struct MaterialsWiringFixture: Sendable {
 
     /// X's exclusions on A stay with A after selecting B, leaving X there, signing in as Y and
     /// re-picking A's existing database id; X's Undo does not. Real root adoption exercises that
-    /// lookup.
+    /// lookup. A belongs to X: Y is refused it and sees none of its exclusions (#464,
+    /// docs/sync-behavior), and X finds them again.
     @Test(arguments: [false, true]) func exclusionsStayWithAPreviouslySelectedRoot(signOut: Bool) async throws {
         let fixture = try await MaterialsWiringFixture.make()
         let original = await controller(fixture)
@@ -511,14 +515,23 @@ private struct MaterialsWiringFixture: Sendable {
         #expect(original.courseMaterialsUndo.isEmpty)
         #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
         let otherID = try #require(try await fixture.database.rootID(canonicalPath: otherRoot.standardizedFileURL.resolvingSymlinksInPath().path))
-        let account = FakeAccount(courses: [(1, "Synthetic")], userID: 2)
-        let replacement = WeBeepAuthenticationController(testRootURL: otherRoot,
-            database: fixture.database, rootID: otherID, apiClient: account.client, downloader: account.downloader,
-            credentialVault: account.vault, deleteCredential: {})
-        await replacement.loadEngineCoursesForTesting()
-        replacement.setMaterialsAccountForTesting(2)
-        await replacement.useRootForTesting(fixture.root)
-        await replacement.refreshCourseMaterials(courseID: 1)
+        func relaunch(userID: Int) async -> WeBeepAuthenticationController {
+            let account = FakeAccount(courses: [(1, "Synthetic")], userID: userID)
+            let controller = WeBeepAuthenticationController(testRootURL: otherRoot,
+                database: fixture.database, rootID: otherID, apiClient: account.client, downloader: account.downloader,
+                credentialVault: account.vault, deleteCredential: {})
+            await controller.loadEngineCoursesForTesting()
+            controller.setMaterialsAccountForTesting(userID)
+            await controller.useRootForTesting(fixture.root)
+            await controller.refreshCourseMaterials(courseID: 1)
+            return controller
+        }
+        let other = await relaunch(userID: 2)
+        #expect(other.courseMaterialsFiles[1]?.contains(where: \.isExcluded) != true)
+        #expect(other.courseMaterialsUndo.isEmpty)
+        #expect(try await fixture.database.excludedItems(rootID: fixture.rootID).count == 1)
+        // X again, the account that set A up (FakeAccount's default).
+        let replacement = await relaunch(userID: 7)
         #expect(try await fixture.database.rootID(canonicalPath: fixture.root.standardizedFileURL.resolvingSymlinksInPath().path) == fixture.rootID)
         #expect(replacement.courseMaterialsFiles[1]?.contains(where: \.isExcluded) == true)
         #expect(replacement.courseMaterialsUndo.isEmpty)

@@ -1,5 +1,6 @@
 import AppKit
 import BeepbarCore
+import BeepbarEngine
 import Combine
 import SwiftUI
 import UserNotifications
@@ -20,7 +21,8 @@ enum BeepbarEntryPoint {
         if arguments.dropFirst().first == "--cli" {
             exit(TerminalClient.run(arguments: Array(arguments.dropFirst(2))))
         }
-        if command == "beepbar" || arguments.dropFirst().first.map(TerminalCommand.names.contains) == true {
+        if command == "beepbar" || arguments.dropFirst().first.map(TerminalCommand.names.contains) == true
+            || AgentCLI.isAgentOnly(Array(arguments.dropFirst())) {
             exit(TerminalClient.run(arguments: Array(arguments.dropFirst())))
         }
         BeepbarApp.main()

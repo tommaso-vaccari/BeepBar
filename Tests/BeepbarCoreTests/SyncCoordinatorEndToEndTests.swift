@@ -33,7 +33,7 @@ private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the 
 /// dates do not separate weeks (`WeekLayout.datesDoNotSeparateWeeks`). The test of scale passes its own number.
 private let courseFiles = 5
 
-@Suite struct SyncCoordinatorEndToEndTests {
+@Suite(.serialized) struct SyncCoordinatorEndToEndTests {
     @Test(arguments: [false, true])
     func directorySyncFailureRetainsRemoteMoveJournalAndStopsPlanning(_ swap: Bool) async throws {
         let failure = DirectorySyncFailure()
@@ -2295,7 +2295,8 @@ private final class Fixture: @unchecked Sendable {
             trashDirectory = trash
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
             database = try SyncDatabase(url: supportDirectory.appending(path: "state.sqlite"), durability: .unflushed)
-            let session = SyncFixtureProtocol.transport(upstream)
+            SyncFixtureProtocol.upstream = upstream
+            let session = FixtureHTTPTransport(SyncFixtureProtocol.self)
             client = WeBeepAPIClient(policy: policy, transport: session)
             downloader = RemoteDownloader(transport: session, policy: policy)
             let syncRoot = root
@@ -2605,16 +2606,7 @@ private final class MutableFixtureUpstream: @unchecked Sendable {
 }
 
 private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendable {
-    /// Each fixture's requests are answered by its own upstream, so the suite's tests run side by side.
-    private var upstream: MutableFixtureUpstream!
-
-    static func transport(_ upstream: MutableFixtureUpstream) -> FixtureHTTPTransport {
-        FixtureHTTPTransport(fixture: { request in
-            let loader = SyncFixtureProtocol(request: request)
-            loader.upstream = upstream
-            return loader
-        })
-    }
+    nonisolated(unsafe) static var upstream: MutableFixtureUpstream!
     private var workItem: DispatchWorkItem?
     private let completionLock = NSLock()
     private var isDownload = false
@@ -2622,20 +2614,19 @@ private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendabl
 
 
     override func startLoading() {
-        let upstream = self.upstream!
-        let (response, data, isDownload) = upstream.response(for: request)
+        let (response, data, isDownload) = Self.upstream.response(for: request)
         self.isDownload = isDownload
         let item = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            if isDownload, upstream.shouldHold, !data.isEmpty {
+            if isDownload, Self.upstream.shouldHold, !data.isEmpty {
                 let split = max(1, data.count / 2)
                 self.client?.urlProtocol(self, didLoad: data.prefix(split))
                 // `URLProtocol` is not `Sendable` on Linux's Foundation, so the class's own
                 // `@unchecked Sendable` does not reach this closure there. (`weak let` needs Swift 6.3.)
                 struct Pending: @unchecked Sendable { weak var loader: SyncFixtureProtocol? }
                 let pending = Pending(loader: self)
-                upstream.hold {
+                Self.upstream.hold {
                     guard let self = pending.loader else { return }
                     guard self.workItem?.isCancelled != true else { self.finishDownloadIfNeeded(); return }
                     self.client?.urlProtocol(self, didLoad: data.dropFirst(split))
@@ -2661,7 +2652,7 @@ private final class SyncFixtureProtocol: FixtureHTTPProtocol, @unchecked Sendabl
         completionLock.withLock {
             guard isDownload, !downloadFinished else { return }
             downloadFinished = true
-            upstream.finishDownload()
+            Self.upstream.finishDownload()
         }
     }
 }
@@ -3245,11 +3236,11 @@ extension SyncCoordinatorEndToEndTests {
 
 extension SyncCoordinatorEndToEndTests {
     private func organizer(_ fixture: Fixture) -> CourseLayoutOrganizer {
-        CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, apiClient: WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream)))
+        CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, apiClient: WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self)))
     }
 
     private func organize(_ fixture: Fixture, to layout: CourseLayout, moveEditedFiles: Bool = true) async throws -> CourseLayoutPreview {
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let organizer = organizer(fixture)
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: layout, contents: contents, moveEditedFiles: moveEditedFiles)
@@ -3455,7 +3446,7 @@ extension SyncCoordinatorEndToEndTests {
         _ = try await fixture.synchronize(targets: [fixture.targets[0]])
         let first = try await trackedFirst(fixture)
         let placed = try await actions(fixture).move(first.relativePath, toFolder: try RelativePath("Course 1/Mie"), expectedIdentity: nil)
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let organizer = organizer(fixture)
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
@@ -3488,7 +3479,7 @@ extension SyncCoordinatorEndToEndTests {
             #expect(journals == ["\(courseFiles)"])
             throw LayoutInterruption.stopped
         })
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents, moveEditedFiles: moveEdited)
@@ -3578,7 +3569,7 @@ extension SyncCoordinatorEndToEndTests {
         try raw.execute("DROP TRIGGER fail_week_mapping")
         fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
         fixture.upstream.setCreated(course: 1, file: 500, at: Self.monday)
-        let transport = SyncFixtureProtocol.transport(fixture.upstream)
+        let transport = FixtureHTTPTransport(SyncFixtureProtocol.self)
         let client = WeBeepAPIClient(policy: fixture.policy, transport: transport)
         let coordinator = try SyncCoordinator(rootID: fixture.rootID, rootURL: fixture.root, database: reopened, gate: fixture.gate, apiClient: client, downloader: RemoteDownloader(transport: transport, policy: fixture.policy), fileStore: fixture.fileStore)
         _ = try await coordinator.synchronize(targets: [fixture.targets[0]], token: "test-token", mode: .manual, networkAccess: .unrestricted) { _ in }
@@ -3629,7 +3620,7 @@ extension SyncCoordinatorEndToEndTests {
                 value += 1
             }
         })
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client, interruption: { step in
             if completedMoves == courseFiles && step == .filesystemChanged { throw LayoutInterruption.stopped }
         })
@@ -3679,7 +3670,7 @@ extension SyncCoordinatorEndToEndTests {
                 value += 1
             }
         })
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
@@ -3713,7 +3704,7 @@ extension SyncCoordinatorEndToEndTests {
                 value += 1
             }
         })
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: fixture.database, fileStore: store, gate: fixture.gate, apiClient: client)
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
@@ -3766,7 +3757,7 @@ extension SyncCoordinatorEndToEndTests {
         let recovery = try await RecoveryCoordinator(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore).recover()
         #expect(recovery.unresolved.isEmpty)
         #expect(try await reopened.weekStarts(rootID: fixture.rootID)[id] == originalWeek)
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let organizer = CourseLayoutOrganizer(rootID: fixture.rootID, database: reopened, fileStore: fixture.fileStore, gate: fixture.gate, apiClient: client)
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
@@ -3802,7 +3793,7 @@ extension SyncCoordinatorEndToEndTests {
         _ = try await organize(fixture, to: .week)
         fixture.upstream.addFile(course: 1, file: 500, filename: "new.pdf", value: "new", revision: "1")
         fixture.upstream.setCreated(course: 1, file: 500, at: Self.nextWeek)
-        let client = WeBeepAPIClient(policy: fixture.policy, transport: SyncFixtureProtocol.transport(fixture.upstream))
+        let client = WeBeepAPIClient(policy: fixture.policy, transport: FixtureHTTPTransport(SyncFixtureProtocol.self))
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let id = fixture.remoteID(course: 1, file: 500, filename: "new.pdf")
         let file = try #require(contents.sections.flatMap(\.modules).flatMap(\.files).first { $0.id == id })
@@ -3813,7 +3804,7 @@ extension SyncCoordinatorEndToEndTests {
         let result: SyncProgress
         if adoption {
             try fixture.write("new", to: destination.value)
-            let runner = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: RemoteDownloader(transport: SyncFixtureProtocol.transport(fixture.upstream), policy: fixture.policy), networkAccess: .unrestricted)
+            let runner = ManualSyncRun(rootID: fixture.rootID, database: fixture.database, fileStore: fixture.fileStore, gate: fixture.gate, downloader: RemoteDownloader(transport: FixtureHTTPTransport(SyncFixtureProtocol.self), policy: fixture.policy), networkAccess: .unrestricted)
             result = try await runner.start(items: [PreparedSyncItem(remote: file, destination: destination, weekStart: week)], token: "test-token") { _ in }
         } else {
             result = try await fixture.synchronize(targets: [fixture.targets[0]])

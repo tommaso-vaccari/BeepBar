@@ -88,6 +88,7 @@ static void *const exported[] = {
     (void *)beepbar_module_folders_delete_rule, (void *)beepbar_module_folders_close,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
+    (void *)beepbar_recovery_retry, (void *)beepbar_recovery_abandon_moves, (void *)beepbar_root_confirm,
     (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
     (void *)beepbar_settings_set_auto_sync_interval, (void *)beepbar_settings_set_data_saver,
     (void *)beepbar_settings_set_notifications_enabled, (void *)beepbar_settings_set_moodle_site,
@@ -251,8 +252,18 @@ int main(int argc, char **argv) {
     CHECK(beepbar_settings_set_moodle_site(engine, "nowhere") == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_settings_set_data_saver(engine, 0) == BEEPBAR_OK); /* already off: no SETTINGS event before SHUTDOWN_READY */
 
-    /* Unsupported commands are explicit, never silent. */
-    CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_UNSUPPORTED);
+    /* Choices, recovery and the folder's question: nothing waits here. */
+    CHECK(beepbar_choice_resolve(engine, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_choice_resolve(engine, "none", 0) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_recovery_retry(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_recovery_abandon_moves(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_root_confirm(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_root_confirm(engine, 1) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_PENDING_CHOICES, 0, &json) == BEEPBAR_OK && json != NULL);
+    beepbar_string_free(json);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_ROOT, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"state\":\"noRoot\"") != NULL && strstr(json, "\"prompt\":null") != NULL);
+    beepbar_string_free(json);
 
     /* Host reports. No account or folder here, so no schedule is wanted and a tick is refused. */
     CHECK(beepbar_host_tick(NULL) == BEEPBAR_E_INVALID_ARGUMENT);

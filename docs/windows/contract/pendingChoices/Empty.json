@@ -2,5 +2,9 @@
   "schemaVersion": 1,
   "generation": 7,
   "count": 0,
-  "items": []
+  "items": [],
+  "resolvingId": null,
+  "isRecovering": false,
+  "hasPendingModuleMoves": false,
+  "feedback": null
 }

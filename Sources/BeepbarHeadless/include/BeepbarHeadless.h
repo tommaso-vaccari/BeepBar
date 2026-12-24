@@ -86,6 +86,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_NOTIFICATIONS   11  /* pending items, ascending id */
 #define BEEPBAR_MODEL_ORGANIZE        12  /* the open organize sheet, or null */
 #define BEEPBAR_MODEL_MODULE_FOLDERS  13  /* the open module folders sheet, or null */
+#define BEEPBAR_MODEL_ROOT            14  /* what the sync folder needs from the user */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run). */
@@ -160,6 +161,9 @@ int32_t beepbar_account_sign_out(beepbar_engine_t engine);
    A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
    adopted and is not reported yet: rootPath does not change and rootError stays empty. The read model
    state and the confirm command are still missing from this ABI (#621). */
+/* The user says that the folder of the question in ROOT is theirs. confirmation_id is ROOT.prompt.confirmationId;
+   E_STATE for any other, so an answer to an older question does nothing. Async, like root_set. */
+int32_t beepbar_root_confirm(beepbar_engine_t engine, int64_t confirmation_id);
 /* Until the change shows in SETTINGS or COURSES, sync_start and choice_resolve return E_BUSY. */
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
 /* Asks the platform for the enrolled courses; COURSES shows the progress and the outcome. */
@@ -233,8 +237,14 @@ int32_t beepbar_module_folders_close(beepbar_engine_t engine);
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
 /* With no run: OK, and nothing changes. */
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
-/* option: index into that choice's options array in PENDING_CHOICES. */
+/* option: index into that choice's options array in PENDING_CHOICES. Async: PENDING_CHOICES.resolvingId
+   while it runs, then feedback when there is something to say. E_STATE while recovery is blocked. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);
+/* The ways out of SYNC_STATUS.phase "recoveryBlocked" and of a folder that could not be opened (ROOT.state
+   "unavailable", retry only); E_STATE when there is nothing to recover, E_BUSY while other work holds the
+   folder. abandon_moves also needs PENDING_CHOICES.hasPendingModuleMoves. Async: PENDING_CHOICES.isRecovering. */
+int32_t beepbar_recovery_retry(beepbar_engine_t engine);
+int32_t beepbar_recovery_abandon_moves(beepbar_engine_t engine);
 /* Async: OK = accepted. Acknowledges every pending notification with id <= up_to_id; idempotent.
    Notification ids are stable and strictly increasing per engine data directory, starting at 1;
    0 is a no-op, a negative id or one above the highest id ever published in NOTIFICATIONS gives

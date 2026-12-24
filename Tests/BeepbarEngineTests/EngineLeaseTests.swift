@@ -84,6 +84,21 @@ struct EngineLeaseTests {
             open: { gate.open() })
     }
 
+    @Test func aPendingModuleMoveHoldsTheSlot() async throws {
+        let store = FakeCourseFolders()
+        let gate = PlainGate()
+        store.holdMoves(gate)
+        try await holdsSlot(
+            write: { platform in
+                let make = try #require(platform.courseFolders)
+                let folders = make(.polimi)
+                return Task { try? await folders.applyModule(Fx.modulePlan(), folder: "NAML", token: "fake", rootPath: "/root") }
+            },
+            environment: { $0.courseFolders = { _ in store } },
+            entered: { for await _ in store.held { break } },
+            open: { gate.open() })
+    }
+
     @Test func aPendingSettingsWriteHoldsTheSlot() async throws {
         let file = BlockingSettingsFile()
         try await holdsSlot(

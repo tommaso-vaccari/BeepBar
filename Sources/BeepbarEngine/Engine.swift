@@ -630,14 +630,19 @@ public actor BeepbarEngine {
             guard let sheet = box.read().organize else { return .state }
             guard sheet.step != .moving else { return .busy }
             guard sheet.plan != nil, sheet.planID == planID else { return .state }
-        case .previewModuleFolder(_, let folder):
+        case .previewModuleFolder(let id, let folder):
             guard platform.courseFolders != nil else { return .unsupported }
             if let folder, folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .invalidArgument }
-            guard box.read().moduleFolders != nil else { return .state }
+            if let refusal = box.read().moduleChangeRefusal(where: { $0.isAvailable && $0.moduleID == id }) { return refusal }
         case .applyModuleFolder(let planID):
             guard platform.courseFolders != nil else { return .unsupported }
-            guard box.read().moduleFolders?.plan?.id == planID else { return .state }
-        case .deleteModuleRule, .closeModuleFolders:
+            let current = box.read()
+            guard current.moduleFolders?.plan?.id == planID else { return .state }
+            if let refusal = current.moduleChangeRefusal(where: { _ in true }) { return refusal }
+        case .deleteModuleRule(let id):
+            guard platform.courseFolders != nil else { return .unsupported }
+            if let refusal = box.read().moduleChangeRefusal(where: { !$0.isAvailable && $0.moduleID == id }) { return refusal }
+        case .closeModuleFolders:
             guard platform.courseFolders != nil else { return .unsupported }
             guard box.read().moduleFolders != nil else { return .state }
         case .setRoot(let path):

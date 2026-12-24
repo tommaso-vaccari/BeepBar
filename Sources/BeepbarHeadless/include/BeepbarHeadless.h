@@ -85,6 +85,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_TOUR            10
 #define BEEPBAR_MODEL_NOTIFICATIONS   11  /* pending items, ascending id */
 #define BEEPBAR_MODEL_ORGANIZE        12  /* the open organize sheet, or null */
+#define BEEPBAR_MODEL_MODULE_FOLDERS  13  /* the open module folders sheet, or null */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
    Coalesced per kind, except RUN_ENDED (one per run). */
@@ -202,8 +203,8 @@ int32_t beepbar_file_undo(beepbar_engine_t engine);
 /* restore 1: straight to the plan back to Moodle's layout, if the course has another one. Opening a course
    replaces the sheet of another. */
 int32_t beepbar_organize_open(beepbar_engine_t engine, int64_t course_id, int32_t restore);
-/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled because
-   the course could not be read); a newer request replaces the older. After a move, preview the
+/* Plans a layout other than the current one (E_STATE for that one, and while no choice is enabled: the
+   course is still being read, or could not be); a newer request replaces the older. After a move, preview the
    sheet's "previous" layout to undo it. */
 int32_t beepbar_organize_preview(beepbar_engine_t engine, int32_t layout, int32_t move_edited_files);
 /* From the plan back to the choice; E_STATE from any other step. */
@@ -211,6 +212,19 @@ int32_t beepbar_organize_back(beepbar_engine_t engine);
 /* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
 int32_t beepbar_organize_apply(beepbar_engine_t engine, int64_t plan_id);
 int32_t beepbar_organize_close(beepbar_engine_t engine);
+
+/* The folder of each module of a course. All async: MODULE_FOLDERS has the sheet, one at a time. Nothing
+   moves before beepbar_module_folders_apply. _preview, _apply and _delete_rule are E_BUSY while the sheet
+   is loading or working, and E_NOT_FOUND once the course is gone from the list. */
+int32_t beepbar_module_folders_open(beepbar_engine_t engine, int64_t course_id);
+/* Plans a folder, relative to the course's; NULL goes back to Moodle's layout. */
+int32_t beepbar_module_folders_preview(beepbar_engine_t engine, int64_t module_id, const char *folder);
+/* plan_id: plan.id of the plan the student confirmed; E_STATE if it is no longer the one in the sheet. */
+int32_t beepbar_module_folders_apply(beepbar_engine_t engine, const char *plan_id);
+/* Only for a module with isAvailable false (E_NOT_FOUND otherwise). Files stay where they are. */
+int32_t beepbar_module_folders_delete_rule(beepbar_engine_t engine, int64_t module_id);
+/* A change that has begun goes on after this. */
+int32_t beepbar_module_folders_close(beepbar_engine_t engine);
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */

@@ -11,11 +11,16 @@ final class FakeCourseFolders: CourseFolderStore, @unchecked Sendable {
     private var _applied: [CourseLayout] = []
     private var gate: PlainGate?
     private var offline = false
+    private var _rules = [
+        ModulePathRuleRow(moduleID: 110, name: "Slides", moduleType: "folder", exposedFileCount: 2, trackedFileCount: 2, localFolder: nil, isAvailable: true),
+        ModulePathRuleRow(moduleID: 90, name: "Vecchio", moduleType: "", exposedFileCount: 0, trackedFileCount: 1, localFolder: "lab", isAvailable: false),
+    ]
     private let hasModules: Bool
     /// One element per move that waits at the gate.
     let held: AsyncStream<Void>
     private let holding: AsyncStream<Void>.Continuation
 
+    var rules: [ModulePathRuleRow] { lock.withLock { _rules } }
     init(hasModules: Bool = true) {
         self.hasModules = hasModules
         (held, holding) = AsyncStream.makeStream()
@@ -42,18 +47,37 @@ final class FakeCourseFolders: CourseFolderStore, @unchecked Sendable {
         check: @escaping Check, admit: @escaping Check, progress: @escaping @Sendable (Int, Int) -> Void
     ) async throws {
         try await admit()
-        if let gate = lock.withLock({ gate }) {
-            holding.yield()
-            await gate.wait()
-        }
+        await waitAtTheGate()
         lock.withLock { _applied.append(plan.layout) }
     }
-    func moduleRules(courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws -> [ModulePathRuleRow] { [] }
+    private func waitAtTheGate() async {
+        guard let gate = lock.withLock({ gate }) else { return }
+        holding.yield()
+        await gate.wait()
+    }
+    func moduleRules(courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws -> [ModulePathRuleRow] { rules }
     func previewModule(
         _ moduleID: Int64, rule: String?, courseID: Int64, folder: String, token: String, rootID: UUID, rootPath: String
-    ) async throws -> ModuleMovePreview { throw CancellationError() }
-    func applyModule(_ plan: ModuleMovePreview, folder: String, token: String, rootPath: String) async throws {}
-    func deleteModuleRule(_ moduleID: Int64, courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws {}
+    ) async throws -> ModuleMovePreview {
+        let plan = Fx.modulePlan(rule)
+        // A new id each time, as Core gives.
+        return ModuleMovePreview(
+            rootID: plan.rootID, courseID: courseID, moduleID: moduleID, action: plan.action, oldFolder: nil, newFolder: rule,
+            lastKnownName: "Slides", files: plan.files, excludedRemoteIDs: [], ownerlessBaselineCount: 0, fingerprint: "")
+    }
+    func applyModule(_ plan: ModuleMovePreview, folder: String, token: String, rootPath: String) async throws {
+        await waitAtTheGate()
+        lock.withLock {
+            _rules = _rules.map {
+                $0.moduleID != plan.moduleID ? $0 : ModulePathRuleRow(
+                    moduleID: $0.moduleID, name: $0.name, moduleType: $0.moduleType, exposedFileCount: 2, trackedFileCount: 2,
+                    localFolder: plan.newFolder, isAvailable: true)
+            }
+        }
+    }
+    func deleteModuleRule(_ moduleID: Int64, courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws {
+        lock.withLock { _rules.removeAll { $0.moduleID == moduleID } }
+    }
     func hasPendingModuleMoves(rootID: UUID) async -> Bool { false }
 }
 
@@ -177,6 +201,95 @@ struct EngineShimOrganizeTests {
     @Test func anEngineWithoutTheFoldersSaysSo() async throws {
         let (harness, engine, _) = try await signedIn(nil)
         #expect(beepbarOrganizeOpen(engine, 1, 0) == EngineStatus.unsupported.rawValue)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+}
+
+/// «Cartelle dei moduli» through the C functions.
+extension EngineShimOrganizeTests {
+    private func rulesSettled(_ harness: ShimHarness, _ engine: UnsafeMutableRawPointer, _ events: EventRecorder, _ matches: @escaping ([String: Any]) -> Bool = { _ in true }) async throws -> [String: Any] {
+        try await harness.until(engine, events, .moduleFolders) { sheet($0).map { $0["canChange"] as? Bool == true && matches($0) } ?? false }
+        return try #require(sheet(harness.read(engine, .moduleFolders)))
+    }
+
+    private func planID(_ sheet: [String: Any]) -> String? { (sheet["plan"] as? [String: Any])?["id"] as? String }
+
+    @Test func aModuleMovesOnlyForThePlanOnScreen() async throws {
+        let store = FakeCourseFolders()
+        let (harness, engine, events) = try await signedIn(store)
+        #expect(beepbarModuleFoldersPreview(engine, 110, "slide") == state)
+        #expect(beepbarModuleFoldersOpen(engine, 1) == ok)
+        let opened = try await rulesSettled(harness, engine, events)
+        #expect((opened["modules"] as? [[String: Any]])?.map { $0["moduleId"] as? Int } == [110, 90])
+
+        #expect(beepbarModuleFoldersPreview(engine, 110, "slide") == ok)
+        let first = try #require(planID(try await rulesSettled(harness, engine, events) { planID($0) != nil }))
+        #expect(beepbarModuleFoldersPreview(engine, 110, "materiali") == ok)
+        let second = try #require(planID(try await rulesSettled(harness, engine, events) { planID($0).map { $0 != first } ?? false }))
+        #expect(beepbarModuleFoldersApply(engine, first) == state, "a plan no longer on screen was accepted")
+        #expect(store.rules.first?.localFolder == nil)
+
+        let gate = PlainGate()
+        store.holdMoves(gate)
+        #expect(beepbarModuleFoldersApply(engine, second) == ok)
+        for await _ in store.held { break }
+        #expect(beepbarModuleFoldersApply(engine, second) == busy)
+        #expect(beepbarModuleFoldersPreview(engine, 110, nil) == busy)
+        #expect(beepbarModuleFoldersDeleteRule(engine, 90) == busy)
+        gate.open()
+        let moved = try await rulesSettled(harness, engine, events) { $0["plan"] is NSNull }
+        #expect((moved["modules"] as? [[String: Any]])?.first?["folder"] as? String == "materiali")
+
+        #expect(beepbarModuleFoldersDeleteRule(engine, 90) == ok)
+        _ = try await rulesSettled(harness, engine, events) { ($0["modules"] as? [Any])?.count == 1 }
+        #expect(beepbarModuleFoldersPreview(engine, 110, nil) == ok)
+        let back = try await rulesSettled(harness, engine, events) { planID($0) != nil }
+        #expect((back["plan"] as? [String: Any])?["folder"] is NSNull)
+        #expect(beepbarModuleFoldersClose(engine) == ok)
+        try await harness.until(engine, events, .moduleFolders) { $0["sheet"] is NSNull }
+        #expect(beepbarModuleFoldersClose(engine) == state)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// The engine has nothing to publish for a course that is gone, so the call itself has to say no.
+    @Test func aCourseThatLeftTheListTakesNoChange() async throws {
+        let store = FakeCourseFolders()
+        let (harness, engine, events) = try await signedIn(store)
+        #expect(beepbarModuleFoldersOpen(engine, 1) == ok)
+        _ = try await rulesSettled(harness, engine, events)
+        harness.api.answer("fake", .success([remoteCourse(2, "Fisica")]))
+        #expect(beepbarCourseRefresh(engine) == ok)
+        try await harness.until(engine, events, .courses) { ($0["courses"] as? [[String: Any]])?.map { $0["id"] as? Int } == [2] }
+        #expect(sheet(harness.read(engine, .moduleFolders))?["canChange"] as? Bool == false)
+        #expect(beepbarModuleFoldersPreview(engine, 110, "slide") == notFound)
+        #expect(beepbarModuleFoldersDeleteRule(engine, 90) == notFound)
+        #expect(beepbarModuleFoldersClose(engine) == ok)
+        try await harness.until(engine, events, .moduleFolders) { $0["sheet"] is NSNull }
+        #expect(store.rules.count == 2)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func badModuleArgumentsAreRefusedBeforeAnything() async throws {
+        let (harness, engine, events) = try await signedIn(FakeCourseFolders())
+        #expect(beepbarModuleFoldersOpen(engine, 0) == invalid)
+        #expect(beepbarModuleFoldersOpen(engine, 2) == notFound)
+        #expect(beepbarModuleFoldersOpen(nil, 1) == invalid)
+        #expect(beepbarModuleFoldersOpen(engine, 1) == ok)
+        _ = try await rulesSettled(harness, engine, events)
+        #expect(beepbarModuleFoldersPreview(engine, 110, "  ") == invalid)
+        let notUTF8: [CChar] = [-1, 0]
+        #expect(beepbarModuleFoldersPreview(engine, 110, notUTF8) == invalid, "bytes that are not UTF-8 became Moodle's layout")
+        #expect(beepbarModuleFoldersPreview(engine, 90, "slide") == notFound, "a module that is gone got a plan")
+        #expect(beepbarModuleFoldersDeleteRule(engine, 110) == notFound, "the rule of a module still on Moodle was removed")
+        #expect(beepbarModuleFoldersApply(engine, nil) == invalid)
+        #expect(beepbarModuleFoldersApply(engine, "1") == invalid)
+        #expect(beepbarModuleFoldersApply(engine, "00000000-0000-0000-0000-0000000000A1") == state)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func anEngineWithoutTheFoldersHasNoModuleSheet() async throws {
+        let (harness, engine, _) = try await signedIn(nil)
+        #expect(beepbarModuleFoldersOpen(engine, 1) == EngineStatus.unsupported.rawValue)
         await harness.destroyAndWaitForRelease(engine)
     }
 }

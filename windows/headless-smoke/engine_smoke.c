@@ -84,6 +84,8 @@ static void *const exported[] = {
     (void *)beepbar_file_move, (void *)beepbar_file_trash, (void *)beepbar_file_download_again, (void *)beepbar_file_undo,
     (void *)beepbar_organize_open, (void *)beepbar_organize_preview, (void *)beepbar_organize_back,
     (void *)beepbar_organize_apply, (void *)beepbar_organize_close,
+    (void *)beepbar_module_folders_open, (void *)beepbar_module_folders_preview, (void *)beepbar_module_folders_apply,
+    (void *)beepbar_module_folders_delete_rule, (void *)beepbar_module_folders_close,
     (void *)beepbar_engine_sync_start, (void *)beepbar_engine_sync_cancel,
     (void *)beepbar_engine_notifications_ack, (void *)beepbar_choice_resolve,
     (void *)beepbar_settings_set_language, (void *)beepbar_settings_set_auto_sync_enabled,
@@ -210,6 +212,18 @@ int main(int argc, char **argv) {
     CHECK(beepbar_organize_apply(engine, 1) == BEEPBAR_E_STATE);
     CHECK(beepbar_organize_close(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_ORGANIZE, 0, &json) == BEEPBAR_OK && json != NULL);
+    CHECK(strstr(json, "\"sheet\":null") != NULL);
+    beepbar_string_free(json);
+
+    /* Module folders: the same. */
+    CHECK(beepbar_module_folders_open(engine, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_module_folders_open(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
+    CHECK(beepbar_module_folders_preview(engine, 1, " ") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_module_folders_preview(engine, 1, NULL) == BEEPBAR_E_STATE);
+    CHECK(beepbar_module_folders_apply(engine, "1") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_module_folders_delete_rule(engine, 1) == BEEPBAR_E_STATE);
+    CHECK(beepbar_module_folders_close(engine) == BEEPBAR_E_STATE);
+    CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_MODULE_FOLDERS, 0, &json) == BEEPBAR_OK && json != NULL);
     CHECK(strstr(json, "\"sheet\":null") != NULL);
     beepbar_string_free(json);
 

@@ -90,6 +90,7 @@ Only the user can settle pending choices, confirm the folder, act on files remov
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
 - One enrolment waits for confirmation at a time, for up to 10 minutes; at most 10 are asked in an hour.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
+- `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited.
 
 ## Safety
 

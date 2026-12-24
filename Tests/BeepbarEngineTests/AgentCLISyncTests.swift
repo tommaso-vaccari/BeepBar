@@ -112,4 +112,54 @@ struct AgentCLISyncTests {
         #expect(await cli.execute(["sync", "--course", "1", "--wait"]).exitCode == 0)
         #expect(h.runner.requests.map { $0.targets.map(\.courseID) } == [[1]])
     }
+
+    @Test func twelveStartsAnHourAndOnlyStartedRunsCount() async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        let cli = allow(h)
+        let clock = h.install.fakes.clock
+        let start = ["sync", "--wait"]
+
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+        #expect(try text(await cli.execute(["sync"]), "outcome") == "started")
+        #expect(try text(await cli.execute(["sync"]), "outcome") == "already_running")
+        gate.open()
+        await h.until { !$0.sync.isActive }
+        #expect(try cliCode(await cli.execute(["sync", "--course", "2"])) == "not_selected")
+
+        h.runner.script { _, _ in FakeSyncRunner.progress() }
+        for _ in 0..<5 { #expect(await cli.execute(start).exitCode == 0) }
+        clock.advance(by: 600)
+        for _ in 0..<6 { #expect(await cli.execute(start).exitCode == 0) }
+        let refused = await cli.execute(start)
+        #expect(try cliCode(refused) == "rate_limited")
+        #expect((try cliObject(refused)["error"] as? [String: Any])?["retryAfter"] as? Int == 3_000)
+
+        // The user's own "Sync now" is not held to it.
+        let before = h.snapshot.sync.recentRuns.last?.operationID
+        #expect(h.engine.submit(.startSync(.all)) == .ok)
+        await h.until { $0.sync.recentRuns.last?.operationID != before && !$0.sync.isActive }
+
+        clock.advance(by: 2_999)
+        #expect(try cliCode(await cli.execute(start)) == "rate_limited")
+        clock.advance(by: 1)
+        for _ in 0..<6 { #expect(await cli.execute(start).exitCode == 0) }
+        #expect(try cliCode(await cli.execute(start)) == "rate_limited")
+    }
+
+    @Test func shutdownResumesAWaitingSync() async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        let cli = allow(h)
+        let gate = RunGate()
+        h.runner.script { _, _ in try await gate.wait(); return FakeSyncRunner.progress() }
+
+        let waiting = Task { await cli.execute(["sync", "--wait"]) }
+        await h.until { $0.sync.isActive }
+        #expect(h.engine.submit(.shutdown) == .ok)
+
+        // The run's own end, or `state_changed` if the engine is already gone when it is written.
+        #expect(await waiting.value.exitCode == 4)
+    }
 }

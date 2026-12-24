@@ -428,6 +428,9 @@ public actor BeepbarEngine {
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
     var agentResolutions = AgentResolutionRuntime()
+    /// Syncs an agent started (#386), so that a loop cannot keep the site busy. The user's own and
+    /// the scheduled ones are neither counted nor limited.
+    var agentSyncStarts = RollingHourLimit(12)
     /// `sync --wait` of the agent CLI, by waiter.
     var runWaiters: [UUID: (run: UUID, continuation: CheckedContinuation<Void, Never>)] = [:]
     var materialsRuntime = MaterialsRuntime()

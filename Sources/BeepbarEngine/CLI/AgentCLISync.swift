@@ -170,9 +170,13 @@ extension BeepbarEngine {
         }
         guard !state.courses.recoveryBlocked else { return .refused(.notReady) }
         guard !state.choices.isBusy, !rootChange.isPending else { return .refused(.busy) }
+        let now = platform.clock.now()
+        if let wait = agentSyncStarts.wait(toTake: 1, at: now) { return .refused(.rateLimited(retryAfter: wait)) }
         let outcome = beginStartSync(courseID.map(SyncRunScope.course) ?? .all)
         if let rejection = outcome.rejection { return .refused(rejection == .busy ? .busy : .notReady) }
         guard let id = state.sync.activeOperationID else { return .refused(.notReady) }
+        // Only a run that started counts.
+        agentSyncStarts.record(1, at: now)
         stopNetworkWatch()
         publish(outcome.extra + [.syncStatus], rejection: nil)
         return .started(id)

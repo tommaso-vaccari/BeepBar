@@ -143,6 +143,17 @@ A conflict happens when a file was edited both by you and on Moodle. Moodle's ve
 | **Mantieni la mia** (keep mine) | Your version stays; Moodle's copy is discarded. A later update by the teacher opens a new conflict. |
 | **Usa la versione remota** (use the remote version) | Moodle's version replaces yours. If you edited the file again in the meantime, one updated conflict remains, never two. |
 
+**[Unreleased, #603]** **Keep both** is a third choice, for agents: they may use it and neither of the two above. It exists in the shared Core; no command or button offers it yet.
+
+| Situation | What BeepBar does |
+|---|---|
+| Keep both | Your file is not written to. Moodle's version is saved next to it with the first free number, e.g. `Slides (1).pdf`, and the conflict is resolved. The copy is yours and is not tracked; a later update by the teacher opens a new conflict on your file |
+| Moodle published more than one version while you had not chosen | Each pending version is saved with its own number, and the newest one is the accepted one |
+| Your file already has exactly Moodle's contents | The conflict is resolved without a copy |
+| Your file is missing, or changed since the caller read it | Nothing; the conflict stays open |
+| The folder is not recorded as this account's, or a download of the file is unfinished | Nothing; the conflict stays open |
+| Interrupted | Your file is intact. Either nothing visible changed, or the copy is already there with the conflict still open (asking again finishes it without a second copy, unless that copy was edited meanwhile), or the choice is complete |
+
 While a conflict is open, that file is neither moved nor updated automatically (see section 4). You can rename or move it inside BeepBar: the conflict follows your copy (section 2.1).
 
 ## 4. The teacher reorganizes or removes materials

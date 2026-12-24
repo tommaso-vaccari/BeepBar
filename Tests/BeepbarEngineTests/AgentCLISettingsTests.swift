@@ -29,7 +29,8 @@ struct AgentCLISettingsTests {
             ["settings", "x"], ["settings", "--dry-run"], ["settings", "set"], ["settings", "set", "auto-sync"],
             ["settings", "set", "auto-sync", "true"], ["settings", "set", "auto-sync", "on", "off"],
             ["settings", "set", "sync-interval", "45"], ["settings", "set", "sync-interval", "1800"],
-            ["settings", "get", "auto-sync"],
+            ["settings", "get", "auto-sync"], ["settings", "set", "notifications", "off"],
+            ["settings", "set", "notifications", "off", "--dry-run"],
         ]
         refused += ["agent-access", "root", "root-path", "site", "university", "language", "download-folder", "enabled-courses", "credential-expired"]
             .map { ["settings", "set", $0, "on"] }
@@ -66,6 +67,19 @@ struct AgentCLISettingsTests {
         #expect(h.install.fakes.settings.value(EngineSettings.Key.autoSyncInterval) == .int(1_800))
     }
 
+    @Test func notificationsCanOnlyBeTurnedOn() async throws {
+        let h = try await RunHarness.make(withAccess: true)
+        defer { h.remove() }
+        let cli = allow(h)
+        #expect(try cliCode(await cli.execute(["settings", "set", "notifications", "off"])) == "invalid_arguments")
+        #expect(h.snapshot.settings.notificationsEnabled)
+
+        #expect(h.engine.submit(.updateSettings([.notificationsEnabled(false)])) == .ok)
+        await h.until { !$0.settings.notificationsEnabled }
+        #expect(try cliObject(await cli.execute(["settings", "set", "notifications", "on"]))["changed"] as? Bool == true)
+        #expect(h.snapshot.settings.notificationsEnabled)
+    }
+
     @Test func automaticSyncDoesNotChangeDuringASync() async throws {
         let h = try await RunHarness.make(withAccess: true)
         defer { h.remove() }
@@ -78,10 +92,9 @@ struct AgentCLISettingsTests {
         for arguments in [["auto-sync", "on"], ["sync-interval", "30"], ["sync-interval", "30", "--dry-run"]] {
             #expect(try cliCode(await cli.execute(["settings", "set"] + arguments)) == "busy")
         }
-        // As in Settings, the other two can be changed while a sync runs.
+        // As in Settings, the others can be changed while a sync runs.
         #expect(await cli.execute(["settings", "set", "data-saver", "on"]).exitCode == 0)
-        #expect(await cli.execute(["settings", "set", "notifications", "off"]).exitCode == 0)
-        #expect(!h.snapshot.settings.autoSync && h.snapshot.settings.dataSaver && !h.snapshot.settings.notificationsEnabled)
+        #expect(!h.snapshot.settings.autoSync && h.snapshot.settings.dataSaver)
 
         run.open()
         await h.until { $0.sync.recentRuns.count == 1 && !$0.sync.isActive }

@@ -94,7 +94,7 @@ private enum Command: CaseIterable {
             (["operations"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
         case .settings:
             (["settings"],
-             #"{"items":[{"key":"auto-sync","value":"off","values":["on","off"]},{"key":"sync-interval","value":"480","values":["30","60","120","240","480"]},{"key":"data-saver","value":"off","values":["on","off"]},{"key":"notifications","value":"on","values":["on","off"]}],"nextOffset":null,"schemaVersion":1,"total":4}"#)
+             #"{"items":[{"key":"auto-sync","value":"off","values":["on","off"]},{"key":"sync-interval","value":"480","values":["30","60","120","240","480"]},{"key":"data-saver","value":"off","values":["on","off"]},{"key":"notifications","value":"on","values":["on"]}],"nextOffset":null,"schemaVersion":1,"total":4}"#)
         case .setSetting:
             (["settings", "set", "auto-sync", "on"], #"{"changed":true,"key":"auto-sync","schemaVersion":1,"value":"on"}"#)
         case .listConflicts:
@@ -274,6 +274,11 @@ struct AgentCLIGoldenTests {
         world.settingAnswer = (.ok, false)
         #expect(golden(await cli.execute(["settings", "set", "notifications", "on"]))
             == #"{"changed":false,"key":"notifications","schemaVersion":1,"value":"on"}"#)
+        world.settings.apply(.notificationsEnabled(false))
+        let off = golden(await cli.execute(["settings"]))
+        #expect(off.contains(#"{"key":"notifications","value":"off","values":["on"]}"#))
+        #expect(golden(await cli.execute(["settings", "set", "notifications", "off"]))
+            == #"{"error":{"code":"invalid_arguments","message":"Invalid command or arguments."},"schemaVersion":1}"#)
     }
 
     @Test func keepBothDryRunAndAConflictWithoutACourse() async {

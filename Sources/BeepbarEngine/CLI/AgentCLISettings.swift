@@ -16,7 +16,10 @@ enum AgentCLISetting: String, CaseIterable, Sendable {
     var values: [String] {
         switch self {
         case .syncInterval: EngineSettings.automaticIntervals.sorted().map { String($0 / 60) }
-        case .autoSync, .dataSaver, .notifications: ["on", "off"]
+        case .autoSync, .dataSaver: ["on", "off"]
+        // On only: keep-both runs without a confirmation because the user is notified of it
+        // (#603), so an agent must not be able to silence the notice.
+        case .notifications: ["on"]
         }
     }
 

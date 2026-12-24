@@ -142,6 +142,7 @@ import Testing
         let controller = makeController()
         ready()
         controller.play(lecture)
+        playing(.opening)
         playing(.stopped)
         // The engine refuses on its own actor: the snapshot keeps the stopped playback.
         controller.play(lecture)
@@ -150,6 +151,18 @@ import Testing
         for _ in 0..<100 where controller.openingRecordingID != nil { await Task.yield() }
 
         #expect(controller.openingRecordingID == nil)
+    }
+
+    @Test func aDoubleClickLooksTheLectureUpOnce() {
+        let controller = makeController()
+        ready()
+        link.forget()
+
+        // The second click comes before the engine's first snapshot of the lookup (#194).
+        controller.play(lecture)
+        controller.play(lecture)
+
+        #expect(link.commands.count { $0 == .play(lessonID: identity, courseID: 1) } == 1)
     }
 
     // MARK: Turning off

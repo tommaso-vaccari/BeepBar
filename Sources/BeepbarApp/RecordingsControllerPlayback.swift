@@ -114,7 +114,8 @@ extension RecordingsController {
         (deck.player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self,
             model: deck.recording?.id == recording.id ? route.map { lectureModel(for: $0) } : nil)
         // A double click: the lookup under way serves this one too (#194).
-        if openingAction(for: recording) == .play, deck.requested == identity, snapshot.playback?.phase == .opening { return true }
+        // Before the engine's first snapshot too: `opening` lasts until the lookup ends or the command is refused.
+        if openingAction(for: recording) == .play, deck.requested == identity { return true }
         deck.menu = nil
         // The exact place of what plays now, before the engine lets go of it: its ticks are ~30 s apart.
         if let position = deck.player?.playbackPosition { report(.paused, position: position, duration: nil) }

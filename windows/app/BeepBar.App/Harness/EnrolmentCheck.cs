@@ -6,8 +6,25 @@ using Microsoft.UI.Xaml.Input;
 
 namespace BeepBar.App;
 
+/// <summary>Time that passes when the check says so.</summary>
+internal sealed class HeldTime : TimeProvider
+{
+    private Held? _last;
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => _last = new(() => callback(state));
+    public void Pass() => _last?.Fire();
+
+    private sealed class Held(Action fire) : ITimer
+    {
+        private Action? _fire = fire;
+        public void Fire() => _fire?.Invoke();
+        public bool Change(TimeSpan dueTime, TimeSpan period) => false;
+        public void Dispose() => _fire = null;
+        public ValueTask DisposeAsync() { Dispose(); return default; }
+    }
+}
+
 /// <summary>What only the real dialog can show about the question on an enrolment: where the keyboard is, its buttons, and that it waits for its turn.</summary>
-internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, EnrolmentRequest request, ParityContext context)
+internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, EnrolmentRequest request, HeldTime pause, ParityContext context)
 {
     internal static readonly EnrolmentRequest Request = new("a", "WeBeep", "webeep.polimi.it", "Analisi matematica 2", ["Ada Prova", "Leo Prova"], KeyRequired: true, OnSite: false);
     internal static readonly EnrolmentRequest Longest = Request with
@@ -18,19 +35,35 @@ internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, E
     public async Task RunAsync()
     {
         List<string> commands = [];
-        context.Folders = (name, arguments) => { commands.Add($"{name}({string.Join(", ", arguments.Select(argument => argument ?? "null"))})"); return Status.Ok; };
+        int status = Status.Ok;
+        context.Folders = (name, arguments) => { commands.Add($"{name}({string.Join(", ", arguments.Select(argument => argument ?? "null"))})"); return status; };
 
         await Opening(() => session.Received(request));
         Expect(Dialog is { DefaultButton: ContentDialogButton.Close }, "the answer that enrols is not the default one");
+        Expect(!Button("PrimaryButton").IsEnabled, "a press that was under way does not enrol");
         if (request.KeyRequired)
         {
+            Expect(Key.MaxLength == 341, "a key is never longer than the engine takes");
             Expect(Focused is PasswordBox, $"the keyboard is in the key, not on {Focused}");
+            await Pass();
             Expect(!Button("PrimaryButton").IsEnabled, "without a key there is no yes");
             Key.Password = "chiàve";
             await Later();
             Expect(Button("PrimaryButton").IsEnabled, "with a key there is");
         }
         else Expect(Focused is Button { Name: "CloseButton" }, $"the keyboard is on the answer that changes nothing, not on {Focused}");
+        await Pass();
+        Expect(Button("PrimaryButton").IsEnabled, "after a second it can be confirmed");
+        session.Activated(true);
+        await Later();
+        Expect(!Button("PrimaryButton").IsEnabled, "the click that brings the window to the front does not enrol");
+        await Pass();
+        status = Status.InvalidArgument;
+        Press("PrimaryButton");
+        await Later();
+        Expect(commands.Count == 1 && Dialog is not null && Button("PrimaryButton").IsEnabled, "an answer that the engine does not take leaves the question");
+        commands.Clear();
+        status = Status.Ok;
         await Closing(() => Press("PrimaryButton"));
         Expect(commands is [var yes] && yes == $"EnrolmentAnswer(a, True, {(request.KeyRequired ? "chiàve" : "null")})", $"one yes goes out, with the key: {string.Join("; ", commands)}");
         session.Received(request);
@@ -82,6 +115,12 @@ internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, E
         await done.Task;
         view.SheetClosed = null;
         await Later();
+    }
+
+    private Task Pass()
+    {
+        pause.Pass();
+        return Later();
     }
 
     private async Task Later()

@@ -106,7 +106,8 @@ internal sealed partial class AppHost
         _folder = new FolderSession(() => LiveEngine, _strings.GetString,
             // Not inside the click of a dialog that is closing.
             () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
-        _enrolment = new EnrolmentSession(() => LiveEngine, _strings.GetString, () => _queue.TryEnqueue(AskToEnrol)); // not inside the event of a window that closes
+        _enrolment = new EnrolmentSession(() => LiveEngine, _strings.GetString, () => _queue.TryEnqueue(AskToEnrol), // not inside the event of a window that closes
+            TimeProvider.System, new DispatcherQueueDispatcher(_queue));
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
@@ -168,6 +169,7 @@ internal sealed partial class AppHost
                 _home?.Activated(active);
                 _course?.Activated(active);
                 _settings?.Activated(active);
+                _enrolment.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
             _main.Closed += (_, _) => { _folder.WindowClosed(); CloseSessions(); _main = null; _enrolment.WindowClosed(); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };

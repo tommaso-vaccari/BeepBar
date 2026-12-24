@@ -12,7 +12,7 @@ namespace BeepBar.App;
 internal sealed partial class ShellView
 {
     private readonly EnrolmentSession _enrolment;
-    private (string Id, ContentDialog View)? _enrolling;
+    private (string Id, ContentDialog View, Action Draw)? _enrolling;
 
     /// <summary>A dialog that ends with its window still draws what is waiting. That is for the next window.</summary>
     private bool _isClosed;
@@ -22,7 +22,8 @@ internal sealed partial class ShellView
         if (_isClosed) return;
         if (_enrolling is { } shown)
         {
-            if (_enrolment.Dialog?.Id != shown.Id) shown.View.Hide(); // answered, withdrawn or replaced: the next one opens when it is gone
+            if (_enrolment.Dialog?.Id == shown.Id) shown.Draw();
+            else shown.View.Hide(); // answered, withdrawn or replaced: the next one opens when it is gone
         }
         else if (_enrolment.Dialog is { } asked && XamlRoot is not null && !IsDialogOpen) AskToEnrol(asked);
     }
@@ -41,10 +42,10 @@ internal sealed partial class ShellView
         {
             key = new PasswordBox { PlaceholderText = _text("EnrolKey"), MaxLength = 341 }; // the engine takes 1024 bytes, and a character is at most three
             AutomationProperties.SetName(key, key.PlaceholderText);
-            key.PasswordChanged += (_, _) => dialog.IsPrimaryButtonEnabled = asked.CanConfirm(key.Password);
-            dialog.IsPrimaryButtonEnabled = false;
+            key.PasswordChanged += (_, _) => Draw();
             content.Children.Add(key);
         }
+        Draw();
         dialog.PrimaryButtonClick += (_, args) =>
         {
             _enrolment.Answer(asked.Id, confirmed: true, key?.Password);
@@ -52,9 +53,9 @@ internal sealed partial class ShellView
         };
         // «Annulla» and Esc. After an answer, or when the engine withdrew the question, the session ignores it.
         dialog.Closing += (_, args) => { if (args.Result == ContentDialogResult.None) _enrolment.Answer(asked.Id, confirmed: false); };
-        dialog.Opened += (_, _) => _enrolment.Seen(asked.Id);
+        dialog.Opened += (_, _) => _enrolment.Opened(asked.Id);
         AutomationProperties.SetAutomationId(dialog, "dialog.enrolment");
-        _enrolling = (asked.Id, dialog);
+        _enrolling = (asked.Id, dialog, Draw);
         try { await ShowAsync(dialog, SheetOpened); }
         catch (COMException error) { Debug.WriteLine(error); } // another dialog opened in the meantime
         finally
@@ -63,5 +64,7 @@ internal sealed partial class ShellView
             if (key is not null) key.Password = "";
         }
         SheetClosed?.Invoke();
+
+        void Draw() => dialog.IsPrimaryButtonEnabled = _enrolment.CanConfirm(key?.Password);
     }
 }

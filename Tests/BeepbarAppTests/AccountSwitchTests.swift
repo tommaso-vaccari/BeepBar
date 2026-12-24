@@ -27,14 +27,6 @@ import Testing
         func remove() { try? FileManager.default.removeItem(at: url) }
     }
 
-    private func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { Issue.record("timed out", sourceLocation: sourceLocation); return }
-            await Task.yield()
-        }
-    }
-
     /// After a relaunch with an expired sign-in the controller knows no account: the validation
     /// recorded on disk says whose the saved result is.
     @Test(arguments: [(7, true), (8, false)])
@@ -117,11 +109,12 @@ import Testing
         let controller = WeBeepAuthenticationController(testRootURL: folder.url, database: folder.database, rootID: folder.rootID, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault, defaults: defaults)
         MoodleRecordingProtocol.holdCourseLists(token: old)
         controller.loadCourses()
-        await waitUntil { MoodleRecordingProtocol.heldCourseListCount(token: old) == 1 }
+        let load = try #require(controller.courseLoadTaskForTesting)
+        await MoodleRecordingProtocol.waitUntilCourseListHeld(token: old)
         #expect(await controller.signInEngineOnlyForTesting(moodleLoginCallback(token: new)))
         MoodleRecordingProtocol.reject(token: old)
         MoodleRecordingProtocol.releaseCourseLists(token: old)
-        await waitUntil { !controller.isLoadingCourses }
+        await load.value
         await controller.settleEngineForTesting()
         #expect(controller.accountState == .connected)
         #expect(controller.isEngineConnectedForTesting)

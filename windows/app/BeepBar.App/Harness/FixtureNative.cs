@@ -55,6 +55,14 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Status.Ok;
     public Func<string, int>? SetRoot { get; init; }
     public int RootSet(nint engine, string absolutePath) => SetRoot?.Invoke(absolutePath) ?? Status.Ok;
+    public Func<int>? RefreshCourses { get; init; }
+    public int CourseRefresh(nint engine) => RefreshCourses?.Invoke() ?? Status.Ok;
+    public Func<EngineSetting, int, int>? Set { get; init; }
+    public int SettingsSet(nint engine, EngineSetting setting, int value) => Set?.Invoke(setting, value) ?? Status.Ok;
+    public Func<string, int>? SetSite { get; init; }
+    public Func<string, int>? SetLanguage { get; set; }
+    public int SettingsSetLanguage(nint engine, string language) => SetLanguage?.Invoke(language) ?? Status.Ok;
+    public int SettingsSetMoodleSite(nint engine, string site) => SetSite?.Invoke(site) ?? Status.Ok;
     public int EngineNotificationsAck(nint engine, long upToId) => Status.Ok;
     public Func<int>? SignOut { get; set; }
     public int AccountSignOut(nint engine) => SignOut?.Invoke() ?? Status.Ok;
@@ -85,5 +93,6 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;
+    public int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context) => Status.Unsupported;
     public void EngineDestroy(nint engine) { }
 }

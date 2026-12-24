@@ -25,12 +25,17 @@ internal sealed partial class SettingsView : UserControl
     /// <summary>What makes the controls show a choice that was made elsewhere, such as in the panel.</summary>
     private Action<SettingsPage>? _follow;
     private int _rows;
+    /// <summary>Has the keyboard after a change of language, when the window is new.</summary>
+    public const string LanguageId = "settings.language";
     private Button? _choose;
+    private readonly Grid _page;
+    private PaletteEditor? _editor;
+    private CustomPalette? _own;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
     {
         (_session, _text, _look) = (session, text, Look.Of(this));
-        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Account, "account_ea4b7f") })
+        foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
             var item = new SelectorBarItem { Text = text(key), Tag = tab };
             AutomationProperties.SetAutomationId(item, $"settings.tab[{(int)tab}]");
@@ -41,9 +46,9 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(_body, "settings.body");
         var scroll = new ScrollViewer { Content = _body, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1);
-        Content = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
+        Content = _page = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { _tabs, scroll } };
 
-        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); };
+        ActualThemeChanged += (_, _) => { if (_shown is { } page) Draw(page, redraw: true); if (_editor is { } editor) editor.Next = Edit(editor.Draft, XamlRoot is null ? null : (FocusManager.GetFocusedElement(XamlRoot) as DependencyObject) is { } at ? AutomationProperties.GetAutomationId(at) : null); };
         // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
         Loading += (_, _) => { if (_shown is null) session.Open(page => Draw(page, redraw: false)); };
     }
@@ -53,8 +58,11 @@ internal sealed partial class SettingsView : UserControl
     {
         var before = _shown;
         _shown = page;
+        if (_editor is not null && page.Tab != SettingsTab.Look) (_editor, Content) = (null, _page);
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
-        if (!redraw && before is not null && before with { Options = page.Options } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
+        var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -67,7 +75,9 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Clear();
         (_rows, _follow) = (0, null);
         if (page.Tab == SettingsTab.General) General(page);
+        else if (page.Sync is { } sync) Sync(sync);
         else if (page.Account is { } account) Account(account);
+        else if (page.Updates is { } updates) Advanced(updates);
         else Appearance(page);
         // Narrator says what became of the folder just picked.
         if (page.Tab == SettingsTab.General && before?.Tab == page.Tab && (before.Folder, before.FolderDetail) != (page.Folder, page.FolderDetail))
@@ -86,18 +96,18 @@ internal sealed partial class SettingsView : UserControl
     private void General(SettingsPage page)
     {
         Title("SettingsStartup");
-        var login = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = page.Options.Login == LoginItemStatus.Enabled, IsEnabled = page.Options.CanChangeLogin && !page.LoginNeedsWindows };
-        AutomationProperties.SetName(login, _text("open_beepbar_at_login_4b4c8a"));
-        AutomationProperties.SetAutomationId(login, "settings.toggle[0]");
-        AutomationProperties.SetHelpText(login, page.LoginDetail);
-        login.Toggled += (_, _) =>
-        {
-            bool isOn = _shown!.Options.Login == LoginItemStatus.Enabled;
-            if (login.IsOn == isOn) return;
-            _session.SetLogin(login.IsOn);
-            login.IsOn = _shown.Options.Login == LoginItemStatus.Enabled; // a refusal turns it back
-        };
+        var login = Toggle("open_beepbar_at_login_4b4c8a", "settings.toggle[0]", page.LoginDetail, page => page.Options.Login == LoginItemStatus.Enabled, _session.SetLogin);
+        login.IsEnabled = page.Options.CanChangeLogin && !page.LoginNeedsWindows;
+        login.Toggled += (_, _) => login.IsOn = _shown!.Options.Login == LoginItemStatus.Enabled; // a refusal turns it back
         Card("open_beepbar_at_login_4b4c8a", page.LoginDetail, page.LoginNeedsWindows ? Look.Line(12, Button("SettingsOpenWindows", "settings.login.windows", _session.OpenWindowsStartup), login) : login);
+
+        // Each language in its own name, for who cannot read this one.
+        var language = new ComboBox { MinWidth = 180, ItemsSource = new[] { "Italiano", "English" }, SelectedIndex = (int?)page.Language ?? -1, IsEnabled = page.Language is not null };
+        AutomationProperties.SetName(language, _text("language_ac3c6a"));
+        AutomationProperties.SetAutomationId(language, LanguageId);
+        language.SelectionChanged += (_, _) => { if (language.SelectedIndex >= 0 && language.SelectedIndex != (int?)_shown!.Language) _session.SetLanguage((SettingsLanguage)language.SelectedIndex); };
+        _follow += page => language.SelectedIndex = (int?)page.Language ?? -1;
+        Card("language_ac3c6a", null, language);
 
         Title("materials_folder_2802cb");
         var choose = Button(page.Folder is null ? "choose_folder_73a02e" : "change_1a6c2e", "settings.folder.choose", _session.ChooseFolder);
@@ -110,6 +120,51 @@ internal sealed partial class SettingsView : UserControl
         Card("courses_e69edf", null, Choice("courses_e69edf", "settings.segment[0]", page => page.Options.Panel.Grid ? 1 : 0, index => _session.SetPanel(_shown!.Options.Panel with { Grid = index == 1 }), "list_ead496", "grid_a1b9db"));
         Card("progress_bd7c8a", _text("bars_and_pie_use_the_course_colour_the_state_is_3fc3df"), Choice("progress_bd7c8a", "settings.segment[1]", page => (int)page.Options.Panel.Progress,
             index => _session.SetPanel(_shown!.Options.Panel with { Progress = (PanelProgress)index }), "histogram_07b86a", "pie_23fe3d", "hidden_6b2a16"));
+    }
+
+    // ----- Sync -----
+
+    private static readonly (int Minutes, string Key)[] Intervals = [(30, "every_30_minutes_404da0"), (60, "every_hour_788674"), (120, "every_2_hours_5db0cc"), (240, "every_4_hours_779f9c"), (480, "3_times_a_day_d7824c"), (0, "manual_only_b5b534")];
+
+    private void Sync(SettingsSync sync)
+    {
+        Title("when_c44b9c");
+        var often = new ComboBox { MinWidth = 180, ItemsSource = Intervals.Select(choice => _text(choice.Key)).ToArray(), SelectedIndex = Chosen(_shown!) };
+        AutomationProperties.SetName(often, _text("check_for_news_6ec3c3"));
+        AutomationProperties.SetHelpText(often, sync.LastSync);
+        AutomationProperties.SetAutomationId(often, "settings.sync.often");
+        often.SelectionChanged += (_, _) => { if (often.SelectedIndex is >= 0 and var index && index != Chosen(_shown!)) _session.SetMinutes(Intervals[index].Minutes); };
+        _follow += page => often.SelectedIndex = Chosen(page);
+        _follow += page => AutomationProperties.SetHelpText(often, page.Sync!.LastSync);
+        Card("check_for_news_6ec3c3", sync.LastSync, often, live: page => page.Sync!.LastSync);
+
+        string saver = _text("on_a_hotspot_or_metered_network_i_wait_for_wi_fi_04e28a");
+        Card("data_saver_4eb9c3", saver, Toggle("data_saver_4eb9c3", "settings.sync.saver", saver, page => page.Sync?.DataSaver == true, _session.SetDataSaver));
+
+        string about = _text(sync.NotificationsBlocked ? "SettingsNotificationsBlocked" : "new_materials_choices_to_make_expired_sign_in_pl_e01ee8");
+        var notify = Toggle("notifications_b12bb6", "settings.sync.notifications", about, page => page.Sync?.Notifications == true, _session.SetNotifications);
+        Card("notifications_b12bb6", about, sync.NotificationsBlocked ? Look.Line(12, Button("SettingsOpenWindows", "settings.sync.windows", _session.OpenWindowsNotifications), notify) : notify);
+
+        Title("courses_e69edf");
+        var refresh = Button("refresh_courses_2d6859", "settings.sync.refresh", _session.RefreshCourses);
+        refresh.AllowFocusWhenDisabled = true; // it waits for its own list: the keyboard stays on it
+        bool asked = false;
+        string said = sync.Courses;
+        refresh.Click += (_, _) => asked = true;
+        void Offer(SettingsSync sync)
+        {
+            refresh.IsEnabled = sync.CanRefresh;
+            AutomationProperties.SetHelpText(refresh, sync.Courses);
+            // Narrator says what became of the list the user asked for.
+            if (asked && said != sync.Courses)
+                FrameworkElementAutomationPeer.CreatePeerForElement(refresh).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, sync.Courses, "settings.sync.refresh");
+            (asked, said) = (asked && !sync.CanRefresh, sync.Courses);
+        }
+        Offer(sync);
+        _follow += page => Offer(page.Sync!);
+        Card("course_list_12b9de", sync.Courses, refresh, live: page => page.Sync!.Courses);
+
+        static int Chosen(SettingsPage page) => Array.FindIndex(Intervals, choice => choice.Minutes == page.Sync?.Minutes);
     }
 
     // ----- Account -----
@@ -148,11 +203,33 @@ internal sealed partial class SettingsView : UserControl
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); } // another dialog is open
     }
 
+    // ----- Advanced -----
+
+    // One switch, not the Mac's two: WinSparkle has no silent install, and an update has to close BeepBar.
+    private void Advanced(SettingsUpdates updates)
+    {
+        Title("updates_e1b48e");
+        var check = Button("check_for_updates_190a52", "settings.updates.check", _session.CheckForUpdates);
+        Card(null, updates.Detail, check, $"BeepBar {updates.Version}", live: page => page.Updates!.Detail);
+        var automatic = Toggle("check_for_updates_automatically_6f92b5", "settings.updates.automatic", "", page => page.Updates?.IsAutomatic == true, _session.SetAutomaticUpdates);
+        check.IsEnabled = automatic.IsEnabled = updates.CanCheck;
+        _follow += page => check.IsEnabled = automatic.IsEnabled = page.Updates!.CanCheck;
+        Card("check_for_updates_automatically_6f92b5", null, automatic);
+
+        // The board's button installs a command: here beepbar-cli.exe comes with BeepBar, and the choice is who may use it.
+        Title("SettingsCommandLine");
+        var agents = Toggle("SettingsAgents", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
+        Card("SettingsAgents", _text("SettingsAgentsDetail"), agents);
+        agents.IsEnabled = _shown!.Agents is not null;
+        _follow += page => agents.IsEnabled = page.Agents is not null;
+    }
+
     // ----- Appearance -----
 
     private void Appearance(SettingsPage page)
     {
-        if (_palettes.Count == 0) foreach (var palette in Enum.GetValues<Palette>()) _palettes[palette] = new Look.Swatches(palette);
+        if (_palettes.Count == 0) foreach (var palette in Enum.GetValues<Palette>()) if (palette != Palette.Custom) _palettes[palette] = new Look.Swatches(palette);
+        if (page.Options.Custom is { } own && own != _own) (_own, _palettes[Palette.Custom]) = (own, new Look.Swatches(Palette.Custom, own));
         var themes = Tiles("theme_11ef4f", "settings.theme", page => (int)page.Options.Theme, index => _session.SetTheme((ShellTheme)index), Enum.GetValues<ShellTheme>().Select(theme =>
         {
             string name = _text(theme switch { ShellTheme.Light => "light_ed9da6", ShellTheme.Dark => "dark_3854a6", _ => "automatic_0d46e3" });
@@ -166,14 +243,30 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(Tiles("palette_d22892", "settings.palette", page => (int)page.Options.Palette, index => _session.SetPalette((Palette)index), _palettes.Select(entry =>
         {
             // The names are the same in every language, but for one.
-            string name = entry.Key == Palette.Classica ? _text("classic_c4f52c") : entry.Key.ToString(), detail = _text(entry.Key == Palette.Carta ? "warm_ivory_and_terracotta_9aaf1b" : $"SettingsPalette{entry.Key}");
+            string name = entry.Key == Palette.Custom ? page.Options.Custom!.Name : entry.Key == Palette.Classica ? _text("classic_c4f52c") : entry.Key.ToString(), detail = _text(entry.Key == Palette.Custom ? "custom_f460a6" : entry.Key == Palette.Carta ? "warm_ivory_and_terracotta_9aaf1b" : $"SettingsPalette{entry.Key}");
             var title = Look.Line(8, _look.Text(name, "BodyStrong"), entry.Key == default ? _look.Text(_text("SettingsPaletteDefault"), "Caption", "Secondary") : null);
             var words = new StackPanel { Spacing = 2, Margin = new Thickness(4, 6, 4, 4), Children = { title, _look.Text(detail, "Caption", "Secondary") } };
             return ($"{name}, {detail}", (FrameworkElement)new StackPanel { Width = PictureWidth, Children = { Picture(entry.Value, ShellTheme.System, PictureWidth, PictureHeight), words } });
         })));
+        _body.Children.Add(new Border { Height = 12 });
+        Card("custom_f460a6", _text("PaletteCustomDetail"), Button(page.Options.Custom is null ? "create_yours_05cb1d" : "edit_3d4a15", "settings.palette.edit",
+            () => Edit(_shown!.Options.Custom ?? Look.Maker.Start(_shown.Options.Palette, _text("PaletteName")))));
         var note = _look.Text(_text("blue_is_reserved_for_new_status_colours_always_c_083876"), "Caption", "Secondary");
         (note.TextWrapping, note.Margin) = (TextWrapping.Wrap, new Thickness(0, 24, 0, 0));
         _body.Children.Add(note);
+    }
+
+    /// <summary>Opens the editor in place of the page.</summary>
+    internal PaletteEditor Edit(CustomPalette start, string? focused = null)
+    {
+        Content = _editor = new PaletteEditor(start, Look.Of(this), _text, saved =>
+        {
+            (_editor, Content) = (null, _page);
+            if (saved is not null) _session.SaveCustom(saved);
+            UpdateLayout();
+            Look.Below(_body).OfType<Button>().FirstOrDefault(button => AutomationProperties.GetAutomationId(button) == "settings.palette.edit")?.Focus(FocusState.Programmatic);
+        }, focused is { Length: > 0 } ? focused : "palette.name");
+        return _editor;
     }
 
     /// <summary>The window in small. With the theme of Windows its lower right half is dark.</summary>
@@ -255,13 +348,14 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(title);
     }
 
-    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null)
+    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null)
     {
         var words = new StackPanel { Children = { _look.Text(name ?? _text(key!), "Body") } };
         if (detail is not null)
         {
             var text = _look.Text(detail, "Caption", "Secondary");
             text.TextWrapping = TextWrapping.Wrap;
+            if (live is not null) _follow += page => text.Text = live(page);
             words.Children.Add(dot is null ? text : Look.Row(8, dot, text, null));
         }
         var card = new Border
@@ -280,6 +374,17 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAutomationId(button, id);
         button.Click += (_, _) => click();
         return button;
+    }
+
+    private ToggleSwitch Toggle(string name, string id, string detail, Func<SettingsPage, bool> isOn, Action<bool> set)
+    {
+        var toggle = new ToggleSwitch { OnContent = "", OffContent = "", MinWidth = 0, IsOn = isOn(_shown!) };
+        AutomationProperties.SetName(toggle, _text(name));
+        AutomationProperties.SetAutomationId(toggle, id);
+        AutomationProperties.SetHelpText(toggle, detail);
+        toggle.Toggled += (_, _) => { if (toggle.IsOn != isOn(_shown!)) set(toggle.IsOn); };
+        _follow += page => toggle.IsOn = isOn(page);
+        return toggle;
     }
 
     private SelectorBar Choice(string name, string id, Func<SettingsPage, int> chosen, Action<int> choose, params string[] keys)

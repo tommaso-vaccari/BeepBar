@@ -105,6 +105,8 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
     private var adopted: (@Sendable () async -> Void)?
     private var holdUpserts = 0
     private var renameGate: PlainGate?
+    private var disableGate: PlainGate?
+    private var failingDisable = false
     private var failScopes: (any Error)?
     private var failOwnership = false
     private var ownerWrite: (@Sendable () async -> Void)?
@@ -226,6 +228,21 @@ final class GatedCourseScopes: CourseScopeStore, @unchecked Sendable {
             }
         }
         return try await inner.scopes(rootID: rootID)
+    }
+
+    /// Holds `disableScopes` until the gate opens; `failingDisable` makes it throw.
+    func holdNextDisable(_ gate: PlainGate) { lock.withLock { disableGate = gate } }
+    func failNextDisable() { lock.withLock { failingDisable = true } }
+    func disableScopes(rootID: UUID) async throws {
+        let (gate, fail) = lock.withLock { () -> (PlainGate?, Bool) in
+            events.append("disable")
+            defer { disableGate = nil; failingDisable = false }
+            return (disableGate, failingDisable)
+        }
+        startedContinuation.yield("disable")
+        await gate?.wait()
+        if fail { throw Injected() }
+        try await inner.disableScopes(rootID: rootID)
     }
 
     func upsertScope(_ scope: SyncScope) async throws {

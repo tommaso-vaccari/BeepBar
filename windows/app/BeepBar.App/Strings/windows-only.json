@@ -50,13 +50,13 @@
     "comment": "Windows device wording for first run"
   },
   "OnboardingPolimiAccountWindows": {
-    "it": "Accedi una volta con le credenziali del Politecnico. Restano in Gestione credenziali di Windows.",
-    "en": "Sign in once with your Polimi credentials. They stay in Windows Credential Manager.",
+    "it": "Accedi una volta con le credenziali del Politecnico. L'accesso resta su questo PC, cifrato da Windows.",
+    "en": "Sign in once with your Polimi credentials. Your sign-in stays on this PC, encrypted by Windows.",
     "comment": "Windows first-run account board"
   },
   "OnboardingMoodleAccountWindows": {
-    "it": "Accedi una volta con le credenziali del tuo ateneo. Restano in Gestione credenziali di Windows.",
-    "en": "Sign in once with your university credentials. They stay in Windows Credential Manager.",
+    "it": "Accedi una volta con le credenziali del tuo ateneo. L'accesso resta su questo PC, cifrato da Windows.",
+    "en": "Sign in once with your university credentials. Your sign-in stays on this PC, encrypted by Windows.",
     "comment": "Windows first-run account board for a Moodle area"
   },
   "OnboardingPreviewAccount": {
@@ -120,8 +120,8 @@
     "comment": "Settings preview with live Core values"
   },
   "HybridSettingsUnavailable": {
-    "it": "Impostazioni non disponibili. Verifica che la DLL Core 0.2 e le sue dipendenze siano nella cartella dell’app.",
-    "en": "Settings are unavailable. Check that the Core 0.2 DLL and its dependencies are in the app folder.",
+    "it": "Impostazioni non disponibili. Verifica che la DLL Core 0.3 e le sue dipendenze siano nella cartella dell’app.",
+    "en": "Settings are unavailable. Check that the Core 0.3 DLL and its dependencies are in the app folder.",
     "comment": "Settings preview with live Core values"
   },
   "HybridSettingsPreferences": {
@@ -588,5 +588,125 @@
     "it": "Cielo",
     "en": "Sky",
     "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "SettingsUpdatesChecked": {
+    "it": "Ultimo controllo {0}.",
+    "en": "Last checked {0}.",
+    "comment": "Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»"
+  },
+  "SettingsUpdatesNever": {
+    "it": "Nessun controllo finora.",
+    "en": "Not checked yet.",
+    "comment": "Settings, Advanced, under the version"
+  },
+  "SettingsUpdatesNone": {
+    "it": "Questa copia non si aggiorna da sola.",
+    "en": "This copy does not update itself.",
+    "comment": "Settings, Advanced, under the version"
+  },
+  "SettingsSyncShortcut": {
+    "it": "Sincronizza ora con Ctrl+R.",
+    "en": "Sync now with Ctrl+R.",
+    "comment": "Settings, Sync, after when the last sync was"
+  },
+  "SettingsNotificationsBlocked": {
+    "it": "Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.",
+    "en": "Windows is blocking BeepBar's notifications. You can allow them in Windows Settings.",
+    "comment": "Settings, Sync, under Notifications when Windows does not show them"
+  },
+  "OnboardingFolderHasFiles": {
+    "it": "Questa cartella contiene già dei file. Se non è una cartella di BeepBar, scegline una vuota: in una con altri file BeepBar non sincronizza.",
+    "en": "This folder already has files in it. Unless it is one of BeepBar’s own, choose an empty one: BeepBar does not sync into a folder with other files.",
+    "comment": "First run: the engine does not take a folder with files that are not its own (#621)"
+  },
+  "OnboardingGuideTray": {
+    "it": "Nativo e leggero: vive nell'area di notifica, senza appesantire il PC.",
+    "en": "Native and lightweight: it lives in the notification area without slowing down your PC.",
+    "comment": "How BeepBar works; the Mac says menu bar"
+  },
+  "OnboardingGuideConflict": {
+    "it": "Se un file cambia sia sul tuo PC sia su {0}, lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.",
+    "en": "If a file changes both on your PC and on {0}, you'll find it in What's New, under To resolve: you decide which version to keep.",
+    "comment": "{0=WeBeep or Moodle} How BeepBar works; the Mac says Mac"
+  },
+  "PaletteName": {
+    "it": "La mia palette",
+    "en": "My palette",
+    "comment": "Name of the user's palette until they write one"
+  },
+  "PaletteAccentDetail": {
+    "it": "Pulsanti, selezione e interruttori. Il blu resta riservato a «Nuovo».",
+    "en": "Buttons, selection and switches. Blue stays reserved for “New”.",
+    "comment": "Board WinPaletteCustom"
+  },
+  "PaletteShowColours": {
+    "it": "Visualizza colori",
+    "en": "Show colours",
+    "comment": "Board WinPaletteColorPicker: opens the color picker"
+  },
+  "PaletteMinimum": {
+    "it": "contrasto minimo {0} : 1",
+    "en": "lowest contrast {0} : 1",
+    "comment": "{0=ratio} Board WinPaletteCustom"
+  },
+  "PaletteCustomDetail": {
+    "it": "Scegli accento, neutri e sfondo.",
+    "en": "Choose the accent, the neutrals and the background.",
+    "comment": "Board WinSettingsAspetto"
+  },
+  "PaletteBoth": {
+    "it": "Serve una correzione",
+    "en": "This needs a fix",
+    "comment": "Board WinPaletteCustomWarn"
+  },
+  "PaletteBothDetail": {
+    "it": "Il testo sui pulsanti avrebbe contrasto {0}:1 (ne servono {1}:1) e il colore somiglia troppo al blu di «Nuovo».",
+    "en": "Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the colour is too much like the blue of “New”.",
+    "comment": "{0=ratio, 1=needed} Board WinPaletteCustomWarn"
+  },
+  "PaletteLow": {
+    "it": "Contrasto troppo basso",
+    "en": "Contrast too low",
+    "comment": "Palette editor"
+  },
+  "PaletteLowDetail": {
+    "it": "Il testo sui pulsanti avrebbe contrasto {0}:1; ne servono almeno {1}:1. Salva resta disattivato finché non correggi.",
+    "en": "Text on buttons would have a contrast of {0}:1; at least {1}:1 is needed. Save stays off until you fix it.",
+    "comment": "{0=ratio, 1=needed} Palette editor"
+  },
+  "PaletteNear": {
+    "it": "Troppo vicino al blu di «Nuovo»",
+    "en": "Too close to the blue of “New”",
+    "comment": "Palette editor"
+  },
+  "PaletteNearDetail": {
+    "it": "Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.",
+    "en": "Blue is reserved for “New”: with a similar accent you could no longer tell what is new.",
+    "comment": "Palette editor"
+  },
+  "PaletteIntensity": {
+    "it": "Intensità dello sfondo",
+    "en": "Wallpaper intensity",
+    "comment": "Palette editor: spoken name of the slider"
+  },
+  "PaletteSaturation": {
+    "it": "Saturazione dei colori dei corsi",
+    "en": "Saturation of the course colours",
+    "comment": "Palette editor: spoken name of the slider"
+  },
+  "SettingsCommandLine": {
+    "it": "Riga di comando",
+    "en": "Command line",
+    "comment": "Settings, Advanced: title of the section, board WinSettingsAdvanced"
+  },
+  "SettingsAgents": {
+    "it": "Consenti agli agenti",
+    "en": "Allow agents",
+    "comment": "Settings, Advanced: the switch of #594"
+  },
+  "SettingsAgentsDetail": {
+    "it": "Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, sincronizzarli e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.",
+    "en": "An assistant or a script can use beepbar-cli.exe to search for courses, sync them and download their material. When this is off, BeepBar refuses every command.",
+    "comment": "Settings, Advanced: under the switch"
   }
 }

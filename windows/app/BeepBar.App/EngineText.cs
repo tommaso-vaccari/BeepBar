@@ -2,12 +2,12 @@ using System.Globalization;
 
 namespace BeepBar.App;
 
-/// <summary>The texts for engine values that several screens show, in one language.</summary>
+/// <summary>The texts for engine values that several screens show, in the language that <paramref name="text"/> speaks now.</summary>
 /// <param name="text">Looks a key up in Strings/*/Resources.resw.</param>
 /// <param name="culture">The user's region: how a clock and a number are written. The names of days and months follow the texts.</param>
 internal sealed class EngineText(Func<string, string> text, CultureInfo culture, TimeProvider time)
 {
-    private readonly CultureInfo _language = CultureInfo.GetCultureInfo(text("LanguageTag"));
+    private CultureInfo Language => CultureInfo.GetCultureInfo(text("LanguageTag")); // Windows keeps the ones it made
 
     public string this[string key] => text(key);
 
@@ -28,7 +28,7 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
 
     /// <summary>«oggi 9:58», «ieri 18:20» or «6 ott».</summary>
     public string File(DateTimeOffset moment) => DaysAgo(moment) is 0 or 1 ? When(moment) : ShortDay(Local(moment).DateTime);
-    public string ShortDay(DateTime day) => day.ToString("d MMM", _language);
+    public string ShortDay(DateTime day) => day.ToString("d MMM", Language);
 
     /// <summary>«4,0 MB», «420 KB»: always one decimal from a megabyte up, in thousands as on the Mac.</summary>
     public string Size(long bytes)
@@ -37,7 +37,7 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
         double value = bytes / 1000.0;
         int unit = 0;
         while (value >= (unit == 0 ? 999.5 : 999.95) && unit < 3) (value, unit) = (value / 1000, unit + 1);
-        return $"{value.ToString(unit == 0 ? "0" : "0.0", _language)} {(unit switch { 0 => "KB", 1 => "MB", 2 => "GB", _ => "TB" })}";
+        return $"{value.ToString(unit == 0 ? "0" : "0.0", Language)} {(unit switch { 0 => "KB", 1 => "MB", 2 => "GB", _ => "TB" })}";
     }
 
     /// <summary>«36 min rimasti» of a lesson watched up to <paramref name="fraction"/>.</summary>
@@ -50,22 +50,22 @@ internal sealed class EngineText(Func<string, string> text, CultureInfo culture,
     {
         0 => Format(today, Clock(moment)),
         1 => Format(yesterday, Clock(moment)),
-        _ => $"{Local(moment).ToString("d MMM", _language)} {Clock(moment)}",
+        _ => $"{Local(moment).ToString("d MMM", Language)} {Clock(moment)}",
     };
 
     /// <summary>«Oggi», «Ieri» or «28 nov 2026».</summary>
     /// <param name="inside">In the middle of a line: «ieri».</param>
     public string Day(DateTimeOffset moment, bool inside = false)
     {
-        string day = DaysAgo(moment) switch { 0 => text("today_4ca2ca"), 1 => text("yesterday_0f9563"), _ => Local(moment).ToString("d MMM yyyy", _language) };
-        return inside && DaysAgo(moment) is (0 or 1) ? day.ToLower(_language) : day;
+        string day = DaysAgo(moment) switch { 0 => text("today_4ca2ca"), 1 => text("yesterday_0f9563"), _ => Local(moment).ToString("d MMM yyyy", Language) };
+        return inside && DaysAgo(moment) is (0 or 1) ? day.ToLower(Language) : day;
     }
 
     /// <summary>«mar 1 dic».</summary>
-    public string Weekday(DateTimeOffset moment) => Local(moment).ToString("ddd d MMM", _language);
+    public string Weekday(DateTimeOffset moment) => Local(moment).ToString("ddd d MMM", Language);
 
     /// <summary>«mercoledì 2 dicembre».</summary>
-    public string Today() => time.GetLocalNow().ToString(_language.TwoLetterISOLanguageName == "it" ? "dddd d MMMM" : "dddd, MMMM d", _language);
+    public string Today() => time.GetLocalNow().ToString(Language.TwoLetterISOLanguageName == "it" ? "dddd d MMMM" : "dddd, MMMM d", Language);
 
     public string Files(long count) => Plural("new_file_4e303d_one", "new_file_4e303d_other", count);
     public string Plural(string one, string other, long count) => Format(count == 1 ? one : other, count);

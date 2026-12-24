@@ -57,6 +57,10 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int AccountCompleteLogin(nint engine, string callbackUrl) { Signals.Add($"login {callbackUrl}"); return Status.Ok; }
     public int EngineNotificationsAck(nint engine, long upToId) { Signals.Add($"ack {upToId}"); return Status.Ok; }
     public int RootSet(nint engine, string absolutePath) { Signals.Add($"root {absolutePath}"); return Status.Ok; }
+    public int CourseRefresh(nint engine) { Signals.Add("refresh"); return Status.Ok; }
+    public int SettingsSet(nint engine, EngineSetting setting, int value) { Signals.Add($"{setting} {value}"); return Status.Ok; }
+    public int SettingsSetMoodleSite(nint engine, string site) { Signals.Add($"site {site}"); return Status.Ok; }
+    public int SettingsSetLanguage(nint engine, string language) { Signals.Add($"language {language}"); return Status.Ok; }
     public int AccountSignOut(nint engine) { Signals.Add("sign out"); return Status.Ok; }
     public int EngineSyncStart(nint engine, int scope, long courseId) { Signals.Add($"sync scope={scope} course={courseId}"); return Status.Ok; }
     public int EngineSyncCancel(nint engine) { Signals.Add("cancel"); return Status.Ok; }
@@ -81,6 +85,27 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int FileDownloadAgain(nint engine, long courseId, string fileId) { Signals.Add($"FileDownloadAgain {courseId} {fileId}"); return Status.Ok; }
     public int FileUndo(nint engine) { Signals.Add($"FileUndo"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
+
+    public int CliStatus = Status.Ok;
+    public readonly List<string> CliRequests = [];
+    private readonly List<(nint Callback, nint Context)> _commands = [];
+
+    public int CliExecute(nint engine, string argumentsJson, delegate* unmanaged<nint, int, nint, void> callback, nint context)
+    {
+        CliRequests.Add(argumentsJson);
+        if (CliStatus == Status.Ok) _commands.Add(((nint)callback, context));
+        return CliStatus;
+    }
+
+    /// <summary>Simulates the Core answering the oldest command.</summary>
+    public void AnswerCli(int exitCode, string json)
+    {
+        var (callback, context) = _commands[0];
+        _commands.RemoveAt(0);
+        nint text = Marshal.StringToCoTaskMemUTF8(json);
+        try { ((delegate* unmanaged<nint, int, nint, void>)callback)(context, exitCode, text); }
+        finally { Marshal.FreeCoTaskMem(text); }
+    }
 
     public void EngineDestroy(nint engine)
     {

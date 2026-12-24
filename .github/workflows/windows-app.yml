@@ -38,6 +38,7 @@ jobs:
               - 'Sources/BeepbarHeadlessSwift/**'
               - 'docs/windows/contract/**'
               - 'scripts/windows/gen-read-models.py'
+              - 'scripts/windows/measure-cli.ps1'
               - '.github/workflows/windows-app.yml'
       - name: Check that the generated read models are current
         if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
@@ -111,6 +112,9 @@ jobs:
           $mb = [math]::Round((Get-ChildItem publish/x64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
           $core = [math]::Round((Get-ChildItem $env:BEEPBAR_CORE_DIR -File | Measure-Object Length -Sum).Sum / 1MB, 1)
           "Published BeepBar.App win-x64: $mb MB (app only); Core folder (DLL, Swift runtime, sqlite3): $core MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Measure beepbar-cli (size and start time)
+        shell: pwsh
+        run: ./scripts/windows/measure-cli.ps1 -Arch x64 -AppDir publish/x64 -OutputDir "$env:RUNNER_TEMP\cli"
 
   windows-app-arm64:
     name: Windows App arm64
@@ -164,4 +168,7 @@ jobs:
           $mb = [math]::Round((Get-ChildItem publish/arm64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
           $core = [math]::Round((Get-ChildItem $env:BEEPBAR_CORE_DIR -File | Measure-Object Length -Sum).Sum / 1MB, 1)
           "Published BeepBar.App win-arm64: $mb MB (app only); Core folder (DLL, Swift runtime, sqlite3): $core MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Measure beepbar-cli (size and start time)
+        shell: pwsh
+        run: ./scripts/windows/measure-cli.ps1 -Arch arm64 -AppDir publish/arm64 -OutputDir "$env:RUNNER_TEMP\cli"
 

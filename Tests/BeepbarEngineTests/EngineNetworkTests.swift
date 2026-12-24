@@ -62,6 +62,13 @@ struct EngineNetworkTests {
         for await message in h.install.fakes.log.messages where message.contains("expireCredential") { return }
     }
 
+    /// Returns once a pending tick is decided: the engine holds the barrier until then.
+    private func decided(_ h: RunHarness) async {
+        let waits = h.snapshot.waitsCompleted
+        #expect(h.engine.submit(.wait(until: .distantPast)) == .ok)
+        await h.until { $0.waitsCompleted > waits }
+    }
+
     private func signIn(_ h: RunHarness, _ token: String, user: Int) async {
         h.install.fakes.validator.answer(token, .success(FakeAccountValidator.info(userID: user)))
         h.install.api.answer(token, userID: user, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
@@ -186,7 +193,7 @@ struct EngineNetworkTests {
         network.update(reachable: true, constraint: .none)
         await network.waitForPulls(2)
         read.open()
-        await drain(h)
+        await decided(h)
         try #require(!h.tap.rejections.contains(.busy), "the change queued a tick behind the one reading")
         h.runner.script { _, _ in try await gate.wait(); throw WeBeepAPIError.network(.offline) }
         gate.open()
@@ -321,8 +328,8 @@ struct EngineNetworkTests {
         #expect(h.engine.submit(.hostTick) == .ok)
         await h.fakes.network.waitForReads(1)
         #expect(h.engine.submit(.hostTick) == .ok)
-        read.open()
         await h.until { $0.lastRejection == .busy }
+        read.open()
         runGate.open()
         await h.untilRuns(1)
         #expect(h.runner.requests.count == 1)
@@ -338,7 +345,7 @@ struct EngineNetworkTests {
         await h.fakes.network.waitForReads(1)
         await h.engine.changeWhileReading(change)
         read.open()
-        await drain(h)
+        await decided(h)
         try #require(h.snapshot.lastRejection == .state)
         #expect(h.runner.requests.isEmpty && !h.snapshot.sync.isActive)
         #expect(h.fakes.network.subscriptionCount == 0)

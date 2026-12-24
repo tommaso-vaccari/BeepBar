@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BeepbarApp
+@testable import BeepbarEngine
 @testable import BeepbarCore
 
 /// #365: «Sincronizza solo questo corso» syncs that course alone and never reads as a sync of

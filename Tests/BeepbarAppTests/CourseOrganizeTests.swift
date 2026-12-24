@@ -476,7 +476,7 @@ import Testing
             openedIdentity = identity
             self.restore = restore
             opening = true
-            sheets.value = OrganizeSnapshot(courseID: courseID)
+            sheets.value = OrganizeSnapshot(courseID: courseID, folder: "Course")
         case .previewOrganize(let layout, let moveEditedFiles):
             previewRequests.append((layout, moveEditedFiles))
             previewing = true

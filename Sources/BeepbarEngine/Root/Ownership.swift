@@ -137,7 +137,7 @@ struct OwnershipRuntime {
     var generation: UInt64 = 0
     var grant: (rootID: UUID, path: String, owner: SyncRootOwner, accountEpoch: UInt64)?
     var verdict: (state: RootAuthorization, path: String, identity: ValidatedIdentity)?
-    /// Given at launch only (`openReadOnlyRoot`); read it through `readOnlyRoot`.
+    /// Given at launch, or when a retry reads the credential (`openReadOnlyRoot`); read it through `readOnlyRoot`.
     var readGrant: ReadOnlyGrant?
     /// The question on screen. `folder` is the directory it was asked about, `nil` when it could not be
     /// examined then.
@@ -284,7 +284,7 @@ extension BeepbarEngine {
         publish([.courses], rejection: nil)
     }
 
-    /// At launch, before Moodle answers: the files 4.0.x would list offline, and only them. All of it is
+    /// At launch (or once a retry reads the credential), before Moodle answers: the files 4.0.x would list offline, and only them. All of it is
     /// read from the database and the settings; nothing is registered, recovered or written. The stored
     /// token is the last validated one, its user is the folder's recorded owner and no journal holds an
     /// interrupted operation (4.0.x ran the recovery before it listed: here it waits for Moodle, and so

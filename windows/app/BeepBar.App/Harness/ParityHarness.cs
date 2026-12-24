@@ -18,6 +18,8 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
     public Func<Task>? Check { get; set; }
     /// <summary>What the engine does with a choice; it accepts every one when null.</summary>
     public Func<string, int, int>? Resolve { get; set; }
+    /// <summary>What the engine does with a command of the folders; it accepts every one when null.</summary>
+    public Func<string, object?[], int>? Folders { get; set; }
     /// <summary>What has to happen once the page is on screen, before the capture.</summary>
     public Func<Task>? Ready { get; set; }
     /// <summary>What a page that is a whole window does with it.</summary>
@@ -61,12 +63,80 @@ internal static partial class ParityHarness
         ["WinCourseDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101)),
         ["WinCourseExcluded"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), excluded: true),
         ["WinLoading"] = Shell(page: ShellPage.Course(101)),
+        ["WinCourseOrganized"] = Shell(state: "WinCourse", page: ShellPage.Course(101)),
+        ["WinSheetOrganize"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["WinSheetOrganizeDark"] = Shell(dark: true, state: "WinSheetOrganize", page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize2"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize2Dark"] = Shell(dark: true, state: "WinOrganize2", page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize3"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize4"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["WinOrganize4Dark"] = Shell(dark: true, state: "WinOrganize4", page: ShellPage.Course(101), sheet: true),
+        ["ModuleFolders"] = Shell(page: ShellPage.Course(101), sheet: true),
+        ["ModuleFoldersDark"] = Shell(dark: true, state: "ModuleFolders", page: ShellPage.Course(101), sheet: true),
+        ["WinCourseMenu"] = Shell(state: "WinHome", menu: (101, 100, 226)),
+        ["WinCourseMenuDark"] = Shell(dark: true, state: "WinHome", menu: (101, 100, 226)),
+        ["WinCourseCtx"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
+        {
+            var flyout = new MenuFlyout();
+            var made = view.FileMenu(course.Shown!.Files.First(file => file.Id == "l22"))!;
+            foreach (var item in made.Items.ToArray())
+            {
+                made.Items.Remove(item);
+                flyout.Items.Add(item);
+            }
+            return ShowMenuAsync(view, flyout, 900, 330);
+        }),
+        ["WinCourseRename"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (_, course, _) =>
+        {
+            course.StartRename(course.Shown!.Files.First(file => file.Id == "l23"));
+            return Task.CompletedTask;
+        }),
+        ["WinCourseTrash"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (_, course, context) =>
+        {
+            Trashed(course, context);
+            return Task.CompletedTask;
+        }),
+        ["WinCourseTrashDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (_, course, context) =>
+        {
+            Trashed(course, context);
+            return Task.CompletedTask;
+        }),
+        // Under the fold on the boards.
+        ["CourseExcludedRows"] = Shell(state: "WinCourse", page: ShellPage.Course(101), excluded: true, files: (view, _, _) =>
+        {
+            var files = Look.Below(view).OfType<CourseList>().Last();
+            files.ScrollIntoView(files.Items[^1]);
+            return Task.CompletedTask;
+        }),
+        ["WinCourseDrag"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) =>
+        {
+            var page = Look.Below(view).OfType<CourseView>().Single();
+            var files = Look.Below(page).OfType<CourseList>().Last();
+            files.Mark(page.DropOn(course.Shown!.Files.First(file => file.Id == "l16"), course.Shown.Files.First(file => file is { Id: null, Name: "Esercitazioni" })));
+            return Task.CompletedTask;
+        }),
+        ["WinQuickLook"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: LookAsync),
+        ["WinQuickLookDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: LookAsync),
+        ["WinMenuFile"] = Shell(state: "WinCourse", page: ShellPage.Course(101), menu: (101, 720, 98)),
+        ["WinUnsync"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
+        ["WinUnsyncDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), question: view => view.AskToStop(101)),
+        ["RenameFolder"] = Shell(state: "WinCourse", page: ShellPage.Course(101), question: view => view.RenameFolder(101)),
         ["WinSettings"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
+        ["WinSettingsSync"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Sync),
+        ["WinSettingsAdvanced"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
+        ["WinPaletteCustom"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteCustomDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteCustomWarn"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico)),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
+        ["WinOnboarding1"] = Onboarding(1),
+        ["WinOnboarding2"] = Onboarding(2),
+        ["WinOnboarding3"] = Onboarding(3),
+        ["WinOnboardingDark"] = Onboarding(1, dark: true),
+        ["WinOnboardingRefused"] = Onboarding(2, refused: true),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
         ["WinTray"] = Panel(),
@@ -92,7 +162,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, SettingsTab tab = SettingsTab.General) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -104,17 +174,23 @@ internal static partial class ParityHarness
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
         ShellView? view = null;
         var options = new SettingsOptions(LoginItemStatus.Enabled, true, new(), ShellTheme.System, palette);
-        var settings = new SettingsSession(() => context.Engine, context.Text, new SettingsHost
+        var updates = new UpdateStatus("2.4.0", CanCheck: true, IsAutomatic: true, context.Time.GetUtcNow().AddHours(-1));
+        var organize = new OrganizeSession(() => context.Engine, new OrganizeBuilder(texts), (_, _) => { });
+        var settings = new SettingsSession(() => context.Engine, texts, new SettingsHost
         {
             Read = () => options,
             SetLogin = on => { options = options with { Login = on ? LoginItemStatus.Enabled : LoginItemStatus.NotRegistered }; return LoginItemChange.Done; },
             SetPanel = panel => options = options with { Panel = panel },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
-            SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null),
+            SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
+            SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
+            Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         settings.Show(tab);
-        view = new ShellView(session, home, news, course, settings, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
+        var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
+        view = new ShellView(session, home, news, course, settings, organize, modules, menus, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -123,7 +199,24 @@ internal static partial class ParityHarness
             _ = view.ShowShortcutsAsync(shown.SetResult);
             return shown.Task;
         };
-        if (page?.Kind == ShellPageKind.Course && !shortcuts) context.Ready = async () =>
+        if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
+        if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
+        else if (question is not null) context.Ready = async () =>
+        {
+            var shown = new TaskCompletionSource();
+            view.SheetOpened = () => shown.TrySetResult();
+            question(view);
+            await shown.Task;
+        };
+        else if (sheet) context.Ready = async () =>
+        {
+            var shown = new TaskCompletionSource();
+            view.SheetOpened = () => shown.TrySetResult();
+            if (context.Documents[(Model.ModuleFolders, 0)].Contains("\"sheet\":null", StringComparison.Ordinal)) organize.Open(101, restore: false);
+            else modules.Open(101);
+            await shown.Task;
+        };
+        else if (page?.Kind == ShellPageKind.Course && !shortcuts) context.Ready = async () =>
         {
             if (excluded) course.ToggleExcluded();
             // The rows follow the page, and a capture made in the same moment would not have them.
@@ -131,17 +224,111 @@ internal static partial class ParityHarness
             view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, rows.SetResult);
             await rows.Task;
             view.UpdateLayout();
+            if (files is not null) await files(view, course, context);
+            view.UpdateLayout();
         };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+            : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
+            : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
             : tab == SettingsTab.Account ? SignInCheck.RunAsync(context.Text)
-            : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }).RunAsync()
+            : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }, context).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;
     }, 1328, 808, dark, state);
+
+    /// <summary>A menu is a window of its own, which a capture does not have: here its picture is laid over the page, on a plain ground.</summary>
+    private static async Task ShowMenuAsync(ShellView view, (long Course, double X, double Y) menu, bool onPage)
+    {
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) => view.FillCourseMenu(flyout, menu.Course, onPage);
+        await ShowMenuAsync(view, flyout, menu.X, menu.Y);
+    }
+
+    /// <summary>What the engine publishes when a file has gone to the Recycle Bin.</summary>
+    private static void Trashed(CourseSession session, ParityContext context)
+    {
+        var file = session.Shown!.Files.First(file => file.Name == "Problem set 8.pdf");
+        session.Trash(file);
+        var course = System.Text.Json.Nodes.JsonNode.Parse(context.Documents[(Model.Course, 101)])!;
+        course["files"]!.AsArray().First(other => (string)other!["id"]! == file.Id)!["state"] = "excluded";
+        course["materials"]!["undo"] = new System.Text.Json.Nodes.JsonObject { ["text"] = "«Problem set 8.pdf» nel Cestino · non verrà più scaricato", ["depth"] = 1 };
+        context.Documents[(Model.Course, 101)] = course.ToJsonString();
+        session.Published(EngineEventKind.Courses);
+    }
+
+    private static async Task ShowMenuAsync(ShellView view, MenuFlyout flyout, double x, double y)
+    {
+        flyout.AreOpenCloseAnimationsEnabled = false;
+        var shown = new TaskCompletionSource();
+        flyout.Opened += (_, _) => shown.TrySetResult();
+        flyout.ShowAt(view, new Windows.Foundation.Point(x, y));
+        await shown.Task;
+        var presenter = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<MenuFlyoutPresenter>().Single();
+        await LayAsync(view, presenter, x, y);
+        flyout.Hide();
+    }
+
+    /// <summary>The preview of a file, open on a real PDF.</summary>
+    private static async Task LookAsync(ShellView view, CourseSession course, ParityContext context)
+    {
+        using var samples = new PreviewSamples(context);
+        course.Published(EngineEventKind.Settings);
+        var page = Look.Below(view).OfType<CourseView>().Single();
+        page.Preview(course.Shown!.Files.First(file => file.Id == "l15"));
+        var preview = page.Shown!;
+        preview.Pin();
+        await preview.Loaded;
+        preview.Panel.UpdateLayout(); // on a slow machine the frame that lays it out, and makes the pages at the side, comes later
+        var pages = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, pages.SetResult);
+        await pages.Task;
+        await preview.Thumbnails;
+        preview.Panel.UpdateLayout();
+        var place = preview.Panel.TransformToVisual(null).TransformPoint(new(0, 0));
+        await LayAsync(view, preview.Panel, place.X, place.Y);
+        preview.Close();
+    }
+
+    private static async Task LayAsync(ShellView view, FrameworkElement presenter, double x, double y)
+    {
+        var picture = new RenderTargetBitmap();
+        await picture.RenderAsync(presenter);
+        var look = Look.Of(view);
+        var over = new Border
+        {
+            Child = new Image { Source = picture, Width = presenter.ActualWidth, Height = presenter.ActualHeight }, Background = look.Brush("LayerSolid"), CornerRadius = Look.Radius,
+            BorderBrush = look.Brush("Hairline"), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(x, y, 0, 0),
+        };
+        Grid.SetRowSpan(over, 2);
+        ((Panel)view.Content).Children.Add(over);
+        view.UpdateLayout();
+    }
+
+    private static Page Onboarding(int step, bool dark = false, bool refused = false) => new(context =>
+    {
+        var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
+        var check = new OnboardingCheck(context);
+        var session = new OnboardingSession(() => context.Engine, (key, values) => values.Length == 0 ? context.Text(key) : texts.Format(key, values), check.Host, @"C:\Users\studente");
+        var view = new OnboardingView(session, context.Text);
+        context.Attach = view.Attach;
+        context.Check = () => check.RunAsync(view, session);
+        context.Ready = async () =>
+        {
+            view.Slides = false;
+            check.Restore(session, isConnected: step == 3);
+            for (int i = 0; i < OnboardingPage.Steps && view.Step != step; i++)
+                if (view.Step < step) session.Next(); else session.Back();
+            if (view.Step != step) throw new InvalidOperationException($"The first run stays at step {view.Step}");
+            if (refused) await check.RefuseAsync(session);
+            await OnboardingCheck.Later();
+        };
+        ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
+        return view;
+    }, OnboardingView.Wide, OnboardingView.High, dark, "WinHome");
 
     private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
     {
@@ -192,7 +379,7 @@ internal static partial class ParityHarness
         var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
         ParityContext? context = null;
-        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
         context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;

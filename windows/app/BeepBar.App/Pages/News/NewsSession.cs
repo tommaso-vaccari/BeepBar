@@ -18,6 +18,8 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
     private Action<NewsPage>? _draw;
     private NewsTab _tab;
     private NewsFilter _filter;
+    public NewsTab Tab => _tab;
+    public NewsFilter Filter => _filter;
     private string? _problem;
     private NewsPage? _shown;
     /// <summary>The last click on an option, or the last time the options moved.</summary>

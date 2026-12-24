@@ -30,6 +30,8 @@ internal sealed partial class ShellView : UserControl
     private readonly NewsSession _news;
     private readonly CourseSession _course;
     private readonly SettingsSession _settings;
+    private readonly OrganizeSession _organize;
+    private readonly ModuleFoldersSession _modules;
     private readonly Action<HomeLayout> _setLayout;
     private HomeLayout _layout;
     private readonly Func<string, string> _text;
@@ -42,15 +44,21 @@ internal sealed partial class ShellView : UserControl
     private ShellTheme _theme;
     private bool? _stops;
     private ShellPage? _page;
-    private ContentDialog? _shortcuts;
+    /// <summary>The dialog that this view opened, and what it shows.</summary>
+    private ContentDialog? _dialog;
+    private OrganizeView? _organizeView;
+    private ModuleFoldersView? _modulesView;
 
     /// <summary>The dialog in the window itself instead of above it, for a capture of the window.</summary>
     internal ContentDialogPlacement DialogPlacement { get; init; } = ContentDialogPlacement.Popup;
 
+    /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
+    public ShellView(ShellSession session, HomeSession home, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout)
     {
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
+        (_organize, _modules, _menus) = (organize, modules, menus);
+        _course.AskExtension = AskExtension;
         InitializeComponent();
         ShowTheme(look.Theme);
 
@@ -70,6 +78,17 @@ internal sealed partial class ShellView : UserControl
         ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
         ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
 
+        (OrganizeButton.Label, FolderButton.Label) = (text("organize_538a0f"), text("open_folder_b4b8f7"));
+        ToolTipService.SetToolTip(OrganizeButton, text("organize_folders_4e1909"));
+        ToolTipService.SetToolTip(FolderButton, text("open_the_course_folder_04601e"));
+        CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
+        ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
+        CourseMenu.Opening += (_, _) => { if (_page is { Kind: ShellPageKind.Course } page) FillCourseMenu(CourseMenu, page.CourseId, onPage: true); };
+        _courseMenu.Opening += (_, _) => { if (_courseMenu.Target is { Tag: ShellPage page }) FillCourseMenu(_courseMenu, page.CourseId, onPage: false); };
+        organize.Changed += _ => DrawSheets();
+        modules.Changed += _ => DrawSheets();
+        Loaded += (_, _) => DrawSheets();
+
         AddShortcuts();
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
         Navigation.PaneClosing += (_, _) => FitAccount(open: false);
@@ -82,30 +101,42 @@ internal sealed partial class ShellView : UserControl
         };
     }
 
+    public void Attach(Window window) => Attach(window, this, Bar);
+
     /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
-    public void Attach(Window window)
+    internal static void Attach(Window window, FrameworkElement view, TitleBar bar)
     {
         window.ExtendsContentIntoTitleBar = true;
-        window.SetTitleBar(Bar);
+        window.SetTitleBar(bar);
         window.SystemBackdrop = new MicaBackdrop();
-        ActualThemeChanged += (_, _) => ColourSystemButtons();
+        view.ActualThemeChanged += (_, _) => ColourSystemButtons();
         ColourSystemButtons();
-        Loaded += (_, _) =>
+        view.Loaded += (_, _) =>
         {
             FitSystemButtons();
-            XamlRoot.Changed += (_, _) => FitSystemButtons();
+            var root = view.XamlRoot;
+            root.Changed += Fit;
+            view.Unloaded += Leave;
+
+            void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => FitSystemButtons();
+            // Another view may take its place in the window, in another language.
+            void Leave(object sender, RoutedEventArgs e)
+            {
+                root.Changed -= Fit;
+                view.Unloaded -= Leave;
+            }
         };
 
         // Windows App SDK 2.7.2: the TitleBar control takes the width of the system buttons in physical pixels, so at 150%
         // it leaves half as much again beside them.
         void FitSystemButtons()
         {
-            if (VisualTreeHelper.GetChild(Bar, 0) is Grid { ColumnDefinitions: [.., var last] })
-                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / XamlRoot.RasterizationScale);
+            if (VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
+                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / view.XamlRoot.RasterizationScale);
         }
 
         // Windows draws them for its own theme, not for the one chosen in the app.
-        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = view.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
     }
 
     public void ShowTheme(ShellTheme theme)
@@ -166,14 +197,29 @@ internal sealed partial class ShellView : UserControl
             ToolTipService.SetToolTip(SyncButton, _text(model.Sync.ShowsStop ? "stop_syncing_bdfb67" : "sync_now_dabead") + (model.Sync.ShowsStop ? " (Ctrl+.)" : " (Ctrl+R)"));
         }
 
+        DrawSheets(); // one may wait for a dialog from elsewhere
         if (_page == content.Page) return;
         if (_page?.Kind == ShellPageKind.News) _news.Close();
         if (_page?.Kind == ShellPageKind.Home) _homePage.Close();
         if (_page?.Kind == ShellPageKind.Course) _course.Close();
         if (_page?.Kind == ShellPageKind.Settings) _settings.Close();
         _page = content.Page;
+        DrawCourseCommands(content.Page.Kind == ShellPageKind.Course);
         PageHost.Content = Page(content.Page);
         StartupLog.NextFrame("page-to-first-frame", started); // B3, B6 (#440)
+    }
+
+    /// <summary>The buttons are numbered as on the boards, where only the page of a course has the first ones.</summary>
+    private void DrawCourseCommands(bool course)
+    {
+        OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
+        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : [ViewButton, SyncButton, ShortcutsButton];
+        for (int i = 0; i < buttons.Length; i++) AutomationProperties.SetAutomationId(buttons[i], $"page.commandBar.button[{i}]");
+    }
+
+    private void OnCourse(Action<long> click)
+    {
+        if (_page is { Kind: ShellPageKind.Course } page && !IsDialogOpen) click(page.CourseId);
     }
 
     private IReadOnlyList<ShellCourse> _courses = [], _unsynced = [];
@@ -224,14 +270,17 @@ internal sealed partial class ShellView : UserControl
             int digit = position++ + 4;
             ToolTipService.SetToolTip(item, digit < 10 ? $"{course.Name} (Ctrl+{digit})" : course.Name);
             item.InfoBadge = new InfoBadge { Background = look.Brush("New"), Foreground = look.OnFill };
+            item.ContextFlyout = _courseMenu;
+            AddRevealKey(item, course.Id);
             Add(ShellPage.Course(course.Id), item);
         }
         if (model.Unsynced.Count > 0) Section("not_synced_2daa6c", 1);
         foreach (var course in model.Unsynced)
         {
-            // Turning a course on asks first (#483): until then the row only says that the course exists.
             var item = Item(ShellPage.Course(course.Id), new FontIcon { Glyph = "\uE753" }, course.Name);
-            item.IsEnabled = false;
+            item.Content = new TextBlock { Text = course.Name, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTipService.SetToolTip(item, course.Name);
+            (item.SelectsOnInvoked, item.Foreground, item.ContextFlyout) = (false, look.Brush("Secondary"), _courseMenu); // it has no page: a click asks whether to turn it on
             Number(item);
             Navigation.MenuItems.Add(item);
         }
@@ -298,13 +347,17 @@ internal sealed partial class ShellView : UserControl
 
     private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItemContainer?.Tag is ShellPage page) _session.Go(page);
+        if (args.InvokedItemContainer?.Tag is not ShellPage page) return;
+        if (page.Kind == ShellPageKind.Course && _unsynced.Any(course => course.Id == page.CourseId)) AskToSync(page.CourseId);
+        else _session.Go(page);
     }
 
     private void OnBack(TitleBar sender, object args) => _session.Back();
     private void OnPaneToggle(TitleBar sender, object args) => Navigation.IsPaneOpen = !Navigation.IsPaneOpen;
     private void OnSettings(object sender, RoutedEventArgs e) => _session.Go(new(ShellPageKind.Settings));
     private void OnSync(object sender, RoutedEventArgs e) => _perform(_stops == true ? ShellCommand.Stop : ShellCommand.Sync);
+    private void OnOrganize(object sender, RoutedEventArgs e) => OnCourse(course => _organize.Open(course, restore: false));
+    private void OnCourseFolder(object sender, RoutedEventArgs e) => _course.OpenFolder();
     private void OnShortcuts(object sender, RoutedEventArgs e) => ShowShortcuts();
 
     private void OnSearchOpened(object? sender, object e)
@@ -409,7 +462,11 @@ internal sealed partial class ShellView : UserControl
     }
 
     /// <summary>Also one that is not from here, such as the crash report. A second one would throw.</summary>
-    internal bool IsDialogOpen => _shortcuts is not null || VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(popup => popup.Child is ContentDialog);
+    internal bool IsDialogOpen => _dialog is not null || Other is not null;
+
+    /// <summary>The open dialog of someone else.</summary>
+    private ContentDialog? Other => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().FirstOrDefault(dialog => dialog != _dialog);
+    private ContentDialog? _awaited;
 
     private async void ShowShortcuts() => await ShowShortcutsAsync();
 
@@ -417,7 +474,82 @@ internal sealed partial class ShellView : UserControl
     internal async Task ShowShortcutsAsync(Action? opened = null)
     {
         if (IsDialogOpen) return;
-        var dialog = _shortcuts = ShortcutsSheet.Build(Look.Of(this), _text);
+        await ShowAsync(ShortcutsSheet.Build(Look.Of(this), _text), opened);
+    }
+
+    /// <summary>
+    /// The sheets as their sessions want them. One dialog at a time: a move that failed in the background waits until the
+    /// open one is closed.
+    /// </summary>
+    private void DrawSheets()
+    {
+        if (XamlRoot is not null && (_organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
+        {
+            _awaited = other;
+            other.Closed += (_, _) => DispatcherQueue.TryEnqueue(DrawSheets);
+        }
+        if (_organize.Shown is { } organize)
+        {
+            if (_organizeView is null && XamlRoot is not null && !IsDialogOpen)
+            {
+                var opened = _organizeView = new OrganizeView(_organize, Look.Of(this), _text);
+                opened.Draw(organize);
+                ShowSheet(opened.Sheet, () =>
+                {
+                    if (_organizeView != opened) return; // the session closed it, and may want another one already
+                    _organizeView = null;
+                    _organize.Dismiss();
+                });
+            }
+            else _organizeView?.Draw(organize);
+        }
+        else if (_organizeView is { } organized)
+        {
+            _organizeView = null;
+            organized.Sheet.Dialog.Hide();
+        }
+
+        if (_modules.Shown is { } modules)
+        {
+            if (_modulesView is null && XamlRoot is not null && !IsDialogOpen)
+            {
+                var opened = _modulesView = new ModuleFoldersView(_modules, Look.Of(this), _text);
+                opened.Draw(modules);
+                ShowSheet(opened.Sheet, () =>
+                {
+                    if (_modulesView != opened) return;
+                    _modulesView = null;
+                    _modules.Close();
+                });
+            }
+            else _modulesView?.Draw(modules);
+        }
+        else if (_modulesView is { } arranged)
+        {
+            _modulesView = null;
+            arranged.Sheet.Dialog.Hide();
+        }
+    }
+
+    /// <summary>Set by the harness, which waits for the end of the animations.</summary>
+    internal Action? SheetOpened { get; set; }
+    internal Action? SheetClosed { get; set; }
+
+    /// <param name="closed">Whoever closed it: a button, Esc or the session. Called twice, and the second time there is nothing left to do.</param>
+    private async void ShowSheet(Sheet sheet, Action closed)
+    {
+        sheet.Fit(XamlRoot);
+        // At once, not after the animation: what fails in between has to come back.
+        sheet.Dialog.Closing += (_, _) => closed();
+        try { await ShowAsync(sheet.Dialog, SheetOpened); }
+        catch (COMException error) { Debug.WriteLine(error); } // another dialog opened in the meantime
+        closed();
+        SheetClosed?.Invoke();
+    }
+
+    private async Task ShowAsync(ContentDialog dialog, Action? opened)
+    {
+        _dialog = dialog;
         dialog.RequestedTheme = ActualTheme;
         if (DialogPlacement == ContentDialogPlacement.InPlace)
         {
@@ -427,7 +559,12 @@ internal sealed partial class ShellView : UserControl
         else dialog.XamlRoot = XamlRoot;
         if (opened is not null) dialog.Opened += (_, _) => opened();
         try { await dialog.ShowAsync(DialogPlacement); }
-        finally { _shortcuts = null; }
+        finally
+        {
+            _dialog = null;
+            if (DialogPlacement == ContentDialogPlacement.InPlace) Layers.Children.Remove(dialog);
+            DispatcherQueue.TryEnqueue(DrawSheets); // one may be waiting
+        }
     }
 
     [LibraryImport("user32.dll")]

@@ -16,8 +16,9 @@ public sealed class CourseSessionTests : IDisposable
     private readonly Engine _engine;
     private int _reads;
     private bool _running;
+    private int _listing = Status.Ok;
 
-    public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
+    public CourseSessionTests() => _engine = Engine.Create(new FixtureNative(_documents) { Folders = (_, _) => _listing }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
     private static Dictionary<(int, long), string> Documents()
@@ -186,7 +187,8 @@ public sealed class CourseSessionTests : IDisposable
         Change(Model.Course, course => (course["files"], course["materials"]!["isLoaded"], course["materials"]!["isLoading"]) = (new JsonArray(), false, true));
         Session();
         Assert.Equal((true, "", null), (Shown.FilesLoading, Shown.Footer, Shown.FilesEmpty));
-        // Nothing asked the engine to read it: a page that waits would wait for ever.
+        // The engine does not read it: a page that waits would wait for ever.
+        _listing = Status.State;
         Change(Model.Course, course => course["materials"]!["isLoading"] = false);
         var session = Session();
         Assert.Equal((false, "L’elenco dei file non è ancora disponibile qui.", true, "", ""), (Shown.FilesLoading, Shown.FilesEmpty, Shown.OffersFolder, Shown.FilesNote, Shown.Footer));
@@ -206,6 +208,36 @@ public sealed class CourseSessionTests : IDisposable
         Assert.Equal(["Lecture 01 - Introduction.pdf", "Problem set 7.pdf"], Shown.Excluded.Select(file => file.Name));
         session.OpenFile(Shown.Excluded[0]);
         Assert.Empty(_files);
+    }
+
+    [Fact]
+    public void The_settings_show_them_whatever_was_chosen_before()
+    {
+        var session = Session();
+        session.Show(FileFilter.New);
+        session.ShowExcluded(session.Id);
+        session.ShowExcluded(session.Id);
+        Assert.Equal((2, FileFilter.All), (Shown.Excluded.Count, Shown.Choices.Files));
+    }
+
+    [Fact]
+    public void They_can_be_asked_for_before_the_page_opens()
+    {
+        var session = Session();
+        long id = session.Id;
+        void Open() => session.Open(id, page => { });
+        session.Close();
+        session.ShowExcluded(id);
+        Open();
+        Assert.Equal(2, session.Shown!.Excluded.Count);
+        session.Close();
+        Open();
+        Assert.Empty(session.Shown!.Excluded); // asked for once
+        session.Close();
+        session.ShowExcluded(id + 1);
+        Open();
+        session.Close();
+        Assert.False(session.Shown?.Choices.Excluded ?? false);
     }
 
     [Fact]
@@ -333,9 +365,10 @@ public sealed class CourseSessionTests : IDisposable
         session.Published(EngineEventKind.Notification);
         Assert.Equal((1, drawn), (_reads, _drawn.Count));
         session.Close();
+        _reads = 0;
         foreach (int kind in Enumerable.Range(1, 9)) session.Published(kind);
         session.EngineStarted();
-        Assert.Equal((1, drawn), (_reads, _drawn.Count));
+        Assert.Equal((0, drawn), (_reads, _drawn.Count));
     }
 
     [Fact]

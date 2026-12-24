@@ -1,11 +1,14 @@
 using System.Collections.ObjectModel;
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.ApplicationModel.DataTransfer;
 using Windows.System;
+using Windows.UI.Core;
 
 namespace BeepBar.App;
 
@@ -28,7 +31,13 @@ internal sealed partial class CourseList : ListView
         public Row Row { get; set; } = row;
     }
 
+    /// <summary>What happens to a row that is let go over another one.</summary>
+    /// <param name="Key">The row that takes it, which is not always the one under the pointer.</param>
+    internal sealed record Landing(string Key, string Caption, Action Take);
+
     private readonly Func<object, FrameworkElement> _draw;
+    private Line? _dragged;
+    private Border? _target;
     private ObservableCollection<Line> _lines = [];
 
     public event Action<object>? Clicked;
@@ -37,6 +46,20 @@ internal sealed partial class CourseList : ListView
     public event Action<object>? Entered;
     /// <summary>The menu of a row, null for none.</summary>
     public Func<object, MenuFlyout?>? Menu { get; set; }
+
+    /// <summary>A key on a row; true when it did something. A key that is held down counts once.</summary>
+    public Func<object, VirtualKey, VirtualKeyModifiers, bool>? Press { get; set; }
+    /// <summary>Whether a row can be dragged now. Without it nothing can.</summary>
+    public Func<object, bool>? Drags
+    {
+        get;
+        set => CanDragItems = AllowDrop = (field = value) is not null;
+    }
+    /// <summary>What letting the first row go over the second does, null for nothing.</summary>
+    public Func<object, object, Landing?>? DropOn { get; set; }
+    /// <summary>The colours of the row that would take what is dragged.</summary>
+    public Brush? DropFill { get; set; }
+    public Brush? DropLine { get; set; }
 
     public CourseList(string id, string name, Func<object, FrameworkElement> draw)
     {
@@ -66,14 +89,20 @@ internal sealed partial class CourseList : ListView
             Fill(e.ItemContainer, ((Line)e.Item).Row);
             e.Handled = true;
         };
-        Tapped += (_, e) => { if (Of(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data); };
-        DoubleTapped += (_, e) => { if (Of(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
+        Tapped += (_, e) => { if (Under(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data); };
+        DoubleTapped += (_, e) => { if (Under(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
         // Before the row gets the key: some selection modes take Enter for themselves.
         PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != VirtualKey.Enter || Of(e.OriginalSource) is not { } line) return;
-            e.Handled = true;
-            Entered?.Invoke(line.Row.Data);
+            if (Under(e.OriginalSource) is not { } line) return;
+            if (e.Key == VirtualKey.Enter)
+            {
+                e.Handled = true;
+                // The key that ended a rename, still held down, does not open the file.
+                if (!e.KeyStatus.WasKeyDown) Entered?.Invoke(line.Row.Data);
+            }
+            // Held down, Canc would go on with the files that follow.
+            else if (!e.KeyStatus.WasKeyDown) e.Handled = Press?.Invoke(line.Row.Data, e.Key, Modifiers()) == true;
         };
         ContextRequested += (_, e) =>
         {
@@ -83,6 +112,40 @@ internal sealed partial class CourseList : ListView
             if (e.TryGetPosition(place, out var point)) menu.ShowAt(place, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = point });
             else menu.ShowAt(place);
         };
+        DragItemsStarting += (_, e) =>
+        {
+            _dragged = e.Items is [Line line] && Drags?.Invoke(line.Row.Data) == true ? line : null;
+            e.Cancel = _dragged is null;
+            e.Data.RequestedOperation = DataPackageOperation.Move;
+        };
+        DragItemsCompleted += (_, _) => { _dragged = null; Mark(null); };
+        DragOver += (_, e) =>
+        {
+            var drop = DropAt(e);
+            e.AcceptedOperation = drop is null ? DataPackageOperation.None : DataPackageOperation.Move;
+            if (drop is not null) e.DragUIOverride.Caption = drop.Caption;
+            Mark(drop);
+            e.Handled = true;
+        };
+        DragLeave += (_, _) => Mark(null);
+        Drop += (_, e) =>
+        {
+            var drop = DropAt(e);
+            Mark(null);
+            e.Handled = true;
+            drop?.Take();
+        };
+    }
+
+    /// <summary>Selects a row, if it is in the list, and can give it the keyboard.</summary>
+    public void Go(string key, bool focus)
+    {
+        if (_lines.FirstOrDefault(line => line.Row.Key == key) is not { } line) return;
+        SelectedItem = line;
+        ScrollIntoView(line);
+        if (!focus) return;
+        UpdateLayout();
+        (ContainerFromItem(line) as Control)?.Focus(FocusState.Programmatic);
     }
 
     /// <summary>What Enter does on a row, for the checks.</summary>
@@ -150,6 +213,35 @@ internal sealed partial class CourseList : ListView
         AutomationProperties.SetAutomationId(container, row.Id);
         AutomationProperties.SetName(container, row.Name);
         AutomationProperties.SetHeadingLevel(container, row.IsTitle ? AutomationHeadingLevel.Level3 : AutomationHeadingLevel.None);
+    }
+
+    private Landing? DropAt(DragEventArgs e) => _dragged is not { } dragged ? null
+        : VisualTreeHelper.FindElementsInHostCoordinates(e.GetPosition(null), this).OfType<ListViewItem>().FirstOrDefault() is { } over && Of(over) is { } line ? DropOn?.Invoke(dragged.Row.Data, line.Row.Data) : null;
+
+    /// <summary>Colours the row that would take what is dragged, if it is on screen.</summary>
+    internal void Mark(Landing? drop)
+    {
+        var target = drop is not null && _lines.FirstOrDefault(line => line.Row.Key == drop.Key) is { } line && ContainerFromItem(line) is ListViewItem container ? container.ContentTemplateRoot as Border : null;
+        if (ReferenceEquals(target, _target)) return;
+        if (_target is not null) (_target.Background, _target.BorderBrush, _target.BorderThickness) = (null, null, new Thickness(0));
+        if (target is not null) (target.Background, target.BorderBrush, target.BorderThickness, target.CornerRadius) = (DropFill, DropLine, new Thickness(1), Look.SmallRadius);
+        _target = target;
+    }
+
+    internal static VirtualKeyModifiers Modifiers()
+    {
+        var down = VirtualKeyModifiers.None;
+        foreach (var (key, modifier) in new[] { (VirtualKey.Control, VirtualKeyModifiers.Control), (VirtualKey.Menu, VirtualKeyModifiers.Menu), (VirtualKey.Shift, VirtualKeyModifiers.Shift) })
+            if (InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down)) down |= modifier;
+        return down;
+    }
+
+    /// <summary>The row under a click or a key, null when that was for a field or a button in the row.</summary>
+    private Line? Under(object? element)
+    {
+        for (var at = element as DependencyObject; at is not null and not ListViewItem; at = VisualTreeHelper.GetParent(at))
+            if (at is TextBox or Microsoft.UI.Xaml.Controls.Primitives.ButtonBase) return null;
+        return Of(element);
     }
 
     private Line? Of(object? element)

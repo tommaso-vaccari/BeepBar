@@ -41,6 +41,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_account_sign_out(nint engine);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_root_set(nint engine, string absolutePath);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_refresh(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_course_set_enabled(nint engine, long courseId, int enabled);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_course_rename_folder(nint engine, long courseId, string name);
@@ -48,6 +49,30 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_engine_sync_cancel(nint engine);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_choice_resolve(nint engine, string choiceId, int option);
+    [LibraryImport(Dll)] internal static partial int beepbar_organize_open(nint engine, long courseId, int restore);
+    [LibraryImport(Dll)] internal static partial int beepbar_organize_preview(nint engine, int layout, int moveEditedFiles);
+    [LibraryImport(Dll)] internal static partial int beepbar_organize_back(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_organize_apply(nint engine, long planId);
+    [LibraryImport(Dll)] internal static partial int beepbar_organize_close(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_module_folders_open(nint engine, long courseId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_module_folders_preview(nint engine, long moduleId, string? folder);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_module_folders_apply(nint engine, string planId);
+    [LibraryImport(Dll)] internal static partial int beepbar_module_folders_delete_rule(nint engine, long moduleId);
+    [LibraryImport(Dll)] internal static partial int beepbar_module_folders_close(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_set_color(nint engine, long courseId, int hue);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_reset_colors(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_course_show_files(nint engine, long courseId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_rename(nint engine, long courseId, string fileId, string name, int extensionConfirmed);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_move(nint engine, long courseId, string fileId, string folder);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_trash(nint engine, long courseId, string fileId);
+    [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int beepbar_file_download_again(nint engine, long courseId, string fileId);
+    [LibraryImport(Dll)] internal static partial int beepbar_file_undo(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_engine_notifications_ack(nint engine, long upToId);
 
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
@@ -59,6 +84,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_settings_set_moodle_site(nint engine, string site);
     [LibraryImport(Dll)] internal static partial int beepbar_settings_set_onboarding_completed(nint engine, int completed);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_agent_access(nint engine, int enabled);
 
     [LibraryImport(Dll)] internal static partial int beepbar_host_tick(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_host_set_network(nint engine, int reachable, int metered);

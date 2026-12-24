@@ -58,6 +58,15 @@ $capture = {
             $process.Kill()
             throw 'timed out'
         }
+        if ($process.ExitCode -lt 0) {
+            # A crash says nothing on stderr. Windows writes the module down, sometimes a moment later.
+            $fault = 1..10 | ForEach-Object {
+                Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $process.StartTime } -ErrorAction Ignore |
+                    Where-Object { $_.Message -match ('0x0*{0:x}\b' -f $process.Id) } | Select-Object -First 1 -ExpandProperty Message
+                Start-Sleep -Milliseconds 500
+            } | Select-Object -First 1
+            throw "exit $($process.ExitCode). $fault $($stderr.GetAwaiter().GetResult())"
+        }
         if ($process.ExitCode -ne 0) { throw "exit $($process.ExitCode). $($stderr.GetAwaiter().GetResult())" }
         foreach ($artifact in $snapshot, $bounds) {
             if (-not (Test-Path -LiteralPath $artifact) -or (Get-Item -LiteralPath $artifact).Length -eq 0) { throw "no $artifact" }
@@ -73,7 +82,7 @@ $capture = {
     finally { if ($process) { $process.Dispose() } }
 }
 # These also click through the page. Another window that opens meanwhile takes the focus and closes their flyouts.
-$interactive = 'WinHome', 'WinCourse', 'WinOnboarding1', 'WinShortcuts', 'WinNews', 'WinTray'
+$interactive = 'WinHome', 'WinCourse', 'WinOnboarding1', 'WinShortcuts', 'WinNews', 'WinSheetOrganize', 'WinTray'
 $failures = @($Boards | Where-Object { $_ -cin $interactive } | ForEach-Object -ThrottleLimit 1 -Parallel $capture)
 $failures += @($Boards | Where-Object { $_ -cnotin $interactive } | ForEach-Object -ThrottleLimit $Parallel -Parallel $capture)
 

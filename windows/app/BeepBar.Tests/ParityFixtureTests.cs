@@ -35,6 +35,8 @@ public class ParityFixtureTests
                     Model.News => ContractJson.Parse<NewsModel>(json),
                     Model.Account => ContractJson.Parse<AccountModel>(json),
                     Model.PendingChoices => ContractJson.Parse<PendingChoicesModel>(json),
+                    Model.Organize => ContractJson.Parse<OrganizeModel>(json),
+                    Model.ModuleFolders => ContractJson.Parse<ModuleFoldersModel>(json),
                     Model.Notifications => ContractJson.Parse<NotificationsModel>(json),
                     _ => throw new InvalidOperationException($"Check model {model} here."),
                 };
@@ -46,6 +48,13 @@ public class ParityFixtureTests
         var fixtures = From("""{"base":{"tray":{"icon":"idle","progress":null}},"boards":{"A":{"tray":{"progress":0.5}},"B":{}}}""");
         Assert.Equal("""{"icon":"idle","progress":0.5}""", fixtures.Documents("A")[(Model.Tray, 0)]);
         Assert.Equal("""{"icon":"idle","progress":null}""", fixtures.Documents("B")[(Model.Tray, 0)]);
+    }
+
+    [Fact]
+    public void A_board_can_start_from_another_one()
+    {
+        var fixtures = From("""{"base":{"tray":{"icon":"idle"},"home":{"a":1}},"boards":{"A":{"tray":{"icon":"busy"}},"B":{"like":"A","home":{"a":2}}}}""");
+        Assert.Equal(("""{"icon":"busy"}""", """{"a":2}"""), (fixtures.Documents("B")[(Model.Tray, 0)], fixtures.Documents("B")[(Model.Home, 0)]));
     }
 
     [Fact]

@@ -36,10 +36,43 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Guard(() => NativeMethods.beepbar_account_complete_login(engine, callbackUrl));
     public int AccountSignOut(nint engine) => Guard(() => NativeMethods.beepbar_account_sign_out(engine));
     public int RootSet(nint engine, string absolutePath) => Guard(() => NativeMethods.beepbar_root_set(engine, absolutePath));
+    public int CourseRefresh(nint engine) => Guard(() => NativeMethods.beepbar_course_refresh(engine));
+    public int SettingsSet(nint engine, EngineSetting setting, int value) => Guard(() => setting switch
+    {
+        EngineSetting.AutoSync => NativeMethods.beepbar_settings_set_auto_sync_enabled(engine, value),
+        EngineSetting.AutoSyncMinutes => NativeMethods.beepbar_settings_set_auto_sync_interval(engine, value),
+        EngineSetting.DataSaver => NativeMethods.beepbar_settings_set_data_saver(engine, value),
+        EngineSetting.Notifications => NativeMethods.beepbar_settings_set_notifications_enabled(engine, value),
+        EngineSetting.OnboardingCompleted => NativeMethods.beepbar_settings_set_onboarding_completed(engine, value),
+        EngineSetting.AgentAccess => NativeMethods.beepbar_settings_set_agent_access(engine, value),
+        _ => Status.InvalidArgument,
+    });
+    public int SettingsSetMoodleSite(nint engine, string site) => Guard(() => NativeMethods.beepbar_settings_set_moodle_site(engine, site));
+    public int SettingsSetLanguage(nint engine, string language) => Guard(() => NativeMethods.beepbar_settings_set_language(engine, language));
     public int EngineNotificationsAck(nint engine, long upToId) => Guard(() => NativeMethods.beepbar_engine_notifications_ack(engine, upToId));
     public int EngineSyncStart(nint engine, int scope, long courseId) => Guard(() => NativeMethods.beepbar_engine_sync_start(engine, scope, courseId));
     public int EngineSyncCancel(nint engine) => Guard(() => NativeMethods.beepbar_engine_sync_cancel(engine));
     public int ChoiceResolve(nint engine, string choiceId, int option) => Guard(() => NativeMethods.beepbar_choice_resolve(engine, choiceId, option));
+    public int OrganizeOpen(nint engine, long courseId, bool restore) => Guard(() => NativeMethods.beepbar_organize_open(engine, courseId, restore ? 1 : 0));
+    public int OrganizePreview(nint engine, int layout, bool moveEditedFiles) => Guard(() => NativeMethods.beepbar_organize_preview(engine, layout, moveEditedFiles ? 1 : 0));
+    public int OrganizeBack(nint engine) => Guard(() => NativeMethods.beepbar_organize_back(engine));
+    public int OrganizeApply(nint engine, long planId) => Guard(() => NativeMethods.beepbar_organize_apply(engine, planId));
+    public int OrganizeClose(nint engine) => Guard(() => NativeMethods.beepbar_organize_close(engine));
+    public int ModuleFoldersOpen(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_module_folders_open(engine, courseId));
+    public int ModuleFoldersPreview(nint engine, long moduleId, string? folder) => Guard(() => NativeMethods.beepbar_module_folders_preview(engine, moduleId, folder));
+    public int ModuleFoldersApply(nint engine, string planId) => Guard(() => NativeMethods.beepbar_module_folders_apply(engine, planId));
+    public int ModuleFoldersDeleteRule(nint engine, long moduleId) => Guard(() => NativeMethods.beepbar_module_folders_delete_rule(engine, moduleId));
+    public int ModuleFoldersClose(nint engine) => Guard(() => NativeMethods.beepbar_module_folders_close(engine));
+    public int CourseSetEnabled(nint engine, long courseId, bool enabled) => Guard(() => NativeMethods.beepbar_course_set_enabled(engine, courseId, enabled ? 1 : 0));
+    public int CourseRenameFolder(nint engine, long courseId, string name) => Guard(() => NativeMethods.beepbar_course_rename_folder(engine, courseId, name));
+    public int CourseSetColor(nint engine, long courseId, int hue) => Guard(() => NativeMethods.beepbar_course_set_color(engine, courseId, hue));
+    public int CourseResetColors(nint engine) => Guard(() => NativeMethods.beepbar_course_reset_colors(engine));
+    public int CourseShowFiles(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_course_show_files(engine, courseId));
+    public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Guard(() => NativeMethods.beepbar_file_rename(engine, courseId, fileId, name, extensionConfirmed ? 1 : 0));
+    public int FileMove(nint engine, long courseId, string fileId, string folder) => Guard(() => NativeMethods.beepbar_file_move(engine, courseId, fileId, folder));
+    public int FileTrash(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_trash(engine, courseId, fileId));
+    public int FileDownloadAgain(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_download_again(engine, courseId, fileId));
+    public int FileUndo(nint engine) => Guard(() => NativeMethods.beepbar_file_undo(engine));
     public int EngineHostTick(nint engine) => Guard(() => NativeMethods.beepbar_host_tick(engine));
     public int EngineSetNetwork(nint engine, bool reachable, bool metered)
         => Guard(() => NativeMethods.beepbar_host_set_network(engine, reachable ? 1 : 0, metered ? 1 : 0));

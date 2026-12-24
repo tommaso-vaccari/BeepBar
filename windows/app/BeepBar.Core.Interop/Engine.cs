@@ -75,15 +75,61 @@ public sealed unsafe class Engine : IDisposable
     public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
     /// <summary>Asks for another courses folder. E_BUSY while a sync runs. SETTINGS shows the folder once it is adopted, COURSES why it was not.</summary>
     public int SetRoot(string absolutePath) => _disposed ? Status.State : _native.RootSet(_handle.DangerousGetHandle(), absolutePath);
+    /// <summary>Reads the list of courses again. COURSES shows it, or why it could not be read.</summary>
+    public int RefreshCourses() => _disposed ? Status.State : _native.CourseRefresh(_handle.DangerousGetHandle());
+    /// <summary>SETTINGS shows the new value.</summary>
+    public int Set(EngineSetting setting, int value) => _disposed ? Status.State : _native.SettingsSet(_handle.DangerousGetHandle(), setting, value);
+    /// <summary>The Moodle site to sign in to. The engine refuses it while an account is connected.</summary>
+    public int SetMoodleSite(string site) => _disposed ? Status.State : _native.SettingsSetMoodleSite(_handle.DangerousGetHandle(), site);
+    /// <summary>«it» or «en». After the SETTINGS event every model has other texts.</summary>
+    public int SetLanguage(string language) => _disposed ? Status.State : _native.SettingsSetLanguage(_handle.DangerousGetHandle(), language);
     /// <summary>Every pending notification up to this id has been handed to Windows. The engine drops them.</summary>
     public int AcknowledgeNotifications(long upToId) => _disposed ? Status.State : _native.EngineNotificationsAck(_handle.DangerousGetHandle(), upToId);
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>
     public int SyncAll() => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 0, 0);
+    /// <summary>Starts a manual sync of one course (BEEPBAR_SCOPE_COURSE).</summary>
+    public int SyncCourse(long courseId) => _disposed ? Status.State : _native.EngineSyncStart(_handle.DangerousGetHandle(), 1, courseId);
     /// <summary>Asks the running sync to stop. What it already downloaded stays.</summary>
     public int CancelSync() => _disposed ? Status.State : _native.EngineSyncCancel(_handle.DangerousGetHandle());
     /// <summary>Carries out one of the options of a pending choice. The only call that can overwrite or move a file the user edited.</summary>
     /// <param name="option">The index into the <c>options</c> of that choice in PENDING_CHOICES.</param>
     public int ResolveChoice(string choiceId, int option) => _disposed ? Status.State : _native.ChoiceResolve(_handle.DangerousGetHandle(), choiceId, option);
+    /// <summary>Opens «Organizza le cartelle» for a course; ORGANIZE has the sheet. E_BUSY while files move.</summary>
+    public int OrganizeOpen(long courseId, bool restore) => _disposed ? Status.State : _native.OrganizeOpen(_handle.DangerousGetHandle(), courseId, restore);
+    /// <summary>Plans a layout. E_STATE for the current one, and for a course that could not be read.</summary>
+    public int OrganizePreview(LayoutChoice layout, bool moveEditedFiles) => _disposed ? Status.State : _native.OrganizePreview(_handle.DangerousGetHandle(), (int)layout, moveEditedFiles);
+    public int OrganizeBack() => _disposed ? Status.State : _native.OrganizeBack(_handle.DangerousGetHandle());
+    /// <summary>Moves the files of the plan in ORGANIZE. E_STATE for any other.</summary>
+    public int OrganizeApply(long planId) => _disposed ? Status.State : _native.OrganizeApply(_handle.DangerousGetHandle(), planId);
+    public int OrganizeClose() => _disposed ? Status.State : _native.OrganizeClose(_handle.DangerousGetHandle());
+    /// <summary>Opens «Cartelle dei moduli» for a course; MODULE_FOLDERS has the sheet.</summary>
+    public int ModuleFoldersOpen(long courseId) => _disposed ? Status.State : _native.ModuleFoldersOpen(_handle.DangerousGetHandle(), courseId);
+    /// <summary>Plans a folder for a module, relative to the course's; null goes back to Moodle's layout.</summary>
+    public int ModuleFoldersPreview(long moduleId, string? folder) => _disposed ? Status.State : _native.ModuleFoldersPreview(_handle.DangerousGetHandle(), moduleId, folder);
+    /// <summary>Moves the files of the plan in MODULE_FOLDERS. E_STATE for any other.</summary>
+    public int ModuleFoldersApply(string planId) => _disposed ? Status.State : _native.ModuleFoldersApply(_handle.DangerousGetHandle(), planId);
+    /// <summary>Drops the rule of a module that is gone from Moodle. Its files stay.</summary>
+    public int ModuleFoldersDeleteRule(long moduleId) => _disposed ? Status.State : _native.ModuleFoldersDeleteRule(_handle.DangerousGetHandle(), moduleId);
+    public int ModuleFoldersClose() => _disposed ? Status.State : _native.ModuleFoldersClose(_handle.DangerousGetHandle());
+    /// <summary>Starts or stops syncing a course; its files stay. Ignored on a list that was not confirmed in this session.</summary>
+    public int SetCourseEnabled(long courseId, bool enabled) => _disposed ? Status.State : _native.CourseSetEnabled(_handle.DangerousGetHandle(), courseId, enabled);
+    /// <summary>Moves the folder of a course. COURSES has renamingCourseId while it runs and renameErrors when it fails.</summary>
+    public int RenameCourseFolder(long courseId, string name) => _disposed ? Status.State : _native.CourseRenameFolder(_handle.DangerousGetHandle(), courseId, name);
+    public int SetCourseColor(long courseId, int hue) => _disposed ? Status.State : _native.CourseSetColor(_handle.DangerousGetHandle(), courseId, hue);
+    /// <summary>The synced courses go back to their automatic colour.</summary>
+    public int ResetCourseColors() => _disposed ? Status.State : _native.CourseResetColors(_handle.DangerousGetHandle());
+    /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
+    public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
+    /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>
+    public int RenameFile(long courseId, string fileId, string name, bool extensionConfirmed) => _disposed ? Status.State : _native.FileRename(_handle.DangerousGetHandle(), courseId, fileId, name, extensionConfirmed);
+    /// <summary><paramref name="folder"/> is inside the folder of the course, with '/'; "" is that folder itself.</summary>
+    public int MoveFile(long courseId, string fileId, string folder) => _disposed ? Status.State : _native.FileMove(_handle.DangerousGetHandle(), courseId, fileId, folder);
+    /// <summary>To the Recycle Bin. A synced file is left out of the next syncs. Undo cannot take it back on Windows: <see cref="DownloadFileAgain"/> can.</summary>
+    public int TrashFile(long courseId, string fileId) => _disposed ? Status.State : _native.FileTrash(_handle.DangerousGetHandle(), courseId, fileId);
+    /// <summary>E_STATE for a file that is not excluded.</summary>
+    public int DownloadFileAgain(long courseId, string fileId) => _disposed ? Status.State : _native.FileDownloadAgain(_handle.DangerousGetHandle(), courseId, fileId);
+    /// <summary>Takes back the last action on a file, of any course.</summary>
+    public int UndoFileChange() => _disposed ? Status.State : _native.FileUndo(_handle.DangerousGetHandle());
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);

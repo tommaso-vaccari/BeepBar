@@ -57,10 +57,34 @@ internal sealed unsafe class FakeBeepbarNative : IBeepbarNative
     public int AccountCompleteLogin(nint engine, string callbackUrl) { Signals.Add($"login {callbackUrl}"); return Status.Ok; }
     public int EngineNotificationsAck(nint engine, long upToId) { Signals.Add($"ack {upToId}"); return Status.Ok; }
     public int RootSet(nint engine, string absolutePath) { Signals.Add($"root {absolutePath}"); return Status.Ok; }
+    public int CourseRefresh(nint engine) { Signals.Add("refresh"); return Status.Ok; }
+    public int SettingsSet(nint engine, EngineSetting setting, int value) { Signals.Add($"{setting} {value}"); return Status.Ok; }
+    public int SettingsSetMoodleSite(nint engine, string site) { Signals.Add($"site {site}"); return Status.Ok; }
+    public int SettingsSetLanguage(nint engine, string language) { Signals.Add($"language {language}"); return Status.Ok; }
     public int AccountSignOut(nint engine) { Signals.Add("sign out"); return Status.Ok; }
     public int EngineSyncStart(nint engine, int scope, long courseId) { Signals.Add($"sync scope={scope} course={courseId}"); return Status.Ok; }
     public int EngineSyncCancel(nint engine) { Signals.Add("cancel"); return Status.Ok; }
     public int ChoiceResolve(nint engine, string choiceId, int option) { Signals.Add($"resolve {choiceId} option={option}"); return Status.Ok; }
+    public int OrganizeOpen(nint engine, long courseId, bool restore) { Signals.Add($"OrganizeOpen {courseId} {restore}"); return Status.Ok; }
+    public int OrganizePreview(nint engine, int layout, bool moveEditedFiles) { Signals.Add($"OrganizePreview {layout} {moveEditedFiles}"); return Status.Ok; }
+    public int OrganizeBack(nint engine) { Signals.Add($"OrganizeBack"); return Status.Ok; }
+    public int OrganizeApply(nint engine, long planId) { Signals.Add($"OrganizeApply {planId}"); return Status.Ok; }
+    public int OrganizeClose(nint engine) { Signals.Add($"OrganizeClose"); return Status.Ok; }
+    public int ModuleFoldersOpen(nint engine, long courseId) { Signals.Add($"ModuleFoldersOpen {courseId}"); return Status.Ok; }
+    public int ModuleFoldersPreview(nint engine, long moduleId, string? folder) { Signals.Add($"ModuleFoldersPreview {moduleId} {folder}"); return Status.Ok; }
+    public int ModuleFoldersApply(nint engine, string planId) { Signals.Add($"ModuleFoldersApply {planId}"); return Status.Ok; }
+    public int ModuleFoldersDeleteRule(nint engine, long moduleId) { Signals.Add($"ModuleFoldersDeleteRule {moduleId}"); return Status.Ok; }
+    public int ModuleFoldersClose(nint engine) { Signals.Add($"ModuleFoldersClose"); return Status.Ok; }
+    public int CourseSetEnabled(nint engine, long courseId, bool enabled) { Signals.Add($"CourseSetEnabled {courseId} {enabled}"); return Status.Ok; }
+    public int CourseRenameFolder(nint engine, long courseId, string name) { Signals.Add($"CourseRenameFolder {courseId} {name}"); return Status.Ok; }
+    public int CourseSetColor(nint engine, long courseId, int hue) { Signals.Add($"CourseSetColor {courseId} {hue}"); return Status.Ok; }
+    public int CourseResetColors(nint engine) { Signals.Add("CourseResetColors"); return Status.Ok; }
+    public int CourseShowFiles(nint engine, long courseId) { Signals.Add($"CourseShowFiles {courseId}"); return Status.Ok; }
+    public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) { Signals.Add($"FileRename {courseId} {fileId} {name} {extensionConfirmed}"); return Status.Ok; }
+    public int FileMove(nint engine, long courseId, string fileId, string folder) { Signals.Add($"FileMove {courseId} {fileId} {folder}"); return Status.Ok; }
+    public int FileTrash(nint engine, long courseId, string fileId) { Signals.Add($"FileTrash {courseId} {fileId}"); return Status.Ok; }
+    public int FileDownloadAgain(nint engine, long courseId, string fileId) { Signals.Add($"FileDownloadAgain {courseId} {fileId}"); return Status.Ok; }
+    public int FileUndo(nint engine) { Signals.Add($"FileUndo"); return Status.Ok; }
     public int EngineSetPower(nint engine, bool lowPower) { Signals.Add($"power low={lowPower}"); return Status.Ok; }
 
     public int CliStatus = Status.Ok;

@@ -47,6 +47,7 @@ WinSettingsAspetto
 WinSettingsAspettoCarta
 WinSettingsAspettoDark
 WinSettingsDark
+WinSettingsSync
 WinSheetOrganize
 WinShortcuts
 WinShortcutsDark

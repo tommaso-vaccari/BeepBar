@@ -38,6 +38,10 @@ internal static partial class Program
             SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
             _ = new App();
         });
+        // Windows.Data.Pdf lets go of its graphics device while the process ends. Without a graphics card (a virtual machine, a
+        // server) that device needs threads which Windows has stopped by then, and the process ends with 0xC000000D. By now the
+        // engine is down and everything is saved, so the libraries need no goodbye.
+        if (GetModuleHandle("Windows.Data.Pdf.dll") != 0) TerminateProcess(GetCurrentProcess(), Environment.ExitCode);
     }
 
     /// <param name="clicked">Windows started this process for a click on a notification.</param>
@@ -93,6 +97,15 @@ internal static partial class Program
         return false;
 #endif
     }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint GetModuleHandle(string name);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetCurrentProcess();
+
+    [LibraryImport("kernel32.dll")]
+    private static partial int TerminateProcess(nint process, int exitCode);
 
     [LibraryImport("user32.dll")]
     private static partial int AllowSetForegroundWindow(uint processId);

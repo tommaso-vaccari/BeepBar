@@ -5,14 +5,13 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Windows.ApplicationModel.DataTransfer;
 
 namespace BeepBar.App;
 
 /// <summary>The page of a course (#482): the cover, the lessons by week and the files of its folder.</summary>
 internal sealed partial class CourseView : UserControl
 {
-    private const double Gap = 12, CoverHeight = 148, HeaderHeight = 54, LessonHeight = 48, FileHeight = 36, BarHeight = 36, TimeWidth = 94, SizeWidth = 74;
+    private const double Gap = 12, CoverHeight = 148, HeaderHeight = 54, LessonHeight = 48, FileHeight = 36, ExcludedHeight = 48, BarHeight = 36, TimeWidth = 94, SizeWidth = 74;
     /// <summary>Below it the panes are one under the other and the page scrolls.</summary>
     private const double SideBySide = 720;
     /// <summary>Below it a pane would show less than two rows.</summary>
@@ -63,7 +62,7 @@ internal sealed partial class CourseView : UserControl
     private readonly CourseSession _session;
     private readonly Func<string, string> _text;
     private readonly Border _cover = new() { CornerRadius = Look.Radius, Padding = new Thickness(24, 16, 24, 20) };
-    private readonly InfoBar _problem = new() { Severity = InfoBarSeverity.Warning, IsClosable = false, Margin = new Thickness(0, Gap, 0, 0) };
+    private readonly InfoBar _problem = new() { Severity = InfoBarSeverity.Warning, IsClosable = true, Margin = new Thickness(0, Gap, 0, 0) };
     private readonly SelectorBar _lessonFilter, _fileFilter;
     private readonly CourseList _lessonList, _fileList;
     private readonly Pane _lessons, _files;
@@ -114,7 +113,9 @@ internal sealed partial class CourseView : UserControl
         AutomationProperties.SetAutomationId(_split, "course.split");
         AutomationProperties.SetAutomationId(_footer, "course.materials.footer");
         AutomationProperties.SetAutomationId(_problem, "course.problem");
-        Content = _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        Content = new Grid { Children = { _scroll, _toast } };
+        SetUpFiles();
 
         foreach (var part in new FrameworkElement[] { _scroll, _cover, _problem }) part.SizeChanged += (_, _) => Arrange();
         ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown, redraw: true); };
@@ -170,6 +171,8 @@ internal sealed partial class CourseView : UserControl
             _columns.BorderBrush = _footer.BorderBrush = _look.Brush("Hairline");
         }
         _hue = page.Cover.Hue;
+        _fileList.DropFill = new SolidColorBrush(_look.Course(_hue).Color) { Opacity = .18 };
+        _fileList.DropLine = _look.Course(_hue);
         if (redraw || before!.Cover != page.Cover || before.NeedsSignIn != page.NeedsSignIn) DrawCover(page);
         (_problem.IsOpen, _problem.Message) = (page.Problem is not null, page.Problem ?? "");
         _problem.Visibility = page.Problem is null ? Visibility.Collapsed : Visibility.Visible;
@@ -191,9 +194,11 @@ internal sealed partial class CourseView : UserControl
             _files.State.Content = page.FilesLoading ? Skeleton(FileHeight) : page.FilesEmpty is { } none && page.Excluded.Count == 0 ? Empty(none, null, page.OffersFolder ? ("open_folder_b4b8f7", "course.materials.openFolder", _session.OpenFolder) : null) : null;
         // Without content it would still be over the list and take its clicks.
         foreach (var pane in new[] { _lessons, _files }) pane.State.Visibility = pane.State.Content is null ? Visibility.Collapsed : Visibility.Visible;
+        if (redraw || before!.Toast != page.Toast) DrawToast(page.Toast, before?.Toast?.Text != page.Toast?.Text);
         if (redraw || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending) DrawColumns(page.Choices);
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);
         Arrange();
+        _preview?.Refresh();
     }
 
     private void Fill()
@@ -337,7 +342,7 @@ internal sealed partial class CourseView : UserControl
         return rows;
 
         void Add(CourseFileRow row) => rows.Add(new(row.Id is { } id ? $"file {id}" : $"folder {row.Path}", $"course.materials.row[{rows.Count}]", row,
-            Said(row.Name, row.Id is not null ? "" : _text(row.IsOpen ? "CourseFolderOpen" : "CourseFolderClosed"), row.Badge, row.Note, row.Time, row.Size)));
+            Said(row.Name, row.Id is not null ? "" : _text(row.IsOpen ? "CourseFolderOpen" : "CourseFolderClosed"), row.Badge, row.Note, row.Detail, row.Time, row.Size)));
     }
 
     private FrameworkElement Lesson(CourseLessonRow lesson)
@@ -369,17 +374,29 @@ internal sealed partial class CourseView : UserControl
 
     private FrameworkElement File(CourseFileRow file)
     {
-        bool folder = file.Id is null, away = file.State is CourseMaterialState.Excluded or CourseMaterialState.Trashed;
+        bool folder = file.Id is null, away = file.IsAway;
         FrameworkElement icon = folder
             ? Look.Line(8, Look.Icon(file.IsOpen ? "\uE70D" : "\uE76C", 9, _look.Brush("Secondary")), Look.Icon("\uE8D5", 20, _look.Brush("Warn")))
             : FileIcon.Of(_look, file.Name);
         var fresh = file.State == CourseMaterialState.New;
-        var name = Look.Row(10, icon, _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label"),
-            Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), _look.Brush(fresh ? "NewInk" : "Secondary")) : null,
+        FrameworkElement said = file.IsRenaming ? Field(file) : _look.Text(file.Name, fresh ? "BodyStrong" : "Body", away ? "Secondary" : "Label");
+        if (file.Detail.Length > 0) said = new StackPanel { Children = { said, _look.Text(file.Detail, "Caption", "Secondary") } };
+        var name = Look.Row(10, icon, said, file.IsRenaming ? null : Look.Line(6, file.Badge.Length > 0 ? _look.Pill(file.Badge, _look.Brush(fresh ? "NewBackground" : "Fill2"), _look.Brush(fresh ? "NewInk" : "Secondary")) : null,
                 file.Note.Length > 0 ? _look.Pill(file.Note, _look.Brush("NewBackground"), _look.Brush("NewInk")) : null));
         name.Margin = new Thickness((folder ? 6 : 10) + 20 * file.Depth, 0, 0, 0);
-        var row = Columns(name, Right(file.Time), Right(file.Size));
-        (row.MinHeight, row.Margin) = (FileHeight + 2, new Thickness(0, 0, 0, 0));
+        var cells = away ? [name] : new FrameworkElement[] { name, Right(file.Time), Right(file.Size) };
+        var row = Columns(cells);
+        row.MinHeight = away ? ExcludedHeight : FileHeight + 2;
+        if (away)
+        {
+            string again = _text("download_again_480ba9");
+            var button = _look.Raised(_look.Text(again, "Caption"), $"{again}: {file.Name}", "course.materials.again", () => _session.DownloadAgain(file));
+            (button.Padding, button.HorizontalAlignment, button.VerticalAlignment, button.MinHeight) = (new Thickness(9, 3, 9, 3), HorizontalAlignment.Right, VerticalAlignment.Center, 28);
+            Grid.SetColumn(button, 1);
+            Grid.SetColumnSpan(button, 2);
+            row.Children.Add(button);
+        }
+        else if (!folder && !file.IsRenaming) AddButtons(row, file, cells[1..]);
         ToolTipService.SetToolTip(row, file.Name);
         return row;
 
@@ -413,33 +430,6 @@ internal sealed partial class CourseView : UserControl
             grid.Children.Add(cells[i]);
         }
         return grid;
-    }
-
-    private MenuFlyout? Menu(object row)
-    {
-        if (row is not CourseFileRow { Id: not null } file || _session.Find(file) is not { } path) return null;
-        return new MenuFlyout
-        {
-            Items =
-            {
-                Item("open_50fe3c", () => _session.OpenFile(file)), Item("ShellShowInExplorer", () => _session.Reveal(file)),
-                Item("copy_path_9fac60", () =>
-                {
-                    var text = new DataPackage();
-                    text.SetText(path);
-                    // Another program can hold the clipboard, and nothing catches an error in a click.
-                    try { Clipboard.SetContent(text); }
-                    catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); }
-                }),
-            },
-        };
-
-        MenuFlyoutItem Item(string key, Action click)
-        {
-            var item = new MenuFlyoutItem { Text = _text(key) };
-            item.Click += (_, _) => click();
-            return item;
-        }
     }
 
     // ----- Instead of rows -----

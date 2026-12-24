@@ -55,12 +55,42 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int AccountCompleteLogin(nint engine, string callbackUrl) => Status.Ok;
     public Func<string, int>? SetRoot { get; init; }
     public int RootSet(nint engine, string absolutePath) => SetRoot?.Invoke(absolutePath) ?? Status.Ok;
+    public Func<int>? RefreshCourses { get; init; }
+    public int CourseRefresh(nint engine) => RefreshCourses?.Invoke() ?? Status.Ok;
+    public Func<EngineSetting, int, int>? Set { get; init; }
+    public int SettingsSet(nint engine, EngineSetting setting, int value) => Set?.Invoke(setting, value) ?? Status.Ok;
+    public Func<string, int>? SetSite { get; init; }
+    public Func<string, int>? SetLanguage { get; set; }
+    public int SettingsSetLanguage(nint engine, string language) => SetLanguage?.Invoke(language) ?? Status.Ok;
+    public int SettingsSetMoodleSite(nint engine, string site) => SetSite?.Invoke(site) ?? Status.Ok;
     public int EngineNotificationsAck(nint engine, long upToId) => Status.Ok;
     public Func<int>? SignOut { get; set; }
     public int AccountSignOut(nint engine) => SignOut?.Invoke() ?? Status.Ok;
-    public int EngineSyncStart(nint engine, int scope, long courseId) => Status.Ok;
+    public int EngineSyncStart(nint engine, int scope, long courseId) => Folders?.Invoke(nameof(EngineSyncStart), [scope, courseId]) ?? Status.Ok;
     public int EngineSyncCancel(nint engine) => Status.Ok;
     public int ChoiceResolve(nint engine, string choiceId, int option) => Resolve?.Invoke(choiceId, option) ?? Status.Ok;
+    /// <summary>What the commands of a course, its folders and its files do, by name and arguments; Ok when null.</summary>
+    public Func<string, object?[], int>? Folders { get; set; }
+    public int OrganizeOpen(nint engine, long courseId, bool restore) => Folders?.Invoke(nameof(OrganizeOpen), [courseId, restore]) ?? Status.Ok;
+    public int OrganizePreview(nint engine, int layout, bool moveEditedFiles) => Folders?.Invoke(nameof(OrganizePreview), [layout, moveEditedFiles]) ?? Status.Ok;
+    public int OrganizeBack(nint engine) => Folders?.Invoke(nameof(OrganizeBack), []) ?? Status.Ok;
+    public int OrganizeApply(nint engine, long planId) => Folders?.Invoke(nameof(OrganizeApply), [planId]) ?? Status.Ok;
+    public int OrganizeClose(nint engine) => Folders?.Invoke(nameof(OrganizeClose), []) ?? Status.Ok;
+    public int ModuleFoldersOpen(nint engine, long courseId) => Folders?.Invoke(nameof(ModuleFoldersOpen), [courseId]) ?? Status.Ok;
+    public int ModuleFoldersPreview(nint engine, long moduleId, string? folder) => Folders?.Invoke(nameof(ModuleFoldersPreview), [moduleId, folder]) ?? Status.Ok;
+    public int ModuleFoldersApply(nint engine, string planId) => Folders?.Invoke(nameof(ModuleFoldersApply), [planId]) ?? Status.Ok;
+    public int ModuleFoldersDeleteRule(nint engine, long moduleId) => Folders?.Invoke(nameof(ModuleFoldersDeleteRule), [moduleId]) ?? Status.Ok;
+    public int ModuleFoldersClose(nint engine) => Folders?.Invoke(nameof(ModuleFoldersClose), []) ?? Status.Ok;
+    public int CourseSetEnabled(nint engine, long courseId, bool enabled) => Folders?.Invoke(nameof(CourseSetEnabled), [courseId, enabled]) ?? Status.Ok;
+    public int CourseRenameFolder(nint engine, long courseId, string name) => Folders?.Invoke(nameof(CourseRenameFolder), [courseId, name]) ?? Status.Ok;
+    public int CourseSetColor(nint engine, long courseId, int hue) => Folders?.Invoke(nameof(CourseSetColor), [courseId, hue]) ?? Status.Ok;
+    public int CourseResetColors(nint engine) => Folders?.Invoke(nameof(CourseResetColors), []) ?? Status.Ok;
+    public int CourseShowFiles(nint engine, long courseId) => Folders?.Invoke(nameof(CourseShowFiles), [courseId]) ?? Status.Ok;
+    public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Folders?.Invoke(nameof(FileRename), [courseId, fileId, name, extensionConfirmed]) ?? Status.Ok;
+    public int FileMove(nint engine, long courseId, string fileId, string folder) => Folders?.Invoke(nameof(FileMove), [courseId, fileId, folder]) ?? Status.Ok;
+    public int FileTrash(nint engine, long courseId, string fileId) => Folders?.Invoke(nameof(FileTrash), [courseId, fileId]) ?? Status.Ok;
+    public int FileDownloadAgain(nint engine, long courseId, string fileId) => Folders?.Invoke(nameof(FileDownloadAgain), [courseId, fileId]) ?? Status.Ok;
+    public int FileUndo(nint engine) => Folders?.Invoke(nameof(FileUndo), []) ?? Status.Ok;
     public int EngineHostTick(nint engine) => Status.Ok;
     public int EngineSetNetwork(nint engine, bool reachable, bool metered) => Status.Ok;
     public int EngineSetPower(nint engine, bool lowPower) => Status.Ok;

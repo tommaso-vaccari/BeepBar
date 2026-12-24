@@ -162,6 +162,40 @@ struct EngineHomeMaterialsTests {
         #expect(store.log == [1, 2, 1, 2])
     }
 
+    /// The choice may have added, moved or replaced a file. The other course's listing stays.
+    @Test(arguments: [true, false]) func aResolvedChoiceIsReadAgain(visible: Bool) async throws {
+        let (h, store) = try await make(bothEnabled: true)
+        defer { h.remove() }
+        h.runner.setChoices([EngineChoicesTests.conflict(EngineChoicesTests.conflictA)])
+        await h.runToEnd(ends: 1)
+        await h.run(.showHome(true))
+        await h.until { $0.materials.files.count == 2 }
+        if !visible { await h.run(.showHome(false)) }
+        store.files[1] = [Self.file("resolved")]
+        await h.run(.resolveChoice(choiceID: PendingChoice.conflictID(EngineChoicesTests.conflictA), option: 0))
+        await h.until { $0.choices.items.isEmpty && $0.choices.resolvingID == nil }
+        if !visible {
+            #expect(h.snapshot.materials.files.keys.sorted() == [2] && store.log == [1, 2])
+            await h.run(.showHome(true))
+        }
+        await h.until { $0.materials.files[1]?.map(\.id) == ["resolved"] }
+        #expect(store.log == [1, 2, 1])
+    }
+
+    @Test func aMovedModuleIsReadAgain() async throws {
+        let store = HomeStore()
+        let h = try await RunHarness.make(bothEnabled: true, materials: { _ in store }, folders: { _ in FakeCourseFolders() })
+        defer { h.remove() }
+        await h.run(.showHome(true))
+        await h.until { $0.materials.files.count == 2 }
+        await h.run(.openModuleFolders(courseID: 1))
+        await h.until { $0.moduleFolders?.isLoading == false }
+        store.files[1] = [Self.file("moved")]
+        #expect(await h.run(.deleteModuleRule(moduleID: 90)) == .ok)
+        await h.until { $0.materials.files[1]?.map(\.id) == ["moved"] }
+        #expect(store.log == [1, 2, 1])
+    }
+
     @Test func aPageOpenedDuringTheReadIsReadFirstAndKeepsItsListing() async throws {
         let (h, store) = try await make(bothEnabled: true)
         defer { h.remove() }
@@ -207,6 +241,9 @@ struct EngineHomeMaterialsTests {
         let task = await h.engine.homeMaterials.task
         #expect(h.engine.submit(.shutdown) == .ok)
         await store.waitForCancel()
+        // The engine answers only once the shutdown command suspends. Nothing after the read suspends it here, so
+        // without the wait it would have ended already.
+        _ = await h.engine.state.generation
         #expect(!h.snapshot.isShutDown, "shutdown did not wait for the read")
         gate.open()
         await h.until(\.isShutDown)

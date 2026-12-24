@@ -37,7 +37,8 @@ public sealed class InstanceTests
         var owner = new Thread(() => DataFolderLock.Take(folder, TimeSpan.Zero)); // ends without releasing it
         owner.Start();
         owner.Join();
-        using var next = DataFolderLock.Take(folder, TimeSpan.Zero);
+        // Windows gives the mutex up when the thread itself ends, which can be just after Join.
+        using var next = DataFolderLock.Take(folder, TimeSpan.FromSeconds(10));
         Assert.NotNull(next);
     }
 

@@ -104,7 +104,7 @@ extension AgentCLI {
         while operations.count > Self.keptOperations, let index = operations.firstIndex(where: { $0.state != "running" }) {
             operations.remove(at: index)
         }
-        return try await operationReport(id: operation.id, wait: request.wait)
+        return try await operationReport(id: operation.id, wait: request.wait, in: session)
     }
 
     /// The account or site changed: its downloads stop and are not shown to the next one.

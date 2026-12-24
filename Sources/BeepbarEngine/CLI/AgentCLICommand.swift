@@ -27,6 +27,8 @@ enum AgentCLICommand: Equatable {
     case searchCourses(text: String, paging: AgentCLIPaging)
     case courseInfo(id: Int64)
     case enrol(id: Int64, dryRun: Bool)
+    case leaveCourse(id: Int64, dryRun: Bool)
+    case joinedCourses
     case selectCourse(id: Int64, enabled: Bool, dryRun: Bool)
     case sync(courseID: Int64?, wait: Bool)
     case cancelSync(runID: UUID)
@@ -83,6 +85,12 @@ enum AgentCLICommand: Equatable {
             case "enrol":
                 let dryRun = Self.flag("--dry-run", &rest)
                 self = .enrol(id: try Self.onlyID(&rest), dryRun: dryRun)
+            case "leave":
+                let dryRun = Self.flag("--dry-run", &rest)
+                self = .leaveCourse(id: try Self.onlyID(&rest), dryRun: dryRun)
+            case "joined":
+                guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
+                self = .joinedCourses
             case "enable":
                 let dryRun = Self.flag("--dry-run", &rest)
                 self = .selectCourse(id: try Self.onlyID(&rest), enabled: true, dryRun: dryRun)

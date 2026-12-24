@@ -19,12 +19,6 @@ private final class Replies: @unchecked Sendable {
     func add(_ reply: Reply) { lock.withLock { all.append(reply) } }
 }
 
-private struct NeverSent: AgentCLIEnrolment {
-    func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
-        Issue.record("nothing was confirmed")
-    }
-}
-
 /// A CLI with one enrolment waiting for the user, so `operations ID --wait` stays in flight.
 private func waitingWorld() async throws -> (World, AgentCLI, [String]) {
     let world = World()
@@ -32,7 +26,7 @@ private func waitingWorld() async throws -> (World, AgentCLI, [String]) {
     world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
-        api: { _ in NeverSent() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
+        api: { _ in NeverEnrols() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
     let cli = world.makeCLI()
     let asked = try cliObject(await cli.execute(["courses", "enrol", "3"]))
     let id = try #require(asked["operationId"] as? String)
@@ -111,17 +105,19 @@ struct AgentCLIBridgeTests {
         #expect(replies.received.map(\.code) == Array(repeating: "cancelled", count: AgentCLIBridge.maximumInFlight))
     }
 
-    /// "Allow agents" is a setting of the app: no command reaches it.
-    @Test func noCommandChangesAgentAccess() async throws {
+    /// "Allow agents" and the download folder are settings of the app: no command reaches them.
+    @Test func noCommandChangesAgentAccessOrTheDownloadFolder() async throws {
         let fakes = FakePlatform(token: "t")
         let engine = BeepbarEngine(config: EngineConfig(language: .english), platform: fakes.platform)
         let cli = AgentCLI(engine: engine, database: nil, downloadsFolder: FileManager.default.temporaryDirectory, logFile: nil)
-        for line in ["settings set agent-access true", "settings set agentAccess true", "agents allow", "courses enable 1 --allow-agents"] {
+        for line in ["settings set agent-access true", "settings set agentAccess true", "agents allow", "courses enable 1 --allow-agents",
+                     "settings set agent-downloads C:/x", "settings set agentDownloadsDir C:/x", "settings set agent-export-folder C:/x"] {
             let response = await cli.execute(line.split(separator: " ").map(String.init))
             #expect(try cliCode(response) == "invalid_arguments", "\(line)")
         }
         #expect(try cliCode(await cli.execute(["operations"])) == "agent_access_disabled")
         #expect(fakes.settings.value(EngineSettings.Key.agentAccess) == nil)
+        #expect(fakes.settings.value(EngineSettings.Key.agentDownloadsDir) == nil)
     }
 }
 

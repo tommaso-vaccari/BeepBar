@@ -83,6 +83,16 @@ public func beepbarSettingsSetAgentAccess(_ engine: UnsafeMutableRawPointer?, _ 
     submit(to: engine) { boolean(enabled).map { .updateSettings([.agentAccess($0)]) } }
 }
 
+/// NULL or empty is the default folder. No command of the agent CLI changes it either.
+@_cdecl("beepbar_settings_set_agent_downloads")
+public func beepbarSettingsSetAgentDownloads(_ engine: UnsafeMutableRawPointer?, _ path: UnsafePointer<CChar>?) -> Int32 {
+    submit(to: engine) {
+        guard path != nil else { return .updateSettings([.agentDownloadsDir(nil)]) }
+        guard let path = EngineFactory.string(fromC: path), path.isEmpty || absolute(path) else { return nil }
+        return .updateSettings([.agentDownloadsDir(path)])
+    }
+}
+
 // MARK: Sync runs
 
 @_cdecl("beepbar_engine_sync_start")

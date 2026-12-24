@@ -142,7 +142,8 @@ void beepbar_string_free(void *buffer);
 
 /* Async: OK = accepted; BEEPBAR_EVENT_SHUTDOWN_READY is the last event. Afterwards commands
    and a second request_shutdown return E_STATE; read and set_observer keep working; destroy
-   is still required. */
+   is still required. It waits for a page or enrolment callback (`changed`, `open_page`) that is
+   running, so that callback must not wait for the calling thread. */
 int32_t beepbar_engine_request_shutdown(beepbar_engine_t engine);
 /* Clears the observer first (may wait for an in-flight callback to return, never for engine
    work), cancels work and does not wait for it. NULL, or a call from inside the observer, is
@@ -269,6 +270,8 @@ int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *si
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
 /* 0.3. "Allow agents", off by default. Only this changes it; no agent CLI command does. */
 int32_t beepbar_settings_set_agent_access(beepbar_engine_t engine, int32_t enabled);
+/* 0.3. Where agent downloads go: an absolute path, or NULL for the default. Only this changes it; no agent CLI command does. */
+int32_t beepbar_settings_set_agent_downloads(beepbar_engine_t engine, const char *path);
 
 /* 0.3. Agent CLI (#595): runs one command. argv_json is a JSON array of strings, the arguments after
    the program name. OK means accepted: callback is then called exactly once, on a Core thread, with
@@ -281,6 +284,20 @@ int32_t beepbar_settings_set_agent_access(beepbar_engine_t engine, int32_t enabl
 typedef void (*beepbar_cli_callback_t)(void *context, int32_t exit_code, const char *json);
 int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json, beepbar_cli_callback_t callback,
                             void *context);
+
+/* 0.3. The enrolment an agent asked for (#602): the shell asks the user and brings the answer. Without a
+   shell that can (both callbacks), `courses enrol` and `courses leave` answer enrolment_unavailable.
+   Both callbacks run one at a time on a Core thread and call no beepbar_* function. */
+/* The confirmation to show now, or NULL when there is none (answered, expired, account/site/switch changed). */
+typedef void (*beepbar_enrolment_callback_t)(void *context, const char *json);
+/* Opens a page of the site in the user's browser; nonzero when it was opened. */
+typedef int32_t (*beepbar_open_page_callback_t)(void *context, const char *url);
+/* Either callback NULL: the shell cannot ask any more. Returns once no callback is running or still to come. */
+int32_t beepbar_host_set_enrolment(beepbar_engine_t engine, beepbar_enrolment_callback_t changed,
+                                   beepbar_open_page_callback_t open_page, void *context);
+/* Only for a press of the user on the confirmation of `id`. The first answer counts; one for a request that
+   is not the one shown does nothing. key (or NULL, at most 1024 bytes) is used for this request and kept nowhere. */
+int32_t beepbar_enrolment_answer(beepbar_engine_t engine, const char *id, int32_t confirmed, const char *key);
 
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
 /* The host's timer fired. E_STATE when no automatic schedule is wanted. A tick that finds an automatic

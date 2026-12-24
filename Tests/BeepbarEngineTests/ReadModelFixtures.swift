@@ -47,6 +47,7 @@ enum Fx {
             account: AccountSnapshot(state: account, feedback: nil, isAuthenticating: false, userID: account == .connected ? 4242 : nil, accountEpoch: 1),
             courses: list, sync: sync, notifications: NotificationsSnapshot(), waitsCompleted: 0, lastRejection: nil, isShutDown: false)
         snapshot.materials.files = materials
+        snapshot.agentDownloadsDefault = "C:\\Users\\student\\Downloads\\BeepBar"
         edit(&snapshot)
         return snapshot
     }
@@ -292,6 +293,7 @@ enum Fx {
         out.append(entry(.settings, "SettingsSync", snapshot(language: .english) { s in
             var settings = s.settings
             settings.apply(.autoSync(false)); settings.apply(.dataSaver(true)); settings.apply(.notificationsEnabled(false)); settings.apply(.autoSyncInterval(28_800))
+            settings.apply(.agentDownloadsDir("D:\\Agent"))
             s.settings = settings
         }))
         out.append(entry(.settings, "SettingsRecordings", recordings { r in

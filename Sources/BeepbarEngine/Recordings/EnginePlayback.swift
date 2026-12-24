@@ -214,6 +214,7 @@ extension BeepbarEngine {
     // MARK: The link
 
     func findLink(_ identity: String) -> CourseOutcome {
+        recordingsRuntime.pendingLink = nil
         let manual = state.recordings.added.lessons.first { RecordingsStudyState.identity($0.recording) == identity }
         if let refused = state.recordings.refusal(ofLesson: identity) { return .rejected(refused) }
         guard let recording = manual?.recording ?? state.recordings.recording(identity) else { return .rejected(.notFound) }
@@ -221,10 +222,15 @@ extension BeepbarEngine {
         let playing = recordingsRuntime.playback?.identity == identity ? recordingsRuntime.playback?.player : nil
         if let known = ManualWebexLesson.playerLink(for: recording) ?? playing ?? recordingsRuntime.links.link(owner: owner, identity: identity, now: platform.clock.now()) {
             state.recordings.link = LessonLink(lessonID: identity, url: known)
+            seen(recording)
             return CourseOutcome()
         }
-        // The lecture that is about to play goes first.
-        if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { return .rejected(.busy) }
+        // The lecture that is about to play goes first, and mostly brings the link with it.
+        if isOpeningPlayback {
+            recordingsRuntime.pendingLink = identity
+            state.recordings.link = LessonLink(lessonID: identity)
+            return CourseOutcome()
+        }
         recordingsRuntime.queue = interruptRecordings()
         state.recordings.link = LessonLink(lessonID: identity)
         startRecordingsWorker { engine, epoch in
@@ -233,6 +239,24 @@ extension BeepbarEngine {
             await engine.drainRecordings(epoch: epoch)
         }
         return CourseOutcome()
+    }
+
+    private var isOpeningPlayback: Bool {
+        guard let phase = state.recordings.playback?.phase else { return false }
+        return phase == .opening || phase == .recovering
+    }
+
+    /// Nothing is being opened any more.
+    func findPendingLink() {
+        guard let identity = recordingsRuntime.pendingLink, !isOpeningPlayback else { return }
+        if findLink(identity).rejection != nil { state.recordings.link = LessonLink(lessonID: identity, problem: Self.signInToPlay) }
+        publish([.recordings], rejection: nil)
+    }
+
+    /// Opened, whatever with.
+    private func seen(_ recording: RecmanRecording) {
+        guard !ManualWebexLesson.isManual(recording), let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return }
+        acknowledgeRecordings([recording.id], in: key)
     }
 
     private func lookUpLink(of recording: RecmanRecording, identity: String, owner: Int, epoch: UInt64) async {
@@ -247,6 +271,7 @@ extension BeepbarEngine {
                 guard epoch == recordingsRuntime.epoch else { return }
                 recordingsRuntime.links.store(link, owner: owner, identity: identity, now: platform.clock.now())
                 found.url = link
+                seen(recording)
                 if recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
                 guard epoch == recordingsRuntime.epoch else { return }
             } catch {
@@ -354,8 +379,10 @@ extension BeepbarEngine {
         if ManualWebexLesson.isManual(playback.recording) {
             updateAdded(playback.recording.id) { _ = $0.learn(title: stream.title, duration: stream.duration, recordedAt: stream.recordedAt) }
             if let lesson = state.recordings.added.lesson(id: playback.recording.id) { state.recordings.playback?.title = RecmanPresentation.title(lesson.recording) }
-        } else if let key = RecmanCourseKey(courseCode: playback.recording.courseCode, academicYear: playback.recording.academicYear) {
-            acknowledgeRecordings([playback.recording.id], in: key)
+        } else { seen(playback.recording) }
+        if recordingsRuntime.pendingLink == playback.identity, let link = stream.player {
+            recordingsRuntime.pendingLink = nil
+            state.recordings.link = LessonLink(lessonID: playback.identity, url: link)
         }
         publish([.recordings], rejection: nil)
     }

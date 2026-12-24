@@ -290,7 +290,7 @@ Any command can also return:
 | `beepbar_recordings_set_watchlisted(e, lesson_id, course_id, on)` | yes | as `mark_seen`; `STATE` also when the saved Watchlist cannot be read | `RECORDINGS` |
 | `beepbar_recordings_add_lesson(e, link, title, course_id)` | yes | `INVALID_ARGUMENT` (not a Webex recording link), `BUSY` (already there), `NOT_FOUND` (course), `STATE` | `RECORDINGS` |
 | `beepbar_recordings_delete_lesson(e, lesson_id)` | yes | `NOT_FOUND` (not an added lesson), `STATE` | `RECORDINGS` |
-| `beepbar_recordings_find_link(e, lesson_id)` | yes | `NOT_FOUND`, `STATE` (a sign-in is needed), `BUSY` (a sign-in, or a lesson that is being opened) | `RECORDINGS` |
+| `beepbar_recordings_find_link(e, lesson_id)` | yes | `NOT_FOUND`, `STATE` (a sign-in is needed), `BUSY` (a sign-in); while a lesson is being opened the answer comes after it | `RECORDINGS` |
 | `beepbar_playback_open(e, lesson_id, course_id)` | yes | `NOT_FOUND`, `STATE` (a sign-in is needed), `BUSY` (one is running) | `RECORDINGS` |
 | `beepbar_playback_report(e, stream_id, kind, position, duration)` | yes | an earlier `stream_id` is ignored | `RECORDINGS`; none for `PLAYING` |
 | `beepbar_playback_failed(e, stream_id, cause, position)` | yes | an earlier `stream_id` is ignored | `RECORDINGS` |

@@ -146,10 +146,14 @@ struct EngineRecordingsTests {
     }
 
     private func run(_ command: RecordingsCommand, _ engine: BeepbarEngine, _ recorder: EventRecorder) async -> EngineStatus? {
-        let waits = engine.snapshot().waitsCompleted
+        let before = engine.snapshot()
+        let waits = before.waitsCompleted
         let status = engine.submit(.recordings(command))
         guard status == .ok else { return status }
-        var rejection: EngineStatus?
+        // Its own publish first: the one of the wait below would take the refusal off the snapshot.
+        // Only the place of a playing lecture has none.
+        if case .report = command {} else { await recorder.waitForGeneration(before.generation + 1) }
+        var rejection = engine.snapshot().lastRejection
         #expect(engine.submit(.wait(until: .distantPast)) == .ok)
         while !Task.isCancelled {
             let snapshot = engine.snapshot()
@@ -317,6 +321,38 @@ struct EngineRecordingsTests {
             #expect(await run(.findLink(lessonID: Self.identity("a")), engine, recorder) == nil)
             #expect(engine.snapshot().recordings.link?.url == Self.playerLink)
             #expect(setup.archive.seen.filter { $0 == "link a" }.count == 1)
+        }
+    }
+
+    /// The stream is slow, so the student asks for the page: the answer comes with the stream, or once there is none.
+    @Test func aLinkAskedWhileTheLectureOpensIsAnswered() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            for (id, stream) in [("a", Result<RecordingStream, any Error>.success(Self.stream())), ("b", .failure(RecmanBrowserError.unavailable))] {
+                let gate = PlainGate()
+                setup.archive.holdStreams(gate)
+                setup.archive.answerStream(stream)
+                #expect(await run(.play(lessonID: Self.identity(id), courseID: 1), engine, recorder) == nil)
+                #expect(await run(.findLink(lessonID: Self.identity(id)), engine, recorder) == nil)
+                #expect(engine.snapshot().recordings.playback?.phase == .opening)
+                setup.archive.holdStreams(nil)
+                gate.open()
+                await until(engine, recorder) { $0.link?.lessonID == Self.identity(id) && $0.link?.url != nil }
+                await engine.settleRecordings()
+            }
+        }
+    }
+
+    @Test func aLectureOpenedInTheBrowserIsNoLongerNew() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("n", day: 5)]))
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs?.contains("n") == false)
+            #expect(await run(.findLink(lessonID: Self.identity("n")), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs?.contains("n") == true)
         }
     }
 
@@ -717,7 +753,11 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.access == .needsSignIn }
             await engine.settleRecordings()
             #expect(kinds.count == 2)
-            await sync(engine)
+            for silent in [RunOutcome.serviceFailure(.authenticationExpired), .credentialUnavailable] {
+                #expect(await engine.refreshRecordings(after: silent, trigger: .automatic).isEmpty, "WeBeep's own sign-in comes first")
+            }
+            let events = await engine.refreshRecordings(after: .localFailure, trigger: .automatic)
+            await engine.publish(events, rejection: nil)
             #expect(kinds.count == 3)
         }
     }

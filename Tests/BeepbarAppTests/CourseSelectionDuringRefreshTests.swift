@@ -39,7 +39,8 @@ struct CourseSelectionDuringRefreshTests {
         #expect(await database.statementCacheCounters().cached > 0)
     }
 
-    /// Changing site clears the statements after the preceding selection write and site cleanup.
+    /// Changing site turns the courses of the university being left off (the engine, which makes every
+    /// selection write) and clears the statements after the work already queued.
     @Test @MainActor func changingSiteClearsPreparedStatementsAfterPendingScopeWrites() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -50,22 +51,24 @@ struct CourseSelectionDuringRefreshTests {
         // Only a folder of the university being left is written to.
         let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 7))
         _ = try await database.bindRoot(id: rootID, owner: owner)
+        try await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
         controller.setDisconnectedForTesting()
         await controller.settleEngineForTesting()
         let release = AsyncStream<Void>.makeStream()
         let write = Task {
             for await _ in release.stream { break }
-            try? await database.upsertScope(SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Course", enabled: true))
+            _ = try? await database.scopes(rootID: rootID)
         }
         controller.setScopeWriteTaskForTesting(write)
         controller.selectSite(MoodleSite.unipd[0])
         #expect(controller.selectedSite == MoodleSite.unipd[0])
+        await controller.settleEngineForTesting()
+        #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == false)
         #expect(await database.statementCacheCounters().cached > 0)
         release.continuation.yield()
         await controller.waitForScopeWritesForTesting()
         #expect(await database.statementCacheCounters().cached == 0)
-        #expect(try await database.scope(rootID: rootID, courseID: 1)?.enabled == false)
     }
 
     /// An unchanged refresh must not publish folders or selection again. With many courses,

@@ -60,7 +60,7 @@ public actor ConflictResolver {
     /// all open or all closed. A crash before it leaves copies with the conflicts still open,
     /// and only another call for the same file finishes: it finds them by their contents.
     public func keepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
-        try await gate.withLease(.resolving(id)) {
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) {
             try await self.performKeepBoth(id: id, rootID: rootID, owner: owner, expectedLocalSHA256: expectedLocalSHA256)
         }
     }

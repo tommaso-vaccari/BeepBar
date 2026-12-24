@@ -250,7 +250,47 @@ struct EngineHomeMaterialsTests {
         #expect(task?.isCancelled == true && store.log == [1] && h.snapshot.materials.files.isEmpty)
     }
 
+    /// Moodle changed the name of a course: its folder follows during the refresh of the list.
+    @Test func aCourseRenamedByMoodleIsReadAgain() async throws {
+        let (h, store) = try await make(bothEnabled: true)
+        defer { h.remove() }
+        await h.run(.showHome(true))
+        await h.until { $0.materials.files.count == 2 }
+        store.files[2] = [Self.file("moved")]
+        Self.renameSecondCourse(h)
+        await h.run(.refreshCourses)
+        await h.until { $0.materials.files[2]?.map(\.id) == ["moved"] }
+        #expect(store.log == [1, 2, 2])
+    }
+
+    /// The rename needs the folder that Home reads course after course.
+    @Test func aCourseBeingRenamedStopsTheRead() async throws {
+        let (h, store) = try await make(bothEnabled: true)
+        defer { h.remove() }
+        let gate = store.hold(1)
+        await h.run(.showHome(true))
+        await store.waitForHeld()
+        let task = await h.engine.homeMaterials.task
+        let rename = PlainGate()
+        h.install.scopes.holdNextRename(rename)
+        Self.renameSecondCourse(h)
+        await h.run(.refreshCourses)
+        for await event in h.install.scopes.started where event == "rename" { break }
+        #expect(task?.isCancelled == true)
+        gate.open()
+        await task?.value
+        await h.run(.showHome(true))
+        #expect(store.log == [1], "Home went on reading during the rename")
+        rename.open()
+        await h.until { $0.materials.files.count == 2 }
+        #expect(store.log == [1, 1, 2])
+    }
+
     // MARK: Fixtures
+
+    private static func renameSecondCourse(_ h: RunHarness) {
+        h.install.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica Due")]))
+    }
 
     private func make(bothEnabled: Bool = false, prepare: ((EngineCoursesTests.Install) async throws -> Void)? = nil) async throws -> (RunHarness, HomeStore) {
         let store = HomeStore()

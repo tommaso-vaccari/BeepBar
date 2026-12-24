@@ -112,7 +112,7 @@ import Testing
 
     /// The student's operations on a folder, by the call that takes the lease.
     enum FolderOperation: CaseIterable, Sendable {
-        case keepLocal, useRemote, remoteChange, renameCourse, previewModule, applyModule, deleteModuleRule
+        case keepLocal, useRemote, keepBoth, remoteChange, renameCourse, previewModule, applyModule, deleteModuleRule
         /// These ask Moodle once they have the lease. The fixture has an interrupted move for them: with the lease
         /// they refuse because of it, before the network.
         var refusesInterruptedMove: Bool { self == .applyModule || self == .deleteModuleRule }
@@ -204,6 +204,10 @@ import Testing
             switch operation {
             case .keepLocal: try await ConflictResolver(database: database, fileStore: store, gate: gate).keepLocal(id: conflict)
             case .useRemote: _ = try await ConflictResolver(database: database, fileStore: store, gate: gate).useRemote(id: conflict)
+            case .keepBoth:
+                let outcome = try await ConflictResolver(database: database, fileStore: store, gate: gate)
+                    .keepBoth(id: UUID(), rootID: rootID, owner: #require(SyncRootOwner(siteID: MoodleSite.all[0].id, userID: 1)), expectedLocalSHA256: "")
+                #expect(outcome == .notOwned)
             case .remoteChange:
                 let outcome = try await RemoteChangeResolver(database: database, fileStore: store, gate: gate).perform(.leaveHere, on: UUID(), rootID: rootID)
                 #expect(outcome == .gone)

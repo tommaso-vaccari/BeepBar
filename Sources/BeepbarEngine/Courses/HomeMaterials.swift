@@ -23,6 +23,8 @@ struct HomeMaterialsRuntime {
     var failed: Request?
     /// The choice being resolved: its course is read again once it ends.
     var resolving: PendingChoice?
+    /// The refresh of the course list is renaming a folder.
+    var renaming = false
 }
 
 extension BeepbarEngine {
@@ -71,11 +73,18 @@ extension BeepbarEngine {
     private var homeMaterialsRequest: HomeMaterialsRuntime.Request? {
         guard homeMaterials.visible, !state.isShutDown, !intake.isShuttingDown, !state.sync.isActive, state.courseFilesRefusal == nil,
               !state.materials.isBusy, state.materials.loadingCourseID == nil, !state.choices.isBusy, !isChangingCourseFolders,
-              state.moduleFolders?.isWorking != true, !courseRuntime.adoptingRoot else { return nil }
+              state.moduleFolders?.isWorking != true, !courseRuntime.adoptingRoot, !homeMaterials.renaming else { return nil }
         let courses = state.courses.courses.map(\.id).filter {
             state.settings.enabledCourses.contains($0) && state.materials.files[$0] == nil && $0 != materialsRuntime.openCourseID
         }
         return courses.isEmpty ? nil : .init(epoch: materialsRuntime.epoch, courses: courses.sorted())
+    }
+
+    /// Before a rename of `restoreScopes`, which would otherwise wait for one course after the other. The
+    /// `publish` at the end of the refresh starts the read again.
+    func pauseHomeRead() {
+        homeMaterials.renaming = true
+        cancelHomeRead()
     }
 
     private func cancelHomeRead() {

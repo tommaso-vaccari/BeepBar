@@ -538,14 +538,16 @@ public actor BeepbarEngine {
             guard current.account.state != .notConnected else { return .notSignedIn }
             guard let choice = current.choices.items.first(where: { $0.id == id }) else { return .notFound }
             guard option < choice.options.count else { return .invalidArgument }
-            guard !current.courses.recoveryBlocked else { return .state }
-            guard !current.sync.isActive, !current.choices.isBusy, !rootChange.isPending else { return .busy }
+            // The same refusals as `beginResolveChoice`: a refusal there sends no event the host could wait for.
+            guard !current.courses.recoveryBlocked, current.root.state == .authorized else { return .state }
+            guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .retryRecovery, .abandonPendingMoves:
             guard platform.syncRunner != nil else { return .unsupported }
             let current = box.read()
             var unopened = false
             if case .retryRecovery = command { unopened = current.root.state.isUnavailable }
-            guard current.courses.recoveryBlocked || unopened else { return .state }
+            // Blocked but signed out, or in the hands of another account: the way out is `RootPrompt`, or signing in.
+            guard current.courses.recoveryBlocked && current.root.state == .authorized || unopened else { return .state }
             if case .abandonPendingMoves = command, !current.choices.hasPendingModuleMoves { return .state }
             guard !current.sync.isActive, !current.courses.isLoading, current.courses.renamingCourseID == nil, !current.choices.isBusy, !rootChange.isPending else { return .busy }
         case .completeLogin:
@@ -620,19 +622,29 @@ public actor BeepbarEngine {
             guard platform.courseFolders != nil else { return .unsupported }
             guard let sheet = box.read().organize else { return .state }
             guard sheet.step != .moving else { return .busy }
+            // Refused here and not only by the engine: a refusal there publishes nothing a host could wait for.
+            if case .previewOrganize(let layout, _) = command {
+                guard sheet.canPlan, layout != sheet.current, layout != .module || !sheet.moduleNames.isEmpty else { return .state }
+            }
+            if case .backOrganize = command, sheet.step != .preview { return .state }
         case .applyOrganize(let planID):
             guard platform.courseFolders != nil else { return .unsupported }
             guard let sheet = box.read().organize else { return .state }
             guard sheet.step != .moving else { return .busy }
             guard sheet.plan != nil, sheet.planID == planID else { return .state }
-        case .previewModuleFolder(_, let folder):
+        case .previewModuleFolder(let id, let folder):
             guard platform.courseFolders != nil else { return .unsupported }
             if let folder, folder.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .invalidArgument }
-            guard box.read().moduleFolders != nil else { return .state }
+            if let refusal = box.read().moduleChangeRefusal(where: { $0.isAvailable && $0.moduleID == id }) { return refusal }
         case .applyModuleFolder(let planID):
             guard platform.courseFolders != nil else { return .unsupported }
-            guard box.read().moduleFolders?.plan?.id == planID else { return .state }
-        case .deleteModuleRule, .closeModuleFolders:
+            let current = box.read()
+            guard current.moduleFolders?.plan?.id == planID else { return .state }
+            if let refusal = current.moduleChangeRefusal(where: { _ in true }) { return refusal }
+        case .deleteModuleRule(let id):
+            guard platform.courseFolders != nil else { return .unsupported }
+            if let refusal = box.read().moduleChangeRefusal(where: { !$0.isAvailable && $0.moduleID == id }) { return refusal }
+        case .closeModuleFolders:
             guard platform.courseFolders != nil else { return .unsupported }
             guard box.read().moduleFolders != nil else { return .state }
         case .setRoot(let path):

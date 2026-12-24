@@ -191,6 +191,10 @@ package struct EngineEnvironment: Sendable {
     package var database: SyncDatabase?
     /// Over the host's browser; nil: the recordings are unsupported.
     package var recordings: (@Sendable (HostedPages) -> RecordingsPlatform)?
+    /// The site as the agent CLI reads it, its files, and the one write it makes there.
+    package var agentMoodle: @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) }
+    package var agentDownloader: @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) }
+    package var agentEnrolment: @Sendable (MoodleSite) -> any AgentCLIEnrolment = { WeBeepAPIClient(policy: $0.serverPolicy) }
 
     package init(
         clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner,
@@ -255,6 +259,15 @@ package enum EngineFactory {
         }
     }
 
+    /// The path as the user knows it: with backslashes on Windows, where `URL.path` has slashes.
+    private static func shownPath(_ folder: URL) -> String {
+#if os(Windows)
+        folder.withUnsafeFileSystemRepresentation { $0.map { String(cString: $0) } ?? folder.path }.replacingOccurrences(of: "/", with: "\\")
+#else
+        folder.path
+#endif
+    }
+
     /// Claims `slot`, builds the environment and starts the engine. A failure releases the slot: the lease
     /// goes out of scope. `environment` throwing is a data directory or database that cannot be used (E_IO).
     package static func make(
@@ -265,18 +278,28 @@ package enum EngineFactory {
         let lease = EngineSlotLease(slot)
         guard let environment = try? environment() else { return .failure(EngineCreateError(.io)) }
         let pages = HostedPages()
-        let engine = BeepbarEngine(config: EngineConfig(language: language), platform: environment.platform(leasedBy: lease, pages: pages))
+        let downloads = downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true)
+        let config = EngineConfig(language: language, agentDownloadsDefault: shownPath(downloads))
+        let engine = BeepbarEngine(config: config, platform: environment.platform(leasedBy: lease, pages: pages))
         let gate = EngineObserverGate()
+        let enrolment = HostedEnrolment()
         // It holds the leased settings, so the slot stays claimed while a command still runs.
         let cli = AgentCLI(
             engine: engine, database: environment.database,
-            downloadsFolder: downloadsFolder ?? FileManager.default.temporaryDirectory.appendingPathComponent("BeepBar", isDirectory: true),
-            logFile: logFile)
+            downloadsFolder: downloads,
+            logFile: logFile, moodle: environment.agentMoodle, downloader: environment.agentDownloader,
+            confirmationsChanged: { enrolment.refresh() }, openPage: { await enrolment.openPage($0) },
+            canConfirm: { enrolment.isAttached }, enrolment: environment.agentEnrolment)
+        enrolment.serve(cli)
         // Weak: the CLI holds the leased settings, which must not live as long as the engine's observer.
-        engine.setObserver(forwarding(to: gate) { [weak cli] in Task { await cli?.accountChanged() } })
+        let forward = forwarding(to: gate) { [weak cli] in Task { await cli?.accountChanged() } }
+        engine.setObserver { event, generation in
+            if event == .settings { enrolment.recheck() }
+            forward(event, generation)
+        }
         let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }
         return .success(EngineHandle(
-            engine: engine, gate: gate, cli: bridge, pages: pages,
+            engine: engine, gate: gate, cli: bridge, pages: pages, enrolment: enrolment,
             hostNetwork: environment.network as? HostNetworkStatus, hostPower: environment.power as? HostPowerStatus))
     }
 }

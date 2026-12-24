@@ -78,6 +78,7 @@ public enum ReadModels {
             ("dataSaver", .bool(v.dataSaver)),
             ("notificationsEnabled", .bool(v.notificationsEnabled)),
             ("agentAccess", .bool(v.agentAccess)),
+            ("agentDownloadsDir", .string(v.agentDownloadsDir ?? s.agentDownloadsDefault)),
             ("moodleSite", .string(v.moodleSite)),
             ("rootPath", .string(v.rootPath)),
             ("onboardingCompleted", .bool(v.onboardingCompleted)),

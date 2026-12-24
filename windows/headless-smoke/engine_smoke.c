@@ -77,9 +77,20 @@ static void on_page(void *context, int32_t command, uint64_t number, const char 
     __atomic_add_fetch((int *)context, 1, __ATOMIC_RELEASE);
 }
 
+static void on_enrolment(void *context, const char *json) {
+    (void)json;
+    __atomic_add_fetch((int *)context, 1, __ATOMIC_RELEASE);
+}
+static int32_t on_open_page(void *context, const char *url) {
+    (void)url;
+    __atomic_add_fetch((int *)context, 1, __ATOMIC_RELEASE);
+    return 0;
+}
+
 /* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
 static void *const exported[] = {
     (void *)beepbar_cli_execute, (void *)beepbar_settings_set_agent_access,
+    (void *)beepbar_settings_set_agent_downloads,
     (void *)beepbar_engine_create, (void *)beepbar_engine_destroy, (void *)beepbar_engine_set_observer,
     (void *)beepbar_engine_request_shutdown, (void *)beepbar_engine_read, (void *)beepbar_string_free,
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
@@ -106,6 +117,7 @@ static void *const exported[] = {
     (void *)beepbar_host_tick, (void *)beepbar_host_set_network, (void *)beepbar_host_set_power,
     (void *)beepbar_host_set_page, (void *)beepbar_host_page_event, (void *)beepbar_host_page_answer,
     (void *)beepbar_host_page_decide,
+    (void *)beepbar_host_set_enrolment, (void *)beepbar_enrolment_answer,
 };
 
 /* Copies a path into a JSON string literal: backslash and quote are escaped. Returns 0 on overflow. */
@@ -322,6 +334,10 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_request_shutdown(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_account_sign_out(engine) == BEEPBAR_E_STATE);
     CHECK(beepbar_engine_notifications_ack(engine, 0) == BEEPBAR_E_STATE);
+    int late = 0;
+    CHECK(beepbar_host_set_enrolment(engine, on_enrolment, on_open_page, &late) == BEEPBAR_E_STATE);
+    CHECK(beepbar_enrolment_answer(engine, "6F9619FF-8B86-D011-B42D-00C04FC964FF", 1, NULL) == BEEPBAR_E_STATE);
+    CHECK(late == 0);
     CHECK(wait_for_event(&seen, BEEPBAR_EVENT_SHUTDOWN_READY));
     /* Returns only once the callback has returned, so its results are complete. */
     CHECK(beepbar_engine_set_observer(engine, NULL, NULL) == BEEPBAR_OK);
@@ -349,6 +365,19 @@ int main(int argc, char **argv) {
     CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &off) == BEEPBAR_OK);
     CHECK(wait_for_reply(&off));
     CHECK(off.exit_code == 1 && strstr(off.json, "\"agent_access_disabled\"") != NULL);
+    CHECK(beepbar_settings_set_agent_downloads(NULL, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_downloads(again, "relative") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_downloads(again, "\xff") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_settings_set_agent_downloads(again, "C:\\agent-smoke") == BEEPBAR_OK);
+    int moved = 0;
+    for (int i = 0; i < 1000 && !moved; ++i) {
+        CHECK(beepbar_engine_read(again, BEEPBAR_MODEL_SETTINGS, 0, &json) == BEEPBAR_OK);
+        moved = strstr(json, "\"agentDownloadsDir\":\"C:\\\\agent-smoke\"") != NULL;
+        beepbar_string_free(json);
+        if (!moved) pause_short();
+    }
+    CHECK(moved);
+    CHECK(beepbar_settings_set_agent_downloads(again, NULL) == BEEPBAR_OK);
     CHECK(beepbar_settings_set_agent_access(again, 2) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_settings_set_agent_access(again, 1) == BEEPBAR_OK);
     int allowed = 0;
@@ -365,6 +394,30 @@ int main(int argc, char **argv) {
     CHECK(beepbar_cli_execute(again, "[\"courses\",\"search\",\"a\"]", on_reply, &signed_out) == BEEPBAR_OK);
     CHECK(wait_for_reply(&signed_out));
     CHECK(signed_out.exit_code == 1 && strstr(signed_out.json, "\"sign_in_expired\"") != NULL);
+
+    /* Confirming an enrolment: only with a shell that can ask. Nobody is signed in, so nothing is pending. */
+    const char *some_id = "6F9619FF-8B86-D011-B42D-00C04FC964FF";
+    int asked = 0;
+    reply_t no_shell = {0}, with_shell = {0}, half_shell = {0};
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"enrol\",\"3\"]", on_reply, &no_shell) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&no_shell));
+    CHECK(no_shell.exit_code == 1 && strstr(no_shell.json, "\"enrolment_unavailable\"") != NULL);
+    CHECK(beepbar_host_set_enrolment(NULL, on_enrolment, on_open_page, &asked) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_enrolment(again, on_enrolment, on_open_page, &asked) == BEEPBAR_OK);
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"enrol\",\"3\"]", on_reply, &with_shell) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&with_shell));
+    CHECK(with_shell.exit_code == 1 && strstr(with_shell.json, "\"sign_in_expired\"") != NULL);
+    CHECK(beepbar_enrolment_answer(NULL, some_id, 1, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_enrolment_answer(again, NULL, 1, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_enrolment_answer(again, "not-an-id", 1, NULL) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_enrolment_answer(again, some_id, 1, "\xff") == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_enrolment_answer(again, some_id, 1, "key") == BEEPBAR_OK);
+    CHECK(beepbar_host_set_enrolment(again, on_enrolment, NULL, &asked) == BEEPBAR_OK);
+    CHECK(beepbar_cli_execute(again, "[\"courses\",\"leave\",\"3\"]", on_reply, &half_shell) == BEEPBAR_OK);
+    CHECK(wait_for_reply(&half_shell));
+    CHECK(half_shell.exit_code == 1 && strstr(half_shell.json, "\"enrolment_unavailable\"") != NULL);
+    CHECK(beepbar_host_set_enrolment(again, NULL, NULL, NULL) == BEEPBAR_OK);
+    CHECK(asked == 0);
     CHECK(beepbar_settings_set_agent_access(again, 0) == BEEPBAR_OK);
 
     /* The host's browser: arguments are checked, and without a page the answer is no. */

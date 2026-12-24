@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Per-user MSI (#474, #440 section 8). User data (%LOCALAPPDATA%\BeepBar) and the synced course folder are
-     never components, so neither upgrade nor uninstall can touch them. -->
+     never components, so neither upgrade nor uninstall can touch them. The saved sign-in is the one exception:
+     RemoveSignIn deletes it on a real uninstall. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <!-- UpgradeCode never changes for the life of the product. Each build gets a new ProductCode. -->
   <Package Name="BeepBar" Manufacturer="BeepBar" Version="$(ProductVersion)" UpgradeCode="6D1F4C7A-9B2E-4E53-A0C8-3F5B7D9E2A41"
@@ -71,9 +72,17 @@
                   Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BeepBar /f &amp;&amp; &quot;[System64Folder]reg.exe&quot; delete HKCU\Software\BeepBar /v LaunchAtLoginDefaultApplied /f&quot;" />
     <CustomAction Id="RemoveLoginItem" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
 
+    <!-- A real uninstall leaves no sign-in behind (#474): the file of DPAPICredentialStore and its temporaries, and nothing
+         else in that folder. An upgrade removes the old product too and must keep it, or every update would sign the user out. -->
+    <CustomAction Id="SetRemoveSignIn" Property="RemoveSignIn"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /d /s /c &quot;del /f /q /a &quot;[LocalAppDataFolder]BeepBar\credential.dpapi&quot; &quot;[LocalAppDataFolder]BeepBar\.credential-*.tmp&quot;&quot;" />
+    <CustomAction Id="RemoveSignIn" BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)" DllEntry="WixQuietExec" Execute="deferred" Impersonate="yes" Return="ignore" />
+
     <InstallExecuteSequence>
       <Custom Action="SetRemoveLoginItem" Before="RemoveLoginItem" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="RemoveLoginItem" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="SetRemoveSignIn" Before="RemoveSignIn" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveSignIn" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="InstallWebView2" After="InstallFinalize" Condition="NOT WEBVIEW2_MACHINE AND NOT WEBVIEW2_USER AND NOT REMOVE" />
     </InstallExecuteSequence>
   </Package>

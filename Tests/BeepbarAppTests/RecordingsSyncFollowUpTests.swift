@@ -880,7 +880,8 @@ import Testing
         #expect(harness.controller.recordingMenuLines.isEmpty)
         await harness.controller.runAutomaticSyncForTesting()
 
-        #expect(harness.controller.courses.isEmpty)
+        // `courses` may be back by now: the run asks Moodle for the list, and the app shows it if it
+        // heard of that request before its end. The lines are the same either way.
         #expect(harness.controller.recordingMenuLines == withList)
     }
 

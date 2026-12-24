@@ -120,7 +120,7 @@ enum AccountState: Equatable {
     private let courseListStore: CourseListSnapshotStore
     /// Bumped whenever the account may change: sign-out, another university, a new sign-in, the
     /// stored credential gone. Work of this controller that began under an earlier value is dropped.
-    private var courseListEpoch = 0
+    var courseListEpoch = 0
     /// A course list the window wants that is not being loaded yet (#98): from the moment the window
     /// opens until the engine starts (`isLoadingCourses` takes over), and while a run holds it back.
     /// The window shows the loading state meanwhile instead of "no courses".
@@ -170,10 +170,10 @@ enum AccountState: Equatable {
         }
     }
     /// Refused or failed choices stay visible in Activity’s To resolve section until the next choice.
-    @Published private(set) var conflictChoiceFeedback: BilingualText?
+    @Published var conflictChoiceFeedback: BilingualText?
     /// Login failures belong beside the sign-in button, including during onboarding.
     @Published private(set) var authenticationFeedback: BilingualText?
-    @Published private(set) var status = tr("Avvio BeepBar…", "Starting BeepBar…")
+    @Published var status = tr("Avvio BeepBar…", "Starting BeepBar…")
     @Published private(set) var syncState: AppSyncState = .starting {
         didSet {
             // Update on state transitions, never on a panel open (#347).
@@ -253,20 +253,20 @@ enum AccountState: Equatable {
     @Published private(set) var courseRenameErrors: [Int64: String] = [:]
     @Published private(set) var renamingCourseID: Int64?
     let progressStore = SyncProgressStore()
-    @Published private(set) var conflicts: [ConflictRecord] = [] {
+    @Published var conflicts: [ConflictRecord] = [] {
         didSet { refreshMenuBarSnapshot() }
     }
-    @Published private(set) var resolvingConflictID: UUID?
+    @Published var resolvingConflictID: UUID?
     /// Files Moodle moved or removed that wait for the user's choice in Activity. No text of their
     /// own in the menu bar or in notifications (sync behavior document, section 7), but they count
     /// in the panel's «N file da risolvere» banner and the icon's dot, like the toolbar's
     /// (wave 4, issue #347), hence the menu bar refresh.
-    @Published private(set) var remoteChanges: [RemoteChange] = [] {
+    @Published var remoteChanges: [RemoteChange] = [] {
         didSet { if remoteChanges.count != oldValue.count { refreshMenuBarSnapshot() } }
     }
-    @Published private(set) var resolvingRemoteChangeID: UUID?
+    @Published var resolvingRemoteChangeID: UUID?
     /// A module move left half done that recovery cannot finish; the user can abandon it.
-    @Published private(set) var hasPendingModuleMoves = false
+    @Published var hasPendingModuleMoves = false
     // Default folder name per course id, derived from `courses` and rebuilt only when that list
     // changes: `folder(for:)` runs for every row on every render of the course list, so it has
     // to be a lookup, not a rescan of every course name.
@@ -450,6 +450,7 @@ enum AccountState: Equatable {
     private let termination = AppTermination()
     private lazy var recordingsHost = RecordingsHost(host: self)
     private lazy var courseFiles = CourseFiles(host: self)
+    private lazy var choices = ConflictChoices(host: self)
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -458,11 +459,6 @@ enum AccountState: Equatable {
     /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
     private var schedulerAwaitsRun = false
     private var recoveryTask: Task<Void, Never>?
-    private var choiceRecordsTask: Task<Void, Never>?
-#if DEBUG
-    /// Reads of the choice records, which are made only when the choices or the folder change.
-    private(set) var choiceRecordReadsForTesting = 0
-#endif
     private var notificationDelivery: Task<Void, Never>?
     private var attemptedNotificationID: Int64 = 0
     /// An excluded-update notification macOS did not show: it and what follows stay unacknowledged.
@@ -526,7 +522,7 @@ enum AccountState: Equatable {
         case .root:
             rootChanged()
             rootDialog?.refresh()
-            reloadChoiceRecords()
+            choices.reload()
         case .rootMessage(let value): rootMessage = value
         case .rootError(let value): applyRootError(value)
         case .rootPrompt(let value):
@@ -545,7 +541,7 @@ enum AccountState: Equatable {
         case .moduleFolders(let value): moduleFolders = value
         case .recoveryBlocked(false): recoveryLifted()
         case .sync(let value): applySync(value)
-        case .choices(let value): applyChoices(value)
+        case .choices(let value): choices.apply(value)
         case .notifications: deliverNotifications()
         case .enabledCourseIDs(let value): if enabledCourseIDs != value { enabledCourseIDs = value }
         case .courseFolders: applyCourseFolders()
@@ -1186,7 +1182,7 @@ enum AccountState: Equatable {
         publishSyncState(.loginRequired)
     }
 
-    func reloadPendingChoicesForTesting() async { await reloadChoiceRecords()?.value }
+    func reloadPendingChoicesForTesting() async { await choices.reload()?.value }
     func lastSuccessfulTimestampForTesting() -> Double {
         guard let rootID else { return 0 }
         return operationDefaults.double(forKey: AppPreferences.lastSuccessfulReconciliationKey + rootID.uuidString)
@@ -1903,70 +1899,7 @@ enum AccountState: Equatable {
 
     func refreshConflicts() {
         guard !isSyncActive else { return }
-        reloadChoiceRecords()
-    }
-
-    /// The rows the views show, matched to the engine's choices by id. Read only over a folder the
-    /// engine confirmed; a newer read or identity drops an older one.
-    @discardableResult private func reloadChoiceRecords() -> Task<Void, Never>? {
-        choiceRecordsTask?.cancel()
-        guard rootAuthorization == .authorized, let database, let rootID else { return nil }
-        let epoch = courseListEpoch
-#if DEBUG
-        choiceRecordReadsForTesting += 1
-#endif
-        let task = Task { [weak self] in
-            guard let read = try? await PendingChoiceRecords.read(database, rootID: rootID) else { return }
-            guard !Task.isCancelled, let self, self.courseListEpoch == epoch, self.rootID == rootID,
-                  self.hasStoredCredential, self.rootAuthorization == .authorized else { return }
-            if self.conflicts != read.conflicts { self.conflicts = read.conflicts }
-            if self.remoteChanges != read.changes { self.remoteChanges = read.changes }
-        }
-        choiceRecordsTask = task
-        return task
-    }
-
-    private func applyChoices(_ choices: ChoicesSnapshot) {
-        if hasPendingModuleMoves != choices.hasPendingModuleMoves { hasPendingModuleMoves = choices.hasPendingModuleMoves }
-        if conflictChoiceFeedback != choices.feedback { conflictChoiceFeedback = choices.feedback }
-        reloadChoiceRecords()
-    }
-
-    func resolve(_ conflict: ConflictRecord, with resolution: ConflictResolution) {
-        guard beginChoice(PendingChoice.conflictID(conflict.id), option: resolution.rawValue) else { return }
-        resolvingConflictID = conflict.id
-        finishChoice(resolution == .keepLocal
-            ? BilingualText("Conflitto risolto: la modifica locale è stata mantenuta.", "Conflict resolved: the local change was kept.")
-            : BilingualText("Conflitto risolto: la versione remota è stata installata.", "Conflict resolved: the remote version was installed."))
-    }
-
-    /// Carries out a choice about a file Moodle moved or removed; the engine checks the file again first.
-    func resolve(_ change: RemoteChange, with action: RemoteChangeAction) {
-        guard beginChoice(PendingChoice.changeID(change.id), option: action.rawValue) else { return }
-        resolvingRemoteChangeID = change.id
-        finishChoice(nil)
-    }
-
-    /// Only the option the user picked reaches the engine, as its index in the choice.
-    private func beginChoice(_ id: String, option: String) -> Bool {
-        guard resolvingConflictID == nil, resolvingRemoteChangeID == nil, !recoveryBlocked, !isSyncActive,
-              let choice = engineHost.engine.snapshot().choices.items.first(where: { $0.id == id }),
-              let index = choice.options.firstIndex(of: option),
-              engineHost.submit(.resolveChoice(choiceID: id, option: index)) == .ok else { return false }
-        conflictChoiceFeedback = nil
-        return true
-    }
-
-    private func finishChoice(_ success: BilingualText?) {
-        Task { [weak self] in
-            guard let self else { return }
-            await self.engineHost.settle()
-            await self.engineHost.finishChoiceWork()
-            self.resolvingConflictID = nil
-            self.resolvingRemoteChangeID = nil
-            if let success, self.engineHost.engine.snapshot().choices.feedback == nil { self.status = success.text }
-            await self.reloadChoiceRecords()?.value
-        }
+        choices.reload()
     }
 
     func startLogin() {
@@ -2720,7 +2653,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
         accountState = operationDefaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
         publishSyncState(engineHost.engine.snapshot().sync.phase)
         // What the engine already holds sends no change: choices and their rows.
-        applyChoices(engineHost.engine.snapshot().choices)
+        choices.apply(engineHost.engine.snapshot().choices)
         configureBackgroundScheduler()
     }
 
@@ -2750,5 +2683,14 @@ extension WeBeepAuthenticationController: CourseFilesHost {
     }
 #if DEBUG
     var homeMaterialsCourseReadsForTesting: Int { courseFiles.homeMaterialsCourseReadsForTesting }
+#endif
+}
+
+extension WeBeepAuthenticationController: ConflictChoicesHost {
+    func resolve(_ conflict: ConflictRecord, with resolution: ConflictResolution) { choices.resolve(conflict, with: resolution) }
+    /// Carries out a choice about a file Moodle moved or removed; the engine checks the file again first.
+    func resolve(_ change: RemoteChange, with action: RemoteChangeAction) { choices.resolve(change, with: action) }
+#if DEBUG
+    var choiceRecordReadsForTesting: Int { choices.readsForTesting }
 #endif
 }

@@ -5,7 +5,7 @@ import Crypto
 #endif
 #if canImport(Darwin)
 import Darwin
-#else
+#elseif canImport(Glibc)
 import Glibc
 #endif
 import Foundation
@@ -36,7 +36,8 @@ struct FileStoreTests {
         #expect(try Data(contentsOf: root.appending(path: conflict.value)) == bytes)
     }
 
-    @Test func trashRefusesAReplacedRootWithoutTouchingEitherFile() async throws {
+    @Test(.disabled(if: onWindows, "the store holds its root there: nobody can replace it"))
+    func trashRefusesAReplacedRootWithoutTouchingEitherFile() async throws {
         let container = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: container) }
         let root = container.appending(path: "Sync")
@@ -56,7 +57,8 @@ struct FileStoreTests {
         #expect(try Data(contentsOf: root.appending(path: path.value)) == Data("unrelated".utf8))
     }
 
-    @Test(arguments: ["success", "failure", "edit", "replace-parent", "replace-root"])
+    @Test(.disabled(if: onWindows, "there the file goes to the bin from its own place: see WindowsReplacementTrashTests"),
+          arguments: ["success", "failure", "edit", "replace-parent", "replace-root"])
     func trashStagesOnlyThePinnedFileAndPreservesConcurrentChanges(_ mode: String) async throws {
         let container = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: container) }
@@ -215,12 +217,14 @@ struct FileStoreTests {
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: ".BEEPBAR").path))
     }
 
+    #if !os(Windows) // there the match reads the folder itself: see WindowsFileStoreTests
     @Test func migrationPathEntryMatchingBlocksCaseAndUnicodeAliases() {
         #expect(FileStore.migrationDirectoryEntryMatch("Lectures", entries: ["LECTURES"]) == .differentSpelling)
         #expect(FileStore.migrationDirectoryEntryMatch("é", entries: ["e\u{301}"]) == .differentSpelling)
         #expect(FileStore.migrationDirectoryEntryMatch("Lectures", entries: ["Lectures", "LECTURES"]) == .ambiguous)
         #expect(FileStore.migrationDirectoryEntryMatch("Lectures", entries: ["Other"]) == .missing)
     }
+    #endif
 
     @Test func migrationDestinationTreatsSymlinkParentAsOccupied() async throws {
         let root = try temporaryRoot()
@@ -288,7 +292,7 @@ struct FileStoreTests {
         try handle.write(contentsOf: Data("edited".utf8))
         try handle.close()
 
-        await #expect(throws: FileStoreError.localChanged) {
+        await #expect(throws: onWindows ? FileStoreError.unsupported : .localChanged) {
             try await store.swapRegularFiles(first, expected: firstSnapshot, with: second, expected: secondSnapshot)
         }
         #expect(try String(contentsOf: firstURL, encoding: .utf8) == "first")

@@ -719,6 +719,20 @@ struct WindowsReplacementTrashTests {
         defer { try? fixture.run("icacls", [target, "/reset"]) }
         #expect(try await store.openableFileState(file) == .unreadable)
     }
+
+    /// Files in a folder that cannot be opened are not deleted files: the check fails as a whole,
+    /// and the run downloads nothing over them.
+    @Test func filesInAFolderThatCannotBeOpenedAreNotMissing() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let open = try RelativePath("Open/x.pdf"), locked = try RelativePath("Locked/x.pdf")
+        for path in [open, locked] { try fixture.write("pdf", at: path) }
+        let store = try FileStore(root: fixture.root)
+        let folder = fixture.url(locked).deletingLastPathComponent().path
+        try fixture.run("icacls", [folder, "/deny", "*S-1-1-0:(OI)(CI)(F)"])
+        defer { try? fixture.run("icacls", [folder, "/reset"]) }
+        await #expect(throws: FileStoreError.ioFailure) { _ = try await store.existingRegularFiles([open, locked]) }
+    }
 }
 
 private final class Counter: @unchecked Sendable {

@@ -266,6 +266,14 @@ struct ReadModelContractTests {
         #expect(progress(.cancelling).contains("\"progress\":null"))
     }
 
+    /// The engine's tour is the one of Windows.
+    @Test func tourDoesNotSpeakOfTheMac() {
+        for language in [AppLanguage.italian, .english] {
+            let json = ReadModels.build(.tour, snapshot: Fx.snapshot(language: language))!.compact()
+            for word in ["Mac", "⌘", "Quick Look", "Trash", "Finder", "menu bar", "barra dei menu"] { #expect(!json.contains(word), "\(word)") }
+        }
+    }
+
     @Test func tourCarriesSemanticTargetsAndNoGeometry() {
         let json = ReadModels.build(.tour, snapshot: Fx.snapshot())!.compact()
         #expect(json.contains("\"phases\":[{\"target\":\"tray.icon\"") && json.contains("\"target\":\"sidebar.courses\""))

@@ -188,6 +188,21 @@ extension EngineCoursesTests {
         #expect(engine.snapshot().courses.rootError == nil)
     }
 
+    /// A folder the platform refuses says why, and the one in use stays.
+    @Test(arguments: RootRefusal.allCases)
+    func aRefusedFolderSaysWhy(_ refusal: RootRefusal) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let picked = install.root.path + "-refused"
+        install.access.refuse(picked, as: refusal)
+        let (engine, recorder) = await launch(install, withAccess: true)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
+        _ = engine.submit(.setRoot(picked))
+        await until(engine, recorder) { $0.courses.rootError == refusal.message }
+        #expect(engine.snapshot().settings.rootPath == install.root.path)
+    }
+
     /// A newer `.setRoot` wins over an older one still resolving: the older never reaches the settings.
     /// Removing the `rootSerial` check in `finishSetRoot` makes this fail (rootEpoch 2, A in settings).
     @Test func theNewestRootWinsOverAnOlderOneStillResolving() async throws {

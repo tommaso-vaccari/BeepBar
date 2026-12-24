@@ -45,7 +45,7 @@ private final class FakeWebexTransport: WebexHTTPTransport {
 }
 
 /// One session over one fake page, with a clock the test moves.
-@MainActor private struct Harness {
+@PageActor private struct Harness {
     let page = FakeScriptedPage()
     let clock = FakeClock(now: Date(timeIntervalSinceReferenceDate: 0))
     let log = FakeEngineLog()
@@ -82,7 +82,7 @@ private final class FakeWebexTransport: WebexHTTPTransport {
 }
 
 /// The recordings flow over the scripted-page seam: what both hosts get, without a browser.
-@MainActor @Suite struct EngineRecmanSessionTests {
+@PageActor @Suite struct EngineRecmanSessionTests {
     @Test func listingEntersSearchesAndTurnsEveryPage() async throws {
         let harness = Harness()
         harness.serveArchive(pages: [results(ids: ["a1", "a2"], total: 3, hasNext: true), results(ids: ["a3"], total: 3, hasNext: false)])
@@ -171,7 +171,7 @@ private final class FakeWebexTransport: WebexHTTPTransport {
 
     @Test(.timeLimit(.minutes(1))) func aScriptThatNeverAnswersEndsAtItsTimeoutAndItsLateAnswerIsDropped() async throws {
         let harness = Harness()
-        var late: (@MainActor (String?) -> Void)?
+        var late: (@PageActor (String?) -> Void)?
         harness.page.onRun = { _, _, answer in late = answer }
         await harness.session.open(cookies: [])
         let script = Task { try await harness.session.runScript(PageScript("never")) }

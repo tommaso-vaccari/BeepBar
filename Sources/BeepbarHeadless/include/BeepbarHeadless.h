@@ -315,8 +315,8 @@ int32_t beepbar_recordings_find_link(beepbar_engine_t engine, const char *lesson
 /* The page with SETTINGS' `recordings.email` and `recordings.sessionExpiresAt` has appeared: they are read, and an
    address nobody has given is asked of WeBeep, once. */
 int32_t beepbar_recordings_show_account(beepbar_engine_t engine);
-/* The Polimi address for the Webex sign-in. NULL or blank removes it, for good. INVALID_ARGUMENT: not
-   name@mail.polimi.it or name@polimi.it. Personal data: never log it. */
+/* The Polimi address for the Webex sign-in. NULL or blank removes it, until the user signs out or
+   switches the recordings off. INVALID_ARGUMENT: not name@mail.polimi.it or name@polimi.it. Personal data: never log it. */
 int32_t beepbar_recordings_set_email(beepbar_engine_t engine, const char *email);
 /* What this account has seen, its progress and places, the Watchlist and the added lessons. The files, the Polimi
    session and the address stay. Also with the recordings off. Not undoable: the host asks first. */

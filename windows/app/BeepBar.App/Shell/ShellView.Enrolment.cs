@@ -35,13 +35,17 @@ internal sealed partial class ShellView
         PasswordBox? key = null;
         if (asked.KeyRequired)
         {
-            key = new PasswordBox { PlaceholderText = _text("EnrolKey") };
+            key = new PasswordBox { PlaceholderText = _text("EnrolKey"), MaxLength = 341 }; // the engine takes 1024 bytes, and a character is at most three
             AutomationProperties.SetName(key, key.PlaceholderText);
             key.PasswordChanged += (_, _) => dialog.IsPrimaryButtonEnabled = asked.CanConfirm(key.Password);
             dialog.IsPrimaryButtonEnabled = false;
             content.Children.Add(key);
         }
-        dialog.PrimaryButtonClick += (_, _) => _enrolment.Answer(asked.Id, confirmed: true, key?.Password);
+        dialog.PrimaryButtonClick += (_, args) =>
+        {
+            _enrolment.Answer(asked.Id, confirmed: true, key?.Password);
+            args.Cancel = _enrolment.Dialog?.Id == asked.Id; // not taken: the answer can be given again
+        };
         // «Annulla» and Esc. After an answer, or when the engine withdrew the question, the session ignores it.
         dialog.Closing += (_, args) => { if (args.Result == ContentDialogResult.None) _enrolment.Answer(asked.Id, confirmed: false); };
         dialog.Opened += (_, _) => _enrolment.Seen(asked.Id);

@@ -11,11 +11,11 @@ public sealed class EnrolmentSessionTests : IDisposable
     private readonly List<string> _sent = [];
     private readonly Engine _engine;
     private EnrolmentSession _session;
-    private int _summoned, _changes;
+    private int _summoned, _changes, _status = Status.Ok;
 
     public EnrolmentSessionTests()
     {
-        var native = new FixtureNative(new Dictionary<(int, long), string>()) { Folders = (name, arguments) => { _sent.Add($"{name}({string.Join(", ", arguments.Select(argument => argument ?? "null"))})"); return Status.Ok; } };
+        var native = new FixtureNative(new Dictionary<(int, long), string>()) { Folders = (name, arguments) => { _sent.Add($"{name}({string.Join(", ", arguments.Select(argument => argument ?? "null"))})"); return _status; } };
         _engine = Engine.Create(native, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
         _session = Speaking("it");
     }
@@ -112,6 +112,29 @@ public sealed class EnrolmentSessionTests : IDisposable
         Assert.NotNull(_session.Dialog);
         _session.Answer("a", confirmed: true, " chiàve ");
         Assert.Equal(["EnrolmentAnswer(a, True,  chiàve )"], _sent);
+    }
+
+    [Fact]
+    public void A_yes_that_the_engine_does_not_take_leaves_the_question()
+    {
+        _status = Status.InvalidArgument;
+        _session.Received(Request);
+        _session.Answer("a", confirmed: true);
+        Assert.Equal("a", _session.Dialog?.Id);
+        Assert.Single(_sent); // nothing is tried again by itself
+        _status = Status.Ok;
+        _session.Answer("a", confirmed: true);
+        Assert.Null(_session.Dialog);
+        Assert.Equal(2, _sent.Count);
+
+        _status = Status.State;
+        _session.Received(Request with { Id = "b" });
+        _session.Answer("b", confirmed: true);
+        _session.Received(null); // the engine no longer has it
+        Assert.Null(_session.Dialog);
+        _session.Received(Request with { Id = "c" });
+        _session.Answer("c", confirmed: false); // a no needs nobody's leave
+        Assert.Null(_session.Dialog);
     }
 
     [Fact]

@@ -51,9 +51,10 @@ internal sealed class EnrolmentSession(Func<Engine?> engine, Func<string, string
     public void Answer(string id, bool confirmed, string? key = null)
     {
         if (Dialog is not { } open || open.Id != id || (confirmed && !open.CanConfirm(key))) return;
+        int status = engine()?.AnswerEnrolment(id, confirmed, confirmed && open.KeyRequired ? key : null) ?? Status.State;
+        if (confirmed && status != Status.Ok) return; // the engine still has it, and says when it no longer does
         _answered = id;
         Dialog = null;
-        engine()?.AnswerEnrolment(id, confirmed, confirmed && open.KeyRequired ? key : null);
         Changed?.Invoke();
     }
 

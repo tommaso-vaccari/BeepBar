@@ -644,7 +644,7 @@ public sealed class SettingsSessionTests : IDisposable
     [InlineData("2026-12-10T09:43:00Z", SettingsRecordingsAccess.Ready, false, "connected_726f71")]
     [InlineData("2026-12-10T09:42:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOther 7")]
     [InlineData("2026-12-03T09:43:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOne 1")]
-    [InlineData("2026-12-02T09:44:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresOther 0")]
+    [InlineData("2026-12-02T09:44:00Z", SettingsRecordingsAccess.Ready, true, "SettingsSessionExpiresToday")]
     [InlineData("2026-12-02T09:43:00Z", SettingsRecordingsAccess.NeedsSignIn, false, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
     [InlineData("2026-11-30T09:43:00Z", SettingsRecordingsAccess.NeedsSignIn, false, "polimi_sign_in_needed_lessons_stay_but_to_play_t_1bad45")]
     public void The_end_of_the_polimi_session_is_said_in_the_last_week(string end, SettingsRecordingsAccess access, bool expiring, string says)
@@ -739,7 +739,11 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.Equal((true, "SettingsStudyDataLocal"), (Shown.Polimi.CanForget, Shown.Polimi.ForgetDetail));
         _folders.Clear();
         session.ForgetStudyData();
-        Assert.Equal("RecordingsForgetStudyData()", Assert.Single(_folders));
+        Assert.Equal(["RecordingsForgetStudyData()", "RecordingsRefresh(0, False)"], _folders);
+        _folders.Clear();
+        _native.Folders = (name, _) => { _folders.Add(name); return Status.State; };
+        session.ForgetStudyData();
+        Assert.Equal("RecordingsForgetStudyData", Assert.Single(_folders));
     }
 
     [Fact]

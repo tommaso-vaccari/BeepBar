@@ -409,6 +409,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         return new(recordings.IsEnabled, canChange, Text(canChange ? "needs_the_polimi_sign_in_see_account_without_it_33b2d4" : "connect_your_webeep_account_first_65f379"), access,
             access switch
             {
+                SettingsRecordingsAccess.Ready when days == 0 => Text("SettingsSessionExpiresToday"),
                 SettingsRecordingsAccess.Ready when days is { } n => text.Format(n == 1 ? "SettingsSessionExpiresOne" : "SettingsSessionExpiresOther", n),
                 SettingsRecordingsAccess.Ready => Text("connected_726f71"),
                 SettingsRecordingsAccess.SigningIn => Text("signing_in_to_polimi_88d6d7"),
@@ -459,8 +460,11 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         Refresh();
     }
 
-    /// <summary>The user said yes. No page with lessons is on screen here: the next one asks for its own.</summary>
-    public void ForgetStudyData() => engine()?.ForgetStudyData();
+    /// <summary>The user said yes. Home and Watchlist do not ask for the lists when they appear: they are asked for here.</summary>
+    public void ForgetStudyData()
+    {
+        if (engine() is { } live && live.ForgetStudyData() == Status.Ok) live.RefreshRecordings(0, force: false);
+    }
 
     private SettingsAccount ReadAccount()
     {

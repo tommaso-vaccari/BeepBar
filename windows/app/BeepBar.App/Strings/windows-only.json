@@ -760,9 +760,14 @@
     "comment": "Board WinMenuLesson; {0} is the speed"
   },
   "SettingsSessionExpiresOne": {
-    "it": "Scade tra {0} giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "it": "Scade tra {0} giorno. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
     "en": "Expires in {0} day. When it does, lessons stay, but to play them you need to sign in again.",
-    "comment": "{0=days, 1} Mac: SettingsScreen.swift; the Mac pair has an expression and cannot be converted"
+    "comment": "{0=days, 1} Mac: SettingsScreen.swift, which still has the plural form «giorni»"
+  },
+  "SettingsSessionExpiresToday": {
+    "it": "Scade oggi. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires today. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "Less than a day left. The Mac still says «0 giorni» / «0 days»"
   },
   "SettingsSessionExpiresOther": {
     "it": "Scade tra {0} giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",

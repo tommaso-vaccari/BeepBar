@@ -347,8 +347,7 @@ actor CourseMaterialsAcceptedAccountStore {
     /// The provider is invoked only on this actor, never while constructing the controller.
     nonisolated static func installed() -> CourseMaterialsAcceptedAccountStore {
         CourseMaterialsAcceptedAccountStore {
-            let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                                       appropriateFor: nil, create: false)
+            let support = try InstalledData.applicationSupport()
             return WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: support)
         }
     }

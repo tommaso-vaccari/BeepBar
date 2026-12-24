@@ -237,7 +237,7 @@ internal sealed partial class HomePreview
                     Group("Aggiornamenti", Action("BeepBar 2.4", "Ultimo controllo oggi alle 9:00 · sei aggiornato.", "Cerca aggiornamenti…"),
                         Toggle("Installa gli aggiornamenti da solo", null, true));
                     Group("Riga di comando", Action("Comando «beepbar»", "Sincronizza e controlla lo stato da PowerShell: beepbar sync, beepbar status.", "Installa il comando"));
-                    Group("Privacy", Action("Le credenziali restano in Gestione credenziali", "BeepBar parla solo con WeBeep e Polimi. Nessuna statistica d'uso.", "Informativa sulla privacy"),
+                    Group("Privacy", Action("L'accesso resta su questo PC, cifrato da Windows", "BeepBar parla solo con WeBeep e Polimi. Nessuna statistica d'uso.", "Informativa sulla privacy"),
                         Toggle("Sposta anche i file con le tue note", "«I tuoi file» restano comunque dove li hai messi.", false));
                     break;
             }

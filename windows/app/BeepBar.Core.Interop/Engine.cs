@@ -75,6 +75,14 @@ public sealed unsafe class Engine : IDisposable
     public int SignOut() => _disposed ? Status.State : _native.AccountSignOut(_handle.DangerousGetHandle());
     /// <summary>Asks for another courses folder. E_BUSY while a sync runs. SETTINGS shows the folder once it is adopted, COURSES why it was not.</summary>
     public int SetRoot(string absolutePath) => _disposed ? Status.State : _native.RootSet(_handle.DangerousGetHandle(), absolutePath);
+    /// <summary>Reads the list of courses again. COURSES shows it, or why it could not be read.</summary>
+    public int RefreshCourses() => _disposed ? Status.State : _native.CourseRefresh(_handle.DangerousGetHandle());
+    /// <summary>SETTINGS shows the new value.</summary>
+    public int Set(EngineSetting setting, int value) => _disposed ? Status.State : _native.SettingsSet(_handle.DangerousGetHandle(), setting, value);
+    /// <summary>The Moodle site to sign in to. The engine refuses it while an account is connected.</summary>
+    public int SetMoodleSite(string site) => _disposed ? Status.State : _native.SettingsSetMoodleSite(_handle.DangerousGetHandle(), site);
+    /// <summary>«it» or «en». After the SETTINGS event every model has other texts.</summary>
+    public int SetLanguage(string language) => _disposed ? Status.State : _native.SettingsSetLanguage(_handle.DangerousGetHandle(), language);
     /// <summary>Every pending notification up to this id has been handed to Windows. The engine drops them.</summary>
     public int AcknowledgeNotifications(long upToId) => _disposed ? Status.State : _native.EngineNotificationsAck(_handle.DangerousGetHandle(), upToId);
     /// <summary>Starts a manual sync of every course (BEEPBAR_SCOPE_ALL).</summary>
@@ -104,6 +112,33 @@ public sealed unsafe class Engine : IDisposable
     public int HostTick() => _disposed ? Status.State : _native.EngineHostTick(_handle.DangerousGetHandle());
     public int SetNetwork(bool reachable, bool metered) => _disposed ? Status.State : _native.EngineSetNetwork(_handle.DangerousGetHandle(), reachable, metered);
     public int SetPower(bool lowPower) => _disposed ? Status.State : _native.EngineSetPower(_handle.DangerousGetHandle(), lowPower);
+
+    /// <summary>
+    /// Runs one command of the agent CLI. On <see cref="Status.Ok"/>, <paramref name="completion"/> gets the exit code
+    /// and the JSON document exactly once, on a Core thread: it must not block or call the engine. Disposing the engine
+    /// completes the commands in flight as cancelled before it returns.
+    /// </summary>
+    public int ExecuteCli(string argumentsJson, Action<int, string> completion)
+    {
+        if (_disposed) return Status.State;
+        var context = GCHandle.Alloc(completion);
+        int status = _native.CliExecute(_handle.DangerousGetHandle(), argumentsJson, &OnCliAnswer, GCHandle.ToIntPtr(context));
+        if (status != Status.Ok) context.Free();
+        return status;
+    }
+
+    [UnmanagedCallersOnly]
+    private static void OnCliAnswer(nint context, int exitCode, nint json)
+    {
+        try
+        {
+            var handle = GCHandle.FromIntPtr(context);
+            var completion = (Action<int, string>)handle.Target!;
+            handle.Free();
+            completion(exitCode, Marshal.PtrToStringUTF8(json) ?? "{}"); // the buffer is the Core's, valid only here
+        }
+        catch { /* an exception must not cross into native code */ }
+    }
 
     public int RequestShutdown() => _disposed ? Status.State : _native.EngineRequestShutdown(_handle.DangerousGetHandle());
 

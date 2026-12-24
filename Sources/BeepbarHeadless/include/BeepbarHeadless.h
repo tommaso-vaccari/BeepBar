@@ -21,8 +21,8 @@ extern "C" {
 /* major << 16 | minor. Minor adds functions or states; major breaks existing ones.
    Major 0 is the preview and promises no stability between minors.
    0.2 since #463 slice 1: this value and @_cdecl("beepbar_abi_version") in Headless.swift
-   change together, in the same PR as the first 0.2 export. */
-#define BEEPBAR_ABI_VERSION ((0u << 16) | 2u)
+   change together, in the same PR as the first 0.2 export. 0.3 adds the agent CLI (#595). */
+#define BEEPBAR_ABI_VERSION ((0u << 16) | 3u)
 uint32_t beepbar_abi_version(void);
 
 typedef void *beepbar_sync_t;
@@ -164,7 +164,10 @@ int32_t beepbar_course_rename_folder(beepbar_engine_t engine, int64_t course_id,
 /* Spec name beepbar_sync_start/cancel collides with 0.1 beepbar_sync_start/cancel(beepbar_sync_t):
    C has no overloading. Decided names (owner, PR #521); the 0.1 sync exports retire after
    the remaining 0.1 consumers migrate. */
+/* Async: SYNC_STATUS shows the run; a run that records an end also sends BEEPBAR_EVENT_RUN_ENDED.
+   ALL takes course_id 0, COURSE a course_id > 0. E_STATE without a sync folder. */
 int32_t beepbar_engine_sync_start(beepbar_engine_t engine, int32_t scope, int64_t course_id);
+/* With no run: OK, and nothing changes. */
 int32_t beepbar_engine_sync_cancel(beepbar_engine_t engine);
 /* option: index into that choice's options array in PENDING_CHOICES. */
 int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, int32_t option);
@@ -176,19 +179,41 @@ int32_t beepbar_choice_resolve(beepbar_engine_t engine, const char *choice_id, i
 int32_t beepbar_engine_notifications_ack(beepbar_engine_t engine, int64_t up_to_id);
 
 /* Engine settings (#454). Per-UI visual settings are not in the ABI. Booleans are int32_t 0/1;
-   other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set. */
+   other values return E_INVALID_ARGUMENT. Root path: beepbar_root_set.
+   Async: SETTINGS shows the new value, and BEEPBAR_EVENT_SETTINGS is sent only if it changed.
+   The two auto sync setters are E_BUSY while a sync runs. */
 int32_t beepbar_settings_set_language(beepbar_engine_t engine, const char *language); /* "it" | "en" */
 int32_t beepbar_settings_set_auto_sync_enabled(beepbar_engine_t engine, int32_t enabled);
 /* 30, 60, 120, 240 or 480 (stored as seconds, as 4.0.x). */
 int32_t beepbar_settings_set_auto_sync_interval(beepbar_engine_t engine, int32_t minutes);
 int32_t beepbar_settings_set_data_saver(beepbar_engine_t engine, int32_t enabled);
 int32_t beepbar_settings_set_notifications_enabled(beepbar_engine_t engine, int32_t enabled);
-/* MoodleSite.id ("polimi", "unipd-stem", ...); E_STATE while an account is stored. */
+/* MoodleSite.id ("polimi", "unipd-stem", ...). E_STATE while an account is stored; E_BUSY while a sync
+   runs or a root change is pending. */
 int32_t beepbar_settings_set_moodle_site(beepbar_engine_t engine, const char *site);
 int32_t beepbar_settings_set_onboarding_completed(beepbar_engine_t engine, int32_t completed);
+/* 0.3. "Allow agents", off by default. Only this changes it; no agent CLI command does. */
+int32_t beepbar_settings_set_agent_access(beepbar_engine_t engine, int32_t enabled);
+
+/* 0.3. Agent CLI (#595): runs one command. argv_json is a JSON array of strings, the arguments after
+   the program name. OK means accepted: callback is then called exactly once, on a Core thread, with
+   the process exit code and the JSON document to print. The string is valid only during the callback.
+   At most 16 commands are in flight; the ones above answer "busy". A command still in flight at
+   request_shutdown or destroy answers "cancelled", and destroy returns only after every callback has.
+   The callback must not call any beepbar_* function and must not wait for the shell's thread.
+   E_INVALID_ARGUMENT (NULL or malformed UTF-8) and E_STATE (after shutdown, inside a callback) call
+   nothing. Confirming an operation is not possible through this function. */
+typedef void (*beepbar_cli_callback_t)(void *context, int32_t exit_code, const char *json);
+int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json, beepbar_cli_callback_t callback,
+                            void *context);
 
 /* Host: the engine owns scheduling policy; the host owns the timer and the OS signals. */
+/* The host's timer fired. E_STATE when no automatic schedule is wanted. A tick that finds an automatic
+ * run going returns OK and does nothing. */
 int32_t beepbar_host_tick(beepbar_engine_t engine);
+/* What the host sees, in place when the call returns: send the first network report before the first
+ * tick. Each argument is 0 or 1. Before a report the network is reachable and unmetered and low-power
+ * mode is off. A network report can start a run that was waiting for it. */
 int32_t beepbar_host_set_network(beepbar_engine_t engine, int32_t reachable, int32_t metered);
 int32_t beepbar_host_set_power(beepbar_engine_t engine, int32_t low_power);
 #ifdef __cplusplus

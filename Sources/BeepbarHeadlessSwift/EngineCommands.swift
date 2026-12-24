@@ -6,13 +6,13 @@
 import BeepbarEngine
 import Foundation
 
-private func submit(_ command: EngineCommand, to engine: UnsafeMutableRawPointer?) -> Int32 {
+func submit(_ command: EngineCommand, to engine: UnsafeMutableRawPointer?) -> Int32 {
     submit(to: engine) { command }
 }
 
 /// For commands with arguments of their own: `command` runs after the handle checks, and nil means one
 /// was invalid. Nothing here logs: an argument can carry a token.
-private func submit(to engine: UnsafeMutableRawPointer?, _ command: () -> EngineCommand?) -> Int32 {
+func submit(to engine: UnsafeMutableRawPointer?, _ command: () -> EngineCommand?) -> Int32 {
     guard let handle = engineHandle(engine) else { return EngineStatus.invalidArgument.rawValue }
     if handle.gate.isInsideCallback() || handle.isShuttingDown { return EngineStatus.state.rawValue }
     guard let command = command() else { return EngineStatus.invalidArgument.rawValue }
@@ -57,10 +57,37 @@ public func beepbarCourseRenameFolder(_ engine: UnsafeMutableRawPointer?, _ cour
 }
 
 /// ABI booleans are exactly 0 or 1.
-private func boolean(_ value: Int32) -> Bool? {
+func boolean(_ value: Int32) -> Bool? {
     switch value {
     case 0: false
     case 1: true
     default: nil
     }
+}
+
+// MARK: Agent access
+
+/// The only way to change "Allow agents": no command of the agent CLI does.
+@_cdecl("beepbar_settings_set_agent_access")
+public func beepbarSettingsSetAgentAccess(_ engine: UnsafeMutableRawPointer?, _ enabled: Int32) -> Int32 {
+    submit(to: engine) { boolean(enabled).map { .updateSettings([.agentAccess($0)]) } }
+}
+
+// MARK: Sync runs
+
+@_cdecl("beepbar_engine_sync_start")
+public func beepbarEngineSyncStart(_ engine: UnsafeMutableRawPointer?, _ scope: Int32, _ courseID: Int64) -> Int32 {
+    submit(to: engine) {
+        // BEEPBAR_SCOPE_ALL takes no course; BEEPBAR_SCOPE_COURSE takes one.
+        switch (scope, courseID) {
+        case (0, 0): .startSync(.all)
+        case (1, 1...): .startSync(.course(courseID))
+        default: nil
+        }
+    }
+}
+
+@_cdecl("beepbar_engine_sync_cancel")
+public func beepbarEngineSyncCancel(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.cancelSync, to: engine)
 }

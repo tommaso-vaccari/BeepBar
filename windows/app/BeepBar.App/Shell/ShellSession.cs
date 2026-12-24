@@ -19,6 +19,8 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
     private bool _open;
 
     public event Action<ShellContent>? Changed;
+    /// <summary>The page asked for, also when only the engine can show it.</summary>
+    public ShellPage Page => _router.Page;
 
     public void Open()
     {

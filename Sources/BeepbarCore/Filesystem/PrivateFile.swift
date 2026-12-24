@@ -51,11 +51,15 @@ public enum PrivateFile {
     /// Replaces the file at `destination` with `data`, through a private temporary file named
     /// `temporaryName` in the same folder (see the type's comment).
     public static func replace(_ destination: URL, with data: Data, temporaryName: String) throws {
+        try replace(destination, with: data, temporaryName: temporaryName, durability: .durable)
+    }
+
+    package static func replace(_ destination: URL, with data: Data, temporaryName: String, durability: StoreDurability) throws {
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(temporaryName)
         let file = try create(temporary)
         do {
             try data.withUnsafeBytes { try write($0, to: file) }
-            try flush(file)
+            if durability == .durable { try flush(file) }
             close(file)
         } catch {
             close(file)

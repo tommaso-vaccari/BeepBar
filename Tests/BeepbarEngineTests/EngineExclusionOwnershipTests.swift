@@ -93,8 +93,11 @@ struct EngineExclusionOwnershipTests {
         await s.signOut()
         await s.h.run(.updateSettings([.moodleSite(MoodleSite.site(id: nil).id)]))
         await s.signIn("A2", user: 1)
-        // The change of site cleared the selection, not the folder's records.
-        await s.h.run(.setCourseEnabled(id: 1, enabled: true))
+        // The change of site turned the courses off, not the exclusions: chosen again, over a confirmed list.
+        #expect(try await s.exclusions(s.h.install.rootID) == [s.remoteID])
+        #expect(await s.h.run(.refreshCourses) == .ok)
+        await s.h.until { $0.courses.freshness == .current && !$0.courses.isLoading }
+        #expect(await s.h.run(.setCourseEnabled(id: 1, enabled: true)) == .ok)
         await s.h.engine.awaitScopeWrites()
         try await s.runLeavesItExcluded(version: 2)
         #expect(try Data(contentsOf: s.acceptedFile) == s.accepted)

@@ -13,16 +13,29 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         Title = "BeepBar";
-        Content = shell;
-        shell.Attach(this);
+        Show(shell);
         AppWindow.SetIcon("Assets/AppIcon/BeepBar.ico");
         Place(this, 1328, 808);
-        shell.Loaded += (_, _) =>
-        {
-            LimitSize(shell.XamlRoot.RasterizationScale);
-            shell.XamlRoot.Changed += (root, _) => LimitSize(root.RasterizationScale);
-        };
         Activated += OnFirstActivated;
+    }
+
+    /// <summary>In another language everything in the window is made again.</summary>
+    internal void Show(ShellView shell)
+    {
+        Content = shell;
+        shell.Attach(this);
+        if (!_isLimited) shell.Loaded += Limit;
+    }
+
+    private bool _isLimited;
+
+    private void Limit(object sender, RoutedEventArgs e)
+    {
+        var shell = (ShellView)sender;
+        shell.Loaded -= Limit;
+        _isLimited = true;
+        LimitSize(shell.XamlRoot.RasterizationScale);
+        shell.XamlRoot.Changed += (root, _) => LimitSize(root.RasterizationScale);
     }
 
     /// <summary>That size, smaller on a small screen, in the middle of it.</summary>

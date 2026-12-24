@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -8,9 +9,9 @@ using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Win32;
-using Microsoft.Windows.ApplicationModel.Resources;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -21,7 +22,7 @@ namespace BeepBar.App;
 internal sealed partial class AppHost
 {
     private readonly DispatcherQueue _queue = DispatcherQueue.GetForCurrentThread();
-    private readonly ResourceLoader _strings = new();
+    private readonly AppText _strings;
     private readonly CrashMarker _marker = new(Path.Combine(DataDirectory, "running.json"));
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
@@ -41,7 +42,11 @@ internal sealed partial class AppHost
     private Action? _recolourPanel;
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
+    private CliServer? _cli;
+    private CliEngine? _commands;
     private MainWindow? _main;
+    private OnboardingWindow? _setup;
+    private OnboardingSession? _onboarding;
     private SignInWindow? _signIn;
     private CrashReport? _crash;
     private bool _quitting;
@@ -81,12 +86,14 @@ internal sealed partial class AppHost
 
         _hostWindow.CloseRequested += Quit;
         _hostWindow.SessionEnding += EndSession;
+        _hostWindow.Resumed += Updater.Resumed;
         _hostWindow.Resumed += () => { if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.Resumed(); };
 
+        _look = ShellPreferences.Load(LookFile);
+        _strings = new AppText(_look.Language ?? AppText.OfWindows);
         _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
-        _look = ShellPreferences.Load(LookFile);
-        Look.Use(_look.Palette);
+        Look.Use(_look.Palette, _look.Custom);
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
             () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide);
@@ -103,7 +110,7 @@ internal sealed partial class AppHost
         if (!background) OpenWindow();
 #if !DEBUG
         // As on the Mac, a development build never updates itself.
-        Updater.Start(Version, installer => _queue.TryEnqueue(() => Install(installer)));
+        Updater.Start(Version, _strings.Language, _look.ChecksForUpdates, installer => _queue.TryEnqueue(() => Install(installer)));
 #endif
         if (Environment.CommandLine.Contains(UpdateHelper.FailedArgument, StringComparison.Ordinal))
             _queue.TryEnqueue(DispatcherQueuePriority.Low, () => NativeDialog.Error(_strings.GetString("UpdateFailed")));
@@ -117,31 +124,25 @@ internal sealed partial class AppHost
     public void OpenWindow() => OpenWindow(null);
 
     /// <param name="page">The page to show; the open one, or Home in a new window, when null.</param>
-    private void OpenWindow(ShellPage? page)
+    /// <param name="then">What else the click asked for, once the window is there. Not when the first run comes in between.</param>
+    private void OpenWindow(ShellPage? page, Action? then = null)
     {
         if (_finished) return;
         Program.Launches.Handled();
         // The user started BeepBar while it was quitting: start it again once the engine has let go of its files.
         if (_quitting) { _relaunch = true; return; }
+        if (_setup is not null) { Front(_setup); return; } // whatever was asked for comes after it
+        if (_main is null && !_look.IsSetUp)
+        {
+            // Only the engine knows whether this is the first run. Once it is over, nothing waits here.
+            if (!_engine.IsCompleted) { OpenWhenReady(page, then); return; }
+            var isNeeded = OnboardingSession.IsNeeded(LiveEngine);
+            if (isNeeded == true) { OpenOnboarding(); return; }
+            if (isNeeded == false) EndOnboarding(); // unknown is asked again the next time
+        }
         if (_main is null)
         {
-            _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
-            _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
-            _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
-            _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
-            _settings = new SettingsSession(() => LiveEngine, _strings.GetString, new SettingsHost
-            {
-                Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette),
-                SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, ShowFolder = OpenFolder,
-                OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
-                SignIn = SignIn, PickFolder = PickFolder,
-            }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
-            _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
-            _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
-            var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _strings.GetString, Perform, _look, SetTheme, SetLayout);
-            _shell.Open();
-            _organize.Start();
-            _main = new MainWindow(view);
+            _main = new MainWindow(BuildView());
             _main.Activated += (_, e) =>
             {
                 bool active = e.WindowActivationState != WindowActivationState.Deactivated;
@@ -151,14 +152,106 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { _shell.Close(); _home.Close(); _news.Close(); _course.Close(); _settings.Close(); _organize.Dismiss(); _modules.Close(); (_main, _shell, _home, _news, _course, _settings, _organize, _modules) = (null, null, null, null, null, null, null, null); if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
-            if (_crash is not null) ((FrameworkElement)_main.Content).Loaded += OfferCrashReport;
+            _main.Closed += (_, _) => { CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
-        if (_main.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
-        _main.Activate();
-        SetForegroundWindow(WindowNative.GetWindowHandle(_main));
+        Front(_main);
+        then?.Invoke();
     }
+
+    [MemberNotNull(nameof(_shell), nameof(_home), nameof(_news), nameof(_course), nameof(_settings))]
+    private ShellView BuildView()
+    {
+        _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
+        _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
+        _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
+        _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
+        {
+            Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom),
+            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
+            OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
+            SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
+            OpenWindowsNotifications = () => Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true }),
+            Updates = () => new(Version, Updater.IsRunning, _look.ChecksForUpdates, Updater.LastCheck), CheckForUpdates = Updater.Check, SetAutomaticUpdates = SetAutomaticUpdates,
+        }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
+        _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
+        var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+        _shell.Open();
+        _organize.Start();
+        if (_crash is not null) view.Loaded += OfferCrashReport;
+        return view;
+    }
+
+    private void CloseSessions()
+    {
+        _shell?.Close();
+        _home?.Close();
+        _news?.Close();
+        _course?.Close();
+        _settings?.Close();
+        _organize?.Dismiss();
+        _modules?.Close();
+        (_shell, _home, _news, _course, _settings, _organize, _modules) = (null, null, null, null, null, null, null);
+    }
+
+    private static void Front(Window window)
+    {
+        if (window.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter) presenter.Restore();
+        window.Activate();
+        SetForegroundWindow(WindowNative.GetWindowHandle(window));
+    }
+
+    private async void OpenWhenReady(ShellPage? page, Action? then)
+    {
+        await Task.WhenAny(_engine);
+        _queue.TryEnqueue(() => { if (!_quitting) OpenWindow(page, then); });
+    }
+
+    // ----- First run -----
+
+    private void OpenOnboarding()
+    {
+        _onboarding = new OnboardingSession(() => LiveEngine, (key, values) => values.Length == 0 ? _strings.GetString(key) : _texts.Format(key, values), new OnboardingHost
+        {
+            PickFolder = PickFolder, HasFiles = HasFiles, SignIn = SignIn, LeaveSignIn = () => _signIn?.Close(),
+            // Not inside the click of a button that goes away with its window.
+            Done = () => _queue.TryEnqueue(() =>
+            {
+                if (_quitting) return;
+                EndOnboarding();
+                var setup = _setup;
+                _setup = null;
+                OpenWindow(); // first, or closing the last window would end BeepBar
+                setup?.Close();
+            }),
+        }, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+        _setup = new OnboardingWindow(new OnboardingView(_onboarding, _strings.GetString) { RequestedTheme = _look.Theme.ToElementTheme() });
+        _setup.Closed += (_, _) =>
+        {
+            _onboarding?.Close();
+            bool isOver = _setup is null;
+            (_setup, _onboarding) = (null, null);
+            if (isOver) return;
+            // As with the main window: without an icon in the notification area nothing would be left to click.
+            if (_tray.IsVisible) ReleaseMemory(); else Quit();
+        };
+        Front(_setup);
+    }
+
+    private void EndOnboarding()
+    {
+        _look = _look with { IsSetUp = true };
+        _look.Save(LookFile);
+    }
+
+    /// <summary>Off the UI thread: the folder may be on a drive that is slow to answer.</summary>
+    private static Task<bool> HasFiles(string folder) => Task.Run(() =>
+    {
+        try { return Directory.EnumerateFileSystemEntries(folder).Any(entry => Path.GetFileName(entry) is not "desktop.ini"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; } // the engine says what is wrong with it
+    });
 
     /// <summary>
     /// WinUI stays loaded once a window has been shown: about 80 MB for an app that shows nothing (B2 allows 60). Windows
@@ -166,7 +259,7 @@ internal sealed partial class AppHost
     /// </summary>
     private void ReleaseMemory() => _queue.TryEnqueue(DispatcherQueuePriority.Low, () =>
     {
-        if (_main is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
+        if (Current is null && !_tray.IsPanelOpen && !_quitting) _ = SetProcessWorkingSetSize(-1, -1, -1); // this process, no limits
     });
 
     private Engine? LiveEngine => !_quitting && _engine is { IsCompletedSuccessfully: true, Result: { } engine } ? engine.Engine : null;
@@ -195,23 +288,18 @@ internal sealed partial class AppHost
             case PanelCommand.OpenSettings: OpenWindow(new(ShellPageKind.Settings)); return true;
             case PanelCommand.OpenNews: OpenWindow(new(ShellPageKind.News)); return true;
             case PanelCommand.Resolve:
-                OpenWindow(new(ShellPageKind.News));
-                _news?.Show(NewsTab.Resolve);
+                OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.Resolve));
                 return true;
             case PanelCommand.OpenCourse or PanelCommand.OpenCourseFiles: OpenWindow(ShellPage.Course(action.CourseId)); return true;
             case PanelCommand.OpenApp: OpenWindow(); return true;
             // The Core has no command for these yet: BeepBar opens where the user can go on.
             case PanelCommand.Play or PanelCommand.MarkDone: OpenWindow(ShellPage.Course(action.CourseId)); return false;
             case PanelCommand.SignInWeBeep:
-                OpenWindow(new(ShellPageKind.Settings));
-                _settings?.Show(SettingsTab.Account);
-                _settings?.SignIn();
+                OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.Account); _settings?.SignIn(); });
                 return true;
             case PanelCommand.ChooseFolder:
                 if (_quitting) return false;
-                OpenWindow(new(ShellPageKind.Settings));
-                _settings?.Show(SettingsTab.General);
-                _settings?.ChooseFolder();
+                OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.General); _settings?.ChooseFolder(); });
                 return true;
             case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
@@ -226,18 +314,16 @@ internal sealed partial class AppHost
         {
             case NotificationTarget.Conflicts: Perform(new PanelAction(PanelCommand.Resolve)); break;
             case NotificationTarget.Activity:
-                Perform(new PanelAction(PanelCommand.OpenNews));
-                _news?.Show(NewsTab.All); // it may have been left on the choices to make
+                OpenWindow(new(ShellPageKind.News), () => _news?.Show(NewsTab.All)); // it may have been left on the choices to make
                 break;
             case NotificationTarget.Recordings: OpenWindow(new(ShellPageKind.Watchlist)); break;
-            case NotificationTarget.SignIn: SignInAgain(); break;
+            case NotificationTarget.SignIn: OpenWindow(new(ShellPageKind.Settings), SignInAgain); break;
             default: OpenWindow(new(ShellPageKind.Home)); break;
         }
     }
 
     private async void SignInAgain()
     {
-        OpenWindow(new(ShellPageKind.Settings));
         _settings?.Show(SettingsTab.Account);
         await Task.WhenAny(_engine); // the click may have started BeepBar
         // An old notification: signed in since then, there is nothing to sign in to.
@@ -270,14 +356,23 @@ internal sealed partial class AppHost
         if (_signIn is not null) { _signIn.Activate(); return; }
         if (!SignInWindow.IsRuntimeInstalled) { await OfferRuntime(); return; }
         _signIn = new SignInWindow(site, Path.Combine(BrowserFolder, Guid.NewGuid().ToString("N")), _strings.GetString, _look.Theme.ToElementTheme(),
-            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) _settings?.SignInFailed(); }, () => _settings?.SignInFailed());
+            address => { if (LiveEngine?.CompleteLogin(address) != Status.Ok) SignInFailed(); }, SignInFailed);
         _signIn.Closed += (_, _) => _signIn = null;
         _signIn.Activate();
     }
 
+    private void SignInFailed()
+    {
+        _settings?.SignInFailed();
+        _onboarding?.SignInFailed();
+    }
+
+    /// <summary>The window the user is in: never both.</summary>
+    private Window? Current => (Window?)_setup ?? _main;
+
     private async Task OfferRuntime()
     {
-        if (_main?.Content is not FrameworkElement content) return;
+        if (Current?.Content is not FrameworkElement content) return;
         if (!content.IsLoaded) // the panel has just opened the window
         {
             var loaded = new TaskCompletionSource();
@@ -291,7 +386,7 @@ internal sealed partial class AppHost
             PrimaryButtonText = _strings.GetString("SignInRuntimeGet"), CloseButtonText = _strings.GetString("cancel_60cfce"),
         };
         try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Windows.System.Launcher.LaunchUriAsync(new Uri(SignInWindow.RuntimeDownload)); }
-        catch (COMException error) { Debug.WriteLine(error); _settings?.SignInFailed(); } // another dialog is open
+        catch (COMException error) { Debug.WriteLine(error); SignInFailed(); } // another dialog is open
     }
 
     private void SetTheme(ShellTheme theme)
@@ -303,11 +398,51 @@ internal sealed partial class AppHost
         _settings?.Refresh(); // the View menu changes it too
     }
 
+    /// <summary>The language is the engine's setting: chosen here, or already in its data when the app starts.</summary>
+    private void FollowLanguage(EngineHost host)
+    {
+        SettingsModel? settings = null;
+        try { host.Engine.Read(0, out settings); }
+        catch (JsonException error) { Debug.WriteLine(error); }
+        if (settings is null || _quitting) return;
+        string language = settings.Language == SettingsLanguage.It ? "it" : "en";
+        if (language == _strings.Language) return;
+        _strings.Use(language);
+        _look = _look with { Language = language };
+        _look.Save(LookFile);
+        host.ReadTray();
+        _recolourPanel?.Invoke();
+        _signIn?.Speak();
+        if (_main is not null) Rebuild(_main);
+    }
+
+    /// <summary>As on the Mac, the window stays and everything in it is made again, on the same page.</summary>
+    private void Rebuild(MainWindow window)
+    {
+        var (page, tab, news, filter) = (_shell!.Page, _settings!.Tab, _news!.Tab, _news.Filter);
+        CloseSessions();
+        var view = BuildView();
+        _shell.Go(page);
+        _settings.Show(tab);
+        _news.Show(news);
+        _news.SetFilter(filter);
+        window.Show(view);
+        if (page.Kind != ShellPageKind.Settings) return;
+        view.Loaded += (_, _) => (Look.Below(view).OfType<Control>().FirstOrDefault(control => AutomationProperties.GetAutomationId(control) == SettingsView.LanguageId))?.Focus(FocusState.Programmatic);
+    }
+
+    private void SetAutomaticUpdates(bool isAutomatic)
+    {
+        _look = _look with { ChecksForUpdates = isAutomatic };
+        _look.Save(LookFile);
+        Updater.SetAutomatic(isAutomatic);
+    }
+
     private void SetPalette(Palette palette)
     {
         _look = _look with { Palette = palette };
         _look.Save(LookFile);
-        Look.Use(palette);
+        Look.Use(palette, _look.Custom);
         (_main?.Content as ShellView)?.Recolour();
         if (_panelRoot is not { } panel) return;
         panel.RequestedTheme = panel.ActualTheme == ElementTheme.Dark ? ElementTheme.Light : ElementTheme.Dark;
@@ -323,7 +458,7 @@ internal sealed partial class AppHost
 
     private async Task<string?> PickFolder()
     {
-        if (_quitting || _main is not { } window) return null; // the panel can still be clicked while it closes
+        if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
         var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
         return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
     }
@@ -383,13 +518,18 @@ internal sealed partial class AppHost
     {
         if (_quitting) return;
         _quitting = true;
-        bool hadWindow = _main?.AppWindow.IsVisible == true;
+        bool hadWindow = Current?.AppWindow.IsVisible == true;
         _tray.Hide();
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
-        _main?.AppWindow.Hide();
+        Current?.AppWindow.Hide();
         if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
-        try { if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync(); }
+        try
+        {
+            if (await _engine.WaitAsync(EngineHost.DrainLimit) is { } engine) await engine.ShutdownAsync();
+            // After the engine: it has answered "cancelled" to every command, and these answers still go out.
+            if (_cli is not null) await _cli.DisposeAsync();
+        }
         catch (TimeoutException) { Debug.WriteLine("The engine is still starting."); }
         finally { _queue.TryEnqueue(() => Finish(hadWindow)); } // never inside the click or the window event that asked to quit
     }
@@ -399,7 +539,9 @@ internal sealed partial class AppHost
         _quitting = true;
         _ = _delivery?.StopAsync();
         _marker.End(); // first: Windows may end the process while the engine winds down
+        _commands?.Close(); // before this thread is held
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
+        _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
         _queue.TryEnqueue(() => Finish(false)); // the Restart Manager (an update) waits for the process to go
     }
@@ -438,7 +580,7 @@ internal sealed partial class AppHost
     {
         string data = DataDirectory;
         // Used only until the user has chosen a language: the engine's own setting wins.
-        string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "it" ? "it" : "en";
+        string language = AppText.OfWindows;
         string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = data, logDir = Path.Combine(data, "Logs"), language, channel = "stable" });
         var ui = new DispatcherQueueDispatcher(_queue);
         var (engine, status) = await Task.Run(() => (Engine.Create(Native(), ui, TimeProvider.System, config, out int result), result));
@@ -455,7 +597,11 @@ internal sealed partial class AppHost
         var host = new EngineHost(engine, ui, TimeProvider.System);
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
+        // Null when the pipe's name is taken: BeepBar then runs without the CLI.
+        _cli = CliServer.Start(CliWire.PipeName(data), _commands = new CliEngine(host.Engine, ui), TimeProvider.System);
         host.TrayChanged += _tray.Update;
+        FollowLanguage(host);
+        host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
@@ -464,6 +610,7 @@ internal sealed partial class AppHost
         host.Published += kind => _settings?.Published(kind);
         host.Published += kind => _organize?.Published(kind);
         host.Published += kind => _modules?.Published(kind);
+        host.Published += kind => _onboarding?.Published(kind);
         host.ReadTray();
         _delivery = new NotificationDelivery(engine, _notifications.ShowAsync);
         engine.EventReceived += e => { if (NotificationDelivery.Concerns(e.Kind)) _ = _delivery.DeliverAsync(); };

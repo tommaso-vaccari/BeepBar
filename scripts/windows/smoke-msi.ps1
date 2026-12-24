@@ -53,6 +53,9 @@ foreach ($module in 'BeepbarCore.dll', 'swiftCore.dll') {
     Check ($loaded -and $loaded.FileName -eq (Join-Path $install $module)) "$module is loaded from the install folder"
 }
 $null = Wait-Until { (Get-Item $runKey).Property -contains 'BeepBar' } 'the open-at-login item'
+# Agents are not allowed, and BeepBar itself says so: the command crosses the pipe, the app and the Core.
+$answer = ''
+$null = Wait-Until { $script:answer = (& (Join-Path $install 'beepbar-cli.exe') operations) -join ''; $LASTEXITCODE -eq 1 -and $script:answer -match '"agent_access_disabled"' } 'the CLI to be answered'
 
 Write-Host "--- upgrade to $version over the running app"
 Check ((Invoke-Msi /i $Msi 'upgrade') -eq 0) 'upgrade exits 0 (3010 would mean files left for a reboot)'

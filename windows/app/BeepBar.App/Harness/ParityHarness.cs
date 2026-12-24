@@ -76,9 +76,19 @@ internal static partial class ParityHarness
         ["WinSettings"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings)),
         ["WinSettingsAccount"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Account),
+        ["WinSettingsSync"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Sync),
+        ["WinSettingsAdvanced"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Advanced),
         ["WinSettingsAspetto"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
         ["WinSettingsAspettoDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look),
+        ["WinPaletteCustom"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteCustomDark"] = Shell(dark: true, state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Nebbia, "#0B6B63", -.25, Palette.Aurora, .55, .65, .6)),
+        ["WinPaletteCustomWarn"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, draft: new("La mia palette", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico)),
         ["WinSettingsAspettoCarta"] = Shell(state: "WinHome", page: new(ShellPageKind.Settings), tab: SettingsTab.Look, palette: Palette.Carta),
+        ["WinOnboarding1"] = Onboarding(1),
+        ["WinOnboarding2"] = Onboarding(2),
+        ["WinOnboarding3"] = Onboarding(3),
+        ["WinOnboardingDark"] = Onboarding(1, dark: true),
+        ["WinOnboardingRefused"] = Onboarding(2, refused: true),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
         ["WinTray"] = Panel(),
@@ -104,7 +114,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, SettingsTab tab = SettingsTab.General) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -116,14 +126,17 @@ internal static partial class ParityHarness
         // As the app does it, but nothing is written. The boards show the theme of Windows as chosen.
         ShellView? view = null;
         var options = new SettingsOptions(LoginItemStatus.Enabled, true, new(), ShellTheme.System, palette);
-        var settings = new SettingsSession(() => context.Engine, context.Text, new SettingsHost
+        var updates = new UpdateStatus("2.4.0", CanCheck: true, IsAutomatic: true, context.Time.GetUtcNow().AddHours(-1));
+        var settings = new SettingsSession(() => context.Engine, texts, new SettingsHost
         {
             Read = () => options,
             SetLogin = on => { options = options with { Login = on ? LoginItemStatus.Enabled : LoginItemStatus.NotRegistered }; return LoginItemChange.Done; },
             SetPanel = panel => options = options with { Panel = panel },
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
-            SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null),
+            SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
+            SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
+            Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         settings.Show(tab);
         var organize = new OrganizeSession(() => context.Engine, new OrganizeBuilder(texts), (_, _) => { });
@@ -137,6 +150,7 @@ internal static partial class ParityHarness
             _ = view.ShowShortcutsAsync(shown.SetResult);
             return shown.Task;
         };
+        if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
         if (sheet) context.Ready = async () =>
         {
             var shown = new TaskCompletionSource();
@@ -165,6 +179,28 @@ internal static partial class ParityHarness
         ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
         return view;
     }, 1328, 808, dark, state);
+
+    private static Page Onboarding(int step, bool dark = false, bool refused = false) => new(context =>
+    {
+        var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
+        var check = new OnboardingCheck(context);
+        var session = new OnboardingSession(() => context.Engine, (key, values) => values.Length == 0 ? context.Text(key) : texts.Format(key, values), check.Host, @"C:\Users\studente");
+        var view = new OnboardingView(session, context.Text);
+        context.Attach = view.Attach;
+        context.Check = () => check.RunAsync(view, session);
+        context.Ready = async () =>
+        {
+            view.Slides = false;
+            check.Restore(session, isConnected: step == 3);
+            for (int i = 0; i < OnboardingPage.Steps && view.Step != step; i++)
+                if (view.Step < step) session.Next(); else session.Back();
+            if (view.Step != step) throw new InvalidOperationException($"The first run stays at step {view.Step}");
+            if (refused) await check.RefuseAsync(session);
+            await OnboardingCheck.Later();
+        };
+        ((Panel)view.Content).Background = (SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[dark ? "Dark" : "Light"])["BbMicaBrush"];
+        return view;
+    }, OnboardingView.Wide, OnboardingView.High, dark, "WinHome");
 
     private static Page Panel(bool dark = false, string? state = null, bool grid = false, long? expanded = null, PanelProgress progress = PanelProgress.Histogram) => new(context =>
     {

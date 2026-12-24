@@ -59,7 +59,9 @@ import Foundation
     private var inputs: Inputs
     private var mirror: EngineSnapshotMirror?
     private let shutdownReady: AsyncStream<Void>
-    private var stopping: Task<Void, Never>?
+    /// Ends when the engine has shut down; set by the first `stop()`, whatever it returned.
+    private(set) var shutdown: Task<Void, Never>?
+    private var stoppedWithWorkPending = false
 
     /// Reads a few preferences, the token and the account file; opens no database, reads no saved
     /// list and asks the network nothing.
@@ -85,7 +87,7 @@ import Foundation
     func submit(_ command: EngineCommand) -> EngineStatus { engine.submit(command) }
 
     func apply(_ snapshot: EngineSnapshot) {
-        guard stopping == nil else { return }
+        guard shutdown == nil else { return }
         let next = Inputs(snapshot)
         guard next != inputs else { return }
         inputs = next
@@ -96,20 +98,21 @@ import Foundation
     }
 
     /// For `prepareForTermination`: asks the engine to stop and returns at once, with no I/O, lock or
-    /// wait. Commands already accepted still run. The task ends when they have landed and the settings
-    /// are flushed; it needs no main actor, and the quit keeps its own time bound on it.
+    /// wait. `nil` when the engine had nothing pending (`requestShutdown`), so the quit can go on at
+    /// once. Otherwise accepted commands still run, and the task ends when they have landed and the
+    /// settings are flushed; it needs no main actor, and the quit keeps its own time bound on it.
     @discardableResult
-    func stop() -> Task<Void, Never> {
-        if let stopping { return stopping }
-        engine.requestShutdown()
+    func stop() -> Task<Void, Never>? {
+        if let shutdown { return stoppedWithWorkPending ? shutdown : nil }
+        stoppedWithWorkPending = engine.requestShutdown()
         let ready = shutdownReady
         // Keeps the host, and so the observer that hears `.shutdownReady`, alive until then.
         let task = Task.detached { [self] in
             for await _ in ready {}
             withExtendedLifetime(self) {}
         }
-        stopping = task
-        return task
+        shutdown = task
+        return stoppedWithWorkPending ? task : nil
     }
 
     // MARK: Construction

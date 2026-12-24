@@ -38,7 +38,7 @@ final class WindowsNTFSRoot {
     }
 
     /// Extended paths bypass the Win32 MAX_PATH limit before handle-relative traversal starts.
-    private static func rootPath(_ path: String) throws -> String {
+    static func rootPath(_ path: String) throws -> String {
         guard path.utf16.count >= 260 else { return path }
         let native = path.replacingOccurrences(of: "/", with: "\\")
         if native.hasPrefix(#"\\?\"#) { return native }

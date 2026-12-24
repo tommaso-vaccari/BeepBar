@@ -11,6 +11,19 @@ extension FileStore {
     public static func directoryIdentity(atPath path: String) -> DirectoryIdentity? {
         (try? WindowsNTFSRoot(URL(fileURLWithPath: path)))?.rootIdentity()
     }
+
+    public enum RootSupport: Sendable { case supported, notNTFS, cloud, unknown }
+
+    /// Whether the folder at `path` can hold the materials. `unknown` when it cannot be opened.
+    public static func rootSupport(atPath path: String) -> RootSupport {
+        guard let wide = try? WindowsNTFSRoot.rootPath(path) else { return .unknown }
+        return switch Int(beepbar_root_support(Array(wide.utf16) + [0])) {
+        case Int(BEEPBAR_ROOT_SUPPORTED): .supported
+        case Int(BEEPBAR_ROOT_NOT_NTFS): .notNTFS
+        case Int(BEEPBAR_ROOT_CLOUD): .cloud
+        default: .unknown
+        }
+    }
 }
 
 public actor FileStore {

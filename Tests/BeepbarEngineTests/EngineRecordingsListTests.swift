@@ -121,6 +121,36 @@ extension EngineRecordingsTests {
 
     /// Inside a warm window the browser stays on minimize, with its close armed (the engine page tests); past it, a
     /// minimized window drops the idle browser at once.
+    /// Asked for, the mark is saved: closing the window right after does not bring the dot back.
+    @Test func aMarkAsSeenSurvivesTheWindowClosing() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("d", day: 4)]))
+            await ask([1], engine, recorder)
+            #expect(listing(engine)?.seenIDs?.contains("d") == false)
+            #expect(engine.submit(.recordings(.markSeen(courseID: 1))) == .ok)
+            #expect(engine.submit(.recordings(.setPagePresence(.closed))) == .ok)
+            await engine.settleRecordings()
+            let (second, secondRecorder) = await setup.launch()
+            await ask([1], second, secondRecorder)
+            #expect(listing(second)?.seenIDs?.contains("d") == true)
+        }
+    }
+
+    /// Saving what was seen is not an answer of the archive: the failed refresh stays on screen.
+    @Test func markingAsSeenKeepsTheFailureOfTheList() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("d", day: 4)]))
+            await ask([1], engine, recorder)
+            setup.archive.answer(Self.key, .failure(.unrecognized))
+            await ask([1], engine, recorder)
+            #expect(await run(.markSeen(courseID: 1), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(listing(engine)?.seenIDs?.contains("d") == true && listing(engine)?.problem == .unrecognized)
+        }
+    }
+
     @Test func minimizingReleasesTheIdleBrowserAndKeepsTheLists() async throws {
         try await with { setup in
             let (engine, recorder) = await signedIn(setup)

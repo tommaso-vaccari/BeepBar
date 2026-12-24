@@ -6,6 +6,9 @@ import Testing
 extension BeepbarEngine {
     fileprivate var browserClose: Task<Void, Never>? { recordingsRuntime.warm.close }
     fileprivate var heldCandidate: Bool { recordingsRuntime.candidate != nil }
+    fileprivate var heldCookies: [String] { recordingsRuntime.candidate?.cookies.map(\.name) ?? [] }
+    fileprivate var heldSerial: Int? { recordingsRuntime.candidate?.serial }
+    fileprivate func consume(_ serial: Int) { consumeCandidate(serial) }
 }
 
 /// The pages' life, the WeBeep sign-in's cookies, the saved next lecture and the undo of a tick (#488).
@@ -242,6 +245,78 @@ extension EngineRecordingsTests {
             setup.disk.isLocked = false
             await send(.retryStudyDeletion, engine, recorder)
             #expect(!engine.snapshot().recordings.studyDeletionFailed)
+        }
+    }
+
+    // MARK: Asked once, offered late, expired at launch
+
+    /// #148: WeBeep is asked once, also when a Play needs the address while Settings is asking, or after it got none.
+    @Test func theProfileIsAskedOnce() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            setup.archive.profileIsBlank = true
+            let gate = PlainGate()
+            setup.archive.profile = gate
+            setup.archive.clear()
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            await setup.archive.profileAsked.wait()
+            setup.archive.answerStream(.failure(RecmanBrowserError.needsEmail))
+            #expect(engine.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .ok)
+            await setup.archive.wait(for: "stream a")
+            gate.open()
+            await engine.settleRecordings()
+            #expect(setup.archive.seen.filter { $0 == "profile" }.count == 1, "\(setup.archive.seen)")
+        }
+    }
+
+    /// #234: the host makes the browser on its own thread, and cookies can be offered meanwhile: opening it uses up
+    /// only the ones it was given. The hop cannot be held from here, so the rule is checked by itself.
+    @Test func aBrowserUsesUpOnlyTheCookiesItWasGiven() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            await send(.offerSession(cookies: [Self.cookie("FIRST")], owner: owner), engine, recorder)
+            let used = try #require(await engine.heldSerial)
+            await send(.offerSession(cookies: [Self.cookie("SECOND")], owner: owner), engine, recorder)
+            await engine.consume(used)
+            #expect(await engine.heldCookies == ["SECOND"])
+            await engine.consume(used + 1)
+            #expect(await engine.heldCookies == [])
+        }
+    }
+
+    /// #234: the sign-in on screen is left alone; given up, the cookies that arrived meanwhile are tried instead of it.
+    @Test func cookiesOfferedDuringASignInThatIsGivenUpAreTriedNext() async throws {
+        try await with { setup in
+            let gate = PlainGate()
+            setup.archive.holdSignIn(gate)
+            setup.archive.answerSignIn(.failure(CancellationError()))
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await setup.archive.wait(for: "signIn")
+            let waits = engine.snapshot().waitsCompleted
+            #expect(engine.submit(.recordings(.offerSession(cookies: [Self.cookie("WEBEEP")], owner: owner))) == .ok)
+            #expect(engine.submit(.wait(until: .distantPast)) == .ok)
+            while !Task.isCancelled, engine.snapshot().waitsCompleted == waits {
+                await recorder.waitForGeneration(engine.snapshot().generation + 1)
+            }
+            #expect(engine.snapshot().recordings.access == .signingIn)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .ready)
+            await send(.refresh(courseIDs: [1], force: true), engine, recorder)
+            #expect(setup.archive.seen.filter { $0.hasPrefix("open") } == ["open ", "open WEBEEP"], "\(setup.archive.seen)")
+        }
+    }
+
+    /// As 4.0.x at launch, with nobody opening anything.
+    @Test(arguments: [true, false]) func aSessionPastItsEndIsDeletedAfterLaunch(expired: Bool) async throws {
+        try await with { setup in
+            _ = await signedIn(setup)
+            let saved = try #require(setup.session.value)
+            setup.session.expiry = setup.install.fakes.clock.now().addingTimeInterval(expired ? -1 : 60)
+            let (engine, _) = await setup.launch()
+            await engine.settleRecordings()
+            #expect(setup.session.value == (expired ? nil : saved))
         }
     }
 }

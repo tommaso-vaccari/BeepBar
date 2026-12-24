@@ -43,6 +43,9 @@ struct EngineRecordingsTests {
         }
         /// Opens when the WeBeep profile is asked.
         let profileAsked = PlainGate()
+        /// The WeBeep profile has no address.
+        var profileIsBlank: Bool { get { lock.withLock { blank } } set { lock.withLock { blank = newValue } } }
+        private var blank = false
         /// Holds the answer of the WeBeep profile.
         var profile: PlainGate? { get { lock.withLock { profileGate } } set { lock.withLock { profileGate = newValue } } }
         private var linkAnswer: Result<URL, any Error> = .success(EngineRecordingsTests.playerLink)
@@ -200,7 +203,7 @@ struct EngineRecordingsTests {
                     archive.note("profile")
                     archive.profileAsked.open()
                     await archive.profile?.wait()
-                    return id == 1 ? "nome.cognome@mail.polimi.it" : nil
+                    return id == 1 && !archive.profileIsBlank ? "nome.cognome@mail.polimi.it" : nil
                 }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()

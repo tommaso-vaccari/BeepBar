@@ -222,6 +222,9 @@ import os
         }
         let started = engine.snapshot().sync.activeOperationID.flatMap { $0 == before ? nil : $0 }
         if let started { await engineHost.finishRun(started) }
+        // A short run can be over in the engine before this app has heard of it: what follows needs
+        // the courses that run applied (`recordRunEnds`), and leaves the follow-up to this method.
+        await Task { await engineHost.settle() }.value
         let sync = engineHost.engine.snapshot().sync
         let ended = sync.recentRuns.last { $0.generation > floor && $0.trigger == .automatic }
         let ran = started != nil || ended != nil

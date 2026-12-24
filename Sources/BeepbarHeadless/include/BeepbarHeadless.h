@@ -142,7 +142,8 @@ void beepbar_string_free(void *buffer);
 
 /* Async: OK = accepted; BEEPBAR_EVENT_SHUTDOWN_READY is the last event. Afterwards commands
    and a second request_shutdown return E_STATE; read and set_observer keep working; destroy
-   is still required. */
+   is still required. It waits for a page or enrolment callback (`changed`, `open_page`) that is
+   running, so that callback must not wait for the calling thread. */
 int32_t beepbar_engine_request_shutdown(beepbar_engine_t engine);
 /* Clears the observer first (may wait for an in-flight callback to return, never for engine
    work), cancels work and does not wait for it. NULL, or a call from inside the observer, is

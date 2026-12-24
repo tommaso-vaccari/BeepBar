@@ -32,7 +32,12 @@ package final class HostedEnrolment: @unchecked Sendable {
     private var isReading = false
     private var isStale = false
 
-    package init() {}
+    /// Runs an answer. Only a test changes it, to choose the order they arrive in.
+    private let start: @Sendable (@escaping @Sendable () async -> Void) -> Void
+
+    package init(start: @escaping @Sendable (@escaping @Sendable () async -> Void) -> Void = { answer in Task { await answer() } }) {
+        self.start = start
+    }
 
     package func serve(_ cli: AgentCLI) { lock.withLock { self.cli = cli } }
 
@@ -67,8 +72,8 @@ package final class HostedEnrolment: @unchecked Sendable {
         }
     }
 
-    /// The account, the site or the switch may have changed, which ends a request. Nothing to do
-    /// while the host shows none.
+    /// The settings changed: "Allow agents" off or an expired sign-in ends a request. Another account
+    /// or site ends it in the CLI (`accountChanged`). Nothing to do while the host shows none.
     package func recheck() {
         if lock.withLock({ shown != nil || isReading }) { refresh() }
     }
@@ -113,9 +118,11 @@ package final class HostedEnrolment: @unchecked Sendable {
             return self.cli
         }
         guard let cli else { return }
-        Task {
+        start {
             if confirmed { await cli.confirmEnrolment(id, key: key) } else { await cli.denyEnrolment(id) }
         }
+        // The dialog is over now, not when the site has answered.
+        refresh()
     }
 
     /// `false` without a host.
@@ -129,7 +136,7 @@ package final class HostedEnrolment: @unchecked Sendable {
     }
 
     private struct Document: Encodable {
-        let id, siteName, siteAddress, courseId, courseName: String
+        let id, siteName, siteArea, courseId, courseName: String
         let teachers: [String]
         let keyRequired, onSite: Bool
     }
@@ -137,7 +144,7 @@ package final class HostedEnrolment: @unchecked Sendable {
     private static func document(_ request: AgentCLIPendingEnrolment) -> String {
         let site = MoodleSite.site(id: request.siteID)
         return HostedCookie.encode(Document(
-            id: request.id.uuidString, siteName: site.platformName, siteAddress: site.displayName,
+            id: request.id.uuidString, siteName: site.platformName, siteArea: site.displayName,
             courseId: String(request.courseID), courseName: request.courseName, teachers: request.teachers,
             keyRequired: request.keyRequired, onSite: request.onSite))
     }

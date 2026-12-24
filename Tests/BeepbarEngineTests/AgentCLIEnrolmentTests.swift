@@ -15,6 +15,7 @@ private final class FakeEnrolment: AgentCLIEnrolment, @unchecked Sendable {
     func refreshed() { lock.withLock { refreshCount += 1 } }
     private var openedPages: [String] = []
     var opens = true
+    var isAttached = true
     var pages: [String] { lock.withLock { openedPages } }
     func open(_ url: URL) -> Bool {
         lock.withLock { openedPages.append(url.absoluteString) }
@@ -36,7 +37,7 @@ private func makeWorld(_ api: FakeEnrolment) -> World {
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
         api: { _ in api }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: { api.refreshed() },
-        openPage: { api.open($0) })
+        openPage: { api.open($0) }, isAvailable: { api.isAttached })
     return world
 }
 
@@ -243,6 +244,21 @@ struct AgentCLIEnrolmentTests {
         #expect(api.refreshes == 1)
         let joined = try #require(try cliObject(await cli.execute(["courses", "joined"]))["items"] as? [[String: Any]])
         #expect(joined.map { $0["courseId"] as? String } == ["3"])
+    }
+
+    /// The shell may have gone when the course arrives: the course list is read again all the same.
+    @Test func aCourseThatArrivesWithoutAShellIsStillRead() async throws {
+        let api = FakeEnrolment()
+        let world = makeWorld(api)
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.methods = [EnrolmentMethod(id: 12, courseID: 3, type: "apply", availability: .available)]
+        let cli = world.makeCLI()
+        let id = try operationID(await cli.execute(enrol))
+        #expect(await cli.confirmEnrolment(id, key: nil) == .pendingApproval)
+        api.isAttached = false
+        world.moodle.enrolled = [1, 2, 3]
+        #expect(try cliObject(await cli.execute(["operations", id.uuidString]))["state"] as? String == "enrolled")
+        #expect(api.refreshes == 1)
     }
 
     @Test func aPageThatCannotBeOpenedFails() async throws {

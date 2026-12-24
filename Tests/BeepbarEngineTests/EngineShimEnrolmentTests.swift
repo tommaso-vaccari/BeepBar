@@ -9,9 +9,12 @@ import BeepbarHeadlessSwift
 private final class FakeSite: AgentCLIEnrolment, @unchecked Sendable {
     private let lock = NSLock()
     private var sent: [String?] = []
+    /// The answer of the site waits for it. Set before the confirmation.
+    var hold: PlainGate?
     var keys: [String?] { lock.withLock { sent } }
     func enrolSelf(courseID: Int64, instanceID: Int64, key: String?, token: String) async throws {
         lock.withLock { sent.append(key) }
+        await hold?.wait()
     }
 }
 
@@ -53,6 +56,21 @@ private let onOpen: OpenPageCallback = { context, url in
 private final class ReplyBox {
     let continuation: CheckedContinuation<Data, Never>
     init(_ continuation: CheckedContinuation<Data, Never>) { self.continuation = continuation }
+}
+
+/// The answers on their way to the CLI, held.
+private final class Answers: @unchecked Sendable {
+    private let lock = NSLock()
+    private var held: [@Sendable () async -> Void] = []
+    var all: [@Sendable () async -> Void] { lock.withLock { held } }
+    func add(_ answer: @escaping @Sendable () async -> Void) { lock.withLock { held.append(answer) } }
+}
+
+private final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var isSet: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
 }
 
 private func cli(_ engine: UnsafeMutableRawPointer, _ line: String) async throws -> [String: Any] {
@@ -123,7 +141,7 @@ struct EngineShimEnrolmentTests {
         let id = try #require(asked["operationId"] as? String)
         let shown = try #require(try await shell.next())
         #expect(shown as NSDictionary == [
-            "id": id, "siteName": "WeBeep", "siteAddress": MoodleSite.polimi.displayName, "courseId": "3",
+            "id": id, "siteName": "WeBeep", "siteArea": MoodleSite.polimi.displayName, "courseId": "3",
             "courseName": "Course \"3\"", "teachers": ["Ada", "Bo"], "keyRequired": true, "onSite": false,
         ] as NSDictionary)
         #expect(site.keys.isEmpty)
@@ -141,6 +159,94 @@ struct EngineShimEnrolmentTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// The dialog closes when the user answers, not when the site has: until then Cancel would say
+    /// nothing was sent.
+    @Test func theDialogEndsWithTheAnswer() async throws {
+        let (harness, engine) = try await ready()
+        let hold = PlainGate()
+        defer { hold.open() }
+        site.hold = hold
+        register(engine, shell)
+        _ = try await cli(engine, "courses enrol 3")
+        let id = try await shell.nextID()
+        #expect(beepbarEnrolmentAnswer(engine, id, 1, "k") == ok)
+        #expect(try await shell.next() == nil)
+        hold.open()
+        #expect(try await cli(engine, "operations \(id) --wait")["state"] as? String == "enrolled")
+        // Said once: what comes next is another request.
+        let second = try await cli(engine, "courses enrol 4")
+        #expect(try await shell.nextID() == second["operationId"] as? String)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// The first answer counts even when the second would reach the CLI before it. The shell is still
+    /// in its callback for the request, so only that rule stands between the two.
+    @Test func aRefusalNeverLosesToALaterConfirmation() async throws {
+        let answers = Answers()
+        let hosted = HostedEnrolment(start: { answers.add($0) })
+        let world = World()
+        defer { try? FileManager.default.removeItem(at: world.exports) }
+        world.moodle.found = [DiscoveredCourse(id: 3, shortName: "C3", displayName: "Course 3", teachers: [])]
+        world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
+        world.enrolmentHost = AgentCLIEnrolmentHost(
+            api: { [site] _ in site }, sleep: { [clock = world.clock] in try await clock.sleep(until: $0) },
+            confirmationsChanged: { hosted.refresh() }, enrolled: {})
+        let cli = world.makeCLI()
+        hosted.serve(cli)
+        let door = DispatchSemaphore(value: 0)
+        defer { door.signal() }
+        shell.onChange = { door.wait() }
+        hosted.attach(changed: { [shell] in shell.changed($0) }, openPage: { _ in false })
+        _ = await cli.execute(["courses", "enrol", "3"])
+        let id = try #require(UUID(uuidString: try await shell.nextID()))
+        hosted.answer(id, confirmed: false, key: nil)
+        hosted.answer(id, confirmed: true, key: "k")
+        for answer in answers.all.reversed() { await answer() }
+        #expect(site.keys.isEmpty)
+        #expect(await cli.confirmEnrolment(id, key: nil) == .denied)
+        door.signal()
+    }
+
+    enum End: CaseIterable { case unregister, requestShutdown, destroy }
+
+    /// After these the shell may free `context`: they return only when its callback has.
+    @Test(arguments: End.allCases)
+    func waitsForACallbackThatIsRunning(_ end: End) async throws {
+        let (harness, engine) = try await ready()
+        let (door, left) = (DispatchSemaphore(value: 0), Flag())
+        defer { door.signal() }
+        shell.onChange = {
+            door.wait()
+            left.set()
+        }
+        register(engine, shell)
+        _ = try await cli(engine, "courses enrol 3")
+        _ = try await shell.nextID()
+        let ended = AsyncStream.makeStream(of: Bool.self)
+        let pointer = UInt(bitPattern: engine)
+        Thread.detachNewThread {
+            let engine = UnsafeMutableRawPointer(bitPattern: pointer)!
+            switch end {
+            case .unregister: _ = beepbarHostSetEnrolment(engine, nil, nil, nil)
+            case .requestShutdown: _ = beepbarEngineRequestShutdown(engine)
+            case .destroy: beepbarEngineDestroy(engine)
+            }
+            ended.continuation.yield(left.isSet)
+        }
+        // Room for a call that does not wait to come back first: threads started after it, in turn.
+        for _ in 0..<100 {
+            await withCheckedContinuation { continuation in Thread.detachNewThread { continuation.resume() } }
+        }
+        door.signal()
+        var results = ended.stream.makeAsyncIterator()
+        #expect(await results.next() == true)
+        if end == .destroy {
+            await withCheckedContinuation { continuation in harness.slot.whenFree { continuation.resume() } }
+        } else {
+            await harness.destroyAndWaitForRelease(engine)
+        }
+    }
+
     @Test func theUserRefuses() async throws {
         let (harness, engine) = try await ready()
         register(engine, shell)
@@ -150,7 +256,7 @@ struct EngineShimEnrolmentTests {
         // A confirmation after the refusal never wins, whatever order their tasks run in.
         #expect(beepbarEnrolmentAnswer(engine, id, 1, "k") == ok)
         #expect(try await shell.next() == nil)
-        let report = try await cli(engine, "operations \(id)")
+        let report = try await cli(engine, "operations \(id) --wait")
         #expect(report["state"] as? String == "denied" && report["error"] as? String == "confirmation_denied")
         #expect(site.keys.isEmpty)
         await harness.destroyAndWaitForRelease(engine)
@@ -168,6 +274,21 @@ struct EngineShimEnrolmentTests {
         #expect(try await cli(engine, "operations \(id)")["state"] as? String == "cancelled")
         #expect(site.keys.isEmpty)
         await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func anExpiredSignInWithdrawsTheRequest() async throws {
+        let (harness, engine) = try await ready()
+        register(engine, shell)
+        _ = try await cli(engine, "courses enrol 3")
+        let id = try await shell.nextID()
+        do {
+            let core = try #require(engineHandle(engine)).engine
+            #expect(core.submit(.expireCredential(epoch: core.snapshot().account.accountEpoch)) == .ok)
+        }
+        #expect(try await shell.next() == nil)
+        #expect(beepbarEnrolmentAnswer(engine, id, 1, "k") == ok)
+        await harness.destroyAndWaitForRelease(engine)
+        #expect(site.keys.isEmpty)
     }
 
     @Test func signingOutWithdrawsTheRequest() async throws {
@@ -214,6 +335,7 @@ struct EngineShimEnrolmentTests {
         #expect(try await second.nextID() == id)
         #expect(beepbarEnrolmentAnswer(engine, id, 0, nil) == ok)
         #expect(try await second.next() == nil)
+        #expect(try await cli(engine, "operations \(id) --wait")["state"] as? String == "denied")
         #expect(site.keys.isEmpty)
         await harness.destroyAndWaitForRelease(engine)
     }
@@ -250,8 +372,8 @@ struct EngineShimEnrolmentTests {
         #expect(shell.pages.isEmpty)
         #expect(beepbarEnrolmentAnswer(engine, id, 1, nil) == ok)
         #expect(try await shell.next() == nil)
+        let report = try await cli(engine, "operations \(id) --wait")
         #expect(shell.pages == [MoodleSite.polimi.baseURL.absoluteString + "/enrol/index.php?id=3"])
-        let report = try await cli(engine, "operations \(id)")
         #expect(report["state"] as? String == (opens ? "pending_approval" : "failed"))
         #expect(report["error"] as? String == (opens ? nil : "page_not_opened"))
         #expect(site.keys.isEmpty)

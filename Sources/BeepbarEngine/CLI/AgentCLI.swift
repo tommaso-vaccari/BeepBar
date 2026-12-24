@@ -104,8 +104,9 @@ public struct AgentCLIDependencies: Sendable {
     /// true only its preview. Throws `AgentCLIError`.
     public var keepBoth: @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult
     /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
-    public var enrolmentHost: AgentCLIEnrolmentHost? { possibleHost.flatMap { $0.isAvailable() ? $0 : nil } }
-    private let possibleHost: AgentCLIEnrolmentHost?
+    public var enrolmentHost: AgentCLIEnrolmentHost? { registeredHost.flatMap { $0.isAvailable() ? $0 : nil } }
+    /// The same host, also while it cannot ask: for what is not a question to the user.
+    let registeredHost: AgentCLIEnrolmentHost?
     /// The courses joined through the CLI, as the CLI itself wrote them.
     public var loadJoined: @Sendable () -> Data?
     public var saveJoined: @Sendable (Data) -> Void
@@ -151,7 +152,7 @@ public struct AgentCLIDependencies: Sendable {
         self.sync = sync
         self.conflicts = conflicts
         self.keepBoth = keepBoth
-        possibleHost = enrolmentHost
+        registeredHost = enrolmentHost
         self.loadJoined = loadJoined
         self.saveJoined = saveJoined
     }

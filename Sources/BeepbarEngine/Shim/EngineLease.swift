@@ -294,7 +294,7 @@ package enum EngineFactory {
         // Weak: the CLI holds the leased settings, which must not live as long as the engine's observer.
         let forward = forwarding(to: gate) { [weak cli] in Task { await cli?.accountChanged() } }
         engine.setObserver { event, generation in
-            if event == .account || event == .settings { enrolment.recheck() }
+            if event == .settings { enrolment.recheck() }
             forward(event, generation)
         }
         let bridge = AgentCLIBridge(cli: cli, gate: gate) { [weak engine] in engine?.snapshot().language ?? language }

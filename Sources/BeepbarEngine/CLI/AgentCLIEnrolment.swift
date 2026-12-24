@@ -338,7 +338,7 @@ extension AgentCLI {
         for enrolment in enrolments where enrolment.state == .pendingApproval && enrolled.contains(enrolment.request.courseID) {
             recordJoined(enrolment)
             settle(enrolment.request.id, .enrolled)
-            dependencies.enrolmentHost?.enrolled()
+            dependencies.registeredHost?.enrolled()
         }
     }
 

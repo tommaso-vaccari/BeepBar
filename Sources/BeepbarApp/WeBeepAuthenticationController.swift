@@ -191,7 +191,7 @@ enum AccountState: Equatable {
         didSet {
             if rootURL != oldValue {
                 terminal.forgetRuns()
-                resetCourseMaterials()
+                courseFiles.reset()
                 // A never-synced folder must not inherit the previous folder's success or retry
                 // while its persisted state is restored, or in later failed states (#347).
                 menu.lastSuccess = nil
@@ -286,7 +286,7 @@ enum AccountState: Equatable {
             // created later checks the saved session's owner when it reads it.
             guard siteInfo?.userID != oldValue?.userID else { return }
             courseArtwork.reset()
-            resetCourseMaterials()
+            courseFiles.reset()
             if oldValue != nil {
                 terminal.forgetRuns()
                 menu.clearIdentity()
@@ -393,29 +393,25 @@ enum AccountState: Equatable {
     private(set) var menuRebuildCountForTesting = 0
 #endif
     var database: SyncDatabase? {
-        didSet { resetCourseMaterials() }
+        didSet { courseFiles.reset() }
     }
     /// The engine's listings, mapped as they change; views never query the filesystem or database while
     /// drawing (#348).
-    @Published private(set) var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
+    @Published var courseMaterialsFiles: [Int64: [CourseMaterialsFile]] = [:] {
         didSet { courseMaterialsRevision &+= 1 }
     }
     /// Counts every publication of `courseMaterialsFiles` (and, when a mutation starts, the moment
     /// listings may be about to change). It is the "listing revision" for caches derived from the
     /// listings (Home's move destinations). Not published: it moves with the listings.
-    private(set) var courseMaterialsRevision = 0
+    var courseMaterialsRevision = 0
     /// The active read, distinct from a missing cache entry or a completed empty listing.
-    @Published private(set) var courseMaterialsLoadingCourseID: Int64?
-    @Published private(set) var courseMaterialsIdentity = UUID()
-    @Published private(set) var courseMaterialsProblem: CourseMaterialsFailure?
-    @Published private(set) var courseMaterialsBusy = false
-    @Published private(set) var latestMaterialsUndo: CourseMaterialsUndo?
-    @Published private(set) var materialsUndoDepth = 0
-    @Published private(set) var courseMaterialsUpdates: [ExcludedUpdate] = []
-    /// The engine's listings as already mapped above, so only what changed is mapped again.
-    private var mirroredMaterials: MaterialsSnapshot?
-    private var courseMaterialsResolver: CourseMaterialsResolver?
-    private var courseMaterialsCourseID: Int64?
+    @Published var courseMaterialsLoadingCourseID: Int64?
+    @Published var courseMaterialsIdentity = UUID()
+    @Published var courseMaterialsProblem: CourseMaterialsFailure?
+    @Published var courseMaterialsBusy = false
+    @Published var latestMaterialsUndo: CourseMaterialsUndo?
+    @Published var materialsUndoDepth = 0
+    @Published var courseMaterialsUpdates: [ExcludedUpdate] = []
 
     /// «Organizza le cartelle», as the engine has it; `nil` while no sheet is open there.
     @Published private(set) var organizeSheet: OrganizeSnapshot?
@@ -424,11 +420,11 @@ enum AccountState: Equatable {
     @Published private var foldersMoving = false
 
     /// Opens or reveals a file clicked in Attività; a fake in tests, so no test opens real apps.
-    private let fileOpener: ActivityFileOpening
+    let fileOpener: ActivityFileOpening
     /// Attività items whose click found a problem, shown on their row. Cleared whenever the
     /// displayed summary or the sync folder changes: remote ids repeat across syncs, and a file
     /// downloaded again must not inherit the previous run's warning.
-    @Published private(set) var activityItemProblems: [String: ActivityItemProblem] = [:]
+    @Published var activityItemProblems: [String: ActivityItemProblem] = [:]
     private var isSigningOut = false
 #if DEBUG
     /// The engine's gate, so a test can hold the folder busy.
@@ -453,6 +449,7 @@ enum AccountState: Equatable {
     private lazy var followUp = RecordingsFollowUp(host: self)
     private let termination = AppTermination()
     private lazy var recordingsHost = RecordingsHost(host: self)
+    private lazy var courseFiles = CourseFiles(host: self)
     private var bootstrapTask: Task<Void, Never>?
     /// The engine's sync model, as last delivered.
     private var engineSync: SyncStatusSnapshot
@@ -491,14 +488,12 @@ enum AccountState: Equatable {
     var rootID: UUID? {
         didSet {
             if rootID != oldValue {
-                resetCourseMaterials()
+                courseFiles.reset()
                 terminal.forgetRuns()
                 conflictChoiceFeedback = nil
             }
         }
     }
-    /// The synthetic Trash of a test; `nil` in the app.
-    private var materialsFileStore: FileStore?
 #if DEBUG
     func setMaterialsAccountForTesting(_ userID: Int) {
         siteInfo = WeBeepSiteInfo(userID: userID, siteURL: selectedSite.baseURL, availableFunctions: [])
@@ -545,7 +540,7 @@ enum AccountState: Equatable {
             // A finished move may have moved an open conflict (#367).
             if foldersMoving, !value { refreshConflicts() }
             foldersMoving = value
-        case .materials(let value): applyMaterials(value)
+        case .materials(let value): courseFiles.apply(value)
         case .organize(let value): organizeSheet = value
         case .moduleFolders(let value): moduleFolders = value
         case .recoveryBlocked(false): recoveryLifted()
@@ -656,7 +651,7 @@ enum AccountState: Equatable {
 
     /// Signed out in all but name: the list of an account with no credential goes too (#98).
     private func loseAccountOnScreen() {
-        resetCourseMaterials()
+        courseFiles.reset()
         siteInfo = nil
         hasStoredCredential = false
         accountState = .notConnected
@@ -1005,7 +1000,7 @@ enum AccountState: Equatable {
         backgroundScheduler.disableForTesting()
         rootAuthorization = engineHost.viewState.rootAuthorization
         rootPrompt = engineHost.viewState.rootPrompt
-        self.materialsFileStore = materialsFileStore
+        courseFiles.fileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         if !launching { accountState = .connected }
         loadMenuPanelPreferences()
@@ -1267,7 +1262,7 @@ enum AccountState: Equatable {
             publishSyncState(.failed(.local(BilingualText("Impossibile eliminare il token salvato. Riprova a disconnetterti.", "Couldn't remove the stored token. Try disconnecting again."))))
             return
         }
-        resetCourseMaterials()
+        courseFiles.reset()
         queueStatementCacheClear()
         await credentialVault.invalidate()
         notificationCoordinator.clearFailure()
@@ -1746,249 +1741,7 @@ enum AccountState: Equatable {
         if enabled && !wasEnabled { Task { await requestNotificationPermissionIfNeeded() } }
         configureBackgroundScheduler()
     }
-    /// Root/account changes invalidate publications before cancelling work. Atomic Core changes
-    /// already in progress finish under the lease (#348). Only memory is cleared: Undo, listings
-    /// and pending actions must not reach the next account, while the exclusions in the database
-    /// stay with the folder.
-    /// The account or the folder is another one. The engine drops its own listings and Undo by itself;
-    /// this drops what was mapped from them.
-    private func resetCourseMaterials() {
-        courseMaterialsIdentity = UUID()
-        courseMaterialsResolver = nil
-        courseMaterialsCourseID = nil
-        courseMaterialsLoadingCourseID = nil
-        mirroredMaterials = nil
-        courseMaterialsFiles = [:]; latestMaterialsUndo = nil; materialsUndoDepth = 0; courseMaterialsUpdates = []
-        homeMaterialsReadMarker = nil
-        courseMaterialsProblem = nil; courseMaterialsBusy = false
-    }
 
-    private func applyMaterials(_ materials: MaterialsSnapshot) {
-        let old = mirroredMaterials
-        guard materials != old else { return }
-        mirroredMaterials = materials
-        if materials.isBusy != old?.isBusy, courseMaterialsBusy != materials.isBusy { courseMaterialsBusy = materials.isBusy }
-        if materials.problem != old?.problem { courseMaterialsProblem = materials.problem.map(CourseMaterialsFailure.init) }
-        if materials.loadingCourseID != old?.loadingCourseID { courseMaterialsLoadingCourseID = materials.loadingCourseID }
-        if materials.lastUndo != old?.lastUndo { latestMaterialsUndo = materials.lastUndo }
-        if materials.undoDepth != old?.undoDepth { materialsUndoDepth = materials.undoDepth }
-        let oldFiles = old?.files ?? [:]
-        guard materials.files != oldFiles else { return }
-        var files = courseMaterialsFiles
-        for (id, listing) in materials.files where oldFiles[id] != listing { files[id] = listing.map { CourseMaterialsFile($0) } }
-        if files != courseMaterialsFiles { courseMaterialsFiles = files }
-        // The engine drops the listing of a course whose files moved while its page was not on screen.
-        // The old one stays shown until it has been read again.
-        let dropped = oldFiles.keys.filter { materials.files[$0] == nil }
-        if !dropped.isEmpty, canLoadCourseMaterials {
-            engineHost.submit(.listMaterials(courseIDs: materials.listingCourseIDs.union(dropped).sorted()))
-        }
-    }
-
-    /// What Home's batched read last completed for, so the next appearance can skip when nothing
-    /// it depends on changed. Cleared with the identity (a different identity never matches).
-    struct HomeMaterialsReadMarker: Equatable {
-        let identity: UUID
-        let syncedAt: Date?
-        let courses: Set<Int64>
-    }
-    private(set) var homeMaterialsReadMarker: HomeMaterialsReadMarker?
-    #if DEBUG
-    /// Course listings Home's batched read actually asked for (a skipped read adds none).
-    private(set) var homeMaterialsCourseReadsForTesting = 0
-    #endif
-
-    /// Home's read of every enabled course's materials, published once, and skipped when the
-    /// identity, the last sync, the enabled courses and the loaded listings are all what the
-    /// previous complete read saw. The engine never lets it replace a newer listing.
-    func refreshHomeCourseMaterials() async {
-        guard canLoadCourseMaterials, !Task.isCancelled else { return }
-        let identity = courseMaterialsIdentity
-        let courses = enabledCourseIDs
-        let marker = HomeMaterialsReadMarker(identity: identity, syncedAt: lastSyncSummary?.completedAt, courses: courses)
-        if marker == homeMaterialsReadMarker, courses.allSatisfy({ courseMaterialsFiles[$0] != nil }) { return }
-        let batch = engineHost.viewState.materials.batchRevision
-        guard engineHost.submit(.listMaterials(courseIDs: courses.sorted())) == .ok else { return }
-        #if DEBUG
-        homeMaterialsCourseReadsForTesting += courses.count
-        #endif
-        await engineHost.finishMaterialsReads()
-        guard courseMaterialsIdentity == identity, !Task.isCancelled else { return }
-        applyMaterials(engineHost.viewState.materials)
-        if engineHost.viewState.materials.batchRevision != batch { homeMaterialsReadMarker = marker }
-    }
-
-    /// Memory-only eligibility also lets the page show placeholders before its entry task starts.
-    var canLoadCourseMaterials: Bool {
-        hasStoredCredential && accountState != .notConnected && !recoveryBlocked
-            && rootAuthorization == .authorized && database != nil
-    }
-
-    /// Looks up, read-only, what a click on a listed file opens.
-    private func materialsResolver() -> CourseMaterialsResolver? {
-        guard canLoadCourseMaterials, let rootID, let rootURL, let database else { return nil }
-        if let courseMaterialsResolver { return courseMaterialsResolver }
-        let resolver = CourseMaterialsResolver(rootID: rootID, rootURL: rootURL, database: database, fileStore: materialsFileStore)
-        courseMaterialsResolver = resolver
-        return resolver
-    }
-
-    /// The page receives closures bound to this root/account epoch, never a mutable root path.
-    func courseMaterialsSource(courseID: Int64) -> CourseMaterialsSource? {
-        guard let resolver = materialsResolver() else { return nil }
-        let identity = courseMaterialsIdentity
-        // The course's own colour (the sidebar's resolved hue, the one every screen reads), so the
-        // file and folder glyphs are tinted like the course instead of always the first hue.
-        let hue = ShellLiveState.groups(self).synced.first { $0.id == courseID }?.hueIndex ?? 0
-        return CourseMaterialsSource(files: courseMaterialsFiles[courseID] ?? [], hueIndex: hue, identity: identity,
-            resolve: { [weak self] file in
-                guard self?.courseMaterialsIdentity == identity else { return .missing }
-                let result = await resolver.resolve(file)
-                guard self?.courseMaterialsIdentity == identity else { return .missing }
-                return result
-            }, mutate: { [weak self] command in
-                await self?.performCourseMaterials(command, identity: identity, courseID: courseID)
-            }, busy: courseMaterialsBusy, failure: courseMaterialsProblem,
-            undo: latestMaterialsUndo, undoDepth: materialsUndoDepth,
-            excludedUpdates: courseMaterialsUpdates.filter { $0.courseID == courseID })
-    }
-
-    /// The page of a course appeared, or asks to read its files again.
-    func refreshCourseMaterials(courseID: Int64? = nil) async {
-        guard let course = courseID ?? courseMaterialsCourseID ?? enabledCourseIDs.sorted().first,
-              canLoadCourseMaterials, !Task.isCancelled else { return }
-        courseMaterialsCourseID = course
-        let identity = courseMaterialsIdentity
-        courseMaterialsLoadingCourseID = course
-        guard engineHost.submit(.showMaterials(courseID: course)) == .ok else {
-            courseMaterialsLoadingCourseID = nil
-            return
-        }
-        await engineHost.finishMaterialsReads()
-        guard courseMaterialsIdentity == identity, courseMaterialsCourseID == course, !Task.isCancelled else { return }
-        applyMaterials(engineHost.viewState.materials)
-        courseMaterialsLoadingCourseID = mirroredMaterials?.loadingCourseID
-    }
-
-    /// Only the page on screen is read again after a sync. Leaving it cancels an action still
-    /// waiting for the folder.
-    func courseMaterialsPageDisappeared(courseID: Int64? = nil) {
-        guard courseID == nil || courseMaterialsCourseID == courseID else { return }
-        courseMaterialsCourseID = nil
-        courseMaterialsLoadingCourseID = nil
-        engineHost.submit(.showMaterials(courseID: nil))
-    }
-
-    private func requestCourseMaterialsRefresh() {
-        // Refresh a known listing only; background sync never scans a page nobody opened.
-        guard !isTerminating, canLoadCourseMaterials, let courseID = courseMaterialsCourseID else { return }
-        engineHost.submit(.showMaterials(courseID: courseID))
-    }
-
-    /// One visible action at a time; the engine owns the wait, every point-of-action check and Undo.
-    /// Cancellation is forwarded to the engine rather than merely hiding its eventual result.
-    func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
-        guard courseMaterialsIdentity == identity, !courseMaterialsBusy, !Task.isCancelled, canLoadCourseMaterials else { return }
-        func change(_ file: CourseMaterialsFile, _ change: MaterialChange) -> EngineCommand? {
-            let owner = courseID ?? courseMaterialsFiles.first { $0.value.contains { $0.id == file.id } }?.key
-            return owner.map { .changeMaterial(courseID: $0, id: file.id, change) }
-        }
-        let request: EngineCommand?
-        switch command {
-        case .rename(let file, let name, let confirmed): request = change(file, .rename(name, extensionConfirmed: confirmed))
-        case .move(let file, let folder):
-            // The engine takes a folder of the file's own course.
-            request = folder.components.first == file.rootPath?.components.first
-                ? change(file, .move(toFolder: folder.components.dropFirst().joined(separator: "/"))) : nil
-        case .trash(let file): request = change(file, .trash)
-        case .downloadAgain(let id):
-            let owner = courseID ?? courseMaterialsFiles.first { $0.value.contains { $0.id == id } }?.key
-            request = owner.map { .changeMaterial(courseID: $0, id: id, .downloadAgain) }
-        case .undo(let record):
-            guard record == latestMaterialsUndo else { return }
-            request = .undoMaterialChange
-        }
-        courseMaterialsProblem = nil
-        let status = request.map { engineHost.submit($0) } ?? .notFound
-        guard status == .ok else {
-            if status == .notFound { courseMaterialsProblem = .local(.changed) }
-            else if status != .busy { courseMaterialsProblem = .unavailable }
-            return
-        }
-        courseMaterialsBusy = true
-        // Listings are about to change.
-        courseMaterialsRevision &+= 1
-        let done = Task { [engineHost] in await engineHost.finishMaterialsAction() }
-        await withTaskCancellationHandler { await done.value } onCancel: {
-            Task { @MainActor [engineHost] in engineHost.submit(.cancelMaterialChange) }
-        }
-        guard courseMaterialsIdentity == identity else { return }
-        applyMaterials(engineHost.viewState.materials)
-        // A course that is not on screen is read again by the request `applyMaterials` just made.
-        await engineHost.finishMaterialsReads()
-        guard courseMaterialsIdentity == identity else { return }
-        applyMaterials(engineHost.viewState.materials)
-        courseMaterialsBusy = mirroredMaterials?.isBusy == true
-        courseMaterialsProblem = mirroredMaterials?.problem.map { CourseMaterialsFailure($0) }
-        // A move, Undo or recovery may have moved an open conflict (#367). Refresh Activity.
-        refreshConflicts()
-    }
-
-    /// A click on a file in Attività (`showInFinder` for the context menu's "Mostra nel Finder").
-    /// The file is looked up by its remote id in the sync database now, not when the sync ran, so
-    /// a file a later sync moved still opens. What is at that path is checked by `FileStore`,
-    /// off the main actor and without following symbolic links; see `ActivityFilePolicy` for what
-    /// opens and what is only shown in Finder.
-    func openActivityItem(id: String, name: String, showInFinder: Bool) async {
-        // Captured together before any await, so a folder change during the lookup can't apply
-        // one folder's path to another.
-        guard let database, let rootID, let rootURL else { report(.unavailable, for: id); return }
-#if DEBUG
-        await beforeActivityLookupForTesting?()
-#endif
-        let action: ActivityFileAction
-        do {
-            let trackedPath = try await database.baseline(rootID: rootID, remoteID: id)?.relativePath
-            let fileState: OpenableFileState
-            if let trackedPath {
-                let store: FileStore
-                do { store = try FileStore(root: rootURL) } catch {
-                    guard self.rootID == rootID else { return }
-                    report(.folderUnavailable, for: id)
-                    return
-                }
-                fileState = try await store.openableFileState(trackedPath)
-            } else {
-                fileState = .missing
-            }
-            action = ActivityFilePolicy.action(trackedPath: trackedPath, root: rootURL, fileState: fileState)
-        } catch {
-            guard self.rootID == rootID else { return }
-            report(.unavailable, for: id)
-            return
-        }
-        guard self.rootID == rootID else { return }
-        switch action {
-        case .open(let url):
-            activityItemProblems[id] = nil
-            if showInFinder { fileOpener.reveal(url) } else { fileOpener.open(url) }
-        case .reveal(let url):
-            activityItemProblems[id] = nil
-            fileOpener.reveal(url)
-        case .missing:
-            report(.missing, for: id)
-        case .unreadable:
-            report(.unreadable, for: id)
-        }
-    }
-
-    /// Shows the problem on the row and announces it to VoiceOver on every click, including a
-    /// repeated one on a row that already shows it (the row itself doesn't change then).
-    private func report(_ problem: ActivityItemProblem, for id: String) {
-        activityItemProblems[id] = problem
-        guard let app = NSApp else { return }
-        NSAccessibility.post(element: app, notification: .announcementRequested, userInfo: [.announcement: problem.message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
-    }
 
     /// The "Risparmio dati" switch. Takes effect from the next automatic run: a run already going
     /// keeps the limits it started with. Turning it off drops a pause on screen at once, since
@@ -2243,7 +1996,7 @@ enum AccountState: Equatable {
             return
         }
         authenticationFeedback = nil
-        resetCourseMaterials()
+        courseFiles.reset()
         menu.clearIdentity()
         selectedSite = site
         apiClient = WeBeepAPIClient(policy: site.serverPolicy)
@@ -2659,7 +2412,7 @@ enum AccountState: Equatable {
         stateBeforeSync = nil
         // Quitting: nothing new starts on the way out (no Keychain or network work, #168).
         guard !isTerminating else { return }
-        requestCourseMaterialsRefresh()
+        courseFiles.requestRefresh()
         // A window that opened during the run (#98): the engine hears of it now.
         if courseListVisibilityDeferred, isWindowOpen {
             let generation = windowGeneration
@@ -2956,7 +2709,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
     func adoptDatabase(_ database: SyncDatabase) { self.database = database }
 
     func forgetAccountContent() {
-        resetCourseMaterials()
+        courseFiles.reset()
         menu.clearIdentity()
         retireAccount()
     }
@@ -2980,4 +2733,22 @@ extension WeBeepAuthenticationController: LaunchTarget {
     }
 
     func showLaunchFailure(_ message: BilingualText) { publishSyncState(.failed(.local(message))) }
+}
+
+extension WeBeepAuthenticationController: CourseFilesHost {
+    func courseHue(_ courseID: Int64) -> Int { ShellLiveState.groups(self).synced.first { $0.id == courseID }?.hueIndex ?? 0 }
+    var canLoadCourseMaterials: Bool { courseFiles.canLoad }
+    func refreshHomeCourseMaterials() async { await courseFiles.refreshHome() }
+    func courseMaterialsSource(courseID: Int64) -> CourseMaterialsSource? { courseFiles.source(courseID: courseID) }
+    func refreshCourseMaterials(courseID: Int64? = nil) async { await courseFiles.refresh(courseID: courseID) }
+    func courseMaterialsPageDisappeared(courseID: Int64? = nil) { courseFiles.pageDisappeared(courseID: courseID) }
+    func performCourseMaterials(_ command: CourseMaterialsCommand, identity: UUID, courseID: Int64? = nil) async {
+        await courseFiles.perform(command, identity: identity, courseID: courseID)
+    }
+    func openActivityItem(id: String, name: String, showInFinder: Bool) async {
+        await courseFiles.open(id: id, name: name, showInFinder: showInFinder)
+    }
+#if DEBUG
+    var homeMaterialsCourseReadsForTesting: Int { courseFiles.homeMaterialsCourseReadsForTesting }
+#endif
 }

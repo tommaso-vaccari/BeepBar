@@ -13,7 +13,8 @@ import Testing
 private func golden(_ response: AgentCLIResponse) -> String {
     String(decoding: response.json, as: UTF8.self)
         .replacingOccurrences(of: #""operationId":"[0-9A-F-]{36}""#, with: #""operationId":"ID""#, options: .regularExpression)
-        .replacingOccurrences(of: #""path":"(\\.|[^"\\])*""#, with: #""path":"PATH""#, options: .regularExpression)
+        // Absolute paths only: a path inside the sync folder is part of the document.
+        .replacingOccurrences(of: #""path":"(/|[A-Za-z]:)(\\.|[^"\\])*""#, with: #""path":"PATH""#, options: .regularExpression)
 }
 
 private struct Scripted: AgentCLIEnrolment {
@@ -27,12 +28,17 @@ private func makeWorld() -> World {
     world.moodle.found = [DiscoveredCourse(id: 3, shortName: "C3", displayName: "Course 3", teachers: ["T"])]
     world.moodle.methods = [EnrolmentMethod(id: 11, courseID: 3, type: "self", availability: .available)]
     world.moodle.contents[1] = RemoteCourseContents(sections: [], issueCount: 0, pageFiles: [pageFile("a.pdf")])
+    world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
+    world.openConflicts = [AgentCLIConflict(id: conflictUUID, courseID: 1, path: "C/a.pdf", detectedAt: Date(timeIntervalSince1970: 0))]
+    world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: [try! RelativePath("C/a (1).pdf")]), path: "C/a.pdf"))
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
         api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {})
     return world
 }
 
+private let conflictUUID = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+private let conflictID = "conflict-00000000-0000-0000-0000-000000000001"
 private let fetched = #""fetchedAt":"2001-01-01T00:00:00Z""#
 private let course = #""enrolled":false,"enrolmentMethods":[],"id":"3","name":"Course 3","shortName":"C3","teachers":["T"]"#
 private let courseURL = #""url":"https://webeep.polimi.it/course/view.php?id=3""#
@@ -49,7 +55,7 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations
+    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth
 
     init(_ command: AgentCLICommand) {
         switch command {
@@ -60,6 +66,8 @@ private enum Command: CaseIterable {
         case .materials: self = .materials
         case .download: self = .download
         case .operations: self = .operations
+        case .listConflicts: self = .listConflicts
+        case .keepBoth: self = .keepBoth
         }
     }
 
@@ -82,6 +90,12 @@ private enum Command: CaseIterable {
              #"{"bytes":10,"confirmationRequired":false,"dryRun":true,"items":[{"id":"\#(fileID("a.pdf"))","path":"PATH","size":10,"status":"planned"}],"schemaVersion":1}"#)
         case .operations:
             (["operations"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+        case .listConflicts:
+            (["conflicts", "list"],
+             #"{"items":[{"courseId":"1","detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
+        case .keepBoth:
+            (["conflicts", "resolve", conflictID, "--keep-both"],
+             #"{"changed":true,"copies":["C/a (1).pdf"],"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
         }
     }
 }
@@ -125,7 +139,15 @@ private func document(of error: AgentCLIError) -> (code: String, message: String
     case .folderUnavailable: ("folder_unavailable", "The download folder couldn't be used.", 1, .notReady)
     case .notReady:
         ("not_ready", "BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again.", 1, .saveFailed)
-    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, nil)
+    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, .localChanged)
+    case .localChanged:
+        ("local_changed", "The file changed or is missing: the conflict was left open. Try again.", 1, .copyChanged)
+    case .copyChanged:
+        ("copy_changed", "The copy changed before it was saved: the conflict was left open. Try again.", 1, .downloadUnfinished)
+    case .downloadUnfinished:
+        ("download_unfinished", "A download of this file is unfinished. Sync in BeepBar and try again.", 1, .conflictFailed)
+    case .conflictFailed:
+        ("conflict_failed", "Couldn't finish resolving this conflict. Check the file and refresh before retrying.", 1, nil)
     }
 }
 
@@ -234,6 +256,16 @@ struct AgentCLIGoldenTests {
             == #"{"changed":false,"courseId":"1","schemaVersion":1,"state":"enrolled"}"#)
         #expect(golden(await cli.execute(["courses", "enrol", "3", "--dry-run"]))
             == #"{"confirmationRequired":true,"courseId":"3","dryRun":true,"keyRequired":true,"method":"self","schemaVersion":1}"#)
+    }
+
+    @Test func keepBothDryRunAndAConflictWithoutACourse() async {
+        let world = makeWorld()
+        world.openConflicts[0].courseID = nil
+        let cli = world.makeCLI()
+        #expect(golden(await cli.execute(["conflicts", "list"]))
+            == #"{"items":[{"courseId":null,"detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
+        #expect(golden(await cli.execute(["conflicts", "resolve", conflictID, "--keep-both", "--dry-run"]))
+            == #"{"changed":true,"confirmationRequired":false,"copies":["C/a (1).pdf"],"dryRun":true,"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
     }
 
     @Test func materialPagesLinksAndAmbiguousRows() async {

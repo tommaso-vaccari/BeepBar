@@ -28,6 +28,21 @@ public struct AgentCLIRoot: Sendable, Equatable {
     }
 }
 
+/// One open conflict as `conflicts list` shows it. `path` is relative to the sync folder.
+public struct AgentCLIConflict: Sendable, Equatable {
+    public var id: UUID
+    public var courseID: Int64?
+    public var path: String
+    public var detectedAt: Date
+
+    public init(id: UUID, courseID: Int64?, path: String, detectedAt: Date) {
+        self.id = id
+        self.courseID = courseID
+        self.path = path
+        self.detectedAt = detectedAt
+    }
+}
+
 /// The engine's state as one command sees it.
 public struct AgentCLIContext: Sendable, Equatable {
     public var language: AppLanguage
@@ -77,6 +92,11 @@ public struct AgentCLIDependencies: Sendable {
     /// Changes one course's selection by the rules of the menu, or with the last argument false
     /// only says what would happen. The third is the account epoch the request belongs to.
     public var selectCourse: @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool)
+    /// The open conflicts of the root, from the sync database.
+    public var conflicts: @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict]
+    /// Keep-both behind the engine's gates, for the account epoch given; with the last argument
+    /// true only its preview. Throws `AgentCLIError`.
+    public var keepBoth: @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult
     /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
     public var enrolmentHost: AgentCLIEnrolmentHost?
 
@@ -94,6 +114,8 @@ public struct AgentCLIDependencies: Sendable {
         saveUsage: @escaping @Sendable (Data) -> Void,
         logFile: URL?,
         selectCourse: @escaping @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool),
+        conflicts: @escaping @Sendable (AgentCLIRoot) async throws -> [AgentCLIConflict],
+        keepBoth: @escaping @Sendable (UUID, UInt64, Bool) async throws -> KeepBothResult,
         enrolmentHost: AgentCLIEnrolmentHost?
     ) {
         self.context = context
@@ -109,6 +131,8 @@ public struct AgentCLIDependencies: Sendable {
         self.saveUsage = saveUsage
         self.logFile = logFile
         self.selectCourse = selectCourse
+        self.conflicts = conflicts
+        self.keepBoth = keepBoth
         self.enrolmentHost = enrolmentHost
     }
 }
@@ -219,6 +243,8 @@ public actor AgentCLI {
             case .materials(let request): response = try await materials(request, in: current)
             case .download(let request): response = try await download(request, in: current)
             case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait)
+            case .listConflicts: response = try await conflictList(in: current)
+            case .keepBoth(let id, let dryRun): response = try await keepBoth(id, dryRun: dryRun, in: current)
             case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)
             case .selectCourse(let id, let enabled, let dryRun):
                 response = try await selectCourse(id, enabled: enabled, dryRun: dryRun, in: current)
@@ -440,6 +466,45 @@ public actor AgentCLI {
         default: throw AgentCLIError.notReady
         }
         var payload: [String: Any] = ["courseId": String(id), "enabled": enabled, "changed": changed]
+        if dryRun {
+            payload["dryRun"] = true
+            payload["confirmationRequired"] = false
+        }
+        return .success(payload)
+    }
+
+    /// Read from the database, so it answers during a sync too.
+    private func conflictList(in session: Session) async throws -> AgentCLIResponse {
+        guard let root = session.context.root else { throw AgentCLIError.notReady }
+        let conflicts: [AgentCLIConflict]
+        do { conflicts = try await dependencies.conflicts(root) } catch { throw AgentCLIError.conflictFailed }
+        guard dependencies.context().root == root else { throw AgentCLIError.stateChanged }
+        let items: [[String: Any]] = conflicts
+            .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) }
+            .map {
+                [
+                    "id": PendingChoice.conflictID($0.id), "courseId": $0.courseID.map { String($0) as Any } ?? NSNull(),
+                    "path": $0.path, "detectedAt": Self.text($0.detectedAt),
+                ]
+            }
+        return .success(["items": items, "total": items.count, "nextOffset": NSNull()])
+    }
+
+    private func keepBoth(_ id: UUID, dryRun: Bool, in session: Session) async throws -> AgentCLIResponse {
+        let result = try await dependencies.keepBoth(id, session.scope.accountEpoch, dryRun)
+        let copies: [RelativePath]
+        switch result.outcome {
+        case .kept(let paths): copies = paths
+        case .localChanged: throw AgentCLIError.localChanged
+        case .copyChanged: throw AgentCLIError.copyChanged
+        case .notOpen: throw AgentCLIError.notFound
+        case .unfinished: throw AgentCLIError.downloadUnfinished
+        case .notOwned: throw AgentCLIError.notReady
+        }
+        var payload: [String: Any] = [
+            "id": PendingChoice.conflictID(id), "path": result.path.map { $0 as Any } ?? NSNull(),
+            "copies": copies.map(\.value), "changed": true,
+        ]
         if dryRun {
             payload["dryRun"] = true
             payload["confirmationRequired"] = false

@@ -141,6 +141,25 @@ struct LiveAudioTests {
         #expect(LiveAudioFailure(ProgramFailed()) == .unavailable)
     }
 
+    /// The folder of a program that still runs cannot be deleted on Windows.
+    @Test func stoppingWaitsForTheProgramThatIsEnding() async throws {
+        try await with { world, session, root, _ in
+            let gate = PlainGate()
+            world.hold("out0", gate)
+            async let left = world.ask(root + "seg0.ts")
+            while !world.seen.contains("out0") { await Task.yield() }
+            let stopping = Task { await session.stop(); world.note("stopped") }
+            while !world.seen.contains("server stopped") { await Task.yield() }
+            world.note("program ends")
+            gate.open()
+            await stopping.value
+            #expect(world.seen.last == "stopped" && world.seen.contains("program ends"))
+            #expect(await left.status == 502)
+            let files = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
+            #expect(files.isEmpty)
+        }
+    }
+
     @Test func stoppingDeletesTheFiles() async throws {
         let world = World()
         try await with(world) { world, session, root, reports in

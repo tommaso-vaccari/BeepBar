@@ -117,6 +117,10 @@ public enum WindowsLectureTransport {
 
     /// The whole of a playlist, or exactly the bytes of `range`; and the address that answered.
     public static func fetch(_ address: URL, range: AudioEnhancement.ByteRangeLecture.Span?) async throws -> (Data, URL) {
+        try await fetch(address, range: range, using: WindowsHTTPTransport(defaultTimeout: 30))
+    }
+
+    static func fetch(_ address: URL, range: AudioEnhancement.ByteRangeLecture.Span?, using transport: any HTTPTransport) async throws -> (Data, URL) {
         var url = address
         for _ in 0..<5 {
             guard url.scheme == "https" else { throw URLError(.unsupportedURL) }
@@ -125,14 +129,19 @@ public enum WindowsLectureTransport {
             // A 200 to a range would be the whole recording: refused by its length, before it is read.
             let receiver = BoundedMetadataResponse(limit: range.map { Int($0.length) } ?? 4 << 20, acceptsAnyStatus: true, acceptsContentType: { _ in true })
             let asked = request
-            let body = try await WindowsWebexTransport.withinLimit(.seconds(120)) { try await receiver.run(asked, using: WindowsHTTPTransport(defaultTimeout: 30)) }
+            var body: Data?
+            do {
+                body = try await WindowsWebexTransport.withinLimit(.seconds(120)) { try await receiver.run(asked, using: transport) }
+            } catch WeBeepAPIError.responseTooLarge {
+                // The page of an error or of a redirect is larger than a small piece: what counts is its status.
+            }
             guard let response = receiver.response else { throw URLError(.badServerResponse) }
             if (301...308).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location"),
                let next = URL(string: location, relativeTo: url)?.absoluteURL {
                 url = next
                 continue
             }
-            guard response.statusCode == (range == nil ? 200 : 206), range.map({ Int64(body.count) == $0.length }) ?? true else { throw Refused(status: response.statusCode) }
+            guard response.statusCode == (range == nil ? 200 : 206), let body, range.map({ Int64(body.count) == $0.length }) ?? true else { throw Refused(status: response.statusCode) }
             return (body, url)
         }
         throw URLError(.httpTooManyRedirects)

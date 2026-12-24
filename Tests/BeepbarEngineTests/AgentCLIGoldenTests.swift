@@ -55,7 +55,7 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth
+    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth, settings, setSetting
 
     init(_ command: AgentCLICommand) {
         switch command {
@@ -67,6 +67,8 @@ private enum Command: CaseIterable {
         case .download: self = .download
         case .operations: self = .operations
         case .listConflicts: self = .listConflicts
+        case .settings: self = .settings
+        case .setSetting: self = .setSetting
         case .keepBoth: self = .keepBoth
         }
     }
@@ -90,6 +92,11 @@ private enum Command: CaseIterable {
              #"{"bytes":10,"confirmationRequired":false,"dryRun":true,"items":[{"id":"\#(fileID("a.pdf"))","path":"PATH","size":10,"status":"planned"}],"schemaVersion":1}"#)
         case .operations:
             (["operations"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+        case .settings:
+            (["settings"],
+             #"{"items":[{"key":"auto-sync","value":"off","values":["on","off"]},{"key":"sync-interval","value":"480","values":["30","60","120","240","480"]},{"key":"data-saver","value":"off","values":["on","off"]},{"key":"notifications","value":"on","values":["on"]}],"nextOffset":null,"schemaVersion":1,"total":4}"#)
+        case .setSetting:
+            (["settings", "set", "auto-sync", "on"], #"{"changed":true,"key":"auto-sync","schemaVersion":1,"value":"on"}"#)
         case .listConflicts:
             (["conflicts", "list"],
              #"{"items":[{"courseId":"1","detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
@@ -256,6 +263,22 @@ struct AgentCLIGoldenTests {
             == #"{"changed":false,"courseId":"1","schemaVersion":1,"state":"enrolled"}"#)
         #expect(golden(await cli.execute(["courses", "enrol", "3", "--dry-run"]))
             == #"{"confirmationRequired":true,"courseId":"3","dryRun":true,"keyRequired":true,"method":"self","schemaVersion":1}"#)
+    }
+
+    @Test func settingDryRunAndAValueAlreadySet() async {
+        let world = makeWorld()
+        world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
+        let cli = world.makeCLI()
+        #expect(golden(await cli.execute(["settings", "set", "sync-interval", "30", "--dry-run"]))
+            == #"{"changed":true,"confirmationRequired":false,"dryRun":true,"key":"sync-interval","schemaVersion":1,"value":"30"}"#)
+        world.settingAnswer = (.ok, false)
+        #expect(golden(await cli.execute(["settings", "set", "notifications", "on"]))
+            == #"{"changed":false,"key":"notifications","schemaVersion":1,"value":"on"}"#)
+        world.settings.apply(.notificationsEnabled(false))
+        let off = golden(await cli.execute(["settings"]))
+        #expect(off.contains(#"{"key":"notifications","value":"off","values":["on"]}"#))
+        #expect(golden(await cli.execute(["settings", "set", "notifications", "off"]))
+            == #"{"error":{"code":"invalid_arguments","message":"Invalid command or arguments."},"schemaVersion":1}"#)
     }
 
     @Test func keepBothDryRunAndAConflictWithoutACourse() async {

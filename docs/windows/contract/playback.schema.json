@@ -37,6 +37,8 @@
         "duration",
         "browserUrl",
         "problem",
+        "keepsPlace",
+        "audio",
         "fileIds"
       ],
       "properties": {
@@ -54,6 +56,18 @@
         },
         "title": {
           "type": "string"
+        },
+        "keepsPlace": {
+          "type": "boolean"
+        },
+        "audio": {
+          "type": "string",
+          "enum": [
+            "original",
+            "preparing",
+            "enhanced",
+            "failed"
+          ]
         },
         "phase": {
           "type": "string",

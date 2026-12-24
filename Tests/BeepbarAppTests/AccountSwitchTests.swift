@@ -78,6 +78,9 @@ import Testing
             userPlacement: nil, localSHA256: "base", isLocallyModified: false, identity: DirectoryIdentity(device: 1, inode: 2),
             trashLocation: nil, latestRemoteRevision: "v1", remoteUpdatedAt: nil, notifiedRevision: nil, excludedAt: Date(), phase: .trashing))
         try await folder.database.completeExclusion(rootID: folder.rootID, remoteID: "excluded", at: nil, trashLocation: nil)
+        // Only a folder of the university being left is written to.
+        let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 7))
+        _ = try await folder.database.bindRoot(id: folder.rootID, owner: owner)
         let defaults = WeBeepAuthenticationController.throwawayDefaults()
         let before = WeBeepAuthenticationController(testRootURL: folder.url, database: folder.database, rootID: folder.rootID, defaults: defaults)
         before.setDisconnectedForTesting()

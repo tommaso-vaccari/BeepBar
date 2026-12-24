@@ -22,7 +22,7 @@ public sealed class NotificationTests
     private Task<bool> Show(NotificationsItemsItem item) { _shown.Add(item.Id); return Task.FromResult(true); }
 
     [Fact]
-    public async Task Everything_pending_behind_one_event_is_shown_in_order_and_acknowledged_once()
+    public async Task Everything_pending_behind_one_event_is_shown_in_order_and_each_is_acknowledged()
     {
         using var engine = NewEngine();
         var delivery = new NotificationDelivery(engine, Show);
@@ -31,7 +31,18 @@ public sealed class NotificationTests
         Publish();
         await delivery.DeliverAsync();
         Assert.Equal([3, 5], _shown);
-        Assert.Equal(["ack 5"], _native.Signals);
+        Assert.Equal(["ack 3", "ack 5"], _native.Signals);
+    }
+
+    [Fact]
+    public async Task What_a_new_sync_takes_away_is_not_shown_and_the_item_at_hand_is_acknowledged_by_its_own_id()
+    {
+        using var engine = NewEngine();
+        var delivery = new NotificationDelivery(engine, item => { _shown.Add(item.Id); Publish(); return Task.FromResult(true); });
+        Publish(1, 2, 3);
+        await delivery.DeliverAsync();
+        Assert.Equal([1], _shown);
+        Assert.Equal(["ack 1"], _native.Signals);
     }
 
     [Fact]
@@ -45,9 +56,10 @@ public sealed class NotificationTests
         Assert.Equal([1, 2], _shown);
         Assert.Equal(["ack 1"], _native.Signals);
         works = true;
+        Publish(2, 3);
         await delivery.DeliverAsync();
         Assert.Equal([1, 2, 2, 3], _shown);
-        Assert.Equal(["ack 1", "ack 3"], _native.Signals);
+        Assert.Equal(["ack 1", "ack 2", "ack 3"], _native.Signals);
     }
 
     [Fact]

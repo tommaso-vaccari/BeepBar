@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import os
+import struct BeepbarEngine.SyncCompletionSummary
+import enum BeepbarEngine.AppFailure
 import Testing
 import BeepbarCore
 @testable import BeepbarApp

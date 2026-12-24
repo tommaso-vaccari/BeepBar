@@ -277,6 +277,17 @@ struct EngineRunsTests {
         #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
     }
 
+    /// Only the courses that are both ticked and still in Moodle's list are targets (was
+    /// `automaticSyncOnlyTargetsCoursesStillEnrolled` in the app tests).
+    @Test func aTickedCourseMoodleNoLongerListsIsNotSynced() async throws {
+        let h = try await RunHarness.make(bothEnabled: true, confirm: false, prepare: {
+            $0.api.answer(RunHarness.token, .success([remoteCourse(1, "Analisi"), remoteCourse(3, "Chimica")]))
+        })
+        defer { h.remove() }
+        await h.runToEnd(ends: 1)
+        #expect(h.runner.requests.first?.targets == [SyncTarget(courseID: 1, localFolder: "Analisi I")])
+    }
+
     @Test func aCourseThatIsNotSyncedCannotBeSyncedAlone() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }

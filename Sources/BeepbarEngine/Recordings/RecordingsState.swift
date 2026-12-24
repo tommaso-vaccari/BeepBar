@@ -71,6 +71,9 @@ public struct LessonLink: Sendable, Equatable {
 }
 
 public struct RecordingsSnapshot: Sendable, Equatable {
+    /// What a host holds before the engine's first one.
+    public init() {}
+
     /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
     public internal(set) var isEnabled = false
     public internal(set) var access = RecordingsAccess.off

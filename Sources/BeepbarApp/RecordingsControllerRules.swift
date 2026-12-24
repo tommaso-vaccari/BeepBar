@@ -58,9 +58,6 @@ extension RecordingsController {
     /// user id and a phase. Removed with the session's identity (turn-off, disconnect, account
     /// change); an older build ignores the unknown key.
     nonisolated static let expiryNoticeKey = RecordingsKey.expiryNotice
-    /// A course shown again within this time isn't asked for again unless the user refreshes.
-    static let freshness: TimeInterval = 300
-
     /// The kind to use for a stored value: an absent or unrecognised one is `.isolated`, what
     /// the switch did before there was a choice, so a student who had it on hears the same.
     nonisolated static func resolveEnhancedAudioKind(_ stored: String?) -> AudioEnhancementKind {

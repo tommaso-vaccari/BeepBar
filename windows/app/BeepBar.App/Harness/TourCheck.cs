@@ -46,6 +46,7 @@ internal sealed class TourCheck
         session.Go(course);
         await Quiet(view);
         var pages = new List<ShellPageKind>();
+        var window = (view.Width, view.Height); // given back as it was: by itself the view would be as wide as its content
         Expect(view.TryStartTour() && !view.TryStartTour(), "it opens, and only once");
         for (int step = 0; step < 9; step++)
         {
@@ -63,12 +64,19 @@ internal sealed class TourCheck
                 var hit = VisualTreeHelper.FindElementsInHostCoordinates(middle, view).FirstOrDefault();
                 Expect(hit is not null && (step == 7) != (hit == overlay || Look.Below(overlay).Contains(hit)), $"step {step}: a click in the cut-out reaches the page only where the user may try something");
             }
+            foreach (var (width, height) in new[] { (900.0, 620.0), (640.0, 480.0), window })
+            {
+                (view.Width, view.Height) = (width, height);
+                await Quiet(view);
+                string? away = ((TourOverlay)Find(view, "tour")!).Adrift();
+                Expect(away is null, $"step {step}, {width} x {height}: «{away}» is not where the tour points");
+            }
             if (step == 1)
             {
                 view.Height = 180; // lower than the card, as the smallest window with a large text
                 await Quiet(view);
                 Expect(card.TransformToVisual(view).TransformPoint(new(0, card.ActualHeight)).Y <= 180, "the card is never higher than the window");
-                view.Height = double.NaN;
+                view.Height = window.Height;
                 await Quiet(view);
             }
             ((Control)view.FindName("SearchButton")).Focus(FocusState.Keyboard);
@@ -81,6 +89,19 @@ internal sealed class TourCheck
                 tile.Focus(FocusState.Keyboard);
                 await Quiet(view);
                 Expect(Focused(view) == "settings.palette[3]", "the palettes can be reached");
+                var scroller = Look.Below((DependencyObject)view.FindName("PageHost")).OfType<ScrollViewer>().First(at => at.ScrollableHeight > 0);
+                foreach (double offset in new[] { 60, scroller.ScrollableHeight, 0 })
+                {
+                    var moved = new TaskCompletionSource();
+                    void OnMoved(object? sender, ScrollViewerViewChangedEventArgs e) { if (!e.IsIntermediate) moved.TrySetResult(); }
+                    scroller.ViewChanged += OnMoved;
+                    scroller.ChangeView(null, offset, null, disableAnimation: true);
+                    await moved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    scroller.ViewChanged -= OnMoved;
+                    await Quiet(view);
+                    string? away = ((TourOverlay)Find(view, "tour")!).Adrift();
+                    Expect(away is null, $"scrolled to {offset}: «{away}» is not where the tour points");
+                }
                 settings.SetPalette(Palette.Nebbia);
                 await Quiet(view);
                 Expect(settings.Shown!.Options.Palette == Palette.Nebbia && Find(view, "tour.card") is not null, "a palette can be chosen, and the tour goes on");

@@ -102,6 +102,16 @@ internal sealed partial class TourOverlay : Grid
     public Button? NextButton { get; private set; }
     public FrameworkElement Card => _card;
 
+    /// <summary>What the step names and is no longer where the tour shows it. For the check: null when all of it is in place.</summary>
+    public string? Adrift()
+    {
+        if (_shown is not { Step: var step } frame) return null;
+        var find = _scan();
+        var phase = step.Phases[Math.Min(frame.Phase, step.Phases.Length - 1)];
+        if (phase.HasCutOut && Bounds(find(phase.Target), isWhole: false) != _hole) return phase.Target;
+        return step.Tags.Select(tag => tag.Target).FirstOrDefault(id => Bounds(find(id), isWhole: true) != (_bounds.TryGetValue(id, out var had) ? had : (Box?)null));
+    }
+
     /// <summary>The cut-out on screen.</summary>
     public Box? Hole => _drawn;
     /// <summary>The element that can be used through the cut-out, only in a step that asks to try it.</summary>

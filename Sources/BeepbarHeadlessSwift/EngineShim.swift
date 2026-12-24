@@ -1,5 +1,5 @@
 // C ABI 0.2, engine lifecycle (#463 slice 1). Boundary rules: docs/windows-c-api.md, "0.2 engine contract".
-// Implemented here: create, destroy, set_observer, request_shutdown, read (every model but PENDING_CHOICES), string_free.
+// Implemented here: create, destroy, set_observer, request_shutdown, read, string_free.
 // Commands are in EngineCommands.swift, EngineSettingsCommands.swift, EngineHostCommands.swift and
 // EngineNotificationCommands.swift.
 

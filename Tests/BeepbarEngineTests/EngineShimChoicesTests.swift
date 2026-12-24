@@ -27,7 +27,7 @@ struct EngineShimChoicesTests {
     private func ready() async throws -> (ShimHarness, UnsafeMutableRawPointer, EventRecorder) {
         let (harness, engine, events) = try await signedIn()
         try #require(beepbarRootSet(engine, shimRoot) == ok)
-        try await harness.until(engine, events, .root) { $0["state"] as? String == "authorized" }
+        try await harness.until(engine, events, .root, on: .courses) { $0["state"] as? String == "authorized" }
         try #require(beepbarCourseSetEnabled(engine, 1, 1) == ok)
         try await harness.until(engine, events, .settings) { ($0["enabledCourseIds"] as? [Int]) == [1] }
         return (harness, engine, events)
@@ -41,7 +41,7 @@ struct EngineShimChoicesTests {
         let id = PendingChoice.conflictID(EngineChoicesTests.conflictA)
         harness.runner.setChoices([EngineChoicesTests.conflict(EngineChoicesTests.conflictA)])
         try #require(beepbarEngineSyncStart(engine, 0, 0) == ok)
-        try await harness.until(engine, events, .pendingChoices) { $0["count"] as? Int == 1 }
+        try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["count"] as? Int == 1 }
         try await harness.until(engine, events, .syncStatus) { $0["phase"] as? String == "conflicts" }
 
         #expect(beepbarChoiceResolve(nil, id, 0) == invalid)
@@ -49,17 +49,24 @@ struct EngineShimChoicesTests {
         #expect(beepbarChoiceResolve(engine, id, 2) == invalid)
         #expect(beepbarChoiceResolve(engine, id, -1) == invalid)
         #expect(beepbarChoiceResolve(engine, "conflict-none", 0) == EngineStatus.notFound.rawValue)
+        // A refresh of the list runs: accepted here, the engine would drop it without an event.
+        harness.api.answer("fake", .success([remoteCourse(1, "Analisi")]), hold: true)
+        #expect(beepbarCourseRefresh(engine) == ok)
+        try await harness.until(engine, events, .courses) { $0["isLoading"] as? Bool == true }
+        #expect(beepbarChoiceResolve(engine, id, 1) == EngineStatus.busy.rawValue)
+        harness.api.release("fake")
+        try await harness.until(engine, events, .courses) { $0["isLoading"] as? Bool == false }
         #expect(harness.runner.resolutions.isEmpty)
 
         harness.runner.setConflictResult(.success(false)) // the file changed meanwhile
         let gate = PlainGate()
         harness.runner.holdResolve(gate)
         #expect(beepbarChoiceResolve(engine, id, 1) == ok)
-        try await harness.until(engine, events, .pendingChoices) { $0["resolvingId"] as? String == id }
+        try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["resolvingId"] as? String == id }
         #expect(beepbarChoiceResolve(engine, id, 1) == EngineStatus.busy.rawValue)
         harness.runner.holdResolve(nil)
         gate.open()
-        try await harness.until(engine, events, .pendingChoices) { $0["feedback"] is String && $0["resolvingId"] is NSNull }
+        try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["feedback"] is String && $0["resolvingId"] is NSNull }
         #expect(harness.runner.resolutions == [.conflict(EngineChoicesTests.conflictA, .useRemote)])
         await harness.destroyAndWaitForRelease(engine)
     }
@@ -71,7 +78,7 @@ struct EngineShimChoicesTests {
         harness.runner.setPendingModuleMoves(true)
         harness.runner.script { _, _ in throw PendingCourseFolderRenameError() }
         try #require(beepbarEngineSyncStart(engine, 0, 0) == ok)
-        try await harness.until(engine, events, .pendingChoices) { $0["hasPendingModuleMoves"] as? Bool == true }
+        try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["hasPendingModuleMoves"] as? Bool == true }
         try await harness.until(engine, events, .syncStatus) { $0["phase"] as? String == "recoveryBlocked" }
 
         harness.runner.failRecover([FakeSyncRunner.Injected()])
@@ -83,7 +90,7 @@ struct EngineShimChoicesTests {
         #expect(beepbarRecoveryRetry(engine) == EngineStatus.busy.rawValue)
         harness.runner.holdRecover(nil)
         gate.open()
-        try await harness.until(engine, events, .pendingChoices) { $0["isRecovering"] as? Bool == false }
+        try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["isRecovering"] as? Bool == false }
         #expect(harness.read(engine, .syncStatus)?["phase"] as? String == "recoveryBlocked")
 
         #expect(beepbarRecoveryAbandonMoves(engine) == ok)
@@ -101,31 +108,56 @@ struct EngineShimChoicesTests {
         #expect(beepbarRootConfirm(engine, 1) == state, "nothing was asked")
 
         try #require(beepbarRootSet(engine, shimRoot) == ok)
-        try await harness.until(engine, events, .root) { prompt($0) != nil }
+        try await harness.until(engine, events, .root, on: .courses) { prompt($0) != nil }
         let first = try #require(prompt(harness.read(engine, .root)))
         #expect(kinds(first) == ["confirm", "chooseAnotherFolder"])
+        #expect((first["message"] as? String)?.contains(URL(fileURLWithPath: shimRoot).lastPathComponent) == true)
         #expect(harness.read(engine, .settings)?["rootPath"] is NSNull, "used before the answer")
 
         // Asked again: another id, the same question. The old answer does nothing.
         try #require(beepbarRootSet(engine, shimRoot) == ok)
         let old = try #require(first["confirmationId"] as? Int)
-        try await harness.until(engine, events, .root) { (prompt($0)?["confirmationId"] as? Int ?? old) != old }
+        try await harness.until(engine, events, .root, on: .courses) { (prompt($0)?["confirmationId"] as? Int ?? old) != old }
         let second = try #require(prompt(harness.read(engine, .root)))
         #expect(second["question"] as? String == first["question"] as? String)
         #expect(beepbarRootConfirm(engine, Int64(old)) == state)
 
         #expect(beepbarRootConfirm(engine, Int64(try #require(second["confirmationId"] as? Int))) == ok)
-        try await harness.until(engine, events, .root) { $0["state"] as? String == "authorized" && $0["prompt"] is NSNull }
+        try await harness.until(engine, events, .root, on: .courses) { $0["state"] as? String == "authorized" && $0["prompt"] is NSNull }
         #expect(harness.read(engine, .settings)?["rootPath"] as? String == shimRoot)
         await harness.destroyAndWaitForRelease(engine)
     }
 
-    @Test func afterShutdownEveryCommandIsRefused() async throws {
-        let (harness, engine, _) = try await ready()
-        #expect(beepbarEngineRequestShutdown(engine) == ok)
-        #expect(beepbarChoiceResolve(engine, "a", 0) == state)
-        #expect(beepbarRecoveryRetry(engine) == state && beepbarRecoveryAbandonMoves(engine) == state)
-        #expect(beepbarRootConfirm(engine, 1) == state)
+    @Test func aBlockedFolderIsNotRecoveredWhileSignedOut() async throws {
+        let (harness, engine, events) = try await ready()
+        harness.runner.script { _, _ in throw PendingCourseFolderRenameError() }
+        try #require(beepbarEngineSyncStart(engine, 0, 0) == ok)
+        try await harness.until(engine, events, .syncStatus) { $0["phase"] as? String == "recoveryBlocked" }
+        #expect(beepbarAccountSignOut(engine) == ok)
+        try await harness.until(engine, events, .account) { $0["state"] as? String == "notConnected" }
+        #expect(beepbarRecoveryRetry(engine) == state)
+        #expect(harness.runner.recoverCount == 0)
         await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// Each of these would be accepted without the shutdown.
+    @Test func afterShutdownEveryCommandIsRefused() async throws {
+        let (harness, engine, events) = try await ready()
+        harness.runner.setPendingModuleMoves(true)
+        harness.runner.script { _, _ in throw PendingCourseFolderRenameError() }
+        try #require(beepbarEngineSyncStart(engine, 0, 0) == ok)
+        try await harness.until(engine, events, .pendingChoices, on: .choices) { $0["hasPendingModuleMoves"] as? Bool == true }
+        try await harness.until(engine, events, .syncStatus) { $0["phase"] as? String == "recoveryBlocked" }
+        let other = shimRoot + "-other"
+        harness.scopes.nonEmptyPaths = [other]
+        try #require(beepbarRootSet(engine, other) == ok)
+        try await harness.until(engine, events, .root, on: .courses) { prompt($0)?["confirmationId"] is Int }
+        let question = Int64(try #require(prompt(harness.read(engine, .root))?["confirmationId"] as? Int))
+        #expect(beepbarEngineRequestShutdown(engine) == ok)
+        #expect(beepbarRecoveryRetry(engine) == state && beepbarRecoveryAbandonMoves(engine) == state)
+        #expect(beepbarRootConfirm(engine, question) == state)
+        #expect(beepbarChoiceResolve(engine, "a", 0) == state)
+        await harness.destroyAndWaitForRelease(engine)
+        #expect(harness.runner.recoverCount == 0 && harness.runner.abandonCount == 0)
     }
 }

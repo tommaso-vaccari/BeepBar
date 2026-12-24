@@ -54,11 +54,8 @@ void beepbar_sync_set_observer(beepbar_sync_t handle, beepbar_observer_t callbac
 void beepbar_sync_destroy(beepbar_sync_t handle);
 
 /* ===== 0.2 engine contract (#462), exported since #463 slice 1 =========================
-   Every symbol below is exported by the 0.2 DLL. Implemented in slice 1: engine_create,
-   engine_destroy, engine_set_observer, engine_request_shutdown, engine_read (model SETTINGS
-   only), string_free. Every other command or read returns BEEPBAR_E_UNSUPPORTED (or, for a
-   read, *out_json = NULL) until its slice lands. Rules: docs/windows-c-api.md,
-   "0.2 engine contract". Names approved by the owner on PR #521. */
+   Every symbol below is exported by the 0.2 DLL and reaches the engine. Rules:
+   docs/windows-c-api.md, "0.2 engine contract". Names approved by the owner on PR #521. */
 
 /* Status codes (ARCHITECTURE §5.3, EngineStatus). Append-only; an unknown negative code is
    treated as BEEPBAR_E_INTERNAL. */
@@ -159,13 +156,14 @@ int32_t beepbar_account_complete_login(beepbar_engine_t engine, const char *call
 int32_t beepbar_account_sign_out(beepbar_engine_t engine);
 /* Async: SETTINGS.rootPath shows the adopted folder, COURSES.rootError why one was refused.
    A folder whose ownership the user must confirm (such as a non-empty one with no recorded owner) is not
-   adopted and is not reported yet: rootPath does not change and rootError stays empty. The read model
-   state and the confirm command are still missing from this ABI (#621). */
-/* The user says that the folder of the question in ROOT is theirs. confirmation_id is ROOT.prompt.confirmationId;
-   E_STATE for any other, so an answer to an older question does nothing. Async, like root_set. */
-int32_t beepbar_root_confirm(beepbar_engine_t engine, int64_t confirmation_id);
-/* Until the change shows in SETTINGS or COURSES, sync_start and choice_resolve return E_BUSY. */
+   adopted: rootPath does not change, rootError stays empty and ROOT has the question.
+   Until the change shows in SETTINGS, COURSES or ROOT, sync_start, choice_resolve and the recovery commands
+   return E_BUSY. */
 int32_t beepbar_root_set(beepbar_engine_t engine, const char *absolute_path);
+/* The user says that the folder of the question in ROOT is theirs. confirmation_id is ROOT.prompt.confirmationId:
+   E_STATE when it is no longer the current one, so an answer to an older question does nothing;
+   E_INVALID_ARGUMENT below 1. Async, like root_set. */
+int32_t beepbar_root_confirm(beepbar_engine_t engine, int64_t confirmation_id);
 /* Asks the platform for the enrolled courses; COURSES shows the progress and the outcome. */
 int32_t beepbar_course_refresh(beepbar_engine_t engine);
 /* enabled: 0 or 1. Takes effect only on a list confirmed in this session (COURSES.freshness "current"). */

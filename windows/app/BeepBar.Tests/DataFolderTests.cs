@@ -27,6 +27,7 @@ public sealed class DataFolderTests : IDisposable
 
         var security = new DirectoryInfo(path).GetAccessControl();
         Assert.True(security.AreAccessRulesProtected);
+        Assert.Equal(WindowsIdentity.GetCurrent().User, security.GetOwner(typeof(SecurityIdentifier)));
         var rules = Rules(security);
         Assert.Equal(Expected(), rules.Select(rule => rule.IdentityReference.Value).Order());
         Assert.All(rules, rule => Assert.Equal((AccessControlType.Allow, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit),

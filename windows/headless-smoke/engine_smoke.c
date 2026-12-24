@@ -72,6 +72,11 @@ static int wait_for_reply(reply_t *reply) {
     return 0;
 }
 
+static void on_page(void *context, int32_t command, uint64_t number, const char *text) {
+    (void)command; (void)number; (void)text;
+    __atomic_add_fetch((int *)context, 1, __ATOMIC_RELEASE);
+}
+
 /* Link-time table: every 0.2 export is referenced, so a missing one fails the build. */
 static void *const exported[] = {
     (void *)beepbar_cli_execute, (void *)beepbar_settings_set_agent_access,
@@ -94,6 +99,8 @@ static void *const exported[] = {
     (void *)beepbar_settings_set_notifications_enabled, (void *)beepbar_settings_set_moodle_site,
     (void *)beepbar_settings_set_onboarding_completed,
     (void *)beepbar_host_tick, (void *)beepbar_host_set_network, (void *)beepbar_host_set_power,
+    (void *)beepbar_host_set_page, (void *)beepbar_host_page_event, (void *)beepbar_host_page_answer,
+    (void *)beepbar_host_page_decide,
 };
 
 /* Copies a path into a JSON string literal: backslash and quote are escaped. Returns 0 on overflow. */
@@ -321,6 +328,21 @@ int main(int argc, char **argv) {
     CHECK(wait_for_reply(&signed_out));
     CHECK(signed_out.exit_code == 1 && strstr(signed_out.json, "\"sign_in_expired\"") != NULL);
     CHECK(beepbar_settings_set_agent_access(again, 0) == BEEPBAR_OK);
+
+    /* The host's browser: arguments are checked, and without a page the answer is no. */
+    int commands = 0;
+    CHECK(beepbar_host_set_page(NULL, on_page, &commands) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_set_page(again, on_page, &commands) == BEEPBAR_OK);
+    CHECK(beepbar_host_page_decide(again, BEEPBAR_PAGE_ASK_NAVIGATION, 1, "https://example.com/", 1) == 0);
+    CHECK(beepbar_host_page_decide(again, BEEPBAR_PAGE_ASK_NAVIGATION, 1, NULL, 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_decide(again, 4, 1, "https://example.com/", 1) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_event(again, BEEPBAR_PAGE_COOKIES_CHANGED, 1, 0, NULL, 0) == BEEPBAR_OK);
+    CHECK(beepbar_host_page_event(again, 8, 1, 0, NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_answer(again, 1, NULL, NULL, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_answer(again, 1, "\xff", NULL, 0) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_host_page_answer(again, 1, "[]", NULL, 0) == BEEPBAR_OK);
+    CHECK(beepbar_host_set_page(again, NULL, NULL) == BEEPBAR_OK);
+    CHECK(commands == 0);
 
     /* destroy returns only after the callback of a command in flight: answered or cancelled, once. */
     reply_t last = {0};

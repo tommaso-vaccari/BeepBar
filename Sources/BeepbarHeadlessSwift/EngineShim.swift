@@ -134,6 +134,7 @@ public func beepbarEngineDestroy(_ engine: UnsafeMutableRawPointer?) {
     if handle.gate.isInsideCallback() { return }
     handle.gate.set(nil, context: nil)
     handle.engine.requestShutdown()
+    handle.pages.detach()
     handle.cli.close(wait: true)
     // The slot is not released here: `EngineSlotLease` does it once nothing can write any more.
     Unmanaged<EngineHandle>.fromOpaque(engine).release()
@@ -155,6 +156,7 @@ public func beepbarEngineRequestShutdown(_ engine: UnsafeMutableRawPointer?) -> 
     let result = handle.engine.submit(.shutdown)
     if result == .ok {
         handle.markShuttingDown()
+        handle.pages.detach()
         handle.cli.close(wait: false)
     }
     return result.rawValue

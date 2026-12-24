@@ -247,10 +247,27 @@ public actor AgentCLI {
 
     /// The engine is going: downloads stop and pending dialogs are cancelled. For good: a command
     /// still on the actor, or one that arrives later, starts nothing.
-    package func shutdown() {
+    public func shutdown() {
         isShutDown = true
         dropOperations()
         dropEnrolments()
+    }
+
+    /// For a host that already has a command set of its own (the Mac's 4.0 one): whether these
+    /// arguments name something only the agent grammar has. Arguments the host's grammar accepts
+    /// stay the host's, so it asks this after refusing them. Malformed ones count too: the engine
+    /// answers what is wrong with them.
+    public static func isAgentOnly(_ arguments: [String]) -> Bool {
+        let words = arguments.filter { $0 != "--json" }
+        guard let verb = words.first else { return false }
+        let next = words.dropFirst().first
+        return switch verb {
+        case "materials", "download", "operations", "settings": true
+        case "courses": ["search", "info", "enrol", "enable", "disable"].contains(next)
+        case "conflicts": ["list", "resolve"].contains(next)
+        case "sync": next == "cancel" || words.contains("--course")
+        default: false
+        }
     }
 
     /// `argvJSON` is a JSON array of strings, the arguments after the program name.
@@ -317,7 +334,7 @@ public actor AgentCLI {
     /// The host forwards each `.account` event of the engine here, so that a sign-out or another account
     /// stops the download in transfer at once instead of at the next file or command (#662). Events that
     /// leave the account and site as they were change nothing.
-    package func accountChanged() {
+    public func accountChanged() {
         // Before the first command there is nothing to stop.
         if scope != nil { move(to: scope(of: dependencies.context())) }
     }

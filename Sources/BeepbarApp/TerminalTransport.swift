@@ -1,4 +1,5 @@
 import BeepbarCore
+import BeepbarEngine
 import CryptoKit
 import Darwin
 import Foundation
@@ -12,6 +13,24 @@ struct TerminalResponse: Codable, Sendable {
     static func failure(code: String, message: String, exitCode: Int32) -> Self {
         let data = (try? JSONSerialization.data(withJSONObject: ["schemaVersion": schemaVersion, "error": ["code": code, "message": message]])) ?? Data("{}".utf8)
         return Self(exitCode: exitCode, json: data)
+    }
+}
+
+/// What the CLI may send, and how long it waits for the answer.
+enum TerminalLimits {
+    /// The agent grammar's own caps: `download` names many files at once.
+    static let maximumArguments = 256
+    static let maximumRequestBytes = 65_536
+
+    static func allows(_ arguments: [String], encodedBytes: Int) -> Bool {
+        arguments.count <= maximumArguments && encodedBytes <= maximumRequestBytes
+    }
+
+    /// Seconds. `--wait` outlives a sync or a download; an agent command without it may still read
+    /// many courses, one request at a time.
+    static func responseTimeout(_ arguments: [String]) -> Int {
+        if arguments.contains("--wait") { return 3_600 }
+        return TerminalCommand(arguments) == nil && AgentCLI.isAgentOnly(arguments) ? 600 : 60
     }
 }
 
@@ -176,9 +195,9 @@ private enum TerminalWire {
                 guard slots.wait(timeout: .now()) == .success else { close(fd); continue }
                 guard TerminalWire.configure(fd) else { close(fd); slots.signal(); continue }
                 DispatchQueue.global(qos: .userInitiated).async { [self] in
-                    guard TerminalWire.sameUser(fd), let data = TerminalWire.receive(fd, limit: 16_384, timeout: 5),
+                    guard TerminalWire.sameUser(fd), let data = TerminalWire.receive(fd, limit: TerminalLimits.maximumRequestBytes, timeout: 5),
                                 let arguments = try? JSONDecoder().decode([String].self, from: data),
-                                arguments.count <= 16 else {
+                                TerminalLimits.allows(arguments, encodedBytes: data.count) else {
                         close(fd)
                         slots.signal()
                         return
@@ -226,14 +245,17 @@ private enum TerminalWire {
 enum TerminalClient {
     static func run(arguments: [String]) -> Int32 {
         AppLanguage.current = AppLanguage.preferred(from: Locale.preferredLanguages)
-        func fail(_ message: String) -> Int32 {
-            let response = TerminalResponse.failure(code: "transport_error", message: message, exitCode: 1)
+        func fail(_ message: String, code: String = "transport_error", exitCode: Int32 = 1) -> Int32 {
+            let response = TerminalResponse.failure(code: code, message: message, exitCode: exitCode)
             FileHandle.standardOutput.write(response.json + Data([10]))
             return response.exitCode
         }
         guard let bundle = TerminalWire.appBundleURL(), let (path, _) = TerminalWire.paths(),
-              let request = try? JSONEncoder().encode(arguments), request.count <= 16_384 else {
+              let request = try? JSONEncoder().encode(arguments) else {
             return fail(tr("Impossibile preparare la richiesta da Terminale", "Cannot prepare terminal request"))
+        }
+        guard TerminalLimits.allows(arguments, encodedBytes: request.count) else {
+            return fail(tr("Troppi argomenti: dividi il comando.", "Too many arguments: split the command."), code: "limit_exceeded", exitCode: 2)
         }
         var fd = TerminalWire.connect(path)
         if fd == nil {
@@ -251,7 +273,7 @@ enum TerminalClient {
         guard let fd else { return fail(tr("BeepBar non è diventata disponibile", "BeepBar did not become available")) }
         defer { close(fd) }
         // Once bytes may have been sent, retrying could execute a mutation twice.
-        let timeout = arguments.first == "sync" && arguments.contains("--wait") ? 3_600 : 60
+        let timeout = TerminalLimits.responseTimeout(arguments)
         guard TerminalWire.send(fd, request), let data = TerminalWire.receive(fd, limit: TerminalWire.limit, timeout: timeout),
                     let response = try? JSONDecoder().decode(TerminalResponse.self, from: data) else {
             return fail(tr("BeepBar non ha risposto. La richiesta potrebbe essere stata eseguita", "BeepBar did not return a response; the request may have executed"))

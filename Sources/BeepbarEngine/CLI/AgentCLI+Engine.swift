@@ -66,6 +66,16 @@ extension AgentCLI {
             changeSetting: { [weak engine] change, epoch, apply in
                 await engine?.agentChangeSetting(change, accountEpoch: epoch, apply: apply) ?? (.state, false)
             },
+            sync: AgentCLISyncHost(
+                state: { [weak engine] in engine?.agentSyncState() ?? AgentCLISyncState() },
+                start: { [weak engine] course, epoch in
+                    await engine?.agentStartSync(courseID: course, accountEpoch: epoch) ?? .refused(.notReady)
+                },
+                cancel: { [weak engine] id, epoch in
+                    guard let engine else { throw AgentCLIError.notReady }
+                    try await engine.agentCancelSync(id, accountEpoch: epoch)
+                },
+                ended: { [weak engine] id in await engine?.agentAwaitRun(id) }),
             conflicts: { root in
                 guard let database else { return [] }
                 var found: [AgentCLIConflict] = []

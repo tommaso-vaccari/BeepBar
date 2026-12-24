@@ -167,6 +167,7 @@ internal sealed class PaletteMaker(Func<Palette, bool, string, uint> shipped)
 
         for (int i = 1; i <= 10; i++) all[$"Course{i:00}"] = Course(palette, isDark, i);
         foreach (var (name, colour) in Ramp(accent)) all[name] = colour;
+        if (isDark) all["SystemAccentColorLight2"] = all["SystemAccentColorLight3"] = all["Accent"]; // what the controls and links of WinUI take, see gen-tokens.py
         return all;
     }
 

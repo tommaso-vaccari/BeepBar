@@ -29,6 +29,9 @@ public unsafe interface IBeepbarNative
     int EngineSyncStart(nint engine, int scope, long courseId);
     int EngineSyncCancel(nint engine);
     int ChoiceResolve(nint engine, string choiceId, int option);
+    int RecoveryRetry(nint engine);
+    int RecoveryAbandonMoves(nint engine);
+    int RootConfirm(nint engine, long confirmationId);
     int OrganizeOpen(nint engine, long courseId, bool restore);
     int OrganizePreview(nint engine, int layout, bool moveEditedFiles);
     int OrganizeBack(nint engine);

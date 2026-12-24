@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "state": "needsConfirmation",
+  "prompt": {
+    "title": "Vuoi usare questa cartella con il tuo account?",
+    "message": "«Università» contiene già dei file. BeepBar la userà per i corsi di Ada Prova. I file già presenti restano.",
+    "menuLine": "Conferma la cartella per sincronizzare",
+    "actions": [
+      {
+        "kind": "confirm",
+        "title": "Usa questa cartella"
+      },
+      {
+        "kind": "chooseAnotherFolder",
+        "title": "Scegli un'altra cartella…"
+      }
+    ],
+    "confirmationId": 3,
+    "question": "folderNotEmpty|polimi|4242|/Users/test/Università"
+  }
+}

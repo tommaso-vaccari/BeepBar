@@ -102,6 +102,8 @@ internal static partial class ParityHarness
             return Task.CompletedTask;
         }),
         // Under the fold on the boards.
+        ["FolderQuestion"] = Shell(state: "WinHome", root: "confirm"),
+        ["FolderOfAnother"] = Shell(dark: true, state: "WinHome", root: "other"),
         ["CourseExcludedRows"] = Shell(state: "WinCourse", page: ShellPage.Course(101), excluded: true, files: (view, _, _) =>
         {
             var files = Look.Below(view).OfType<CourseList>().Last();
@@ -162,7 +164,7 @@ internal static partial class ParityHarness
         ["WinTray5"] = Panel(),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
     {
         Look.Use(palette);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -190,7 +192,8 @@ internal static partial class ParityHarness
         settings.Show(tab);
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
         var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
-        view = new ShellView(session, home, news, course, settings, organize, modules, menus, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var folder = new FolderSession(() => context.Engine, context.Text, () => { }, () => { });
+        view = new ShellView(session, home, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }) { DialogPlacement = ContentDialogPlacement.InPlace };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -198,6 +201,12 @@ internal static partial class ParityHarness
             var shown = new TaskCompletionSource();
             _ = view.ShowShortcutsAsync(shown.SetResult);
             return shown.Task;
+        };
+        if (root is not null) question = _ =>
+        {
+            context.Documents[(Model.Root, 0)] = FolderCheck.Document(root);
+            folder.WindowShown();
+            if (folder.Dialog is null) folder.Ask();
         };
         if (draft is not null) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return Task.CompletedTask; };
         if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
@@ -229,6 +238,7 @@ internal static partial class ParityHarness
         };
         context.Attach = view.Attach;
         context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+            : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
             : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
             : tab == SettingsTab.Account ? SignInCheck.RunAsync(context.Text)

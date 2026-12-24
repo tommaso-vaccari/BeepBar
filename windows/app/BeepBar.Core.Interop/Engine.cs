@@ -94,6 +94,12 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>Carries out one of the options of a pending choice. The only call that can overwrite or move a file the user edited.</summary>
     /// <param name="option">The index into the <c>options</c> of that choice in PENDING_CHOICES.</param>
     public int ResolveChoice(string choiceId, int option) => _disposed ? Status.State : _native.ChoiceResolve(_handle.DangerousGetHandle(), choiceId, option);
+    /// <summary>Runs the recovery of the folder again, or opens again a folder that could not be opened. E_STATE when nothing is blocked.</summary>
+    public int RetryRecovery() => _disposed ? Status.State : _native.RecoveryRetry(_handle.DangerousGetHandle());
+    /// <summary>Gives up the moves of module folders that the recovery cannot finish, then recovers. No file moves.</summary>
+    public int AbandonMoves() => _disposed ? Status.State : _native.RecoveryAbandonMoves(_handle.DangerousGetHandle());
+    /// <summary>Answers yes to the question in ROOT. E_STATE for any other than the current one.</summary>
+    public int ConfirmRoot(long confirmationId) => _disposed ? Status.State : _native.RootConfirm(_handle.DangerousGetHandle(), confirmationId);
     /// <summary>Opens «Organizza le cartelle» for a course; ORGANIZE has the sheet. E_BUSY while files move.</summary>
     public int OrganizeOpen(long courseId, bool restore) => _disposed ? Status.State : _native.OrganizeOpen(_handle.DangerousGetHandle(), courseId, restore);
     /// <summary>Plans a layout. E_STATE for the current one, and for a course that could not be read.</summary>

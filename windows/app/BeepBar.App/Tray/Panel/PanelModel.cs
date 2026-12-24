@@ -8,7 +8,7 @@ namespace BeepBar.App;
 internal enum PanelCommand
 {
     Sync, Stop, OpenApp, OpenFolder, OpenSettings, Quit,
-    Resolve, SignInWeBeep, SignInPolimi, ChooseFolder,
+    Resolve, SignInWeBeep, SignInPolimi, ChooseFolder, AnswerFolder,
     OpenNews, OpenCourse, OpenCourseFiles, Play, MarkDone, Undo,
 }
 
@@ -48,7 +48,7 @@ internal sealed record PanelDetail(string Status, PanelLink? Main, string Amount
 internal sealed record PanelModel(PanelHeader Header, PanelBanner? Banner, PanelHero? Hero, string CoursesDetail, IReadOnlyList<PanelCourse> Courses, bool CanOpenFolder)
 {
     /// <summary>The read models the panel draws from. <see cref="Course"/> is asked only for the lesson to resume and for the open course.</summary>
-    internal sealed record Source(TrayModel? Tray, HomeModel? Home, SyncStatusModel? Sync, SettingsModel? Settings, Func<long, CourseModel?> Course);
+    internal sealed record Source(TrayModel? Tray, HomeModel? Home, SyncStatusModel? Sync, SettingsModel? Settings, Func<long, CourseModel?> Course, FolderNotice? Folder = null);
 }
 
 /// <summary>Builds the panel's values. <paramref name="text"/> looks a key up in Strings/*/Resources.resw.</summary>
@@ -66,7 +66,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
     /// <param name="undo">The lesson marked last in this panel, still offered for «Annulla».</param>
     public PanelModel Build(PanelModel.Source source, PanelAction? undo = null)
     {
-        var (tray, home, _, settings, _) = source;
+        var (tray, home, _, settings, _, _) = source;
         var cards = home?.Cards ?? [];
         return new PanelModel(Header(source), Banner(source), Hero(source, undo), CoursesDetail(tray, home),
             [.. cards.Select(card => Course(card, tray, undo))], !string.IsNullOrEmpty(settings?.RootPath));
@@ -109,7 +109,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
 
     private PanelHeader Header(PanelModel.Source source)
     {
-        var (tray, _, sync, _, _) = source;
+        var (tray, _, sync, _, _, _) = source;
         if (tray is null) return new PanelHeader(PanelTone.None, "BeepBar", "", PanelButton.Sync, false);
         bool stopping = tray.Icon == TrayIcon.Cancelling;
         if (stopping || tray.CanStop || tray.ShellState == TrayShellState.Syncing)
@@ -135,6 +135,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
 
     private PanelBanner? Banner(PanelModel.Source source) => source.Tray?.ShellState switch
     {
+        _ when source.Folder is { } folder => new(folder.Title, folder.Detail, text("manage_8becc5"), new(PanelCommand.AnswerFolder)), // nothing else goes on before it
         TrayShellState.Pending => new(Plural("file_to_resolve_3f1d61_one", "file_to_resolve_3f1d61_other", Math.Max(1, source.Tray.PendingChoices)), text("choose_what_to_keep_bccf54"),
             text("resolve_ef1029"), new(PanelCommand.Resolve)),
         TrayShellState.Polimi => new(text("polimi_sign_in_expired_4d909a"), text("your_lessons_stay_here_aa1b3b"), text("sign_in_30c4f4"), new(PanelCommand.SignInPolimi)),
@@ -146,7 +147,7 @@ internal sealed partial class PanelModelBuilder(Func<string, string> text, Cultu
 
     private PanelHero? Hero(PanelModel.Source source, PanelAction? undo)
     {
-        var (tray, home, _, _, _) = source;
+        var (tray, home, _, _, _, _) = source;
         if (tray is null || home is null) return null;
         var known = home.Cards.Where(card => HasLessons(card, tray)).ToArray();
         if (tray.ShellState != TrayShellState.Caughtup && tray.NextLesson is { } next

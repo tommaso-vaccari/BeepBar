@@ -110,7 +110,7 @@ internal sealed partial class ShellView
     /// <param name="yes">False when it could not be done after all, which leaves the question open.</param>
     private void Ask(string title, string detail, string answer, Func<bool> can, Func<bool> yes, Func<bool>? isOver = null)
     {
-        var dialog = Question(title, answer, Wrapped(detail));
+        var dialog = Question(title, _text(answer), Wrapped(detail));
         dialog.PrimaryButtonClick += (_, args) => args.Cancel = !yes();
         ShowQuestion(dialog, () =>
         {
@@ -131,7 +131,7 @@ internal sealed partial class ShellView
         var problem = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Warning };
         var busy = new ProgressBar { IsIndeterminate = true, Visibility = Visibility.Collapsed };
         AutomationProperties.SetName(busy, _text("applying_31a062"));
-        var dialog = Question(start.Title, "rename_4133b8", new StackPanel { Spacing = 12, Children = { Wrapped(_text("the_files_stay_synced_beepbar_moves_the_folder_a_3232e1")), name, problem, busy } });
+        var dialog = Question(start.Title, _text("rename_4133b8"), new StackPanel { Spacing = 12, Children = { Wrapped(_text("the_files_stay_synced_beepbar_moves_the_folder_a_3232e1")), name, problem, busy } });
         name.TextChanged += (_, _) => Draw();
         dialog.PrimaryButtonClick += (_, args) =>
         {
@@ -157,7 +157,7 @@ internal sealed partial class ShellView
         var look = Look.Of(this);
         var dialog = new ContentDialog
         {
-            Title = title, Content = content, PrimaryButtonText = _text(answer), CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary,
+            Title = title, Content = content, PrimaryButtonText = answer, CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Primary,
             Background = look.Brush(look.IsDark ? "Surface2" : "LayerSolid"), BorderBrush = look.Brush("Hairline"),
         };
         AutomationProperties.SetName(dialog, title);

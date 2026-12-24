@@ -53,13 +53,13 @@ internal sealed class NewsBuilder(EngineText text)
             .SelectMany(day => day.Select(item => (NewsLine)Row(item, known)).Prepend(new NewsDay(text.Day(day.First().Date), day.Count())))];
         return new NewsPage(tab, filter, news?.Counts.Lessons ?? 0, news?.Counts.Files ?? 0, choices?.Count ?? tray?.PendingChoices ?? 0,
             tray?.LastSyncAt is { } at ? text.Format("NewsLastSync", text.At(at)) : "",
-            cards, IsLocked(tray), problem is null ? null : text[problem],
+            cards, IsLocked(tray, choices), problem is not null ? text[problem] : choices?.Feedback,
             tab == NewsTab.Resolve && cards.Length > 0 ? $"{text["the_remote_version_is_kept_separately_no_local_f_2b3c4e"]} {text["beepbar_never_moves_a_file_you_edited_or_deletes_120c40"]}" : null,
             lines, lines.Length > 0 || tab == NewsTab.Resolve && (cards.Length > 0 || unread) ? null : Empty(tab, filter, items, tray?.LastSyncAt is not null));
     }
 
-    /// <summary>While a sync runs the engine answers every choice with «busy».</summary>
-    public static bool IsLocked(TrayModel? tray) => tray is null || tray.CanStop || tray.ShellState == TrayShellState.Syncing;
+    /// <summary>While a sync, another choice or a recovery runs the engine answers every choice with «busy».</summary>
+    public static bool IsLocked(TrayModel? tray, PendingChoicesModel? choices) => tray is null || tray.CanStop || tray.ShellState == TrayShellState.Syncing || choices is { ResolvingId: not null } or { IsRecovering: true };
 
     private static bool IsIn(NewsTab tab, NewsItemsItemKind kind) => tab switch
     {

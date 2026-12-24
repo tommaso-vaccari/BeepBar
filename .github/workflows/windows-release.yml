@@ -227,7 +227,7 @@ jobs:
 
           Includes [FFmpeg](https://ffmpeg.org/) under the LGPL 2.1 or later: its source and build scripts are in \`ffmpeg-source.tar.gz\`.
 
-          Uninstalling keeps your settings and your sign-in. On a shared PC, sign out in BeepBar before uninstalling.
+          Uninstalling removes your sign-in from this PC and keeps your settings and your files.
           EOF
           # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
           # failed earlier attempt has no tag yet and the same name: delete it first, so the edit

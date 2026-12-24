@@ -31,7 +31,7 @@ Check (-not (Test-Path $install) -and @(Get-Entry).Count -eq 0) 'no BeepBar inst
 
 # Stand-ins for the user's data and courses: nothing may touch them.
 $course = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'BeepBar smoke course'
-$sentinels = @((Join-Path $data 'smoke-sentinel.txt'), (Join-Path $course 'notes.txt'))
+$sentinels = @((Join-Path $data 'smoke-sentinel.txt'), (Join-Path $data 'credential.dpapi.txt'), (Join-Path $course 'notes.txt'))
 foreach ($file in $sentinels) {
     $null = New-Item -ItemType Directory -Force (Split-Path $file)
     Set-Content $file 'mine'
@@ -60,12 +60,17 @@ Check ("$(& (Join-Path $install 'ffmpeg.exe') -version)" -match '^ffmpeg version
 $answer = ''
 $null = Wait-Until { $script:answer = (& (Join-Path $install 'beepbar-cli.exe') operations) -join ''; $LASTEXITCODE -eq 1 -and $script:answer -match '"agent_access_disabled"' } 'the CLI to be answered'
 
+# Stand-ins for the saved sign-in, written while BeepBar runs: it reads the file only when it starts.
+$signIn = 'credential.dpapi', '.credential-smoke.tmp' | ForEach-Object { Join-Path $data $_ }
+foreach ($file in $signIn) { Set-Content $file 'mine' }
+
 Write-Host "--- upgrade to $version over the running app"
 Check ((Invoke-Msi /i $Msi 'upgrade') -eq 0) 'upgrade exits 0 (3010 would mean files left for a reboot)'
 $upgradeSeconds = $elapsed
 Check ($app.WaitForExit(30000)) 'the old instance was closed'
 Check-Version $version
 Check-Files
+foreach ($file in $signIn) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "an upgrade kept $file" }
 $upgraded = Start-App
 
 Write-Host "--- downgrade to $lower"
@@ -75,6 +80,8 @@ Check-Version $version
 Check-Files
 Check (-not $upgraded.HasExited) 'a refused downgrade leaves the app running'
 
+# Again: the BeepBar just started may have dropped a sign-in it cannot read.
+foreach ($file in $signIn) { Set-Content $file 'mine' }
 Write-Host '--- uninstall over the running app'
 Check ((Invoke-Msi /x $Msi 'uninstall') -eq 0) 'uninstall exits 0'
 Check ($upgraded.WaitForExit(30000)) 'the running instance was closed'
@@ -84,6 +91,7 @@ Check (-not (Test-Path $shortcut)) 'Start menu shortcut removed'
 Check (@(Get-Entry).Count -eq 0) 'uninstall entry removed'
 Check ((Get-Item $runKey).Property -notcontains 'BeepBar') 'open-at-login item removed'
 Check (-not (Test-Path 'HKCU:\Software\BeepBar\Installer')) 'installer registry key removed'
+foreach ($file in $signIn) { Check (-not (Test-Path $file)) "deleted $file" }
 foreach ($file in $sentinels) { Check ((Get-Content $file -ErrorAction SilentlyContinue) -eq 'mine') "kept $file" }
 
 $left = (Test-Path 'HKCU:\Software\BeepBar') ? ((Get-Item 'HKCU:\Software\BeepBar').Property -join ', ') : ''
@@ -93,7 +101,7 @@ $installed = [math]::Round((Get-ChildItem $Payload -Recurse -File | Measure-Obje
 ### MSI smoke ($(Split-Path -Leaf $Msi))
 - MSI size: $size MB (B7: at most 150 MB); installed: $installed MB
 - Install: $installSeconds s, upgrade: $upgradeSeconds s (B7: 30 s on the reference machine; this is a CI runner)
-- Left after uninstall: user data in %LOCALAPPDATA%\BeepBar; HKCU\Software\BeepBar values: $(if ($left) { $left } else { 'none' })
+- Left after uninstall: user data in %LOCALAPPDATA%\BeepBar, without the sign-in; HKCU\Software\BeepBar values: $(if ($left) { $left } else { 'none' })
 "@ | Tee-Object -Append -FilePath ($env:GITHUB_STEP_SUMMARY ?? "$logs\summary.md")
 Check ($size -le 150) 'B7 size budget'
 # A failed check throws. Without this the step ends with the last program's code: 1, of the command that BeepBar refused.

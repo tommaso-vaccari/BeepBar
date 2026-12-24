@@ -182,6 +182,7 @@ internal sealed partial class AppHost
     {
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
+        if (_main is { Visible: false }) _home.Visible(false); // made again while minimised, which raises no event
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
         _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
         _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links);

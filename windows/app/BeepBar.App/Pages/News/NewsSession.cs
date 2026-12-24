@@ -64,8 +64,10 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
             case EngineEventKind.Settings: ReadAll(); break; // in another language the engine writes other texts
             default: return;
         }
-        // The engine makes the news from all of these and has no event for them.
-        _source = _source with { News = Read<NewsModel>(), Tray = tray };
+        // The engine makes the news from all of these and has no event for them. One change raises several events: the same
+        // generation is the same document, which can be 2 MB.
+        if (_source.News is not { } news || tray is null || news.Generation < tray.Generation) _source = _source with { News = Read<NewsModel>() };
+        _source = _source with { Tray = tray };
         Refresh();
     }
 

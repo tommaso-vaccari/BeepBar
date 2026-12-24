@@ -48,7 +48,9 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         var (before, tray) = (_source.Tray, Read<TrayModel>());
         _source = _source with { Tray = tray };
         // The engine makes the news from all of these and has no event for them. The progress of a sync, ten times a second, does not change them.
-        if (kind != EngineEventKind.SyncStatus || before?.CanStop != tray?.CanStop || before?.LastSyncAt != tray?.LastSyncAt) _source = _source with { News = Read<NewsModel>() };
+        // One change raises several events: the same generation is the same document, which can be 2 MB.
+        if ((kind != EngineEventKind.SyncStatus || before?.CanStop != tray?.CanStop || before?.LastSyncAt != tray?.LastSyncAt)
+            && (_source.News is not { } news || tray is null || news.Generation < tray.Generation)) _source = _source with { News = Read<NewsModel>() };
         Refresh();
     }
 

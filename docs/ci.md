@@ -43,10 +43,10 @@ bash scripts/ci-local.sh test serial   # one shard; add --skip-build to reuse an
 bash scripts/ci-local.sh release   # the dev -> main gate (slow: Release build, FFmpeg, packaging)
 ```
 
-Windows (pwsh 7.4+; `./scripts/windows/check.ps1` lists the prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs the missing ones; vcpkg is found through `VCPKG_INSTALLATION_ROOT`, `VCPKG_ROOT` or `%LOCALAPPDATA%\vcpkg`). `ci-local.ps1` runs the engine-import lint, then `check.ps1 -Scope Core`, then `scripts/windows/env.ps1`, exactly as CI does:
+Windows (pwsh 7.4+; `./scripts/windows/check.ps1` lists the prerequisites and `./scripts/windows/bootstrap.ps1 -Apply` installs the missing ones; vcpkg is found through `VCPKG_INSTALLATION_ROOT`, `VCPKG_ROOT` or `%LOCALAPPDATA%\vcpkg`). `ci-local.ps1` runs the engine-import lint, then `check.ps1 -Scope Core`, then `scripts/windows/env.ps1`, exactly as CI does. The tests run through `scripts/windows/test.ps1` (also used by `windows-release.yml`): a parallel pass for each test target, then a serial pass with the suites that cannot overlap, listed there with the reason; it fails if the two passes do not add up to `swift test list`. Test fixtures that are thrown away open `SyncDatabase` with `durability: .unflushed`, since each flush costs milliseconds on the Windows runners.
 
 ```
-./scripts/ci-local.ps1             # = Windows Core x64 (on both, tests run one at a time)
+./scripts/ci-local.ps1             # = Windows Core x64
 ./scripts/ci-local.ps1 -Fast       # build + Core tests, no DLL / C ABI / tray smokes
 ./scripts/ci-local.ps1 -Arch arm64 # = Windows Core arm64
 ```

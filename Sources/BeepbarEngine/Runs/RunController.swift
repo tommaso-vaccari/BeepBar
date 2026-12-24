@@ -177,7 +177,8 @@ extension BeepbarEngine {
             let request = SyncRunRequest(
                 rootID: rootID, rootPath: rootPath, token: token, targets: targets, platformName: courseSite.platformName,
                 mode: runtime.trigger == .automatic ? .automatic : .manual, networkAccess: runtime.networkAccess)
-            let result = try await runner.synchronize(request, progress: progressSink(relay, operationID: operationID))
+            let result = try await runner.synchronize(
+                request, links: linkSink(operationID), progress: progressSink(relay, operationID: operationID))
             await completeSync(operationID, runner: runner, rootID: rootID, progress: result, only: only)
         } catch is CancellationError {
             cancelledSync(operationID)
@@ -265,7 +266,7 @@ extension BeepbarEngine {
         do {
             guard let token = try platform.credentials.load() else { throw CredentialStoreError.absent }
             // A token other than the validated one opens nothing until it is validated.
-            if let identity = validatedIdentity, identity.fingerprint != fingerprint(token) { revokeIdentity() }
+            revokeIdentity(unlessOf: token)
             return token
         } catch let error as CredentialStoreError {
             throw error
@@ -317,6 +318,21 @@ extension BeepbarEngine {
         }
     }
 
+    /// The recordings a course publishes as links on its page: the run's own requests returned them (#488).
+    /// Worked out on the run's task. Dropped once the run was superseded, so never kept for another account.
+    private nonisolated func linkSink(_ operationID: UUID) -> SyncRunner.LinkSink {
+        return { [weak self] links in
+            let lessons = WeBeepLinkedRecordings.lessons(byCourse: links)
+            let complete = Set(links.filter(\.value.isComplete).keys)
+            await self?.linksFound(lessons, complete: complete, operationID: operationID)
+        }
+    }
+
+    private func linksFound(_ lessons: [ManualWebexLesson], complete: Set<Int64>, operationID: UUID) {
+        guard state.sync.activeOperationID == operationID, !state.isShutDown, let stamp = runtime.stamp, isCurrent(stamp) else { return }
+        adoptLinkedLessons(lessons, coursesRead: complete)
+    }
+
     private func progressAccepted(_ update: SyncProgress, relay: ProgressRelay, operationID: UUID) {
         guard relay.isCurrent, state.sync.activeOperationID == operationID, let stamp = runtime.stamp, isCurrent(stamp) else { return }
         guard state.sync.progress != update else { return }
@@ -353,6 +369,7 @@ extension BeepbarEngine {
             let end = outcome.map(Self.deferral(of:)) ?? (deferred: false, network: false)
             finishSchedule(generation: generation, deferred: end.deferred, watchNetwork: end.network)
         }
+        if let outcome { events += refreshRecordings(after: outcome, trigger: trigger) }
         publish(events, rejection: nil)
         let lacksResult = switch state.sync.phase {
         case .readyUnchecked, .conflicts(_, nil): true

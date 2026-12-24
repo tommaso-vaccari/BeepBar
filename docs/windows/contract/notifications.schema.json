@@ -53,7 +53,9 @@
               "authenticationExpired",
               "serviceUnavailable",
               "incompatibleResponse",
-              "partialSync"
+              "partialSync",
+              "newRecordings",
+              "recordingsSignInExpired"
             ]
           },
           "title": {

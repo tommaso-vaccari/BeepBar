@@ -46,9 +46,11 @@ For a transport error or wait timeout after a request was sent, check `status` b
 
 # Agent commands
 
-The shared engine carries a second, wider command set for AI agents. **None of it works in the Mac app yet**: the commands above are the only ones the Mac CLI accepts until the app moves to the engine ([#601](https://github.com/tommaso-vaccari/BeepBar/issues/601)). Where both sets have a command of the same name (`status`, `sync`, `runs`, `courses`, `conflicts`), outcomes and exit codes keep their meaning, but the grammar and fields below are the engine's.
+The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
 
-Every command needs "Allow agents" turned on in BeepBar (off by default) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
+**Shared names.** Where both sets have a command of the same name, the commands of the first table win: whatever their grammar accepts (`status`, `sync [--wait]`, `runs [RUN_ID]`, `courses [COURSE_ID]`, `conflicts [CONFLICT_ID]`) answers exactly as documented above, with agents allowed or not, and is not counted in the agent limits below. Everything else goes to the engine: `courses search|info|enrol|enable|disable`, `conflicts list|resolve`, `sync --course`, `sync cancel`, `materials`, `download`, `operations` and `settings`. The `status` and `runs` of the engine's set are therefore not reachable on the Mac. `courses enrol` answers `enrolment_unavailable` until the app can ask for the confirmation ([#602](https://github.com/tommaso-vaccari/BeepBar/issues/602)).
+
+Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Settings.
 
 | Command | Result |
 | --- | --- |
@@ -61,8 +63,7 @@ Every command needs "Allow agents" turned on in BeepBar (off by default) and a c
 | `operations [OPERATION_ID] [--wait]` | Downloads and enrolments of this run of the app. |
 | `sync [--course COURSE_ID] [--wait]` | The menu's "Sync now", for every selected course or one of them. `outcome` is `started` or `already_running` with `runId`; with `--wait`, the result of the run. |
 | `sync cancel RUN_ID` | Stops that run, if it is the one going. |
-| `status` | `state`, `runId`, `progress`, `pendingChoiceCount`, `lastRun`. |
-| `runs [RUN_ID]` | The last 8 finished runs of this app session for the current account and folder, newest first. |
+| `status`, `runs [RUN_ID]` | On Windows. On the Mac these names answer as in the first table. |
 | `conflicts list` | Open file conflicts. |
 | `conflicts resolve ID --keep-both [--dry-run]` | Keeps your file and saves the new one beside it. |
 | `settings` | The settings an agent may see: `key`, `value`, and the `values` it may set. |
@@ -90,7 +91,7 @@ Only the user can settle pending choices, confirm the folder, act on files remov
 - One download operation runs at a time: at most 200 files or 1 GiB each, and 5 GiB a day.
 - One enrolment waits for confirmation at a time, for up to 10 minutes; at most 10 are asked in an hour.
 - `conflicts resolve` closes at most 20 conflicts in any hour.
-- `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited.
+- `sync` starts at most 12 syncs in any hour, then answers `rate_limited` with `retryAfter`. `already_running` and refusals do not count; syncs started by you or by the schedule are not limited, and neither is the Mac's `sync [--wait]` of the first table.
 
 ## Safety
 

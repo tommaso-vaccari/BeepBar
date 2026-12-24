@@ -60,7 +60,7 @@ enum SettingsFeature: String, CaseIterable, Sendable {
     case moodleSite, accountStatus, verify, signOut, signIn
     case retryStudyDeletion, retrySessionDeletion
     case automaticUpdates, version, checkForUpdates
-    case terminalCommand, copyCommand, privacyNotice
+    case terminalCommand, copyCommand, agentAccess, agentDownloads, privacyNotice
 
     var tab: SettingsTab {
         switch self {
@@ -71,7 +71,7 @@ enum SettingsFeature: String, CaseIterable, Sendable {
         case .polimiSignIn, .polimiEmail, .forgetStudyData, .moodleSite, .accountStatus, .verify, .signOut, .signIn,
              .retryStudyDeletion, .retrySessionDeletion: .account
         case .automaticUpdates, .version, .checkForUpdates, .terminalCommand, .copyCommand,
-             .privacyNotice: .advanced
+             .agentAccess, .agentDownloads, .privacyNotice: .advanced
         }
     }
 }

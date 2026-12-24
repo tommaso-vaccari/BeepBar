@@ -229,7 +229,11 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             Expect(look.Page.Content is null, "a file passed with the key held down is not read");
             look.Step(-1);
             await look.Loaded;
+            var closed = new TaskCompletionSource();
+            look.Closed += _ => closed.TrySetResult();
+            session.Activated(true); // another capture may have come to the front, and the preview takes no keyboard from it
             look.Close();
+            if (page.Shown is not null) await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await Later();
             Expect(page.Shown is null && files.SelectedItem is not null && Focused() is ListViewItem row && Name(row).StartsWith("Appunti L15.md", StringComparison.Ordinal), $"closing it leaves the keyboard on the file that was shown, not on {Focused()}");
         }

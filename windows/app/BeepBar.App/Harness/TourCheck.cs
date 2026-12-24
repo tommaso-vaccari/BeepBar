@@ -63,6 +63,14 @@ internal sealed class TourCheck
                 var hit = VisualTreeHelper.FindElementsInHostCoordinates(middle, view).FirstOrDefault();
                 Expect(hit is not null && (step == 7) != (hit == overlay || Look.Below(overlay).Contains(hit)), $"step {step}: a click in the cut-out reaches the page only where the user may try something");
             }
+            if (step == 1)
+            {
+                view.Height = 180; // lower than the card, as the smallest window with a large text
+                await Quiet(view);
+                Expect(card.TransformToVisual(view).TransformPoint(new(0, card.ActualHeight)).Y <= 180, "the card is never higher than the window");
+                view.Height = double.NaN;
+                await Quiet(view);
+            }
             ((Control)view.FindName("SearchButton")).Focus(FocusState.Keyboard);
             await Quiet(view);
             Expect(Focused(view) != "titlebar.search", $"step {step}: the keyboard does not reach what is behind");

@@ -49,6 +49,8 @@ internal sealed partial class TourOverlay : Grid
     private readonly Canvas _cursor = new() { IsHitTestVisible = false }, _pointer = new() { Opacity = 0, OpacityTransition = new ScalarTransition { Duration = Fade } };
     private readonly Ellipse _ripple = new() { Width = 30, Height = 30, StrokeThickness = 2 };
     private readonly Border _frame = new() { BorderThickness = new Thickness(1), CornerRadius = Look.Radius, Shadow = new ThemeShadow(), Translation = new Vector3(0, 0, 32) };
+    /// <summary>In a scroller, for a window lower than the card. It stays there: what is put in it can take the keyboard at once.</summary>
+    private readonly Border _body = new();
     private readonly Dialog _card = new() { IsTabStop = false, TabFocusNavigation = KeyboardNavigationMode.Cycle, HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly List<(TourStepsItemTagsItem Tag, FrameworkElement View, Path[] Threads)> _labels = [];
     private Border? _toast;
@@ -74,6 +76,7 @@ internal sealed partial class TourOverlay : Grid
         AutomationProperties.SetAutomationId(_card, "tour.card");
         AutomationProperties.SetName(_card, text("beepbar_tour_b06d31"));
         _card.Content = _frame;
+        _frame.Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, IsTabStop = false, Content = _body };
         _cursor.Children.Add(_pointer);
         _pointer.Children.Add(_ripple);
         Canvas.SetLeft(_ripple, -_ripple.Width / 2);
@@ -178,7 +181,7 @@ internal sealed partial class TourOverlay : Grid
         var glass = _look.Brush("Acrylic").Color;
         glass.A = 255;
         (_frame.Background, _frame.BorderBrush) = (new AcrylicBrush { TintColor = glass, TintOpacity = .8, FallbackColor = glass }, _look.Brush("AcrylicBorder"));
-        _frame.Child = step.Kicker is null ? step.Tags.Length == 0 ? Welcome(step) : Finale(step) : Numbered(step);
+        _body.Child = step.Kicker is null ? step.Tags.Length == 0 ? Welcome(step) : Finale(step) : Numbered(step);
         _card.TabFocusNavigation = step.Interactive ? KeyboardNavigationMode.Local : KeyboardNavigationMode.Cycle;
         if (hadFocus) NextButton!.Focus(FocusState.Programmatic);
 
@@ -373,6 +376,7 @@ internal sealed partial class TourOverlay : Grid
             labels.Add(new(target, new((float)view.DesiredSize.Width, (float)view.DesiredSize.Height), tag.Side, IsUnder: step.Scene is TourStepsItemScene.News or TourStepsItemScene.HelpMenu));
             there.Add((view, threads));
         }
+        _card.MaxHeight = Math.Max(1, size.Height - TourLayout.Top - TourLayout.Margin);
         var places = TourLayout.Place(new((float)size.Width, (float)size.Height), hole, (float)(step.Kicker is null ? WideCard : CardWidth), Height, step.Anchor, labels);
         _card.Width = places.Card.Width;
         Put(_card, places.Card.X, places.Card.Y);

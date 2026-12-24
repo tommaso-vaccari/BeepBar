@@ -312,7 +312,7 @@ internal static partial class ParityHarness
         if (size != LectureSize.Page) context.Attach = null; // the screen stays as it is
         context.Check = () => tour is not null ? tours.RunAsync(view, session, settings) : shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
-            : enrol is not null ? new EnrolmentCheck(view, enrolment, enrol, pause, context).RunAsync()
+            : enrol is not null ? new EnrolmentCheck(view, enrolment, enrol, pause, tours, context).RunAsync()
             : stream is not null ? new PlaybackCheck(view, lecture, real!, context).RunAsync()
             : size != LectureSize.Page ? Task.CompletedTask
             : page?.Kind == ShellPageKind.Lesson ? new LectureCheck(view, session, lecture, player, context).RunAsync()

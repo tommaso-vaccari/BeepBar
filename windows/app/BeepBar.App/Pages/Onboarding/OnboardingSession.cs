@@ -26,7 +26,7 @@ internal sealed record OnboardingRecordings(string Detail, bool IsReady, bool Ca
 /// <param name="FolderProblem">Why the last folder was not taken, or may not be once there is an account.</param>
 /// <param name="Confirm">What the button says that answers the question in <paramref name="FolderProblem"/>, null without one.</param>
 internal sealed record OnboardingPage(int Step, MoodleSite Site, bool CanChooseSite, string? Folder, string? FolderProblem, string? Confirm,
-    bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem, OnboardingRecordings? Recordings)
+    bool IsConnected, bool IsSigningIn, string AccountDetail, string? AccountProblem, OnboardingRecordings? Recordings, SettingsLanguage? Language)
 {
     public const int Steps = 3;
     /// <summary>The account can wait, as on the Mac: only the folder is needed.</summary>
@@ -100,6 +100,10 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
         engine()?.Set(EngineSetting.OnboardingCompleted, 1);
         host.Done();
     }
+
+    /// <summary>The setting that Settings changes too. False when the engine keeps the language it has.</summary>
+    public bool SetLanguage(SettingsLanguage language) =>
+        _shown?.Language == language || engine()?.SetLanguage(language == SettingsLanguage.It ? "it" : "en") == Status.Ok;
 
     /// <summary>False when the engine keeps the site it has; otherwise it publishes the new one.</summary>
     public bool ChooseSite(string id)
@@ -176,7 +180,7 @@ internal sealed class OnboardingSession(Func<Engine?> engine, Func<string, objec
             _asked?.Prompt is { ConfirmationId: not null } question ? question.Actions.FirstOrDefault(action => action.Kind == RootPromptActionsItemKind.Confirm)?.Title : null, connected, busy,
             !connected ? T("needed_to_download_your_materials_598721") : account!.DisplayName is { Length: > 0 } name ? text("connected_as_fff934", [name]) : T("account_connected_ec2ace"),
             connected || busy ? null : _signInFailed ? T("SettingsSignInFailed") : account?.Feedback is { Length: > 0 } feedback ? feedback : null,
-            settings is null || MoodleSite.With(settings.MoodleSite).Id != "polimi" ? null : Recordings(settings.Recordings, connected));
+            settings is null || MoodleSite.With(settings.MoodleSite).Id != "polimi" ? null : Recordings(settings.Recordings, connected), settings?.Language);
         if (page == _shown) return;
         _draw(_shown = page);
     }

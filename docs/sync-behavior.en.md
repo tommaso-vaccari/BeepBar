@@ -143,6 +143,18 @@ A conflict happens when a file was edited both by you and on Moodle. Moodle's ve
 | **Mantieni la mia** (keep mine) | Your version stays; Moodle's copy is discarded. A later update by the teacher opens a new conflict. |
 | **Usa la versione remota** (use the remote version) | Moodle's version replaces yours. If you edited the file again in the meantime, one updated conflict remains, never two. |
 
+**[Unreleased, #603]** **Keep both** is a third choice, for agents: they may use it and neither of the two above. It exists in the shared Core; no command or button offers it yet.
+
+| Situation | What BeepBar does |
+|---|---|
+| Keep both | Your file is not written to. Moodle's version is saved next to it with the first free number, e.g. `Slides (1).pdf`, and the conflict is resolved. The copy is yours and is not tracked; a later update by the teacher opens a new conflict on your file |
+| Moodle published more than one version while you had not chosen | Each pending version is saved with its own number, the newest one is the accepted one, and the conflicts close together or not at all |
+| Your file already has exactly Moodle's contents | The conflict is resolved without a copy |
+| Your file is missing, or changed since the caller read it or while the copies were made | The conflict stays open and your file is not written to. Copies already made stay |
+| A copy changed before the choice was saved | The conflict stays open; asking again makes a new copy and leaves the changed one |
+| The folder is not recorded as this account's, or a download of the file is unfinished | Nothing; the conflict stays open |
+| Interrupted | Your file is intact. A crash before the choice is saved leaves the conflict open, possibly with copies already made, and only asking again for the same file finishes it (unedited copies are reused); afterwards the choice is complete |
+
 While a conflict is open, that file is neither moved nor updated automatically (see section 4). You can rename or move it inside BeepBar: the conflict follows your copy (section 2.1).
 
 ## 4. The teacher reorganizes or removes materials
@@ -400,6 +412,7 @@ Recordings linked on the WeBeep course page. Some courses publish their lecture 
 | You choose a folder BeepBar already knows under another spelling (letter case, trailing slash, a link higher up in the path) | It is the same folder, with the same owner | — |
 | An earlier version recorded the folder through a link and you choose the folder itself | It is the same folder, with the same owner; the record follows the folder's own path | — |
 | You choose a link to a folder | It is refused and nothing is recorded | Choose the folder itself |
+| Windows only: you choose a folder on a drive that is not NTFS (FAT, exFAT), or one that a cloud service such as OneDrive manages | It is refused with the reason, nothing is written in it, and the folder in use stays | Choose a folder on an NTFS drive, outside the cloud folder |
 | You choose a folder while signed out or offline | The folder is only remembered | It is checked at the next sign-in or refresh |
 | BeepBar restarts offline | With the same stored sign-in as the last confirmed one, the saved course list shows your folder names; otherwise default names. Sync, pending choices, recovery and changes wait for Moodle. The last sync result also shows only after that | Refresh the courses when online |
 

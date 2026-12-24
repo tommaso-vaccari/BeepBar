@@ -95,13 +95,15 @@ public struct CoreSyncRunner: SyncRunner {
     private let apiClient: WeBeepAPIClient
     private let downloader: RemoteDownloader
     private let fileStore: FileStore?
+    private let linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
 
     /// Internal: a host gets its runner from `EngineRootServices.runner`, which shares the one gate with the scopes.
     init(
         database: LazySyncDatabase, gate: RootOperationGate, apiClient: WeBeepAPIClient, downloader: RemoteDownloader,
-        fileStore: FileStore? = nil
+        fileStore: FileStore? = nil, linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
     ) {
         self.fileStore = fileStore
+        self.linkedContent = linkedContent
         lazyDatabase = database
         self.gate = gate
         self.apiClient = apiClient
@@ -114,9 +116,14 @@ public struct CoreSyncRunner: SyncRunner {
         _ request: SyncRunRequest, links: @escaping LinkSink, progress: @escaping @Sendable (SyncProgress) async -> Void
     ) async throws -> SyncProgress {
         let database = try await lazyDatabase.database()
+        let host = linkedContent
         let coordinator = try SyncCoordinator(
             rootID: request.rootID, rootURL: URL(fileURLWithPath: request.rootPath), database: database, gate: gate, apiClient: apiClient,
-            downloader: downloader, platformName: request.platformName, fileStore: fileStore, linkedContent: links, acknowledgesExcludedUpdates: false)
+            downloader: downloader, platformName: request.platformName, fileStore: fileStore,
+            linkedContent: { found in
+                await links(found)
+                await host?(found)
+            }, acknowledgesExcludedUpdates: false)
         return try await coordinator.synchronize(targets: request.targets, token: request.token, mode: request.mode, networkAccess: request.networkAccess, progress: progress)
     }
 
@@ -230,8 +237,12 @@ public struct EngineRootServices: Sendable {
         CoreCourseFolderStore(lazyDatabase: database, gate: gate, apiClient: apiClient, fileStore: fileStore)
     }
 
-    /// The runner for one site's API client and downloader.
-    public func runner(apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil) -> CoreSyncRunner {
-        CoreSyncRunner(database: database, gate: gate, apiClient: apiClient, downloader: downloader, fileStore: fileStore)
+    /// The runner for one site's API client and downloader. `linkedContent`: for a host with recordings of its own,
+    /// beside the engine's.
+    public func runner(
+        apiClient: WeBeepAPIClient, downloader: RemoteDownloader, fileStore: FileStore? = nil,
+        linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)? = nil
+    ) -> CoreSyncRunner {
+        CoreSyncRunner(database: database, gate: gate, apiClient: apiClient, downloader: downloader, fileStore: fileStore, linkedContent: linkedContent)
     }
 }

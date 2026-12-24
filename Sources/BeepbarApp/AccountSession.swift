@@ -32,6 +32,7 @@ import Foundation
     var notificationCoordinator: SyncNotificationCoordinator { get }
     var isSigningOut: Bool { get set }
     var bootstrapTask: Task<Void, Never>? { get }
+    var syncState: AppSyncState { get }
     func publishSyncState(_ newState: AppSyncState)
     func configureBackgroundScheduler()
     func setLoadingCourses(_ loading: Bool)
@@ -40,6 +41,7 @@ import Foundation
     func seedWatchSummariesIfNeeded()
     func waitForOrganizeMove() async
     func loseAccountOnScreen()
+    func showStoredCredential()
     var engineAccountEpoch: UInt64 { get }
     var isSyncActive: Bool { get }
     var organizeMoveInProgress: Bool { get }
@@ -159,6 +161,7 @@ import Foundation
         set { host.isSigningOut = newValue }
     }
     private var bootstrapTask: Task<Void, Never>? { host.bootstrapTask }
+    private var syncState: AppSyncState { host.syncState }
     private func publishSyncState(_ newState: AppSyncState) { host.publishSyncState(newState) }
     private func configureBackgroundScheduler() { host.configureBackgroundScheduler() }
     private func setLoadingCourses(_ loading: Bool) { host.setLoadingCourses(loading) }
@@ -279,8 +282,13 @@ import Foundation
         guard !AppPreferences.isUIPreview, !isVerifying, !isAuthenticating, !organizeMoveInProgress, !isSigningOut else { return nil }
         isVerifying = true; status = tr("Verifica connessione \(selectedSite.platformName) in corso…", "Checking the \(selectedSite.platformName) connection…")
         let account = engineAccountEpoch
+        let checking = status
         return Task { [weak self] in
-            defer { self?.isVerifying = false }
+            defer {
+                // A refused or dropped check publishes nothing: what was on screen before comes back.
+                if let self, self.status == checking { self.publishSyncState(self.syncState) }
+                self?.isVerifying = false
+            }
             do {
                 guard let self else { return }
                 let owner = self.host
@@ -288,6 +296,14 @@ import Foundation
                 // A token that cannot be read or written back is reported here.
                 _ = try await self.credentialVault.load()
                 let check = await self.engineHost.verifyCredential()
+                // The launch could not read the token, so nothing of the account is on screen yet.
+                if !self.hasStoredCredential {
+                    let engineAccount = self.engineHost.engine.snapshot().account
+                    if engineAccount.credentialUnreadable { return self.publishSyncState(.failed(.credentialUnavailable)) }
+                    if engineAccount.state == .notConnected { return self.loseAccountOnScreen() }
+                    self.host.showStoredCredential()
+                    self.loadCourses()
+                }
                 switch check {
                 case .verified:
                     self.applyAccountInfo()
@@ -412,7 +428,8 @@ import Foundation
             let signedIn = await self.engineHost.signIn(callbackURL: callback)
             let account = self.engineHost.viewState
             guard signedIn, let userID = account.userID else {
-                self.authenticationFeedback = account.authenticationFeedback
+                // A refused sign-in (a folder move in the engine) leaves no feedback of its own.
+                self.authenticationFeedback = account.authenticationFeedback ?? WeBeepAuthenticationController.busyFolderMessage
                 return
             }
             // This attempt's token is the one the engine stored.

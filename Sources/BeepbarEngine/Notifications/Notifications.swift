@@ -266,6 +266,15 @@ extension BeepbarEngine {
         persistNotifications()
     }
 
+    /// The launch shows none of the items of an account that is gone; this takes them off the disk, or a
+    /// later launch would show them to whoever signed in meanwhile.
+    func purgeStoredNotifications() {
+        let stored = Self.loadNotifications(from: platform.settings).items
+        guard !stored.isEmpty else { return }
+        stored.forEach(forgetUnshown)
+        persistNotifications()
+    }
+
     /// 4.0.x sent nothing, and recorded nothing, once the result it described was no longer the current one
     /// (`isCurrent`: a newer run or result, another folder or site; an account change purges). Excluded
     /// updates are facts about a file revision: a newer run keeps them.

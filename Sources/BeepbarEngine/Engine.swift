@@ -429,6 +429,8 @@ public actor BeepbarEngine {
     var courseRuntime = CourseRuntime()
     /// The launch found a credential it could not read, and no sign-in replaced it since.
     var credentialUnreadable = false
+    /// The launch found no usable credential and what that account left is still on disk.
+    private var launchCredentialGone = false
     var listVisibility = CourseListVisibility()
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
@@ -497,6 +499,7 @@ public actor BeepbarEngine {
         state = initial
         ownership.legacy = legacy
         credentialUnreadable = unreadable
+        launchCredentialGone = account.state == .notConnected && !unreadable
         ownership.scheduledAtLaunch = launch
         scheduleRuntime = ScheduleRuntime(configuration: launchSchedule, selection: settings.enabledCourses, accountEpoch: account.accountEpoch)
 
@@ -525,6 +528,7 @@ public actor BeepbarEngine {
         intake.beginWork()
         launchBox.set(Task { [weak self, intake] in
             defer { intake.endWork() }
+            await self?.retireAfterGoneCredential()
             await self?.launchCourses()
             await self?.restoreSyncResult()
         })
@@ -745,6 +749,8 @@ public actor BeepbarEngine {
     }
 
     private func execute(_ command: EngineCommand, retryOf: UInt64?, tickAnswer: TickAnswer?) async {
+        // A command may run before the launch task: a sign-in must not find the old results.
+        retireAfterGoneCredential()
         // A retry whose watch ended while it waited in the queue asks for nothing.
         if let retryOf, !startQueuedRetry(of: retryOf, command) {
             intake.ran()
@@ -1256,6 +1262,16 @@ extension BeepbarEngine {
         }
         guard let prior = platform.priorAccount?(), prior.siteID == site else { return nil }
         return Int(prior.accountID)
+    }
+
+    /// Once, for a launch that found the credential absent or corrupt (4.0.x `credentialIsGone`): the
+    /// account's saved results and queued notifications go. Exclusions stay (#581). Writes only what
+    /// is there to remove.
+    fileprivate func retireAfterGoneCredential() {
+        guard launchCredentialGone else { return }
+        launchCredentialGone = false
+        clearSavedSyncResults()
+        purgeStoredNotifications()
     }
 
     /// Forgets the account (not a running sign-in) and starts a new epoch.

@@ -221,7 +221,8 @@ import os
             _ = engine.submit(.cancelHostTick)
         }
         let started = engine.snapshot().sync.activeOperationID.flatMap { $0 == before ? nil : $0 }
-        if let started { await engineHost.finishRun(started) }
+        // A run can be over already: the app then shows its end before the callback returns.
+        if let started { await engineHost.finishRun(started) } else { engineHost.applyCurrent() }
         let sync = engineHost.engine.snapshot().sync
         let ended = sync.recentRuns.last { $0.generation > floor && $0.trigger == .automatic }
         let ran = started != nil || ended != nil

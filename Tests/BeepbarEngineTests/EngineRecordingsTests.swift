@@ -1162,6 +1162,7 @@ struct EngineRecordingsTests {
             await engine.settleRecordings()
             var nothing = RecordingsSnapshot()
             nothing.canForgetStudyData = true // the Watchlist is still there
+            nothing.historyID = engine.snapshot().recordings.historyID // the history was replaced
             #expect(engine.snapshot().recordings == nothing)
             #expect(setup.session.value == nil && setup.listings.value == nil)
             #expect(engine.submit(.recordings(.signIn)) == .ok)
@@ -1241,7 +1242,9 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.access == .off }
             gate.open()
             await engine.settleRecordings()
-            #expect(setup.session.value == nil && engine.snapshot().recordings == RecordingsSnapshot())
+            var blank = RecordingsSnapshot()
+            blank.historyID = engine.snapshot().recordings.historyID
+            #expect(setup.session.value == nil && engine.snapshot().recordings == blank)
             #expect(engine.submit(.recordings(.signIn)) == .notSignedIn)
         }
     }
@@ -1824,7 +1827,11 @@ struct EngineRecordingsTests {
             #expect(engine.submit(.signOut) == .ok)
             await until(engine, recorder) { $0.access == .off }
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings == RecordingsSnapshot() && setup.session.value != nil)
+            // Nothing of the account stays; the file that could not be deleted is said.
+            var blank = RecordingsSnapshot()
+            blank.sessionDeletionFailed = true
+            blank.historyID = engine.snapshot().recordings.historyID
+            #expect(engine.snapshot().recordings == blank && setup.session.value != nil)
             #expect(engine.submit(.recordings(.setEmail(Self.address))) == .notSignedIn)
             #expect(engine.submit(.recordings(.showAccount)) == .notSignedIn)
 

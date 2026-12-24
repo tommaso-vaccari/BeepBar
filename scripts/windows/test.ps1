@@ -46,12 +46,13 @@ $parallel = 0
 foreach ($target in $targets) {
     if ($target -ne 'BeepbarEngineTests') { $parallel += Invoke-Pass "parallel $target" @('--filter', "^$target\.", '--skip', $serial); continue }
     # Every test of a pass starts at once and shares the cores until the end, while its time limit runs: with 973 engine
-    # tests the 4-core arm64 runner finished most of them at 60 s, the limit of one. So many suites at a time.
+    # tests the 4-core arm64 runner finished most of them at 60 s, the limit of one, and with 428 a slow x64 runner at 84 s
+    # (53 s on the others). So many suites at a time.
     $group = @(); $size = 0
     $suites = @($names | Where-Object { $_.StartsWith("$target.") } | Group-Object { $_.Substring($target.Length + 1).Split('/')[0] })
     foreach ($suite in $suites) {
         $group += [regex]::Escape($suite.Name); $size += $suite.Count
-        if ($size -lt 400 -and $suite -ne $suites[-1]) { continue }
+        if ($size -lt 200 -and $suite -ne $suites[-1]) { continue }
         $parallel += Invoke-Pass "parallel $target ($size)" @('--filter', "^$target\.($($group -join '|'))(/|`$)", '--skip', $serial)
         $group = @(); $size = 0
     }

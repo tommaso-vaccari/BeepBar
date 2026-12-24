@@ -462,12 +462,14 @@ import Testing
         defer { baseline.remove() }
         baseline.seam.result = .skipped(.noCourses)
         await baseline.controller.runAutomaticSyncForTesting()
+        await baseline.controller.waitForNotificationDeliveryForTesting()
         let expectedSent = baseline.center.sent
 
         let harness = try await Harness()
         defer { harness.remove() }
         harness.seam.result = outcome
         await harness.controller.runAutomaticSyncForTesting()
+        await harness.controller.waitForNotificationDeliveryForTesting()
 
         #expect(harness.seam.calls.count == 1)
         guard case .synced = harness.controller.syncState, case .synced = baseline.controller.syncState else {
@@ -489,11 +491,13 @@ import Testing
         defer { baseline.remove() }
         baseline.seam.result = .skipped(.noCourses)
         await baseline.controller.runAutomaticSyncForTesting()
+        await baseline.controller.waitForNotificationDeliveryForTesting()
 
         let harness = try await Harness()
         defer { harness.remove() }
         harness.seam.result = outcome
         await harness.controller.runAutomaticSyncForTesting()
+        await harness.controller.waitForNotificationDeliveryForTesting()
         #expect(harness.center.sent.filter { $0 == "beepbar-new-recordings" }.count == 1)
         #expect(harness.center.sent.count == baseline.center.sent.count + 1)
     }

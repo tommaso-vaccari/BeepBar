@@ -1193,7 +1193,6 @@ extension BeepbarEngine {
         return changeAdded { $0 = updated }
     }
 
-    /// The progress of an added lesson is in the lesson, not in the history that is deleted.
     /// The progress saved inside every account's added lessons, keeping the lessons (4.0.x `forgetManualProgress`): it is not in
     /// the history whose namespace rotates. `owner`'s also where the store cannot list its keys. What can't be read stays.
     private func forgetAddedProgress(owner: Int?) {

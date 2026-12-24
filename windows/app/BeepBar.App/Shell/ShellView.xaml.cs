@@ -80,6 +80,9 @@ internal sealed partial class ShellView : UserControl
         SearchBox.PlaceholderText = text("search_dd9969");
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
+        AutomationProperties.SetName(HelpButton, text("help_f89934"));
+        ToolTipService.SetToolTip(HelpButton, text("help_f89934"));
+        (TourItem.Text, ShortcutsItem.Text) = (text("beepbar_tour_b06d31"), text("keyboard_shortcuts_e627a0"));
         ViewButton.Label = text("ShellView");
         ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
         ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
@@ -116,6 +119,7 @@ internal sealed partial class ShellView : UserControl
         {
             _content = content;
             Draw(redraw: false);
+            LeaveTour(content.Page);
         };
     }
 
@@ -345,7 +349,7 @@ internal sealed partial class ShellView : UserControl
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
-        ShellPageKind.Settings => new SettingsView(_settings, _text),
+        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
         ShellPageKind.Lesson => LecturePageOf(page),
         _ => new TextBlock
@@ -514,8 +518,8 @@ internal sealed partial class ShellView : UserControl
         }
     }
 
-    /// <summary>Also one that is not from here, such as the crash report. A second one would throw.</summary>
-    internal bool IsDialogOpen => _dialog is not null || Other is not null;
+    /// <summary>Also one that is not from here, such as the crash report. A second one would throw. The tour is one too: nothing opens over it.</summary>
+    internal bool IsDialogOpen => _dialog is not null || _tour is not null || Other is not null;
 
     /// <summary>The open dialog of someone else.</summary>
     private ContentDialog? Other => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().FirstOrDefault(dialog => dialog != _dialog);

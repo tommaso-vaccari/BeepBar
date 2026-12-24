@@ -26,6 +26,16 @@
                 <ImageIconSource ImageSource="ms-appx:///Assets/AppIcon/BeepBar.ico" />
             </TitleBar.IconSource>
             <TitleBar.RightHeader>
+                <StackPanel Orientation="Horizontal" Spacing="4">
+                <Button x:Name="HelpButton" Width="36" Height="32" Padding="0" BorderThickness="0" Background="Transparent" AutomationProperties.AutomationId="titlebar.help">
+                    <FontIcon Glyph="&#xE897;" FontSize="{StaticResource BbTypeBodySize}" />
+                    <Button.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem x:Name="TourItem" Click="OnTour" AutomationProperties.AutomationId="titlebar.help.tour" />
+                            <MenuFlyoutItem x:Name="ShortcutsItem" Click="OnShortcuts" KeyboardAcceleratorTextOverride="Ctrl+/" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                 <Button x:Name="SearchButton" Width="36" Height="32" Padding="0" Margin="0,0,14,0" BorderThickness="0" Background="Transparent" AutomationProperties.AutomationId="titlebar.search">
                     <FontIcon Glyph="&#xE721;" FontSize="{StaticResource BbTypeBodySize}" />
                     <Button.Flyout>
@@ -35,6 +45,7 @@
                         </Flyout>
                     </Button.Flyout>
                 </Button>
+                </StackPanel>
             </TitleBar.RightHeader>
         </TitleBar>
 
@@ -103,7 +114,7 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Grid Padding="20,12,20,0" AutomationProperties.AutomationId="page.header">
+                <Grid x:Name="PageHeader" Padding="20,12,20,0" AutomationProperties.AutomationId="page.header">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />

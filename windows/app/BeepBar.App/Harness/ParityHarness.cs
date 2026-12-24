@@ -197,9 +197,23 @@ internal static partial class ParityHarness
         ["WinTrayCaughtUp"] = Panel(dark: true),
         ["WinTray3"] = Panel(dark: true),
         ["WinTray5"] = Panel(),
+        // Each step as it ends: the mockups of the tour are of the Mac.
+        ["TourWelcome"] = Shell(state: "WinCourse", tour: 0),
+        ["TourTray"] = Shell(state: "WinCourse", tour: 1),
+        ["TourSidebar"] = Shell(state: "WinCourse", tour: 2),
+        ["TourSidebarDark"] = Shell(dark: true, state: "WinCourse", tour: 2),
+        ["TourLessons"] = Shell(state: "WinCourse", tour: 3),
+        ["TourMaterials"] = Shell(state: "WinCourse", tour: 4),
+        ["TourMaterialsDark"] = Shell(dark: true, state: "WinCourse", tour: 4),
+        ["TourLecture"] = Shell(state: "WinCourse", tour: 5),
+        ["TourNews"] = Shell(state: "WinNews", tour: 6),
+        ["TourLook"] = Shell(state: "WinHome", tour: 7),
+        ["TourLookDark"] = Shell(dark: true, state: "WinHome", tour: 7),
+        ["TourEnd"] = Shell(state: "WinHome", tour: 8),
+        ["TourEndDark"] = Shell(dark: true, state: "WinHome", tour: 8),
     };
 
-    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null) => new(context =>
+    private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null) => new(context =>
     {
         Look.Use(palette, palette == Palette.Custom ? draft : null);
         var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
@@ -239,7 +253,8 @@ internal static partial class ParityHarness
         var modules = new ModuleFoldersSession(() => context.Engine, new OrganizeBuilder(texts));
         var menus = new CourseMenuSession(() => context.Engine, context.Text, @"C:\Users\studente", (file, open) => opened.Add((file, open)), address => opened.Add((address, true)));
         var folder = new FolderSession(() => context.Engine, context.Text, () => { }, () => { });
-        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace };
+        var tours = new TourCheck(context, on => { Look.Use(on ? Palette.Carta : options.Palette, options.Custom); view!.Recolour(); });
+        view = new ShellView(session, home, watchlist, news, course, settings, organize, modules, menus, folder, context.Text, _ => { }, new ShellPreferences(dark ? ShellTheme.Dark : ShellTheme.Light, layout), theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); settings.Refresh(); }, _ => { }, lecture, () => real?.Show() ?? new LectureSlide()) { DialogPlacement = ContentDialogPlacement.InPlace, TourHost = tours.Host };
         session.Open();
         if (page is { } open) session.Go(open);
         if (shortcuts) context.Ready = () =>
@@ -256,6 +271,7 @@ internal static partial class ParityHarness
         };
         if (draft is not null && palette != Palette.Custom) context.Ready = () => { Look.Below(view).OfType<SettingsView>().Single().Edit(draft); view.UpdateLayout(); return files is null ? Task.CompletedTask : files(view, course, context); };
         else if (files is not null && page is null) context.Ready = () => files(view, course, context);
+        if (tour is { } step) context.Ready = () => tours.ShowAsync(view, step);
         if (size != LectureSize.Page) context.Ready = () => { view.ResizeLecture(size); view.UpdateLayout(); return Task.CompletedTask; };
         if (menu is { } wanted) context.Ready = () => ShowMenuAsync(view, wanted, page is not null);
         else if (question is not null) context.Ready = async () =>
@@ -286,7 +302,7 @@ internal static partial class ParityHarness
         };
         context.Attach = view.Attach;
         if (size != LectureSize.Page) context.Attach = null; // the screen stays as it is
-        context.Check = () => shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
+        context.Check = () => tour is not null ? tours.RunAsync(view, session, settings) : shortcuts ? new ShellCheck(view, session, context.Documents).RunAsync()
             : root == "confirm" ? new FolderCheck(view, folder, () => question!(view), context).RunAsync()
             : stream is not null ? new PlaybackCheck(view, lecture, real!, context).RunAsync()
             : size != LectureSize.Page ? Task.CompletedTask

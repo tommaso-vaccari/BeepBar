@@ -19,6 +19,7 @@ internal sealed partial class SettingsView : UserControl
 
     private readonly SettingsSession _session;
     private readonly Func<string, string> _text;
+    private readonly Action _tour;
     private readonly SelectorBar _tabs = new() { Margin = new Thickness(20, 2, 20, 4) };
     private readonly StackPanel _body = new() { Spacing = Gap, Padding = new Thickness(32, 4, 32, 24) };
     private Look _look;
@@ -39,9 +40,10 @@ internal sealed partial class SettingsView : UserControl
     internal Action? QuestionOpened { get; set; }
     private bool _coloursOpen;
 
-    public SettingsView(SettingsSession session, Func<string, string> text)
+    /// <param name="tour">Opens the guided tour.</param>
+    public SettingsView(SettingsSession session, Func<string, string> text, Action tour)
     {
-        (_session, _text, _look) = (session, text, Look.Of(this));
+        (_session, _text, _look, _tour) = (session, text, Look.Of(this), tour);
         foreach (var (tab, key) in new[] { (SettingsTab.General, "general_f38b54"), (SettingsTab.Look, "appearance_7c05a2"), (SettingsTab.Sync, "sync_1ea3b9"), (SettingsTab.Lessons, "lessons_fd7e5a"), (SettingsTab.Account, "account_ea4b7f"), (SettingsTab.Advanced, "advanced_f6d201") })
         {
             var item = new SelectorBarItem { Text = text(key), Tag = tab };
@@ -135,6 +137,9 @@ internal sealed partial class SettingsView : UserControl
         Card("courses_e69edf", null, Choice("courses_e69edf", "settings.segment[0]", page => page.Options.Panel.Grid ? 1 : 0, index => _session.SetPanel(_shown!.Options.Panel with { Grid = index == 1 }), "list_ead496", "grid_a1b9db"));
         Card("progress_bd7c8a", _text("bars_and_pie_use_the_course_colour_the_state_is_3fc3df"), Choice("progress_bd7c8a", "settings.segment[1]", page => (int)page.Options.Panel.Progress,
             index => _session.SetPanel(_shown!.Options.Panel with { Progress = (PanelProgress)index }), "histogram_07b86a", "pie_23fe3d", "hidden_6b2a16"));
+
+        Title("help_f89934");
+        Card("beepbar_tour_b06d31", null, Button("watch_this_tour_again_96d3d1", "settings.tour", _tour));
     }
 
     // ----- Sync -----

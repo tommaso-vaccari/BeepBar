@@ -357,6 +357,7 @@ internal sealed partial class CourseView : UserControl
         {
             track = _look.Track(share, _look.Course(_hue), 4);
             (track.Width, track.VerticalAlignment) = (44, VerticalAlignment.Center);
+            AutomationProperties.SetAutomationId(track, "course.lessons.progress"); // the tour points at it
         }
         var row = Look.Row(Gap, box, new StackPanel { Children = { _look.Text(lesson.Title, "BodyStrong", lesson.IsDone ? "Secondary" : "Label"), _look.Text(lesson.Detail, "Caption", "Secondary") } },
             Look.Line(Gap, track, lesson.InWatchlist ? Look.Icon("\uE8A4", 12, _look.Brush("Secondary")) : null, lesson.Amount.Length > 0 ? _look.Text(lesson.Amount, "Caption", "Secondary") : null));
@@ -391,6 +392,7 @@ internal sealed partial class CourseView : UserControl
         }
         else if (!folder && !file.IsRenaming) AddButtons(row, file, cells[1..]);
         ToolTipService.SetToolTip(row, file.Name);
+        AutomationProperties.SetAutomationId(row, folder ? "course.materials.folder" : "course.materials.file"); // the tour points at them
         return row;
 
         TextBlock Right(string text)

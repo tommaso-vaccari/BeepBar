@@ -403,12 +403,11 @@ extension BeepbarEngine {
             if let player { return try await browser.recoverStream(for: recording, player: player, email: email) }
             return try await browser.stream(for: recording, email: email)
         }
-        do { return try await ask(player, recordingsRuntime.email) } catch {
+        do { return try await ask(player, state.recordings.email) } catch {
             let failure = error as? RecmanStreamFailure
-            guard recordingsRuntime.email == nil, (failure?.underlying ?? error) as? RecmanBrowserError == .needsEmail,
-                  let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken(), recordingsRuntime.identity?.owner == owner,
-                  let email = await fetch(owner, token).flatMap(PolimiEmail.init), recordingsRuntime.identity?.owner == owner else { throw error }
-            recordingsRuntime.email = email
+            guard state.recordings.email == nil, (failure?.underlying ?? error) as? RecmanBrowserError == .needsEmail else { throw error }
+            await learnEmail(owner: owner)
+            guard recordingsRuntime.identity?.owner == owner, let email = state.recordings.email else { throw error }
             try Task.checkCancellation()
             return try await ask(failure?.player ?? player, email)
         }

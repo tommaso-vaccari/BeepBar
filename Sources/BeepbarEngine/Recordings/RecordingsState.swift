@@ -120,6 +120,13 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var studyProblem: BilingualText?
     public internal(set) var canEditStudy = false
     public internal(set) var canAddLessons = false
+    /// The Polimi address for the Webex sign-in: the student's, or the one in the WeBeep profile. Personal: never logged.
+    /// `nil` also until something needed it (`showAccount`).
+    public internal(set) var email: PolimiEmail?
+    /// When the saved Polimi session ends. `nil` also until `showAccount` or a sign-in.
+    public internal(set) var sessionExpiresAt: Date?
+    /// The account is known, whatever the switch says: what it studied can be forgotten.
+    public internal(set) var canForgetStudyData = false
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
     /// The last link asked for. `nil` again when the search was cut short.
@@ -153,6 +160,13 @@ public enum RecordingsCommand: Sendable, Equatable {
     case setEnabled(Bool)
     /// «Accedi con Polimi».
     case signIn
+    /// The page with the address and the end of the session has appeared: `RecordingsSnapshot.email` and `sessionExpiresAt`.
+    case showAccount
+    /// `nil` removes the address, and the one of the WeBeep profile does not come back for this account.
+    case setEmail(PolimiEmail?)
+    /// «Dimentica i dati di studio»: what was seen, the progress, the places, the Watchlist and the added lessons of this account.
+    /// The Polimi session, the address and the files stay. Not undoable; the host asks first.
+    case forgetStudyData
     /// Reads the lists of these courses again if they are old, the first one first; none means every selected course.
     /// `force`: also the fresh ones.
     case refresh(courseIDs: [Int64], force: Bool)
@@ -187,6 +201,8 @@ enum RecordingsKey {
     static let resume = prefix + "recordings-resume.v1"
     static let summaries = prefix + "recordings-watch-summary.v1"
     static let expiryNotice = prefix + "recordings-expiry-notice.v1"
+    /// The account whose student removed the address: the one of the WeBeep profile is not taken again.
+    static let emailDeclined = prefix + "recordings-email-declined.v1"
     static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
     static func added(_ owner: Int) -> String { prefix + "recordings-manual.v1.\(owner)" }
 }

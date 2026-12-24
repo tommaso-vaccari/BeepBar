@@ -32,6 +32,9 @@ struct EngineRecordingsTests {
         private var streams: [Result<RecordingStream, any Error>] = []
         private var streamGate: PlainGate?
         private var jarIsSilent = false
+        private var profileGate: PlainGate?
+        /// Holds the answer of the WeBeep profile.
+        var profile: PlainGate? { get { lock.withLock { profileGate } } set { lock.withLock { profileGate = newValue } } }
         private var linkAnswer: Result<URL, any Error> = .success(EngineRecordingsTests.playerLink)
 
         /// The host does not answer in time when it is asked for the cookies.
@@ -100,6 +103,9 @@ struct EngineRecordingsTests {
                 data = nil
             }
         }
+        private var end: Date?
+        /// The saved session ends then.
+        var expiry: Date? { get { lock.withLock { data == nil ? nil : end } } set { lock.withLock { end = newValue } } }
         var value: Data? { get { lock.withLock { data } } set { lock.withLock { data = newValue } } }
     }
 
@@ -118,13 +124,17 @@ struct EngineRecordingsTests {
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }),
+                session: .init(load: { session.value }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                     return folder
-                }, profileEmail: { id, _ in id == 1 ? "nome.cognome@mail.polimi.it" : nil })
+                }, profileEmail: { id, _ in
+                    archive.note("profile")
+                    await archive.profile?.wait()
+                    return id == 1 ? "nome.cognome@mail.polimi.it" : nil
+                })
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
             engine.setObserver { recorder.record($0, $1) }
@@ -905,7 +915,9 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.progress[Self.identity("b")]?.isCompleted == true }
             #expect(await run(.setEnabled(false), engine, recorder) == nil)
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings == RecordingsSnapshot())
+            var nothing = RecordingsSnapshot()
+            nothing.canForgetStudyData = true // the Watchlist is still there
+            #expect(engine.snapshot().recordings == nothing)
             #expect(setup.session.value == nil && setup.listings.value == nil)
             #expect(engine.submit(.recordings(.signIn)) == .ok)
             #expect(await run(.signIn, engine, recorder) == .state)
@@ -1200,7 +1212,276 @@ struct EngineRecordingsTests {
         }
     }
 
+    // MARK: Forgetting the study data
+
+    /// Watchlist, an added lesson, a tick and a place, for account 1.
+    private func studied(_ setup: Setup) async throws -> (BeepbarEngine, EventRecorder) {
+        let (engine, recorder) = await signedIn(setup)
+        #expect(await run(.setWatchlisted(lessonID: Self.identity("a"), courseID: 1, true), engine, recorder) == nil)
+        #expect(await run(.addLesson(link: Self.playerLink.absoluteString, title: "Recupero", courseID: 1), engine, recorder) == nil)
+        #expect(await run(.setDone(lessonID: Self.identity("b"), true, leavesWatchlist: false), engine, recorder) == nil)
+        try await leaving(at: 900, setup, engine, recorder)
+        let state = engine.snapshot().recordings
+        #expect(state.study.bookmarks.count == 1 && state.added.lessons.count == 1 && state.progress[Self.identity("b")]?.isCompleted == true)
+        #expect(try place(setup) == 900)
+        return (engine, recorder)
+    }
+
+    private func expectForgotten(_ setup: Setup, _ state: RecordingsSnapshot) throws {
+        #expect(state.study.bookmarks.isEmpty && state.added.lessons.isEmpty && state.listings.isEmpty && state.progress.isEmpty && state.summaries.isEmpty)
+        #expect(state.playback == nil)
+        let settings = setup.install.fakes.settings
+        for key in [RecordingsKey.study(1), RecordingsKey.added(1), RecordingsKey.resume, RecordingsKey.summaries] { #expect(settings.value(key) == nil, "\(key)") }
+        #expect(setup.listings.value == nil)
+    }
+
+    @Test func forgettingErasesTheStudyDataOfThisAccountAlone() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            let others = SettingValue.data(Data("another account".utf8))
+            for key in [RecordingsKey.study(99), RecordingsKey.added(99)] { settings.set(others, for: key) }
+            let (engine, recorder) = try await studied(setup)
+            #expect(await run(.setEmail(Self.address), engine, recorder) == nil)
+            await engine.settleRecordings()
+            let session = setup.session.value
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            await engine.settleRecordings()
+
+            let state = engine.snapshot().recordings
+            try expectForgotten(setup, state)
+            #expect(state.isEnabled && state.access == .ready && state.canEditStudy && state.canAddLessons && state.canForgetStudyData)
+            #expect(session != nil && setup.session.value == session && state.email == Self.address)
+            #expect(settings.value(RecordingsKey.expiryNotice) != nil)
+            #expect(settings.value(RecordingsKey.historyDeletionPending) == nil)
+            for key in [RecordingsKey.study(99), RecordingsKey.added(99)] { #expect(settings.value(key) == others) }
+
+            // The next launch, with the same session.
+            let (second, secondRecorder) = await setup.launch()
+            setup.archive.clear()
+            #expect(second.submit(.recordings(.refresh(courseIDs: [], force: true))) == .ok)
+            await until(second, secondRecorder) { $0.listings[Self.key]?.updatedAt != nil }
+            await second.settleRecordings()
+            let again = second.snapshot().recordings
+            #expect(again.study.bookmarks.isEmpty && again.added.lessons.isEmpty && !again.progress.isEmpty)
+            #expect(again.progress.values.allSatisfy { $0 == .untouched })
+            #expect(setup.archive.seen.first == "open SSO")
+        }
+    }
+
+    /// A lecture in the player, a progress still to be saved and a list on its way: none of them brings anything back.
+    @Test func whatComesLateBringsNothingBack() async throws {
+        try await with { setup in
+            let (engine, recorder) = try await studied(setup)
+            try await closeUnsaved("c", at: 5_300, setup, engine, recorder)
+            let shown = try await playing("a", setup, engine, recorder)
+            #expect(engine.submit(.recordings(.report(.playing, streamID: shown.streamID, position: 1_500, duration: 5_400))) == .ok)
+            let gate = PlainGate()
+            setup.archive.holdLists(gate)
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.isLoading == true }
+
+            await engine.tickThenForget(Self.identity("b"))
+            #expect(await run(.report(.closed, streamID: shown.streamID, position: 5_399, duration: 5_400), engine, recorder) == nil)
+            setup.archive.holdLists(nil)
+            gate.open()
+            await engine.settleRecordings()
+            try expectForgotten(setup, engine.snapshot().recordings)
+
+            // The next checkpoint has nothing older to save.
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            try await pause("a", at: 60, setup, engine, recorder)
+            let state = engine.snapshot().recordings
+            #expect(state.progress[Self.identity("b")] == .untouched && state.progress[Self.identity("c")] == .untouched)
+            #expect(state.progress[Self.identity("a")]?.furthest == 60.0 / 5_400)
+        }
+    }
+
+    @Test func forgettingWorksSwitchedOffAndNeedsAnAccount() async throws {
+        try await with { setup in
+            let (engine, recorder) = try await studied(setup)
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.canForgetStudyData)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.study(1)) != nil)
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            await engine.settleRecordings()
+            try expectForgotten(setup, engine.snapshot().recordings)
+            #expect(engine.snapshot().recordings.access == .off && !engine.snapshot().recordings.isEnabled)
+
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { !$0.canForgetStudyData }
+            #expect(engine.submit(.recordings(.forgetStudyData)) == .notSignedIn)
+        }
+    }
+
+    /// Before Moodle has said whose account it is, nobody's data can be named.
+    @Test func forgettingWaitsUntilTheAccountIsKnown() async throws {
+        try await with { setup in
+            let (engine, _) = await setup.launch(refreshes: false)
+            #expect(!engine.snapshot().recordings.canForgetStudyData)
+            #expect(engine.submit(.recordings(.forgetStudyData)) == .state)
+        }
+    }
+
+    @Test func forgettingDuringASignInEndsIt() async throws {
+        try await with { setup in
+            let gate = PlainGate()
+            setup.archive.holdSignIn(gate)
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.access == .signingIn }
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            #expect(engine.snapshot().recordings.access == .needsSignIn)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .needsSignIn && setup.session.value == nil)
+        }
+    }
+
+    // MARK: The address and the end of the session
+
+    private static let address = PolimiEmail("mario.rossi@polimi.it")!, profile = PolimiEmail("nome.cognome@mail.polimi.it")!
+    private func savedEmail(_ setup: Setup) -> String? {
+        guard let data = setup.session.value, let saved = try? RecmanSessionCodec.decode(data, now: setup.install.fakes.clock.now()) else { return "no session" }
+        return saved.email
+    }
+
+    @Test func theAddressComesFromTheProfileOnceAndTheStudentsWins() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(engine.snapshot().recordings.email == nil)
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == Self.profile)
+            #expect(savedEmail(setup) == Self.profile.value)
+            #expect(await run(.setEmail(Self.address), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(savedEmail(setup) == Self.address.value)
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == Self.address && setup.archive.seen.filter { $0 == "profile" }.count == 1)
+
+            let (second, secondRecorder) = await setup.launch()
+            #expect(await run(.showAccount, second, secondRecorder) == nil)
+            await second.settleRecordings()
+            #expect(second.snapshot().recordings.email == Self.address && setup.archive.seen.filter { $0 == "profile" }.count == 1)
+            // Webex gets it at the first try.
+            #expect(await run(.refresh(courseIDs: [], force: true), second, secondRecorder) == nil)
+            await second.settleRecordings()
+            _ = try await playing("a", setup, second, secondRecorder)
+            #expect(setup.archive.seen.contains("stream a with email"))
+        }
+    }
+
+    @Test func aRemovedAddressStaysRemovedForThisAccount() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setEmail(Self.address), engine, recorder) == nil)
+            #expect(await run(.setEmail(nil), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(savedEmail(setup) == nil)
+            #expect(engine.snapshot().recordings.email == nil)
+
+            let (second, secondRecorder) = await setup.launch()
+            #expect(await run(.showAccount, second, secondRecorder) == nil)
+            await second.settleRecordings()
+            setup.archive.answerStream(.failure(RecmanBrowserError.needsEmail))
+            #expect(second.submit(.recordings(.play(lessonID: Self.identity("a"), courseID: 1))) == .notFound)
+            #expect(await run(.refresh(courseIDs: [], force: true), second, secondRecorder) == nil)
+            await second.settleRecordings()
+            #expect(await run(.play(lessonID: Self.identity("a"), courseID: 1), second, secondRecorder) == nil)
+            await until(second, secondRecorder) { $0.playback?.phase == .stopped }
+            await second.settleRecordings()
+            #expect(second.snapshot().recordings.email == nil && !setup.archive.seen.contains("profile"))
+        }
+    }
+
+    /// Typed before the first sign-in: it is saved with the session.
+    @Test func anAddressWithoutASessionIsSavedWithTheNext() async throws {
+        try await with { setup in
+            let (engine, recorder) = await setup.launch()
+            #expect(await run(.setEmail(Self.address), engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(setup.session.value == nil && engine.snapshot().recordings.email == Self.address)
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
+            await engine.settleRecordings()
+            #expect(savedEmail(setup) == Self.address.value)
+        }
+    }
+
+    /// Also with a file that cannot be deleted, and with the answer of the profile still on its way.
+    @Test func signingOutForgetsTheAddress() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            #expect(await run(.setEmail(Self.address), engine, recorder) == nil)
+            #expect(await run(.setEmail(nil), engine, recorder) == nil)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.emailDeclined) == .int(1))
+            #expect(await run(.setEmail(Self.address), engine, recorder) == nil)
+            #expect(setup.install.fakes.settings.value(RecordingsKey.emailDeclined) == nil)
+            await engine.settleRecordings()
+            setup.session.isLocked = true
+            #expect(engine.submit(.signOut) == .ok)
+            await until(engine, recorder) { $0.access == .off }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings == RecordingsSnapshot() && setup.session.value != nil)
+            #expect(engine.submit(.recordings(.setEmail(Self.address))) == .notSignedIn)
+            #expect(engine.submit(.recordings(.showAccount)) == .notSignedIn)
+
+            // The same student again: the new session does not take the address out of the file that should be gone.
+            let old = setup.session.value
+            setup.install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+            #expect(engine.submit(.completeLogin(callbackURL: EngineCoursesTests().loginCallback("A"), cookies: [])) == .ok)
+            await until(engine, recorder) { $0.access == .ready }
+            #expect(await run(.signIn, engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .ready }
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == nil)
+            #expect(setup.session.value != old && savedEmail(setup) == nil)
+        }
+    }
+
+    @Test func aLateAnswerOfTheProfileIsNobodys() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let gate = PlainGate()
+            setup.archive.profile = gate
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            while !setup.archive.seen.contains("profile"), !Task.isCancelled { await Task.yield() }
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            #expect(engine.submit(.recordings(.setEmail(Self.address))) == .state)
+            #expect(engine.submit(.recordings(.showAccount)) == .state)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == nil && setup.session.value == nil)
+        }
+    }
+
+    @Test func theEndOfTheSessionIsShownWhileItLasts() async throws {
+        try await with { setup in
+            let end = setup.install.fakes.clock.now().addingTimeInterval(5 * 86_400)
+            setup.session.expiry = end
+            let (engine, _) = await signedIn(setup)
+            #expect(engine.snapshot().recordings.sessionExpiresAt == end)
+
+            let (second, secondRecorder) = await setup.launch()
+            #expect(second.snapshot().recordings.sessionExpiresAt == nil)
+            #expect(await run(.showAccount, second, secondRecorder) == nil)
+            await second.settleRecordings()
+            #expect(second.snapshot().recordings.sessionExpiresAt == end)
+            func shown() -> String { ReadModels.settings(second.snapshot()).compact() }
+            #expect(!shown().contains("\"sessionExpiresAt\":null"))
+            setup.archive.answer(Self.key, .failure(.needsSignIn))
+            #expect(await run(.refresh(courseIDs: [1], force: true), second, secondRecorder) == nil)
+            await until(second, secondRecorder) { $0.access == .needsSignIn }
+            #expect(shown().contains("\"sessionExpiresAt\":null"))
+            await second.settleRecordings()
+        }
+    }
+
     @Test func storedNamesNeverChange() {
+        #expect(RecordingsKey.emailDeclined == "io.github.tvaccari.beepbar.recordings-email-declined.v1")
         #expect(RecordingsKey.historyDeletionPending == "io.github.tvaccari.beepbar.study-deletion-pending.v1")
         #expect(RecordingsKey.study(7) == "io.github.tvaccari.beepbar.recordings-study.v1.7")
         #expect(RecordingsKey.added(7) == "io.github.tvaccari.beepbar.recordings-manual.v1.7")
@@ -1210,6 +1491,12 @@ struct EngineRecordingsTests {
 }
 
 private extension BeepbarEngine {
+    /// The tick is still being written when its history goes.
+    func tickThenForget(_ identity: String) {
+        _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: false))
+        #expect(perform(.forgetStudyData).rejection == nil)
+        publish([.recordings], rejection: nil)
+    }
     /// In one turn of the actor: the tick cannot have been saved in between.
     func tickThenKeep(_ identity: String) {
         _ = perform(.setDone(lessonID: identity, true, leavesWatchlist: true))

@@ -21,6 +21,9 @@
   "recordings": {
     "isEnabled": false,
     "access": "off",
-    "signInProblem": null
+    "signInProblem": null,
+    "email": null,
+    "sessionExpiresAt": null,
+    "canForgetStudyData": false
   }
 }

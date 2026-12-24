@@ -85,24 +85,42 @@ def inspect(path, restore=None):
         os.close(parent)
 
 
+def may_restore(records, paths, allow_added_swift):
+    """Whether the cached build's mtimes can be trusted for this set of inputs. A removed or renamed
+    input never is. Added ones are only when the caller allows it and they are all Swift sources,
+    which the incremental Swift build compiles with whatever their declarations now change; a new
+    header could shadow one an unchanged C file includes, and nothing would rebuild that file."""
+    added = set(paths) - set(records)
+    if set(records) - set(paths):
+        return False
+    return not added or (allow_added_swift and all(
+        path.startswith(('Sources/', 'Tests/')) and path.endswith('.swift') for path in added))
+
+
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in ('save', 'restore'):
-        sys.exit('usage: ci-swift-inputs.py save|restore')
+    arguments = sys.argv[1:]
+    allow_added_swift = arguments == ['restore', '--allow-added-swift']
+    if arguments not in (['save'], ['restore']) and not allow_added_swift:
+        sys.exit('usage: ci-swift-inputs.py save|restore [--allow-added-swift]')
     paths = inputs()
-    if sys.argv[1] == 'save':
+    if arguments == ['save']:
         records = {path: inspect(path) for path in paths}
         BUILD.mkdir(exist_ok=True)
         MANIFEST.write_text(json.dumps(records, sort_keys=True))
         return
     try:
         records = json.loads(MANIFEST.read_text())
-        if not isinstance(records, dict) or set(records) != set(paths):
+        if not isinstance(records, dict):
+            return
+        if not may_restore(records, paths, allow_added_swift):
+            print('Inputs added or removed: no mtime restored')
             return
         for record in records.values():
             if not isinstance(record, dict) or not isinstance(record.get('mtime_ns'), int) or not isinstance(record.get('mode'), int) or not isinstance(record.get('sha256'), str):
                 return
-        for path in paths:
+        for path in records:
             inspect(path, records[path])
+        print(f'Restored mtimes against {len(records)} cached inputs, {len(set(paths) - set(records))} added')
     except (ValueError, OSError):
         return
 

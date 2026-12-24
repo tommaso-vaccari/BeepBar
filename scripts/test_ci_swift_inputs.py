@@ -21,8 +21,44 @@ class InputTests(unittest.TestCase):
         subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
         os.utime(self.file, ns=(1_600_000_000_123_456_700,) * 2)
 
-    def run_script(self, action):
-        subprocess.run([sys.executable, str(SCRIPT), action], cwd=self.root, check=True)
+    def run_script(self, *arguments):
+        subprocess.run([sys.executable, str(SCRIPT), *arguments], cwd=self.root, check=True, stdout=subprocess.DEVNULL)
+
+    def add(self, path):
+        (self.root / path).write_text('new')
+        subprocess.run(['git', 'add', '.'], cwd=self.root, check=True)
+
+    def saved_then_touched(self):
+        self.run_script('save')
+        old = self.file.stat().st_mtime_ns
+        os.utime(self.file, ns=(old + 5_000_000_000,) * 2)
+        return old
+
+    def test_added_swift_restores_the_others_only_when_allowed(self):
+        old = self.saved_then_touched()
+        self.add('Sources/b.swift')
+        added = (self.root / 'Sources' / 'b.swift').stat().st_mtime_ns
+        self.run_script('restore')
+        self.assertNotEqual(self.file.stat().st_mtime_ns, old)
+        self.run_script('restore', '--allow-added-swift')
+        self.assertEqual(self.file.stat().st_mtime_ns, old)
+        self.assertEqual((self.root / 'Sources' / 'b.swift').stat().st_mtime_ns, added)
+
+    def test_added_header_restores_nothing(self):
+        old = self.saved_then_touched()
+        self.add('Sources/b.h')
+        self.run_script('restore', '--allow-added-swift')
+        self.assertNotEqual(self.file.stat().st_mtime_ns, old)
+
+    def test_removed_or_renamed_restores_nothing(self):
+        self.add('Sources/b.swift')
+        old = self.saved_then_touched()
+        subprocess.run(['git', 'mv', 'Sources/b.swift', 'Sources/c.swift'], cwd=self.root, check=True)
+        self.run_script('restore', '--allow-added-swift')
+        self.assertNotEqual(self.file.stat().st_mtime_ns, old)
+        subprocess.run(['git', 'rm', '-qf', 'Sources/c.swift'], cwd=self.root, check=True)
+        self.run_script('restore', '--allow-added-swift')
+        self.assertNotEqual(self.file.stat().st_mtime_ns, old)
 
     def test_restore_and_same_size_change(self):
         self.run_script('save')

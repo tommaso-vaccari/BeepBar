@@ -252,7 +252,8 @@
   <data name="attended_in_class_mark_the_latest_lesson_as_done_a9823b" xml:space="preserve"><value>Seguita in aula: segna l'ultima lezione come fatta</value><comment>Mac: Sources/BeepbarApp/MenuPanelModel.swift</comment></data>
   <data name="audio_airplay_and_picture_in_picture_8bdd2c" xml:space="preserve"><value>Audio, AirPlay e Picture in Picture</value><comment>Mac: Sources/BeepbarApp/LecturePlayer.swift</comment></data>
   <data name="automatic_0d46e3" xml:space="preserve"><value>Automatico</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift, Sources/BeepbarApp/ShellCommands.swift</comment></data>
-  <data name="automatic_follows_the_mac_ecbfc0" xml:space="preserve"><value>Automatico segue il Mac</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="automatic_follows_the_mac_ecbfc0" xml:space="preserve"><value>Automatico segue il Mac</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift</comment></data>
+  <data name="automatic_follows_windows_dcdaa3" xml:space="preserve"><value>Automatico segue Windows</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="automatically_2c7e93" xml:space="preserve"><value>Automaticamente</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift</comment></data>
   <data name="available_lesson_968b1f" xml:space="preserve"><value>Lezione disponibile</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="available_modules_7440f6" xml:space="preserve"><value>Moduli disponibili</value><comment>Mac: Sources/BeepbarApp/ModuleDestinationsSheet.swift</comment></data>
@@ -1081,7 +1082,8 @@
   <data name="retrying_when_the_network_is_back_c4a2cb" xml:space="preserve"><value>riprovo appena torna la rete</value><comment>Mac: Sources/BeepbarApp/ShellSyncState.swift</comment></data>
   <data name="revisit_it_whenever_you_like_d75880" xml:space="preserve"><value>Rivedilo quando vuoi</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="right_click_a_course_for_its_colour_512c68" xml:space="preserve"><value>Tasto destro su un corso per il colore</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
-  <data name="right_click_rename_move_trash_e2e276" xml:space="preserve"><value>Tasto destro: rinomina, sposta, Cestino</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="right_click_rename_move_recycle_bin_c88bc2" xml:space="preserve"><value>Tasto destro: rinomina, sposta, Cestino</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="right_click_rename_move_trash_e2e276" xml:space="preserve"><value>Tasto destro: rinomina, sposta, Cestino</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift</comment></data>
   <data name="rules_for_modules_no_longer_present_b6378f" xml:space="preserve"><value>Regole per moduli non più presenti</value><comment>Mac: Sources/BeepbarApp/ModuleDestinationsSheet.swift</comment></data>
   <data name="sample_slide_gradient_descent_and_momentum_23d7d5" xml:space="preserve"><value>Slide dimostrativa: Gradient descent and momentum</value><comment>Mac: Sources/BeepbarApp/Components/ComponentLecture.swift</comment></data>
   <data name="saturation_ee6a49" xml:space="preserve"><value>Saturazione</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
@@ -1180,7 +1182,8 @@
   <data name="sort_by_date_d9f4aa" xml:space="preserve"><value>Ordina per data</value><comment>Mac: Sources/BeepbarApp/CourseLessonsScreen.swift, Sources/BeepbarApp/WatchlistScreen.swift</comment></data>
   <data name="space_4492b2" xml:space="preserve"><value>Spazio</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/CourseMaterialsModel.swift, Sources/BeepbarApp/RecordingPlayerControls.swift +1</comment></data>
   <data name="space_for_a_preview_right_click_for_actions_drag_b94cad" xml:space="preserve"><value>Spazio per l’anteprima, tasto destro per le azioni, trascina per organizzare.</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
-  <data name="space_quick_look_25e5ef" xml:space="preserve"><value>Spazio: anteprima rapida</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="space_quick_look_25e5ef" xml:space="preserve"><value>Spazio: anteprima rapida</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift</comment></data>
+  <data name="space_quick_preview_36dd89" xml:space="preserve"><value>Spazio: anteprima rapida</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="speed_92834a" xml:space="preserve"><value>Velocità</value><comment>Mac: Sources/BeepbarApp/LecturePlayer.swift, Sources/BeepbarApp/ShellCommands.swift</comment></data>
   <data name="speed_and_enhanced_audio_in_the_player_below_it_3446cf" xml:space="preserve"><value>Velocità e audio migliorato nel lettore; sotto «Fatta» e Watchlist per non perdere il filo.</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="speed_and_levelled_voice_a77024" xml:space="preserve"><value>Velocità e voce livellata</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
@@ -1190,7 +1193,8 @@
   <data name="start_from_219b3c" xml:space="preserve"><value>Parti da {0}</value><comment>{0=abbreviation} Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="start_from_8e7340" xml:space="preserve"><value>Parti da</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
   <data name="start_from_a_palette_and_change_only_what_you_wa_8db964" xml:space="preserve"><value>Parti da una palette e cambia solo ciò che vuoi: la prova a destra è in tempo reale, chiaro e scuro.</value><comment>Mac: Sources/BeepbarApp/SettingsLookTab.swift</comment></data>
-  <data name="start_from_the_menu_bar_ad0cfb" xml:space="preserve"><value>Parti dalla barra dei menu</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="start_from_the_menu_bar_ad0cfb" xml:space="preserve"><value>Parti dalla barra dei menu</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift</comment></data>
+  <data name="start_from_the_notification_area_18ace4" xml:space="preserve"><value>Parti dall’area di notifica</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="start_here_b20cae" xml:space="preserve"><value>Parti da qui</value><comment>Mac: Sources/BeepbarApp/HomeLayoutViews.swift</comment></data>
   <data name="start_lesson_9c7339" xml:space="preserve"><value>Inizia la lezione {0}</value><comment>{0=number} Mac: Sources/BeepbarApp/CourseLessonsModel.swift</comment></data>
   <data name="start_the_tour_e35cb0" xml:space="preserve"><value>Inizia il giro</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
@@ -1228,8 +1232,9 @@
   <data name="sync_finished_on_d3a15c" xml:space="preserve"><value>Sincronizzazione completata il {0}</value><comment>{0=day} Mac: Sources/BeepbarApp/PagesModel.swift</comment></data>
   <data name="sync_incomplete_d603f1" xml:space="preserve"><value>Sincronizzazione incompleta</value><comment>Mac: Sources/BeepbarApp/ShellSyncState.swift, Sources/BeepbarApp/SyncNotifications.swift, Sources/BeepbarApp/WeBeepAuthenticationController.swift +2</comment></data>
   <data name="sync_now_875b23" xml:space="preserve"><value>Sincronizza ora</value><comment>Mac: Sources/BeepbarApp/ShellCommands.swift</comment></data>
+  <data name="sync_now_ctrl_r_3f48e1" xml:space="preserve"><value>Sincronizza ora · Ctrl+R</value><comment>Mac: Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
   <data name="sync_now_dabead" xml:space="preserve"><value>Sincronizza ora</value><comment>Mac: Sources/BeepbarApp/Components/ComponentPreviews.swift, Sources/BeepbarApp/ShellCommands.swift, Sources/BeepbarApp/StyleGallery.swift +2</comment></data>
-  <data name="sync_now_r_501989" xml:space="preserve"><value>Sincronizza ora · ⌘R</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift, Sources/BeepbarEngine/Presentation/TourSteps.swift</comment></data>
+  <data name="sync_now_r_501989" xml:space="preserve"><value>Sincronizza ora · ⌘R</value><comment>Mac: Sources/BeepbarApp/TourSteps.swift</comment></data>
   <data name="sync_now_r_ae3455" xml:space="preserve"><value>Sincronizza ora (⌘R)</value><comment>Mac: Sources/BeepbarApp/BeepbarShellView.swift, Sources/BeepbarApp/MenuPanelModel.swift</comment></data>
   <data name="sync_now_with_r_075a0c" xml:space="preserve"><value>Sincronizza ora con ⌘R.</value><comment>Mac: Sources/BeepbarApp/SettingsScreen.swift</comment></data>
   <data name="sync_only_this_course_35cab9" xml:space="preserve"><value>Sincronizza solo questo corso</value><comment>Mac: Sources/BeepbarApp/CourseOrganizeScreen.swift</comment></data>
@@ -1331,7 +1336,9 @@
   <data name="this_folder_has_an_unfinished_operation_that_can_0a0586" xml:space="preserve"><value>Questa cartella ha un'operazione rimasta a metà che non si può completare ora, quindi non è stata scelta. I tuoi file restano conservati.</value><comment>Mac: Sources/BeepbarEngine/Root/Ownership.swift</comment></data>
   <data name="this_folder_is_linked_to_another_account_3c9b43" xml:space="preserve"><value>Questa cartella è collegata a un altro account</value><comment>Mac: Sources/BeepbarEngine/Presentation/RootPrompt.swift</comment></data>
   <data name="this_folder_is_linked_to_another_account_sign_in_d74dcb" xml:space="preserve"><value>Questa cartella è collegata a un altro account. Accedi con quello originale o scegli un'altra cartella.</value><comment>Mac: Sources/BeepbarEngine/Root/Ownership.swift</comment></data>
+  <data name="this_folder_is_synced_by_onedrive_or_another_clo_889990" xml:space="preserve"><value>Questa cartella è sincronizzata da OneDrive o da un altro servizio cloud. Scegli una cartella che non sia sincronizzata.</value><comment>Mac: Sources/BeepbarEngine/Platform/RootAccess.swift</comment></data>
   <data name="this_folder_needs_to_be_confirmed_63e8c3" xml:space="preserve"><value>Questa cartella va confermata</value><comment>Mac: Sources/BeepbarEngine/Presentation/RootPrompt.swift</comment></data>
+  <data name="this_folder_s_drive_isn_t_formatted_as_ntfs_choo_78af9f" xml:space="preserve"><value>Il disco di questa cartella non è in formato NTFS. Scegli una cartella su un disco NTFS, come C:.</value><comment>Mac: Sources/BeepbarEngine/Platform/RootAccess.swift</comment></data>
   <data name="this_is_all_that_is_left_bdddbc" xml:space="preserve"><value>Ti resta solo questo</value><comment>Mac: Sources/BeepbarApp/HomeLayouts.swift</comment></data>
   <data name="this_lesson_has_no_visible_course_and_stays_in_t_9cd963" xml:space="preserve"><value>Questa lezione non ha un corso visibile e resta nella watchlist</value><comment>Mac: Sources/BeepbarApp/LessonRowModel.swift</comment></data>
   <data name="this_lesson_is_already_in_your_watchlist_0dac74" xml:space="preserve"><value>Questa lezione è già nella watchlist.</value><comment>Mac: Sources/BeepbarApp/RecordingsController.swift</comment></data>

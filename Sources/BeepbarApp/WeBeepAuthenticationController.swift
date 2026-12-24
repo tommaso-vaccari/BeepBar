@@ -140,7 +140,7 @@ enum AccountState: Equatable {
     var isTerminating = false
     /// True once the launch bootstrap has finished (always, in a test controller): until then the
     /// account isn't known, so an opening window shows the loading state, not a sign-in prompt.
-    private var hasBootstrapped = false
+    var hasBootstrapped = false
     /// Only `.authorized` lets a run or a file action use the folder (#581). The engine decides.
     @Published private(set) var rootAuthorization: RootAuthorization = .noRoot
     /// Why the folder in use is not usable.
@@ -893,27 +893,11 @@ enum AccountState: Equatable {
             return
         }
 #endif
-        _ = recordings
-        accountState = hasStoredCredential ? .connected : .notConnected
-        publishSyncState(.starting)
-        let credential: LaunchCredential = settings.hasStoredCredential ? .present
-            : (settings.credentialUnavailable ? .unavailable(.write) : .absent)
-        bootstrapTask = Task { [weak self] in
-            let trace = PerformanceTrace.shared.begin("bootstrap.total", category: .bootstrap)
-            defer { PerformanceTrace.shared.end("bootstrap.total", category: .bootstrap, state: trace) }
-            defer { self?.hasBootstrapped = true }
-            do {
-                // Opened off the main actor, on the handle the engine shares.
-                let opened = try await database.database()
-                guard let self else { return }
-                self.database = opened
-                await self.applyLaunch(credential)
-                BeepbarLog.lifecycle.notice("Bootstrap completed")
-            } catch {
-                BeepbarLog.lifecycle.error("Bootstrap failed errorType=\(String(reflecting: type(of: error)), privacy: .public)")
-                self?.publishSyncState(.failed(.local(BilingualText("Impossibile preparare lo stato locale. Riapri BeepBar.", "Couldn't prepare the local state. Reopen BeepBar."))))
-            }
-        }
+        bootstrapTask = AppLaunch.begin(self, credential: Self.launchCredential(settings)) { try await database.database() }
+    }
+
+    private static func launchCredential(_ settings: EngineViewState) -> LaunchCredential {
+        settings.hasStoredCredential ? .present : (settings.credentialUnavailable ? .unavailable(.write) : .absent)
     }
 
 #if DEBUG
@@ -926,9 +910,13 @@ enum AccountState: Equatable {
     /// to `courseListStore`, or nowhere; a test that relaunches gives each controller a store of
     /// its own over the same folder, as two launches would have. `site` is Polimi unless a test
     /// needs another university from the first moment (Recordings exist only for Polimi).
+    /// `launchDatabase` runs the app's launch (`AppLaunch`) over what the install holds, opening the
+    /// database with it: the credential is the one `credentials` reports (present, absent or
+    /// unreadable) and `waitForBootstrap()` waits for the end. Without it nothing is launched and
+    /// the controller starts connected.
     /// `language` sets the controller's own `language` only (see the init body). Browser and
     /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil) {
+    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil, launchDatabase: (@Sendable () async throws -> SyncDatabase)? = nil) {
         // The token file only for a test that redirected the store; otherwise it stays in memory,
         // as the engine reads the store at construction.
         let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
@@ -948,7 +936,9 @@ enum AccountState: Equatable {
         self.credentialVault = vault
         self.fileOpener = fileOpener
         selectedSite = site
-        hasStoredCredential = true
+        // With `launchDatabase` the controller starts as the app does and the launch decides these.
+        let launching = launchDatabase != nil
+        hasStoredCredential = !launching
         let isolatedDefaults = defaults ?? Self.throwawayDefaults()
         testDefaults = isolatedDefaults
         if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: AppPreferences.selectedSiteKey) == nil {
@@ -997,15 +987,15 @@ enum AccountState: Equatable {
         // Only this controller's `language`, never `AppLanguage.current` (process-global, shared
         // by tests running in parallel); the menu bar's recordings section reads this one.
         self.language = language
-        enabledCourseIDs = [1]
+        enabledCourseIDs = launching ? engineHost.viewState.enabledCourseIDs : [1]
         automaticSyncEnabled = false
         automaticSyncInterval = 28_800
         dataSaverEnabled = AppPreferences.storedDataSaverEnabled(in: isolatedDefaults)
         self.automaticSyncEnvironment = automaticSyncEnvironment
         self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
-        self.database = database
+        self.database = launching ? nil : database
         self.rootID = rootID
-        hasBootstrapped = true
+        hasBootstrapped = !launching
         super.init()
         recordingsHost.storeForTesting = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
         recordingsHost.browserForTesting = recordingsBrowser
@@ -1017,9 +1007,12 @@ enum AccountState: Equatable {
         rootPrompt = engineHost.viewState.rootPrompt
         self.materialsFileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
-        accountState = .connected
+        if !launching { accountState = .connected }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
+        if let launchDatabase {
+            bootstrapTask = AppLaunch.begin(self, credential: Self.launchCredential(engineHost.viewState), openDatabase: launchDatabase)
+        }
     }
 
     /// Defaults for a test controller, stored in a temporary folder instead of ~/Library/Preferences:
@@ -1205,47 +1198,6 @@ enum AccountState: Equatable {
     }
 
 #endif
-
-    /// What the launch does with the stored credential. The folder's recovery, its saved result and
-    /// the pending choices are the engine's.
-    private func applyLaunch(_ credential: LaunchCredential) async {
-        let account = engineAccountEpoch
-        await waitForOrganizeMove()
-        // A launch without a credential deletes the saved course list whether or not a pending
-        // operation blocks recovery, as documented (#98). An expired list is pruned at every launch
-        // with a credential: no sync may run to enforce the age limit.
-        if Self.credentialIsGone(credential) {
-            resetCourseMaterials()
-            menu.clearIdentity(); retireAccount()
-        } else { pruneExpiredCourseList() }
-        switch credential {
-        case .present:
-            hasStoredCredential = true
-            // Written by the engine.
-            accountState = operationDefaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
-            publishSyncState(engineHost.engine.snapshot().sync.phase)
-            // What the engine already holds sends no change: choices and their rows.
-            applyChoices(engineHost.engine.snapshot().choices)
-            configureBackgroundScheduler()
-        case .absent:
-            siteInfo = nil
-            hasStoredCredential = false
-            accountState = .notConnected
-            publishSyncState(engineHost.engine.snapshot().sync.phase)
-            configureBackgroundScheduler()
-        case .unavailable(let error):
-            await handleCredentialStorageError(error, account: account)
-        }
-    }
-
-    /// Whether the launch found no usable credential: absent, or unreadable as absent or corrupt
-    /// (what `handleCredentialStorageError` treats as signed out). A write error is not one.
-    private nonisolated static func credentialIsGone(_ status: LaunchCredential) -> Bool {
-        switch status {
-        case .present, .unavailable(.write): false
-        case .absent, .unavailable(.absent), .unavailable(.corrupt): true
-        }
-    }
 
     /// Re-runs the recovery of the current folder without picking it again.
     func retryRecovery() {
@@ -2387,7 +2339,7 @@ enum AccountState: Equatable {
     /// Deletes the saved course list once it is older than 30 days, without retiring the account
     /// (#98, PR #138). The engine does it at launch; this is for a sync that runs much later, so the
     /// age limit holds for a user who never opens the window.
-    private func pruneExpiredCourseList() {
+    func pruneExpiredCourseList() {
         guard !AppPreferences.isUIPreview else { return }
         let task = Task.detached(priority: .utility) { [courseListStore] in
             if await courseListStore.removeIfExpired() {
@@ -2515,7 +2467,7 @@ enum AccountState: Equatable {
     var organizeMoveInProgress: Bool { foldersMoving || engineHost.engine.snapshot().isMovingFolders }
 
     /// Background identity cleanup waits asynchronously; it must not interrupt a journaled move.
-    private func waitForOrganizeMove() async {
+    func waitForOrganizeMove() async {
         guard organizeMoveInProgress else { return }
         await engineHost.finishFolderMove()
     }
@@ -2841,7 +2793,7 @@ enum AccountState: Equatable {
     }
     #endif
 
-    private func handleCredentialStorageError(_ error: CredentialStorageError, account accountEpoch: UInt64) async {
+    func handleCredentialStorageError(_ error: CredentialStorageError, account accountEpoch: UInt64) async {
         let epoch = courseListEpoch
         await credentialVault.invalidate()
         await waitForOrganizeMove()
@@ -2877,13 +2829,6 @@ enum AccountState: Equatable {
 
     func clear() { progress = Self.empty }
     func show(_ value: SyncProgress) { progress = value }
-}
-
-/// What the launch found of the stored credential.
-private enum LaunchCredential: Sendable {
-    case present
-    case absent
-    case unavailable(CredentialStorageError)
 }
 
 /// Hands a run's linked recordings to the controller, which does not exist yet when the engine's
@@ -2997,4 +2942,42 @@ extension WeBeepAuthenticationController: RecordingsHostSource {
     /// The course-picture fetch the player is given, called directly to test its identity guard.
     func courseImageForTesting(_ url: URL) async throws -> Data { try await courseImage(url) }
 #endif
+}
+
+extension WeBeepAuthenticationController: LaunchTarget {
+    var bootstrapAccountEpoch: UInt64 { engineAccountEpoch }
+
+    func prepareForLaunch() {
+        _ = recordings
+        accountState = hasStoredCredential ? .connected : .notConnected
+        publishSyncState(.starting)
+    }
+
+    func adoptDatabase(_ database: SyncDatabase) { self.database = database }
+
+    func forgetAccountContent() {
+        resetCourseMaterials()
+        menu.clearIdentity()
+        retireAccount()
+    }
+
+    func showStoredCredential() {
+        hasStoredCredential = true
+        // Written by the engine.
+        accountState = operationDefaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
+        publishSyncState(engineHost.engine.snapshot().sync.phase)
+        // What the engine already holds sends no change: choices and their rows.
+        applyChoices(engineHost.engine.snapshot().choices)
+        configureBackgroundScheduler()
+    }
+
+    func showNoCredential() {
+        siteInfo = nil
+        hasStoredCredential = false
+        accountState = .notConnected
+        publishSyncState(engineHost.engine.snapshot().sync.phase)
+        configureBackgroundScheduler()
+    }
+
+    func showLaunchFailure(_ message: BilingualText) { publishSyncState(.failed(.local(message))) }
 }

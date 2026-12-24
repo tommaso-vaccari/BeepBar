@@ -171,7 +171,13 @@ public enum EngineEvent: Sendable, Equatable {
 public struct EngineConfig: Sendable {
     public var language: AppLanguage
 
-    public init(language: AppLanguage = .italian) { self.language = language }
+    /// Where agent downloads go while Settings names no folder, as SETTINGS shows it.
+    public var agentDownloadsDefault: String
+
+    public init(language: AppLanguage = .italian, agentDownloadsDefault: String = "") {
+        self.language = language
+        self.agentDownloadsDefault = agentDownloadsDefault
+    }
 }
 
 /// Every platform dependency enters the engine here (ARCHITECTURE §4).
@@ -262,6 +268,8 @@ public struct EngineSnapshot: Sendable, Equatable {
     public internal(set) var moduleFolders: ModuleFoldersSnapshot?
     /// The lecture recordings: lists, Watchlist, progress (#488).
     public internal(set) var recordings = RecordingsSnapshot()
+    /// `EngineConfig.agentDownloadsDefault`.
+    public internal(set) var agentDownloadsDefault = ""
     public internal(set) var waitsCompleted: Int
     /// Why the actor refused the command that produced this snapshot (`submit` only validates
     /// against the previous snapshot, so it can say `.ok` and the actor still refuse); `nil` when
@@ -509,6 +517,7 @@ public actor BeepbarEngine {
             generation: 0, language: settings.language ?? config.language, settings: settings, account: account, courses: CoursesSnapshot(),
             sync: sync, notifications: notifications, waitsCompleted: 0,
             lastRejection: nil, isShutDown: false)
+        initial.agentDownloadsDefault = config.agentDownloadsDefault
         if let path = settings.rootPath {
             initial.root = RootSnapshot(state: .unverified, path: path, message: RootOwnershipMessages.message(.unverified))
         }

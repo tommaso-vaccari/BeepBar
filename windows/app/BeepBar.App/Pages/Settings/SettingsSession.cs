@@ -30,6 +30,8 @@ internal sealed class SettingsHost
     public required Action ShowFolder { get; init; }
     /// <summary>Null when the user cancels.</summary>
     public required Func<Task<string?>> PickFolder { get; init; }
+    /// <summary>Null when the user cancels.</summary>
+    public required Func<Task<string?>> PickAgentDownloads { get; init; }
     public required Action OpenWindowsStartup { get; init; }
     /// <summary>Windows does not show the notifications of BeepBar.</summary>
     public required Func<Task<bool>> NotificationsBlocked { get; init; }
@@ -72,11 +74,12 @@ internal sealed record SettingsPolimi(bool HasEmail, bool CanEdit, string Draft,
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
 /// <param name="Language">Null while the engine does not say.</param>
+/// <param name="Downloads">Where the downloads of the agents go, without the user's own folder. Null while the engine does not say.</param>
 /// <param name="Agents">If beepbar-cli.exe may command BeepBar. Null while the engine does not say.</param>
 /// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
 /// <param name="Lessons">Null for another university, which has no recordings, and while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null, string? Downloads = null, string? DownloadsPath = null);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -283,6 +286,21 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (_shown is { } page) _draw?.Invoke(_shown = taken ? page with { Agents = on } : page);
     }
 
+    /// <summary>A folder inside the one of the materials is refused by the download, as on the Mac.</summary>
+    public async void ChooseDownloads()
+    {
+        if (_picking) return;
+        _picking = true;
+        try
+        {
+            if (await host.PickAgentDownloads() is not { } folder) return;
+            bool taken = engine()?.SetAgentDownloads(folder) == Status.Ok;
+            if (_shown is { Tab: SettingsTab.Advanced } page) _draw?.Invoke(_shown = taken ? page with { Downloads = Short(folder), DownloadsPath = folder } : page);
+        }
+        catch (Exception error) when (error is COMException or ArgumentException or UnauthorizedAccessException) { Debug.WriteLine(error); } // what the dialog of Windows fails with
+        finally { _picking = false; }
+    }
+
     /// <summary>The engine has the last word: it keeps the old colour until Moodle has said whose account this is.</summary>
     public void SetColour(long course, int hue)
     {
@@ -327,7 +345,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null);
+        var advanced = Tab == SettingsTab.Advanced ? Read<SettingsModel>() : null;
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, advanced?.AgentAccess, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null, advanced is null ? null : Short(advanced.AgentDownloadsDir), advanced?.AgentDownloadsDir);
         if (page == _shown) return;
         _draw(_shown = page);
     }

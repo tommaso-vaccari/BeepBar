@@ -16,6 +16,7 @@ WinCourseOrganizedDark
 WinCourseRename
 WinCourseTrash
 WinHome
+WinHomeCustom
 WinHomeDark
 WinHomeGriglia
 WinHomeNoNew
@@ -25,8 +26,10 @@ WinHomeStrisciaDark
 WinLecture
 WinLectureDark
 WinLoading
+WinMarked
 WinMenuFile
 WinMenuLesson
+WinMenuView
 WinNebbia_Home
 WinNebbia_HomeDark
 WinNews
@@ -40,6 +43,7 @@ WinOnboardingDark
 WinOrganize2
 WinOrganize3
 WinOrganize4
+WinPaletteColorPicker
 WinPaletteCustom
 WinPaletteCustomDark
 WinPaletteCustomWarn

@@ -55,11 +55,11 @@ internal sealed partial class ShellView : UserControl
 
     /// <param name="organize">Shows its sheet over any page, like <paramref name="modules"/>.</param>
     /// <param name="home">The page «Home», which this view opens and closes like <paramref name="news"/>, «Novità», <paramref name="course"/> and <paramref name="settings"/>.</param>
-    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
+    public ShellView(ShellSession session, HomeSession home, WatchlistSession watchlist, NewsSession news, CourseSession course, SettingsSession settings, OrganizeSession organize, ModuleFoldersSession modules, CourseMenuSession menus, FolderSession folder, EnrolmentSession enrolment, Func<string, string> text, Action<ShellCommand> perform, ShellPreferences look, Action<ShellTheme> setTheme, Action<HomeLayout> setLayout, LectureSession lecture, Func<FrameworkElement> video)
     {
         (_lecture, _video) = (lecture, video);
         (_session, _homePage, _news, _course, _settings, _text, _perform, _setTheme, _setLayout, _layout) = (session, home, news, course, settings, text, perform, setTheme, setLayout, look.Home);
-        (_organize, _modules, _menus, _folder) = (organize, modules, menus, folder);
+        (_organize, _modules, _menus, _folder, _enrolment) = (organize, modules, menus, folder, enrolment);
         _course.AskExtension = AskExtension;
         _watched = watchlist;
         _watched.AskDelete = lesson => AskToDelete(lesson.Title, () => _watched.Delete(lesson));
@@ -80,6 +80,9 @@ internal sealed partial class ShellView : UserControl
         SearchBox.PlaceholderText = text("search_dd9969");
         AutomationProperties.SetName(SearchBox, text("search_courses_lessons_and_files_fdc523"));
         Label(SettingsButton, "settings_456822", "Ctrl+,");
+        AutomationProperties.SetName(HelpButton, text("help_f89934"));
+        ToolTipService.SetToolTip(HelpButton, text("help_f89934"));
+        (TourItem.Text, ShortcutsItem.Text) = (text("beepbar_tour_b06d31"), text("keyboard_shortcuts_e627a0"));
         ViewButton.Label = text("ShellView");
         ShortcutsButton.Label = text("keyboard_shortcuts_e627a0");
         ToolTipService.SetToolTip(ShortcutsButton, $"{ShortcutsButton.Label} (Ctrl+/)");
@@ -102,10 +105,15 @@ internal sealed partial class ShellView : UserControl
         FolderBarButton.Content = text("manage_8becc5");
         Loaded += (_, _) =>
         {
-            folder.Changed += DrawSheets; // it outlives this view
+            folder.Changed += DrawSheets; // they outlive this view
+            enrolment.Changed += DrawSheets;
             DrawSheets();
         };
-        Unloaded += (_, _) => folder.Changed -= DrawSheets;
+        Unloaded += (_, _) =>
+        {
+            folder.Changed -= DrawSheets;
+            enrolment.Changed -= DrawSheets;
+        };
 
         AddShortcuts();
         Navigation.PaneOpening += (_, _) => FitAccount(open: true);
@@ -116,12 +124,14 @@ internal sealed partial class ShellView : UserControl
         {
             _content = content;
             Draw(redraw: false);
+            LeaveTour(content.Page);
         };
     }
 
     public void Attach(Window window)
     {
         _window = window;
+        window.Closed += (_, _) => _isClosed = true;
         Attach(window, this, Bar);
     }
 
@@ -345,7 +355,7 @@ internal sealed partial class ShellView : UserControl
         ShellPageKind.Home => new HomeView(_homePage, _text, _layout),
         ShellPageKind.Watchlist => new WatchlistView(_watched, _text, AddLesson),
         ShellPageKind.News => new NewsView(_news, _text),
-        ShellPageKind.Settings => new SettingsView(_settings, _text),
+        ShellPageKind.Settings => new SettingsView(_settings, _text, StartTour),
         ShellPageKind.Course => new CourseView(_course, page.CourseId, _text, AddLesson),
         ShellPageKind.Lesson => LecturePageOf(page),
         _ => new TextBlock
@@ -413,31 +423,51 @@ internal sealed partial class ShellView : UserControl
         _session.Go(ShellPage.Course(course.Id));
     }
 
-    private void OnViewMenu(object? sender, object e)
+    private void OnViewMenu(object? sender, object e) => FillViewMenu();
+
+    /// <summary>For the board and the check.</summary>
+    internal MenuFlyout VisibleMenu => ViewMenu;
+
+    /// <summary>How the page shows what it has, and the look of the app (board WinMenuView).</summary>
+    internal void FillViewMenu()
     {
         ViewMenu.Items.Clear();
-        Header("ShellTheme");
-        foreach (var (theme, key) in new[] { (ShellTheme.Light, "light_ed9da6"), (ShellTheme.Dark, "dark_3854a6"), (ShellTheme.System, "ShellThemeSystem") })
+        if (_course.Shown is { } course)
         {
-            var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = "Theme", IsChecked = _theme == theme };
-            item.Click += (_, _) => _setTheme(theme);
-            ViewMenu.Items.Add(item);
+            if (course.ShowsLessons)
+            {
+                Filter("Lessons", "lessons_fd7e5a", course.Choices.Lessons, _course.Show, (LessonFilter.ToDo, "to_do_a08145"), (LessonFilter.All, "all_cdafc0"));
+            }
+            Filter("Files", "materials_c1d7e8", course.Choices.Files, _course.Show, (FileFilter.All, "all_4a237e"), (FileFilter.New, "new_8a5281"), (FileFilter.Mine, "yours_11edd9"));
+            var excluded = new ToggleMenuFlyoutItem { Text = _text("show_excluded_files_027171"), IsChecked = course.Choices.Excluded, IsEnabled = course.ExcludedLink is not null };
+            excluded.Click += (_, _) => _course.ToggleExcluded();
+            ViewMenu.Items.Add(excluded);
+            ViewMenu.Items.Add(new MenuFlyoutSeparator());
         }
-        Add("palette_and_colours_2efc47", null, () => _session.Go(new(ShellPageKind.Settings)));
+        Filter("Theme", "ShellTheme", _theme, _setTheme, (ShellTheme.Light, "light_ed9da6"), (ShellTheme.Dark, "dark_3854a6"), (ShellTheme.System, "ShellThemeSystem"));
+        Add("palette_and_colours_2efc47", null, () => { _settings.Show(SettingsTab.Look); _session.Go(new(ShellPageKind.Settings)); });
         ViewMenu.Items.Add(new MenuFlyoutSeparator());
-        Header("course_layout_107b94");
-        foreach (var (layout, key) in new[] { (HomeLayout.Column, "one_card_per_course_1f62c4"), (HomeLayout.Strip, "HomeLayoutStrip"), (HomeLayout.Rows, "HomeLayoutRows"), (HomeLayout.Grid, "grid_a1b9db") })
+        if (PageHost.Content is HomeView) // as on the Mac: only where it applies
         {
-            var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = "HomeLayout", IsChecked = _layout == layout };
-            item.Click += (_, _) => ShowLayout(layout);
-            ViewMenu.Items.Add(item);
+            Filter("HomeLayout", "course_layout_107b94", _layout, ShowLayout, (HomeLayout.Column, "one_card_per_course_1f62c4"), (HomeLayout.Strip, "HomeLayoutStrip"), (HomeLayout.Rows, "HomeLayoutRows"), (HomeLayout.Grid, "grid_a1b9db"));
+            ViewMenu.Items.Add(new MenuFlyoutSeparator());
         }
-        ViewMenu.Items.Add(new MenuFlyoutSeparator());
         Header("ShellGoTo");
         Add("home_e1cbe5", "Ctrl+1", () => _session.Go(ShellPage.Home));
         if (_content?.Model.HasWatchlist == true) Add("watchlist_c24fbf", "Ctrl+2", () => _session.Go(new(ShellPageKind.Watchlist)));
         Add("what_s_new_4e976d", "Ctrl+3", () => _session.Go(new(ShellPageKind.News)));
 
+        void Filter<T>(string group, string title, T now, Action<T> choose, params ReadOnlySpan<(T Value, string Key)> all)
+        {
+            Header(title);
+            foreach (var (value, key) in all)
+            {
+                var item = new RadioMenuFlyoutItem { Text = _text(key), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(value, now) };
+                AutomationProperties.SetName(item, $"{_text(title)}: {item.Text}"); // the keyboard passes over the title
+                item.Click += (_, _) => choose(value);
+                ViewMenu.Items.Add(item);
+            }
+        }
         void Header(string key) => ViewMenu.Items.Add(new MenuFlyoutItem { Text = _text(key), IsEnabled = false });
         void Add(string key, string? keys, Action click)
         {
@@ -494,8 +524,8 @@ internal sealed partial class ShellView : UserControl
         }
     }
 
-    /// <summary>Also one that is not from here, such as the crash report. A second one would throw.</summary>
-    internal bool IsDialogOpen => _dialog is not null || Other is not null;
+    /// <summary>Also one that is not from here, such as the crash report. A second one would throw. The tour is one too: nothing opens over it.</summary>
+    internal bool IsDialogOpen => _dialog is not null || _tour is not null || Other is not null;
 
     /// <summary>The open dialog of someone else.</summary>
     private ContentDialog? Other => VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().FirstOrDefault(dialog => dialog != _dialog);
@@ -517,7 +547,8 @@ internal sealed partial class ShellView : UserControl
     private void DrawSheets()
     {
         DrawFolder();
-        if (XamlRoot is not null && (_organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
+        DrawEnrolment();
+        if (XamlRoot is not null && (_enrolment.Dialog is not null || _organize.Shown is not null || _modules.Shown is not null) && Other is { } other && other != _awaited)
         {
             _awaited = other;
             other.Closed += (_, _) => DispatcherQueue.TryEnqueue(DrawSheets);

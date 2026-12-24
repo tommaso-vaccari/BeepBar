@@ -51,6 +51,17 @@ public class ShellRouterTests
     }
 
     [Fact]
+    public void A_replaced_page_is_not_behind_the_next_one()
+    {
+        var router = new ShellRouter();
+        router.Go(News);
+        router.Replace(ShellPage.Course(101));
+        router.Replace(News);
+        router.Back(_ => true);
+        Assert.Equal((Home, false), (router.Page, router.CanGoBack(_ => true)));
+    }
+
+    [Fact]
     public void The_history_is_bounded()
     {
         var router = new ShellRouter();

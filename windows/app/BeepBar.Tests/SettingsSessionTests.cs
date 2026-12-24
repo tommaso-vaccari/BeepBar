@@ -64,7 +64,7 @@ public sealed class SettingsSessionTests : IDisposable
             ShowFolder = () => { },
             OpenWindowsStartup = () => { },
             SignIn = _signIns.Add, ShowExcluded = id => _opened.Add($"excluded {id}"), Organize = id => _opened.Add($"organize {id}"),
-            PickFolder = () => _pick,
+            PickFolder = () => _pick, PickAgentDownloads = () => _pick,
             NotificationsBlocked = () => Task.FromResult(_blocked),
             OpenWindowsNotifications = () => { },
             Updates = () => _updates, CheckForUpdates = () => _checks++, SetAutomaticUpdates = isOn => _updates = _updates with { IsAutomatic = isOn },
@@ -149,6 +149,56 @@ public sealed class SettingsSessionTests : IDisposable
         _running = false;
         session.Refresh();
         Assert.Null(Shown.Agents);
+    }
+
+    [Fact]
+    public void The_folder_of_the_agents_is_chosen_like_the_one_of_the_materials()
+    {
+        var session = Session();
+        Assert.Null(Shown.Downloads);
+        session.Show(SettingsTab.Advanced);
+        Assert.Equal((@"Downloads\BeepBar", @"C:\Users\studente\Downloads\BeepBar"), (Shown.Downloads, Shown.DownloadsPath));
+
+        session.ChooseDownloads();
+        Assert.Equal((@"D:\Corsi", @"D:\Corsi"), (Shown.Downloads, Shown.DownloadsPath)); // SETTINGS comes later
+        Assert.Equal([@"SettingsSetAgentDownloads(D:\Corsi)"], _folders);
+        Assert.Empty(_roots);
+        Change(Model.Settings, "agentDownloadsDir", @"D:\Corsi\Agenti");
+        session.Published(EngineEventKind.Settings); // the engine has the last word
+        Assert.Equal(@"D:\Corsi\Agenti", Shown.Downloads);
+
+        _pick = Task.FromResult<string?>(null); // cancelled
+        session.ChooseDownloads();
+        _pick = Task.FromException<string?>(new System.Runtime.InteropServices.COMException());
+        session.ChooseDownloads();
+        Assert.Single(_folders);
+        _native.Folders = (name, _) => { _folders.Add(name); return Status.InvalidArgument; };
+        _pick = Task.FromResult<string?>(@"E:\Altro");
+        session.ChooseDownloads();
+        Assert.Equal(2, _folders.Count);
+        Assert.Equal(@"D:\Corsi\Agenti", Shown.Downloads); // refused
+
+        _running = false;
+        session.Refresh();
+        Assert.Null(Shown.Downloads);
+        Assert.Null(Shown.DownloadsPath);
+    }
+
+    [Fact]
+    public void A_folder_that_comes_when_the_page_shows_another_tab_changes_nothing_on_it()
+    {
+        var session = Session();
+        session.Show(SettingsTab.Advanced);
+        var pick = new TaskCompletionSource<string?>();
+        _pick = pick.Task;
+        session.ChooseDownloads();
+        session.ChooseDownloads(); // one picker at a time
+        session.Show(SettingsTab.General);
+        int drawn = _drawn.Count;
+        pick.SetResult(@"D:\Agenti");
+        Assert.Equal([@"SettingsSetAgentDownloads(D:\Agenti)"], _folders);
+        Assert.Equal(drawn, _drawn.Count);
+        Assert.Null(Shown.Downloads);
     }
 
     [Fact]

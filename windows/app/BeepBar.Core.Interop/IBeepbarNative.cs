@@ -24,12 +24,17 @@ public unsafe interface IBeepbarNative
     int HostPageAnswer(nint engine, ulong request, string? text, string? url, bool isLoading);
     /// <summary>1 when the browser goes on.</summary>
     int HostPageDecide(nint engine, int question, ulong command, string? url, int value);
+    /// <summary>The question of an enrolment that an agent asked for (0.3). Both callbacks run on a Core thread; the second returns nonzero when the page was opened.</summary>
+    int HostSetEnrolment(nint engine, delegate* unmanaged<nint, nint, void> changed, delegate* unmanaged<nint, nint, int> openPage, nint context);
+    /// <param name="key">UTF-8, or 0. The caller's, who clears it.</param>
+    int EnrolmentAnswer(nint engine, string id, bool confirmed, nint key);
     int AccountCompleteLogin(nint engine, string callbackUrl);
     int AccountSignOut(nint engine);
     int RootSet(nint engine, string absolutePath);
     int CourseRefresh(nint engine);
     int SettingsSet(nint engine, EngineSetting setting, int value);
     int SettingsSetMoodleSite(nint engine, string site);
+    int SettingsSetAgentDownloads(nint engine, string? path);
     int SettingsSetLanguage(nint engine, string language);
     int EngineNotificationsAck(nint engine, long upToId);
     int EngineSyncStart(nint engine, int scope, long courseId);

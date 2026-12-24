@@ -45,7 +45,7 @@ Agents of different owners (the Windows developer, `tommaso-vaccari`, `tommasoz2
 
 ## Verification
 
-- During development use the smallest check that can catch the regression. For bugs, reproduce the failure on the old behavior when practical. Reuse existing tests and fixtures.
+- During development use the smallest check that can catch the regression. A bug fix ships with a regression test that fails without the fix and names the issue. If no test can reproduce it (an OS crash, sleep/wake), add a manual step in the PR. For a serious such bug, add a guard that forbids the pattern that caused it. Never delete or weaken such a test or guard without saying in the PR what replaces it. Reuse existing tests and fixtures.
 - Changes to sync, local files, recovery, persisted data, account isolation, AppKit isolation or quit need a regression check and independent review. Use fault injection when a data-safety guarantee cannot otherwise be exercised. Run destructive fixtures in a disposable checkout. Also run `bash scripts/quit-probe.sh` for quit-path changes.
 - Clones without a hook wrapper can enable the repository hooks with `git config --local core.hooksPath .githooks`. Existing wrappers should delegate to `.githooks/pre-push` and `.githooks/reference-transaction`. Start merges from a clean checkout.
 - Merge into `dev` locally. Before Git updates `dev`, the installed hook runs the full Swift suite with `bash scripts/verify.sh --development` against the merge candidate. A failing suite leaves `dev` at its previous commit. Git may leave changes staged. Development pushes get a diff check. Pushes to `main` and tags use the full local release gate.
@@ -55,9 +55,11 @@ Agents of different owners (the Windows developer, `tommaso-vaccari`, `tommasoz2
 ## Invariants
 
 - Preserve three-way sync, local edits, path containment, atomic changes, journaling and recovery. Overwriting local changes requires the user's choice. Preserve stored-data compatibility for users who skip releases. Verify rollback when it depends on a migration. Scope state and caches to the account, site and root, and discard stale async results.
-- AppKit menu callbacks stay `nonisolated`, read `menuBarSnapshot` and use `Task { @MainActor in … }` for actions. Keep the hop and update the snapshot when its inputs change. The menu quit drains pending work before calling `NSApp.terminate`. Keep `prepareForTermination` cheap and synchronous so AppKit's nested termination loop cannot deadlock the main actor.
+- AppKit menu callbacks stay `nonisolated`, read `menuBarSnapshot` and use `Task { @MainActor in … }` for actions. Keep the hop and update the snapshot when its inputs change. Never add `assumeIsolated` to app code: under an AppKit, WebKit or system framework callback the executor check it makes crashes after a wake from sleep (#30, #241). `ExecutorCheckGuardTests` fails on any use in `Sources/BeepbarApp` beyond those it lists with a reason. The menu quit drains pending work before calling `NSApp.terminate`. Keep `prepareForTermination` cheap and synchronous so AppKit's nested termination loop cannot deadlock the main actor.
 - Use `tr` for user-facing strings, `englishCount` for English plurals and `BilingualText` for app-layer messages displayed later. New menu text belongs in `MenuBarSnapshot`. Keep stored failure formats compatible. Tests leave the process-global `AppLanguage.current` alone.
-- Register new app source files in the Xcode project. SwiftPM picks up Core sources. Comment invariants and surprising choices where future edits could break them.
+- Register new app source files in the Xcode project. SwiftPM picks up Core sources.
+- In new or changed code (no retroactive commenting), comment every invariant and every technical choice the code doesn't make obvious: its reason, the alternative that fails and the related issues and PRs (`#N`). Don't restate the code. When code moves or is rewritten, its reasons and references move with it.
+- Before changing a file, read its comments and the issues they cite. In review, check the diff against those invariants.
 
 ## Writing tests
 

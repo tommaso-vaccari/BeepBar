@@ -129,6 +129,7 @@ import Testing
             return token
         }
 
+        await controller.refreshOnWindowOpen(refreshPendingChoices: false).value
         readable.withLock { $0 = true }
         await controller.validateConnection()?.value
         await settle(controller)

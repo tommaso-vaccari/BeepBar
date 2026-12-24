@@ -50,12 +50,15 @@ extension BeepbarEngine {
         let choices = try await runner.pendingChoices(rootID: rootID).choices
         let requested = choices.first { $0.id == PendingChoice.conflictID(id) }
         // Every open conflict of the file is closed together, and each counts.
-        let closing = requested.map { r in choices.filter { $0.kind == .conflict && $0.path == r.path }.count } ?? 0
+        let sameFile = requested.map { r in choices.filter { $0.kind == .conflict && $0.path == r.path }.map(\.id) } ?? []
+        let closing = sameFile.count
         if closing > 0, let wait = agentResolutions.closed.wait(toTake: closing, at: platform.clock.now()) {
             throw AgentCLIError.rateLimited(retryAfter: wait)
         }
-        let result = try await runner.keepBoth(conflictID: id, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)
-        guard !dryRun, case .kept = result.outcome else { return result }
+        var result = try await runner.keepBoth(conflictID: id, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)
+        guard case .kept = result.outcome else { return result }
+        result.alsoClosed = sameFile.filter { $0 != requested?.id }
+        guard !dryRun else { return result }
         agentResolutions.closed.record(max(closing, 1), at: platform.clock.now())
         if let requested, isCurrent(stamp) {
             gatherAgentNotice(path: requested.path, courseID: requested.courseID)

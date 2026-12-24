@@ -1007,10 +1007,10 @@ enum AccountState: Equatable {
         configureBackgroundScheduler()
     }
 
-    /// Recovery the student starts writes in the folder, so it waits for the engine's answer on whose
-    /// folder it is. A folder the engine could not recover itself is let through: this is the retry.
     private var isFolderUnavailable: Bool { if case .unavailable = rootAuthorization { true } else { false } }
 
+    /// Recovery the student starts writes in the folder, so it waits for the engine's answer on whose
+    /// folder it is. A folder the engine could not recover itself is let through: this is the retry.
     private func authorizeForRecovery() async -> Bool {
         if rootAuthorization != .authorized, !isFolderUnavailable {
             _ = await engineHost.refreshCourses()

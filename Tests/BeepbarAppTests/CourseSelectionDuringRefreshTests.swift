@@ -47,6 +47,9 @@ struct CourseSelectionDuringRefreshTests {
         let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
         let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
+        // Only a folder of the university being left is written to.
+        let owner = try #require(SyncRootOwner(siteID: MoodleSite.site(id: nil).id, userID: 7))
+        _ = try await database.bindRoot(id: rootID, owner: owner)
         let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID)
         controller.setDisconnectedForTesting()
         await controller.settleEngineForTesting()

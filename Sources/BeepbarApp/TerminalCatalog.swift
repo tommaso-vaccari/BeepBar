@@ -1,7 +1,7 @@
 import Foundation
 import BeepbarCore
 
-extension WeBeepAuthenticationController {
+extension TerminalService {
     /// Reads already available catalog data without starting a refresh or changing user state.
     @MainActor func terminalCatalog(_ command: TerminalCommand) async -> TerminalResponse {
         switch command.name {
@@ -22,10 +22,10 @@ extension WeBeepAuthenticationController {
             let rows: [[String: Any]] = snapshot.courses.sorted { $0.id < $1.id }.filter {
                 command.id == nil || String($0.id) == command.id
             }.map { course in
-                let folder = snapshot.folders[course.id] ?? folder(for: course)
+                let folder = snapshot.folders[course.id] ?? host.folder(for: course)
                 var row: [String: Any] = ["id": String(course.id), "name": course.displayName,
-                    "shortName": course.shortName, "selected": enabledCourseIDs.contains(course.id), "folder": folder]
-                if let rootURL { row["localPath"] = rootURL.appendingPathComponent(folder).path }
+                    "shortName": course.shortName, "selected": host.enabledCourseIDs.contains(course.id), "folder": folder]
+                if let rootURL = host.rootURL { row["localPath"] = rootURL.appendingPathComponent(folder).path }
                 return row
             }
             return TerminalOutput.page(rows, command: command, fields: fields)
@@ -54,7 +54,7 @@ extension WeBeepAuthenticationController {
                 return TerminalOutput.error("unavailable", tr("Impossibile leggere le scelte in sospeso.", "Pending choices could not be read."))
             }
         case "recordings":
-            guard let controller = recordingsIfCreated, controller.isEnabled else {
+            guard let controller = host.recordingsIfCreated, controller.isEnabled else {
                 return TerminalOutput.error("unavailable", tr("Gli elenchi delle registrazioni non sono disponibili in locale.", "Recording listings are not available locally."))
             }
             let snapshot = await terminalCourseSnapshot()

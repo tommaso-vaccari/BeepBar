@@ -53,12 +53,15 @@ struct EngineShimNotificationsTests {
     @Test func pendingItemsStayUntilAcknowledged() async throws {
         let (harness, engine, events) = try await ready()
         try await run(harness, engine, events, lastID: 1)
-        try await run(harness, engine, events, lastID: 2)
         #expect(events.recorded.contains { $0.event == .notification })
         // Reading consumes nothing.
-        #expect(try ids(harness, engine) == [1, 2])
-        #expect(try ids(harness, engine) == [1, 2])
+        #expect(try ids(harness, engine) == [1])
+        #expect(try ids(harness, engine) == [1])
+        // A newer run withdraws what it made stale (windows-c-api.md, «Removal without an ack»).
+        try await run(harness, engine, events, lastID: 2)
+        #expect(try ids(harness, engine) == [2])
 
+        // An ack up to an id already gone takes nothing above it.
         try await acknowledge(1, harness, engine, events)
         #expect(try ids(harness, engine) == [2])
         try await acknowledge(2, harness, engine, events)

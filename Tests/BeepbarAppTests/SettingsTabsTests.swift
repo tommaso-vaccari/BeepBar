@@ -54,7 +54,7 @@ import Testing
     /// The sync tab writes through the controller's own setters: the interval the popup sets is the
     /// one the controller schedules with, and the data saver survives a relaunch on the same defaults.
     /// (The test initialiser pins the interval at launch, so only the live value is checked.)
-    @Test func syncControlsWriteThroughTheController() {
+    @Test func syncControlsWriteThroughTheController() async {
         let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
         defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
         let root = FileManager.default.temporaryDirectory
@@ -62,6 +62,7 @@ import Testing
         first.setAutomaticSyncInterval(3_600)
         #expect(first.automaticSyncInterval == 3_600)
         first.setDataSaver(enabled: true)
+        await first.settleEngineForTesting()
         let relaunched = WeBeepAuthenticationController(testRootURL: root, defaults: UserDefaults(suiteName: suite)!)
         #expect(relaunched.dataSaverEnabled)
     }

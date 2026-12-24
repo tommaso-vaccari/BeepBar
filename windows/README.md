@@ -79,8 +79,8 @@ Run `./scripts/windows/env.ps1` once per session first.
 | Task | Command |
 |---|---|
 | Targeted Core tests | `swift test --filter <Suite>` |
-| Full suite before a push (x64) | `swift test` |
-| Full suite (arm64) | `swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` |
+| Full suite before a push (x64) | `./scripts/windows/test.ps1` |
+| Full suite (arm64) | `./scripts/windows/test.ps1 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH` |
 | Core DLL | `swift build --product BeepbarCore` |
 | C ABI smoke test | `python windows/headless-smoke/run.py` |
 | Tray lifecycle proof | `python windows/tray-spike/run.py` |

@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import BeepbarCore
 @testable import BeepbarApp
+@testable import BeepbarEngine
 
 @MainActor struct SyncCompletionRedrawTests {
     @Test func endingOperationAfterFinalStateInvalidatesWindow() async {
@@ -31,15 +32,13 @@ import BeepbarCore
     /// Finishing a sync must not republish an unchanged course list or recompute its default
     /// folders through `didSet`. The sort still runs; the next test guards a changed order.
     @Test func finishingASyncDoesNotRepublishAnUnchangedCourseList() async throws {
-        let (controller, cleanup) = try await controllerWithLoadedCourses()
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
         defer { cleanup() }
-        let operationID = UUID()
-        controller.setOperationForTesting(operationID)
         var published: [[Int64]] = []
         let subscription = controller.$courses.dropFirst().sink { published.append($0.map(\.id)) }
         defer { subscription.cancel() }
 
-        await controller.completeSyncForTesting(operationID, summary: Self.emptySummary)
+        #expect(await controller.syncForTesting(runner, result: Self.emptySummary))
 
         // The sync really reached its final state: a run that stopped early would publish nothing
         // either, and the test would prove nothing.
@@ -57,18 +56,17 @@ import BeepbarCore
     /// ends. Guards against a fix for the test above that drops the re-sort, or skips it whenever
     /// the list looks unchanged, instead of assigning only a list that differs.
     @Test func finishingASyncReordersCoursesEnabledDuringTheSession() async throws {
-        let (controller, cleanup) = try await controllerWithLoadedCourses()
+        let (controller, runner, cleanup) = try await controllerWithLoadedCourses()
         defer { cleanup() }
         let alpha = try #require(controller.courses.first { $0.id == 2 })
         controller.setCourse(alpha, enabled: true)
         #expect(controller.courses.map(\.id) == [1, 2])
-        let operationID = UUID()
-        controller.setOperationForTesting(operationID)
+        await controller.settleCoursesForTesting()
         var published: [[Int64]] = []
         let subscription = controller.$courses.dropFirst().sink { published.append($0.map(\.id)) }
         defer { subscription.cancel() }
 
-        await controller.completeSyncForTesting(operationID, summary: Self.emptySummary)
+        #expect(await controller.syncForTesting(runner, result: Self.emptySummary))
 
         guard case .synced = controller.syncState else {
             Issue.record("The sync did not complete: \(controller.syncState)")
@@ -82,7 +80,7 @@ import BeepbarCore
 
     /// A controller signed in to a local Moodle (see `MoodleRecordingProtocol`) whose course list
     /// was loaded the way the app loads it: Beta, the enabled course, first, then Alpha.
-    private func controllerWithLoadedCourses() async throws -> (WeBeepAuthenticationController, () -> Void) {
+    private func controllerWithLoadedCourses() async throws -> (WeBeepAuthenticationController, ScriptedSyncRunner, () -> Void) {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
@@ -90,11 +88,12 @@ import BeepbarCore
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         let token = MoodleRecordingProtocol.register(courses: [(1, "Beta"), (2, "Alpha")])
         let vault = CredentialVault(read: { _ in token }, write: { _ in })
-        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault)
+        let runner = ScriptedSyncRunner()
+        let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault, syncRunner: runner)
         await controller.completeLoginForTesting(moodleLoginCallback(token: token))
         // The list really came from the local Moodle, in display order.
         #expect(controller.courseLoadError == nil)
         #expect(controller.courses.map(\.id) == [1, 2])
-        return (controller, { try? FileManager.default.removeItem(at: root) })
+        return (controller, runner, { try? FileManager.default.removeItem(at: root) })
     }
 }

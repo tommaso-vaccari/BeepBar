@@ -138,7 +138,8 @@ struct RealRun {
 
     static func make(
         files: Int, courses: Int = 1, size: Int = 8, withAccess: Bool = false,
-        folders: @escaping (CoreCourseFolderStore) -> any CourseFolderStore = { $0 }
+        folders: @escaping (CoreCourseFolderStore) -> any CourseFolderStore = { $0 },
+        materials: @escaping (CoreMaterialsStore) -> CoreMaterialsStore = { $0 }
     ) async throws -> RealRun {
         let host = "runs-\(UUID().uuidString.lowercased().prefix(8)).beepbar.test"
         let upstream = RunUpstream(files: files, courses: courses, size: size, host: host)
@@ -164,7 +165,7 @@ struct RealRun {
             let runner = box.services.runner(apiClient: client, downloader: downloader, fileStore: store)
             box.runner = runner
             return runner
-        }, materials: { _ in box.services.materials(fileStore: box.store) }, folders: { _ in
+        }, materials: { _ in materials(box.services.materials(fileStore: box.store)) }, folders: { _ in
             folders(box.services.folders(apiClient: client, fileStore: box.store))
         })
         return RealRun(harness: harness, upstream: upstream, fileStore: box.store, runner: box.runner, trash: trash, services: box.services)

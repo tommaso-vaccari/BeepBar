@@ -6,6 +6,7 @@ import AppKit
 import SwiftUI
 import QuartzCore
 import BeepbarCore
+import BeepbarEngine
 import os
 
 /// Strict, finite workloads: a typo must not silently turn a large-corpus measurement into a
@@ -222,7 +223,8 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
             let actions = UIFixtureActions()
             let store = RecordingsSessionStore { root.appending(path: "recordings") }
             let vault = CredentialVault(read: { _ in token }, write: { _ in })
-            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), downloader: RemoteDownloader(session: session), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: { browser }, recordingsOpenURL: { actions.opened.append($0) }, recordingsCopy: { actions.copied.append($0) })
+            let clock = UIFixtureClock()
+            let controller = WeBeepAuthenticationController(testRootURL: root, database: database, rootID: rootID, apiClient: WeBeepAPIClient(session: session), downloader: RemoteDownloader(session: session), credentialVault: vault, deleteCredential: {}, defaults: defaults, clock: clock, recordingsStore: store, recordingsBrowser: { browser }, recordingsOpenURL: { actions.opened.append($0) }, recordingsCopy: { actions.copied.append($0) })
             // Validate the synthetic account through the injected refresh path; never enter
             // login/sign-out UI, which owns installed-account lifecycle side effects.
             await controller.refreshOnWindowOpen().value
@@ -236,9 +238,9 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
                 UIFixtureProtocol.accounts.withLock { $0[token]?.offline = true }
                 // The seeding above confirmed the list, which spares the fetch for five minutes
                 // (#277). This scenario measures the offline refresh at a reopen after that
-                // freshness ended, so the controller's clock is moved past it.
-                let offlineAt = ContinuousClock.now.advanced(by: WeBeepAuthenticationController.courseListOpenFreshness + .seconds(1))
-                controller.setCourseListClockForTesting { offlineAt }
+                // freshness ended, so the engine's clock is moved past it.
+                controller.windowClosed()
+                clock.advance(by: 301)
             }
             return UIFixture(root: root, rootID: rootID, token: token, session: session, controller: controller, database: database, defaults: defaults, browser: browser, actions: actions, scenario: scenario)
         } catch {
@@ -262,41 +264,38 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
 }
 
-/// The `progress-burst` workload: 10,000 events from an off-main producer, fed to the same sink a
-/// real sync hands to `SyncCoordinator`, so D08's throttle decides off the main actor exactly as
-/// in production (#95, #96). Kept outside the opt-in entry point so the normal test build
-/// compiles and runs it: a burst that bypasses the sink, or a seam removed from the controller,
-/// fails `UIFixtureTests` instead of only the fixture build.
+/// The `progress-burst` workload: a running sync whose progress moves ten times, a frame apart, as
+/// the engine delivers it (it throttles the run's events itself, #95, #96). Kept outside the opt-in
+/// entry point so the normal test build compiles and runs it.
 @MainActor enum UIFixtureProgressBurst {
     nonisolated static let events = 10_000
 
-    /// `total` is the number of events (a multiple of ten); zero runs the same begin and end of a
-    /// run with no event in between, which #280's test uses as the baseline of publications.
-    /// Returns the burst's sink so a test can prove the run is closed: a late event must die in
-    /// the relay, off the main actor.
-    @discardableResult
-    static func run(_ controller: WeBeepAuthenticationController, events total: Int = events) async -> @Sendable (SyncProgress) async -> Void {
-        let operationID = UUID()
-        controller.setOperationForTesting(operationID)
-        let sink = controller.beginTransferForTesting(operationID, automatic: false)
+    /// `total` is the number of files (a multiple of ten); zero runs the same begin and end of a
+    /// run with no progress in between, which #280's test uses as the baseline of publications.
+    static func run(_ controller: WeBeepAuthenticationController, events total: Int = events) async {
+        controller.setOperationForTesting(UUID())
         let trace = PerformanceTrace.shared.begin("ui.fixtureProgressBurst", category: .ui)
-        await Task.detached {
-            // Ten bursts of 1,000 separated by a frame, so the throttle sees both back-to-back
-            // events and pauses rather than one uninterrupted stream.
-            for batch in 0..<10 {
-                for index in 0..<(total / 10) {
-                    let completed = batch * (total / 10) + index + 1
-                    await sink(SyncProgress(completed: completed, total: total, installed: completed, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
-                }
+        if total > 0 {
+            for batch in 1...10 {
+                let completed = batch * (total / 10)
+                controller.showProgressForTesting(SyncProgress(completed: completed, total: total, installed: completed, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0))
                 try? await Task.sleep(for: .milliseconds(16))
             }
-        }.value
+        }
         PerformanceTrace.shared.end("ui.fixtureProgressBurst", category: .ui, state: trace)
-        // Retire the run as `endOperation` would, so a later cycle starts from a closed stream.
-        controller.progressStore.closeCurrentRun()
         controller.setOperationForTesting(nil)
         controller.setSyncStateForTesting(.readyUnchecked)
-        return sink
+    }
+}
+
+/// The wall clock, moved forward by hand: the engine's freshness window reads it (#277).
+private struct UIFixtureClock: EngineClock {
+    private let offset = OSAllocatedUnfairLock<TimeInterval>(initialState: 0)
+
+    func advance(by seconds: TimeInterval) { offset.withLock { $0 += seconds } }
+    func now() -> Date { Date().addingTimeInterval(offset.withLock { $0 }) }
+    func sleep(until deadline: Date) async throws {
+        try await SystemEngineClock().sleep(until: deadline.addingTimeInterval(-offset.withLock { $0 }))
     }
 }
 #endif

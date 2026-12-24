@@ -55,7 +55,7 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth
+    case searchCourses, courseInfo, enrol, selectCourse, materials, download, operations, listConflicts, keepBoth, settings, setSetting, sync, cancelSync, status, runs
 
     init(_ command: AgentCLICommand) {
         switch command {
@@ -67,6 +67,12 @@ private enum Command: CaseIterable {
         case .download: self = .download
         case .operations: self = .operations
         case .listConflicts: self = .listConflicts
+        case .sync: self = .sync
+        case .cancelSync: self = .cancelSync
+        case .status: self = .status
+        case .runs: self = .runs
+        case .settings: self = .settings
+        case .setSetting: self = .setSetting
         case .keepBoth: self = .keepBoth
         }
     }
@@ -90,6 +96,20 @@ private enum Command: CaseIterable {
              #"{"bytes":10,"confirmationRequired":false,"dryRun":true,"items":[{"id":"\#(fileID("a.pdf"))","path":"PATH","size":10,"status":"planned"}],"schemaVersion":1}"#)
         case .operations:
             (["operations"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+        case .sync:
+            (["sync"], #"{"outcome":"started","runId":"\#(World.runID.uuidString)","schemaVersion":1}"#)
+        case .cancelSync:
+            (["sync", "cancel", World.runID.uuidString],
+             #"{"outcome":"cancelling","runId":"\#(World.runID.uuidString)","schemaVersion":1}"#)
+        case .status:
+            (["status"], #"{"lastRun":null,"pendingChoiceCount":0,"progress":null,"runId":null,"schemaVersion":1,"state":"starting"}"#)
+        case .runs:
+            (["runs"], #"{"items":[],"nextOffset":null,"schemaVersion":1,"total":0}"#)
+        case .settings:
+            (["settings"],
+             #"{"items":[{"key":"auto-sync","value":"off","values":["on","off"]},{"key":"sync-interval","value":"480","values":["30","60","120","240","480"]},{"key":"data-saver","value":"off","values":["on","off"]},{"key":"notifications","value":"on","values":["on"]}],"nextOffset":null,"schemaVersion":1,"total":4}"#)
+        case .setSetting:
+            (["settings", "set", "auto-sync", "on"], #"{"changed":true,"key":"auto-sync","schemaVersion":1,"value":"on"}"#)
         case .listConflicts:
             (["conflicts", "list"],
              #"{"items":[{"courseId":"1","detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
@@ -109,7 +129,8 @@ private func document(of error: AgentCLIError) -> (code: String, message: String
     case .signInExpired: ("sign_in_expired", "Sign in again from BeepBar.", 1, .credentialUnavailable)
     case .credentialUnavailable: ("credential_unavailable", "Couldn't read the saved credential.", 1, .notFound)
     case .notFound: ("not_found", "Not found.", 1, .notEnrolled)
-    case .notEnrolled: ("not_enrolled", "You aren't enrolled in this course.", 1, .enrolmentUnavailable)
+    case .notEnrolled: ("not_enrolled", "You aren't enrolled in this course.", 1, .notSelected)
+    case .notSelected: ("not_selected", "This course isn't selected for sync.", 1, .enrolmentUnavailable)
     case .enrolmentUnavailable:
         ("enrolment_unavailable",
          "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.",
@@ -256,6 +277,79 @@ struct AgentCLIGoldenTests {
             == #"{"changed":false,"courseId":"1","schemaVersion":1,"state":"enrolled"}"#)
         #expect(golden(await cli.execute(["courses", "enrol", "3", "--dry-run"]))
             == #"{"confirmationRequired":true,"courseId":"3","dryRun":true,"keyRequired":true,"method":"self","schemaVersion":1}"#)
+    }
+
+    @Test func everyRunOutcome() async {
+        let summary = SyncCompletionSummary(
+            progress: SyncProgress(completed: 3, total: 3, installed: 2, preservedLocal: 0, unchanged: 1, conflicts: 0, failures: 0),
+            completedAt: Date(timeIntervalSince1970: 0))
+        let cases: [(RunOutcome, String, String?, Int32)] = [
+            (.completed(conflicts: 0, failures: 0), "completed", nil, 0),
+            (.completed(conflicts: 1, failures: 0), "completed_with_issues", nil, 3),
+            (.completed(conflicts: 0, failures: 1), "completed_with_issues", nil, 3),
+            (.cancelled, "cancelled", nil, 4),
+            (.serviceFailure(.authenticationExpired), "failed", "sign_in_expired", 1),
+            (.serviceFailure(.connectivity), "failed", "offline", 1),
+            (.serviceFailure(.serviceUnavailable), "failed", "service_unavailable", 1),
+            (.serviceFailure(.incompatibleResponse), "failed", "incompatible_response", 1),
+            (.pendingChoicesUnreadable, "failed", "pending_choices_unreadable", 1),
+            (.localFailure, "failed", "local_failure", 1),
+            (.pausedMidRun(.dataSaver(.hotspot)), "paused", "hotspot", 1),
+            (.pausedMidRun(.dataSaver(.lowDataMode)), "paused", "low_data_mode", 1),
+            (.pausedMidRun(.metered), "paused", "metered", 1),
+            (.unconfigured, "blocked", "unconfigured", 1),
+            (.deferredWhileBusy, "blocked", "folder_busy", 1),
+            (.credentialUnavailable, "blocked", "credential_unavailable", 1),
+        ]
+        let world = makeWorld()
+        world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
+        let cli = world.makeCLI()
+        for (outcome, name, reason, exit) in cases {
+            world.syncEnd = RunEnd(
+                operationID: World.runID, trigger: .manual, outcome: outcome, generation: 1, summary: nil, pendingChoiceCount: nil)
+            let response = await cli.execute(["sync", "--wait"])
+            let why = reason.map { #""reason":"\#($0)","# } ?? ""
+            #expect(golden(response)
+                == #"{"outcome":"\#(name)",\#(why)"runId":"\#(World.runID.uuidString)","schemaVersion":1,"trigger":"manual"}"#)
+            #expect(response.exitCode == exit)
+        }
+
+        world.sync.phase = .syncing
+        world.sync.activeRunID = World.runID
+        world.sync.progress = SyncProgress(completed: 1, total: 3, installed: 1, preservedLocal: 0, unchanged: 0, conflicts: 0, failures: 0)
+        world.sync.pendingChoiceCount = 2
+        world.sync.runs = [RunEnd(
+            operationID: World.runID, trigger: .automatic, outcome: .completed(conflicts: 0, failures: 0), generation: 1,
+            summary: summary, pendingChoiceCount: 0, finishedAt: Date(timeIntervalSince1970: 0))]
+        let run = #"{"counts":{"added":\#(summary.added),"conflicts":0,"failures":0,"moved":0,"preservedLocal":0,"unchanged":1,"updated":\#(summary.updated)},"finishedAt":"1970-01-01T00:00:00Z","outcome":"completed","pendingChoiceCount":0,"runId":"\#(World.runID.uuidString)","trigger":"automatic"}"#
+        #expect(golden(await cli.execute(["status"]))
+            == #"{"lastRun":\#(run),"pendingChoiceCount":2,"progress":{"completed":1,"total":3},"runId":"\#(World.runID.uuidString)","schemaVersion":1,"state":"syncing"}"#)
+        #expect(golden(await cli.execute(["runs", World.runID.uuidString]))
+            == #"{"items":[\#(run)],"nextOffset":null,"schemaVersion":1,"total":1}"#)
+
+        world.syncStart = .alreadyRunning(World.runID)
+        #expect(golden(await cli.execute(["sync"]))
+            == #"{"outcome":"already_running","runId":"\#(World.runID.uuidString)","schemaVersion":1}"#)
+        world.syncStart = .started(World.runID)
+        world.syncEnd = nil
+        #expect(golden(await cli.execute(["sync", "--wait"]))
+            == #"{"outcome":"superseded","reason":"identity_changed","runId":"\#(World.runID.uuidString)","schemaVersion":1}"#)
+    }
+
+    @Test func settingDryRunAndAValueAlreadySet() async {
+        let world = makeWorld()
+        world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
+        let cli = world.makeCLI()
+        #expect(golden(await cli.execute(["settings", "set", "sync-interval", "30", "--dry-run"]))
+            == #"{"changed":true,"confirmationRequired":false,"dryRun":true,"key":"sync-interval","schemaVersion":1,"value":"30"}"#)
+        world.settingAnswer = (.ok, false)
+        #expect(golden(await cli.execute(["settings", "set", "notifications", "on"]))
+            == #"{"changed":false,"key":"notifications","schemaVersion":1,"value":"on"}"#)
+        world.settings.apply(.notificationsEnabled(false))
+        let off = golden(await cli.execute(["settings"]))
+        #expect(off.contains(#"{"key":"notifications","value":"off","values":["on"]}"#))
+        #expect(golden(await cli.execute(["settings", "set", "notifications", "off"]))
+            == #"{"error":{"code":"invalid_arguments","message":"Invalid command or arguments."},"schemaVersion":1}"#)
     }
 
     @Test func keepBothDryRunAndAConflictWithoutACourse() async {

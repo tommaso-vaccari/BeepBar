@@ -13,6 +13,7 @@ extension BeepbarEngine {
            state.account.userID == nil || state.account.userID == accountInfo.userID {
             info = accountInfo
         }
+        state.account.validatedUserID = validatedIdentity.map { Int($0.owner.userID) }
         state.account.displayName = info == nil ? nil : accountDisplayName
         state.account.availableFunctions = info?.availableFunctions ?? []
     }

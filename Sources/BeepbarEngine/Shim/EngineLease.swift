@@ -57,6 +57,7 @@ struct LeasedCourseScopes: CourseScopeStore {
         try await store.value.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }
     func hasPendingFolderRename(rootID: UUID) async -> Bool { await store.value.hasPendingFolderRename(rootID: rootID) }
+    func hasPendingRecovery(rootID: UUID) async throws -> Bool { try await store.value.hasPendingRecovery(rootID: rootID) }
     func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot { try await store.value.canonicalRoot(for: root) }
     func classifyRoot(_ root: AccessibleRoot, owner: SyncRootOwner?) async throws -> SyncRootAccess {
         try await store.value.classifyRoot(root, owner: owner)

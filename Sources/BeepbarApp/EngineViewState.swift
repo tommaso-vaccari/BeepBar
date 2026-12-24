@@ -4,7 +4,7 @@ import Foundation
 
 /// What an engine snapshot means for the settings, account, course list and folder that
 /// `WeBeepAuthenticationController` publishes today (#464). Pure: nothing is read from disk, so a
-/// value is only as new as its snapshot. Not wired into the controller yet.
+/// value is only as new as its snapshot.
 struct EngineViewState: Equatable {
     // MARK: Settings
 
@@ -29,6 +29,9 @@ struct EngineViewState: Equatable {
     var isAuthenticating: Bool
     var authenticationFeedback: BilingualText?
     var accountFullName: String?
+    var userID: Int?
+    var availableFunctions: Set<String>
+    var signIn: SignInSnapshot
 
     // MARK: Folder
 
@@ -36,6 +39,11 @@ struct EngineViewState: Equatable {
     /// `nil` also for a folder found not to be reachable, which 4.0.x shows as no folder. That is
     /// only known once the engine has tried to open it.
     var rootURL: URL?
+    /// Only `.authorized` lets a run or a file action use the folder (#581).
+    var rootAuthorization: RootAuthorization
+    var readOnlyFolderUserID: Int64?
+    /// Why the folder in use is not usable; `nil` when it is, or none is configured.
+    var rootMessage: BilingualText?
     /// The folder's question or notice (#621); `nil` when there is nothing to answer.
     var rootPrompt: RootPrompt?
     /// A folder just picked that could not be used, or why the folder in use cannot be opened.
@@ -52,6 +60,15 @@ struct EngineViewState: Equatable {
     var courseLoadError: BilingualText?
     var courseRenameErrors: [Int64: BilingualText]
     var renamingCourseID: Int64?
+    /// The palette index of each listed course: the student's choice, else the automatic one.
+    var courseHues: [Int64: Int]
+
+    // MARK: Files of a course
+
+    var materials: MaterialsSnapshot
+    var organize: OrganizeSnapshot?
+    var moduleFolders: ModuleFoldersSnapshot?
+    var isMovingFolders: Bool
 
     /// `needsOnboardingAtLaunch` is decided once per launch (`resolveNeedsOnboarding`): choosing a
     /// folder during onboarding does not end it, completing it does.
@@ -77,10 +94,16 @@ struct EngineViewState: Equatable {
         isAuthenticating = account.isAuthenticating
         authenticationFeedback = account.feedback
         accountFullName = account.displayName
+        userID = account.userID ?? account.validatedUserID
+        availableFunctions = account.availableFunctions
+        signIn = snapshot.signIn
 
         rootID = settings.rootID
         rootURL = snapshot.root.state == .unavailable(.folderNotReachable)
             ? nil : settings.rootPath.map { URL(fileURLWithPath: $0).standardizedFileURL }
+        rootAuthorization = snapshot.root.state
+        readOnlyFolderUserID = snapshot.root.readOnlyUserID
+        rootMessage = snapshot.root.message
         rootPrompt = RootPrompt(snapshot)
         let list = snapshot.courses
         rootError = list.rootError
@@ -97,6 +120,12 @@ struct EngineViewState: Equatable {
         courseLoadError = list.loadError
         courseRenameErrors = list.renameErrors
         renamingCourseID = list.renamingCourseID
+        courseHues = Dictionary(list.courses.map { ($0.id, $0.hueIndex) }, uniquingKeysWith: { first, _ in first })
+
+        materials = snapshot.materials
+        organize = snapshot.organize
+        moduleFolders = snapshot.moduleFolders
+        isMovingFolders = snapshot.isMovingFolders
     }
 
     /// One change for each field that differs from `old`, so assigning them publishes nothing that
@@ -120,8 +149,15 @@ struct EngineViewState: Equatable {
         add(\.isAuthenticating, EngineViewChange.isAuthenticating)
         add(\.authenticationFeedback, EngineViewChange.authenticationFeedback)
         add(\.accountFullName, EngineViewChange.accountFullName)
-        add(\.rootID, EngineViewChange.rootID)
-        add(\.rootURL, EngineViewChange.rootURL)
+        add(\.userID, EngineViewChange.userID)
+        add(\.availableFunctions, EngineViewChange.availableFunctions)
+        add(\.signIn, EngineViewChange.signIn)
+        // One change, so a host never holds the new folder's id with the old folder's path.
+        if rootID != old.rootID || rootURL != old.rootURL || rootAuthorization != old.rootAuthorization {
+            changes.append(.root(id: rootID, url: rootURL, authorization: rootAuthorization))
+        }
+        add(\.readOnlyFolderUserID, EngineViewChange.readOnlyFolderUserID)
+        add(\.rootMessage, EngineViewChange.rootMessage)
         add(\.rootPrompt, EngineViewChange.rootPrompt)
         add(\.rootError, EngineViewChange.rootError)
         add(\.recoveryBlocked, EngineViewChange.recoveryBlocked)
@@ -133,6 +169,12 @@ struct EngineViewState: Equatable {
         add(\.courseLoadError, EngineViewChange.courseLoadError)
         add(\.courseRenameErrors, EngineViewChange.courseRenameErrors)
         add(\.renamingCourseID, EngineViewChange.renamingCourseID)
+        add(\.courseHues, EngineViewChange.courseHues)
+        add(\.isMovingFolders, EngineViewChange.isMovingFolders)
+        // Last: what they read (the folder, the account) is assigned by then.
+        add(\.materials, EngineViewChange.materials)
+        add(\.organize, EngineViewChange.organize)
+        add(\.moduleFolders, EngineViewChange.moduleFolders)
         return changes
     }
 }
@@ -153,8 +195,12 @@ enum EngineViewChange: Equatable {
     case isAuthenticating(Bool)
     case authenticationFeedback(BilingualText?)
     case accountFullName(String?)
-    case rootID(UUID?)
-    case rootURL(URL?)
+    case userID(Int?)
+    case availableFunctions(Set<String>)
+    case signIn(SignInSnapshot)
+    case root(id: UUID?, url: URL?, authorization: RootAuthorization)
+    case readOnlyFolderUserID(Int64?)
+    case rootMessage(BilingualText?)
     case rootPrompt(RootPrompt?)
     case rootError(BilingualText?)
     case recoveryBlocked(Bool)
@@ -166,4 +212,13 @@ enum EngineViewChange: Equatable {
     case courseLoadError(BilingualText?)
     case courseRenameErrors([Int64: BilingualText])
     case renamingCourseID(Int64?)
+    case courseHues([Int64: Int])
+    // Not part of `EngineViewState`: the host compares and delivers these whole models itself.
+    case sync(SyncStatusSnapshot)
+    case choices(ChoicesSnapshot)
+    case notifications(NotificationsSnapshot)
+    case isMovingFolders(Bool)
+    case materials(MaterialsSnapshot)
+    case organize(OrganizeSnapshot?)
+    case moduleFolders(ModuleFoldersSnapshot?)
 }

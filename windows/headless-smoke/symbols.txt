@@ -23,6 +23,7 @@ beepbar_file_move
 beepbar_file_rename
 beepbar_file_trash
 beepbar_file_undo
+beepbar_home_show
 beepbar_host_page_answer
 beepbar_host_page_decide
 beepbar_host_page_event

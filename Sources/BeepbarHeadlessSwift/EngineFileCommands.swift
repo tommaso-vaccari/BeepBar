@@ -10,6 +10,11 @@ public func beepbarCourseShowFiles(_ engine: UnsafeMutableRawPointer?, _ courseI
     submit(.showMaterials(courseID: courseID == 0 ? nil : courseID), to: engine)
 }
 
+@_cdecl("beepbar_home_show")
+public func beepbarHomeShow(_ engine: UnsafeMutableRawPointer?, _ visible: Int32) -> Int32 {
+    submit(to: engine) { boolean(visible).map { .showHome($0) } }
+}
+
 @_cdecl("beepbar_course_set_list_visible")
 public func beepbarCourseSetListVisible(_ engine: UnsafeMutableRawPointer?, _ visible: Int32) -> Int32 {
     submit(to: engine) { boolean(visible).map { .setCourseListVisible($0) } }

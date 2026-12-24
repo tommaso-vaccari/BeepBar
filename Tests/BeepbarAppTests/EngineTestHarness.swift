@@ -61,6 +61,19 @@ extension WeBeepAuthenticationController {
         await settleCoursesForTesting()
     }
 
+    /// A run as the app sees one: the engine's snapshot says it is going, then that it ended
+    /// with these notices. Returns once the listing asked for at its end has been read.
+    func endRunForTesting(excludedUpdates: [ExcludedUpdate] = []) async {
+        let host = engineHostForTesting
+        var next = host.engine.snapshot()
+        next.sync.activeOperationID = UUID()
+        host.apply(next)
+        next.sync.activeOperationID = nil
+        next.sync.excludedUpdates = excludedUpdates
+        host.apply(next)
+        await host.finishMaterialsReads()
+    }
+
     /// What picking `url` in the panel does.
     func useRootForTesting(_ url: URL) async {
         await useRoot(url.standardizedFileURL)

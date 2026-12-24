@@ -103,6 +103,8 @@ public struct CoreMaterialsStore: MaterialsStore {
     let lazyDatabase: LazySyncDatabase
     let gate: RootOperationGate
     let fileStore: FileStore?
+    /// Tests hold a listing here, inside its lease.
+    var whileListing: (@Sendable () async -> Void)? = nil
 
     public func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
         let database = try await lazyDatabase.database()
@@ -143,7 +145,8 @@ public struct CoreMaterialsStore: MaterialsStore {
     public func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
         let database = try await lazyDatabase.database()
         let store = try fileStore ?? FileStore(root: URL(fileURLWithPath: rootPath))
-        return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) {
+        return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) { [whileListing] in
+            await whileListing?()
             guard let scope = try await database.scope(rootID: rootID, courseID: courseID) else { return [] }
             let folder = try RelativePath(scope.localFolder)
             let prefix = folder.value + "/"

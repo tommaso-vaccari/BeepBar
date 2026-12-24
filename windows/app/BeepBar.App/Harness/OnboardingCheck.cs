@@ -12,7 +12,7 @@ using Microsoft.UI.Xaml.Input;
 namespace BeepBar.App;
 
 /// <summary>The first run through its controls, from an empty computer to the end.</summary>
-internal sealed class OnboardingCheck(ParityContext context)
+internal sealed class OnboardingCheck(ParityContext context, AppText strings)
 {
     private const string Refusal = "BeepBar non può usare una cartella di OneDrive.";
     private readonly Dictionary<(int Model, long Argument), string> _documents = new(context.Documents);
@@ -30,6 +30,14 @@ internal sealed class OnboardingCheck(ParityContext context)
     {
         foreach (var (key, document) in _documents) context.Documents[key] = document;
         if (!isConnected) Edit(Model.Account, account => account["state"] = "notConnected");
+        Speak(session, "it");
+    }
+
+    /// <summary>As the app follows the setting of the engine: the texts first, then the page hears of it.</summary>
+    public void Speak(OnboardingSession session, string language)
+    {
+        Edit(Model.Settings, settings => settings["language"] = language);
+        strings.Use(language);
         Tell(session);
     }
 
@@ -79,6 +87,21 @@ internal sealed class OnboardingCheck(ParityContext context)
         Tell(session);
         await Later();
         Expect(!Has("onboarding.problem") && Find<Button>("onboarding.button[1]").IsEnabled, "with a folder it goes on");
+        var languages = Find<SelectorBar>("onboarding.language");
+        Expect(AutomationProperties.GetName(languages) == "Lingua / Language" && languages.SelectedItem == languages.Items[1], "the switch has a name and shows the language");
+        string asked = "";
+        context.SetLanguage = language => { asked = language; return Status.Ok; };
+        Expect(languages.Items[0].Focus(FocusState.Keyboard), "the switch takes the keyboard");
+        ((ISelectionItemProvider)FrameworkElementAutomationPeer.CreatePeerForElement(languages.Items[0]).GetPattern(PatternInterface.SelectionItem)).Select();
+        await Later();
+        Expect(asked == "en", $"the switch sets the language of the engine, not «{asked}»");
+        Speak(session, "en");
+        await Later();
+        Expect(view.Step == 2 && Find<TextBlock>("onboarding.title").Text == "Where should materials go?" && (string)Find<HyperlinkButton>("onboarding.guide").Content == "How it works"
+            && Find<Button>("onboarding.button[1]").IsEnabled && ReferenceEquals(Focused(), languages.Items[0]), "the page speaks English at once, where it was");
+        Speak(session, "it");
+        await Later();
+        Expect(languages.SelectedItem == languages.Items[1] && Find<TextBlock>("onboarding.title").Text == "Dove metto i materiali?", "and Italian again");
         context.Documents[(Model.Root, 0)] = FolderCheck.Document("confirm");
         Tell(session);
         await Later();

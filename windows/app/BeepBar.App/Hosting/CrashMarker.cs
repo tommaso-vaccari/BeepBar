@@ -87,7 +87,7 @@ internal sealed class CrashMarker(string path)
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            DataFolder.Create(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, JsonSerializer.Serialize(report));
         }
         catch (Exception error) when (IsFileFailure(error)) { Debug.WriteLine(error); }

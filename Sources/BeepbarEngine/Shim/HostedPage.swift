@@ -148,6 +148,7 @@ public final class HostedPages: Sendable {
     public init() {}
 
     /// The host has a browser from now on. Another one before it is gone, with its page.
+    /// Never call this or `detach` from `PageActor`: both wait for its queue.
     public func attach(_ send: @escaping Send) {
         detach()
         sync { $0.send = send }

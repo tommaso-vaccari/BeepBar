@@ -402,7 +402,7 @@ struct EngineOrganizeTests {
             }
             $0.afterAdmission = {
                 clock.advance(by: 6)
-                await h.until { $0.lastRejection == .busy }
+                await h.untilRefused(.busy)
             }
         }
         try await s.apply()
@@ -430,7 +430,7 @@ struct EngineOrganizeTests {
             }
             $0.afterAdmission = {
                 clock.advance(by: 6)
-                await h.until { $0.lastRejection == .busy }
+                await h.untilRefused(.busy)
                 #expect(h.snapshot.signIn.attempts == attempts + 1 && h.snapshot.signIn.succeeded == nil)
                 #expect(await h.eventCount(.account) == announced + 1)
             }

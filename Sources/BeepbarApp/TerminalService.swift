@@ -65,6 +65,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         let owner = host
         defer { withExtendedLifetime(owner) {} }
         guard let command = TerminalCommand(arguments) else {
+            // What the commands above refuse may be an agent command; they keep what they accept.
+            if AgentCLI.isAgentOnly(arguments) { return await agentResponse(arguments) }
             return TerminalOutput.success(["error": ["code": "invalid_arguments", "message": tr("Usa uno dei comandi documentati.", "Use one of the documented commands.")],
                                            "commands": TerminalCommand.syntax], exitCode: 2)
         }
@@ -111,6 +113,20 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
             return TerminalOutput.error("identity_changed", tr("L’account o la cartella dei materiali è cambiata. Riprova.", "The account or materials folder changed. Retry the query."))
         }
         return response
+    }
+
+    /// The engine parses, gates ("Allow agents") and answers these itself (#601).
+    private func agentResponse(_ arguments: [String]) async -> TerminalResponse {
+        // A quit under way has already stopped the engine, which would answer as if agents were off.
+        guard !host.menuQuitDrained else {
+            return TerminalOutput.error("shutting_down", tr("Attendi la chiusura di BeepBar e riprova.", "Wait for BeepBar to quit and retry."))
+        }
+        await host.waitForBootstrap()
+        guard let cli = await host.engineHost.agentCLI() else {
+            return TerminalOutput.error("database_unavailable", tr("Riapri BeepBar per riprovare a preparare lo stato locale.", "Reopen BeepBar to retry preparing local storage."))
+        }
+        let response = await cli.execute(arguments)
+        return TerminalResponse(exitCode: response.exitCode, json: response.json)
     }
 
     private func terminalSync(wait: Bool) async -> TerminalResponse {

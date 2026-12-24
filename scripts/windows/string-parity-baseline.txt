@@ -103,6 +103,7 @@ mockup Watchlist (Ctrl+D)
 mockup WeBeep
 mockup Zoom (Ctrl++ Ctrl+−)
 mockup contrasto minimo {{ed.lvRatio}}
+skipped Sources/BeepbarApp/AgentEnrolmentDialog.swift 7fa883b643
 skipped Sources/BeepbarApp/AppPalette.swift bd8139056e
 skipped Sources/BeepbarApp/Components/ComponentFrames.swift a19fb6909f
 skipped Sources/BeepbarApp/Components/ComponentLessonList.swift 2bf71f9913

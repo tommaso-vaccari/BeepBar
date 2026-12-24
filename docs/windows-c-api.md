@@ -270,7 +270,7 @@ Any command can also return:
 | `beepbar_module_folders_apply(e, plan_id)` | yes | as `module_folders_preview`; `STATE` also for any plan but the one in the sheet, so while it is loading too | `COURSES` |
 | `beepbar_module_folders_delete_rule(e, module_id)` | yes | as `module_folders_preview`; `NOT_FOUND` also while the module is still on Moodle | `COURSES` |
 | `beepbar_module_folders_close(e)` | yes | `STATE` (no sheet) | `COURSES` |
-| `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` (also while a root change is pending), `STATE` (no root) | `SYNC_STATUS`, then `RUN_ENDED` |
+| `beepbar_engine_sync_start(e, scope, course_id)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `BUSY` (also while a root change is pending), `STATE` (no folder chosen, or one that was refused; a folder chosen before Moodle confirmed the account is checked by the run) | `SYNC_STATUS`, then `RUN_ENDED` |
 | `beepbar_engine_sync_cancel(e)` | yes | — | `SYNC_STATUS`, `RUN_ENDED` |
 | `beepbar_engine_notifications_ack(e, up_to_id)` | yes | `INVALID_ARGUMENT` | none (publishes a new snapshot without an event) |
 | `beepbar_choice_resolve(e, choice_id, option)` | yes | `NOT_SIGNED_IN`, `NOT_FOUND`, `STATE` (recovery is blocked, or the folder is not authorized), `BUSY` (a sync, another choice or a recovery runs, a course is renamed, or a root change is pending; a loading course list refuses nothing) | `PENDING_CHOICES` |

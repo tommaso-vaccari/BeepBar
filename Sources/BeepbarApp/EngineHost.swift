@@ -89,6 +89,11 @@ import Foundation
     /// same main-actor turn.
     private(set) var viewState: EngineViewState
     var onChange: (@MainActor (EngineViewChange) -> Void)?
+    /// The recordings screens' input, delivered when it changes. Commands go back through `submit(.recordings(_:))`.
+    var onRecordings: (@MainActor (RecordingsSnapshot) -> Void)? {
+        didSet { onRecordings?(recordingsSnapshot) }
+    }
+    private(set) var recordingsSnapshot: RecordingsSnapshot
     /// The last values delivered of the models that are not part of `viewState`.
     private var sync: SyncStatusSnapshot
     private var choices: ChoicesSnapshot
@@ -146,6 +151,7 @@ import Foundation
         sync = snapshot.sync
         choices = snapshot.choices
         notifications = snapshot.notifications
+        recordingsSnapshot = snapshot.recordings
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
         let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
         shutdownReady = ready
@@ -339,6 +345,10 @@ import Foundation
         if snapshot.notifications != notifications {
             notifications = snapshot.notifications
             onChange?(.notifications(notifications))
+        }
+        if snapshot.recordings != recordingsSnapshot {
+            recordingsSnapshot = snapshot.recordings
+            onRecordings?(recordingsSnapshot)
         }
         guard !waiters.isEmpty else { return }
         for (id, waiter) in waiters where waiter.isDone(snapshot) {

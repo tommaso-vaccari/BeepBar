@@ -15,19 +15,27 @@ final class FakeCourseFolders: CourseFolderStore, @unchecked Sendable {
         ModulePathRuleRow(moduleID: 110, name: "Slides", moduleType: "folder", exposedFileCount: 2, trackedFileCount: 2, localFolder: nil, isAvailable: true),
         ModulePathRuleRow(moduleID: 90, name: "Vecchio", moduleType: "", exposedFileCount: 0, trackedFileCount: 1, localFolder: "lab", isAvailable: false),
     ]
+    private let hasModules: Bool
     /// One element per move that waits at the gate.
     let held: AsyncStream<Void>
     private let holding: AsyncStream<Void>.Continuation
 
-    init() { (held, holding) = AsyncStream.makeStream() }
     var rules: [ModulePathRuleRow] { lock.withLock { _rules } }
+    init(hasModules: Bool = true) {
+        self.hasModules = hasModules
+        (held, holding) = AsyncStream.makeStream()
+    }
     var applied: [CourseLayout] { lock.withLock { _applied } }
     func goOffline() { lock.withLock { offline = true } }
     func holdMoves(_ gate: PlainGate) { lock.withLock { self.gate = gate } }
 
     func contents(courseID: Int64, token: String) async throws -> RemoteCourseContents {
         if lock.withLock({ offline }) { throw URLError(.notConnectedToInternet) }
-        return RemoteCourseContents(sections: [], issueCount: 0)
+        guard hasModules else { return RemoteCourseContents(sections: [], issueCount: 0) }
+        let file = RemoteFileCandidate(
+            id: "a", courseID: courseID, sectionID: 3, moduleID: 7, sectionName: "Slides", moduleName: "Slides", filename: "a.pdf",
+            remoteFilePath: "/", canonicalPluginPath: "/a.pdf", downloadURL: nil, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
+        return RemoteCourseContents(sections: [RemoteContentSection(id: 3, name: "Slides", modules: [RemoteContentModule(id: 7, name: "Slides", files: [file])])], issueCount: 0)
     }
     func layout(courseID: Int64, rootID: UUID) async throws -> CourseLayout { applied.last ?? .webeep }
     func preview(
@@ -144,6 +152,17 @@ struct EngineShimOrganizeTests {
         #expect(beepbarOrganizeClose(engine) == ok)
         try await harness.until(engine, events, .organize) { $0["sheet"] is NSNull }
         #expect(beepbarOrganizeClose(engine) == state)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    @Test func aCourseWithoutModulesIsNotOrganizedByModule() async throws {
+        let (harness, engine, events) = try await signedIn(FakeCourseFolders(hasModules: false))
+        #expect(beepbarOrganizeOpen(engine, 1, 0) == ok)
+        let sheet = try await settled(harness, engine, events, "choose")
+        #expect((sheet["choices"] as? [[String: Any]])?.map { $0["isEnabled"] as? Bool } == [false, true, true])
+        #expect(beepbarOrganizePreview(engine, 1, 1) == state)
+        #expect(beepbarOrganizePreview(engine, 2, 1) == ok)
+        _ = try await settled(harness, engine, events, "preview", planID: 1)
         await harness.destroyAndWaitForRelease(engine)
     }
 

@@ -5,6 +5,8 @@ beepbar_choice_resolve
 beepbar_cli_execute
 beepbar_course_refresh
 beepbar_course_rename_folder
+beepbar_course_reset_colors
+beepbar_course_set_color
 beepbar_course_set_enabled
 beepbar_course_set_list_visible
 beepbar_course_show_files

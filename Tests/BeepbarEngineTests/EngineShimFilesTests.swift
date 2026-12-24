@@ -63,6 +63,27 @@ struct EngineShimFilesTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    @Test func aCourseTakesTheChosenColourAndGivesItBack() async throws {
+        let (harness, engine, events, _) = try await open()
+        func hue(_ document: [String: Any]?) -> Int? { (document?["courses"] as? [[String: Any]])?.first?["hueIndex"] as? Int }
+        let automatic = try #require(hue(harness.read(engine, .courses)))
+        let chosen: Int32 = automatic == 9 ? 0 : 9
+        try #require(beepbarCourseSetEnabled(engine, 1, 1) == ok)
+        try await harness.until(engine, events, .courses) { ($0["courses"] as? [[String: Any]])?.first?["isEnabled"] as? Bool == true }
+
+        #expect(beepbarCourseSetColor(engine, 1, -1) == invalid)
+        #expect(beepbarCourseSetColor(engine, 1, 10) == invalid)
+        #expect(beepbarCourseSetColor(engine, 2, chosen) == notFound)
+        #expect(beepbarCourseSetColor(nil, 1, chosen) == invalid)
+        #expect(beepbarCourseResetColors(nil) == invalid)
+
+        #expect(beepbarCourseSetColor(engine, 1, chosen) == ok)
+        try await harness.until(engine, events, .courses) { hue($0) == Int(chosen) }
+        #expect(beepbarCourseResetColors(engine) == ok)
+        try await harness.until(engine, events, .courses) { hue($0) == automatic }
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     /// The list includes the student's own files, so a course can have thousands: its page must stay readable.
     @Test func aCourseWithThousandsOfFilesIsReadable() async throws {
         let files = (0..<6_000).map { MaterialInput(id: "local:Analisi/Esercizi/\($0).pdf", path: "Esercizi/\($0).pdf", modified: Date(timeIntervalSince1970: 0), bytes: 1, state: .personal) }

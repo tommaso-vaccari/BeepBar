@@ -23,11 +23,16 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     public void Open(Action<HomePage> draw)
     {
         (_draw, _shown) = (draw, null);
+        engine()?.ShowHome(true);
         ReadAll();
         Refresh();
     }
 
-    public void Close() => (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
+    public void Close()
+    {
+        if (_draw is not null) engine()?.ShowHome(false);
+        (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
+    }
 
     /// <summary>The engine started after the page opened.</summary>
     public void EngineStarted()

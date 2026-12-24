@@ -97,6 +97,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int PlaybackSetAudio(nint engine, int kind) => Guard(() => NativeMethods.beepbar_playback_set_audio(engine, kind));
     public int PlaybackFailed(nint engine, long streamId, int cause, double position) => Guard(() => NativeMethods.beepbar_playback_failed(engine, streamId, cause, position));
     public int CourseShowFiles(nint engine, long courseId) => Guard(() => NativeMethods.beepbar_course_show_files(engine, courseId));
+    public int HomeShow(nint engine, bool visible) => Guard(() => NativeMethods.beepbar_home_show(engine, visible ? 1 : 0));
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Guard(() => NativeMethods.beepbar_file_rename(engine, courseId, fileId, name, extensionConfirmed ? 1 : 0));
     public int FileMove(nint engine, long courseId, string fileId, string folder) => Guard(() => NativeMethods.beepbar_file_move(engine, courseId, fileId, folder));
     public int FileTrash(nint engine, long courseId, string fileId) => Guard(() => NativeMethods.beepbar_file_trash(engine, courseId, fileId));

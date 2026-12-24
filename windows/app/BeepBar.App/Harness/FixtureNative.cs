@@ -121,6 +121,7 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int PlaybackReport(nint engine, long streamId, int kind, double position, double duration) => Folders?.Invoke(nameof(PlaybackReport), [streamId, kind, position, duration]) ?? Status.Ok;
     public int PlaybackSetAudio(nint engine, int kind) => Folders?.Invoke(nameof(PlaybackSetAudio), [kind]) ?? Status.Ok;
     public int PlaybackFailed(nint engine, long streamId, int cause, double position) => Folders?.Invoke(nameof(PlaybackFailed), [streamId, cause, position]) ?? Status.Ok;
+    public int HomeShow(nint engine, bool visible) => Folders?.Invoke(nameof(HomeShow), [visible]) ?? Status.Ok;
     public int CourseShowFiles(nint engine, long courseId) => Folders?.Invoke(nameof(CourseShowFiles), [courseId]) ?? Status.Ok;
     public int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed) => Folders?.Invoke(nameof(FileRename), [courseId, fileId, name, extensionConfirmed]) ?? Status.Ok;
     public int FileMove(nint engine, long courseId, string fileId, string folder) => Folders?.Invoke(nameof(FileMove), [courseId, fileId, folder]) ?? Status.Ok;

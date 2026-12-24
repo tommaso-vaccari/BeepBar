@@ -81,6 +81,8 @@ public unsafe interface IBeepbarNative
     int PlaybackSetAudio(nint engine, int kind);
     int PlaybackFailed(nint engine, long streamId, int cause, double position);
     int CourseShowFiles(nint engine, long courseId);
+    /// <summary>While Home is on screen the engine reads the files of the synced courses, for their paths.</summary>
+    int HomeShow(nint engine, bool visible);
     int FileRename(nint engine, long courseId, string fileId, string name, bool extensionConfirmed);
     int FileMove(nint engine, long courseId, string fileId, string folder);
     int FileTrash(nint engine, long courseId, string fileId);

@@ -153,6 +153,7 @@ public sealed unsafe class Engine : IDisposable
     /// <summary>A negative position: it never started.</summary>
     public int ReportPlaybackFailure(long streamId, PlaybackFailure cause, double position) => _disposed ? Status.State : _native.PlaybackFailed(_handle.DangerousGetHandle(), streamId, (int)cause, position);
     /// <summary>The page of a course is on screen: its files are read now and after every sync. 0 when no page is, which drops an action still waiting for a sync.</summary>
+    public int ShowHome(bool visible) => _disposed ? Status.State : _native.HomeShow(_handle.DangerousGetHandle(), visible);
     public int ShowCourseFiles(long courseId) => _disposed ? Status.State : _native.CourseShowFiles(_handle.DangerousGetHandle(), courseId);
     /// <summary>Another extension comes back as the problem confirmExtension: ask, then send it again confirmed.</summary>
     public int RenameFile(long courseId, string fileId, string name, bool extensionConfirmed) => _disposed ? Status.State : _native.FileRename(_handle.DangerousGetHandle(), courseId, fileId, name, extensionConfirmed);

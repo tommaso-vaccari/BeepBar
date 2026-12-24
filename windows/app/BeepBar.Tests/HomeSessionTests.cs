@@ -19,13 +19,14 @@ public sealed class HomeSessionTests : IDisposable
     private readonly List<(string Path, bool Open)> _files = [];
     private readonly Engine _engine;
     private readonly List<string> _asked = [];
+    private readonly List<bool> _told = [];
     private int _answer = Status.Ok;
     private int _reads;
     private bool _running = true;
 
     public HomeSessionTests() => _engine = Engine.Create(new FixtureNative(_documents)
     {
-        Folders = (name, arguments) => { _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
+        Folders = (name, arguments) => { if (name == "HomeShow") _told.Add((bool)arguments[0]!); else _asked.Add($"{name} {string.Join(' ', arguments)}".TrimEnd()); return _answer; },
     }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
     public void Dispose() => _engine.Dispose();
 
@@ -329,6 +330,23 @@ public sealed class HomeSessionTests : IDisposable
         var session = Session();
         session.OpenFile(Shown.Files[0]);
         Assert.Equal([(@"D:\Uni\NAML\" + name, false)], _files);
+    }
+
+    /// <summary>The engine reads the files of all the courses only while someone looks.</summary>
+    [Fact]
+    public void The_engine_knows_while_Home_is_on_screen()
+    {
+        _running = false;
+        var session = Session();
+        Assert.Empty(_told);
+        _running = true;
+        session.EngineStarted();
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal([true], _told);
+        session.Close();
+        session.Close();
+        session.EngineStarted();
+        Assert.Equal([true, false], _told);
     }
 
     // ----- Notices above the courses -----

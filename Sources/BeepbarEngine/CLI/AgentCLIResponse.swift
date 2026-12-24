@@ -44,6 +44,8 @@ public enum AgentCLIError: Error, Sendable, Equatable {
     /// The course is not selected for sync.
     case notSelected
     case enrolmentUnavailable
+    /// The site's page could not be shown to the user.
+    case pageNotOpened
     case rateLimited(retryAfter: Int)
     case offline
     case serviceUnavailable
@@ -81,6 +83,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .notEnrolled: "not_enrolled"
         case .notSelected: "not_selected"
         case .enrolmentUnavailable: "enrolment_unavailable"
+        case .pageNotOpened: "page_not_opened"
         case .rateLimited: "rate_limited"
         case .offline: "offline"
         case .serviceUnavailable: "service_unavailable"
@@ -122,6 +125,7 @@ public enum AgentCLIError: Error, Sendable, Equatable {
         case .enrolmentUnavailable: BilingualText(
             "Qui non è possibile iscriversi a questo corso: manca la conferma in BeepBar o l’iscrizione autonoma non è disponibile.",
             "Enrolling in this course isn't possible here: BeepBar can't ask for confirmation, or self-enrolment isn't available.")
+        case .pageNotOpened: BilingualText("Impossibile aprire la pagina del sito.", "The site's page couldn't be opened.")
         // Said to agents too: starting over with `--refresh` could keep a long listing from ever finishing.
         case .rateLimited: BilingualText(
             "Troppe richieste. Attendi e ripeti lo stesso comando senza --refresh: quanto già letto resta in memoria per qualche minuto.",

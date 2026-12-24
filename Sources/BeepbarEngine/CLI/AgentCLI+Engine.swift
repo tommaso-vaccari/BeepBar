@@ -5,13 +5,16 @@ extension AgentCLI {
     /// The CLI of `engine`: its published state, its credential store and its clock. `database` is
     /// the sync database the engine's root services use; it is only read. `downloadsFolder` is
     /// where downloads go unless Settings says otherwise (`~/Downloads/BeepBar`), `logFile` the
-    /// local action log. `confirmationsChanged` is for a host that can ask the user to confirm an
-    /// enrolment (#602): it then reads `pendingEnrolment()`. Without it `courses enrol` is unavailable.
+    /// local action log. `confirmationsChanged` and `openPage` are for a host that can ask the user to
+    /// confirm an enrolment (#602): it then reads `pendingEnrolment()`, and shows the pages of the site
+    /// the user finishes on. Without both, `courses enrol` and `courses leave` are unavailable.
     public init(
         engine: BeepbarEngine, database: SyncDatabase?, downloadsFolder: URL, logFile: URL?,
         moodle: @escaping @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) },
         downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) },
-        confirmationsChanged: (@Sendable () -> Void)? = nil
+        confirmationsChanged: (@Sendable () -> Void)? = nil,
+        openPage: (@Sendable (URL) async -> Bool)? = nil,
+        enrolment: @escaping @Sendable (MoodleSite) -> any AgentCLIEnrolment = { WeBeepAPIClient(policy: $0.serverPolicy) }
     ) {
         let settings = engine.platform.settings
         let credentials = engine.platform.credentials
@@ -91,12 +94,23 @@ extension AgentCLI {
                 guard let engine else { throw AgentCLIError.notReady }
                 return try await engine.agentKeepBoth(id, accountEpoch: epoch, dryRun: dryRun)
             },
-            enrolmentHost: confirmationsChanged.map { changed in
-                AgentCLIEnrolmentHost(
-                    api: { WeBeepAPIClient(policy: $0.serverPolicy) },
-                    sleep: { try await clock.sleep(until: $0) },
-                    confirmationsChanged: changed,
-                    enrolled: { [weak engine] in _ = engine?.submit(.refreshCourses) })
+            enrolmentHost: confirmationsChanged.flatMap { changed in
+                openPage.map { openPage in
+                    AgentCLIEnrolmentHost(
+                        api: enrolment,
+                        sleep: { try await clock.sleep(until: $0) },
+                        confirmationsChanged: changed,
+                        enrolled: { [weak engine] in _ = engine?.submit(.refreshCourses) },
+                        openPage: openPage)
+                }
+            },
+            loadJoined: {
+                guard case .data(let data)? = settings.value(AgentCLI.joinedSettingsKey) else { return nil }
+                return data
+            },
+            saveJoined: {
+                settings.set(.data($0), for: AgentCLI.joinedSettingsKey)
+                settings.flush()
             }))
     }
 }

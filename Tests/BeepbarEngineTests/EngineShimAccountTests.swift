@@ -51,6 +51,23 @@ struct EngineShimAccountTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// What cannot be an address is refused before anything else; blank is none.
+    @Test func theAddressForWebexIsCheckedAtTheCall() async throws {
+        let harness = ShimHarness()
+        let engine = try harness.create()
+        try await harness.settle(engine)
+        let invalid = EngineStatus.invalidArgument.rawValue, unsupported = EngineStatus.unsupported.rawValue
+        for text in ["mario.rossi@example.com", "mario.rossi", "@polimi.it"] { #expect(beepbarRecordingsSetEmail(engine, text) == invalid, "\(text)") }
+        let malformed: [CChar] = [CChar(bitPattern: 0xFF), 0]
+        #expect(malformed.withUnsafeBufferPointer { beepbarRecordingsSetEmail(engine, $0.baseAddress) } == invalid)
+        // This engine has no browser for the recordings.
+        for text in [" Mario.Rossi@polimi.it ", "", "  "] { #expect(beepbarRecordingsSetEmail(engine, text) == unsupported, "\(text)") }
+        #expect(beepbarRecordingsSetEmail(engine, nil) == unsupported)
+        #expect(beepbarRecordingsShowAccount(engine) == unsupported && beepbarRecordingsForgetStudyData(engine) == unsupported)
+        #expect(beepbarRecordingsSetEmail(nil, nil) == invalid && beepbarRecordingsShowAccount(nil) == invalid && beepbarRecordingsForgetStudyData(nil) == invalid)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func afterShutdownEveryCommandIsRefused() async throws {
         let harness = ShimHarness()
         let engine = try harness.create()

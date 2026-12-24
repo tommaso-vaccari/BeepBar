@@ -8,6 +8,20 @@ import Testing
         try AgentCLICommand(line.split(separator: " ").map(String.init))
     }
 
+    /// A host with a command set of its own sends the engine only what that set does not name.
+    @Test(arguments: [
+        ("courses search analisi", true), ("courses info 1", true), ("courses enrol 1", true), ("courses enable 1", true),
+        ("courses disable 1", true), ("--json materials --all-enrolled", true), ("download", true), ("operations", true),
+        ("settings set auto-sync on", true), ("conflicts list", true), ("conflicts resolve x --keep-both", true),
+        ("sync --course 1 --wait", true), ("sync cancel x", true),
+        ("sync", false), ("sync --wait --json", false), ("status", false), ("runs", false), ("courses", false),
+        ("courses 12", false), ("conflicts", false), ("capabilities", false), ("recordings --course 1", false), ("recordings", false),
+        ("recordings play a --at 5", true), ("", false),
+    ])
+    func commandsOnlyTheAgentGrammarHas(_ line: String, _ expected: Bool) {
+        #expect(AgentCLI.isAgentOnly(line.split(separator: " ").map(String.init)) == expected)
+    }
+
     @Test func coursesCommands() throws {
         #expect(try parse("courses search analisi") == .searchCourses(text: "analisi", paging: .init(offset: 0, limit: 20)))
         #expect(try parse("courses search analisi --offset 40 --limit 50 --json")
@@ -15,6 +29,11 @@ import Testing
         #expect(try parse("courses info 4821") == .courseInfo(id: 4821))
         #expect(try parse("courses enrol 4821") == .enrol(id: 4821, dryRun: false))
         #expect(try parse("courses enrol --dry-run 4821") == .enrol(id: 4821, dryRun: true))
+        #expect(try parse("courses leave 4821") == .leaveCourse(id: 4821, dryRun: false))
+        #expect(try parse("courses leave 4821 --dry-run") == .leaveCourse(id: 4821, dryRun: true))
+        #expect(try parse("courses joined --json") == .joinedCourses)
+        // The Mac hands these to the engine; `courses 12` stays its own.
+        for words in [["courses", "leave", "1"], ["courses", "joined"]] { #expect(AgentCLI.isAgentOnly(words)) }
         #expect(try parse("courses enable 3") == .selectCourse(id: 3, enabled: true, dryRun: false))
         #expect(try parse("courses disable 3 --dry-run") == .selectCourse(id: 3, enabled: false, dryRun: true))
     }
@@ -44,7 +63,7 @@ import Testing
     @Test(arguments: [
         "", "unknown", "courses", "courses 12", "courses search", "courses search a b", "courses search a --limit 51",
         "courses info", "courses info 0", "courses info x", "courses info 1 2", "courses enrol", "courses enrol 1 --yes", "courses enrol 1 --key abc",
-        "courses enable", "courses disable 1 2", "courses enable 1 --dry-run --dry-run",
+        "courses leave", "courses leave 1 --yes", "courses joined 1", "courses enable", "courses disable 1 2", "courses enable 1 --dry-run --dry-run",
         "materials", "materials --all-enrolled --course 1", "materials --course", "materials --course -1",
         "materials --all-enrolled --limit 201", "materials --all-enrolled --limit 1 --limit 2", "materials --all-enrolled --kind page",
         "materials --all-enrolled --since yesterday", "materials --all-enrolled --match", "materials --all-enrolled --match --refresh",
@@ -75,7 +94,7 @@ import Testing
             (.invalidArguments, "invalid_arguments", 2), (.tooManyArguments, "limit_exceeded", 2),
             (.agentAccessDisabled, "agent_access_disabled", 1), (.signInExpired, "sign_in_expired", 1),
             (.credentialUnavailable, "credential_unavailable", 1), (.notFound, "not_found", 1),
-            (.notEnrolled, "not_enrolled", 1), (.enrolmentUnavailable, "enrolment_unavailable", 1),
+            (.notEnrolled, "not_enrolled", 1), (.enrolmentUnavailable, "enrolment_unavailable", 1), (.pageNotOpened, "page_not_opened", 1),
             (.rateLimited(retryAfter: 7), "rate_limited", 1), (.offline, "offline", 1),
             (.serviceUnavailable, "service_unavailable", 1), (.incompatibleResponse, "incompatible_response", 1),
             (.stateChanged, "state_changed", 4), (.cancelled, "cancelled", 4), (.busy, "busy", 1),

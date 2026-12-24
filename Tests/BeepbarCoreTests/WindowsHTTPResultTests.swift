@@ -22,7 +22,7 @@ struct WindowsHTTPResultTests {
         let transport = FixtureHTTPTransport { request in
             let path = request.url!.path
             let status = path == "/moved" ? 302 : path == "/there" ? 206 : Int(path.dropFirst()) ?? 0
-            let headers = status == 302 ? ["Location": "/there"] : [:]
+            let headers = status == 302 ? ["Location": "/there"] : path == "/there" ? ["Content-Range": "bytes 0-99/5000"] : [:]
             return (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!, Data(repeating: 1, count: status == 206 && path == "/there" ? 100 : 5_000))
         }
         let piece = AudioEnhancement.ByteRangeLecture.Span(offset: 0, length: 100)
@@ -33,6 +33,17 @@ struct WindowsHTTPResultTests {
             do { _ = try await WindowsLectureTransport.fetch(URL(string: "https://example.invalid/\(status)")!, range: piece, using: transport) }
             catch let error as WindowsLectureTransport.Refused { refused = error.status }
             #expect(refused == status)
+        }
+    }
+
+    /// Bytes of another place in the recording are not the piece asked for.
+    @Test(arguments: [nil, "bytes 100-199/5000", "bytes 0-999/5000", "bytes */5000"])
+    func aPieceThatStartsElsewhereIsRefused(contentRange: String?) async {
+        let transport = FixtureHTTPTransport { request in
+            (HTTPURLResponse(url: request.url!, statusCode: 206, httpVersion: nil, headerFields: contentRange.map { ["Content-Range": $0] } ?? [:])!, Data(repeating: 1, count: 100))
+        }
+        await #expect(throws: WindowsLectureTransport.Refused.self) {
+            _ = try await WindowsLectureTransport.fetch(URL(string: "https://example.invalid/piece")!, range: .init(offset: 0, length: 100), using: transport)
         }
     }
 

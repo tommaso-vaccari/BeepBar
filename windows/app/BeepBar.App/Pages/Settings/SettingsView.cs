@@ -33,6 +33,10 @@ internal sealed partial class SettingsView : UserControl
     private readonly Grid _page;
     private PaletteEditor? _editor;
     private CustomPalette? _own;
+    /// <summary>The question that is open, and the account it is about.</summary>
+    private (ContentDialog Dialog, long? User)? _asked;
+    /// <summary>A question is fully open: a button pressed earlier answers nothing.</summary>
+    internal Action? QuestionOpened { get; set; }
     private bool _coloursOpen;
 
     public SettingsView(SettingsSession session, Func<string, string> text)
@@ -61,15 +65,18 @@ internal sealed partial class SettingsView : UserControl
     {
         var before = _shown;
         _shown = page;
+        if (_asked is { } asked && asked.User != page.User) asked.Dialog.Hide();
         if (_editor is not null && page.Tab != SettingsTab.Look) (_editor, Content) = (null, _page);
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
         // On the tab of the lessons only what the rows say changes, unless there are other kinds of audio to choose from.
         var lessons = page.Tab == SettingsTab.Lessons && before?.Lessons is not null && page.Lessons is not null && Equals(before.Lessons.Audio?.Kinds, page.Lessons.Audio?.Kinds) ? page.Lessons : before?.Lessons;
+        // On the tab of the account the address and the study data are followed: what is being typed stays where it is.
+        var polimi = before?.Polimi is { } old && page.Polimi?.HasEmail == old.HasEmail ? page.Polimi : before?.Polimi;
         // Another colour is painted on the row it has; other courses are other rows.
         var coloured = before?.Colours is { } had && page.Colours is { } has && had.Select(course => course with { Hue = 0 }).SequenceEqual(has.Select(course => course with { Hue = 0 })) ? has : before?.Colours;
-        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured, Lessons = lessons } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents, Colours = coloured, Lessons = lessons, Polimi = polimi } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette, Player = page.Options.Player } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -225,11 +232,11 @@ internal sealed partial class SettingsView : UserControl
         var picture = new PersonPicture { Width = 40, Height = 40, Initials = account.State == AccountState.NotConnected ? "" : ShellModelBuilder.Initials(account.Name) };
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
         Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot);
-        if (lessons is not null) Polimi(lessons);
+        if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
     }
 
     /// <summary>The sign-in of the recordings, which is not the one of the materials.</summary>
-    private void Polimi(SettingsLessons lessons)
+    private void Polimi(SettingsLessons lessons, SettingsPolimi polimi)
     {
         Title("polimi_lecture_recordings_9ecc54");
         FrameworkElement? control = null;
@@ -238,16 +245,59 @@ internal sealed partial class SettingsView : UserControl
         {
             bool isReady = lessons.Access == SettingsRecordingsAccess.Ready;
             var signIn = Button(isReady ? "sign_in_again_3f7896" : "sign_in_with_polimi_569c1c", "settings.polimi.signIn", _session.SignInToRecordings);
-            if (!isReady) signIn.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            if (!isReady || lessons.Expiring) signIn.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
             AutomationProperties.SetHelpText(signIn, lessons.AccessDetail);
             control = signIn;
         }
         Card("polimi_sign_in_6c0ca3", lessons.AccessDetail, control, dot: lessons.Access switch
         {
-            SettingsRecordingsAccess.Ready => Look.Dot(8, _look.Brush("Ok")),
+            SettingsRecordingsAccess.Ready => Look.Dot(8, _look.Brush(lessons.Expiring ? "Warn" : "Ok")),
             SettingsRecordingsAccess.NeedsSignIn => Look.Dot(8, _look.Brush("Warn")),
             _ => null,
         });
+        if (polimi.HasEmail) Email(polimi);
+
+        Title("study_data_c28b6d");
+        var forget = Button("forget_6e47fa", "settings.study.forget", ConfirmForget);
+        void Offer(SettingsPolimi now)
+        {
+            forget.IsEnabled = now.CanForget;
+            AutomationProperties.SetHelpText(forget, now.ForgetDetail);
+        }
+        Offer(polimi);
+        _follow += page => Offer(page.Polimi!);
+        Card("lessons_done_watchlist_and_positions_in_videos_32ad9e", polimi.ForgetDetail, forget, live: page => page.Polimi!.ForgetDetail);
+    }
+
+    /// <summary>The address is personal data: it goes from the field to the engine and nowhere else.</summary>
+    private void Email(SettingsPolimi polimi)
+    {
+        var box = new TextBox { Width = 230, IsSpellCheckEnabled = false, InputScope = new() { Names = { new(InputScopeNameValue.EmailSmtpAddress) } } };
+        AutomationProperties.SetName(box, _text("polimi_email_a290ba"));
+        AutomationProperties.SetAutomationId(box, "settings.polimi.email");
+        var confirm = new Button();
+        AutomationProperties.SetAutomationId(confirm, "settings.polimi.email.confirm");
+        confirm.Click += (_, _) => _session.ConfirmEmail();
+        box.TextChanged += (_, _) => _session.TypeEmail(box.Text);
+        box.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Enter) { e.Handled = true; _session.ConfirmEmail(); } };
+        string said = polimi.Note;
+        void Offer(SettingsPolimi now)
+        {
+            if (box.Text != now.Draft) (box.Text, box.SelectionStart) = (now.Draft, now.Draft.Length);
+            box.IsEnabled = now.CanEdit;
+            AutomationProperties.SetHelpText(box, now.Note);
+            bool had = confirm.FocusState != FocusState.Unfocused;
+            confirm.Visibility = now.Confirm is null ? Visibility.Collapsed : Visibility.Visible;
+            confirm.Content = now.Confirm;
+            if (had && now.Confirm is null) box.Focus(FocusState.Programmatic);
+            // Narrator says why the address was not taken.
+            if (said != now.Note)
+                FrameworkElementAutomationPeer.CreatePeerForElement(box).RaiseNotificationEvent(AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, now.Note, "settings.polimi.email");
+            said = now.Note;
+        }
+        Offer(polimi);
+        _follow += page => Offer(page.Polimi!);
+        Card("polimi_email_a290ba", polimi.Note, Look.Line(8, box, confirm), live: page => page.Polimi!.Note);
     }
 
     // ----- Lessons -----
@@ -301,19 +351,31 @@ internal sealed partial class SettingsView : UserControl
         return box;
     }
 
-    private async void ConfirmSignOut()
+    private void ConfirmSignOut()
     {
-        if (_shown?.Account is not { } account) return;
+        if (_shown?.Account is { } account)
+            Ask(string.Format(_text("sign_out_of_the_account_7ab7f0"), account.Platform), "SettingsSignOutDetail", "sign_out_a08d90", "settings.account.confirm", _session.SignOut);
+    }
+
+    private void ConfirmForget() => Ask(_text("forget_study_data_bb15df"), "you_lose_the_lessons_marked_as_done_the_watchlis_5542ef", "forget_486434", "settings.study.confirm", _session.ForgetStudyData);
+
+    /// <summary>Cancel is the default button. A second dialog cannot open over the first.</summary>
+    private async void Ask(string title, string detail, string primary, string id, Action yes)
+    {
+        if (_asked is not null) return;
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, RequestedTheme = ActualTheme,
-            Title = string.Format(_text("sign_out_of_the_account_7ab7f0"), account.Platform),
-            Content = new TextBlock { Text = _text("SettingsSignOutDetail"), TextWrapping = TextWrapping.Wrap },
-            PrimaryButtonText = _text("sign_out_a08d90"), CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Close,
+            XamlRoot = XamlRoot, RequestedTheme = ActualTheme, Title = title,
+            Content = new TextBlock { Text = _text(detail), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = _text(primary), CloseButtonText = _text("cancel_60cfce"), DefaultButton = ContentDialogButton.Close,
         };
-        AutomationProperties.SetAutomationId(dialog, "settings.account.confirm");
-        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) _session.SignOut(); }
+        AutomationProperties.SetAutomationId(dialog, id);
+        dialog.Opened += (_, _) => QuestionOpened?.Invoke();
+        var guarded = _session.Guarded(yes);
+        _asked = (dialog, _shown?.User);
+        try { if (await dialog.ShowAsync() == ContentDialogResult.Primary) guarded(); }
         catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); } // another dialog is open
+        finally { _asked = null; }
     }
 
     // ----- Advanced -----

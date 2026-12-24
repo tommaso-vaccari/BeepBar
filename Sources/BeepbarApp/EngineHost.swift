@@ -1,3 +1,4 @@
+import AppKit
 import BeepbarCore
 import BeepbarEngine
 import Foundation
@@ -71,6 +72,17 @@ import Foundation
     }
 
     let engine: BeepbarEngine
+    /// The store the engine reads its settings from.
+    let defaults: UserDefaults
+    /// The agent command line of this engine (#601), made by the first agent command and kept for
+    /// its cache, limits and operations. Until then the app holds nothing for it.
+    private let agent = AgentCLIReference()
+    /// Set by the controller, before any agent command: without a dialog nothing can enrol (#602).
+    let confirmations = AgentConfirmations()
+    private let makeAgent: @MainActor (AgentCLIPlayer?) async -> AgentCLI?
+    /// What `recordings play` opens a lecture with. Set before the first agent command: the CLI
+    /// keeps the one it was made with.
+    var agentPlayer: AgentCLIPlayer?
     /// Current from the start: a host takes its initial values from here, then sets `onChange` in the
     /// same main-actor turn.
     private(set) var viewState: EngineViewState
@@ -101,9 +113,31 @@ import Foundation
     init(_ dependencies: Dependencies, enqueue: @escaping EngineSnapshotMirror.Enqueue = { action in Task { @MainActor in action() } }) {
         let launch = Self.resolveLaunchPreferences(in: dependencies.defaults)
         let link = EngineLink()
-        let engine = BeepbarEngine(config: EngineConfig(language: launch.language), platform: Self.platform(dependencies, link: link))
+        let applicationSupport = dependencies.applicationSupport
+        let directory = AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport)
+        // The database is opened by the first use, off the main actor.
+        let database = dependencies.database ?? LazySyncDatabase(url: directory.appendingPathComponent("sync.sqlite"))
+        let clients = SiteClients(dependencies.apiClient)
+        let engine = BeepbarEngine(config: EngineConfig(language: launch.language),
+                                   platform: Self.platform(dependencies, database: database, clients: clients, link: link))
         link.engine = engine
         self.engine = engine
+        defaults = dependencies.defaults
+        let downloader = dependencies.downloader
+        makeAgent = { [weak engine, confirmations] player in
+            // Without the database a download could not tell the sync folders it must stay out of.
+            guard let opened = try? await database.database(), let engine else { return nil }
+            var changed: (@Sendable () -> Void)?
+            var openPage: (@Sendable (URL) async -> Bool)?
+            if confirmations.dialog != nil {
+                changed = { Task { @MainActor in await confirmations.dialog?.refresh() } }
+                openPage = { url in await MainActor.run { confirmations.openPage(url) } }
+            }
+            return AgentCLI(engine: engine, database: opened, downloadsFolder: Self.defaultAgentDownloadFolder,
+                            logFile: directory.appendingPathComponent("agent-cli.log"),
+                            moodle: { clients.api($0) }, downloader: { downloader(clients.api($0)) },
+                            confirmationsChanged: changed, openPage: openPage, enrolment: { clients.api($0) }, player: player)
+        }
         needsOnboardingAtLaunch = launch.needsOnboarding
         let snapshot = engine.snapshot()
         inputs = Inputs(snapshot)
@@ -113,13 +147,42 @@ import Foundation
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
         let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
         shutdownReady = ready
+        let agent = agent
         let mirror = EngineSnapshotMirror(source: engine, enqueue: enqueue, onEvent: { _, event, _, _ in
             if event == .shutdownReady { continuation.finish() }
+            // A sign-out or another account stops an agent download in transfer at once.
+            if event == .account, let cli = agent.cli { Task { await cli.accountChanged() } }
         }) { [weak self] in
             self?.apply($0)
         }
         self.mirror = mirror
         mirror.start()
+    }
+
+    /// The one already made, if any: asking for a pending confirmation must not make one.
+    var madeAgentCLI: AgentCLI? { agent.cli }
+
+    nonisolated static var defaultAgentDownloadFolder: URL {
+        FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].appendingPathComponent("BeepBar", isDirectory: true)
+    }
+
+    /// Where agent downloads go. Chosen in Settings only; no command names a folder.
+    var agentDownloadFolder: URL {
+        get {
+            guard let path = defaults.string(forKey: AgentCLI.exportFolderSettingsKey), !path.isEmpty else { return Self.defaultAgentDownloadFolder }
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+        set { defaults.set(newValue.path, forKey: AgentCLI.exportFolderSettingsKey) }
+    }
+
+    /// `nil` when the sync database cannot be opened; asked again by the next command.
+    func agentCLI() async -> AgentCLI? {
+        if let cli = agent.cli { return cli }
+        guard let made = await makeAgent(agentPlayer) else { return nil }
+        // Another command may have made one meanwhile: there is only one.
+        if let cli = agent.cli { return cli }
+        agent.cli = made
+        return made
     }
 
     /// The only way to send a command: it numbers the sign-ins and the barriers.
@@ -246,6 +309,10 @@ import Foundation
         var changes: [EngineViewChange] = []
         let next = Inputs(snapshot)
         if next != inputs {
+            // "Allow agents", the account or the site may have gone: an open question is read again.
+            if agent.cli != nil, next.settings != inputs.settings || next.account != inputs.account {
+                Task { await confirmations.dialog?.refresh() }
+            }
             inputs = next
             let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
             changes = state.changes(from: viewState)
@@ -286,6 +353,8 @@ import Foundation
     func stop() -> Task<Void, Never>? {
         if let shutdown { return stoppedWithWorkPending ? shutdown : nil }
         stoppedWithWorkPending = engine.requestShutdown()
+        // Agent downloads stop too. Not waited for: they stage their files, so a quit leaves no half file.
+        if let cli = agent.cli { Task.detached { await cli.shutdown() } }
         for waiter in waiters.values { waiter.continuation.resume() }
         waiters = [:]
         let ready = shutdownReady
@@ -320,14 +389,10 @@ import Foundation
         return (needsOnboarding, language)
     }
 
-    private static func platform(_ dependencies: Dependencies, link: EngineLink) -> EnginePlatform {
+    private static func platform(_ dependencies: Dependencies, database: LazySyncDatabase, clients: SiteClients, link: EngineLink) -> EnginePlatform {
         let applicationSupport = dependencies.applicationSupport
         let directory = AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport)
-        // The database is opened by the first use, off the main actor.
-        let services = EngineRootServices(
-            database: dependencies.database ?? LazySyncDatabase(url: directory.appendingPathComponent("sync.sqlite")),
-            gate: dependencies.gate)
-        let clients = SiteClients(dependencies.apiClient)
+        let services = EngineRootServices(database: database, gate: dependencies.gate)
         let downloader = dependencies.downloader
         let linkedContent = dependencies.linkedContent
         let runner: @Sendable (MoodleSite) -> any SyncRunner = { site in
@@ -413,6 +478,24 @@ private enum MirroredValue: CaseIterable {
         case .renamingCourseID: .renamingCourseID(state.renamingCourseID)
         case .courseRenameErrors: .courseRenameErrors(state.courseRenameErrors)
         }
+    }
+}
+
+/// What the app gives the agent command line to reach the user: the confirmation dialog and the
+/// browser.
+@MainActor final class AgentConfirmations {
+    var dialog: AgentEnrolmentDialog?
+    var openPage: @MainActor (URL) -> Bool = { NSWorkspace.shared.open($0) }
+}
+
+/// The one `AgentCLI`, set on the main actor and read by the engine's event delivery.
+private final class AgentCLIReference: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: AgentCLI?
+
+    var cli: AgentCLI? {
+        get { lock.withLock { value } }
+        set { lock.withLock { value = newValue } }
     }
 }
 

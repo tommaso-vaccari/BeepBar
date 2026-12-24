@@ -10,12 +10,15 @@
   ./scripts/ci-local.ps1 -Arch arm64     # = "Windows Core arm64"
   ./scripts/ci-local.ps1 -Fast           # build + Core tests only, no DLL / C ABI / tray smokes
 
+  ./scripts/ci-local.ps1 -BuildOnly      # compile tests and DLL, run nothing (CI cache on push to dev)
+
   See docs/ci.md.
 #>
 #Requires -Version 7.4
 param(
     [ValidateSet('x64', 'arm64')] [string] $Arch = 'x64',
-    [switch] $Fast
+    [switch] $Fast,
+    [switch] $BuildOnly
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -45,6 +48,11 @@ Write-Host '::endgroup::'
 # Parallel and serial passes: scripts/windows/test.ps1. No arm64 image has VS 2022, so there the STL
 # version gate is lifted for the C++ sources of swift-crypto (BoringSSL), which use almost no STL.
 $testFlags = @(if ($Arch -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' })
+if ($BuildOnly) {
+    Invoke-Step 'Build the Core tests' { swift build --build-tests @testFlags }
+    Invoke-Step 'Build the DLL' { swift build --product BeepbarCore @testFlags }
+    return
+}
 Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 'windows/test.ps1') @testFlags }
 if ($Fast -or $Arch -eq 'arm64') { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }

@@ -14,6 +14,8 @@ extension AgentCLI {
         case .searchCourses: log("courses search", ids: [], outcome: outcome)
         case .courseInfo(let id): log("courses info", ids: [String(id)], outcome: outcome)
         case .enrol(let id, let dryRun): log(dryRun ? "courses enrol dry-run" : "courses enrol", ids: [String(id)], outcome: outcome)
+        case .leaveCourse(let id, let dryRun): log(dryRun ? "courses leave dry-run" : "courses leave", ids: [String(id)], outcome: outcome)
+        case .joinedCourses: log("courses joined", ids: [], outcome: outcome)
         case .selectCourse(let id, let enabled, let dryRun):
             log("courses \(enabled ? "enable" : "disable")\(dryRun ? " dry-run" : "")", ids: [String(id)], outcome: outcome)
         case .materials(let request): log("materials", ids: request.courseIDs.map { String($0) }, outcome: outcome)
@@ -26,6 +28,8 @@ extension AgentCLI {
         case .settings: log("settings", ids: [], outcome: outcome)
         case .setSetting(let setting, let value, let dryRun):
             log(dryRun ? "settings set dry-run" : "settings set", ids: [setting.rawValue, value], outcome: outcome)
+        // A lesson added by its link has an id of its own, never the link.
+        case .playRecording(let id, _): log("recordings play", ids: [id], outcome: outcome)
         case .listConflicts: log("conflicts list", ids: [], outcome: outcome)
         case .keepBoth(let id, let dryRun):
             log(dryRun ? "conflicts resolve dry-run" : "conflicts resolve", ids: [PendingChoice.conflictID(id)], outcome: outcome)

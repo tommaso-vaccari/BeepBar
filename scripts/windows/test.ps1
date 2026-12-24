@@ -13,6 +13,8 @@ $ErrorActionPreference = 'Stop'
 $flags = $args
 Set-Location (Join-Path $PSScriptRoot '../..')
 
+# The parallel pass runs one test target at a time: the engine suites have time limits, and next to the
+# disk-heavy Core suites on a 4-core runner their tests waited minutes for a thread and ran past them.
 # The serial pass. A suite goes here only if it cannot overlap with others, with the reason:
 #  - BoundedScriptCallTests checks real time bounds (tens to hundreds of ms); in parallel, the
 #    4-core runners starve them and a 10-second "never reached" timeout fires first (arm64).
@@ -37,8 +39,11 @@ function Invoke-Pass([string] $Name, [string[]] $Arguments) {
 }
 
 Invoke-Swift build --build-tests
-$listed = @(Invoke-Swift test list --skip-build | Select-String '^Beepbar\w+Tests\.').Count
-$parallel = Invoke-Pass 'parallel' @('--skip', $serial)
+$names = @(Invoke-Swift test list --skip-build | Where-Object { $_ -match '^Beepbar\w+Tests\.' })
+$listed = $names.Count
+$targets = @($names | ForEach-Object { $_.Split('.')[0] } | Sort-Object -Unique)
+$parallel = 0
+foreach ($target in $targets) { $parallel += Invoke-Pass "parallel $target" @('--filter', "^$target\.", '--skip', $serial) }
 $alone = Invoke-Pass 'serial' @('--no-parallel', '--filter', $serial)
 if ($alone -eq 0 -or $parallel + $alone -ne $listed) {
     throw "Ran $parallel parallel + $alone serial tests, but the package lists $listed"

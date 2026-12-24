@@ -160,8 +160,11 @@ struct EngineSavedResultPortTests {
         held.open()
         await h.until { !$0.sync.isActive }
         await h.run(.cancelSync)
-        #expect(h.install.fakes.settings.value(h.summaryKey) == bytes)
-        #expect(h.install.fakes.settings.value(h.timeKey) == time)
+        // Losing the credential removes the saved result, as signing out does: the dropped run must not
+        // write one back.
+        let kept = invalidation == "cancel"
+        #expect(h.install.fakes.settings.value(h.summaryKey) == (kept ? bytes : nil))
+        #expect(h.install.fakes.settings.value(h.timeKey) == (kept ? time : nil))
         #expect(h.snapshot.notifications.items.isEmpty)
     }
 

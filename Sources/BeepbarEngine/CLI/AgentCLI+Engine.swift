@@ -3,10 +3,15 @@ import Foundation
 
 extension AgentCLI {
     /// The CLI of `engine`: its published state, its credential store and its clock. `database` is
-    /// the sync database the engine's root services use; it is only read.
+    /// the sync database the engine's root services use; it is only read. `downloadsFolder` is
+    /// where downloads go unless Settings says otherwise (`~/Downloads/BeepBar`), `logFile` the
+    /// local action log. `confirmationsChanged` is for a host that can ask the user to confirm an
+    /// enrolment (#602): it then reads `pendingEnrolment()`. Without it `courses enrol` is unavailable.
     public init(
-        engine: BeepbarEngine, database: SyncDatabase?,
-        moodle: @escaping @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) }
+        engine: BeepbarEngine, database: SyncDatabase?, downloadsFolder: URL, logFile: URL?,
+        moodle: @escaping @Sendable (MoodleSite) -> any AgentCLIMoodle = { WeBeepAPIClient(policy: $0.serverPolicy) },
+        downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) },
+        confirmationsChanged: (@Sendable () -> Void)? = nil
     ) {
         let settings = engine.platform.settings
         let credentials = engine.platform.credentials
@@ -25,15 +30,64 @@ extension AgentCLI {
                     language: snapshot.language,
                     isAllowed: settings.value(AgentCLI.allowedSettingsKey) == .bool(true),
                     siteID: MoodleSite.site(id: snapshot.settings.moodleSite).id,
-                    account: snapshot.account.state, accountEpoch: snapshot.account.accountEpoch, root: root)
+                    account: snapshot.account.state, accountEpoch: snapshot.account.accountEpoch, root: root,
+                    configuredRootPath: snapshot.settings.rootPath)
             },
             token: { try credentials.load() },
             now: { clock.now() },
             moodle: moodle,
             syncedFiles: { root in
                 guard let database else { return [:] }
-                return try await database.baselines(rootID: root.id).mapValues(\.relativePath)
+                return try await database.baselines(rootID: root.id)
             },
-            tokenRejected: { [weak engine] epoch in _ = engine?.submit(.expireCredential(epoch: epoch)) }))
+            registeredRoots: { try await database?.registeredRootPaths() ?? [] },
+            tokenRejected: { [weak engine] epoch in _ = engine?.submit(.expireCredential(epoch: epoch)) },
+            exportFolder: {
+                guard case .string(let path)? = settings.value(AgentCLI.exportFolderSettingsKey), !path.isEmpty else {
+                    return downloadsFolder
+                }
+                return URL(fileURLWithPath: path, isDirectory: true)
+            },
+            downloader: downloader,
+            loadUsage: {
+                guard case .data(let data)? = settings.value(AgentCLI.usageSettingsKey) else { return nil }
+                return data
+            },
+            saveUsage: {
+                settings.set(.data($0), for: AgentCLI.usageSettingsKey)
+                // A store that writes late must not lose a reservation to a quit.
+                settings.flush()
+            },
+            logFile: logFile,
+            selectCourse: { [weak engine] id, enabled, epoch, apply in
+                await engine?.agentSelectCourse(id, enabled: enabled, accountEpoch: epoch, apply: apply) ?? (.state, false)
+            },
+            enrolmentHost: confirmationsChanged.map { changed in
+                AgentCLIEnrolmentHost(
+                    api: { WeBeepAPIClient(policy: $0.serverPolicy) },
+                    sleep: { try await clock.sleep(until: $0) },
+                    confirmationsChanged: changed,
+                    enrolled: { [weak engine] in _ = engine?.submit(.refreshCourses) })
+            }))
+    }
+}
+
+extension BeepbarEngine {
+    /// `courses enable|disable` for the agent CLI: the rules of the menu (`setCourseEnabled`), with
+    /// an answer. `changed` says whether the selection differs from what was asked; with `apply`
+    /// false nothing is written.
+    func agentSelectCourse(_ id: Int64, enabled: Bool, accountEpoch: UInt64, apply: Bool) async -> (EngineStatus, changed: Bool) {
+        guard !state.isShutDown, state.account.accountEpoch == accountEpoch, state.courses.freshness == .current else {
+            return (.state, false)
+        }
+        guard let course = state.courses.courses.first(where: { $0.id == id }) else { return (.notFound, false) }
+        guard course.isEnabled != enabled else { return (.ok, false) }
+        if let refusal = selectionRefusal(id) { return (refusal, false) }
+        guard apply else { return (.ok, true) }
+        let outcome = setCourseEnabled(id, enabled: enabled)
+        if let rejection = outcome.rejection { return (rejection, false) }
+        publish([.courses] + outcome.extra, rejection: nil)
+        await awaitScopeWrites()
+        return (state.courses.renameErrors[id] == CourseMessages.saveSelectionFailed ? .io : .ok, true)
     }
 }

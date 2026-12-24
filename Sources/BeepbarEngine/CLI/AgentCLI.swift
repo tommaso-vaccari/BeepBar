@@ -38,14 +38,20 @@ public struct AgentCLIContext: Sendable, Equatable {
     public var accountEpoch: UInt64
     /// Nil without a folder, or while the engine has not authorised it for this account.
     public var root: AgentCLIRoot?
+    /// The sync folder chosen in the app, authorised or not: downloads stay outside it.
+    public var configuredRootPath: String?
 
-    public init(language: AppLanguage, isAllowed: Bool, siteID: String, account: AccountState, accountEpoch: UInt64, root: AgentCLIRoot?) {
+    public init(
+        language: AppLanguage, isAllowed: Bool, siteID: String, account: AccountState, accountEpoch: UInt64,
+        root: AgentCLIRoot?, configuredRootPath: String? = nil
+    ) {
         self.language = language
         self.isAllowed = isAllowed
         self.siteID = siteID
         self.account = account
         self.accountEpoch = accountEpoch
         self.root = root
+        self.configuredRootPath = configuredRootPath
     }
 }
 
@@ -55,24 +61,55 @@ public struct AgentCLIDependencies: Sendable {
     public var now: @Sendable () -> Date
     public var moodle: @Sendable (MoodleSite) -> any AgentCLIMoodle
     /// Where sync keeps each file of the root, by `RemoteFileCandidate.id`.
-    public var syncedFiles: @Sendable (AgentCLIRoot) async throws -> [String: RelativePath]
+    public var syncedFiles: @Sendable (AgentCLIRoot) async throws -> [String: Baseline]
+    /// Every folder the sync database has ever registered.
+    public var registeredRoots: @Sendable () async throws -> [String]
     /// Moodle refused the token; the epoch is the one it was read under.
     public var tokenRejected: @Sendable (UInt64) -> Void
+    /// Where downloads go: the folder chosen in Settings, else the host's default.
+    public var exportFolder: @Sendable () -> URL
+    public var downloader: @Sendable (MoodleSite) -> RemoteDownloader
+    /// The bytes downloaded in the last day, as the CLI itself wrote them.
+    public var loadUsage: @Sendable () -> Data?
+    public var saveUsage: @Sendable (Data) -> Void
+    /// `nil`: nothing is logged.
+    public var logFile: URL?
+    /// Changes one course's selection by the rules of the menu, or with the last argument false
+    /// only says what would happen. The third is the account epoch the request belongs to.
+    public var selectCourse: @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool)
+    /// `nil`: the host cannot ask the user, so nothing can enrol (#602).
+    public var enrolmentHost: AgentCLIEnrolmentHost?
 
     public init(
         context: @escaping @Sendable () -> AgentCLIContext,
         token: @escaping @Sendable () throws -> String?,
         now: @escaping @Sendable () -> Date,
         moodle: @escaping @Sendable (MoodleSite) -> any AgentCLIMoodle,
-        syncedFiles: @escaping @Sendable (AgentCLIRoot) async throws -> [String: RelativePath],
-        tokenRejected: @escaping @Sendable (UInt64) -> Void
+        syncedFiles: @escaping @Sendable (AgentCLIRoot) async throws -> [String: Baseline],
+        registeredRoots: @escaping @Sendable () async throws -> [String],
+        tokenRejected: @escaping @Sendable (UInt64) -> Void,
+        exportFolder: @escaping @Sendable () -> URL,
+        downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader,
+        loadUsage: @escaping @Sendable () -> Data?,
+        saveUsage: @escaping @Sendable (Data) -> Void,
+        logFile: URL?,
+        selectCourse: @escaping @Sendable (Int64, Bool, UInt64, Bool) async -> (EngineStatus, changed: Bool),
+        enrolmentHost: AgentCLIEnrolmentHost?
     ) {
         self.context = context
         self.token = token
         self.now = now
         self.moodle = moodle
         self.syncedFiles = syncedFiles
+        self.registeredRoots = registeredRoots
         self.tokenRejected = tokenRejected
+        self.exportFolder = exportFolder
+        self.downloader = downloader
+        self.loadUsage = loadUsage
+        self.saveUsage = saveUsage
+        self.logFile = logFile
+        self.selectCourse = selectCourse
+        self.enrolmentHost = enrolmentHost
     }
 }
 
@@ -80,7 +117,7 @@ public struct AgentCLIDependencies: Sendable {
 /// answer is kept in memory for `cacheLifetime`, for the account and site it was read for only.
 public actor AgentCLI {
     /// Settings key of "Allow agents"; absent means off.
-    public static let allowedSettingsKey = EngineSettings.Key.prefix + "agent-access.v1"
+    public static let allowedSettingsKey = EngineSettings.Key.agentAccess
     /// Long enough for a listing over more courses than one minute of requests can read to finish
     /// on a second try.
     static let cacheLifetime: TimeInterval = 300
@@ -88,45 +125,74 @@ public actor AgentCLI {
     /// Bound on the listed rows kept, over every cached course.
     static let cachedRowsCapacity = 20_000
 
-    private struct Scope: Equatable {
+    struct Scope: Equatable {
         var siteID: String
         var accountEpoch: UInt64
     }
 
-    private struct Session {
+    struct Session {
         let scope: Scope
         let context: AgentCLIContext
         let token: String
         let api: any AgentCLIMoodle
     }
 
-    private enum Key: Hashable {
+    enum Key: Hashable {
         case userID
         case enrolled
         case search(String, page: Int)
         case course(Int64)
         case enrolment(Int64)
         case selfEnrolment(Int64)
-        case rows(Int64)
+        case listing(Int64)
     }
 
-    private struct Entry {
+    /// One course as listed, with what a download needs for each of its files.
+    struct Listing: Sendable {
+        let rows: [MaterialRow]
+        /// By `RemoteFileCandidate.id`.
+        let files: [String: RemoteFileCandidate]
+
+        init(courseID: Int64, contents: RemoteCourseContents) {
+            rows = MaterialCatalog.rows(courseID: courseID, contents: contents)
+            let all = contents.sections.flatMap { $0.modules.flatMap(\.files) } + contents.pageFiles
+            files = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    struct Entry {
         let value: any Sendable
         let fetchedAt: Date
         /// Rows held, for `cachedRowsCapacity`; 0 for anything else.
         let weight: Int
     }
 
-    private let dependencies: AgentCLIDependencies
-    private var scope: Scope?
+    let dependencies: AgentCLIDependencies
+    var scope: Scope?
+    /// Download operations of this account, oldest first.
+    var operations: [DownloadOperation] = []
     private var api: (any AgentCLIMoodle)?
-    private var cache: [Key: Entry] = [:]
-    private var throttle = AgentCLIThrottle()
+    var cache: [Key: Entry] = [:]
+    var throttle = AgentCLIThrottle()
+    /// Enrolments asked in this run of the app, oldest first.
+    var enrolments: [Enrolment] = []
+    /// When a confirmation was asked, over the last hour, whatever the account.
+    var confirmationsAsked: [Date] = []
+    /// Set by `shutdown()`. Checked right before anything that outlives its command is started.
+    private(set) var isShutDown = false
     private var isRequesting = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
     public init(dependencies: AgentCLIDependencies) {
         self.dependencies = dependencies
+    }
+
+    /// The engine is going: downloads stop and pending dialogs are cancelled. For good: a command
+    /// still on the actor, or one that arrives later, starts nothing.
+    package func shutdown() {
+        isShutDown = true
+        dropOperations()
+        dropEnrolments()
     }
 
     /// `argvJSON` is a JSON array of strings, the arguments after the program name.
@@ -139,10 +205,11 @@ public actor AgentCLI {
         let context = dependencies.context()
         var session: Session?
         do {
+            guard !isShutDown else { throw AgentCLIError.cancelled }
             let command = try AgentCLICommand(arguments)
             guard context.isAllowed else { throw AgentCLIError.agentAccessDisabled }
-            // Until the app can ask the user (#602) no enrolment is possible, whatever the account.
-            if case .enrol = command { throw AgentCLIError.enrolmentUnavailable }
+            // Where the app cannot ask the user (#602) no enrolment is possible, whatever the account.
+            if case .enrol = command, dependencies.enrolmentHost == nil { throw AgentCLIError.enrolmentUnavailable }
             let current = try open(context)
             session = current
             let response: AgentCLIResponse
@@ -150,9 +217,14 @@ public actor AgentCLI {
             case .searchCourses(let text, let paging): response = try await searchCourses(text, paging: paging, in: current)
             case .courseInfo(let id): response = try await courseInfo(id, in: current)
             case .materials(let request): response = try await materials(request, in: current)
-            case .enrol: throw AgentCLIError.enrolmentUnavailable
+            case .download(let request): response = try await download(request, in: current)
+            case .operations(let id, let wait): response = try await operationReport(id: id, wait: wait)
+            case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)
+            case .selectCourse(let id, let enabled, let dryRun):
+                response = try await selectCourse(id, enabled: enabled, dryRun: dryRun, in: current)
             }
             try requireCurrent(current)
+            log(command, outcome: "exit \(response.exitCode)", context: context)
             return response
         } catch {
             var failure = AgentCLIError(error)
@@ -161,23 +233,38 @@ public actor AgentCLI {
                 if scope(of: dependencies.context()) != session.scope { failure = .stateChanged }
                 else if failure == .signInExpired { dependencies.tokenRejected(session.scope.accountEpoch) }
             }
+            if let command = try? AgentCLICommand(arguments) { log(command, outcome: failure.code, context: context) }
             return .failure(failure, language: context.language)
         }
     }
 
+    /// The host forwards each `.account` event of the engine here, so that a sign-out or another account
+    /// stops the download in transfer at once instead of at the next file or command (#662). Events that
+    /// leave the account and site as they were change nothing.
+    package func accountChanged() {
+        // Before the first command there is nothing to stop.
+        if scope != nil { move(to: scope(of: dependencies.context())) }
+    }
+
     // MARK: Session
 
-    private func scope(of context: AgentCLIContext) -> Scope {
+    func scope(of context: AgentCLIContext) -> Scope {
         Scope(siteID: context.siteID, accountEpoch: context.accountEpoch)
+    }
+
+    /// Nothing asked for another account or site stays: what was cached, downloading or waiting for the user.
+    private func move(to next: Scope) {
+        guard scope != next else { return }
+        scope = next
+        cache = [:]
+        api = nil
+        dropOperations()
+        dropEnrolments()
     }
 
     private func open(_ context: AgentCLIContext) throws -> Session {
         let next = scope(of: context)
-        if scope != next {
-            scope = next
-            cache = [:]
-            api = nil
-        }
+        move(to: next)
         guard context.account == .connected else {
             cache = [:]
             throw AgentCLIError.signInExpired
@@ -190,7 +277,7 @@ public actor AgentCLI {
         return Session(scope: next, context: context, token: token, api: client)
     }
 
-    private func requireCurrent(_ session: Session) throws {
+    func requireCurrent(_ session: Session) throws {
         let context = dependencies.context()
         guard scope(of: context) == session.scope, context.account == .connected, context.isAllowed else {
             throw AgentCLIError.stateChanged
@@ -201,7 +288,7 @@ public actor AgentCLI {
 
     /// The cached answer, or one request for it. Requests wait their turn, and a command that waited
     /// takes what the one before it fetched.
-    private func fetch<Value: Sendable>(
+    func fetch<Value: Sendable>(
         _ key: Key, in session: Session, refresh: Bool = false, weight: (Value) -> Int = { _ in 0 },
         _ load: @Sendable (any AgentCLIMoodle, String) async throws -> Value
     ) async throws -> (value: Value, fetchedAt: Date) {
@@ -211,6 +298,7 @@ public actor AgentCLI {
         if !refresh, let hit: (Value, Date) = cached(key, in: session) { return hit }
         try Task.checkCancellation()
         try requireCurrent(session)
+        guard !isShutDown else { throw AgentCLIError.cancelled }
         try throttle.record(at: dependencies.now())
         let value = try await load(session.api, session.token)
         try requireCurrent(session)
@@ -243,7 +331,7 @@ public actor AgentCLI {
         }
     }
 
-    private func acquire() async {
+    func acquire() async {
         if !isRequesting {
             isRequesting = true
             return
@@ -251,14 +339,14 @@ public actor AgentCLI {
         await withCheckedContinuation { waiting.append($0) }
     }
 
-    private func release() {
+    func release() {
         if waiting.isEmpty { isRequesting = false }
         else { waiting.removeFirst().resume() }
     }
 
     // MARK: Commands
 
-    private func enrolledCourses(in session: Session, refresh: Bool = false) async throws -> (value: [RemoteCourseSummary], fetchedAt: Date) {
+    func enrolledCourses(in session: Session, refresh: Bool = false) async throws -> (value: [RemoteCourseSummary], fetchedAt: Date) {
         // The user id cannot change under one sign-in, so `--refresh` does not ask for it again.
         let user = try await fetch(.userID, in: session) { try await $0.validateToken($1).userID }.value
         return try await fetch(.enrolled, in: session, refresh: refresh) { try await $0.fetchCourses(userID: user, token: $1) }
@@ -295,10 +383,15 @@ public actor AgentCLI {
     /// Self enrolment instances asked for their details; a course has one or two.
     private static let maximumEnrolmentDetails = 5
 
-    private func courseInfo(_ id: Int64, in session: Session) async throws -> AgentCLIResponse {
+    /// The course, which Moodle may hide from the user.
+    func discoveredCourse(_ id: Int64, in session: Session) async throws -> (value: DiscoveredCourse, fetchedAt: Date) {
         let course = try await fetch(.course(id), in: session) { try await $0.fetchCourses(ids: [id], token: $1) }
         guard let found = course.value.first(where: { $0.id == id }) else { throw AgentCLIError.notFound }
-        let enrolled = try await enrolledCourses(in: session).value.contains { $0.id == id }
+        return (found, course.fetchedAt)
+    }
+
+    /// The course's enrolment methods, the self enrolment ones with whether they ask for a key.
+    func enrolmentDetails(_ id: Int64, in session: Session) async throws -> (value: [EnrolmentDetail], fetchedAt: Date) {
         let methods = try await fetch(.enrolment(id), in: session) { api, token in
             try await api.fetchEnrolmentMethods(courseID: id, token: token).map { EnrolmentDetail(method: $0, keyRequired: nil) }
         }
@@ -315,13 +408,43 @@ public actor AgentCLI {
                 // The method is listed; whether it takes a key stays unknown (`null`).
             }
         }
-        var fields = Self.fields(found, enrolled: enrolled)
+        return (details, methods.fetchedAt)
+    }
+
+    private func courseInfo(_ id: Int64, in session: Session) async throws -> AgentCLIResponse {
+        let course = try await discoveredCourse(id, in: session)
+        let enrolled = try await enrolledCourses(in: session).value.contains { $0.id == id }
+        let details = try await enrolmentDetails(id, in: session)
+        var fields = Self.fields(course.value, enrolled: enrolled)
         fields["url"] = MoodleSite.site(id: session.scope.siteID).baseURL.appending(path: "course/view.php").absoluteString + "?id=\(id)"
         return .success([
             "course": fields,
-            "enrolment": details.map(Self.fields),
-            "fetchedAt": Self.text(min(course.fetchedAt, methods.fetchedAt)),
+            "enrolment": details.value.map(Self.fields),
+            "fetchedAt": Self.text(min(course.fetchedAt, details.fetchedAt)),
         ])
+    }
+
+    func listing(_ courseID: Int64, in session: Session, refresh: Bool = false) async throws -> (value: Listing, fetchedAt: Date) {
+        try await fetch(.listing(courseID), in: session, refresh: refresh, weight: { $0.rows.count }) {
+            Listing(courseID: courseID, contents: try await $0.fetchContents(courseID: courseID, token: $1))
+        }
+    }
+
+    private func selectCourse(_ id: Int64, enabled: Bool, dryRun: Bool, in session: Session) async throws -> AgentCLIResponse {
+        let (status, changed) = await dependencies.selectCourse(id, enabled, session.scope.accountEpoch, !dryRun)
+        switch status {
+        case .ok: break
+        case .notFound: throw AgentCLIError.notEnrolled
+        case .busy: throw AgentCLIError.busy
+        case .io: throw AgentCLIError.saveFailed
+        default: throw AgentCLIError.notReady
+        }
+        var payload: [String: Any] = ["courseId": String(id), "enabled": enabled, "changed": changed]
+        if dryRun {
+            payload["dryRun"] = true
+            payload["confirmationRequired"] = false
+        }
+        return .success(payload)
     }
 
     private func materials(_ request: AgentCLIMaterialsRequest, in session: Session) async throws -> AgentCLIResponse {
@@ -333,10 +456,8 @@ public actor AgentCLI {
         var rows: [MaterialRow] = []
         var fetchedAt = ids.isEmpty ? enrolled.fetchedAt : Date.distantFuture
         for id in ids.sorted() {
-            let course = try await fetch(.rows(id), in: session, refresh: request.refresh, weight: { $0.count }) {
-                MaterialCatalog.rows(courseID: id, contents: try await $0.fetchContents(courseID: id, token: $1))
-            }
-            rows += course.value
+            let course = try await listing(id, in: session, refresh: request.refresh)
+            rows += course.value.rows
             fetchedAt = min(fetchedAt, course.fetchedAt)
         }
         let page = MaterialSearch.search(rows, query: request.query)
@@ -359,7 +480,7 @@ public actor AgentCLI {
         let folder = URL(fileURLWithPath: root.path, isDirectory: true)
         var paths: [String: String] = [:]
         for row in rows where !row.isAmbiguous {
-            guard let remoteID = row.remoteID, let relative = synced[remoteID] else { continue }
+            guard let remoteID = row.remoteID, let relative = synced[remoteID]?.relativePath else { continue }
             let path = folder.appendingPathComponent(relative.value).path
             if FileManager.default.fileExists(atPath: path) { paths[row.id] = path }
         }
@@ -368,12 +489,12 @@ public actor AgentCLI {
 
     // MARK: Output
 
-    private struct EnrolmentDetail: Sendable {
+    struct EnrolmentDetail: Sendable {
         let method: EnrolmentMethod
         var keyRequired: Bool?
     }
 
-    private static func text(_ date: Date) -> String { date.ISO8601Format() }
+    static func text(_ date: Date) -> String { date.ISO8601Format() }
 
     private static func fields(_ course: DiscoveredCourse, enrolled: Bool) -> [String: Any] {
         var fields: [String: Any] = [

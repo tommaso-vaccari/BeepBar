@@ -136,12 +136,15 @@ struct EngineAccountInfoTests {
 
         _ = engine.submit(login("B"))
         for await started in fakes.validator.started where started == "B" { break }
+        // The request can start before the snapshot that says so is published.
+        await until(engine, recorder) { $0.account.isAuthenticating }
         let validating = engine.snapshot().account
         #expect(validating.isAuthenticating && validating.userID == 1 && validating.displayName == "Ada")
 
         fakes.validator.release("B")
         await until(engine, recorder) { $0.account.userID == 2 }
         #expect(engine.snapshot().account.displayName == next && engine.snapshot().account.availableFunctions == ["b"])
+        _ = await engine.state.generation  // the last snapshot is visible an instant before it is recorded here
         for account in published.all.map(\.account) where account.userID == 2 {
             #expect(account.displayName == next && account.availableFunctions == ["b"])
         }
@@ -257,6 +260,7 @@ struct EngineAccountInfoTests {
         // A second sign-in while the first validates: still authenticating, nothing else moves.
         _ = engine.submit(login("B"))
         await until(engine, recorder) { $0.signIn.attempts == 4 }
+        _ = await engine.state.generation  // the last snapshot is visible an instant before it is recorded here
         #expect(announced.all.map(\.signIn.attempts) == [1, 2, 3, 4])
         fakes.validator.release("A")
         fakes.validator.release("B")
@@ -287,6 +291,7 @@ struct EngineAccountInfoTests {
         await until(engine, recorder) { $0.generation > generation && !$0.courses.isLoading }
         #expect(engine.snapshot().account.userID == 7)
         #expect(engine.snapshot().account.displayName == nil && engine.snapshot().account.availableFunctions.isEmpty)
+        _ = await engine.state.generation  // the last snapshot is visible an instant before it is recorded here
         for account in published.all.map(\.account) where account.userID == 7 {
             #expect(account.displayName == nil || account.displayName == "Tom")
         }

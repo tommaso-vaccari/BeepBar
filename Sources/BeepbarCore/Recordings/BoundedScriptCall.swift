@@ -79,10 +79,13 @@ public final class BoundedScriptCall<Answer: Sendable & Equatable>: Sendable {
 
     /// Returns the first signal, waiting at most `timeout` for it. Cancelling the awaiting task
     /// ends the wait with `.interrupted` right away. Called once per call.
-    public func wait(timeout: Duration) async -> Outcome {
+    ///
+    /// `sleep` is the clock behind the bound: a caller with its own (the engine) passes it.
+    public func wait(timeout: Duration,
+                     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async -> Outcome {
         let timer = Task { [weak self] in
             // A cancelled sleep must not count as a timeout: the call ended some other way.
-            do { try await Task.sleep(for: timeout) } catch { return }
+            do { try await sleep(timeout) } catch { return }
             self?.settle(.timedOut)
         }
         defer { timer.cancel() }

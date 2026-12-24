@@ -67,6 +67,12 @@ struct CourseRuntime {
     var renameSerial: UInt64 = 0
     var restoreAttemptEpoch: UInt64?
     var rootTask: Task<Void, Never>?
+    /// The running adoption was asked by a command and still counts in `rootChange`.
+    var holdsRootChange = false
+    /// The last `.loadSavedCourses`.
+    var savedListTask: Task<Void, Never>?
+    /// Test seam: called when the shutdown starts waiting for what was already accepted.
+    var onShutdownWait: (@Sendable () -> Void)?
     var renameTask: Task<Void, Never>?
     /// The refresh in flight, so a run (#457) can wait for the list it needs.
     var refreshTask: Task<Void, Never>?
@@ -77,6 +83,8 @@ struct CourseRuntime {
     var beforeScopeRestore: (@Sendable () -> Void)?
     /// A root is being adopted and its records restored: course changes wait (`.busy`).
     var adoptingRoot = false
+    /// Why the folder's saved names could not be read at the last attempt to open it.
+    var namesError: (any Error)?
     /// The network-return watch of a course list that failed for the connection (#168).
     var watch: NetworkWatch?
     /// Scope writes run one after another through this task, so a just-ticked course's scope is in
@@ -124,6 +132,11 @@ enum CourseMessages {
 }
 
 extension BeepbarEngine {
+    /// Why the last course refresh that started failed; nil when it succeeded, is running, or none
+    /// started. For a host that runs its own sync and needs the kind of failure, not only
+    /// `courses.loadError`'s text. A refused or dropped refresh leaves it as it was.
+    public var lastCourseRefreshError: (any Error)? { courseRuntime.lastRefreshError }
+
     var courseSite: MoodleSite { MoodleSite.site(id: state.settings.moodleSite) }
 
     var courseStamp: CourseStamp {
@@ -183,7 +196,9 @@ extension BeepbarEngine {
         let known = validatedIdentity.map { Int($0.owner.userID) }
         let stamp = courseStamp
         let api = factory(courseSite)
-        courseRuntime.refreshTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.refreshTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             let result: Result<(userID: Int, info: WeBeepSiteInfo?, courses: [RemoteCourseSummary]), any Error>
             do {
                 let info: WeBeepSiteInfo?
@@ -225,6 +240,8 @@ extension BeepbarEngine {
             stopCourseWatch()
             let selection: Bool
             do {
+                // A list is not confirmed over folder names that exist and cannot be read.
+                if rootAuthorization.isUnavailable, let error = courseRuntime.namesError { throw error }
                 selection = try await restoreScopes(for: fetched.courses, stamp: stamp)
             } catch {
                 guard serial == courseRuntime.refreshSerial, isCurrent(stamp) else { return }
@@ -247,6 +264,7 @@ extension BeepbarEngine {
             state.courses.freshness = .current
             state.courses.isLoading = false
             state.courses.loadError = nil
+            courseListConfirmed()
             rebuildCourseSnapshot()
             if state.account.state == .expired {
                 // Moodle accepted the token again.
@@ -290,6 +308,8 @@ extension BeepbarEngine {
                 replayMissedChange(.courses)
             } else if !forRun {
                 startCourseWatch()
+            } else if listVisibility.visible {
+                listVisibility.wantsRefresh = true
             }
         }
         events.append(.courses)
@@ -301,13 +321,22 @@ extension BeepbarEngine {
     /// changed (generated names only), refreshes stored names, creates the records of a root that has
     /// none, and narrows the selection. Returns whether the selection setting changed. Folders reach
     /// `courseRuntime.folders` only if `stamp` still holds afterwards.
-    func restoreScopes(for courses: [RemoteCourseSummary], stamp: CourseStamp) async throws -> Bool {
+    func restoreScopes(
+        for courses: [RemoteCourseSummary], stamp: CourseStamp, root: (id: UUID, path: String)? = nil
+    ) async throws -> Bool {
         courseRuntime.beforeScopeRestore?()
         await courseRuntime.scopeWriteTask?.value
         guard isCurrent(stamp) else { return false }
-        guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else { return false }
+        // `root` is the folder `openRoot` is about to grant.
+        guard let store = platform.courseScopes, let (rootID, rootPath) = root ?? authorizedRoot else { return false }
         let scopes = try await store.scopes(rootID: rootID)
         guard isCurrent(stamp) else { return false }
+        // Unfinished local work: the records are only read until recovery has settled it.
+        if state.courses.recoveryBlocked {
+            courseRuntime.folders = Dictionary(
+                scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
+            return false
+        }
         let remoteIDs = Set(courses.map(\.id))
         let scopesByCourse = Dictionary(scopes.map { ($0.courseID, $0) }, uniquingKeysWith: { first, _ in first })
         let defaults = CourseFolders.defaultFolders(
@@ -372,7 +401,9 @@ extension BeepbarEngine {
     func enqueueCourseListIO<Value: Sendable>(_ work: @escaping @Sendable (CourseListSnapshotStore) async -> Value) -> Task<Value, Never>? {
         guard let store = platform.courseListCache else { return nil }
         let previous = courseRuntime.listIO
-        let task = Task { () -> Value in
+        intake.beginWork()
+        let task = Task { [intake] () -> Value in
+            defer { intake.endWork() }
             await previous?.value
             return await work(store)
         }
@@ -386,6 +417,7 @@ extension BeepbarEngine {
     /// Resolves once the start-up restore and every saved-list operation it issued have finished.
     func settleLaunch() async {
         await launchBox.get()?.value
+        await courseRuntime.savedListTask?.value
         await settleCourseListIO()
     }
 
@@ -406,9 +438,15 @@ extension BeepbarEngine {
 
     /// The account goes (sign-out, a new sign-in, the stored credential gone): the list and its saved
     /// copy go with it, and a refresh, restore or save still running for it is dropped. The caller
-    /// has already bumped the account epoch.
-    func forgetCourses() {
+    /// has already bumped the account epoch. `keepingSavedSyncResults` is a new sign-in to the same account:
+    /// the saved results stay. What is on screen always goes; `restoreSyncResult` shows a saved one again
+    /// once the folder is authorized for the account.
+    func forgetCourses(keepingSavedSyncResults: Bool = false) {
         stopCourseWatch()
+        listVisibility.wantsRefresh = false
+        listVisibility.replacementDue = false
+        listVisibility.askedByHost = false
+        listVisibility.confirmation = nil
         courseRuntime.refreshSerial += 1
         courseRuntime.list = []
         courseRuntime.folders = [:]
@@ -426,7 +464,7 @@ extension BeepbarEngine {
         retireOrganize()
         closeModuleFolders()
         dropSyncResult()
-        clearSavedSyncResults()
+        if !keepingSavedSyncResults { clearSavedSyncResults() }
         let epoch = Int(state.account.accountEpoch)
         let log = platform.log
         _ = enqueueCourseListIO { store in
@@ -436,18 +474,28 @@ extension BeepbarEngine {
         }
     }
 
-    /// Local work at start, never the network: ages out an expired file, deletes the list of an
-    /// account that is gone, or shows the saved list. The restore happens before any refresh, so the
-    /// list is on screen without waiting for Moodle (#98).
+    /// Local work at start, never the network: ages out an expired file and deletes the list of an
+    /// account that is gone. Showing the saved list waits for the host
+    /// (`.loadSavedCourses`, `.setCourseListVisible`).
     func launchCourses() async {
         guard platform.courseListCache != nil else { return }
         let now = platform.clock.now()
         _ = enqueueCourseListIO { store in _ = await store.removeIfExpired(now: now) }
-        if state.account.state == .notConnected {
+        if state.account.state == .notConnected, !credentialUnreadable {
             let epoch = Int(state.account.accountEpoch)
             _ = enqueueCourseListIO { store in try? await store.delete(retiringEpochsBelow: epoch) }
-        } else {
-            await restoreSavedCourseList()
+        }
+    }
+
+    /// The saved list, asked for by `.loadSavedCourses` or by the list becoming visible. Not awaited:
+    /// the commands behind it must be able to make the read stale.
+    func readSavedCourseList() {
+        let previous = courseRuntime.savedListTask
+        intake.beginWork()
+        courseRuntime.savedListTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            await previous?.value
+            await self?.restoreSavedCourseList()
         }
     }
 
@@ -477,18 +525,26 @@ extension BeepbarEngine {
         if let store = platform.courseScopes,
            let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity),
            verified.siteID == stamp.site, verified.fingerprint == identity.credential,
-           let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID),
-           (try? await store.rootOwner(rootID: rootID)) == owner {
-            // Without the database's folders the list would show names it does not have: nothing then.
-            guard let read = try? await store.scopes(rootID: rootID) else { return }
-            scopes = read
+           let owner = SyncRootOwner(siteID: verified.siteID, userID: verified.userID) {
+            // Without the database the list would show folder names it does not have: nothing then,
+            // and the next time the host asks it is read again.
+            await awaitScopeWrites()
+            do {
+                if try await store.rootOwner(rootID: rootID) == owner { scopes = try await store.scopes(rootID: rootID) }
+            } catch {
+                platform.log.log(.error, "saved course list folders not read errorType=\(String(reflecting: type(of: error)))")
+                if courseRuntime.restoreAttemptEpoch == stamp.account { courseRuntime.restoreAttemptEpoch = nil }
+                return
+            }
         }
         guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return }
         let saved = Dictionary(scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
         let summaries = snapshot.summaries
         let defaults = CourseFolders.defaultFolders(for: summaries, saved: saved)
         for course in summaries {
-            courseRuntime.folders[course.id] = saved[course.id] ?? defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
+            // A folder opened meanwhile has already put its names there.
+            courseRuntime.folders[course.id] = saved[course.id] ?? courseRuntime.folders[course.id]
+                ?? defaults[course.id] ?? LocalPathPolicy.defaultCourseFolder(course.displayName)
         }
         courseRuntime.list = CourseFolders.orderedForDisplay(summaries, enabledCourseIDs: state.settings.enabledCourses)
         state.courses.freshness = .saved(snapshot.savedAt)
@@ -502,5 +558,6 @@ extension BeepbarEngine {
 }
 
 extension BeepbarEngine {
+    func setOnShutdownWait(_ tap: (@Sendable () -> Void)?) { courseRuntime.onShutdownWait = tap }
     func setBeforeScopeRestore(_ tap: (@Sendable () -> Void)?) { courseRuntime.beforeScopeRestore = tap }
 }

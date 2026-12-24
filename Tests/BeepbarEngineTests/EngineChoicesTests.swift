@@ -127,9 +127,9 @@ struct EngineChoicesTests {
         let h = try await RunHarness.make()
         defer { h.remove() }
         await seed(h, [Self.conflict(Self.conflictA)])
-        #expect(h.tap.count(.choices) == 1)
+        #expect(await h.eventCount(.choices) == 1)
         await h.runToEnd(ends: 2)
-        #expect(h.tap.count(.choices) == 1, "the same list announced again")
+        #expect(await h.eventCount(.choices) == 1, "the same list announced again")
         let gate = PlainGate()
         h.runner.holdResolve(gate)
         let id = PendingChoice.conflictID(Self.conflictA)
@@ -171,7 +171,7 @@ struct EngineChoicesTests {
         #expect(h.phase == .conflicts(1, nil))
 
         #expect(await h.run(.resolveChoice(choiceID: choice.id, option: 0)) == .ok)
-        await h.engine.choiceRuntime.task?.value
+        await h.until { $0.sync.phase == .readyUnchecked }
         #expect(h.snapshot.choices.items.isEmpty)
         #expect(h.phase == .readyUnchecked)
     }
@@ -243,11 +243,11 @@ struct EngineChoicesTests {
         let h = try await RunHarness.make(withAccess: true)
         defer { h.remove() }
         await seed(h, [Self.conflict(Self.conflictA)])
-        let before = h.tap.count(.choices)
+        let before = await h.eventCount(.choices)
         #expect(h.engine.submit(.signOut) == .ok)
         await h.until { $0.account.state == .notConnected }
         #expect(h.snapshot.choices == ChoicesSnapshot())
-        #expect(h.tap.count(.choices) == before + 1, "the purge was not announced")
+        #expect(await h.eventCount(.choices) == before + 1, "the purge was not announced")
         #expect(h.engine.submit(.resolveChoice(choiceID: PendingChoice.conflictID(Self.conflictA), option: 0)) == .notSignedIn)
 
         // Another user never sees them; the folder's owner gets them back (#581).
@@ -313,9 +313,9 @@ struct EngineChoicesTests {
 
     // MARK: Reloads without a completed run (#459 review)
 
-    private func signIn(_ h: RunHarness) {
-        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: 1)))
-        h.install.api.answer("NEW", userID: 1, .success([remoteCourse(1, "Analisi")]))
+    private func signIn(_ h: RunHarness, user: Int = 1) {
+        h.install.fakes.validator.answer("NEW", .success(FakeAccountValidator.info(userID: user)))
+        h.install.api.answer("NEW", userID: user, .success([remoteCourse(1, "Analisi")]))
         #expect(h.engine.submit(.completeLogin(callbackURL: callback("NEW"), cookies: [])) == .ok)
     }
 
@@ -339,7 +339,13 @@ struct EngineChoicesTests {
         for await _ in h.runner.resolveHeld { break }
         let epoch = h.snapshot.account.accountEpoch
         signIn(h)
-        await h.until { $0.account.accountEpoch > epoch }
+        // The new sign-in is through and the folder is open again, with the old resolution still held.
+        await h.until { $0.account.accountEpoch > epoch && $0.root.state == .authorized }
+        for _ in 0..<100 {
+            await h.engine.awaitScopeWrites()
+            await Task.yield()
+        }
+        #expect(h.snapshot.choices.items.isEmpty, "nothing is read while the old resolution runs")
         gate.open()
         await h.until { !$0.choices.items.isEmpty }
         #expect(h.snapshot.choices.items == [Self.conflict(Self.conflictB, "AMSC/b.pdf")])
@@ -538,7 +544,7 @@ struct EngineChoicesTests {
         await h.runToEnd(ends: 1)
         #expect(h.snapshot.sync.summary != nil)
         let epoch = h.snapshot.account.accountEpoch
-        signIn(h)
+        signIn(h, user: 2)
         await h.until { $0.account.accountEpoch > epoch }
         #expect(h.phase == .readyUnchecked)
     }
@@ -636,6 +642,28 @@ struct EngineChoicesTests {
         #expect(h.snapshot.courses.courses.first { $0.id == 1 }?.folder == "Renamed", "the recovered folder is published before the block lifts")
         #expect(h.runner.recoverCount == 2)
         #expect(h.engine.submit(.retryRecovery) == .state)
+    }
+
+    /// The snapshot says the recovery is over before the saved result is read: a sync started in
+    /// that moment runs, it is not refused as busy.
+    @Test func aSyncStartsWhileTheResultIsStillReadAfterARecovery() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await block(h)
+        let gate = PlainGate()
+        h.runner.holdPendingChoices(gate)
+        #expect(await h.run(.retryRecovery) == .ok)
+        await h.until { !$0.choices.isRecovering && !$0.courses.recoveryBlocked }
+        for await _ in h.runner.pendingHeld { break }
+        h.runner.holdPendingChoices(nil)
+        h.runner.script { _, _ in FakeSyncRunner.progress(added: 1) }
+        let refused = h.snapshot.lastRejection
+        #expect(await h.run(.startSync(.all)) == .ok)
+        #expect(h.snapshot.lastRejection == refused, "the sync was refused")
+        #expect(h.snapshot.sync.isActive || h.snapshot.sync.recentRuns.count == 2)
+        gate.open()
+        await h.until { !$0.sync.isActive }
+        #expect(h.snapshot.sync.recentRuns.count == 2)
     }
 
     @Test func abandoningModuleMovesNeedsThemPendingAndRecoversAfterwards() async throws {

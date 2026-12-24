@@ -1,7 +1,7 @@
-// Production adapters for the engine's platform ports (#463 slice 1). The engine has only test fakes
-// for these today. Each default is a stated placeholder until the host reports the real OS state
-// (beepbar_host_* are E_UNSUPPORTED in slice 1). Nothing here decides sync policy.
+// Production adapters for the engine's platform ports (#463). The network and power state are what the
+// host reports (`BeepbarEngine/Shim/HostSignals.swift`). Nothing here decides sync policy.
 
+import BeepbarCore
 import BeepbarEngine
 import Foundation
 
@@ -17,36 +17,26 @@ struct SystemEngineClock: EngineClock {
     }
 }
 
-/// Placeholder: reachable and unmetered until beepbar_host_set_network exists (slice with host commands).
-struct StaticNetworkStatus: NetworkStatus {
-    func current() async -> NetworkSnapshot { NetworkSnapshot() }
-
-    /// Never yields: the value above never changes in this slice, so there is nothing to announce.
-    func changes() -> AsyncStream<NetworkSnapshot> {
-        let (stream, continuation) = AsyncStream.makeStream(of: NetworkSnapshot.self)
-        continuation.finish()
-        return stream
+extension EngineEnvironment {
+    /// Portable, so every platform compiles it; only the credential store differs (DPAPI on Windows).
+    /// Opens the sync database (`sync.sqlite` in `appData`) and nothing on the network.
+    static func production(appData: URL, logs: URL, credentials: any CredentialStore) throws -> EngineEnvironment {
+        let database = try SyncDatabase(url: appData.appendingPathComponent("sync.sqlite", isDirectory: false))
+        let services = EngineRootServices(database: database)
+        return EngineEnvironment(
+            clock: SystemEngineClock(), log: EngineFileLog(directory: logs),
+            network: HostNetworkStatus(), power: HostPowerStatus(),
+            credentials: credentials, settingsFile: PrivateSettingsFile(directory: appData),
+            accountValidator: { WeBeepAPIClient(policy: $0.serverPolicy) },
+            courseAPI: { WeBeepAPIClient(policy: $0.serverPolicy) },
+            courseListDirectory: { appData },
+            courseScopes: services.scopes, rootAccess: IdentityRootAccess(),
+            syncRunner: {
+                services.runner(
+                    apiClient: WeBeepAPIClient(policy: $0.serverPolicy), downloader: RemoteDownloader(policy: $0.serverPolicy))
+            },
+            database: database)
     }
-}
-
-/// Placeholder: not in low-power mode until beepbar_host_set_power exists.
-struct StaticPowerStatus: PowerStatus {
-    var isLowPower: Bool { false }
-}
-
-/// Releases the process's engine slot when the settings store lets go of it, which is after the engine
-/// and every task still holding it are gone and after the store's last write (its `deinit` runs before
-/// its properties are released).
-final class LeasedSettingsFile: SettingsFile {
-    private let file: PrivateSettingsFile
-
-    init(_ file: PrivateSettingsFile) { self.file = file }
-
-    deinit { EngineSlot.shared.release() }
-
-    func read() throws -> Data? { try file.read() }
-    func replace(with data: Data) throws { try file.replace(with: data) }
-    func moveAsideCorrupt() throws { try file.moveAsideCorrupt() }
 }
 
 /// Appends `engine.log` in the configured log directory, one line per entry. A failed write is dropped

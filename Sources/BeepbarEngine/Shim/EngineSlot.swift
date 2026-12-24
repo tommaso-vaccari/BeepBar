@@ -34,6 +34,8 @@ package final class EngineObserverGate: @unchecked Sendable {
     private var callback: EngineObserverFunction?
     private var context: UnsafeMutableRawPointer?
     private var callbackThread: UInt64?
+    /// Threads inside an agent CLI completion, which may run several at once.
+    private var completionThreads: Set<UInt64> = []
 
     package init() {}
 
@@ -57,11 +59,24 @@ package final class EngineObserverGate: @unchecked Sendable {
         context = newCallback == nil ? nil : newContext
     }
 
-    /// True when the calling thread is inside the observer right now.
+    /// Runs an agent CLI completion: no lock held, and reentrant calls refused as from the observer.
+    package func runCallback(_ body: () -> Void) {
+        let thread = currentThreadToken()
+        tagLock.lock()
+        completionThreads.insert(thread)
+        tagLock.unlock()
+        body()
+        tagLock.lock()
+        completionThreads.remove(thread)
+        tagLock.unlock()
+    }
+
+    /// True when the calling thread is inside the observer or an agent CLI completion right now.
     package func isInsideCallback() -> Bool {
         tagLock.lock()
         defer { tagLock.unlock() }
-        return callbackThread == currentThreadToken()
+        let thread = currentThreadToken()
+        return callbackThread == thread || completionThreads.contains(thread)
     }
 
     private func tag(_ thread: UInt64?) {
@@ -94,6 +109,8 @@ package final class EngineHandle: @unchecked Sendable {
     package let gate: EngineObserverGate
     /// Encodes once per snapshot generation (#461).
     package let readModels = ReadModelCache()
+    /// The agent CLI of this engine (#595). Idle until a command arrives.
+    package let cli: AgentCLIBridge
     private let lock = NSLock()
     private var shutdownAccepted = false
 
@@ -110,17 +127,27 @@ package final class EngineHandle: @unchecked Sendable {
         lock.unlock()
     }
 
-    package init(engine: BeepbarEngine, gate: EngineObserverGate) {
+    /// Where `beepbar_host_set_network` and `_power` write; nil when the engine reads another source.
+    package let hostNetwork: HostNetworkStatus?
+    package let hostPower: HostPowerStatus?
+
+    package init(engine: BeepbarEngine, gate: EngineObserverGate, cli: AgentCLIBridge, hostNetwork: HostNetworkStatus? = nil, hostPower: HostPowerStatus? = nil) {
         self.engine = engine
         self.gate = gate
+        self.cli = cli
+        self.hostNetwork = hostNetwork
+        self.hostPower = hostPower
     }
 }
 
 /// One live engine per process. A second create returns NULL with E_BUSY (contract, owner decision 2026-12-18).
-/// After destroy the slot stays claimed until the old engine is really gone (`LeasedSettingsFile`), so two
+/// After destroy the slot stays claimed until nothing of the old engine can write (`EngineSlotLease`), so two
 /// engines never write the same data directory.
 package final class EngineSlot: @unchecked Sendable {
     package static let shared = EngineSlot()
+
+    package init() {}
+
     private let lock = NSLock()
     private var live = false
     private var waiters: [@Sendable () -> Void] = []
@@ -140,6 +167,13 @@ package final class EngineSlot: @unchecked Sendable {
         waiters = []
         lock.unlock()
         for body in ready { body() }
+    }
+
+    /// Test seam: reads without claiming.
+    package var isHeld: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return live
     }
 
     /// Test seam, not part of the ABI: runs `body` once the slot is free, at once when it already is.

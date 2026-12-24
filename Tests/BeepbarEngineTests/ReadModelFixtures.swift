@@ -106,6 +106,13 @@ enum Fx {
                               perCourse: [CourseSyncCount(courseID: 101, courseFolder: "NAML", added: added, updated: 1)])
     }
 
+    static func endedRuns() -> [RunEnd] {
+        [(2, RunTrigger.automatic, RunOutcome.serviceFailure(.connectivity)), (3, .manual, .completed(conflicts: 0, failures: 0))].map { n, trigger, outcome in
+            RunEnd(operationID: UUID(uuidString: "00000000-0000-0000-0000-00000000000\(n)")!, trigger: trigger, outcome: outcome,
+                   generation: 7, summary: nil, pendingChoiceCount: nil)
+        }
+    }
+
     static func progress() -> SyncProgress {
         SyncProgress(completed: 120, total: 480, added: 3, updated: 1, preservedLocal: 0, unchanged: 116, conflicts: 0, failures: 0)
     }
@@ -191,7 +198,7 @@ enum Fx {
         // SYNC_STATUS and TRAY share the MenuPanel / WinTray boards.
         let states: [(String, EngineSyncState, (inout EngineSnapshot) -> Void, (inout PresentationInputs) -> Void)] = [
             ("Tray", .synced(summary()), { _ in }, { _ in }),
-            ("TraySyncing", .syncing, { s in s.sync.progress = progress(); s.sync.activeOperationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001") }, { _ in }),
+            ("TraySyncing", .syncing, { s in s.sync.progress = progress(); s.sync.activeOperationID = UUID(uuidString: "00000000-0000-0000-0000-000000000001"); s.sync.recentRuns = endedRuns() }, { _ in }),
             ("TrayPending", .conflicts(2, summary()), { $0.choices.items = choices }, { _ in }),
             ("TrayPolimi", .synced(summary()), { _ in }, { $0.polimiSignInNeeded = true }),
             ("TrayWebeep", .failed(.authenticationExpired), { _ in }, { _ in }),

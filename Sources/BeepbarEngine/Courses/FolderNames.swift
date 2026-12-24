@@ -1,16 +1,35 @@
 import BeepbarCore
 import Foundation
 
+/// Which names `.renameCourseFolder` takes. Sync never applies them: a folder already named one way keeps
+/// syncing whatever the rule says.
+public enum FolderNameRules: Sendable {
+    /// What 4.0.2 accepts on the Mac.
+    case posix
+    /// The ABI rule: what Windows can create.
+    case windows
+
+    public static var current: FolderNameRules {
+#if os(Windows)
+        .windows
+#else
+        .posix
+#endif
+    }
+}
+
 /// Course folder names: the defaults the app derives from course names (a copy of the 4.0.x
 /// controller's pure functions, which the Mac switch deletes) and the rule for a name the user types.
 public enum CourseFolders {
-    /// The name `.renameCourseFolder` accepts, trimmed; `nil` when it is not one relative component
-    /// (ABI rule): empty, a separator, `.` or `..`, a reserved Windows name, a character or ending
-    /// Windows refuses, longer than 255 UTF-16 units, or BeepBar's own `.beepbar` namespace.
-    public static func validatedName(_ raw: String) -> String? {
+    /// The name `.renameCourseFolder` accepts, trimmed; `nil` when empty or in BeepBar's own `.beepbar`
+    /// namespace. Windows also refuses a separator, `.`, `..`, a reserved device name, a character or
+    /// ending it cannot create, and more than 255 UTF-16 units. On the Mac a path is refused later, as a
+    /// failed rename (`isSingleComponent`), which is what 4.0.2 shows.
+    public static func validatedName(_ raw: String, rules: FolderNameRules = .current) -> String? {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name != ".", name != "..", name.utf16.count <= 255,
-              !ReservedNamespace.isReservedTopLevelName(name),
+        guard !name.isEmpty, !ReservedNamespace.isReservedTopLevelName(name) else { return nil }
+        guard rules == .windows else { return name }
+        guard isSingleComponent(name), name.utf16.count <= 255,
               let last = name.unicodeScalars.last, last.value != 0x2E, last.value != 0x20,
               !name.unicodeScalars.contains(where: { $0.value < 32 || "<>:\"/\\|?*".unicodeScalars.contains($0) }) else { return nil }
         let stem = String(name.unicodeScalars.prefix(while: { $0.value != 0x2E }))
@@ -22,6 +41,12 @@ public enum CourseFolders {
             let isDevice = stem.count == 4 && (stem.hasPrefix("COM") || stem.hasPrefix("LPT")) && "123456789¹²³".contains(stem.suffix(1))
             return isDevice ? nil : name
         }
+    }
+
+    /// One folder directly under the root, on any platform. `FileStore` refuses the rest, but a rename of
+    /// a course that has no folder yet only rewrites its record and never reaches it.
+    static func isSingleComponent(_ name: String) -> Bool {
+        name != "." && name != ".." && !name.utf8.contains(0x2F) && !name.utf8.contains(0)
     }
 
     /// Courses ordered as the window shows them: selected first, then by name, then by id.
@@ -96,6 +121,8 @@ extension BeepbarEngine {
     func beginRename(_ id: Int64, name: String) -> CourseOutcome {
         guard let newFolder = CourseFolders.validatedName(name) else { return .rejected(.invalidArgument) }
         guard let course = state.courses.courses.first(where: { $0.id == id }) else { return .rejected(.notFound) }
+        // While a new folder is being opened it is not authorized yet.
+        guard !courseRuntime.adoptingRoot else { return .rejected(.busy) }
         guard let store = platform.courseScopes, let (rootID, rootPath) = authorizedRoot else {
             return .rejected(.state)
         }
@@ -103,6 +130,10 @@ extension BeepbarEngine {
         guard !state.sync.isActive, !state.courses.isLoading, !courseRuntime.adoptingRoot,
               state.courses.renamingCourseID == nil, choiceRuntime.task == nil else { return .rejected(.busy) }
         state.courses.renameErrors[id] = nil
+        guard CourseFolders.isSingleComponent(newFolder) else {
+            state.courses.renameErrors[id] = CourseMessages.renameFailed
+            return CourseOutcome()
+        }
         state.courses.renamingCourseID = id
         courseRuntime.renameSerial += 1
         let serial = courseRuntime.renameSerial
@@ -110,7 +141,9 @@ extension BeepbarEngine {
         let oldFolder = course.folder
         // A just-ticked course's scope is written before the rename reads it.
         let writes = courseRuntime.scopeWriteTask
-        courseRuntime.renameTask = Task { [weak self] in
+        intake.beginWork()
+        courseRuntime.renameTask = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await writes?.value
             var failure: (any Error)?
             var pending = false

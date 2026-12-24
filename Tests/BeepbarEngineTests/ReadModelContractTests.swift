@@ -95,6 +95,20 @@ struct ReadModelContractTests {
         #expect(ReadModelJSON.string("a\"b\\c\n\u{1}é").compact() == "\"a\\\"b\\\\c\\n\\u0001é\"")
     }
 
+    @Test func syncStatusCarriesTheLastEightRunsNewestLast() throws {
+        let ids = (0..<10).map { _ in UUID() }
+        let snapshot = Fx.snapshot { s in
+            s.sync.recentRuns = ids.map {
+                RunEnd(operationID: $0, trigger: .manual, outcome: .cancelled, generation: 7, summary: nil, pendingChoiceCount: nil)
+            }
+        }
+        let json = try #require(ReadModels.build(.syncStatus, arg: 0, snapshot: snapshot)).compact()
+        let document = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        let runs = try #require(document["recentRuns"] as? [[String: String]])
+        #expect(runs.map { $0["operationId"] } == ids.suffix(8).map(\.uuidString))
+        #expect(runs.first?["trigger"] == "manual" && runs.first?["outcome"] == "cancelled")
+    }
+
     @Test func unknownCourseHasNoDocument() {
         #expect(ReadModels.build(.course, arg: 999, snapshot: Fx.snapshot()) == nil)
     }
@@ -250,6 +264,14 @@ struct ReadModelContractTests {
         #expect(progress(.syncing).contains("\"progress\":0.25"))
         #expect(progress(.checking).contains("\"progress\":null"))
         #expect(progress(.cancelling).contains("\"progress\":null"))
+    }
+
+    /// The engine's tour is the one of Windows.
+    @Test func tourDoesNotSpeakOfTheMac() {
+        for language in [AppLanguage.italian, .english] {
+            let json = ReadModels.build(.tour, snapshot: Fx.snapshot(language: language))!.compact()
+            for word in ["Mac", "⌘", "Quick Look", "Trash", "Finder", "menu bar", "barra dei menu"] { #expect(!json.contains(word), "\(word)") }
+        }
     }
 
     @Test func tourCarriesSemanticTargetsAndNoGeometry() {

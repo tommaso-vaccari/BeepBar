@@ -6,6 +6,15 @@ public enum AccountState: Sendable, Equatable {
     case notConnected, connected, expired
 }
 
+/// How the latest `.verifyCredential` of this account is going.
+public enum CredentialCheck: Sendable, Equatable {
+    case running
+    /// Moodle accepted the stored token. `accountEpoch` moved when it turned out to be another user's.
+    case verified
+    /// Moodle did not: `nil` when the failure was not one of its answers.
+    case failed(WeBeepAPIError?)
+}
+
 /// The `ACCOUNT` read model.
 public struct AccountSnapshot: Sendable, Equatable {
     public internal(set) var state: AccountState
@@ -23,6 +32,9 @@ public struct AccountSnapshot: Sendable, Equatable {
     public internal(set) var displayName: String? = nil
     /// The Moodle web service functions of that same answer; empty when `displayName` could not be set either.
     public internal(set) var availableFunctions: Set<String> = []
+    /// `nil` until a `.verifyCredential`; cleared by a sign-in attempt, a sign-out and an account change.
+    /// Back to `nil` after `.running`, the answer was dropped: the check has no outcome.
+    public internal(set) var credentialCheck: CredentialCheck? = nil
 }
 
 /// Which `.completeLogin` the account comes from, so a host can keep what it passed with one (the

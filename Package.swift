@@ -18,16 +18,11 @@ let package = Package(
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"], linkerSettings: [.linkedLibrary("crypt32")]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift", "CWinFilesystem"]),
-        // Still excluded; each needs a Windows FileStore API (#509):
-        //  - FileStore test hooks (`counters`, `hashCount`, `beforeMove`/`syncDirectory`/`hardLink` init, `meansNoHardLinks`):
-        //    CourseFolderRenamerTests, DirectoryTraversalProfileTests, ExistingRegularFilesSafetyTests,
-        //    FileHashCancellationTests, FileStoreTests, InstallHashReuseTests, SyncCoordinatorEndToEndTests,
-        //    TrashWithoutHardLinksTests, WorkCountersTests (also POSIX fsync/linkat/utimensat/geteuid fixtures).
+        // Still excluded:
+        //  - InstallHashReuseTests, TrashWithoutHardLinksTests: they test how the POSIX FileStore reuses a hash before
+        //    `RENAME_SWAP` and trashes through a hard link. The Windows FileStore does neither (#509).
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore", .product(name: "Crypto", package: "swift-crypto")], exclude: [
-            "CourseFolderRenamerTests.swift", "DirectoryTraversalProfileTests.swift", "ExistingRegularFilesSafetyTests.swift",
-            "FileHashCancellationTests.swift", "FileStoreTests.swift", "InstallHashReuseTests.swift",
-            "SyncCoordinatorEndToEndTests.swift", "TrashWithoutHardLinksTests.swift",
-            "WorkCountersTests.swift",
+            "InstallHashReuseTests.swift", "TrashWithoutHardLinksTests.swift",
         ]),
     ]
 )
@@ -59,7 +54,7 @@ let package = Package(
         .target(name: "BeepbarEngine", dependencies: ["BeepbarCore"]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
-        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift"]),
     ]
 )
 #else
@@ -95,7 +90,7 @@ let package = Package(
         .executableTarget(name: "BeepbarBenchmarks", dependencies: ["BeepbarBenchmarkKit"]),
         .target(name: "BeepbarHeadlessSwift", dependencies: ["BeepbarEngine", "BeepbarCore"]),
         .testTarget(name: "BeepbarCoreTests", dependencies: ["BeepbarCore"]),
-        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore"]),
+        .testTarget(name: "BeepbarEngineTests", dependencies: ["BeepbarEngine", "BeepbarCore", "BeepbarHeadlessSwift"]),
         .testTarget(name: "BeepbarBenchmarkKitTests", dependencies: ["BeepbarBenchmarkKit", "BeepbarCore"]),
         .testTarget(name: "BeepbarAppTests", dependencies: ["BeepbarApp", "BeepbarEngine"]),
     ]

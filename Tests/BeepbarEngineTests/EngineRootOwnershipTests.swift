@@ -454,7 +454,8 @@ struct EngineRootOwnershipTests {
         await app.run(.updateSettings([.moodleSite("unipd-stem")]))
         await app.signIn("B", user: 1)
         #expect(app.snapshot.root.state == .differentOwner)
-        #expect(try await install.database.scopes(rootID: install.rootID).contains(where: \.enabled))
+        let scopes = try await install.database.scopes(rootID: install.rootID)
+        #expect(!scopes.isEmpty && !scopes.contains(where: \.enabled))
     }
 
     @Test func aSignInOfAnotherUserDuringARunDiscardsItAndClosesTheFolder() async throws {
@@ -604,6 +605,19 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.root.state == .authorized && app.snapshot.settings.rootID != nil)
     }
 
+    /// Its drive or its cloud service changed meanwhile: only another folder helps, not another try.
+    @Test func aFolderChosenWhileSignedOutAndRefusedAtSignInIsUnusable() async throws {
+        let install = try await Install.make(token: nil)
+        defer { install.remove() }
+        let empty = try folder("later")
+        defer { try? FileManager.default.removeItem(at: empty) }
+        let app = await start(install)
+        await app.choose(empty)
+        install.access.refuse(empty.path, as: .cloud)
+        await app.signIn("A", user: 1)
+        #expect(app.snapshot.root.state == .unusable && app.snapshot.settings.rootID == nil)
+    }
+
     // MARK: Offline restart
 
     @Test func anOfflineRestartShowsFolderNamesOnlyForTheSameSignIn() async throws {
@@ -612,7 +626,7 @@ struct EngineRootOwnershipTests {
             defer { install.remove() }
             try await install.save([remoteCourse(1, "Analisi")], token: token)
             let app = await start(install)
-            await app.until { !$0.courses.courses.isEmpty }
+            await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
             #expect((app.snapshot.courses.courses.first?.folder == "Analisi I") == names)
             #expect(app.snapshot.root.state == .unverified)
             #expect(app.engine.submit(.setCourseEnabled(id: 1, enabled: false)) == .ok)
@@ -810,7 +824,8 @@ struct EngineRootOwnershipTests {
         defer { install.remove() }
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
         let app = await start(install) { $0.materials = FakeMaterialsStore(files: [], undo: EngineMaterialsTests.renamed) }
-        await app.until { !$0.courses.courses.isEmpty }
+        await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
+        #expect(!app.snapshot.courses.courses.isEmpty)
         #expect(app.snapshot.root.state == .unverified)
         #expect(app.engine.submit(.showMaterials(courseID: 1)) == .state)
     }
@@ -854,7 +869,8 @@ struct EngineRootOwnershipTests {
         install.fakes.settings.set(.data(try JSONEncoder().encode(verified)), for: EngineSettings.Key.verifiedIdentity)
         try await install.save([remoteCourse(1, "Analisi")], token: "A")
         let app = await start(install)
-        await app.until { !$0.courses.courses.isEmpty }
+        await EngineCoursesTests().askForSavedCourses(app.engine, app.recorder)
+        #expect(!app.snapshot.courses.courses.isEmpty)
         #expect(app.snapshot.courses.courses.first?.folder != "Analisi I")
     }
 
@@ -888,8 +904,32 @@ struct EngineRootOwnershipTests {
         #expect(app.snapshot.sync.schedule.isWanted)
         install.scopes.failOwnershipReads(true)
         await app.signIn("B", user: 2)
-        #expect(app.snapshot.root.state == .unverified)
+        #expect(app.snapshot.root.state == .unavailable(.databaseUnavailable))
         #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
+    }
+
+    /// 4.0.2 keeps its schedule across a new sign-in. Here it does for a folder already seen to be
+    /// this account's, and each run checks the owner again.
+    @Test func aFolderThatCannotBeOpenedAfterANewSignInIsStillRetriedByTheSchedule() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.fakes.settings.set(.bool(true), for: EngineSettings.Key.autoSync)
+        let app = await start(install)
+        install.scopes.failRecovery(true)
+        await app.refresh()
+        await app.signIn("B", user: 1)
+        #expect(app.snapshot.account.accountEpoch > 0)
+        #expect(app.snapshot.root.state == .unavailable(.recoveryFailed))
+        #expect(app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun != nil)
+
+        install.scopes.failOwnershipReads(true)
+        await app.signIn("C", user: 2)
+        #expect(app.snapshot.root.state == .unavailable(.databaseUnavailable))
+        #expect(!app.snapshot.sync.schedule.isWanted && app.snapshot.sync.nextAutomaticRun == nil)
+        install.scopes.failOwnershipReads(false)
+        await app.refresh()
+        #expect(app.snapshot.root.state == .differentOwner)
+        #expect(!app.snapshot.sync.schedule.isWanted && app.runner.requests.isEmpty)
     }
 
     @Test func aRefusedFolderArmsNothing() async throws {
@@ -922,8 +962,10 @@ private final class UnboundScopes: CourseScopeStore, @unchecked Sendable {
     private let inner: any CourseScopeStore
     init(_ inner: any CourseScopeStore) { self.inner = inner }
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID { try await inner.adoptRoot(root) }
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool { try await inner.recoverRoot(rootID: rootID, rootPath: rootPath) }
     func scopes(rootID: UUID) async throws -> [SyncScope] { try await inner.scopes(rootID: rootID) }
     func upsertScope(_ scope: SyncScope) async throws { try await inner.upsertScope(scope) }
+    func disableScopes(rootID: UUID) async throws { try await inner.disableScopes(rootID: rootID) }
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws {
         try await inner.renameFolder(rootPath: rootPath, rootID: rootID, courseID: courseID, from: from, to: to)
     }

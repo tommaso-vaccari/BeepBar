@@ -94,11 +94,12 @@ public protocol MaterialsStore: Sendable {
 
 /// Made by `EngineRootServices.materials`, so it shares the root's one gate with the runs.
 public struct CoreMaterialsStore: MaterialsStore {
-    let database: SyncDatabase
+    let lazyDatabase: LazySyncDatabase
     let gate: RootOperationGate
     let fileStore: FileStore?
 
     public func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
+        let database = try await lazyDatabase.database()
         let root = URL(fileURLWithPath: rootPath)
         let actions = LocalFileActions(
             rootID: rootID, rootURL: root, database: database, fileStore: try fileStore ?? FileStore(root: root), gate: gate)
@@ -134,6 +135,7 @@ public struct CoreMaterialsStore: MaterialsStore {
     /// One coherent listing under a lease the sync waits for. No hashing: synced files, the student's own files
     /// and the excluded ones come from a walk of the folder and the database.
     public func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+        let database = try await lazyDatabase.database()
         let store = try fileStore ?? FileStore(root: URL(fileURLWithPath: rootPath))
         return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) {
             guard let scope = try await database.scope(rootID: rootID, courseID: courseID) else { return [] }
@@ -165,6 +167,12 @@ public struct CoreMaterialsStore: MaterialsStore {
             }
             return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         }
+    }
+}
+
+extension CoreMaterialsStore {
+    init(database: SyncDatabase, gate: RootOperationGate, fileStore: FileStore?) {
+        self.init(lazyDatabase: LazySyncDatabase(database), gate: gate, fileStore: fileStore)
     }
 }
 
@@ -248,7 +256,9 @@ extension BeepbarEngine {
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
         state.materials.loadingCourseID = courseID
-        materialsRuntime.read = Task { [weak self] in
+        intake.beginWork()
+        materialsRuntime.read = Task { [weak self, intake] in
+            defer { intake.endWork() }
             let result: Result<[MaterialInput], any Error>
             do { result = .success(try await store.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)) } catch { result = .failure(error) }
             await self?.finishMaterialsRead(courseID, result, serial: serial)
@@ -314,7 +324,9 @@ extension BeepbarEngine {
         materialsRuntime.problemIsRead = false
         let epoch = materialsRuntime.epoch
         let previous = materialsRuntime.worker
-        materialsRuntime.worker = Task { [weak self] in
+        intake.beginWork()
+        materialsRuntime.worker = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             let result: Result<MaterialsUndo?, any Error>
             do {

@@ -1,14 +1,27 @@
 import BeepbarCore
 import Foundation
 
+/// `adoptRoot` registered the folder, but recovery left work it cannot finish yet.
+public struct RootRecoveryUnresolved: Error, Sendable {
+    public let rootID: UUID
+    public init(rootID: UUID) { self.rootID = rootID }
+}
+
 /// The sync database's side of the courses slice: root registration, per-course scopes (folder name
 /// and selection) and the folder rename. `SyncDatabaseCourseScopes` is the production one.
 public protocol CourseScopeStore: Sendable {
     /// Registers `root` (reusing the id already registered for its path) and recovers anything
-    /// left pending in it; throws when it cannot be used. Returns the root's id.
+    /// left pending in it; throws when it cannot be used, `RootRecoveryUnresolved` when something stays
+    /// pending. Returns the root's id.
     func adoptRoot(_ root: AccessibleRoot) async throws -> UUID
+    /// The launch recovery of the folder already registered as `rootID` (4.0.x `BootstrapService`):
+    /// registers nothing. `false` when something stays unresolved; throws when it could not run.
+    func recoverRoot(rootID: UUID, rootPath: String) async throws -> Bool
     func scopes(rootID: UUID) async throws -> [SyncScope]
     func upsertScope(_ scope: SyncScope) async throws
+    /// Turns every course of `rootID` off, keeping folder names, directory identities and exclusions.
+    /// Does nothing when the root is not registered.
+    func disableScopes(rootID: UUID) async throws
     /// Renames the course's folder on disk and in the database (`CourseFolderRenamer`). Throws
     /// `PendingCourseFolderRenameError` when an earlier rename of this root is still unfinished.
     func renameFolder(rootPath: String, rootID: UUID, courseID: Int64, from: String, to: String) async throws

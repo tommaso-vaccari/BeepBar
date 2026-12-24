@@ -25,7 +25,7 @@ struct EngineCoursesTests {
         static func make(token: String? = "A", seed: Bool = true, owned: Bool = true) async throws -> Install {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"))
+            let database = try SyncDatabase(url: root.appendingPathComponent("state.sqlite"), durability: .unflushed)
             let gate = RootOperationGate()
             let rootID = UUID()
             try await database.registerRoot(id: rootID, canonicalPath: root.path)
@@ -53,7 +53,7 @@ struct EngineCoursesTests {
         var file: URL { storeFolder.appendingPathComponent(CourseListSnapshotStore.fileName) }
         func cache() -> CourseListSnapshotStore {
             let folder = storeFolder
-            return CourseListSnapshotStore { folder }
+            return CourseListSnapshotStore(durability: .unflushed) { folder }
         }
         func identity(_ token: String) -> CourseListSnapshot.Identity {
             CourseListSnapshot.Identity(siteID: MoodleSite.site(id: nil).id, rootID: rootID, token: token)
@@ -68,15 +68,25 @@ struct EngineCoursesTests {
         func remove() { try? FileManager.default.removeItem(at: root) }
     }
 
-    /// Starts an engine (one launch) and waits for its start-up restore.
+    /// Starts an engine (one launch) whose host shows the courses, and waits for the saved list.
     func launch(
         _ install: Install, withAccess: Bool = false, tap: (@Sendable (EngineEvent, UInt64, EngineSnapshot) -> Void)? = nil
     ) async -> (BeepbarEngine, EventRecorder) {
         let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform(withAccess: withAccess), eventTap: tap)
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
-        await engine.settleLaunch()
+        await askForSavedCourses(engine, recorder)
         return (engine, recorder)
+    }
+
+    /// What the host does when its window opens; returns when the read is over.
+    func askForSavedCourses(_ engine: BeepbarEngine, _ recorder: EventRecorder) async {
+        let waits = engine.snapshot().waitsCompleted
+        #expect(engine.submit(.loadSavedCourses) == .ok)
+        // Commands run in order: once this one has run, the read has been started.
+        #expect(engine.submit(.wait(until: .distantPast)) == .ok)
+        await until(engine, recorder) { $0.waitsCompleted > waits }
+        await engine.settleLaunch()
     }
 
     /// Returns once `condition` holds for a published snapshot, waiting on delivered events only.
@@ -154,6 +164,14 @@ struct EngineCoursesTests {
         }
         #expect(courses.loadError != nil && !courses.isLoading)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
+        let error = await engine.lastCourseRefreshError
+        guard case .network(.offline)? = error as? WeBeepAPIError else {
+            Issue.record("a host cannot tell the connection failed: \(String(describing: error))")
+            return
+        }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        await refreshed(engine, recorder)
+        #expect(await engine.lastCourseRefreshError == nil, "an old failure outlived the refresh that worked")
     }
 
     /// Was `anotherSignInNeverSeesTheSavedList`.
@@ -363,7 +381,8 @@ struct EngineCoursesTests {
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { if install.api.fetchCount == 2 { break } }
-        #expect(engine.snapshot().courses.isLoading)
+        // The request can start before the snapshot that says so is published.
+        await until(engine, recorder) { $0.courses.isLoading }
         let generation = engine.snapshot().generation
         _ = engine.submit(.setCourseEnabled(id: 1, enabled: false))
         await recorder.waitForGeneration(generation + 1)
@@ -435,13 +454,24 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         await refreshed(engine, recorder)
         let tooLong = String(repeating: "x", count: 256)
-        for bad in ["", "  ", ".", "..", "a/b", "a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", ".beepbar", ".BeepBar-x", "tab\tname", tooLong] {
+        for bad in ["", "  ", ".beepbar", ".BeepBar-x"] {
             #expect(engine.submit(.renameCourseFolder(id: 1, name: bad)) == .invalidArgument, "accepted \(bad.debugDescription)")
         }
-        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
-            #expect(CourseFolders.validatedName(good) != nil, "refused \(good.debugDescription)")
+        let onlyWindowsRefuses = ["a\\b", "CON", "con.txt", "COM1", "lpt9.log", "NUL", "a:b", "a?", "name.", "tab\tname", tooLong]
+        for bad in ["", "  ", ".", "..", "a/b", ".beepbar", ".BeepBar-x"] + onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(bad, rules: .windows) == nil, "accepted \(bad.debugDescription)")
         }
-        #expect(CourseFolders.validatedName("  trimmed  ") == "trimmed")
+        for name in onlyWindowsRefuses {
+            #expect(CourseFolders.validatedName(name, rules: .posix) == name, "refused \(name.debugDescription)")
+        }
+        for bad in ["", "  ", ".beepbar", " .BeepBar-backup "] {
+            #expect(CourseFolders.validatedName(bad, rules: .posix) == nil, "accepted \(bad.debugDescription)")
+        }
+        for good in ["Analisi 2", "  trimmed  ", "COM10", "CONSOLE", "a.b", "è"] {
+            #expect(CourseFolders.validatedName(good, rules: .windows) != nil, "refused \(good.debugDescription)")
+        }
+        #expect(CourseFolders.validatedName("  trimmed  ", rules: .windows) == "trimmed")
+        #expect(CourseFolders.validatedName("  CON. ", rules: .posix) == "CON.")
         #expect(engine.submit(.renameCourseFolder(id: 0, name: "x")) == .invalidArgument)
         #expect(engine.submit(.renameCourseFolder(id: 99, name: "x")) == .notFound)
         #expect(engine.submit(.setCourseEnabled(id: 99, enabled: true)) == .notFound)
@@ -480,7 +510,11 @@ struct EngineCoursesTests {
         let install = try await Install.make()
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
-        let (engine, recorder) = await launch(install)
+        // No host asks for the saved list here: only the commands below publish.
+        let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+        let recorder = EventRecorder()
+        engine.setObserver { recorder.record($0, $1) }
+        await engine.settleLaunch()
         _ = engine.submit(.refreshCourses)
         await recorder.waitForGeneration(1)
         for await _ in install.api.started { break }
@@ -573,15 +607,21 @@ struct EngineCoursesTests {
         let (engine, recorder) = await launch(install, withAccess: true)
         _ = engine.submit(.refreshCourses)
         for await _ in install.api.started { break }
+        let first = try #require(install.api.gate("A"))
+        // The new folder gets the list asked for again (#464): it is held apart from the old answer.
+        install.api.answer("A", .success([remoteCourse(2, "Fisica")]), hold: true)
         let newRoot = FileManager.default.temporaryDirectory.appendingPathComponent("EngineCoursesTests-new-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: newRoot, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: newRoot) }
         #expect(engine.submit(.setRoot(newRoot.path)) == .ok)
         await until(engine, recorder) { $0.courses.rootEpoch == 1 }
-        install.api.release("A")
+        first.open()
         await staleMessage(install, "stale course refresh discarded")
         #expect(engine.snapshot().courses.courses.isEmpty)
         #expect(engine.snapshot().courses.freshness == .unknown)
+        install.api.release("A")
+        await until(engine, recorder) { !$0.courses.isLoading }
+        #expect(engine.snapshot().courses.courses.map(\.id) == [2] && install.api.fetchCount == 2)
     }
 
     /// New: a refresh that answers after the site changed is dropped (site epoch). The site can only
@@ -608,6 +648,7 @@ struct EngineCoursesTests {
         let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
         let recorder = EventRecorder()
         engine.setObserver { recorder.record($0, $1) }
+        #expect(engine.submit(.loadSavedCourses) == .ok)
         for await message in install.scopes.started where message == "scopes" { break }
         _ = engine.submit(.signOut)
         await until(engine, recorder) { $0.account.state == .notConnected }
@@ -687,6 +728,12 @@ struct EngineCoursesTests {
             let clock = ContinuousClock()
             let start = clock.now
             let engine = BeepbarEngine(config: EngineConfig(), platform: install.platform())
+            await engine.settleLaunch()
+            _ = engine.submit(.loadSavedCourses)
+            _ = engine.submit(.wait(until: .distantPast))
+            let recorder = EventRecorder()
+            engine.setObserver { recorder.record($0, $1) }
+            await until(engine, recorder) { $0.waitsCompleted > 0 }
             await engine.settleLaunch()
             let elapsed = clock.now - start
             #expect(engine.snapshot().courses.courses.count == 30)

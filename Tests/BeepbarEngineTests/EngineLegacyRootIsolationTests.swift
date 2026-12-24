@@ -25,7 +25,7 @@ struct EngineLegacyRootIsolationTests {
             let root = directory.appendingPathComponent("materials", isDirectory: true)
             try FileManager.default.createDirectory(at: root.appending(path: "Owner A course"), withIntermediateDirectories: true)
             do {
-                let database = try SyncDatabase(url: directory.appending(path: "state.sqlite"))
+                let database = try SyncDatabase(url: directory.appending(path: "state.sqlite"), durability: .unflushed)
                 let rootID = UUID()
                 try await database.registerRoot(id: rootID, canonicalPath: root.path)
                 let scope = SyncScope(rootID: rootID, courseID: 1, displayName: "Course", localFolder: "Owner A course", enabled: true)
@@ -113,7 +113,7 @@ struct EngineLegacyRootIsolationTests {
         fakes.settings.set(.string(fixture.root.path), for: EngineSettings.Key.rootPath)
         fakes.settings.set(.string(fixture.rootID.uuidString), for: EngineSettings.Key.rootID)
         let support = fixture.directory.appendingPathComponent("support", isDirectory: true)
-        let cache = CourseListSnapshotStore { support }
+        let cache = CourseListSnapshotStore(durability: .unflushed) { support }
         // B's credential and course IDs can match the cache while the folder state is A's.
         try await cache.save([remoteCourse(1, "Course")],
             identity: CourseListSnapshot.Identity(siteID: MoodleSite.polimi.id, rootID: fixture.rootID, token: "synthetic-B"),
@@ -122,7 +122,8 @@ struct EngineLegacyRootIsolationTests {
         let engine = BeepbarEngine(config: EngineConfig(), platform: fixture.platform(fakes, cache: cache))
         let events = EventRecorder()
         engine.setObserver { events.record($0, $1) }
-        await engine.settleLaunch()
+        await EngineCoursesTests().askForSavedCourses(engine, events)
+        #expect(!engine.snapshot().courses.courses.isEmpty)
         #expect(!engine.snapshot().courses.courses.contains { $0.folder == fixture.scope.localFolder })
         if case .conflicts = engine.snapshot().sync.phase {
             Issue.record("The unknown legacy owner's conflicts were restored on launch")

@@ -17,7 +17,8 @@ public protocol NetworkStatus: Sendable {
     /// when its task is cancelled) and leaves nothing running.
     func current() async -> NetworkSnapshot
     /// The network at subscription, then one element per system change, also one that leaves the values
-    /// as they were. Ending the stream stops the monitor; no monitor runs without a stream.
+    /// as they were. A host may keep only the newest change while the consumer is behind. Ending the stream
+    /// stops the monitor; no monitor runs without a stream.
     func changes() -> AsyncStream<NetworkSnapshot>
 }
 

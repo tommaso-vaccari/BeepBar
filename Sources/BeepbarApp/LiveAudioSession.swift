@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import BeepbarCore
+import BeepbarEngine
 import Darwin
 import OSLog
 import os
@@ -590,21 +591,11 @@ actor LiveAudioPipeline {
     /// on Webex's own audio over to this one (`RecordingsController.runEnhancedSwitch`).
     func prepare(at position: Double, margin: Double) async throws -> ClosedRange<Double> {
         let (lecture, _) = try await self.lecture()
-        let segments = lecture.segments
-        guard !segments.isEmpty else { throw PipelineError.notFound }
-        var starts: [Double] = []
-        var total = 0.0
-        for segment in segments { starts.append(total); total += segment.duration }
-        func index(at time: Double) -> Int {
-            let clamped = max(0, time)
-            return starts.lastIndex { $0 <= clamped } ?? 0
-        }
-        let first = index(at: position)
-        let last = max(first, index(at: position + margin))
+        guard let cover = LivePipeline.cover(position: position, margin: margin, durations: lecture.segments.map(\.duration))
+        else { throw PipelineError.notFound }
         // The player's own order: the segment it needs now, then the one after it.
-        for k in first...last { _ = try await segment(k) }
-        let end = last == segments.count - 1 ? Double.infinity : starts[last] + segments[last].duration
-        return starts[first]...end
+        for k in cover.segments { _ = try await segment(k) }
+        return cover.span
     }
 
     /// Ends everything and deletes the session's files.
@@ -820,8 +811,7 @@ actor LiveAudioPipeline {
     /// this), and with what follows it when `tail` asks (fetching the next fragment). A piece
     /// made with less than is now wanted isn't used: it is isolated again.
     private func piece(_ k: Int, count: Int, tail: Bool, in lecture: AudioEnhancement.ByteRangeLecture, initFile: URL) -> Task<IsolatedPiece, Error> {
-        let lead = k > 0 && fragments[k - 1] != nil
-        let tail = tail && k + 1 < count
+        let (lead, tail) = LivePipeline.pieceContext(k, count: count, previousFetched: fragments[k - 1] != nil, tailWanted: tail)
         func serves(_ hasLead: Bool, _ hasTail: Bool) -> Bool { (hasLead || !lead) && (hasTail || !tail) }
         if let done = pieces[k], serves(done.hasLead, done.hasTail) { return Task { done } }
         if let underway = isolating.values.first(where: { $0.k == k && serves($0.hasLead, $0.hasTail) }) { return underway.task }
@@ -842,34 +832,29 @@ actor LiveAudioPipeline {
 
     private func isolate(_ k: Int, count: Int, lead: Bool, tail: Bool, serial: Int, in lecture: AudioEnhancement.ByteRangeLecture, initFile: URL) async throws -> IsolatedPiece {
         guard let isolator else { throw PipelineError.stopped }
-        let first = lead ? k - 1 : k
-        let last = tail ? k + 1 : k
-        for j in first...last { _ = fragment(j, in: lecture) }
+        let range = LivePipeline.pieceFragments(k, lead: lead, tail: tail)
+        for j in range { _ = fragment(j, in: lecture) }
         var files: [URL] = []
-        for j in first...last { files.append(try await fragmentFile(j, in: lecture)) }
+        for j in range { files.append(try await fragmentFile(j, in: lecture)) }
         // The decoded audio starts where its first fragment's does; the WAV keeps no
         // timestamps, so these positions are what put the isolated voice back on the clock.
         let segmentStart = try await audioStart(k, in: lecture, initFile: initFile)
-        let firstStart = lead ? try await audioStart(first, in: lecture, initFile: initFile) : segmentStart
+        let firstStart = lead ? try await audioStart(range.lowerBound, in: lecture, initFile: initFile) : nil
         let nextStart = tail ? try await audioStart(k + 1, in: lecture, initFile: initFile) : nil
         let end = AudioEnhancement.audioEnd(index: k, start: segmentStart, nextStart: nextStart, lecture: lecture)
-        guard (!lead || AudioEnhancement.canRenderAudio(from: firstStart, to: segmentStart)),
-              AudioEnhancement.canRenderAudio(from: segmentStart, to: end) else { throw FFmpegExitError() }
-        let firstSample = AudioEnhancement.samplePosition(firstStart)
-        let start = AudioEnhancement.samplePosition(segmentStart)
-        let from = max(firstSample, start - (lead ? AudioEnhancement.isolationLead : 0))
         // With a tail the piece ends exactly where the next fragment starts. Without, at the end
         // of this fragment's own audio: the same sample, give or take one of resampling, and
         // the next fragment isn't fetched just to know it.
-        let next = nextStart.map(AudioEnhancement.samplePosition)
-        guard next.map({ $0 > start }) ?? true else { throw FFmpegExitError() }
+        guard let samples = LivePipeline.pieceSamples(firstStart: firstStart, start: segmentStart, nextStart: nextStart, end: end)
+        else { throw FFmpegExitError() }
+        let start = samples.start
         let flags = (lead ? "l" : "") + (tail ? "t" : "")
         let decoded = runFile("decoded\(k)\(flags)", "wav")
         let file = runFile("piece\(k)\(flags)", "raw")
         defer { try? FileManager.default.removeItem(at: decoded) }
         try await runner.run(ffmpeg, AudioEnhancement.isolationDecodeArguments(audio: AudioEnhancement.concatInput([initFile.path] + files.map(\.path)),
-                                                                               firstSample: firstSample, from: from,
-                                                                               to: next.map { $0 + AudioEnhancement.isolationTail }, output: decoded.path))
+                                                                               firstSample: samples.first, from: samples.from,
+                                                                               to: samples.to, output: decoded.path))
         try Task.checkCancellation()
         // From here until `store` takes the piece over, a throw (the isolator failing or cancelled
         // mid-write, a cancellation right after it, a failing `writeOriginal`) must not leave the
@@ -877,7 +862,7 @@ actor LiveAudioPipeline {
         // unique per run, so this can only ever delete this run's own file, never another's.
         var stored = false
         defer { if !stored { try? FileManager.default.removeItem(at: file) } }
-        try await isolator.isolate(decoded, from: start - from, count: next.map { $0 - start }, to: file)
+        try await isolator.isolate(decoded, from: samples.offset, count: samples.count, to: file)
         try Task.checkCancellation()
         let bytes = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
         // The fragment's own span of the decoded audio, as float, before the WAV goes. As many
@@ -886,7 +871,7 @@ actor LiveAudioPipeline {
         if kind == .levelled {
             let url = runFile("original\(k)\(flags)", "raw")
             do {
-                try await Self.writeOriginal(from: decoded, offset: start - from, count: bytes / 2, to: url, checkpoint: originalCheckpoint)
+                try await Self.writeOriginal(from: decoded, offset: samples.offset, count: bytes / 2, to: url, checkpoint: originalCheckpoint)
                 try Task.checkCancellation()
             } catch {
                 try? FileManager.default.removeItem(at: url)
@@ -945,10 +930,10 @@ actor LiveAudioPipeline {
     /// shared pool, not on the actor that serves seeks.
     private nonisolated static func loadClips(previous: IsolatedPiece?, current: IsolatedPiece, following: IsolatedPiece?,
                                               levelled: Bool) async throws -> (detector: VoiceLeveler.Clip, signal: VoiceLeveler.Clip?) {
-        let before = previous.map { min(AudioEnhancement.levelLead, $0.end - $0.start) } ?? 0
-        let after = following.map { min(AudioEnhancement.levelTail, $0.end - $0.start) } ?? 0
+        let (previousSkip, before, after) = LivePipeline.levellingContext(previous: previous.map { $0.end - $0.start },
+                                                                          following: following.map { $0.end - $0.start })
         var parts: [(piece: IsolatedPiece, skip: Int, take: Int)] = []
-        if let previous { parts.append((previous, previous.end - previous.start - before, before)) }
+        if let previous { parts.append((previous, previousSkip, before)) }
         parts.append((current, 0, current.end - current.start))
         if let following { parts.append((following, 0, after)) }
         func read(_ file: (IsolatedPiece) -> URL?, float: Bool) throws -> VoiceLeveler.Clip {
@@ -1126,22 +1111,16 @@ actor LiveAudioPipeline {
 
     /// Cancels and forgets work outside the segments around `index`.
     private func keep(around index: Int) {
-        let kept = AudioEnhancement.keptSegments(around: index)
-        // One more fragment ahead than outputs: the last kept output reads the one after it.
-        let around = kept.lowerBound...(kept.upperBound + 1)
-        for (k, task) in outputs where !kept.contains(k) { task.cancel(); outputs[k] = nil }
+        let kept = LivePipeline.keptWork(around: index)
+        for (k, task) in outputs where !kept.outputs.contains(k) { task.cancel(); outputs[k] = nil }
         // Finished pieces stay (`keptPieces`); isolations for the position left behind stop.
-        for (serial, entry) in isolating where !around.contains(entry.k) { entry.task.cancel(); isolating[serial] = nil }
+        for (serial, entry) in isolating where !kept.isolations.contains(entry.k) { entry.task.cancel(); isolating[serial] = nil }
         // The work that stays also reads its neighbours: a segment its previous fragment
         // (without pieces, `audioContext`) and its next, an isolation its lead and tail.
         // Deleting one of those under it failed its ffmpeg, which looked like the filter
         // failing and turned enhanced audio off (found in review).
-        var keptFragments = Set(around)
-        for k in outputs.keys { keptFragments.formUnion([k - 1, k + 1]) }
-        for entry in isolating.values {
-            if entry.hasLead { keptFragments.insert(entry.k - 1) }
-            if entry.hasTail { keptFragments.insert(entry.k + 1) }
-        }
+        let keptFragments = LivePipeline.keptFragments(around: index, outputs: outputs.keys,
+                                                       isolations: isolating.values.map { (k: $0.k, hasLead: $0.hasLead, hasTail: $0.hasTail) })
         for (k, task) in starts where !keptFragments.contains(k) { task.cancel(); starts[k] = nil }
         for (k, task) in fragments where !keptFragments.contains(k) {
             task.cancel()

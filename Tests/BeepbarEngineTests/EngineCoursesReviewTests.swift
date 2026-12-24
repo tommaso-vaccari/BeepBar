@@ -17,7 +17,7 @@ extension EngineCoursesTests {
     /// Was `changingSiteClearsPreparedStatementsAfterPendingScopeWrites` (the statement cache is the
     /// database layer's): a scope write pending at the change lands first, then every scope ends
     /// disabled, so the new site's course with the same id is not enabled.
-    @Test func changingTheSiteLeavesTheOldFoldersRecordsAlone() async throws {
+    @Test func changingTheSiteTurnsTheFoldersCoursesOff() async throws {
         let install = try await Install.make()
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
@@ -39,7 +39,9 @@ extension EngineCoursesTests {
         await engine.awaitScopeWrites()
         #expect(install.scopes.log.filter { $0.hasPrefix("upsert") } == ["upsert:2:true", "upsert-done:2"])
         let scopes = try await install.database.scopes(rootID: install.rootID)
-        #expect(scopes.count == 2 && scopes.allSatisfy(\.enabled), "the old site's records changed: \(scopes.map(\.enabled))")
+        // The selection written before the change is turned off with the rest, not after it.
+        #expect(scopes.count == 2 && !scopes.contains(where: \.enabled), "a selection outlived the change: \(scopes.map(\.enabled))")
+        #expect(scopes.allSatisfy { !$0.localFolder.isEmpty })
 
         // Back to the default site by nil is a change too: the reset runs again, still on settings only.
         let back = engine.snapshot().generation
@@ -143,7 +145,9 @@ extension EngineCoursesTests {
         await until(engine, recorder) { $0.courses.rootEpoch == 1 && !$0.courses.isLoading && $0.courses.loadError != nil }
         let courses = engine.snapshot().courses
         #expect(engine.snapshot().settings.rootPath == root.path, "the root was adopted")
-        #expect(courses.rootError == nil)
+        // The folder takes no write until its names can be read, and says so.
+        #expect(courses.rootError == RootOwnershipMessages.unavailable(.databaseUnavailable))
+        #expect(engine.snapshot().root.state == .unavailable(.databaseUnavailable))
         #expect(courses.freshness == .unknown && courses.courses.isEmpty && !courses.recoveryBlocked)
         #expect(install.api.fetchCount == fetches + 1, "no new refresh was started")
     }
@@ -182,6 +186,21 @@ extension EngineCoursesTests {
         _ = engine.submit(.signOut)
         await until(engine, recorder) { $0.account.state == .notConnected }
         #expect(engine.snapshot().courses.rootError == nil)
+    }
+
+    /// A folder the platform refuses says why, and the one in use stays.
+    @Test(arguments: RootRefusal.allCases)
+    func aRefusedFolderSaysWhy(_ refusal: RootRefusal) async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        let picked = install.root.path + "-refused"
+        install.access.refuse(picked, as: refusal)
+        let (engine, recorder) = await launch(install, withAccess: true)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        await refreshed(engine, recorder)
+        _ = engine.submit(.setRoot(picked))
+        await until(engine, recorder) { $0.courses.rootError == refusal.message }
+        #expect(engine.snapshot().settings.rootPath == install.root.path)
     }
 
     /// A newer `.setRoot` wins over an older one still resolving: the older never reaches the settings.

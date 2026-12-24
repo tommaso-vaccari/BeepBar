@@ -91,7 +91,9 @@ extension BeepbarEngine {
         state.sync.phase = .checking
         // Taken now: retired before it starts, this run would find itself there and wait for itself forever.
         let retired = runtime.retiredTask
-        let task = Task { [weak self] in
+        intake.beginWork()
+        let task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             guard let self else { return }
             await self.runManual(operationID, scope: scope, stamp: stamp, after: retired)
         }
@@ -123,9 +125,27 @@ extension BeepbarEngine {
             // The same request validates the identity the folder is checked against (#581).
             if state.courses.freshness != .current || validatedIdentity == nil, state.account.state == .connected {
                 _ = try loadRunToken()
-                try await refreshCoursesForRun()
+                do {
+                    try await refreshCoursesForRun()
+                } catch where !(error is CancellationError) && !(error is WeBeepAPIError) && !(error is CredentialStoreError) {
+                    // The list could not be confirmed because the folder's names cannot be read: say that.
+                    guard courseRuntime.namesError != nil, case .unavailable(let reason) = rootAuthorization else { throw error }
+                    failedSync(operationID, error: nil, local: .failed(.local(RootOwnershipMessages.unavailable(reason))))
+                    return
+                }
                 try Task.checkCancellation()
                 guard isLive(operationID) else { return }
+            }
+            // The folder first: opening it can change the folder names and the selection.
+            if await resolveOwnership() {
+                refreshOpenMaterials()
+                publish([.courses], rejection: nil)
+            }
+            try Task.checkCancellation()
+            guard isLive(operationID) else { return }
+            if case .unavailable(let reason) = rootAuthorization {
+                failedSync(operationID, error: nil, local: .failed(.local(RootOwnershipMessages.unavailable(reason))))
+                return
             }
             let confirmed = state.courses.selectedForSync
             var only: Int64?
@@ -135,14 +155,12 @@ extension BeepbarEngine {
                 conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }
-            _ = await resolveOwnership()
-            try Task.checkCancellation()
-            guard isLive(operationID) else { return }
             guard state.settings.rootPath != nil, let runner = platform.syncRunner?(courseSite) else {
                 conclude(operationID, outcome: .unconfigured, phase: .needsFolder)
                 return
             }
-            guard authorizedRoot != nil else {
+            // The launch recovery made just above may have left the folder blocked.
+            guard authorizedRoot != nil, !state.courses.recoveryBlocked else {
                 conclude(operationID, outcome: .unconfigured, phase: nil)
                 return
             }
@@ -342,7 +360,7 @@ extension BeepbarEngine {
         }
         // An older all-clear must not cover this run's failures (#412).
         if interruptedRestore, lacksResult, (summary?.failures ?? 0) == 0 {
-            choiceRuntime.reload = Task { [weak self] in await self?.restoreSyncResult() }
+            restoreInBackground { await $0.restoreSyncResult() }
         } else if pendingChoiceCount == nil, outcome != .pendingChoicesUnreadable {
             // A completed run read the choices itself; one that could not read them has just tried.
             reloadChoicesAfterRun()
@@ -615,7 +633,7 @@ extension BeepbarEngine {
         } else if state.account.state == .expired {
             derived = .failed(.authenticationExpired)
         } else if state.account.state == .notConnected {
-            derived = .loginRequired
+            derived = credentialUnreadable ? .failed(.credentialUnavailable) : .loginRequired
         } else if state.settings.rootID == nil || state.settings.rootPath == nil {
             derived = .needsFolder
         } else {

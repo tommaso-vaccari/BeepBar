@@ -66,17 +66,17 @@ public protocol CourseFolderStore: Sendable {
 
 /// Made by `EngineRootServices.folders`, so it shares the root's one gate with the runs.
 public struct CoreCourseFolderStore: CourseFolderStore {
-    let database: SyncDatabase
+    let lazyDatabase: LazySyncDatabase
     let gate: RootOperationGate
     let apiClient: WeBeepAPIClient
     let fileStore: FileStore?
 
     private func store(_ rootPath: String) throws -> FileStore { try fileStore ?? FileStore(root: URL(fileURLWithPath: rootPath)) }
-    private func organizer(_ rootID: UUID, _ rootPath: String) throws -> CourseLayoutOrganizer {
-        CourseLayoutOrganizer(rootID: rootID, database: database, fileStore: try store(rootPath), gate: gate, apiClient: apiClient)
+    private func organizer(_ rootID: UUID, _ rootPath: String) async throws -> CourseLayoutOrganizer {
+        CourseLayoutOrganizer(rootID: rootID, database: try await lazyDatabase.database(), fileStore: try store(rootPath), gate: gate, apiClient: apiClient)
     }
-    private func migrator(_ rootID: UUID, _ rootPath: String) throws -> ModulePathMigrator {
-        ModulePathMigrator(rootID: rootID, database: database, fileStore: try store(rootPath), gate: gate, apiClient: apiClient)
+    private func migrator(_ rootID: UUID, _ rootPath: String) async throws -> ModulePathMigrator {
+        ModulePathMigrator(rootID: rootID, database: try await lazyDatabase.database(), fileStore: try store(rootPath), gate: gate, apiClient: apiClient)
     }
 
     public func contents(courseID: Int64, token: String) async throws -> RemoteCourseContents {
@@ -85,7 +85,7 @@ public struct CoreCourseFolderStore: CourseFolderStore {
 
     /// A course without a record yet follows Moodle, as Core's default.
     public func layout(courseID: Int64, rootID: UUID) async throws -> CourseLayout {
-        try await database.scope(rootID: rootID, courseID: courseID)?.layout ?? .webeep
+        try await lazyDatabase.database().scope(rootID: rootID, courseID: courseID)?.layout ?? .webeep
     }
 
     public func preview(
@@ -100,6 +100,7 @@ public struct CoreCourseFolderStore: CourseFolderStore {
         _ plan: CourseLayoutPreview, folder: String, token: String, rootPath: String,
         check: @escaping Check, admit: @escaping Check, progress: @escaping @Sendable (Int, Int) -> Void
     ) async throws {
+        let database = try await lazyDatabase.database()
         try await organizer(plan.rootID, rootPath).apply(plan, courseFolder: folder, token: token, validate: check, journal: { move in
             try await admit()
             try await database.beginLayoutMove(move)
@@ -126,7 +127,7 @@ public struct CoreCourseFolderStore: CourseFolderStore {
         try await migrator(rootID, rootPath).deleteUnavailableRule(courseID: courseID, moduleID: moduleID, token: token)
     }
 
-    public func hasPendingModuleMoves(rootID: UUID) async -> Bool { (try? await database.hasPendingModuleMoves(rootID: rootID)) ?? false }
+    public func hasPendingModuleMoves(rootID: UUID) async -> Bool { (try? await lazyDatabase.database().hasPendingModuleMoves(rootID: rootID)) ?? false }
 }
 
 // MARK: Engine
@@ -292,7 +293,9 @@ extension BeepbarEngine {
         let serial = organizeRuntime.serial
         state.organize?.isLoading = true
         if !keepingPlan { state.organize?.plan = nil }
-        organizeRuntime.task = Task { [weak self] in
+        intake.beginWork()
+        organizeRuntime.task = Task { [weak self, intake] in
+            defer { intake.endWork() }
             await previous?.value
             guard let self, !Task.isCancelled else { return }
             await work(self, serial)

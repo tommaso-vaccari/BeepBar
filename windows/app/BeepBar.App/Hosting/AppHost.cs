@@ -27,6 +27,7 @@ internal sealed partial class AppHost
     private readonly HostWindow _hostWindow = new();
     private readonly TrayHost _tray;
     private readonly PanelSession _panel;
+    private readonly FolderSession _folder;
     private readonly WindowsNotifications _notifications;
     private NotificationDelivery? _delivery;
     private readonly EngineText _texts;
@@ -95,12 +96,15 @@ internal sealed partial class AppHost
 
         _look = ShellPreferences.Load(LookFile);
         _strings = new AppText(_look.Language ?? AppText.OfWindows);
-        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit);
+        _tray = new TrayHost(_hostWindow.Handle, _strings.GetString, BuildPanel, OpenWindow, SyncNow, Quit, () => _folder!.MenuLine, () => Perform(new PanelAction(PanelCommand.AnswerFolder)));
         _texts = new EngineText(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System);
         Look.Use(_look.Palette, _look.Custom);
+        _folder = new FolderSession(() => LiveEngine, _strings.GetString,
+            // Not inside the click of a dialog that is closing.
+            () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.ChooseFolder))), () => _queue.TryEnqueue(() => Perform(new PanelAction(PanelCommand.SignInWeBeep))));
         string preferences = Path.Combine(DataDirectory, "panel.json");
         _panel = new PanelSession(() => LiveEngine, new PanelModelBuilder(_strings.GetString, CultureInfo.CurrentCulture, TimeProvider.System),
-            () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide);
+            () => PanelPreferences.Load(preferences), look => look.Save(preferences), Perform, _tray.Hide, () => _folder.Notice);
         _tray.PanelOpening += _panel.Open;
         _tray.PanelClosed += _panel.Close;
         _tray.PanelIdle += ReleaseMemory;
@@ -159,10 +163,11 @@ internal sealed partial class AppHost
                 _settings?.Activated(active);
             };
             // Without an icon in the notification area nothing would be left to click.
-            _main.Closed += (_, _) => { CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
+            _main.Closed += (_, _) => { _folder.WindowClosed(); CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }
         if (page is { } target) _shell!.Go(target);
         Front(_main);
+        _folder.WindowShown();
         then?.Invoke();
     }
 
@@ -186,7 +191,7 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _menus, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+        var view = new ShellView(_shell, _home, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout);
         _shell.Open();
         _organize.Start();
         if (_crash is not null) view.Loaded += OfferCrashReport;
@@ -310,6 +315,7 @@ internal sealed partial class AppHost
                 if (_quitting) return false;
                 OpenWindow(new(ShellPageKind.Settings), () => { _settings?.Show(SettingsTab.General); _settings?.ChooseFolder(); });
                 return true;
+            case PanelCommand.AnswerFolder: OpenWindow(null, _folder.Ask); return true;
             case PanelCommand.SignInPolimi: OpenWindow(new(ShellPageKind.Settings)); return false;
             default: OpenWindow(); return false;
         }
@@ -469,7 +475,9 @@ internal sealed partial class AppHost
     {
         if (_quitting || Current is not { } window) return null; // the panel can still be clicked while it closes
         var picker = new FolderPicker(window.AppWindow.Id) { Title = _strings.GetString("choose_the_beepbar_materials_folder_290ef8"), CommitButtonText = _strings.GetString("SettingsFolderPick") };
-        return (await picker.PickSingleFolderAsync())?.Path is { Length: > 0 } path && !_quitting ? path : null;
+        if ((await picker.PickSingleFolderAsync())?.Path is not { Length: > 0 } path || _quitting) return null;
+        _folder.FolderPicked();
+        return path;
     }
 
     private async void OpenFolder()
@@ -616,6 +624,7 @@ internal sealed partial class AppHost
         host.TrayChanged += _tray.Update;
         FollowLanguage(host);
         host.Published += kind => { if (kind == EngineEventKind.Settings) FollowLanguage(host); }; // before who shows a text
+        host.Published += _folder.Published; // before the panel, which shows its notice
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
@@ -633,6 +642,7 @@ internal sealed partial class AppHost
         // A panel or a window opened before the engine was ready has nothing yet.
         _queue.TryEnqueue(() =>
         {
+            _folder.Published(EngineEventKind.Settings);
             _panel.Published(EngineEventKind.Settings);
             _shell?.EngineStarted();
             _home?.EngineStarted();
@@ -649,8 +659,6 @@ internal sealed partial class AppHost
         var content = (FrameworkElement)sender;
         content.Loaded -= OfferCrashReport;
         if (_crash is not { } crash) return;
-        _crash = null;
-        _marker.Offered(); // asked once
         var dialog = new ContentDialog
         {
             XamlRoot = content.XamlRoot,
@@ -661,7 +669,20 @@ internal sealed partial class AppHost
             CloseButtonText = _strings.GetString("CrashReportSkip"),
             DefaultButton = ContentDialogButton.Close,
         };
-        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        ContentDialogResult answer;
+        try
+        {
+            var shown = dialog.ShowAsync();
+            _crash = null;
+            _marker.Offered(); // asked once
+            answer = await shown;
+        }
+        catch (COMException error) // a question about the folder is already open: the next window asks
+        {
+            System.Diagnostics.Debug.WriteLine(error);
+            return;
+        }
+        if (answer == ContentDialogResult.Primary)
             await Windows.System.Launcher.LaunchUriAsync(CrashMarker.IssueUri(crash, Environment.OSVersion.Version.ToString(), RuntimeInformation.OSArchitecture.ToString()));
     }
 

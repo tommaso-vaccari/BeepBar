@@ -371,6 +371,21 @@ public sealed class NewsSessionTests : IDisposable
     }
 
     [Fact]
+    public void Choices_wait_for_another_one_or_a_recovery_and_then_say_how_it_went()
+    {
+        var session = Session();
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => choices["resolvingId"] = "conflict-1");
+        Assert.True(Shown.Locked);
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => (choices["resolvingId"], choices["isRecovering"]) = (null, true));
+        Assert.True(Shown.Locked);
+        Publish(session, Model.PendingChoices, EngineEventKind.PendingChoices, choices => (choices["isRecovering"], choices["feedback"]) = (false, "Il file è cambiato."));
+        Assert.Equal((false, "Il file è cambiato."), (Shown.Locked, Shown.Problem));
+        _answer = Status.Busy;
+        Click(session, Shown.Cards[0], 0);
+        Assert.StartsWith("BeepBar sta finendo", Shown.Problem); // the newest reason
+    }
+
+    [Fact]
     public void Choices_wait_while_a_sync_runs_and_its_progress_draws_nothing()
     {
         var session = Session();

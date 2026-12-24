@@ -59,6 +59,7 @@ internal sealed class ParityFixtures
         "moduleFolders" => Model.ModuleFolders,
         "watchlist" => Model.Watchlist,
         "playback" => Model.Playback,
+        "root" => Model.Root,
         _ => throw new JsonException($"Unknown read model {name}."),
     };
 }

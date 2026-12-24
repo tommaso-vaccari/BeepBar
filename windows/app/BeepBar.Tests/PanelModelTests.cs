@@ -46,6 +46,13 @@ public class PanelModelTests
     }
 
     [Fact]
+    public void A_question_about_the_folder_comes_before_the_files_to_resolve()
+    {
+        var panel = Builder.Build(Board("WinTrayPending") with { Folder = new("Conferma la cartella", "Vuoi usarla?") }, null);
+        Assert.Equal(new PanelBanner("Conferma la cartella", "Vuoi usarla?", "Gestisci", new(PanelCommand.AnswerFolder)), panel.Banner);
+    }
+
+    [Fact]
     public void Times_of_another_day_read_well()
     {
         var board = Board("WinTray");

@@ -25,6 +25,7 @@ public sealed class OnboardingSessionTests : IDisposable
             SetRoot = path => Sent($"root {path}"),
             Set = (setting, value) => Sent($"{setting} {value}"),
             SetSite = site => Sent($"site {site}"),
+            Folders = (name, arguments) => Sent($"{name} {string.Join(' ', arguments)}"),
         }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
         _session = new OnboardingSession(() => _engine, (key, values) => values.Length == 0 ? key : $"{key} {string.Join(' ', values)}", new OnboardingHost
         {
@@ -235,6 +236,53 @@ public sealed class OnboardingSessionTests : IDisposable
         (_hasFiles, _pick) = (false, Task.FromResult<string?>(@"D:\Vuota"));
         _session.ChooseFolder();
         Assert.Null(Shown.FolderProblem);
+    }
+
+    private void Root(string fixture) { _documents[(Model.Root, 0)] = ContractTests.Fixture("root", fixture); _session.Published(EngineEventKind.Courses); }
+
+    [Fact]
+    public void A_folder_with_files_is_confirmed_on_the_same_page()
+    {
+        _hasFiles = true;
+        Root("InUse");
+        Account("connected");
+        Open(2);
+        _session.ChooseFolder();
+        Assert.Null(Shown.FolderProblem); // the engine asks by itself
+        Root("Confirm");
+        Assert.Equal(("Usa questa cartella", false), (Shown.Confirm, Shown.CanContinue));
+        Assert.Contains("contiene già dei file", Shown.FolderProblem);
+        _status = Status.Busy;
+        _session.ConfirmFolder();
+        Assert.StartsWith("another_operation", Shown.FolderProblem);
+        Assert.NotNull(Shown.Confirm);
+        _status = Status.Ok;
+        _session.ConfirmFolder();
+        Assert.Equal("RootConfirm 3", _sent[^1]);
+        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        Root("InUse");
+        Assert.Equal((null, null, true), (Shown.FolderProblem, Shown.Confirm, Shown.CanContinue));
+        int sent = _sent.Count;
+        _session.ConfirmFolder(); // a second click
+        Assert.Equal(sent, _sent.Count);
+    }
+
+    [Fact]
+    public void A_folder_chosen_before_the_sign_in_is_asked_about_at_the_account()
+    {
+        _hasFiles = true;
+        Root("InUse");
+        Open(2);
+        _session.ChooseFolder();
+        Settings(settings => settings["rootPath"] = @"D:\Corsi");
+        Assert.Null(Shown.FolderProblem);
+        _session.Next();
+        Account("connected");
+        Root("Confirm");
+        Assert.NotNull(Shown.Confirm);
+        Root("OtherOwner");
+        Assert.Null(Shown.Confirm);
+        Assert.StartsWith("Questa cartella è collegata a un altro account.", Shown.FolderProblem);
     }
 
     [Fact]

@@ -62,6 +62,9 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int EngineSyncStart(nint engine, int scope, long courseId) => Guard(() => NativeMethods.beepbar_engine_sync_start(engine, scope, courseId));
     public int EngineSyncCancel(nint engine) => Guard(() => NativeMethods.beepbar_engine_sync_cancel(engine));
     public int ChoiceResolve(nint engine, string choiceId, int option) => Guard(() => NativeMethods.beepbar_choice_resolve(engine, choiceId, option));
+    public int RecoveryRetry(nint engine) => Guard(() => NativeMethods.beepbar_recovery_retry(engine));
+    public int RecoveryAbandonMoves(nint engine) => Guard(() => NativeMethods.beepbar_recovery_abandon_moves(engine));
+    public int RootConfirm(nint engine, long confirmationId) => Guard(() => NativeMethods.beepbar_root_confirm(engine, confirmationId));
     public int OrganizeOpen(nint engine, long courseId, bool restore) => Guard(() => NativeMethods.beepbar_organize_open(engine, courseId, restore ? 1 : 0));
     public int OrganizePreview(nint engine, int layout, bool moveEditedFiles) => Guard(() => NativeMethods.beepbar_organize_preview(engine, layout, moveEditedFiles ? 1 : 0));
     public int OrganizeBack(nint engine) => Guard(() => NativeMethods.beepbar_organize_back(engine));

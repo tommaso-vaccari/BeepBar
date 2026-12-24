@@ -79,6 +79,18 @@ internal sealed class OnboardingCheck(ParityContext context)
         Tell(session);
         await Later();
         Expect(!Has("onboarding.problem") && Find<Button>("onboarding.button[1]").IsEnabled, "with a folder it goes on");
+        context.Documents[(Model.Root, 0)] = FolderCheck.Document("confirm");
+        Tell(session);
+        await Later();
+        int confirmed = 0;
+        context.Folders = (name, _) => { if (name == "RootConfirm") confirmed++; return Status.Ok; };
+        Expect(Find<TextBlock>("onboarding.problem").Text.Contains("Ada Prova", StringComparison.Ordinal), "the question about the folder is on the page");
+        Find<Button>("onboarding.folder.confirm").Focus(FocusState.Keyboard);
+        Press("onboarding.folder.confirm");
+        context.Documents[(Model.Root, 0)] = """{"schemaVersion":1,"generation":8,"state":"authorized","prompt":null}""";
+        Tell(session);
+        await Later();
+        Expect(confirmed == 1 && !Has("onboarding.folder.confirm") && Focused() is Button, "its answer goes to the engine once, and the keyboard is not lost");
         Find<Button>("onboarding.button[1]").Focus(FocusState.Keyboard);
         Press("onboarding.button[1]");
         await Later();

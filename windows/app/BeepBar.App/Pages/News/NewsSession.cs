@@ -48,7 +48,7 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
         {
             // The progress of a sync arrives ten times a second, and is not on this page.
             case EngineEventKind.SyncStatus:
-                if (NewsBuilder.IsLocked(before) == NewsBuilder.IsLocked(tray) && before?.LastSyncAt == tray?.LastSyncAt) return;
+                if (NewsBuilder.IsLocked(before, _source.Choices) == NewsBuilder.IsLocked(tray, _source.Choices) && before?.LastSyncAt == tray?.LastSyncAt) return;
                 break;
             case EngineEventKind.RunEnded or EngineEventKind.News: _source = _source with { News = Read<NewsModel>() }; break;
             case EngineEventKind.PendingChoices:
@@ -113,7 +113,7 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
     /// </summary>
     public void Resolve(NewsCard card, int option)
     {
-        if (NewsBuilder.IsLocked(_source.Tray) || engine() is not { } live) return;
+        if (NewsBuilder.IsLocked(_source.Tray, _source.Choices) || engine() is not { } live) return;
         bool sameBurst = time.GetElapsedTime(_touched) < doubleClick;
         _touched = time.GetTimestamp();
         if (sameBurst) return;

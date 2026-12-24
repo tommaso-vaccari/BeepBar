@@ -46,6 +46,8 @@ struct EngineVerificationTests {
         app.install.fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)), hold: true)
         #expect(app.engine.submit(.verifyCredential) == .ok)
         for await token in app.install.fakes.validator.started where token == "A" { break }
+        // The request can start before the snapshot that says so is published.
+        await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .running }
     }
 
     private func signIn(_ app: App, _ token: String) throws {
@@ -256,7 +258,6 @@ struct EngineVerificationTests {
 
         // Held, so the second check is seen running before its answer is waited for.
         await held(app)
-        await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .running }
         install.fakes.validator.release("A")
         await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .verified }
         #expect(!app.engine.snapshot().courses.isLoading, "a current list was asked for again")
@@ -268,7 +269,6 @@ struct EngineVerificationTests {
         defer { install.remove() }
         let app = await start(install)
         await held(app)
-        #expect(app.engine.snapshot().account.credentialCheck == .running)
         #expect(app.engine.submit(.verifyCredential) == .busy)
         install.fakes.validator.release("A")
         await engines.until(app.engine, app.recorder) { $0.account.credentialCheck == .verified }

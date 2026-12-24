@@ -1,3 +1,4 @@
+import BeepbarCore
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -69,7 +70,7 @@ public enum PageEvent: Sendable, Equatable {
 }
 
 /// The engine's side of the seam.
-@MainActor public protocol ScriptedPageDelegate: AnyObject {
+@PageActor public protocol ScriptedPageDelegate: AnyObject {
     /// Asked before every navigation, and answered at once: both browsers need the decision before
     /// their callback returns. A link meant for a new window is asked about here too.
     func page(_ page: any ScriptedPage, decide navigation: PageNavigation) -> PageNavigationDecision
@@ -86,7 +87,7 @@ public enum PageEvent: Sendable, Equatable {
 /// stay alive afterwards. Scripts run apart from the page's own scripts where the browser can
 /// (WKWebView's content world); where it cannot, the engine still treats every answer as
 /// untrusted input.
-@MainActor public protocol ScriptedPage: AnyObject {
+@PageActor public protocol ScriptedPage: AnyObject {
     var delegate: (any ScriptedPageDelegate)? { get set }
     var url: URL? { get }
     var isLoading: Bool { get }
@@ -97,7 +98,7 @@ public enum PageEvent: Sendable, Equatable {
     /// or nil if it threw or answered something else. The browser may never call back: the engine
     /// bounds the wait, so the host adds no timeout of its own. `completion` must not keep the
     /// page alive.
-    func run(_ script: PageScript, completion: @escaping @MainActor (String?) -> Void)
+    func run(_ script: PageScript, completion: @escaping @PageActor (String?) -> Void)
 
     func cookies() async -> [HTTPCookie]
     /// Returns once the store holds them all.

@@ -21,8 +21,6 @@ import FoundationNetworking
     func close()
 }
 
-extension RecmanSession: RecordingsBrowser {}
-
 public struct RecordingsPlatform: Sendable {
     public var makeBrowser: @PageActor @Sendable () -> any RecordingsBrowser
     /// The Polimi cookies between launches, private to the user.

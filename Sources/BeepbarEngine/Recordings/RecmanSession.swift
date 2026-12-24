@@ -18,7 +18,7 @@ import FoundationNetworking
 ///   the page. Interrupting reaches scripts still waiting for the browser (#112).
 /// - Nothing polls: every wait ends on a page event or on one deadline from the engine clock.
 /// - Logged lines are step names and hosts only: never an address, a cookie, a title or the email.
-@PageActor public final class RecmanSession: ScriptedPageDelegate {
+@PageActor public final class RecmanSession: ScriptedPageDelegate, RecordingsBrowser {
     public struct Timing: Sendable, Equatable {
         /// How long a script-triggered page load (a search, "prossima", a preview) may take.
         public var load: Duration = .seconds(30)

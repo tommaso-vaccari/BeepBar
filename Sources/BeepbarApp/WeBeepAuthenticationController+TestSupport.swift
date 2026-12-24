@@ -142,7 +142,9 @@ extension WeBeepAuthenticationController {
 
     /// Waits for the sync `synchronizeNow()` started, which it does not return.
     func waitForSyncForTesting() async {
-        if let activeOperationID { await engineHost.finishRun(activeOperationID) }
+        // The engine takes the start before the app shows the run.
+        await engineHost.settle()
+        if let operationID = engineHost.engine.snapshot().sync.activeOperationID { await engineHost.finishRun(operationID) }
     }
 
     /// The running recordings follow-up, nil when none runs.

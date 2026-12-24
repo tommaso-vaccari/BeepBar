@@ -9,6 +9,8 @@ import FoundationNetworking
 #endif
 #if canImport(Darwin)
 import Darwin
+#elseif os(Windows)
+import WinSDK
 #else
 import Glibc
 #endif
@@ -84,7 +86,7 @@ import Testing
         GatedDownloadProtocol.reset()
         defer { GatedDownloadProtocol.release() }
         let db = try SyncDatabase(url: fixture.root.appending(path: "state.sqlite"))
-        let rootID = UUID()
+        let rootID = Foundation.UUID()
         try await db.registerRoot(id: rootID, canonicalPath: fixture.root.path)
         let runner = ManualSyncRun(rootID: rootID, database: db, fileStore: fixture.store, gate: RootOperationGate(), downloader: RemoteDownloader(transport: Self.transport(GatedDownloadProtocol.self)), networkAccess: .unrestricted)
         let item = PreparedSyncItem(remote: Self.file(size: 1_024), destination: try RelativePath("Course/file.txt"))
@@ -139,6 +141,38 @@ import Testing
         #expect(downloadedMode == referenceMode)
     }
 
+#if os(Windows)
+    /// Windows refuses to replace or delete a stage while the download has it open. Once the descriptor
+    /// is closed it can be replaced, and the hand-off must notice, as on the other platforms.
+    @Test func anOpenStageCannotBeReplacedAndAReplacedOneIsNotHandedOver() async throws {
+        StreamingProtocol.reset(chunks: 4, chunkSize: 256)
+        let counter = DownloadWriteCounter()
+        let refused = DownloadWriteCounter()
+        let staging = fixture.root.appending(path: ".beepbar/staging")
+        let downloader = RemoteDownloader(transport: Self.transport(StreamingProtocol.self), writeStage: { fd, bytes, count in
+            let result = write(fd, bytes, count)
+            if result > 0 { counter.add(result) }
+            if counter.total == 1_024, let name = (try? FileManager.default.contentsOfDirectory(atPath: staging.path))?.first {
+                let replacement = staging.appending(path: "replacement.tmp")
+                try? Data(count: 1_024).write(to: replacement)
+                if replaceError(replacement, staging.appending(path: name)) == ERROR_ACCESS_DENIED,
+                   deleteAccessError(staging.appending(path: name)) == ERROR_SHARING_VIOLATION { refused.add(1) }
+            }
+            return result
+        })
+        let artifact = try await downloader.download(Self.file(size: 1_024), token: "token", access: .unrestricted, into: fixture.store)
+        #expect(refused.total == 1)
+        let stored = try Data(contentsOf: fixture.root.appending(path: artifact.stagePath.value))
+        #expect(stored.starts(with: StreamingProtocol.marker))
+        #expect(artifact.sha256 == fixture.digest(stored))
+        // The same replacement works once the download has closed the stage: that was what stopped it.
+        #expect(replaceError(staging.appending(path: "replacement.tmp"), fixture.root.appending(path: artifact.stagePath.value)) == 0)
+        let stage = StageHandle(name: artifact.name, identity: artifact.identity, relativePath: artifact.stagePath)
+        await #expect(throws: FileStoreError.invalidStage) {
+            try await fixture.store.downloadedArtifact(stage, sha256: artifact.sha256, size: 1_024)
+        }
+    }
+#else
     /// Proves the hand-off rechecks the stage identity: if the path is replaced by a different
     /// file of the same size after the last byte is written, the download fails with
     /// `invalidStage` and the original is not handed over. `discard` refuses to unlink a file that
@@ -172,6 +206,7 @@ import Testing
         try await fixture.store.sweepUnreferencedStages(referencedPaths: [])
         #expect(fixture.stageFiles.isEmpty)
     }
+#endif
 
     /// Proves the hand-off rechecks the stage size: the injected write truncates the stage through
     /// its own descriptor after the last byte, so the inode (identity) is unchanged and only the
@@ -218,14 +253,19 @@ import Testing
 
     /// A crash-left partial remains discoverable and is swept on recovery.
     @Test func crashLeftStageIsSwept() async throws {
-        let (_, fd) = try await fixture.store.openDownloadStage()
-        let bytes = Data("partial".utf8)
-        let count = bytes.withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }
-        #expect(count == bytes.count)
-        close(fd)
+        // A store of its own, gone like the process that crashed: a live one protects its open downloads.
+        try await Self.leaveStage(in: FileStore(root: fixture.root))
         #expect(fixture.stageFiles.count == 1)
         try await fixture.store.sweepUnreferencedStages(referencedPaths: [])
         #expect(fixture.stageFiles.isEmpty)
+    }
+
+    private static func leaveStage(in store: FileStore) async throws {
+        let (_, fd) = try await store.openDownloadStage()
+        let bytes = Data("partial".utf8)
+        let count = bytes.withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }
+        #expect(count == bytes.count)
+        closeStage(fd)
     }
 
     @Test(arguments: [
@@ -496,7 +536,7 @@ private final class RedirectingProtocol: FixtureHTTPProtocol, @unchecked Sendabl
 }
 
 /// Exercises the real URLSession transport without a URLProtocol, including on Linux.
-struct DownloadLoopbackTests {
+@Suite(.serialized) struct DownloadLoopbackTests {
     private let fixture = try! DownloadFixture()
 
     @Test func anHTTPRedirectIsRefusedBeforeTheSecondRequest() async throws {
@@ -554,10 +594,48 @@ struct DownloadLoopbackTests {
     }
 }
 
+#if os(Windows)
+private typealias LoopbackSocket = SOCKET
+private let SHUT_RDWR = SD_BOTH
+private func isOpen(_ socket: SOCKET) -> Bool { socket != INVALID_SOCKET }
+private func closeSocket(_ socket: SOCKET) { closesocket(socket) }
+private func send(_ socket: SOCKET, _ bytes: UnsafeRawPointer?, _ count: Int, _ flags: Int32) -> Int {
+    Int(WinSDK.send(socket, bytes?.assumingMemoryBound(to: CChar.self), Int32(count), flags))
+}
+private func recv(_ socket: SOCKET, _ buffer: inout [UInt8], _ count: Int, _ flags: Int32) -> Int {
+    buffer.withUnsafeMutableBytes { Int(WinSDK.recv(socket, $0.baseAddress?.assumingMemoryBound(to: CChar.self), Int32(count), flags)) }
+}
+
+// The stage is a descriptor of the C runtime.
+private func write(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) -> Int { Int(_write(fd, bytes, UInt32(count))) }
+private func closeStage(_ fd: Int32) { _ = _close(fd) }
+/// The Win32 error of replacing `target`, 0 when it was replaced.
+private func replaceError(_ source: URL, _ target: URL) -> DWORD {
+    source.path.withCString(encodedAs: UTF16.self) { from in
+        target.path.withCString(encodedAs: UTF16.self) { to in MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING)) ? 0 : GetLastError() }
+    }
+}
+/// The Win32 error of opening `file` to delete it, 0 when its other handles allow that.
+private func deleteAccessError(_ file: URL) -> DWORD {
+    file.path.withCString(encodedAs: UTF16.self) { path in
+        let handle = CreateFileW(path, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING), 0, nil)
+        guard handle != INVALID_HANDLE_VALUE else { return GetLastError() }
+        CloseHandle(handle)
+        return 0
+    }
+}
+private func ftruncate(_ fd: Int32, _ size: Int64) -> Int32 { _chsize_s(fd, size) }
+#else
+private typealias LoopbackSocket = Int32
+private func isOpen(_ socket: Int32) -> Bool { socket >= 0 }
+private func closeSocket(_ socket: Int32) { close(socket) }
+private func closeStage(_ fd: Int32) { close(fd) }
+#endif
+
 private final class LocalRedirectServer: @unchecked Sendable {
     let port: Int
     let url: URL
-    private let fd: Int32
+    private let fd: LoopbackSocket
     private let withholdBody: Bool
     private let streaming: Bool
     private let lock = NSLock()
@@ -573,28 +651,37 @@ private final class LocalRedirectServer: @unchecked Sendable {
         let listeningFD = socket(AF_INET, SOCK_STREAM, 0)
         guard listeningFD >= 0 else { throw CocoaError(.fileReadUnknown) }
         var address = sockaddr_in(sin_len: UInt8(MemoryLayout<sockaddr_in>.size), sin_family: sa_family_t(AF_INET), sin_port: 0, sin_addr: in_addr(s_addr: inet_addr("127.0.0.1")), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+#elseif os(Windows)
+        var started = WSADATA()
+        guard WSAStartup(0x0202, &started) == 0 else { throw CocoaError(.fileReadUnknown) }
+        let listeningFD = socket(AF_INET, SOCK_STREAM, 0)
+        guard isOpen(listeningFD) else { throw CocoaError(.fileReadUnknown) }
+        var address = sockaddr_in()
+        address.sin_family = ADDRESS_FAMILY(AF_INET)
+        address.sin_addr.S_un.S_addr = UInt32(0x7F00_0001).bigEndian
 #else
         let listeningFD = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         guard listeningFD >= 0 else { throw CocoaError(.fileReadUnknown) }
         var address = sockaddr_in(sin_family: sa_family_t(AF_INET), sin_port: 0, sin_addr: in_addr(s_addr: inet_addr("127.0.0.1")), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
 #endif
         let bound = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listeningFD, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
-        guard bound == 0, listen(listeningFD, 2) == 0 else { close(listeningFD); throw CocoaError(.fileReadUnknown) }
+        guard bound == 0, listen(listeningFD, 2) == 0 else { closeSocket(listeningFD); throw CocoaError(.fileReadUnknown) }
         var size = socklen_t(MemoryLayout<sockaddr_in>.size)
         let named = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(listeningFD, $0, &size) } }
-        guard named == 0 else { close(listeningFD); throw CocoaError(.fileReadUnknown) }
+        guard named == 0 else { closeSocket(listeningFD); throw CocoaError(.fileReadUnknown) }
         port = Int(UInt16(bigEndian: address.sin_port))
         url = URL(string: "http://127.0.0.1:\(port)/pluginfile.php/file")!
         fd = listeningFD
-        DispatchQueue.global().async { [self] in serve() }
+        // A thread of its own: `accept` blocks, and a small machine has few threads in the shared pool.
+        Thread.detachNewThread { [self] in serve() }
     }
 
-    func stop() { shutdown(fd, Int32(SHUT_RDWR)); close(fd) }
+    func stop() { shutdown(fd, Int32(SHUT_RDWR)); closeSocket(fd) }
 
     private func serve() {
         while true {
             let client = accept(fd, nil, nil)
-            guard client >= 0 else { return }
+            guard isOpen(client) else { return }
             let count = lock.withLock { requests += 1; return requests }
             var buffer = [UInt8](repeating: 0, count: 4096)
             _ = recv(client, &buffer, buffer.count, 0)
@@ -602,23 +689,26 @@ private final class LocalRedirectServer: @unchecked Sendable {
                 let header = "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n"
                 _ = header.withCString { send(client, $0, strlen($0), 0) }
                 if withholdBody {
+#if !os(Windows) // the test that withholds the body does not run there
                     var watchdog = timeval(tv_sec: 6, tv_usec: 0)
                     _ = setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &watchdog, socklen_t(MemoryLayout<timeval>.size))
+#endif
                 } else {
-                    let bytes = [UInt8](repeating: 65, count: 1024)
+                    // WinHttpReadData completes when its 16 KB buffer is full, or at the end of the body.
+                    let bytes = [UInt8](repeating: 65, count: 32_768)
                     _ = bytes.withUnsafeBytes { send(client, $0.baseAddress, $0.count, 0) }
                 }
                 if recv(client, &buffer, buffer.count, 0) < 0, withholdBody {
                     lock.withLock { released = true }
                 }
-                close(client)
+                closeSocket(client)
                 continue
             }
             let response = count == 1
                 ? "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:\(port)/pluginfile.php/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                 : "HTTP/1.1 200 OK\r\nContent-Length: 1\r\nConnection: close\r\n\r\nx"
             _ = response.withCString { send(client, $0, strlen($0), 0) }
-            close(client)
+            closeSocket(client)
         }
     }
 }
@@ -643,11 +733,12 @@ private final class DownloadWriteCounter: @unchecked Sendable {
 
 private final class DownloadFixture {
     let root: URL
-    let store: FileStore
+    private var held: FileStore?
+    var store: FileStore { held! }
     init() throws {
         root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        store = try FileStore(root: root)
+        held = try FileStore(root: root)
     }
     var stageFiles: [URL] {
         let directory = root.appending(path: ".beepbar/staging")
@@ -659,7 +750,10 @@ private final class DownloadFixture {
         }
     }
     func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
-    deinit { try? FileManager.default.removeItem(at: root) }
+    deinit {
+        held = nil // on Windows it holds the folder open
+        try? FileManager.default.removeItem(at: root)
+    }
 }
 
 private final class CompletionProbe: @unchecked Sendable {

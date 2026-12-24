@@ -132,13 +132,15 @@ import Testing
 
     @Test func cookiesMakeTheRoundTrip() async throws {
         let page = await open()
-        let json = #"[{"name":"SSO","value":"a=b;c","domain":".polimi.it","path":"/","secure":true,"httpOnly":true},{"name":"WBX","value":"é","domain":"politecnicomilano.webex.com","path":"/x","expires":1900000000,"secure":false,"httpOnly":false}]"#
+        // Within the 400 days that macOS leaves a cookie.
+        let expires = Int(Date().timeIntervalSince1970) + 30 * 86_400
+        let json = #"[{"name":"SSO","value":"a=b;c","domain":".polimi.it","path":"/","secure":true,"httpOnly":true},{"name":"WBX","value":"é","domain":"politecnicomilano.webex.com","path":"/x","expires":\#(expires),"secure":false,"httpOnly":false}]"#
         async let read = page.cookies()
         await host.wait(for: .cookies)
         pages.answered(host.last.number, json, url: nil, isLoading: false)
         let cookies = await read
         #expect(cookies.map(\.name) == ["SSO", "WBX"] && cookies.map(\.isSecure) == [true, false] && cookies.map(\.isHTTPOnly) == [true, false])
-        #expect(cookies[0].expiresDate == nil && cookies[1].expiresDate == Date(timeIntervalSince1970: 1_900_000_000))
+        #expect(cookies.map(\.expiresDate?.timeIntervalSince1970) == [nil, Double(expires)])
 
         async let written: Void = page.setCookies(cookies)
         await host.wait(for: .setCookies)

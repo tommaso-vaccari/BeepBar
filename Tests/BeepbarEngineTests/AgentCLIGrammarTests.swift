@@ -15,7 +15,8 @@ import Testing
         ("settings set auto-sync on", true), ("conflicts list", true), ("conflicts resolve x --keep-both", true),
         ("sync --course 1 --wait", true), ("sync cancel x", true),
         ("sync", false), ("sync --wait --json", false), ("status", false), ("runs", false), ("courses", false),
-        ("courses 12", false), ("conflicts", false), ("capabilities", false), ("recordings --course 1", false), ("", false),
+        ("courses 12", false), ("conflicts", false), ("capabilities", false), ("recordings --course 1", false), ("recordings", false),
+        ("recordings play a --at 5", true), ("", false),
     ])
     func commandsOnlyTheAgentGrammarHas(_ line: String, _ expected: Bool) {
         #expect(AgentCLI.isAgentOnly(line.split(separator: " ").map(String.init)) == expected)

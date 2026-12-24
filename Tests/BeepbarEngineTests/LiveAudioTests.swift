@@ -162,6 +162,29 @@ struct LiveAudioTests {
         }
     }
 
+    /// A seek ends a program that stopping must still wait for.
+    @Test func stoppingAlsoWaitsForTheProgramThatASeekEnded() async throws {
+        try await with(World(segments: 40)) { world, session, root, _ in
+            let gate = PlainGate()
+            world.hold("out5", gate)
+            async let left = world.ask(root + "seg5.ts")
+            while !world.seen.contains("out5") { await Task.yield() }
+            // The last one: nothing is made ahead of it.
+            #expect(await world.ask(root + "seg39.ts").status == 200)
+            let stopping = Task { await session.stop(); world.note("stopped") }
+            // The first refusal comes after stopping has ended, or while it waits.
+            while await world.ask(root + "index.m3u8").status == 200 { await Task.yield() }
+            #expect(!world.seen.contains("stopped"))
+            let held = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
+            #expect(!held.isEmpty)
+            gate.open()
+            await stopping.value
+            #expect(await left.status == 502)
+            let files = try FileManager.default.contentsOfDirectory(atPath: world.directory.path)
+            #expect(files.isEmpty)
+        }
+    }
+
     @Test func stoppingDeletesTheFiles() async throws {
         let world = World()
         try await with(world) { world, session, root, reports in

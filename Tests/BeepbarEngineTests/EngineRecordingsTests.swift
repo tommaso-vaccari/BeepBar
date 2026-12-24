@@ -196,6 +196,21 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// Also with enhanced audio off, when no session would come to delete it.
+    @Test func whatAnEarlierRunLeftOfEnhancedAudioGoesAtLaunch() async throws {
+        try await with { setup in
+            let world = LiveAudioTests.World()
+            defer { try? FileManager.default.removeItem(at: world.directory) }
+            let left = world.directory.appendingPathComponent("left", isDirectory: true)
+            try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+            try Data("piece".utf8).write(to: left.appendingPathComponent("frag0.m4s"))
+            let (engine, _) = await setup.launch(audio: world.platform, refreshes: false)
+            await engine.settleLaunch()
+            await engine.settleRecordings()
+            #expect(!FileManager.default.fileExists(atPath: left.path))
+        }
+    }
+
     @Test func enhancedAudioTakesOverWhereTheLectureIs() async throws {
         try await withAudio { setup, world, engine, recorder in
             #expect(engine.snapshot().recordings.enhancedAudio == EnhancedAudioChoice(kind: .levelled, kinds: [.levelled]))

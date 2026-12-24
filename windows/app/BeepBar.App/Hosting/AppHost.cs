@@ -40,6 +40,7 @@ internal sealed partial class AppHost
     private readonly Task<EngineHost?> _engine;
     private SystemSignals? _signals;
     private CliServer? _cli;
+    private CliEngine? _commands;
     private MainWindow? _main;
     private SignInWindow? _signIn;
     private CrashReport? _crash;
@@ -400,6 +401,7 @@ internal sealed partial class AppHost
         _quitting = true;
         _ = _delivery?.StopAsync();
         _marker.End(); // first: Windows may end the process while the engine winds down
+        _commands?.Close(); // before this thread is held
         if (_engine is { IsCompletedSuccessfully: true, Result: { } engine }) engine.ShutdownNow();
         _cli?.DisposeAsync().AsTask().Wait(CliServer.DrainLimit); // nothing in it needs this thread
         _installer = null; // the session ends: nothing is installed or started
@@ -458,7 +460,7 @@ internal sealed partial class AppHost
         if (_quitting) return host;
         _signals = new SystemSignals(ui, host.SetNetwork, host.SetPower);
         // Null when the pipe's name is taken: BeepBar then runs without the CLI.
-        _cli = CliServer.Start(CliWire.PipeName(data), new CliEngine(host.Engine, ui), TimeProvider.System);
+        _cli = CliServer.Start(CliWire.PipeName(data), _commands = new CliEngine(host.Engine, ui), TimeProvider.System);
         host.TrayChanged += _tray.Update;
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);

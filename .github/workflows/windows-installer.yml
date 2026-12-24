@@ -12,6 +12,8 @@ on:
       - 'scripts/windows/smoke-update.ps1'
       - 'windows/installer/**'
       - 'windows/app/BeepBar.Cli/**'
+      - 'windows/app/BeepBar.App/Cli/**'
+      - 'windows/app/BeepBar.App/Hosting/DataFolderLock.cs'
       - 'scripts/windows/build-msi.ps1'
       - 'scripts/windows/smoke-msi.ps1'
       - 'scripts/windows_release.py'

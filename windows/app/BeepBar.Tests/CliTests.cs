@@ -177,6 +177,26 @@ public sealed class CliTests
         Assert.Equal((4, "cancelled"), (answers[1].ExitCode, Code(answers[1])));
     }
 
+    /// <summary>The end of the Windows session holds the UI thread, so a command that waits for it would never be answered.</summary>
+    [Fact]
+    public void ACommandThatWaitsIsAnsweredWhenTheSessionEnds()
+    {
+        var native = new FakeBeepbarNative();
+        var ui = new FakeDispatcher();
+        using var engine = Engine.Create(native, ui, TimeProvider.System, "{}", out _)!;
+        var answers = new List<CliAnswer>();
+        var adapter = new CliEngine(engine, ui);
+        void Take(int exitCode, string json) => answers.Add(new(exitCode, json));
+
+        Assert.True(adapter.Execute("[]", Take));
+        Assert.True(adapter.Execute("[]", Take));
+        adapter.Close();
+        Assert.Equal(["cancelled", "cancelled"], answers.Select(Code));
+        Assert.False(adapter.Execute("[]", Take));
+        ui.Pump();
+        Assert.Equal((2, 0), (answers.Count, native.CliRequests.Count));
+    }
+
     [Fact]
     public void TheSavedChoiceIsReadWithoutTheEngine()
     {
@@ -291,9 +311,12 @@ public sealed class CliTests
         await CliWire.WriteAsync(client, CliWire.Request(["operations", "--wait"]), default);
         var completion = await engine.Started.Task;
         var stopped = server.DisposeAsync();
+        var again = server.DisposeAsync(); // the session ends while BeepBar quits
         completion(4, Courses);
         var answer = await CliWire.ReadAsync(client, CliWire.MaxResponse, default);
         await stopped;
+        await again;
+        await server.DisposeAsync();
         Assert.Equal(new CliAnswer(4, Courses), CliWire.ParseResponse(answer!));
     }
 

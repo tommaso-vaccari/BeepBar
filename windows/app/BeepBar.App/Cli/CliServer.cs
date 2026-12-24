@@ -120,7 +120,12 @@ internal sealed class CliServer : IAsyncDisposable
     /// Stops listening, lets the commands already answered reach their clients, at most <see cref="DrainLimit"/>, and
     /// drops the rest. Call it after the engine was asked to stop: it then answers <c>cancelled</c> to each command.
     /// </summary>
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => new(_stopping ??= StopAsync());
+
+    /// <summary>Quitting and the end of the Windows session can both ask, one while the other waits.</summary>
+    private Task? _stopping;
+
+    private async Task StopAsync()
     {
         _stop.Cancel();
         _drop.CancelAfter(DrainLimit);

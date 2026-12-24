@@ -161,6 +161,55 @@ extension BeepbarEngine {
         if counts.conflicts == 0, case .conflicts = state.sync.phase { await restoreSyncResult() }
     }
 
+    // MARK: `conflicts resolve` (agent CLI, #603)
+
+    /// Keep-both behind the gates of `.resolveChoice`. It counts as a resolution while it runs, so
+    /// no run, root change or other choice starts meanwhile, and the pending choices are read
+    /// again when it ends. With `dryRun` nothing is taken or published.
+    func agentKeepBoth(_ id: UUID, accountEpoch: UInt64, dryRun: Bool) async throws -> KeepBothResult {
+        guard !state.isShutDown, state.account.accountEpoch == accountEpoch else { throw AgentCLIError.stateChanged }
+        guard !state.courses.recoveryBlocked else { throw AgentCLIError.notReady }
+        guard !state.sync.isActive, choiceRuntime.task == nil, !courseRuntime.adoptingRoot,
+              !state.courses.isLoading, state.courses.renamingCourseID == nil else { throw AgentCLIError.busy }
+        guard let runner = platform.syncRunner?(courseSite), let (rootID, rootPath) = authorizedRoot,
+              let owner = ownership.grant?.owner else { throw AgentCLIError.notReady }
+        let work = Task { () -> Result<KeepBothResult, any Error> in
+            do { return .success(try await runner.keepBoth(conflictID: id, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)) }
+            catch { return .failure(error) }
+        }
+        if !dryRun {
+            choiceRuntime.serial += 1
+            let serial = choiceRuntime.serial
+            let stamp = courseStamp
+            state.choices.resolvingID = PendingChoice.conflictID(id)
+            state.choices.feedback = nil
+            intake.beginWork()
+            let task = Task { [weak self, intake] in
+                defer { intake.endWork() }
+                _ = await work.value
+                await self?.finishAgentResolution(serial: serial, stamp: stamp, runner: runner, rootID: rootID)
+            }
+            choiceRuntime.task = task
+            publish([.status], rejection: nil)
+            await task.value
+        }
+        switch await work.value {
+        case .success(let result): return result
+        case .failure(let error):
+            switch error {
+            case is RootOperationGateError: throw AgentCLIError.busy
+            case is SyncRunnerUnsupported: throw AgentCLIError.notReady
+            case is CancellationError: throw AgentCLIError.cancelled
+            default: throw AgentCLIError.conflictFailed
+            }
+        }
+    }
+
+    private func finishAgentResolution(serial: UInt64, stamp: CourseStamp, runner: any SyncRunner, rootID: UUID) async {
+        defer { choiceRuntime.task = nil }
+        await finishResolve(serial: serial, stamp: stamp, runner: runner, rootID: rootID, feedback: nil)
+    }
+
     // MARK: `.resolveChoice`
 
     /// Refusals follow 4.0.x `resolve(...)`, which returns silently while a run or another resolution

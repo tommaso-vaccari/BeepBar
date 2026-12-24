@@ -52,6 +52,21 @@ public struct PendingChoiceCounts: Sendable, Equatable {
     }
 }
 
+/// Core's keep-both on one conflict (#603). `path` is the user's file, relative to the folder;
+/// nil when there is no such open conflict.
+public struct KeepBothResult: Sendable, Equatable {
+    public var outcome: KeepBothOutcome
+    public var path: String?
+
+    public init(outcome: KeepBothOutcome, path: String? = nil) {
+        self.outcome = outcome
+        self.path = path
+    }
+}
+
+/// A runner that does not offer the call.
+public struct SyncRunnerUnsupported: Error, Sendable {}
+
 /// The sync database's side of a run: the Core `SyncCoordinator` and what a run reads and records
 /// around it. `CoreSyncRunner` is the production one. Every call may throw what the 4.0.x
 /// controller's `startManualSync` maps (`WeBeepAPIError`, `RootOperationGateError`,
@@ -80,6 +95,14 @@ public protocol SyncRunner: Sendable {
     func hasPendingModuleMoves(rootID: UUID) async -> Bool
     /// 4.0.x abandonPendingModuleMoves: gives up every module move recovery cannot finish. Files are never touched.
     func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws
+    /// ConflictResolver.keepBoth on the user's file as it is now; with `dryRun` only its preview.
+    func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult
+}
+
+extension SyncRunner {
+    public func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        throw SyncRunnerUnsupported()
+    }
 }
 
 /// `SyncRunner` over the Core coordinator. The gate is the one every root operation shares (the
@@ -154,6 +177,23 @@ public struct CoreSyncRunner: SyncRunner {
         case .useRemote:
             return try await resolver.useRemote(id: id).isInstalled
         }
+    }
+
+    public func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        let database = try await lazyDatabase.database()
+        guard let conflict = try await database.conflict(id: conflictID), conflict.rootID == rootID else {
+            return KeepBothResult(outcome: .notOpen)
+        }
+        let store = try FileStore(root: URL(fileURLWithPath: rootPath))
+        let path = conflict.relativePath.value
+        guard case .present(let sha256) = try await store.inspect(conflict.relativePath) else {
+            return KeepBothResult(outcome: .localChanged, path: path)
+        }
+        let resolver = ConflictResolver(database: database, fileStore: store, gate: gate)
+        let outcome = dryRun
+            ? try await resolver.previewKeepBoth(id: conflictID, rootID: rootID, owner: owner, expectedLocalSHA256: sha256)
+            : try await resolver.keepBoth(id: conflictID, rootID: rootID, owner: owner, expectedLocalSHA256: sha256)
+        return KeepBothResult(outcome: outcome, path: path)
     }
 
     public func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {

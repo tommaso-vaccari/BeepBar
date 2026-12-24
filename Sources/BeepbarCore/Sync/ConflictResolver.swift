@@ -65,18 +65,64 @@ public actor ConflictResolver {
         }
     }
 
+    /// What `keepBoth` would answer now, with the names its copies would take. Writes nothing,
+    /// not even the recovery of an interrupted rename.
+    public func previewKeepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
+        try await gate.withLease(.resolving(id)) {
+            try await self.planKeepBoth(id: id, rootID: rootID, owner: owner, expectedLocalSHA256: expectedLocalSHA256)
+        }
+    }
+
+    private func planKeepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
+        guard try await database.rootOwner(id: rootID) == owner else { return .notOwned }
+        let conflicts: [ConflictRecord]
+        switch try await conflictsToClose(id: id, rootID: rootID, expectedLocalSHA256: expectedLocalSHA256) {
+        case .refused(let outcome): return outcome
+        case .ready(let found): conflicts = found
+        }
+        var copies: [RelativePath] = []
+        var versions: Set<String> = []
+        for conflict in conflicts where conflict.remoteSHA256 != expectedLocalSHA256 && versions.insert(conflict.remoteSHA256).inserted {
+            let claimed = try await claimedPaths(rootID: rootID)
+            if let existing = try await existingCopy(of: conflict, excluding: claimed) { copies.append(existing); continue }
+            var planned: RelativePath?
+            for suffix in 1...999 where planned == nil {
+                let candidate = try Self.copyPath(for: conflict.relativePath, suffix: suffix)
+                if !claimed.contains(candidate.comparisonKey), !copies.contains(candidate),
+                   try await !fileStore.downloadDestinationIsOccupied(candidate) { planned = candidate }
+            }
+            guard let planned else { throw FileStoreError.destinationExists }
+            copies.append(planned)
+        }
+        return .kept(copies: copies)
+    }
+
+    private enum Admission {
+        case refused(KeepBothOutcome)
+        /// Every open conflict of the file, oldest first.
+        case ready([ConflictRecord])
+    }
+
+    private func conflictsToClose(id: UUID, rootID: UUID, expectedLocalSHA256: String) async throws -> Admission {
+        guard let requested = try await database.conflict(id: id), requested.rootID == rootID else { return .refused(.notOpen) }
+        guard try await !database.pendingOperations(rootID: rootID).contains(where: { $0.remoteID == requested.remoteID }) else { return .refused(.unfinished) }
+        let path = requested.relativePath
+        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .refused(.localChanged) }
+        return .ready(try await database.conflicts(rootID: rootID)
+            .filter { $0.remoteID == requested.remoteID && $0.relativePath == path }
+            .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) })
+    }
+
     private func performKeepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
         guard try await database.rootOwner(id: rootID) == owner else { return .notOwned }
         try await LocalMoveJournal.recover(rootID: rootID, database: database, fileStore: fileStore)
-        guard let requested = try await database.conflict(id: id), requested.rootID == rootID else { return .notOpen }
-        guard try await !database.pendingOperations(rootID: rootID).contains(where: { $0.remoteID == requested.remoteID }) else { return .unfinished }
-        let path = requested.relativePath
-        guard try await fileStore.inspect(path) == .present(sha256: expectedLocalSHA256) else { return .localChanged }
-
         // Oldest first: the transaction leaves the last one's revision as the accepted one.
-        let conflicts = try await database.conflicts(rootID: rootID)
-            .filter { $0.remoteID == requested.remoteID && $0.relativePath == path }
-            .sorted { ($0.detectedAt, $0.id.uuidString) < ($1.detectedAt, $1.id.uuidString) }
+        let conflicts: [ConflictRecord]
+        switch try await conflictsToClose(id: id, rootID: rootID, expectedLocalSHA256: expectedLocalSHA256) {
+        case .refused(let outcome): return outcome
+        case .ready(let found): conflicts = found
+        }
+        guard let path = conflicts.first?.relativePath else { return .notOpen }
         var copies: [(path: RelativePath, sha256: String)] = []
         for conflict in conflicts where conflict.remoteSHA256 != expectedLocalSHA256 {
             guard let copy = try await saveCopy(of: conflict, expectedLocalSHA256: expectedLocalSHA256) else { return .localChanged }

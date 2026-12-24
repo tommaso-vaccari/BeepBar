@@ -142,6 +142,9 @@ struct LeasedSyncRunner: SyncRunner {
     func resolveChange(id: UUID, action: RemoteChangeAction, rootID: UUID, rootPath: String) async throws -> RemoteChangeOutcome {
         try await runner.value.resolveChange(id: id, action: action, rootID: rootID, rootPath: rootPath)
     }
+    func keepBoth(conflictID: UUID, rootID: UUID, owner: SyncRootOwner, rootPath: String, dryRun: Bool) async throws -> KeepBothResult {
+        try await runner.value.keepBoth(conflictID: conflictID, rootID: rootID, owner: owner, rootPath: rootPath, dryRun: dryRun)
+    }
     func recover(rootID: UUID, rootPath: String) async throws -> [SyncScope] { try await runner.value.recover(rootID: rootID, rootPath: rootPath) }
     func hasPendingModuleMoves(rootID: UUID) async -> Bool { await runner.value.hasPendingModuleMoves(rootID: rootID) }
     func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {

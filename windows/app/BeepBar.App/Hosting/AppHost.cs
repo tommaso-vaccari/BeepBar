@@ -36,6 +36,7 @@ internal sealed partial class AppHost
     private HomeSession? _home;
     private NewsSession? _news;
     private WatchlistSession? _watchlist;
+    private LectureSession? _lecture;
     private CourseSession? _course;
     private CourseMenuSession? _menus;
     private SettingsSession? _settings;
@@ -160,6 +161,7 @@ internal sealed partial class AppHost
                 bool active = e.WindowActivationState != WindowActivationState.Deactivated;
                 _news?.Activated(active);
                 _watchlist?.Activated(active);
+                _lecture?.Activated(active);
                 _home?.Activated(active);
                 _course?.Activated(active);
                 _settings?.Activated(active);
@@ -180,11 +182,17 @@ internal sealed partial class AppHost
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
         _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go);
+        var player = new LecturePlayer(_queue);
+        _lecture = new LectureSession(() => LiveEngine, new LectureBuilder(_texts), player, new LectureHost
+        {
+            Go = _shell.Go, OpenBrowser = address => Start(new ProcessStartInfo(address) { UseShellExecute = true }),
+            Read = () => _look.Player ?? new(), Save = SavePlayer,
+        }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
         _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
-            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = player => { _look = _look with { Player = player }; _look.Save(LookFile); }, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
+            SetLogin = LaunchAtLogin.SetEnabled, SetPanel = _panel.SetPreferences, SetPlayer = SavePlayer, SetTheme = SetTheme, SetPalette = SetPalette, SaveCustom = custom => { _look = _look with { Custom = custom }; SetPalette(Palette.Custom); }, ShowFolder = OpenFolder,
             OpenWindowsStartup = () => Start(new ProcessStartInfo(LaunchAtLogin.WindowsSettingsUri) { UseShellExecute = true }),
             ShowExcluded = course => { _course.ShowExcluded(course); _shell.Go(ShellPage.Course(course)); }, Organize = course => { _shell.Go(ShellPage.Course(course)); _organize!.Open(course, restore: false); },
             SignIn = SignIn, PickFolder = PickFolder, NotificationsBlocked = _notifications.BlockedAsync,
@@ -194,11 +202,17 @@ internal sealed partial class AppHost
         _organize = new OrganizeSession(() => LiveEngine, new OrganizeBuilder(_texts), ShowFile);
         _modules = new ModuleFoldersSession(() => LiveEngine, new OrganizeBuilder(_texts));
         _menus = new CourseMenuSession(() => LiveEngine, _strings.GetString, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ShowFile, address => Start(new ProcessStartInfo(address) { UseShellExecute = true }));
-        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout);
+        var view = new ShellView(_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _folder, _strings.GetString, Perform, _look, SetTheme, SetLayout, _lecture, player.Show);
         _shell.Open();
         _organize.Start();
         if (_crash is not null) view.Loaded += OfferCrashReport;
         return view;
+    }
+
+    private void SavePlayer(PlayerPreferences player)
+    {
+        _look = _look with { Player = player };
+        _look.Save(LookFile);
     }
 
     private void CloseSessions()
@@ -207,11 +221,12 @@ internal sealed partial class AppHost
         _home?.Close();
         _news?.Close();
         _watchlist?.Close();
+        _lecture?.Close();
         _course?.Close();
         _settings?.Close();
         _organize?.Dismiss();
         _modules?.Close();
-        (_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus) = (null, null, null, null, null, null, null, null, null);
+        (_shell, _home, _watchlist, _news, _course, _settings, _organize, _modules, _menus, _lecture) = (null, null, null, null, null, null, null, null, null, null);
     }
 
     private static void Front(Window window)
@@ -639,6 +654,7 @@ internal sealed partial class AppHost
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
         host.Published += kind => _watchlist?.Published(kind);
+        host.Published += kind => _lecture?.Published(kind);
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _menus?.Published(kind);
@@ -658,6 +674,7 @@ internal sealed partial class AppHost
             _shell?.EngineStarted();
             _home?.EngineStarted();
             _watchlist?.EngineStarted();
+            _lecture?.EngineStarted();
             _news?.EngineStarted();
             _course?.EngineStarted();
             _settings?.EngineStarted();

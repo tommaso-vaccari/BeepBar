@@ -105,6 +105,8 @@ internal sealed class Look
     }
 
     public static Look Of(FrameworkElement element) => new(element.ActualTheme);
+    /// <summary>For what is over a video, in both themes.</summary>
+    public static Look Dark => new(ElementTheme.Dark);
 
     public static CornerRadius Radius => (CornerRadius)Application.Current.Resources["BbRadiusOverlay"];
     public static CornerRadius SmallRadius => (CornerRadius)Application.Current.Resources["BbRadiusControl"];

@@ -728,5 +728,30 @@
     "it": "Play, pausa e titolo della lezione nei controlli multimediali di Windows.",
     "en": "Play, pause and the lecture title in the media controls of Windows.",
     "comment": "Board WinSettingsLessons; the Mac says Now Playing"
+  },
+  "LectureVideo": {
+    "it": "Video della lezione",
+    "en": "Lecture video",
+    "comment": "The player, for a screen reader"
+  },
+  "LectureUnmute": {
+    "it": "Riattiva l’audio",
+    "en": "Unmute",
+    "comment": "The player: the button after Mute"
+  },
+  "LectureBackToPage": {
+    "it": "Torna alla pagina",
+    "en": "Back to the page",
+    "comment": "The small window of a lecture"
+  },
+  "LecturePlayback": {
+    "it": "Riproduzione",
+    "en": "Playback",
+    "comment": "Board WinMenuLesson: the menu of a lecture"
+  },
+  "LectureFaster": {
+    "it": "Più veloce · ora {0}",
+    "en": "Faster · now {0}",
+    "comment": "Board WinMenuLesson; {0} is the speed"
   }
 }

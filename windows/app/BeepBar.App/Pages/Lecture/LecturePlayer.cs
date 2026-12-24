@@ -1,0 +1,176 @@
+using System.Net;
+using System.Runtime.InteropServices;
+using BeepBar.Core.Interop;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Media;
+using Windows.Media.Core;
+using Windows.Media.Playback;
+using Windows.Media.Streaming.Adaptive;
+using HttpStatusCode = Windows.Web.Http.HttpStatusCode;
+
+namespace BeepBar.App;
+
+/// <summary>The player of Windows. Its events come on other threads: only what the page shows goes on to the UI thread.</summary>
+internal sealed partial class LecturePlayer(DispatcherQueue queue) : ILecturePlayer
+{
+    private MediaPlayerElement? _screen;
+    private MediaPlayer? _player, _next;
+    private AdaptiveMediaSource? _adaptive;
+    private MediaSource? _source;
+    /// <summary>Counts the streams, so that what an old one still says is not heard.</summary>
+    private int _stream;
+    private bool _isMuted, _isAwake;
+
+    public event Action<LectureSignal>? Signalled;
+    public event Action<PlaybackFailure>? Failed;
+
+    /// <summary>The picture, in a new element: a page has its own.</summary>
+    public FrameworkElement Show()
+    {
+        _screen?.SetMediaPlayer(null);
+        _screen = new MediaPlayerElement { AreTransportControlsEnabled = false, Stretch = Stretch.Uniform, IsTabStop = false };
+        // The first player of the app takes Windows long: it is made while the engine looks for the stream.
+        _screen.SetMediaPlayer(_player ?? (_next ??= new MediaPlayer()));
+        return _screen;
+    }
+
+    public double Position => _player?.PlaybackSession.Position.TotalSeconds ?? 0;
+    public double Duration => _player?.PlaybackSession.NaturalDuration.TotalSeconds ?? 0;
+
+    public bool IsMuted
+    {
+        get => _isMuted;
+        set
+        {
+            _isMuted = value;
+            if (_player is not null) _player.IsMuted = value;
+        }
+    }
+
+    public bool Supports(double speed) => _player?.PlaybackSession.IsSupportedPlaybackRateRange(speed, speed) == true;
+
+    public async void Load(Uri stream, double startAt, double speed, bool plays, bool shows, string title, string course)
+    {
+        Drop();
+        int number = _stream;
+        PlaybackFailure? failure = null;
+        try
+        {
+            var made = await AdaptiveMediaSource.CreateFromUriAsync(stream);
+            if (number != _stream) { made.MediaSource?.Dispose(); return; }
+            if (made.Status == AdaptiveMediaSourceCreationStatus.Success) _adaptive = made.MediaSource;
+            else if (made.Status != AdaptiveMediaSourceCreationStatus.UnsupportedManifestContentType) failure = made.HttpResponseMessage is { } answer ? Cause(answer.StatusCode) : PlaybackFailure.Recoverable;
+        }
+        catch (Exception error) when (error is COMException or IOException or UnauthorizedAccessException or ArgumentException or TimeoutException)
+        {
+            if (number != _stream) return;
+            failure = PlaybackFailure.Unknown;
+        }
+        if (failure is { } cause) { Failed?.Invoke(cause); return; }
+
+        HttpStatusCode? refused = null;
+        if (_adaptive is not null) _adaptive.DownloadFailed += (_, e) => refused = e.HttpResponseMessage?.StatusCode ?? refused;
+        // Not every lecture is a list of segments: some are one file.
+        _source = _adaptive is null ? MediaSource.CreateFromUri(stream) : MediaSource.CreateFromAdaptiveMediaSource(_adaptive);
+        var item = new MediaPlaybackItem(_source);
+        var card = item.GetDisplayProperties();
+        (card.Type, card.VideoProperties.Title, card.VideoProperties.Subtitle) = (MediaPlaybackType.Video, title, course);
+        item.ApplyDisplayProperties(card);
+
+        var player = _player = _next ?? new MediaPlayer();
+        _next = null;
+        (player.AutoPlay, player.IsMuted) = (false, _isMuted);
+        // Its buttons in Windows ask, as the ones of the page do: the address may be old.
+        player.CommandManager.IsEnabled = shows;
+        player.CommandManager.PlayReceived += (_, e) => { e.Handled = true; Tell(LectureSignal.PlayAsked); };
+        player.MediaOpened += (_, _) => On(() =>
+        {
+            player.PlaybackSession.PlaybackRate = speed;
+            if (startAt > 0) player.PlaybackSession.Position = TimeSpan.FromSeconds(startAt);
+            Signalled?.Invoke(LectureSignal.Opened);
+            if (plays && number == _stream) player.Play();
+        });
+        player.MediaEnded += (_, _) => Tell(LectureSignal.Ended);
+        player.MediaFailed += (_, e) =>
+        {
+            var why = refused is { } status ? Cause(status) : e.Error == MediaPlayerError.NetworkError ? PlaybackFailure.Recoverable : PlaybackFailure.Unknown;
+            On(() => Failed?.Invoke(why));
+        };
+        var session = player.PlaybackSession;
+        session.PlaybackStateChanged += (_, _) =>
+        {
+            if (session.PlaybackState switch
+                {
+                    MediaPlaybackState.Playing => LectureSignal.Playing,
+                    MediaPlaybackState.Paused => LectureSignal.Paused,
+                    MediaPlaybackState.Buffering => LectureSignal.Waiting,
+                    _ => (LectureSignal?)null,
+                } is { } signal) Tell(signal);
+        };
+        long second = -1;
+        session.PositionChanged += (_, _) => // several times a second
+        {
+            long now = (long)session.Position.TotalSeconds;
+            if (Interlocked.Exchange(ref second, now) != now) Tell(LectureSignal.Ticked);
+        };
+        player.Source = item;
+        _screen?.SetMediaPlayer(player);
+
+        void On(Action act) => queue.TryEnqueue(() => { if (number == _stream) act(); });
+        void Tell(LectureSignal signal) => On(() =>
+        {
+            if (signal is LectureSignal.Playing or LectureSignal.Paused or LectureSignal.Ended) StayAwake(signal == LectureSignal.Playing);
+            Signalled?.Invoke(signal);
+        });
+    }
+
+    /// <summary>The Mac's list (RecordingStreamPolicy): a fresh stream helps with an address that is over and with a server in trouble.</summary>
+    internal static PlaybackFailure Cause(HttpStatusCode status) =>
+        (int)status is 401 or 403 or 404 or 410 or >= 500 and <= 599 ? PlaybackFailure.Recoverable : PlaybackFailure.Unknown;
+
+    public void Play() => _player?.Play();
+    public void Pause() => _player?.Pause();
+
+    public void Seek(double position)
+    {
+        if (_player is not null) _player.PlaybackSession.Position = TimeSpan.FromSeconds(position);
+    }
+
+    public void SetSpeed(double speed)
+    {
+        if (_player is not null) _player.PlaybackSession.PlaybackRate = speed;
+    }
+
+    public void Unload()
+    {
+        Drop();
+        _next?.Dispose();
+        _next = null;
+    }
+
+    private void Drop()
+    {
+        _stream++;
+        StayAwake(false);
+        if (_player is not null) _screen?.SetMediaPlayer(null);
+        _player?.Dispose();
+        _source?.Dispose();
+        _adaptive?.Dispose();
+        (_player, _source, _adaptive) = (null, null, null);
+    }
+
+    /// <summary>Nobody touches the mouse during a lecture: Windows would turn the screen off.</summary>
+    private void StayAwake(bool on)
+    {
+        if (_isAwake == on) return;
+        _isAwake = on;
+        const uint untilChanged = 0x80000000, display = 2, system = 1;
+        _ = SetThreadExecutionState(on ? untilChanged | display | system : untilChanged);
+    }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint SetThreadExecutionState(uint flags);
+}

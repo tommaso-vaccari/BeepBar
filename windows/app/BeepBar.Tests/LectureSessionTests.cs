@@ -215,6 +215,7 @@ public sealed class LectureSessionTests : IDisposable
         _asked.Clear();
         _session.Close();
         Assert.Equal("PlaybackReport 1 2 -1 5760", Assert.Single(_asked));
+        Assert.Equal("unload", Assert.Single(_player.Did)); // it is ready before the stream is
     }
 
     [Fact]
@@ -284,6 +285,23 @@ public sealed class LectureSessionTests : IDisposable
         _time.Advance(LectureSession.StallThreshold);
         _ui.Pump();
         Assert.Equal("PlaybackFailed 1 1 3590", _asked[^1]);
+    }
+
+    [Fact]
+    public void The_play_button_of_windows_asks_as_the_one_of_the_page()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.PlayAsked);
+        Assert.Empty(_player.Did); // it plays already
+        _player.Say(LectureSignal.Paused, 3600);
+        _player.Say(LectureSignal.PlayAsked);
+        Assert.Equal("play", Assert.Single(_player.Did));
+        _player.Say(LectureSignal.Playing);
+        _player.Say(LectureSignal.Paused, 3700);
+        _time.Advance(LectureSession.StaleAfterPause);
+        _asked.Clear();
+        _player.Say(LectureSignal.PlayAsked);
+        Assert.Equal("PlaybackFailed 1 3 3700", Assert.Single(_asked));
     }
 
     [Fact]

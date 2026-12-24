@@ -16,6 +16,8 @@ internal enum LectureSignal
     /// <summary>Another second.</summary>
     Ticked,
     Ended,
+    /// <summary>The play button of Windows was pressed: the player leaves it to the page.</summary>
+    PlayAsked,
 }
 
 /// <summary>What plays one stream. Its events come on the UI thread, and none about a stream that was replaced.</summary>
@@ -67,6 +69,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     private LecturePage.Source _source = new(null, null, null, null, Status.Ok);
     private string? _problem;
     public LecturePage? Shown { get; private set; }
+    /// <summary>Whether the window has the keyboard.</summary>
+    public bool IsActive { get; private set; } = true;
+    public void Activated(bool active) => IsActive = active;
     public LectureClock Clock { get; private set; } = new(0, 0, false, false, false, 1, false);
 
     /// <summary>The number the engine gave to the stream in the player, 0 without one.</summary>
@@ -100,6 +105,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         if (Mine(Read<PlaybackModel>()?.Playback) is { } playback) engine()?.ReportPlayback(playback.StreamId, PlaybackReportKind.Closed, Place, player.Duration);
         player.Signalled -= Heard;
         player.Failed -= Broke;
+        if (_stream == 0) player.Unload(); // it has one made ready
         Drop();
         (_draw, _tick, Shown, _problem, _id) = (null, null, null, null, "");
         _source = new(null, null, null, null, Status.Ok);
@@ -168,6 +174,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         if (_position >= _startAt) _isThere = true;
         switch (signal)
         {
+            case LectureSignal.PlayAsked:
+                if (!_plays) Play();
+                break;
             case LectureSignal.Opened:
                 _isOpen = true;
                 break;

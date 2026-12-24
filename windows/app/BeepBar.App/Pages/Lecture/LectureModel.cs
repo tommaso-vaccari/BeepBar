@@ -12,7 +12,7 @@ internal sealed record LectureNotice(string Text, string? Button, LectureAction 
 
 /// <summary>A lesson after the open one.</summary>
 /// <param name="Name">«Lezione 16 · Adam and adaptive methods», the long form of the full screen.</param>
-internal sealed record LectureRow(string Id, string Title, string Name, string Detail, string Amount, bool IsNew, bool IsDone, bool HasCheckbox, bool CanCheck);
+internal sealed record LectureRow(string Id, string Title, string Name, string Detail, string Amount, bool IsNew, bool IsDone, bool HasCheckbox, bool CanCheck, long? Number);
 
 /// <summary>The page of a lecture in one language: the Mac's LectureScreen on the engine's read models. Where the player is comes apart, in <see cref="LectureClock"/>.</summary>
 /// <param name="Title">«NAML › Lezione 15», over the page.</param>
@@ -88,7 +88,7 @@ internal sealed class LectureBuilder(EngineText text)
         bool isNew = lesson is { IsNew: true, IsDone: false };
         return new LectureRow(lesson.Id, lesson.Number is not { } number ? name : name.Length == 0 || name == lesson.Kind ? text.Format("lesson_d0a814", number) : $"{number} · {name}", Name(lesson),
             (isNew ? text["new_75c1bb"] : "") + text.Weekday(lesson.Date), lesson.Minutes is { } minutes ? PanelModelBuilder.Duration(minutes) : "",
-            isNew, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.CheckboxEnabled);
+            isNew, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.CheckboxEnabled, lesson.Number);
     }
 
     /// <summary>Why nothing plays, and what helps.</summary>

@@ -92,6 +92,11 @@
   <data name="KeyEnter" xml:space="preserve"><value>Invio</value><comment>Key cap</comment></data>
   <data name="KeyShift" xml:space="preserve"><value>Maiusc</value><comment>Key cap</comment></data>
   <data name="LanguageTag" xml:space="preserve"><value>it-IT</value><comment>Not shown: the language of these texts, for the names of days and months</comment></data>
+  <data name="LectureBackToPage" xml:space="preserve"><value>Torna alla pagina</value><comment>The small window of a lecture</comment></data>
+  <data name="LectureFaster" xml:space="preserve"><value>Più veloce · ora {0}</value><comment>Board WinMenuLesson; {0} is the speed</comment></data>
+  <data name="LecturePlayback" xml:space="preserve"><value>Riproduzione</value><comment>Board WinMenuLesson: the menu of a lecture</comment></data>
+  <data name="LectureUnmute" xml:space="preserve"><value>Riattiva l’audio</value><comment>The player: the button after Mute</comment></data>
+  <data name="LectureVideo" xml:space="preserve"><value>Video della lezione</value><comment>The player, for a screen reader</comment></data>
   <data name="ModuleFoldersPlan" xml:space="preserve"><value>Anteprima · {0}</value><comment>Module folders, title of a plan, as on the Mac; {0=module}</comment></data>
   <data name="NewsBusy" xml:space="preserve"><value>BeepBar sta finendo un’altra operazione. Riprova tra poco.</value><comment>What's New, a choice made while the engine is busy</comment></data>
   <data name="NewsConflict" xml:space="preserve"><value>L’hai modificato sul PC e su {0} è arrivata una nuova versione.</value><comment>{0=platform} What's New, pending choice (the Mac says Mac)</comment></data>

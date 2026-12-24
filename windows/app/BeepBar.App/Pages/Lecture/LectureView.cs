@@ -1,0 +1,168 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+
+namespace BeepBar.App;
+
+/// <summary>The page of a lecture (#490): the video, what it is, and the lessons after it.</summary>
+internal sealed partial class LectureView : UserControl
+{
+    private const double Gap = 12, SideWidth = 336, TwoColumns = 760, RowHeight = 52, HeaderHeight = 48;
+
+    private readonly LectureSession _session;
+    private readonly Func<string, string> _text;
+    private readonly Border _slot = new();
+    private readonly Grid _columns = new() { ColumnSpacing = Gap, RowSpacing = Gap };
+    private readonly StackPanel _left = new() { Spacing = Gap };
+    private readonly ScrollViewer _scroll;
+    private readonly Grid _about = new() { ColumnSpacing = Gap, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
+    private readonly InfoBar _problem = new() { IsClosable = false, Severity = InfoBarSeverity.Warning, Visibility = Visibility.Collapsed };
+    private readonly TextBlock _sideTitle = new(), _sideNote = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly CourseList _list;
+    private readonly Border _side = new() { CornerRadius = Look.Radius, BorderThickness = new Thickness(1) };
+    private readonly Action<LecturePage> _named;
+    private Look _look;
+    private LecturePage? _shown;
+    private readonly string _lesson;
+    private readonly long _course;
+    private bool _opened, _isWide = true;
+
+    /// <summary>The video, which the window can take from here (<see cref="Lend"/>).</summary>
+    public LectureStage Stage { get; }
+
+    /// <param name="named">What the page is called is known, or is another.</param>
+    public LectureView(LectureSession session, string lesson, long course, Func<string, string> text, LectureStage stage, Action<LecturePage> named)
+    {
+        (_session, _lesson, _course, _text, _look, Stage, _named) = (session, lesson, course, text, Look.Of(this), stage, named);
+        (_sideTitle.Text, _sideTitle.Style, _sideNote.Style) = (text("next_lessons_87f451"), (Style)Application.Current.Resources["BbSubtitleTextStyle"], (Style)Application.Current.Resources["BbCaptionTextStyle"]);
+        AutomationProperties.SetHeadingLevel(_sideTitle, AutomationHeadingLevel.Level2);
+        AutomationProperties.SetAutomationId(_problem, "lecture.problem");
+        AutomationProperties.SetAutomationId(_about, "lecture.about");
+        AutomationProperties.SetAutomationId(_side, "lecture.next");
+
+        _slot.Child = stage;
+        _slot.SizeChanged += (_, e) => _slot.Height = Math.Round(e.NewSize.Width * 9 / 16);
+        foreach (var part in new UIElement[] { _slot, _problem, _about }) _left.Children.Add(part);
+        _scroll = new ScrollViewer { Content = _left, Padding = new Thickness(0, 0, 0, 20), IsTabStop = false };
+
+        _list = new CourseList("lecture.next.list", _sideTitle.Text, row => Row((LectureRow)row)) { SelectionMode = ListViewSelectionMode.Single };
+        _list.Clicked += row => session.Go((LectureRow)row);
+        _list.Entered += row => session.Go((LectureRow)row);
+        var header = Look.Row(10, _sideTitle, _sideNote, null);
+        (header.MinHeight, header.Padding) = (HeaderHeight, new Thickness(19, 0, 15, 0));
+        Grid.SetRow(_list, 1);
+        _side.Child = new Grid { RowDefinitions = { new() { Height = GridLength.Auto }, new() }, Children = { header, _list } };
+
+        _columns.Children.Add(_scroll);
+        _columns.Children.Add(_side);
+        Content = new Grid { Padding = new Thickness(20, 4, 20, 0), Children = { _columns } };
+        Arrange(wide: true);
+        SizeChanged += (_, e) => { if (e.NewSize.Width >= TwoColumns != _isWide) Arrange(!_isWide); };
+        ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown!, redraw: true); };
+        // Not here: only a page that is in the window knows the window's theme, and would draw everything twice.
+        Loading += (_, _) =>
+        {
+            if (_opened) Draw(_shown!, redraw: true);
+            else Open();
+        };
+        Loaded += (_, _) => { if (stage.Size == LectureSize.Page && XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is not TextBox) stage.Focus(FocusState.Programmatic); };
+    }
+
+    /// <summary>Under a video that has the whole screen a page is never loaded, and has to be told.</summary>
+    public void Open()
+    {
+        _opened = true;
+        _session.Open(_lesson, _course, page => Draw(page, redraw: _shown is null), Stage.Draw);
+    }
+
+    /// <summary>Gives the video to the window, or takes it back.</summary>
+    public void Lend(bool lent) => _slot.Child = lent ? null : Stage;
+
+    /// <summary>A narrow page has the lessons below the video.</summary>
+    private void Arrange(bool wide)
+    {
+        _isWide = wide;
+        _columns.ColumnDefinitions.Clear();
+        _columns.RowDefinitions.Clear();
+        _columns.ColumnDefinitions.Add(new());
+        if (wide)
+        {
+            _columns.ColumnDefinitions.Add(new() { Width = new GridLength(SideWidth) });
+            if (!_columns.Children.Contains(_side))
+            {
+                _left.Children.Remove(_side);
+                _columns.Children.Add(_side);
+            }
+            Grid.SetColumn(_side, 1);
+            (_side.Margin, _side.MaxHeight) = (new Thickness(0, 0, 0, 20), double.PositiveInfinity);
+        }
+        else
+        {
+            _columns.Children.Remove(_side);
+            _left.Children.Add(_side);
+            (_side.Margin, _side.MaxHeight) = (default, 480); // its list draws only the rows that are seen
+        }
+    }
+
+    private void Draw(LecturePage page, bool redraw)
+    {
+        var before = _shown;
+        _shown = page;
+        if (redraw)
+        {
+            _look = Look.Of(this);
+            (_side.Background, _side.BorderBrush) = (_look.Brush("Surface"), _look.Brush("Hairline"));
+            (_sideTitle.Foreground, _sideNote.Foreground) = (_look.Brush("Label"), _look.Brush("Secondary"));
+        }
+        if (before is null || (before.Title, before.Day) != (page.Title, page.Day)) _named(page);
+        Stage.Draw(page);
+        _sideNote.Text = page.UpcomingNote;
+        (_problem.IsOpen, _problem.Message, _problem.Visibility) = (page.Problem is not null, page.Problem ?? "", page.Problem is null ? Visibility.Collapsed : Visibility.Visible);
+        if (redraw || before! with { Notice = null, Problem = null, Upcoming = page.Upcoming, UpcomingNote = "" } != page with { Notice = null, Problem = null, UpcomingNote = "" }) DrawAbout(page);
+        if (redraw || !before!.Upcoming.Equals(page.Upcoming))
+            _list.Show([.. page.Upcoming.Select((row, i) => new CourseList.Row(row.Id, $"lecture.next.row[{i}]", row, string.Join(", ", new[] { row.Title, row.IsDone ? _text("done_e41fd4") : "", row.Detail, row.Amount }.Where(part => part.Length > 0))))],
+                redraw, _session.IsActive);
+    }
+
+    private void DrawAbout(LecturePage page)
+    {
+        string? focused = XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is Button button ? AutomationProperties.GetAutomationId(button) : null;
+        _about.Children.Clear();
+        var title = _look.Text(page.Name, "Subtitle");
+        (title.TextWrapping, title.MaxLines) = (TextWrapping.Wrap, 3);
+        AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        AutomationProperties.SetAutomationId(title, "lecture.title");
+        var meta = Look.Row(8, page.Course.Length > 0 ? _look.CoursePill(page.Course, page.Hue) : null, _look.Text(page.Meta, "Caption", "Secondary"), null);
+        var done = _look.Raised(Look.Line(8, Look.Check(12, _look.Brush(page.IsDone ? "Ok" : "Label")), _look.Text(_text(page.IsDone ? "done_e41fd4" : "mark_as_done_fa58b8"), "Body")),
+            _text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8"), "lecture.done", _session.MarkDone);
+        Look.Enable(done, page.CanCheck);
+        ToolTipService.SetToolTip(done, $"{_text(page.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8")} ({_text("KeyShift")}+F)");
+        string watching = _text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743");
+        var watch = _look.Raised(Look.Line(8, Look.Icon("\uE8A4", 14, _look.Brush(page.InWatchlist ? "Accent" : "Label")), _look.Text(_text(page.InWatchlist ? "in_watchlist_7f5322" : "watchlist_c24fbf"), "Body")), watching, "lecture.watchlist", _session.Watch);
+        Look.Enable(watch, page.CanWatch);
+        ToolTipService.SetToolTip(watch, $"{watching} (Ctrl+D)");
+        foreach (var each in new[] { done, watch }) (each.Height, each.Padding) = (32, new Thickness(12, 0, 12, 0));
+        var words = new StackPanel { Spacing = 4, Children = { title, meta } };
+        var buttons = Look.Line(8, done, watch);
+        buttons.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(buttons, 1);
+        _about.Children.Add(words);
+        _about.Children.Add(buttons);
+        // The button that was pressed is another one now.
+        if (focused is not null && new[] { done, watch }.FirstOrDefault(each => AutomationProperties.GetAutomationId(each) == focused) is { } again)
+        {
+            _about.UpdateLayout();
+            again.Focus(FocusState.Programmatic);
+        }
+    }
+
+    private Grid Row(LectureRow row)
+    {
+        var words = new StackPanel { Spacing = 1, Children = { _look.Text(row.Title, "BodyStrong", row.IsDone ? "Secondary" : "Label"), _look.Text(row.Detail, "Caption", "Secondary") } };
+        var line = Look.Row(12, LessonCheck.Of(row.Title, row.IsDone, row.HasCheckbox, row.CanCheck, "lecture.next.check", _text, () => _session.Tick(row)), words, _look.Text(row.Amount, "Caption", "Secondary"));
+        (line.MinHeight, line.Padding) = (RowHeight, new Thickness(4, 0, 8, 0));
+        return line;
+    }
+}

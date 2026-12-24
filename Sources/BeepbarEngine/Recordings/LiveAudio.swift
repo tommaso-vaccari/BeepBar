@@ -215,7 +215,8 @@ actor LiveAudioPipeline {
     private func write(_ data: Data, to name: String) throws {
         try Task.checkCancellation()
         try checkRunning()
-        try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+        // Not atomic: nobody reads the file before this returns, and on a busy Windows the rename can be refused.
+        try data.write(to: folder.appendingPathComponent(name))
     }
 
     private func output(_ index: Int, of lecture: Lecture) -> Task<Data, any Error> {

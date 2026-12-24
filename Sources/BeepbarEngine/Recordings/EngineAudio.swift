@@ -143,6 +143,7 @@ extension BeepbarEngine {
             guard serial == recordingsRuntime.audio.serial, state.recordings.playback?.phase == .ready else { return }
             switch ready {
             case .failure(let error):
+                platform.log.log(.error, "enhanced audio not ready: \(PlaybackDiagnostics.errorName(error))")
                 stopAudio()
                 // Webex or the connection, for now: the next stream tries again.
                 if LiveAudioFailure(error) == .unavailable { audioDoesNotWork() }

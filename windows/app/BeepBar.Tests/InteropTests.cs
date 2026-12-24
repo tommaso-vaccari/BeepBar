@@ -100,7 +100,7 @@ public class InteropTests
     public void An_enrolment_reaches_the_ui_and_the_answer_goes_back()
     {
         // As HostedEnrolment.swift writes it; "later" is what a newer Core could add.
-        const string json = """{"courseId":"3","courseName":"Àlgebra «1»","id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","keyRequired":true,"onSite":false,"siteAddress":"webeep.polimi.it","siteName":"WeBeep","teachers":["Ada"],"later":1}""";
+        const string json = """{"courseId":"3","courseName":"Àlgebra «1»","id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","keyRequired":true,"onSite":false,"siteArea":"Politecnico di Milano","siteName":"WeBeep","teachers":["Ada"],"later":1}""";
         var engine = NewEngine();
         var seen = new List<EnrolmentRequest?>();
         var pages = new List<string>();
@@ -111,7 +111,7 @@ public class InteropTests
         Assert.Empty(seen); // nothing runs on the Core thread
         _ui.Pump();
         Assert.Equal(3, seen.Count);
-        Assert.Equal(("6F9619FF-8B86-D011-B42D-00C04FC964FF", "WeBeep", "webeep.polimi.it", "Àlgebra «1»", true, false), (seen[0]!.Id, seen[0]!.SiteName, seen[0]!.SiteAddress, seen[0]!.CourseName, seen[0]!.KeyRequired, seen[0]!.OnSite));
+        Assert.Equal(("6F9619FF-8B86-D011-B42D-00C04FC964FF", "WeBeep", "Politecnico di Milano", "Àlgebra «1»", true, false), (seen[0]!.Id, seen[0]!.SiteName, seen[0]!.SiteArea, seen[0]!.CourseName, seen[0]!.KeyRequired, seen[0]!.OnSite));
         Assert.Equal(["Ada"], seen[0]!.Teachers);
         Assert.Null(seen[1]);
         Assert.Null(seen[2]);

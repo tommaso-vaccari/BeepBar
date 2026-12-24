@@ -70,7 +70,7 @@
   <data name="EnrolKey" xml:space="preserve"><value>Enrolment key</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
   <data name="EnrolOnSite" xml:space="preserve"><value>BeepBar will open the enrolment page in your browser: you finish enrolling on the site.</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
   <data name="EnrolOpenPage" xml:space="preserve"><value>Open the page</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>
-  <data name="EnrolSite" xml:space="preserve"><value>Site: {0} ({1})</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its address</comment></data>
+  <data name="EnrolSite" xml:space="preserve"><value>Site: {0} ({1})</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its university or area</comment></data>
   <data name="EnrolTeachers" xml:space="preserve"><value>Teachers: {0}</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is a list of names</comment></data>
   <data name="EnrolTitle" xml:space="preserve"><value>Enrol in “{0}”?</value><comment>Mac: AgentEnrolmentDialog.swift; {0} is the course</comment></data>
   <data name="EnrolWarning" xml:space="preserve"><value>Your name will appear among the course participants. BeepBar cannot undo the enrolment.</value><comment>Mac: AgentEnrolmentDialog.swift</comment></data>

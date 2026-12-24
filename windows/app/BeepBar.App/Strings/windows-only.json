@@ -772,7 +772,7 @@
   "EnrolSite": {
     "it": "Sito: {0} ({1})",
     "en": "Site: {0} ({1})",
-    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its address"
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its university or area"
   },
   "EnrolTeachers": {
     "it": "Docenti: {0}",

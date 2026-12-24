@@ -112,7 +112,7 @@ internal sealed class EnrolmentSession(Func<Engine?> engine, Func<string, string
     private EnrolmentDialog Make(EnrolmentRequest request)
     {
         // The names are written by others on the site.
-        List<string> lines = [text("EnrolAsker"), Format("EnrolSite", Plain(request.SiteName), Plain(request.SiteAddress))];
+        List<string> lines = [text("EnrolAsker"), Format("EnrolSite", Plain(request.SiteName), Plain(request.SiteArea))];
         if (request.Teachers.Count > 0) lines.Add(Format("EnrolTeachers", Plain(string.Join(", ", request.Teachers.Take(MostTeachers)))));
         if (request.OnSite) lines.Add(text("EnrolOnSite"));
         lines.Add(text("EnrolWarning"));

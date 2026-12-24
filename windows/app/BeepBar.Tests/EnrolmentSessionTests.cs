@@ -8,7 +8,7 @@ namespace BeepBar.Tests;
 /// <summary>When the question about an enrolment is on screen, what it says and which answer goes to the engine.</summary>
 public sealed class EnrolmentSessionTests : IDisposable
 {
-    private static readonly EnrolmentRequest Request = new("a", "WeBeep", "webeep.polimi.it", "Algebra", ["Ada Prova", "Leo Prova"], KeyRequired: false, OnSite: false);
+    private static readonly EnrolmentRequest Request = new("a", "WeBeep", "Politecnico di Milano", "Algebra", ["Ada Prova", "Leo Prova"], KeyRequired: false, OnSite: false);
     private readonly List<string> _sent = [];
     private readonly FakeTimeProvider _time = new();
     private readonly FakeDispatcher _ui = new();
@@ -53,7 +53,7 @@ public sealed class EnrolmentSessionTests : IDisposable
         _session.Received(Request);
         var dialog = _session.Dialog!;
         Assert.Equal("Iscriverti a “Algebra”?", dialog.Title);
-        Assert.Equal(["Lo ha chiesto un agente dal terminale.", "Sito: WeBeep (webeep.polimi.it)", "Docenti: Ada Prova, Leo Prova",
+        Assert.Equal(["Lo ha chiesto un agente dal terminale.", "Sito: WeBeep (Politecnico di Milano)", "Docenti: Ada Prova, Leo Prova",
             "Il tuo nome comparirà tra i partecipanti del corso. BeepBar non può annullare l’iscrizione."], dialog.Lines);
         Assert.Equal("Iscrivimi", dialog.Confirm);
         Assert.Equal((1, 1), (_summoned, _changes));
@@ -66,7 +66,7 @@ public sealed class EnrolmentSessionTests : IDisposable
         _session.Received(Request with { OnSite = true, Teachers = [] });
         var dialog = _session.Dialog!;
         Assert.Equal("Enrol in “Algebra”?", dialog.Title);
-        Assert.Equal(["An agent asked for this from the terminal.", "Site: WeBeep (webeep.polimi.it)",
+        Assert.Equal(["An agent asked for this from the terminal.", "Site: WeBeep (Politecnico di Milano)",
             "BeepBar will open the enrolment page in your browser: you finish enrolling on the site.",
             "Your name will appear among the course participants. BeepBar cannot undo the enrolment."], dialog.Lines);
         Assert.Equal("Open the page", dialog.Confirm);
@@ -88,7 +88,7 @@ public sealed class EnrolmentSessionTests : IDisposable
         // Line breaks, a separator, a change of direction and an invisible tag beyond U+FFFF.
         _session.Received(Request with
         {
-            CourseName = " Algebra”?\r\n\nSito:\u2028\u2029 \u202Ealtro\t\U000E0041 x ", SiteName = "We\u200BBeep\u0007", SiteAddress = "a\n\nb", Teachers = ["Ada\nProva", "Leo\u2066 \u2069Prova"],
+            CourseName = " Algebra”?\r\n\nSito:\u2028\u2029 \u202Ealtro\t\U000E0041 x ", SiteName = "We\u200BBeep\u0007", SiteArea = "a\n\nb", Teachers = ["Ada\nProva", "Leo\u2066 \u2069Prova"],
         });
         var dialog = _session.Dialog!;
         Assert.Equal("Iscriverti a “Algebra”? Sito: altro x”?", dialog.Title);
@@ -107,6 +107,7 @@ public sealed class EnrolmentSessionTests : IDisposable
         Open("a");
         _session.Answer("a", confirmed);
         Assert.Null(_session.Dialog);
+        _session.Received(null); // what the engine says after any answer
         Open("a");
         _session.Answer("a", !confirmed);
         _session.Received(Request); // the engine has not heard yet

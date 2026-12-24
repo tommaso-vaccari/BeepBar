@@ -8,7 +8,7 @@ namespace BeepBar.Core.Interop;
 public readonly record struct EngineEvent(int Kind, ulong Generation, TimeSpan Latency);
 
 /// <summary>An enrolment that an agent asked for and only the user can confirm. The names are written by others on the site.</summary>
-public sealed record EnrolmentRequest(string Id, string SiteName, string SiteAddress, string CourseName, IReadOnlyList<string> Teachers, bool KeyRequired, bool OnSite);
+public sealed record EnrolmentRequest(string Id, string SiteName, string SiteArea, string CourseName, IReadOnlyList<string> Teachers, bool KeyRequired, bool OnSite);
 
 /// <summary>
 /// One live engine (the Core allows one per process). Events arrive on a Core thread, are handed to the UI

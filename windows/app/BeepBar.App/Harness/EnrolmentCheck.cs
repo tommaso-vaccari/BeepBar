@@ -26,7 +26,7 @@ internal sealed class HeldTime : TimeProvider
 /// <summary>What only the real dialog can show about the question on an enrolment: where the keyboard is, its buttons, and that it waits for its turn.</summary>
 internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, EnrolmentRequest request, HeldTime pause, ParityContext context)
 {
-    internal static readonly EnrolmentRequest Request = new("a", "WeBeep", "webeep.polimi.it", "Analisi matematica 2", ["Ada Prova", "Leo Prova"], KeyRequired: true, OnSite: false);
+    internal static readonly EnrolmentRequest Request = new("a", "WeBeep", "Politecnico di Milano", "Analisi matematica 2", ["Ada Prova", "Leo Prova"], KeyRequired: true, OnSite: false);
     internal static readonly EnrolmentRequest Longest = Request with
     {
         CourseName = string.Concat(Enumerable.Repeat("Laboratorio di progettazione ", 8)), Teachers = [.. Enumerable.Repeat("Maria Antonietta Prova Dimostrazione", 7)], OnSite = true,

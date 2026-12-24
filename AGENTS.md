@@ -61,10 +61,12 @@ Agents of different owners (the Windows developer, `tommaso-vaccari`, `tommasoz2
 
 ## Writing tests
 
+- Every new test takes the least CI time that keeps the same functional check and coverage: the smallest fixture, no repeated setup, no needless process, disk flush, network or window.
+- Whoever notices a slow test, while inspecting code or reading a test run, fixes it in the same PR with a functionally equivalent fast test. Never drop, skip or weaken a test to save time. The PR states its time before and after.
 - No real-time waits. A test waits for a condition: a gate or continuation it controls, or an injected `Sleeper` that records the request and is released by the test. Never `Task.sleep`, `Thread.sleep`, `asyncAfter` or a fixed `RunLoop.run(until:)` to "let something happen"; to check that nothing happened, drain the queue deterministically. `scripts/check-test-waits.sh` (run by `verify.sh`) fails when a test file gains a wait beyond `scripts/test-waits-allowlist.txt`; lower the count when you remove one.
 - A PR must not increase counted real-time waits in any test file, even if the allowlist is raised. Keep fast model tests separate from hosted tests and preserve test coverage.
 - Production code that waits (timeouts, retries, debounce, animation delays) takes the delay or a `sleep` closure as a parameter with the real wait as its default, as `RecordingPlayerController` does. Tests pass milliseconds or a controlled sleeper.
-- Keep logic tests off the main actor and out of windows: test the model or state object. Core suites run in parallel (Swift Testing's default); serialize only what cannot overlap: tests that host a window, a web view or the global UI probes (`ProbeHostedUI`), and the loopback metadata suite.
+- Keep logic tests off the main actor and out of windows: test the model or state object. Core suites run in parallel (Swift Testing's default); serialize only what cannot overlap: tests that host a window, a web view or the global UI probes (`ProbeHostedUI`), and the loopback metadata suite. On macOS and Windows alike, a new test goes in the parallel pass; it goes in the serial pass only if it cannot overlap with others, with the reason in a comment. Never serialize a whole suite or platform to hide a flake: fix the shared state.
 - Prefer polling-free waiting: `await` the thing itself. If a poll is unavoidable, poll with a short step (1-2 ms) and a deadline, and record an issue on timeout.
 - The same rules apply to C# tests: inject `TimeProvider` (use `FakeTimeProvider` in tests) and a dispatcher abstraction; no `Task.Delay`, `Thread.Sleep` or real timers in tests. Logic tests run in parallel; only tests that create windows, WebView2 or tray icons are serialized (`[Collection("UI")]`).
 

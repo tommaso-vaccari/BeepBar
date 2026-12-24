@@ -1,5 +1,5 @@
 import BeepbarCore
-@testable import BeepbarEngine
+@_spi(Testing) @testable import BeepbarEngine
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking

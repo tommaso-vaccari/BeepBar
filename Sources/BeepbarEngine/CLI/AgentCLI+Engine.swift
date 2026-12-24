@@ -14,7 +14,8 @@ extension AgentCLI {
         downloader: @escaping @Sendable (MoodleSite) -> RemoteDownloader = { RemoteDownloader(policy: $0.serverPolicy) },
         confirmationsChanged: (@Sendable () -> Void)? = nil,
         openPage: (@Sendable (URL) async -> Bool)? = nil,
-        enrolment: @escaping @Sendable (MoodleSite) -> any AgentCLIEnrolment = { WeBeepAPIClient(policy: $0.serverPolicy) }
+        enrolment: @escaping @Sendable (MoodleSite) -> any AgentCLIEnrolment = { WeBeepAPIClient(policy: $0.serverPolicy) },
+        player: AgentCLIPlayer? = nil
     ) {
         let settings = engine.platform.settings
         let credentials = engine.platform.credentials
@@ -82,9 +83,11 @@ extension AgentCLI {
             conflicts: { root in
                 guard let database else { return [] }
                 var found: [AgentCLIConflict] = []
-                for conflict in try await database.conflicts(rootID: root.id) {
-                    // A conflict has no course of its own: the file's baseline knows it.
-                    let course = try await database.baseline(rootID: root.id, remoteID: conflict.remoteID)?.courseID
+                let conflicts = try await database.conflicts(rootID: root.id)
+                // A conflict has no course of its own: the file's baseline knows it. All of them in one read.
+                let baselines = conflicts.isEmpty ? [:] : try await database.baselines(rootID: root.id)
+                for conflict in conflicts {
+                    let course = baselines[conflict.remoteID]?.courseID
                     found.append(AgentCLIConflict(
                         id: conflict.id, courseID: course, path: conflict.relativePath.value, detectedAt: conflict.detectedAt))
                 }
@@ -111,7 +114,8 @@ extension AgentCLI {
             saveJoined: {
                 settings.set(.data($0), for: AgentCLI.joinedSettingsKey)
                 settings.flush()
-            }))
+            },
+            player: player))
     }
 }
 

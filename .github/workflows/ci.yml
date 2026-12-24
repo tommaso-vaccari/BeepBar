@@ -106,7 +106,7 @@ jobs:
         run: bash scripts/ci-local.sh release
 
   # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
-  # shards below as a one-day artifact; on the push that merges into dev it is the whole job (no
+  # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache); on the push that merges into dev it is the whole job (no
   # tests: the PR already ran them on the same tree) and it saves the cache the next PR starts from
   # (restore-keys), so a PR's build is incremental. A PR never saves a cache: it would be visible to
   # that PR alone, and at ~400 MB a run it pushed the shared entries out of the repository's 10 GB.
@@ -119,6 +119,12 @@ jobs:
       (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
       || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
       || github.event_name == 'workflow_dispatch'
+    # `actions: read` finds and downloads the artifact of this PR's previous run.
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact: ${{ steps.key.outputs.artifact }}
     steps:
       - uses: actions/checkout@v6
       - name: Verify toolchain
@@ -128,7 +134,43 @@ jobs:
           fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
           echo "prefix=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
           echo "key=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "artifact=build-products-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}" >> "$GITHUB_OUTPUT"
+      # Same toolchain and lockfile (in the name), same branch of the same repository (a fork cannot
+      # feed another PR). Any failure here falls back to dev's cache.
+      - name: Find the build of this PR's previous run
+        id: previous
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ steps.key.outputs.artifact }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.id }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$ARTIFACT&per_page=100" --jq '
+            [.artifacts[] | select((.expired | not)
+              and .workflow_run.head_branch == env.BRANCH
+              and .workflow_run.head_repository_id == (env.HEAD_REPO | tonumber))]
+            | sort_by(.created_at) | last | .workflow_run.id // empty')
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Download the previous build
+        id: download
+        if: steps.previous.outputs.run
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ steps.key.outputs.artifact }}
+          run-id: ${{ steps.previous.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: Unpack the previous build
+        id: unpack
+        if: steps.download.outcome == 'success'
+        shell: bash
+        run: |
+          if zstd -dc build.tar.zst | gtar -xf -; then echo "ok=true" >> "$GITHUB_OUTPUT"; else rm -rf .build; fi
+          rm build.tar.zst
       - name: Restore the latest build products
+        if: steps.unpack.outputs.ok != 'true'
         uses: actions/cache/restore@v5
         with:
           path: .build
@@ -152,7 +194,7 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: build-products
+          name: ${{ steps.key.outputs.artifact }}
           path: build.tar.zst
           retention-days: 1
           compression-level: 0
@@ -182,7 +224,7 @@ jobs:
       - name: Download the build products
         uses: actions/download-artifact@v7
         with:
-          name: build-products
+          name: ${{ needs.build.outputs.artifact }}
       - name: Unpack the build products
         shell: bash
         run: |

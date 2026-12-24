@@ -31,6 +31,7 @@ private func makeWorld() -> World {
     world.context.root = AgentCLIRoot(id: UUID(), path: "/synced")
     world.openConflicts = [AgentCLIConflict(id: conflictUUID, courseID: 1, path: "C/a.pdf", detectedAt: Date(timeIntervalSince1970: 0))]
     world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: [try! RelativePath("C/a (1).pdf")]), path: "C/a.pdf"))
+    world.player = { _, _, _ in AgentCLIPlayedRecording(lessonID: "2026:058167:a", courseID: 1, title: "Lezione") }
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
         api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {}, openPage: { _ in true })
@@ -55,7 +56,7 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, leaveCourse, joinedCourses, selectCourse, materials, download, operations, listConflicts, keepBoth, settings, setSetting, sync, cancelSync, status, runs
+    case searchCourses, courseInfo, enrol, leaveCourse, joinedCourses, selectCourse, materials, download, operations, listConflicts, keepBoth, playRecording, settings, setSetting, sync, cancelSync, status, runs
 
     init(_ command: AgentCLICommand) {
         switch command {
@@ -76,6 +77,7 @@ private enum Command: CaseIterable {
         case .settings: self = .settings
         case .setSetting: self = .setSetting
         case .keepBoth: self = .keepBoth
+        case .playRecording: self = .playRecording
         }
     }
 
@@ -122,7 +124,10 @@ private enum Command: CaseIterable {
              #"{"items":[{"courseId":"1","detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
         case .keepBoth:
             (["conflicts", "resolve", conflictID, "--keep-both"],
-             #"{"changed":true,"copies":["C/a (1).pdf"],"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+             #"{"alsoClosed":[],"changed":true,"copies":["C/a (1).pdf"],"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+        case .playRecording:
+            (["recordings", "play", "a", "--at", "90"],
+             #"{"courseId":"1","lessonId":"2026:058167:a","outcome":"opening","schemaVersion":1,"startAt":90,"title":"Lezione"}"#)
         }
     }
 }
@@ -168,15 +173,20 @@ private func document(of error: AgentCLIError) -> (code: String, message: String
     case .folderUnavailable: ("folder_unavailable", "The download folder couldn't be used.", 1, .notReady)
     case .notReady:
         ("not_ready", "BeepBar hasn't confirmed the courses or the folder yet. Open BeepBar and try again.", 1, .saveFailed)
-    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, .localChanged)
+    case .saveFailed: ("save_failed", "Couldn't save the course selection.", 1, .localChanged(copies: []))
     case .localChanged:
-        ("local_changed", "The file changed or is missing: the conflict was left open. Try again.", 1, .copyChanged)
+        ("local_changed", "The file changed or is missing: the conflict was left open. Try again.", 1, .copyChanged(copies: []))
     case .copyChanged:
         ("copy_changed", "The copy changed before it was saved: the conflict was left open. Try again.", 1, .downloadUnfinished)
     case .downloadUnfinished:
         ("download_unfinished", "A download of this file is unfinished. Sync in BeepBar and try again.", 1, .conflictFailed)
     case .conflictFailed:
-        ("conflict_failed", "Couldn't finish resolving this conflict. Check the file and refresh before retrying.", 1, nil)
+        ("conflict_failed", "Couldn't finish resolving this conflict. Check the file and refresh before retrying.", 1, .playerUnavailable)
+    case .playerUnavailable: ("player_unavailable", "BeepBar's player can't be opened from here.", 1, .ambiguousID)
+    case .ambiguousID:
+        ("ambiguous_id", "The id names more than one lecture: use the full year:course:id.", 1, .recordingsOff)
+    case .recordingsOff: ("recordings_off", "Recordings aren't turned on in BeepBar.", 1, .recordingsSignInRequired)
+    case .recordingsSignInRequired: ("recordings_sign_in_required", "Sign in with Polimi on BeepBar's Recordings page.", 1, nil)
     }
 }
 
@@ -368,7 +378,7 @@ struct AgentCLIGoldenTests {
         #expect(golden(await cli.execute(["conflicts", "list"]))
             == #"{"items":[{"courseId":null,"detectedAt":"1970-01-01T00:00:00Z","id":"\#(conflictID)","path":"C/a.pdf"}],"nextOffset":null,"schemaVersion":1,"total":1}"#)
         #expect(golden(await cli.execute(["conflicts", "resolve", conflictID, "--keep-both", "--dry-run"]))
-            == #"{"changed":true,"confirmationRequired":false,"copies":["C/a (1).pdf"],"dryRun":true,"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+            == #"{"alsoClosed":[],"changed":true,"confirmationRequired":false,"copies":["C/a (1).pdf"],"dryRun":true,"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
     }
 
     @Test func materialPagesLinksAndAmbiguousRows() async {
@@ -460,8 +470,9 @@ struct AgentCLIGoldenTests {
             let expected = document(of: error)
             let retry = expected.code == "rate_limited" ? #","retryAfter":7"# : ""
             let response = AgentCLIResponse.failure(error, language: .english)
+            let copies = ["local_changed", "copy_changed"].contains(expected.code) ? #""copies":[],"# : ""
             #expect(golden(response)
-                == #"{"error":{"code":"\#(expected.code)","message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
+                == #"{"error":{"code":"\#(expected.code)",\#(copies)"message":"\#(expected.message)"\#(retry)},"schemaVersion":1}"#)
             #expect(response.exitCode == expected.exitCode)
         }
     }

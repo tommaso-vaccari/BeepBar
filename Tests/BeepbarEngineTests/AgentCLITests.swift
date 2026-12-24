@@ -84,10 +84,13 @@ final class World: @unchecked Sendable {
     var settingAnswer: (EngineStatus, changed: Bool) = (.ok, true)
     var settingChanges: [String] = []
     var enrolmentHost: AgentCLIEnrolmentHost?
+    var player: AgentCLIPlayer?
     var openConflicts: [AgentCLIConflict] = []
     /// What the engine answers to `conflicts resolve`.
     var keepBothAnswer: Result<KeepBothResult, AgentCLIError> = .success(KeepBothResult(outcome: .kept(copies: [])))
     var keepBothCalls: [String] = []
+    /// Runs inside `conflicts resolve`, after the engine has answered.
+    var duringKeepBoth: (@Sendable () -> Void)?
     /// Handed to the next CLI, which alone keeps it: what holds the CLI holds it.
     var lease: EngineSlotLease?
     private var rejected: [UInt64] = []
@@ -159,12 +162,14 @@ final class World: @unchecked Sendable {
                 ended: { _ in self.syncEnd }),
             conflicts: { _ in self.openConflicts },
             keepBoth: { id, epoch, dryRun in
-                try self.lock.withLock {
+                let answer = self.lock.withLock {
                     self.keepBothCalls.append("\(id.uuidString.lowercased()) \(epoch) \(dryRun)")
-                    return try self.keepBothAnswer.get()
+                    return self.keepBothAnswer
                 }
+                self.duringKeepBoth?()
+                return try answer.get()
             },
-            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 }))
+            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 }, player: player))
     }
 }
 
@@ -195,6 +200,20 @@ struct AgentCLITests {
         #expect(try cliCode(response) == "agent_access_disabled")
         #expect(response.exitCode == 1)
         #expect(world.moodle.calls.isEmpty)
+    }
+
+    @Test func recordingsPlayNeedsAHostWithAPlayer() async throws {
+        #expect(try AgentCLICommand(["recordings", "play", "a"]) == .playRecording(id: "a", at: nil))
+        #expect(try AgentCLICommand(["recordings", "play", "--at", "90", "a"]) == .playRecording(id: "a", at: 90))
+        for arguments in [
+            ["recordings"], ["recordings", "play"], ["recordings", "play", "a", "b"], ["recordings", "play", "a", "--at"],
+            ["recordings", "play", "a", "--at", "-1"], ["recordings", "play", "a", "--at", "86401"],
+            ["recordings", "play", "a", "--at", "1", "--at", "1"], ["recordings", "play", ""], ["recordings", "stop", "a"],
+        ] {
+            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
+        }
+        let world = World()
+        #expect(try cliCode(await world.makeCLI().execute(["recordings", "play", "a"])) == "player_unavailable")
     }
 
     @Test func enrolmentIsUnavailableAndSendsNothing() async throws {

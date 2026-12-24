@@ -189,9 +189,9 @@ public actor FileStore {
     }
 
     /// See the POSIX `FileStore.regularFiles(under:limit:)`.
-    public func regularFiles(under folder: RelativePath, limit: Int = 50_000) throws -> [LocalFileEntry] {
+    public func regularFiles(under folder: RelativePath, recursive: Bool = true, limit: Int = 50_000) throws -> [LocalFileEntry] {
         try requireMovablePath(folder)
-        return try rootDirectory.regularFiles(under: folder, limit: limit)
+        return try rootDirectory.regularFiles(under: folder, recursive: recursive, limit: limit)
     }
 
     public func renameTopLevelDirectory(from old: String, to new: String, expectedIdentity: DirectoryIdentity? = nil) throws {

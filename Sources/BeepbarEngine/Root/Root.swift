@@ -55,6 +55,10 @@ public struct SyncDatabaseCourseScopes: CourseScopeStore {
         (try? await lazyDatabase.database().pendingScopeMoves(rootID: rootID).isEmpty) == false
     }
 
+    public func hasPendingRecovery(rootID: UUID) async throws -> Bool {
+        try await lazyDatabase.database().hasPendingRecovery(rootID: rootID)
+    }
+
     public func canonicalRoot(for root: AccessibleRoot) async throws -> AccessibleRoot {
         let database = try await lazyDatabase.database()
         var result = root
@@ -440,6 +444,7 @@ extension BeepbarEngine {
     private func switchRoot(path: String, to owned: (id: UUID, identity: ValidatedIdentity)?, blocked: Bool = false) async {
         var events: [EngineEvent] = [.courses]
         ownership.grant = nil
+        ownership.readGrant = nil
         // The new root starts a new epoch first: anything still running for the old one is dropped.
         state.courses.rootEpoch += 1
         replaceDroppedCourseRefresh()

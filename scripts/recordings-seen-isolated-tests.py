@@ -58,9 +58,10 @@ with tempfile.TemporaryDirectory(prefix="beepbar-seen-fixture-") as scratch:
             raise SystemExit("Source extraction anchor changed; update the isolated fixture")
         return text.split(start, 1)[1].split(end, 1)[0]
 
-    account = (root / "Sources/BeepbarApp/WeBeepAuthenticationController.swift").read_text()
-    policy = section(account, "    /// What `chooseRoot` does with the activation policy once its folder panel is closed.\n", "    func chooseRoot() {")
-    defaults = section(account, "    /// in that folder. Tests that need a second handle on the same suite open it by this name.\n", "    var apiHostForTesting:")
+    folder = (root / "Sources/BeepbarApp/RootFolderActions.swift").read_text()
+    testSupport = (root / "Sources/BeepbarApp/WeBeepAuthenticationController+TestSupport.swift").read_text()
+    policy = section(folder, "    /// What `chooseRoot` does with the activation policy once its folder panel is closed.\n", "    func chooseRoot() {")
+    defaults = section(testSupport, "    /// in that folder. Tests that need a second handle on the same suite open it by this name.\n", "    /// Waits until the settings already chosen are stored.")
     installed = section((root / "Sources/BeepbarApp/CredentialStorage.swift").read_text(),
         "enum InstalledData {\n", "/// File-backed storage for the revocable Moodle mobile token.")
     cleanup = section((root / "Tests/BeepbarAppTests/SyncNotificationTests.swift").read_text(), "func removeTestDefaults(_ suitePath: String) {", "/// Test defaults must not pile up")
@@ -83,7 +84,8 @@ enum InstalledData {
     abbreviation = section((root / "Sources/BeepbarApp/ShellNavigation.swift").read_text(),
         "enum CourseAbbreviation {\n", "extension RecordingsPresentation {\n    /// Which Recordings destination is open")
     # The warm-up reads Low Power Mode and the network through the same injected environment as sync.
-    environment = section(account, "struct AutomaticSyncEnvironment: Sendable {\n", "enum AppSyncState: Equatable {")
+    # The last declaration of its file.
+    environment = (root / "Sources/BeepbarApp/BackgroundSyncScheduler.swift").read_text().split("struct AutomaticSyncEnvironment: Sendable {\n", 1)[1]
     audioChoice = section((root / "Sources/BeepbarApp/SettingsTabs.swift").read_text(),
         "    /// The audio popup's choices in the player's own order.\n", "    /// The line under «Audio migliorato».")
     with (app / "FixtureSupport.swift").open("a") as support:

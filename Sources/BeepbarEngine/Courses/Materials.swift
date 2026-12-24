@@ -25,7 +25,7 @@ public enum MaterialsUndo: Sendable, Equatable {
     case move(LocalMoveRecord), trash(LocalTrashRecord)
 
     /// 4.0.x `CourseMaterialsUndo.message`.
-    var message: BilingualText {
+    public var message: BilingualText {
         switch self {
         case .move(let record):
             let name = record.to.components.last ?? ""
@@ -73,6 +73,12 @@ public struct MaterialsSnapshot: Sendable, Equatable {
     /// The last action that can be undone, as the page announces it.
     public internal(set) var undo: BilingualText?
     public internal(set) var undoDepth = 0
+    /// The action `undo` announces.
+    public internal(set) var lastUndo: MaterialsUndo?
+    /// Courses of a `.listMaterials` still being read.
+    public internal(set) var listingCourseIDs: Set<Int64> = []
+    /// Grows each time a `.listMaterials` read every course it asked for and nothing newer had landed.
+    public internal(set) var batchRevision: UInt64 = 0
 }
 
 // MARK: Core
@@ -97,6 +103,8 @@ public struct CoreMaterialsStore: MaterialsStore {
     let lazyDatabase: LazySyncDatabase
     let gate: RootOperationGate
     let fileStore: FileStore?
+    /// Tests hold a listing here, inside its lease.
+    var whileListing: (@Sendable () async -> Void)? = nil
 
     public func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
         let database = try await lazyDatabase.database()
@@ -137,7 +145,8 @@ public struct CoreMaterialsStore: MaterialsStore {
     public func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
         let database = try await lazyDatabase.database()
         let store = try fileStore ?? FileStore(root: URL(fileURLWithPath: rootPath))
-        return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) {
+        return try await gate.withLeaseWhenFree(.listingMaterials(UUID())) { [whileListing] in
+            await whileListing?()
             guard let scope = try await database.scope(rootID: rootID, courseID: courseID) else { return [] }
             let folder = try RelativePath(scope.localFolder)
             let prefix = folder.value + "/"
@@ -155,7 +164,8 @@ public struct CoreMaterialsStore: MaterialsStore {
                 return MaterialInput(
                     id: remoteID ?? "local:" + entry.path.value, path: String(entry.path.value.dropFirst(prefix.count)),
                     modified: entry.modified.map { Date(timeIntervalSince1970: Double($0) / 1_000_000_000) } ?? .distantPast,
-                    bytes: entry.size, state: remoteID == nil ? .personal : .synced, rootPath: entry.path, identity: entry.identity)
+                    bytes: entry.size, state: remoteID == nil ? .personal : .synced, rootPath: entry.path, identity: entry.identity,
+                    isHiddenLocal: remoteID == nil && entry.isHidden)
             }
             for item in try await database.excludedItems(rootID: rootID) where item.phase == .excluded {
                 let isInside = item.relativePath.value.hasPrefix(prefix)
@@ -163,7 +173,8 @@ public struct CoreMaterialsStore: MaterialsStore {
                 files.append(MaterialInput(
                     id: item.remoteID, path: isInside ? String(item.relativePath.value.dropFirst(prefix.count)) : item.relativePath.components.last ?? "",
                     modified: item.excludedAt, bytes: 0, state: .excluded, updatedOnMoodle: item.isUpdatedOnMoodle,
-                    isLocallyModified: item.isLocallyModified, rootPath: item.relativePath, identity: item.identity))
+                    isLocallyModified: item.isLocallyModified, rootPath: item.relativePath, identity: item.identity,
+                    remoteUpdatedAt: item.remoteUpdatedAt))
             }
             return files.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         }
@@ -187,11 +198,18 @@ struct MaterialsRuntime {
     var openCourseID: Int64?
     var read: Task<Void, Never>?
     var readSerial: UInt64 = 0
+    /// Reads of the page on screen so far, for the tests: a second one cancels the first.
+    var readsStarted = 0
     /// `problem` is about a read, so the next good read clears it; an action's stays until the next action.
     var problemIsRead = false
     /// The last action, retained until it has returned even after its account or root is gone.
     var worker: Task<Void, Never>?
     var history: [(undo: MaterialsUndo, courseID: Int64)] = []
+    /// The `.listMaterials` in progress; a newer one replaces it.
+    var batch: Task<Void, Never>?
+    var batchSerial: UInt64 = 0
+    /// Grows with every published listing and every action: a batch read before it must not replace them.
+    var revision: UInt64 = 0
 }
 
 extension EngineSnapshot {
@@ -199,6 +217,14 @@ extension EngineSnapshot {
     var courseFilesRefusal: EngineStatus? {
         guard account.state != .notConnected else { return .notSignedIn }
         guard !courses.recoveryBlocked, root.state == .authorized, settings.rootID != nil, settings.rootPath != nil else { return .state }
+        return nil
+    }
+
+    /// `courseFilesRefusal` for the two commands that only list: a folder open for reading answers them.
+    var courseListingRefusal: EngineStatus? {
+        guard account.state != .notConnected else { return .notSignedIn }
+        guard !courses.recoveryBlocked, root.state == .authorized || root.readOnlyUserID != nil,
+              settings.rootID != nil, settings.rootPath != nil else { return .state }
         return nil
     }
 }
@@ -209,6 +235,7 @@ extension BeepbarEngine {
         materialsRuntime.epoch += 1
         materialsRuntime.worker?.cancel()
         cancelMaterialsRead()
+        cancelMaterialsBatch()
         materialsRuntime.openCourseID = nil
         materialsRuntime.history = []
         materialsRuntime.problemIsRead = false
@@ -222,6 +249,15 @@ extension BeepbarEngine {
         let read = materialsRuntime.read
         cancelMaterialsRead()
         await read?.value
+        let batch = materialsRuntime.batch
+        cancelMaterialsBatch()
+        await batch?.value
+    }
+
+    private func cancelMaterialsBatch() {
+        materialsRuntime.batch?.cancel()
+        materialsRuntime.batchSerial += 1
+        state.materials.listingCourseIDs = []
     }
 
     private func cancelMaterialsRead() {
@@ -242,7 +278,7 @@ extension BeepbarEngine {
             materialsRuntime.openCourseID = nil
         }
         guard let courseID else { return CourseOutcome() }
-        if let refusal = state.courseFilesRefusal { return .rejected(refusal) }
+        if let refusal = state.courseListingRefusal { return .rejected(refusal) }
         guard state.courses.courses.contains(where: { $0.id == courseID }) else { return .rejected(.notFound) }
         materialsRuntime.openCourseID = courseID
         refreshOpenMaterials()
@@ -252,10 +288,11 @@ extension BeepbarEngine {
     /// Reads the listing on screen again, if there is one. The caller publishes.
     func refreshOpenMaterials() {
         guard let courseID = materialsRuntime.openCourseID, state.account.state != .notConnected, !state.courses.recoveryBlocked,
-              !state.isShutDown, let store = platform.materials, let (rootID, rootPath) = authorizedRoot else { return }
+              !state.isShutDown, let store = platform.materials, let (rootID, rootPath) = readableRoot else { return }
         cancelMaterialsRead()
         let serial = materialsRuntime.readSerial
         state.materials.loadingCourseID = courseID
+        materialsRuntime.readsStarted += 1
         intake.beginWork()
         materialsRuntime.read = Task { [weak self, intake] in
             defer { intake.endWork() }
@@ -271,6 +308,7 @@ extension BeepbarEngine {
         state.materials.loadingCourseID = nil
         switch result {
         case .success(let files):
+            materialsRuntime.revision += 1
             state.materials.files[courseID] = files
             if materialsRuntime.problemIsRead { state.materials.problem = nil }
             materialsRuntime.problemIsRead = false
@@ -279,6 +317,53 @@ extension BeepbarEngine {
             materialsRuntime.problemIsRead = true
         }
         publish([.status], rejection: nil)
+    }
+
+    /// `.listMaterials`: the listings of several courses at once (Home), published together and only when all
+    /// were read. It leaves the page on screen alone and never replaces what landed while it was reading.
+    func listMaterials(_ courseIDs: [Int64]) -> CourseOutcome {
+        guard let store = platform.materials else { return .rejected(.unsupported) }
+        if let refusal = state.courseListingRefusal { return .rejected(refusal) }
+        guard let (rootID, rootPath) = readableRoot, !state.isShutDown else { return .rejected(.state) }
+        cancelMaterialsBatch()
+        guard !courseIDs.isEmpty else { return CourseOutcome() }
+        let serial = materialsRuntime.batchSerial
+        let revision = materialsRuntime.revision
+        state.materials.listingCourseIDs = Set(courseIDs)
+        intake.beginWork()
+        materialsRuntime.batch = Task { [weak self, intake] in
+            defer { intake.endWork() }
+            var files: [Int64: [MaterialInput]] = [:]
+            var complete = true
+            for id in courseIDs {
+                do {
+                    try Task.checkCancellation()
+                    files[id] = try await store.listing(courseID: id, rootID: rootID, rootPath: rootPath)
+                } catch {
+                    complete = false
+                    break
+                }
+            }
+            await self?.finishMaterialsBatch(complete ? files : nil, serial: serial, revision: revision)
+        }
+        return CourseOutcome()
+    }
+
+    private func finishMaterialsBatch(_ files: [Int64: [MaterialInput]]?, serial: UInt64, revision: UInt64) {
+        guard serial == materialsRuntime.batchSerial, !state.isShutDown else { return }
+        state.materials.listingCourseIDs = []
+        if let files {
+            let current = revision == materialsRuntime.revision && !state.materials.isBusy
+            for (id, listing) in files where current || state.materials.files[id] == nil { state.materials.files[id] = listing }
+            if current { state.materials.batchRevision += 1 }
+        }
+        publish([.status], rejection: nil)
+    }
+
+    /// `.cancelMaterialChange`: an action still waiting for the folder gives up; one already in Core finishes.
+    func cancelMaterialChange() -> CourseOutcome {
+        materialsRuntime.worker?.cancel()
+        return CourseOutcome()
     }
 
     // MARK: Actions
@@ -319,6 +404,7 @@ extension BeepbarEngine {
         guard !state.materials.isBusy else { return .rejected(.busy) }
         // A listing read before the action must not be shown after it.
         if state.materials.loadingCourseID == courseID { cancelMaterialsRead() }
+        materialsRuntime.revision += 1
         state.materials.isBusy = true
         state.materials.problem = nil
         materialsRuntime.problemIsRead = false
@@ -359,6 +445,7 @@ extension BeepbarEngine {
                 materialsRuntime.history.removeLast()
             }
         }
+        state.materials.lastUndo = materialsRuntime.history.last?.undo
         state.materials.undo = materialsRuntime.history.last?.undo.message
         state.materials.undoDepth = materialsRuntime.history.count
         // A refused action may have settled an interrupted one first, so the listing is read again anyway. One

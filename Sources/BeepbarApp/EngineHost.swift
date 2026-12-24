@@ -3,7 +3,7 @@ import BeepbarEngine
 import Foundation
 
 /// Builds `BeepbarEngine` over the Mac adapters and turns its snapshots into the changes the
-/// controller will publish (#464). Inert: nothing in the app constructs it until the switch.
+/// controller publishes (#464).
 ///
 /// Constructing it is the engine's launch: the first one on an installation records, from the stored
 /// token and the 4.0.x account file, what may be bound to the folder without asking (#581). Construct
@@ -25,8 +25,19 @@ import Foundation
         /// Asked once per site.
         var apiClient: @Sendable (MoodleSite) -> WeBeepAPIClient = { WeBeepAPIClient(policy: $0.serverPolicy) }
         var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
-        /// What a run found linked in the courses (Recordings).
-        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+        /// What a run found linked in the courses (Recordings), with the account it started under.
+        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks], _ accountEpoch: UInt64) async -> Void)?
+        /// Replaces the default file store of the course file actions, e.g. with a fake Trash.
+        var materialsFileStore: FileStore?
+        /// Replaces the sync over the folder, e.g. with a scripted one.
+        var syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)?
+        /// `nil`: the token file in `applicationSupport`.
+        var credentials: (any CredentialStore)?
+        /// `nil`: `sync.sqlite` in `applicationSupport`. The controller passes its own, so both
+        /// sides work on one connection.
+        var database: LazySyncDatabase?
+        /// `nil`: the saved course list beside the database.
+        var courseListCache: CourseListSnapshotStore?
     }
 
     /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
@@ -39,6 +50,11 @@ import Foundation
         let root: RootSnapshot
         /// All of the sync state the mapping reads.
         let credentialUnavailable: Bool
+        let signIn: SignInSnapshot
+        /// Unchanged listings share their storage, so comparing them costs nothing.
+        let materials: MaterialsSnapshot
+        let organize: OrganizeSnapshot?
+        let moduleFolders: ModuleFoldersSnapshot?
 
         init(_ snapshot: EngineSnapshot) {
             language = snapshot.language
@@ -47,6 +63,10 @@ import Foundation
             courses = snapshot.courses
             root = snapshot.root
             credentialUnavailable = snapshot.sync.phase == .failed(.credentialUnavailable)
+            signIn = snapshot.signIn
+            materials = snapshot.materials
+            organize = snapshot.organize
+            moduleFolders = snapshot.moduleFolders
         }
     }
 
@@ -55,10 +75,23 @@ import Foundation
     /// same main-actor turn.
     private(set) var viewState: EngineViewState
     var onChange: (@MainActor (EngineViewChange) -> Void)?
+    /// The last values delivered of the models that are not part of `viewState`.
+    private var sync: SyncStatusSnapshot
+    private var choices: ChoicesSnapshot
+    private var notifications: NotificationsSnapshot
     private let needsOnboardingAtLaunch: Bool
     private var inputs: Inputs
     private var mirror: EngineSnapshotMirror?
     private let shutdownReady: AsyncStream<Void>
+    private var waiters: [Int: (isDone: (EngineSnapshot) -> Bool, continuation: CheckedContinuation<Void, Never>)] = [:]
+    private var waiterCount = 0
+    /// `.wait` commands accepted, and `.completeLogin` commands accepted: the engine numbers them
+    /// in this order.
+    private var waitsRequested = 0
+    private var signInAttempts: UInt64 = 0
+    /// Values the app changed itself that the engine has not run yet, each with the barrier that
+    /// says it has: until then an older value must not replace the newer local one.
+    private var held: [MirroredValue: Int] = [:]
     /// Ends when the engine has shut down; set by the first `stop()`, whatever it returned.
     private(set) var shutdown: Task<Void, Never>?
     private var stoppedWithWorkPending = false
@@ -67,11 +100,16 @@ import Foundation
     /// list and asks the network nothing.
     init(_ dependencies: Dependencies, enqueue: @escaping EngineSnapshotMirror.Enqueue = { action in Task { @MainActor in action() } }) {
         let launch = Self.resolveLaunchPreferences(in: dependencies.defaults)
-        let engine = BeepbarEngine(config: EngineConfig(language: launch.language), platform: Self.platform(dependencies))
+        let link = EngineLink()
+        let engine = BeepbarEngine(config: EngineConfig(language: launch.language), platform: Self.platform(dependencies, link: link))
+        link.engine = engine
         self.engine = engine
         needsOnboardingAtLaunch = launch.needsOnboarding
         let snapshot = engine.snapshot()
         inputs = Inputs(snapshot)
+        sync = snapshot.sync
+        choices = snapshot.choices
+        notifications = snapshot.notifications
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
         let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
         shutdownReady = ready
@@ -84,17 +122,160 @@ import Foundation
         mirror.start()
     }
 
-    func submit(_ command: EngineCommand) -> EngineStatus { engine.submit(command) }
+    /// The only way to send a command: it numbers the sign-ins and the barriers.
+    @discardableResult
+    func submit(_ command: EngineCommand) -> EngineStatus {
+        let status = engine.submit(command)
+        guard status == .ok else { return status }
+        switch command {
+        case .wait: waitsRequested += 1
+        case .completeLogin: signInAttempts += 1
+        default: break
+        }
+        hold(MirroredValue.changed(by: command))
+        return status
+    }
+
+    /// A barrier behind the command just accepted: once it has run, so has the command, whether the
+    /// engine applied or refused it.
+    private func hold(_ values: [MirroredValue]) {
+        guard !values.isEmpty, engine.submit(.wait(until: .distantPast)) == .ok else { return }
+        waitsRequested += 1
+        for value in values { held[value] = waitsRequested }
+    }
+
+    /// The values whose last local change the engine has now run.
+    private func release(waitsCompleted: Int) -> [MirroredValue] {
+        guard !held.isEmpty else { return [] }
+        let released = MirroredValue.allCases.filter { held[$0].map { $0 <= waitsCompleted } ?? false }
+        for value in released { held[value] = nil }
+        return released
+    }
+
+    /// Returns when every command already submitted has run and `viewState` shows its outcome.
+    /// Work a command only starts (a sign-in's validation) is not waited for.
+    func settle() async {
+        guard submit(.wait(until: .distantPast)) == .ok else { return }
+        let target = waitsRequested
+        await wait { $0.waitsCompleted >= target }
+    }
+
+    /// Returns once the course files asked for have been read.
+    func finishMaterialsReads() async {
+        await settle()
+        await wait { $0.materials.loadingCourseID == nil && $0.materials.listingCourseIDs.isEmpty }
+    }
+
+    /// Returns once the file action is over; the listing it asked for again can still be under way.
+    func finishMaterialsAction() async {
+        await settle()
+        await wait { !$0.materials.isBusy }
+    }
+
+    /// Returns once no journaled folder move is going.
+    func finishFolderMove() async {
+        await wait { !$0.isMovingFolders }
+    }
+
+    /// Asks for the course list and returns once no request is in flight, with `viewState` showing
+    /// how it ended. One already in flight is joined. Anything but `.ok` means nothing was asked;
+    /// `.ok` can still be a refusal of the engine's actor, which `viewState` shows as a list that is
+    /// not current.
+    @discardableResult
+    func refreshCourses() async -> EngineStatus {
+        let status = submit(.refreshCourses)
+        guard status == .ok else { return status }
+        await settle()
+        await finishCourseRefresh()
+        return .ok
+    }
+
+    /// Returns once no course list request is in flight.
+    func finishCourseRefresh() async {
+        await wait { !$0.courses.isLoading }
+    }
+
+    /// Returns once `operationID` is no longer the active run, with its changes delivered.
+    func finishRun(_ operationID: UUID) async {
+        await wait { $0.sync.activeOperationID != operationID }
+    }
+
+    /// Returns once no recovery or choice is being carried out.
+    func finishChoiceWork() async {
+        await wait { !$0.choices.isRecovering && $0.choices.resolvingID == nil }
+    }
+
+    /// Asks Moodle about the stored token and returns its answer; `nil` when nothing was asked.
+    func verifyCredential() async -> CredentialCheck? {
+        guard submit(.verifyCredential) == .ok else { return nil }
+        await settle()
+        await wait { $0.account.credentialCheck != .running }
+        return engine.snapshot().account.credentialCheck
+    }
+
+    /// Submits a sign-in and returns once it is over: `true` if this very attempt signed in.
+    func signIn(callbackURL: URL) async -> Bool {
+        guard submit(.completeLogin(callbackURL: callbackURL, cookies: [])) == .ok else { return false }
+        let attempt = signInAttempts
+        await wait { $0.signIn.succeeded == attempt || ($0.signIn.attempts >= attempt && !$0.account.isAuthenticating) }
+        return viewState.signIn.succeeded == attempt
+    }
+
+    /// Cancelling the waiting task ends the wait; the engine's own work goes on.
+    private func wait(until isDone: @escaping (EngineSnapshot) -> Bool) async {
+        guard shutdown == nil else { return }
+        let current = engine.snapshot()
+        if isDone(current) { return apply(current) }
+        waiterCount += 1
+        let id = waiterCount
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled { continuation.resume() } else { waiters[id] = (isDone, continuation) }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.waiters.removeValue(forKey: id)?.continuation.resume() }
+        }
+    }
+
+    /// Shows what the engine holds now, without waiting for the mirror.
+    func applyCurrent() { apply(engine.snapshot()) }
 
     func apply(_ snapshot: EngineSnapshot) {
         guard shutdown == nil else { return }
+        let released = release(waitsCompleted: snapshot.waitsCompleted)
+        var changes: [EngineViewChange] = []
         let next = Inputs(snapshot)
-        guard next != inputs else { return }
-        inputs = next
-        let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
-        let changes = state.changes(from: viewState)
-        viewState = state
-        for change in changes { onChange?(change) }
+        if next != inputs {
+            inputs = next
+            let state = EngineViewState(snapshot, needsOnboardingAtLaunch: needsOnboardingAtLaunch)
+            changes = state.changes(from: viewState)
+            viewState = state
+        }
+        if !held.isEmpty || !released.isEmpty {
+            changes.removeAll { change in MirroredValue(change).map { held[$0] != nil || released.contains($0) } ?? false }
+        }
+        // A released value is delivered even if the engine's did not change: after a refusal it is
+        // what corrects the local one.
+        for change in released.map({ $0.change(in: viewState) }) + changes { onChange?(change) }
+        // After the state above: a result is applied over the account and folder it belongs to. Equal
+        // values (the arrays share their storage) cost nothing, so progress stays cheap.
+        if snapshot.sync != sync {
+            sync = snapshot.sync
+            onChange?(.sync(sync))
+        }
+        if snapshot.choices != choices {
+            choices = snapshot.choices
+            onChange?(.choices(choices))
+        }
+        if snapshot.notifications != notifications {
+            notifications = snapshot.notifications
+            onChange?(.notifications(notifications))
+        }
+        guard !waiters.isEmpty else { return }
+        for (id, waiter) in waiters where waiter.isDone(snapshot) {
+            waiters[id] = nil
+            waiter.continuation.resume()
+        }
     }
 
     /// For `prepareForTermination`: asks the engine to stop and returns at once, with no I/O, lock or
@@ -105,6 +286,8 @@ import Foundation
     func stop() -> Task<Void, Never>? {
         if let shutdown { return stoppedWithWorkPending ? shutdown : nil }
         stoppedWithWorkPending = engine.requestShutdown()
+        for waiter in waiters.values { waiter.continuation.resume() }
+        waiters = [:]
         let ready = shutdownReady
         // Keeps the host, and so the observer that hears `.shutdownReady`, alive until then.
         let task = Task.detached { [self] in
@@ -127,35 +310,124 @@ import Foundation
             var isDirectory: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue { existingRoot = url }
         }
-        let needsOnboarding = WeBeepAuthenticationController.resolveNeedsOnboarding(
+        let needsOnboarding = AppPreferences.resolveNeedsOnboarding(
             existingRootURL: existingRoot, onboardingAlreadyCompleted: completed)
-        if existingRoot != nil { WeBeepAuthenticationController.markOnboardingCompletedAtLaunch(in: defaults) }
-        let language = WeBeepAuthenticationController.resolveLanguage(
+        if existingRoot != nil { AppPreferences.markOnboardingCompletedAtLaunch(in: defaults) }
+        let language = AppPreferences.resolveLanguage(
             stored: defaults.string(forKey: EngineSettings.Key.language), needsOnboarding: needsOnboarding)
         let interval = EngineSettings.validatedAutomaticInterval(defaults.object(forKey: EngineSettings.Key.autoSyncInterval) as? Int)
-        WeBeepAuthenticationController.persistLaunchPreferences(language: language, automaticInterval: interval, in: defaults)
+        AppPreferences.persistLaunchPreferences(language: language, automaticInterval: interval, in: defaults)
         return (needsOnboarding, language)
     }
 
-    private static func platform(_ dependencies: Dependencies) -> EnginePlatform {
+    private static func platform(_ dependencies: Dependencies, link: EngineLink) -> EnginePlatform {
         let applicationSupport = dependencies.applicationSupport
-        let directory = WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: applicationSupport)
+        let directory = AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport)
         // The database is opened by the first use, off the main actor.
-        let services = EngineRootServices(databaseURL: directory.appendingPathComponent("sync.sqlite"), gate: dependencies.gate)
+        let services = EngineRootServices(
+            database: dependencies.database ?? LazySyncDatabase(url: directory.appendingPathComponent("sync.sqlite")),
+            gate: dependencies.gate)
         let clients = SiteClients(dependencies.apiClient)
         let downloader = dependencies.downloader
         let linkedContent = dependencies.linkedContent
+        let runner: @Sendable (MoodleSite) -> any SyncRunner = { site in
+            let api = clients.api(site)
+            var found: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
+            if let linkedContent {
+                // Asked when a run starts: what it finds is that account's.
+                let epoch = link.engine?.snapshot().account.accountEpoch ?? 0
+                found = { links in await linkedContent(links, epoch) }
+            }
+            return services.runner(apiClient: api, downloader: downloader(api), linkedContent: found)
+        }
         return EnginePlatform(
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
-            credentials: FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
+            credentials: dependencies.credentials ?? FileCredentialStore(directory: directory), network: dependencies.network, power: dependencies.power,
             log: dependencies.log, accountValidator: { clients.api($0) }, courseAPI: { clients.api($0) },
-            courseListCache: CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
-            syncRunner: { site in
-                let api = clients.api(site)
-                return services.runner(apiClient: api, downloader: downloader(api), linkedContent: linkedContent)
-            },
-            materials: services.materials(), courseFolders: { services.folders(apiClient: clients.api($0)) },
-            priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }))
+            courseListCache: dependencies.courseListCache ?? CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
+            syncRunner: dependencies.syncRunner ?? runner,
+            materials: services.materials(fileStore: dependencies.materialsFileStore), courseFolders: { services.folders(apiClient: clients.api($0)) },
+            priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }),
+            // The system scheduler retries on the Mac: no resident network monitor.
+            watchesNetworkForSchedule: false)
+    }
+}
+
+/// A value the app assigns as soon as it asks the engine to change it. To mirror another one add
+/// its case here, with the commands that change it: `EngineHost`
+/// then withholds the engine's older value until it has run them.
+private enum MirroredValue: CaseIterable {
+    case language, selectedSite, needsOnboarding, automaticSyncEnabled, automaticSyncInterval, dataSaverEnabled, notificationsEnabled
+    case enabledCourseIDs, renamingCourseID, courseRenameErrors
+
+    static func changed(by command: EngineCommand) -> [MirroredValue] {
+        switch command {
+        case .setLanguage: [.language]
+        case .setCourseEnabled: [.enabledCourseIDs]
+        case .renameCourseFolder: [.renamingCourseID, .courseRenameErrors]
+        case .clearRenameError: [.courseRenameErrors]
+        case .updateSettings(let changes): changes.flatMap { change -> [MirroredValue] in
+            switch change {
+            case .language: [.language]
+            // Course ids are one university's: the selection goes with it.
+            case .moodleSite: [.selectedSite, .enabledCourseIDs]
+            case .onboardingCompleted: [.needsOnboarding]
+            case .autoSync: [.automaticSyncEnabled]
+            case .autoSyncInterval: [.automaticSyncInterval]
+            case .dataSaver: [.dataSaverEnabled]
+            case .notificationsEnabled: [.notificationsEnabled]
+            case .enabledCourses: [.enabledCourseIDs]
+            case .rootPath, .rootID, .credentialExpired, .agentAccess: []
+            }
+        }
+        default: []
+        }
+    }
+
+    init?(_ change: EngineViewChange) {
+        switch change {
+        case .language: self = .language
+        case .selectedSite: self = .selectedSite
+        case .needsOnboarding: self = .needsOnboarding
+        case .automaticSyncEnabled: self = .automaticSyncEnabled
+        case .automaticSyncInterval: self = .automaticSyncInterval
+        case .dataSaverEnabled: self = .dataSaverEnabled
+        case .notificationsEnabled: self = .notificationsEnabled
+        case .enabledCourseIDs: self = .enabledCourseIDs
+        case .renamingCourseID: self = .renamingCourseID
+        case .courseRenameErrors: self = .courseRenameErrors
+        default: return nil
+        }
+    }
+
+    func change(in state: EngineViewState) -> EngineViewChange {
+        switch self {
+        case .language: .language(state.language)
+        case .selectedSite: .selectedSite(state.selectedSite)
+        case .needsOnboarding: .needsOnboarding(state.needsOnboarding)
+        case .automaticSyncEnabled: .automaticSyncEnabled(state.automaticSyncEnabled)
+        case .automaticSyncInterval: .automaticSyncInterval(state.automaticSyncInterval)
+        case .dataSaverEnabled: .dataSaverEnabled(state.dataSaverEnabled)
+        case .notificationsEnabled: .notificationsEnabled(state.notificationsEnabled)
+        case .enabledCourseIDs: .enabledCourseIDs(state.enabledCourseIDs)
+        case .renamingCourseID: .renamingCourseID(state.renamingCourseID)
+        case .courseRenameErrors: .courseRenameErrors(state.courseRenameErrors)
+        }
+    }
+}
+
+/// The engine, for a closure of its own platform; weak, so the platform keeps nothing alive.
+private final class EngineLink: @unchecked Sendable {
+    weak var engine: BeepbarEngine?
+}
+
+/// The stored conflicts and remote changes, for the views that show their rows (the engine's
+/// `PendingChoice` carries less). Both lists or neither: a failed second read hides no list.
+enum PendingChoiceRecords {
+    static func read(_ database: SyncDatabase, rootID: UUID) async throws -> (conflicts: [ConflictRecord], changes: [RemoteChange]) {
+        let conflicts = try await database.conflicts(rootID: rootID)
+        let changes = try await database.remoteChanges(rootID: rootID)
+        return (conflicts, changes)
     }
 }
 

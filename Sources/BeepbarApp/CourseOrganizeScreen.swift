@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
+import Combine
 import BeepbarCore
+import BeepbarEngine
 
 // MARK: - Course menu (slice 3g, issue #344; boards AppCourseMenu, AppUnsync)
 
@@ -96,6 +98,7 @@ enum CourseMenuPolicy {
     @MainActor static func canChangeCourse(_ authentication: WeBeepAuthenticationController) -> Bool {
         canChangeCourse(syncing: authentication.isSyncActive, loadingCourses: authentication.isLoadingCourses,
                         recoveryBlocked: authentication.recoveryBlocked, savedList: authentication.isShowingSavedCourseList)
+            && !authentication.folderRefusesCourseChanges
     }
 
     @MainActor static func canSetSync(_ authentication: WeBeepAuthenticationController, courseID: Int64) -> Bool {
@@ -117,32 +120,10 @@ struct CourseOrganizeSheet: View {
 
 // MARK: - Organize: identity, plan and decisions
 
-/// Who an Organize result belongs to (see `WeBeepAuthenticationController.organizeIdentity`).
-struct OrganizeIdentity: Equatable, Sendable {
-    let rootID: UUID?
-    let siteID: String
-    let accountID: Int?
-    let courseID: Int64
-    let courseFolder: String
-    /// Rejects signing out and back into the same account while a preview is open.
-    var generation: Int = 0
-}
-
-/// What the flow learns when it opens: the layout on disk and the course's page on Moodle.
-struct OrganizeContext: Sendable {
-    let current: CourseLayout
-    /// The names of the course's sections with files, for «Per modulo»'s subtitle.
-    let moduleNames: [String]
-    /// Nil only in the harness and in tests that fake the service.
-    let contents: RemoteCourseContents?
-}
-
 /// The preview as the sheet shows it: course-relative paths, counts and the Core's plan.
 ///
-/// `CourseLayoutPreview` cannot be built outside the Core (its journal entry and fingerprint
-/// are internal), so the app derives this value from it and keeps the original in `source` for
-/// `apply`. The harness and the tests build plans directly, with no `source`: such a plan can
-/// never be applied (`organizeApply` refuses it).
+/// Derived from the engine's `CourseLayoutPreview`, which the app cannot build; the harness and the
+/// tests build plans directly.
 struct OrganizePlan: Equatable, Sendable {
     struct Move: Equatable, Sendable {
         /// Paths inside the course folder.
@@ -162,9 +143,6 @@ struct OrganizePlan: Equatable, Sendable {
     /// Edited files kept in place because «Sposta anche i file con le tue note» is off.
     let keptEditedCount: Int
     let datesDoNotSeparateWeeks: Bool
-    var source: CourseLayoutPreview?
-    /// Admission identity captured before computing the preview, never at confirmation.
-    var identity: OrganizeIdentity?
 
     static func make(_ preview: CourseLayoutPreview, courseFolder: String) -> OrganizePlan {
         let inside = { (path: RelativePath) in CourseOrganizeDecisions.insideCourse(path.value, courseFolder: courseFolder) }
@@ -173,7 +151,7 @@ struct OrganizePlan: Equatable, Sendable {
                                 .map { Move(from: inside($0.oldPath), to: inside($0.newPath)) },
                             unmoved: preview.unmoved.map(inside), trackedCount: preview.trackedCount,
                             waitingCount: preview.waitingForAChoice.count, keptEditedCount: preview.keptEdited.count,
-                            datesDoNotSeparateWeeks: preview.datesDoNotSeparateWeeks, source: preview)
+                            datesDoNotSeparateWeeks: preview.datesDoNotSeparateWeeks)
     }
 }
 
@@ -219,12 +197,6 @@ enum CourseOrganizeDecisions {
     nonisolated static func canApply(step: OrganizeStep, plan: OrganizePlan?, target: CourseLayout, moveEditedFiles: Bool, loading: Bool) -> Bool {
         guard step == .preview, !loading, let plan else { return false }
         return plan.layout == target && plan.moveEditedFiles == moveEditedFiles
-    }
-
-    /// A result is shown only for the sync folder, account and course it was computed for.
-    nonisolated static func accepts(captured: OrganizeIdentity?, current: OrganizeIdentity?) -> Bool {
-        guard let captured else { return false }
-        return captured == current
     }
 
     /// `path` without the course folder in front.
@@ -351,50 +323,6 @@ enum CourseOrganizeDecisions {
                             "New files from WeBeep land in the right folder on their own. You can go back whenever you like from “…” › Restore WeBeep Layout.")
     }
 
-    /// The message an error shows, in both languages so it follows a language switch while it
-    /// is on screen. `nil` for a cancellation, which is the user's choice, not a failure.
-    nonisolated static func message(for error: Error, applying: Bool) -> BilingualText? {
-        if error is CancellationError { return nil }
-        if let error = error as? ModulePathMigrationError {
-            switch error {
-            case .planChanged:
-                return BilingualText("Il corso è cambiato mentre guardavi l'anteprima: nessun file è stato spostato. Controlla la nuova anteprima.",
-                                     "The course changed while you were looking at the preview: no file was moved. Check the new preview.")
-            case .destinationOccupied(let path), .trackedPathCollision(let path), .normalizedPathCollision(let path):
-                return BilingualText("In «\(path)» c'è già un altro elemento e BeepBar non lo sovrascrive. Spostalo o rinominalo, poi riprova.",
-                                     "There is already something else at “\(path)” and BeepBar won't overwrite it. Move or rename it, then try again.")
-            case .pendingRecovery, .pendingOperation:
-                return BilingualText("BeepBar sta completando un'operazione interrotta su questa cartella. Riprova dopo la prossima sincronizzazione.",
-                                     "BeepBar is finishing an interrupted operation on this folder. Try again after the next sync.")
-            case .unresolvedMove:
-                return BilingualText("Non tutti i file sono stati spostati. BeepBar completa lo spostamento alla prossima sincronizzazione, senza sovrascrivere nulla.",
-                                     "Not every file was moved. BeepBar finishes the move at the next sync, without overwriting anything.")
-            case .openConflict:
-                return BilingualText("Alcuni file aspettano una tua scelta in «Da risolvere». Risolvili, poi riprova.",
-                                     "Some files are waiting for your choice in “To resolve”. Resolve them, then try again.")
-            case .invalidFolder:
-                return BilingualText("Il percorso di una cartella non è valido o supera i limiti consentiti: nessun file è stato spostato.",
-                                     "A folder path is invalid or exceeds the allowed limits: no file was moved.")
-            default: break
-            }
-        }
-        if error is PendingCourseFolderRenameError {
-            return BilingualText("Una rinomina della cartella del corso non è ancora finita. Riprova dopo la prossima sincronizzazione.",
-                                 "A rename of the course folder hasn't finished yet. Try again after the next sync.")
-        }
-        if error is RootOperationGateError {
-            return BilingualText("BeepBar sta già lavorando su questa cartella. Riprova tra poco.", "BeepBar is already working on this folder. Try again in a moment.")
-        }
-        if error is URLError {
-            return BilingualText("Impossibile leggere il corso da WeBeep. Controlla la connessione e riprova.",
-                                 "Couldn't read the course from WeBeep. Check your connection and try again.")
-        }
-        return applying
-            ? BilingualText("Organizzazione non riuscita. I file già spostati sono nelle nuove cartelle; gli altri vengono completati alla prossima sincronizzazione.",
-                            "Organizing failed. Files already moved are in the new folders; the rest are completed at the next sync.")
-            : BilingualText("Impossibile preparare l'anteprima. Nessun file è stato spostato.", "Couldn't prepare the preview. No file was moved.")
-    }
-
     /// Shown instead of a result computed for another folder, account or course.
     nonisolated static let staleMessage = BilingualText(
         "Il corso, la cartella o l'account sono cambiati nel frattempo: questo risultato non vale più. Riapri «Organizza le cartelle…».",
@@ -407,47 +335,26 @@ enum CourseOrganizeDecisions {
 /// fake in tests and in the harness. Every call that touches the sync folder runs in the Core,
 /// off the main actor, under the controller's single `RootOperationGate`.
 @MainActor protocol CourseOrganizeService: AnyObject {
-    func organizeIdentity(courseID: Int64) -> OrganizeIdentity?
-    func organizeOpen(courseID: Int64) async throws -> OrganizeContext
-    func organizePreview(courseID: Int64, context: OrganizeContext, layout: CourseLayout, moveEditedFiles: Bool) async throws -> OrganizePlan
-    func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws
+    /// The engine's sheet, now and each time it changes; `nil` while none is open.
+    var organizeSheet: OrganizeSnapshot? { get }
+    var organizeSheets: AnyPublisher<OrganizeSnapshot?, Never> { get }
+    @discardableResult func submitFolders(_ command: EngineCommand) -> EngineStatus
+    /// Returns once the commands already submitted have run and `organizeSheet` shows their outcome.
+    func settleFolders() async
 }
 
 extension WeBeepAuthenticationController: CourseOrganizeService {
-    func organizeOpen(courseID: Int64) async throws -> OrganizeContext {
-        let current = await courseLayout(courseID: courseID)
-        let contents = try await organizeContents(courseID: courseID)
-        let names = contents.sections.filter { $0.modules.contains { !$0.files.isEmpty } }.map(\.name)
-        return OrganizeContext(current: current, moduleNames: names, contents: contents)
-    }
-
-    func organizePreview(courseID: Int64, context: OrganizeContext, layout: CourseLayout, moveEditedFiles: Bool) async throws -> OrganizePlan {
-        guard let contents = context.contents, let identity = organizeIdentity(courseID: courseID) else { throw ModulePathMigrationError.planChanged }
-        let preview = try await previewCourseLayout(courseID: courseID, to: layout, contents: contents, moveEditedFiles: moveEditedFiles)
-        try validateOrganizeIdentity(identity)
-        var plan = OrganizePlan.make(preview, courseFolder: identity.courseFolder)
-        plan.identity = identity
-        return plan
-    }
-
-    func organizeApply(_ plan: OrganizePlan, progress: @escaping @Sendable (Int, Int) -> Void) async throws {
-        // A plan the Core did not compute (harness, tests) has nothing to apply.
-        guard let source = plan.source, let identity = plan.identity else { throw ModulePathMigrationError.planChanged }
-        try validateOrganizeIdentity(identity)
-        try await applyCourseLayout(source, identity: identity, progress: progress)
-    }
+    var organizeSheets: AnyPublisher<OrganizeSnapshot?, Never> { $organizeSheet.eraseToAnyPublisher() }
 }
 
 /// The «Organizza le cartelle» sheet's state, owned by `ShellRouter` so that «Continua in
-/// background» can hide the sheet while the move goes on.
+/// background» can hide the sheet while the move goes on. It draws the engine's `OrganizeSnapshot`:
+/// the engine reads the course, plans, checks that folder, account and course are still the same, and
+/// moves the files. Only the choice on the first step, the background and the closing are the sheet's.
 ///
 /// Invariants:
-/// - nothing moves before `apply()`, and `apply()` only uses a plan the sheet is showing for the
+/// - nothing moves before `apply()`, and `apply()` names the plan the sheet is showing for the
 ///   options chosen (`CourseOrganizeDecisions.canApply`);
-/// - every result is checked against the identity captured on open (`accepts`) and dropped,
-///   with `staleMessage`, when the folder, account or course changed meanwhile;
-/// - each new request cancels the previous one's task and bumps `generation`, so a late answer
-///   to an older choice never replaces the current one;
 /// - once the move has started it is not cancelled: the Core journals it and finishes it even
 ///   if interrupted, so the sheet offers no «Annulla» on step 3, only «Continua in background».
 @MainActor final class CourseOrganizeFlow: ObservableObject {
@@ -456,7 +363,6 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
     /// The course folder's name, for «Dopo»'s files that sit directly in it.
     let folderName: String
     private let service: CourseOrganizeService
-    private let identity: OrganizeIdentity?
 
     @Published private(set) var step: OrganizeStep = .choose
     @Published private(set) var current: CourseLayout = .webeep
@@ -476,24 +382,22 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
     /// The sheet is gone for good: the router drops the flow.
     @Published private(set) var closed = false
 
-    private var context: OrganizeContext?
-    /// A failed/cancelled refresh must not let a later toggle reuse known-stale Moodle data.
-    private var needsFreshContents = false
-    /// The harness's flows draw their buttons as ready without a context; their service
-    /// refuses every call, so nothing can be read or moved through them.
+    private var planID: UInt64 = 0
+    /// The course has been read, so there is something to choose from.
+    private var loaded = false
+    /// The harness's flows draw their buttons as ready; their service refuses every command.
     private var previewOnly = false
-    private var task: Task<Void, Never>?
-    private var generation = 0
-
-
+    /// Commands the engine has not run yet: what it says meanwhile is older than what is shown.
+    private var pending = 0
+    private var updates: AnyCancellable?
 
     init(courseID: Int64, abbreviation: String, folderName: String, restore: Bool, service: CourseOrganizeService) {
         self.courseID = courseID
         self.abbreviation = abbreviation
         self.folderName = folderName
         self.service = service
-        identity = service.organizeIdentity(courseID: courseID)
-        start(restore: restore)
+        updates = service.organizeSheets.dropFirst().sink { [weak self] in self?.show($0) }
+        send(.openOrganize(courseID: courseID, restore: restore))
     }
 
 #if DEBUG
@@ -504,7 +408,6 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
         self.abbreviation = abbreviation
         self.folderName = folderName
         self.service = service
-        identity = nil
         self.step = step
         self.current = current
         self.target = target
@@ -519,66 +422,47 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
 #endif
 
     var hasModules: Bool { !moduleNames.isEmpty }
-    var canContinue: Bool { !loading && (context != nil || previewOnly) && CourseOrganizeDecisions.canContinue(target: target, current: current) }
+    var canContinue: Bool { !loading && (loaded || previewOnly) && CourseOrganizeDecisions.canContinue(target: target, current: current) }
     var canApply: Bool { CourseOrganizeDecisions.canApply(step: step, plan: plan, target: target, moveEditedFiles: moveEditedFiles, loading: loading) }
-
-    private func start(restore: Bool) {
-        let ticket = begin()
-        task = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let context = try await service.organizeOpen(courseID: courseID)
-                guard isCurrent(ticket) else { return }
-                guard accepts() else { return reject() }
-                self.context = context
-                current = context.current
-                moduleNames = context.moduleNames
-                target = restore && context.current != .webeep ? .webeep : CourseOrganizeDecisions.defaultTarget(current: context.current, hasModules: !context.moduleNames.isEmpty)
-                loading = false
-                if restore && context.current != .webeep { continueToPreview() }
-            } catch {
-                guard isCurrent(ticket) else { return }
-                fail(error, applying: false)
-            }
-        }
-    }
 
     func choose(_ layout: CourseLayout) {
         guard step == .choose else { return }
         target = layout
     }
 
-    /// «Continua»: step 2, with the Core's preview of the choice.
+    /// «Continua»: step 2, with the engine's preview of the choice.
     func continueToPreview() {
         guard step == .choose, canContinue else { return }
         step = .preview
-        runPreview()
+        preview()
     }
 
     /// «Sposta anche i file con le tue note»: the preview is computed again for the new option.
     func setMoveEditedFiles(_ on: Bool) {
         guard step == .preview, on != moveEditedFiles else { return }
         moveEditedFiles = on
-        runPreview()
+        preview()
     }
 
     /// «Indietro»: back to the choice; the preview in flight is dropped.
     func back() {
         guard step == .preview else { return }
-        _ = begin()
         loading = false
         plan = nil
         error = nil
         step = .choose
+        send(.backOrganize)
     }
 
     /// «Annulla» / Esc before the move, «Fine» after it: closes the sheet. Before the move this
     /// cancels the preview in flight, and nothing on disk has changed.
     func close() {
-        guard step != .moving else { return }
-        _ = begin()
+        guard step != .moving, !closed else { return }
+        updates = nil
         loading = false
         closed = true
+        // The engine has one sheet: a newer flow may already have replaced it.
+        if service.organizeSheet?.courseID == courseID || pending > 0 { service.submitFolders(.closeOrganize) }
     }
 
     /// «Continua in background» on step 3.
@@ -595,115 +479,81 @@ extension WeBeepAuthenticationController: CourseOrganizeService {
         target = previous
         self.previous = nil
         step = .preview
-        runPreview()
+        preview()
     }
 
     /// «Organizza»/«Ripristina»: the only place files move, after the user's explicit choice.
     func apply() {
         guard canApply, let plan else { return }
-        guard accepts() else { return reject() }
-        let ticket = begin()
         step = .moving
+        loading = true
         error = nil
         progress = (0, plan.moves.count)
-        let report = ProgressRelay { [weak self] done, total in
-            guard let self, self.isCurrent(ticket), self.step == .moving else { return }
-            if done > self.progress.done { self.progress = (done, total) }
-        }
-        task = Task { [weak self] in
-            guard let self else { return }
-            do {
-                guard isCurrent(ticket), accepts() else { return reject() }
-                try await service.organizeApply(plan, progress: report.send)
-                guard isCurrent(ticket) else { return }
-                guard accepts() else { inBackground = false; return reject() }
-                moved = plan.moves.count
-                previous = current
-                current = plan.layout
-                self.plan = nil
-                step = .done
-                // Hidden and done: nothing left to say, so the sheet does not come back.
-                if inBackground { closed = true }
-            } catch {
-                guard isCurrent(ticket) else { return }
-                step = .preview
-                inBackground = false
-                fail(error, applying: true)
-                // The Core reports a changed plan before moving anything: show the new one.
-                if case ModulePathMigrationError.planChanged? = error as? ModulePathMigrationError { runPreview(keepingError: true, refreshingContents: true) }
-            }
-        }
+        send(.applyOrganize(planID: planID))
     }
 
-    private func runPreview(keepingError: Bool = false, refreshingContents: Bool = false) {
-        guard let context else { return }
-        needsFreshContents = needsFreshContents || refreshingContents
-        let refreshContents = needsFreshContents
-        let ticket = begin()
-        let layout = target, moveEdited = moveEditedFiles
-        plan = nil
-        if !keepingError { error = nil }
-        task = Task { [weak self] in
-            guard let self else { return }
-            do {
-                guard accepts() else { return reject() }
-                var context = context
-                if refreshContents {
-                    // A changed remote plan must not loop over the sheet's cached Moodle page.
-                    context = try await service.organizeOpen(courseID: courseID)
-                    guard isCurrent(ticket) else { return }
-                    guard accepts() else { return reject() }
-                    self.context = context
-                    needsFreshContents = false
-                    moduleNames = context.moduleNames
-                }
-                let plan = try await service.organizePreview(courseID: courseID, context: context, layout: layout, moveEditedFiles: moveEdited)
-                guard isCurrent(ticket) else { return }
-                guard accepts() else { return reject() }
-                self.plan = plan
-                loading = false
-            } catch {
-                guard isCurrent(ticket) else { return }
-                fail(error, applying: false)
-            }
-        }
-    }
-
-    /// A new request: the previous task is cancelled and its late answers ignored.
-    private func begin() -> Int {
-        task?.cancel()
-        generation += 1
+    private func preview() {
         loading = true
-        return generation
+        plan = nil
+        error = nil
+        send(.previewOrganize(target, moveEditedFiles: moveEditedFiles))
     }
 
-    private func isCurrent(_ ticket: Int) -> Bool { ticket == generation && !Task.isCancelled }
-
-    private func accepts() -> Bool {
-        CourseOrganizeDecisions.accepts(captured: identity, current: service.organizeIdentity(courseID: courseID))
+    private func send(_ command: EngineCommand) {
+        guard service.submitFolders(command) == .ok else { return refuse() }
+        pending += 1
+        Task { [weak self, service] in
+            await service.settleFolders()
+            guard let self else { return }
+            pending -= 1
+            if pending == 0, !closed { show(service.organizeSheet) }
+        }
     }
 
-    private func reject() {
+    /// Nothing was asked of the engine, or its sheet is gone: the folder or the account is another one.
+    private func refuse() {
         loading = false
         plan = nil
-        context = nil
-        if step == .moving { step = .preview }
+        loaded = false
+        if step == .moving { step = .preview; inBackground = false }
         error = CourseOrganizeDecisions.staleMessage
     }
 
-    private func fail(_ error: Error, applying: Bool) {
-        loading = false
-        guard let message = CourseOrganizeDecisions.message(for: error, applying: applying) else { return }
-        self.error = message
-    }
-}
-
-/// Carries the Core's progress, reported off the main actor, to the flow with a main-actor hop.
-private final class ProgressRelay: Sendable {
-    private let update: @MainActor (Int, Int) -> Void
-    init(_ update: @escaping @MainActor (Int, Int) -> Void) { self.update = update }
-    @Sendable func send(_ done: Int, _ total: Int) {
-        Task { @MainActor [update] in update(done, total) }
+    private func show(_ sheet: OrganizeSnapshot?) {
+        guard pending == 0, !closed else { return }
+        guard let sheet, sheet.courseID == courseID else { return refuse() }
+        let next: OrganizeStep = switch sheet.step {
+        case .choose: .choose
+        case .preview: .preview
+        case .moving: .moving
+        case .done: .done
+        }
+        // The engine's choice is the suggested one until a plan is asked for, then the plan's.
+        if next != .choose || (!loaded && !sheet.isLoading) { target = sheet.target }
+        if !sheet.isLoading, sheet.problem == nil { loaded = true }
+        current = sheet.current
+        moveEditedFiles = sheet.moveEditedFiles
+        moduleNames = sheet.moduleNames
+        previous = sheet.previous
+        error = sheet.problem
+        loading = sheet.isLoading
+        if let preview = sheet.plan {
+            if sheet.planID != planID || plan == nil {
+                planID = sheet.planID
+                plan = OrganizePlan.make(preview, courseFolder: folderName)
+            }
+        } else {
+            plan = nil
+        }
+        switch next {
+        case .moving: progress = (sheet.movedFiles, plan?.moves.count ?? progress.total)
+        case .done: moved = sheet.movedFiles
+        case .preview: if step == .moving { inBackground = false }
+        case .choose: break
+        }
+        step = next
+        // Hidden and done: nothing left to say, so the sheet does not come back.
+        if next == .done, inBackground { close() }
     }
 }
 

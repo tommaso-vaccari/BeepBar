@@ -161,6 +161,10 @@ public struct RunEnd: Sendable, Equatable {
     public let summary: SyncCompletionSummary?
     /// Conflicts plus remote changes waiting for a choice when it completed; nil unless it completed.
     public let pendingChoiceCount: Int?
+    /// When it ended, and for which account and folder: what the agent CLI answers and filters by.
+    var finishedAt: Date?
+    var accountEpoch: UInt64 = 0
+    var rootID: UUID?
 }
 
 /// The `SYNC_STATUS` read model.

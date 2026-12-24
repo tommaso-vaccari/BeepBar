@@ -36,7 +36,7 @@ struct LectureMaterialsHost<Content: View>: View {
             return source
         }
         content(source != nil, source)
-            .task(id: "\(authentication.courseMaterialsIdentity)-\(route.courseID ?? -1)") {
+            .task(id: "\(authentication.courseMaterialsIdentity)-\(route.courseID ?? -1)-\(authentication.canLoadCourseMaterials)") {
                 guard let id = route.courseID else { return }
                 await authentication.refreshCourseMaterials(courseID: id)
             }

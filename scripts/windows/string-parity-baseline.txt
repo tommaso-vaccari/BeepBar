@@ -127,6 +127,7 @@ skipped Sources/BeepbarApp/HomeScreen.swift e2e3bf27a2
 skipped Sources/BeepbarApp/LessonRowModel.swift 4d2ac7d101
 skipped Sources/BeepbarApp/LessonRowModel.swift 528dfc63b2
 skipped Sources/BeepbarApp/LessonRowModel.swift 5900c01a7e
+skipped Sources/BeepbarApp/MenuBarPresenter.swift cf68301f18
 skipped Sources/BeepbarApp/MenuPanelModel.swift 1e561f2204
 skipped Sources/BeepbarApp/MenuPanelModel.swift 357b27ae6f
 skipped Sources/BeepbarApp/MenuPanelModel.swift 5f3c3c8d6d
@@ -158,7 +159,6 @@ skipped Sources/BeepbarApp/SettingsLookTab.swift f6ca9077bb
 skipped Sources/BeepbarApp/SettingsScreen.swift 3c3f350909
 skipped Sources/BeepbarApp/SettingsScreen.swift ad20fd2279
 skipped Sources/BeepbarApp/WatchlistModel.swift d3320e7119
-skipped Sources/BeepbarApp/WeBeepAuthenticationController.swift cf68301f18
 skipped Sources/BeepbarApp/WeBeepAuthenticationController.swift d34f8983ec
 skipped Sources/BeepbarCore/Localization/AppLanguage.swift 3843fd68f3
 skipped Sources/BeepbarCore/Recordings/RecordingWatchProgress.swift 0d6f8bc266

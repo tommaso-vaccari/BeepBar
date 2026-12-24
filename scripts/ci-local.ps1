@@ -42,19 +42,11 @@ Write-Host "::group::Windows environment ($Arch): scripts/windows/env.ps1"
 Write-Host '::endgroup::'
 
 # --- Tests and smokes -------------------------------------------------------------------------
-# One test at a time on both architectures. In parallel, Swift Testing starts all ~1,300 tests at
-# once and the 4-core runners starve them: each waits most of the run (x64 median 120 s of 160 s) and
-# the 10-second and one-minute limits fire first. Serially the whole run takes as long (arm64 158 s).
-if ($Arch -eq 'arm64') {
-    # No arm64 image has VS 2022, so the STL version gate is lifted for the C++ sources of
-    # swift-crypto (BoringSSL), which use almost no STL.
-    Invoke-Step 'Run the Core tests (arm64)' {
-        swift test --no-parallel -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
-    }
-    return
-}
-Invoke-Step 'Build and run supported Core tests' { swift test --no-parallel }
-if ($Fast) { return }
+# Parallel and serial passes: scripts/windows/test.ps1. No arm64 image has VS 2022, so there the STL
+# version gate is lifted for the C++ sources of swift-crypto (BoringSSL), which use almost no STL.
+$testFlags = @(if ($Arch -eq 'arm64') { '-Xcxx', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH', '-Xcc', '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' })
+Invoke-Step "Build and run the Core tests ($Arch)" { & (Join-Path $PSScriptRoot 'windows/test.ps1') @testFlags }
+if ($Fast -or $Arch -eq 'arm64') { return }
 Invoke-Step 'Build the DLL' { swift build --product BeepbarCore }
 Invoke-Step 'Verify C ABI cancellation' { python windows/headless-smoke/run.py }
 Invoke-Step 'Verify the Win32 tray lifecycle and sample idle usage' { python windows/tray-spike/run.py }

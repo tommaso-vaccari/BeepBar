@@ -507,7 +507,8 @@ struct EngineCoursesTests {
 
     /// One publish per command; `.courses` only when the read model changed.
     @Test func coursesEventsFollowActualChanges() async throws {
-        let install = try await Install.make()
+        // Not owned yet: no confirmed sign-in, so the launch opens no folder for reading and publishes nothing.
+        let install = try await Install.make(owned: false)
         defer { install.remove() }
         install.api.answer("A", .success([remoteCourse(1, "Analisi")]), hold: true)
         // No host asks for the saved list here: only the commands below publish.
@@ -524,8 +525,9 @@ struct EngineCoursesTests {
         install.api.release("A")
         await until(engine, recorder) { $0.courses.freshness == .current }
         await recorder.waitForGeneration(engine.snapshot().generation)
-        #expect(recorder.recorded.map(\.event) == [.courses, .status, .courses])
-        #expect(recorder.recorded.map(\.generation) == [1, 2, 3])
+        // The answer also says which account the token is: announced with the list, in one publish.
+        #expect(recorder.recorded.map(\.event) == [.courses, .status, .courses, .account])
+        #expect(recorder.recorded.map(\.generation) == [1, 2, 3, 3])
     }
 
     // MARK: epochs and stale results

@@ -1,6 +1,8 @@
 import AppKit
+import BeepbarEngine
 import Foundation
 import Testing
+import os
 @testable import BeepbarApp
 
 /// "Esci" must wind the sync down *before* calling `NSApp.terminate`, and the delegate must then
@@ -38,25 +40,18 @@ struct MenuQuitTests {
     /// A sync that stops when cancelled lets "Esci" go ahead as soon as it has stopped, not after
     /// the full timeout. Fails if the sync isn't cancelled, or if the wait ignores its end. A watchdog records a failure if the sync does not stop; the finite timeout also bounds the wait (#243).
     @Test(.timeLimit(.minutes(2))) @MainActor func menuQuitCancelsTheSyncAndGoesOnOnceItStops() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let controller = WeBeepAuthenticationController(testRootURL: root)
-        var syncFinished = false
-        let sync = Task { @MainActor in
-            while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
-            syncFinished = true
-        }
-        controller.setOperationForTesting(UUID(), task: sync)
-        controller.setSyncStateForTesting(.syncing)
+        let gate = PlainGate()
+        let sync = try await HeldSync.start(until: gate, endsWhenCancelled: true)
+        defer { sync.fixture.remove() }
+        let controller = sync.fixture.controller
 
         let watchdog = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(45)) } catch { return false }
-            sync.cancel()
+            gate.open()
             return true
         }
         #expect(await controller.prepareForMenuQuit(timeout: .seconds(90)))
-        #expect(syncFinished)
+        #expect(sync.isFinished)
         watchdog.cancel()
         #expect(await watchdog.value == false, "quit did not stop the sync")
         #expect(sync.isCancelled)
@@ -68,21 +63,13 @@ struct MenuQuitTests {
     /// timeout, as a quit from outside does. Fails if the wait is `await syncTask.value` (which
     /// ignores cancellation) instead of a capped wait. A watchdog releases the gate and records a failure if the quit does not return.
     @Test(.timeLimit(.minutes(2))) @MainActor func menuQuitGivesUpWaitingAfterTheTimeout() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let controller = WeBeepAuthenticationController(testRootURL: root)
-        let gate = FakeRecmanBrowser.Gate()
-        var syncFinished = false
-        let sync = Task { @MainActor in
-            await gate.wait()
-            syncFinished = true
-        }
-        while !gate.isWaiting { await Task.yield() }
-        controller.setOperationForTesting(UUID(), task: sync)
+        let gate = PlainGate()
+        let sync = try await HeldSync.start(until: gate)
+        defer { sync.fixture.remove() }
+        let controller = sync.fixture.controller
         let watchdog = Task { @MainActor in
             do { try await Task.sleep(for: .seconds(45)) } catch { return false }
-            gate.release()
+            gate.open()
             return true
         }
 
@@ -92,11 +79,11 @@ struct MenuQuitTests {
         #expect(ContinuousClock.now - started >= timeout)
         watchdog.cancel()
         #expect(await watchdog.value == false, "quit did not respect its timeout")
-        #expect(!syncFinished)
+        #expect(!sync.isFinished)
         #expect(sync.isCancelled)
         #expect(controller.menuQuitDrained)
-        gate.release()
-        await sync.value
+        gate.open()
+        await sync.task?.value
     }
 
     /// With no sync running, "Esci" goes ahead straight away.
@@ -113,20 +100,17 @@ struct MenuQuitTests {
     /// A second click on "Esci" while the first is still waiting does nothing, so `terminate` is
     /// called once. Fails without the in-progress guard: the second call would wait and return true.
     @Test @MainActor func secondMenuQuitIsIgnored() async throws {
-        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let controller = WeBeepAuthenticationController(testRootURL: root)
-        let release = AsyncStream<Void>.makeStream()
-        let sync = Task { @MainActor in for await _ in release.stream { break } }
-        controller.setOperationForTesting(UUID(), task: sync)
+        let gate = PlainGate()
+        let sync = try await HeldSync.start(until: gate)
+        defer { sync.fixture.remove() }
+        let controller = sync.fixture.controller
 
         let first = Task { @MainActor in await controller.prepareForMenuQuit(timeout: .seconds(30)) }
         await Task.yield()
         while !controller.isMenuQuitInProgressForTesting { await Task.yield() }
         #expect(await controller.prepareForMenuQuit(timeout: .seconds(30)) == false)
         #expect(!controller.menuQuitDrained)
-        release.continuation.yield()
+        gate.open()
         #expect(await first.value)
         #expect(controller.menuQuitDrained)
     }
@@ -163,5 +147,41 @@ struct MenuQuitTests {
         #expect(!slowFinished)
         gate.release()
         await slow.value
+    }
+}
+
+/// A real engine run held at Core's door by `gate`, which does not stop at cancellation by itself.
+@MainActor private struct HeldSync {
+    let fixture: ScriptedRunFixture
+    let task: Task<Void, Never>?
+    private let cancelled: OSAllocatedUnfairLock<Bool>
+    private let finished: OSAllocatedUnfairLock<Bool>
+
+    var isCancelled: Bool { cancelled.withLock { $0 } }
+    var isFinished: Bool { finished.withLock { $0 } }
+
+    /// With `endsWhenCancelled` the cancellation opens the gate, as a transfer that stops at once.
+    static func start(until gate: PlainGate, endsWhenCancelled: Bool = false) async throws -> HeldSync {
+        let fixture = try await ScriptedRunFixture.make()
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        let finished = OSAllocatedUnfairLock(initialState: false)
+        let entered = AsyncStream<Void>.makeStream()
+        fixture.runner.script { _, _ in
+            await withTaskCancellationHandler {
+                entered.continuation.yield()
+                await gate.wait()
+            } onCancel: {
+                cancelled.withLock { $0 = true }
+                if endsWhenCancelled { gate.open() }
+            }
+            finished.withLock { $0 = true }
+            try Task.checkCancellation()
+            return ScriptedSyncRunner.progress()
+        }
+        let host = fixture.controller.engineHostForTesting
+        host.submit(.startSync(.all))
+        for await _ in entered.stream { break }
+        await host.settle()
+        return HeldSync(fixture: fixture, task: await host.engine.runTaskForTesting, cancelled: cancelled, finished: finished)
     }
 }

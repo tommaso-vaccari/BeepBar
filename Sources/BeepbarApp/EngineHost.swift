@@ -307,19 +307,19 @@ import Foundation
             var isDirectory: ObjCBool = false
             if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue { existingRoot = url }
         }
-        let needsOnboarding = WeBeepAuthenticationController.resolveNeedsOnboarding(
+        let needsOnboarding = AppPreferences.resolveNeedsOnboarding(
             existingRootURL: existingRoot, onboardingAlreadyCompleted: completed)
-        if existingRoot != nil { WeBeepAuthenticationController.markOnboardingCompletedAtLaunch(in: defaults) }
-        let language = WeBeepAuthenticationController.resolveLanguage(
+        if existingRoot != nil { AppPreferences.markOnboardingCompletedAtLaunch(in: defaults) }
+        let language = AppPreferences.resolveLanguage(
             stored: defaults.string(forKey: EngineSettings.Key.language), needsOnboarding: needsOnboarding)
         let interval = EngineSettings.validatedAutomaticInterval(defaults.object(forKey: EngineSettings.Key.autoSyncInterval) as? Int)
-        WeBeepAuthenticationController.persistLaunchPreferences(language: language, automaticInterval: interval, in: defaults)
+        AppPreferences.persistLaunchPreferences(language: language, automaticInterval: interval, in: defaults)
         return (needsOnboarding, language)
     }
 
     private static func platform(_ dependencies: Dependencies, link: EngineLink) -> EnginePlatform {
         let applicationSupport = dependencies.applicationSupport
-        let directory = WeBeepAuthenticationController.installedDatabaseDirectory(applicationSupport: applicationSupport)
+        let directory = AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport)
         // The database is opened by the first use, off the main actor.
         let services = EngineRootServices(
             database: dependencies.database ?? LazySyncDatabase(url: directory.appendingPathComponent("sync.sqlite")),

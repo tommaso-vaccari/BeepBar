@@ -48,12 +48,15 @@ import BeepbarEngine
             launch(vault: CredentialVault(read: { _ in token }, write: { _ in }))
         }
 
-        @MainActor func launch(vault: CredentialVault) -> WeBeepAuthenticationController {
-            WeBeepAuthenticationController(
+        /// `runningLaunch` runs the app's launch (`AppLaunch`): `waitForBootstrap()` waits for it.
+        @MainActor func launch(vault: CredentialVault, runningLaunch: Bool = false) -> WeBeepAuthenticationController {
+            let database = self.database
+            let openDatabase: (@Sendable () async throws -> SyncDatabase)? = runningLaunch ? { @Sendable in database } : nil
+            return WeBeepAuthenticationController(
                 testRootURL: root, database: database, rootID: rootID,
                 apiClient: MoodleRecordingProtocol.makeClient(), downloader: MoodleRecordingProtocol.makeDownloader(),
                 credentialVault: vault, deleteCredential: {}, defaults: UserDefaults(suiteName: defaultsSuite),
-                courseListStore: store()
+                courseListStore: store(), launchDatabase: openDatabase
             )
         }
 
@@ -774,8 +777,8 @@ import BeepbarEngine
         try await install.save([course(1, "Analisi")], token: token)
         #expect(FileManager.default.fileExists(atPath: install.file.path))
 
-        let controller = install.launch(vault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }))
-        await controller.settleCoursesForTesting()
+        let controller = install.launch(vault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }), runningLaunch: true)
+        await controller.waitForBootstrap()
         await controller.waitForCourseListWriteForTesting()
         #expect(!controller.hasStoredCredential)
         #expect(!FileManager.default.fileExists(atPath: install.file.path), "the saved list outlived the credential")

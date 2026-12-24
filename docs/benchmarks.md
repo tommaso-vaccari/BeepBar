@@ -84,13 +84,13 @@ The 10 events/s limit is also a normal fake-clock test (`EngineRunOutcomeTests/p
 ## Persisted Activity summary restore
 
 ```sh
-BEEPBAR_RESTORE_BENCHMARK=1 swift test -c release --arch arm64 -Xswiftc -DDEBUG --filter SyncFinalizationTests/benchmarkSummaryRestore
+BEEPBAR_RESTORE_BENCHMARK=1 swift test -c release --arch arm64 -Xswiftc -DDEBUG --filter EngineSummaryBenchmarks/benchmarkSummaryRestore
 ```
 
 ## Persisted Activity summary save
 
 ```sh
-BEEPBAR_PERSIST_BENCHMARK=1 swift test -c release --arch arm64 -Xswiftc -DDEBUG --filter SyncFinalizationTests/benchmarkSummaryPersist
+BEEPBAR_PERSIST_BENCHMARK=1 swift test -c release --arch arm64 -Xswiftc -DDEBUG --filter EngineSummaryBenchmarks/benchmarkSummaryPersist
 ```
 
 For both Activity benchmarks, distinguish end-to-end latency from synchronous codec time.

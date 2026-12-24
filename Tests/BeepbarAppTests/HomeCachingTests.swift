@@ -78,7 +78,7 @@ extension ProbeHostedUI {
                           canEditProgress: true, access: .ready, scope: nil, accountState: .connected, isLoadingCourses: false,
                           isSyncActive: false, courseLoadError: nil, authenticationFeedback: nil, freshness: .unknown,
                           hasStoredCredential: true, dataSaverPause: nil, interruptedMove: false, materialsIdentity: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!,
-                          undoDepth: 0, latestUndo: nil, materialsBusy: false, syncedAt: nil, enabledCourses: [])
+                          undoDepth: 0, latestUndo: nil, materialsReady: true, materialsBusy: false, syncedAt: nil, enabledCourses: [])
     }
 
     /// Many publications that leave Home's inputs as they were produce no state change (no redraw),

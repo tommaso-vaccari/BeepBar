@@ -23,6 +23,10 @@ public struct AccountSnapshot: Sendable, Equatable {
     public internal(set) var isAuthenticating: Bool
     /// The Moodle user id of the validated token; `nil` until a sign-in in this launch validates one.
     public internal(set) var userID: Int?
+    /// The Moodle user id the current token was validated as, by a sign-in, a check or a course
+    /// refresh, in this launch or an earlier one; `nil` when the token was never validated. A host
+    /// that needs the account's id without a sign-in in this launch reads this (#464).
+    public internal(set) var validatedUserID: Int? = nil
     /// Bumped when a login succeeds and when the account is signed out or reset. A report about an
     /// account (`.expireCredential`, `.credentialStorageFailed`) carries the epoch it saw.
     public internal(set) var accountEpoch: UInt64
@@ -35,6 +39,9 @@ public struct AccountSnapshot: Sendable, Equatable {
     /// `nil` until a `.verifyCredential`; cleared by a sign-in attempt, a sign-out and an account change.
     /// Back to `nil` after `.running`, the answer was dropped: the check has no outcome.
     public internal(set) var credentialCheck: CredentialCheck? = nil
+    /// The launch could not read the stored credential, and nothing has said since what it holds: the
+    /// account reads `.notConnected` and `.verifyCredential` tries again.
+    public internal(set) var credentialUnreadable = false
 }
 
 /// Which `.completeLogin` the account comes from, so a host can keep what it passed with one (the

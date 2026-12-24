@@ -1,4 +1,5 @@
 #if DEBUG
+import BeepbarEngine
 import SwiftUI
 import BeepbarCore
 import Foundation

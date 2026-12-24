@@ -31,6 +31,8 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         var malformedCourseLists = false
         var timesOut = false
         var heldCourseLists: [@Sendable () -> Void] = []
+        /// Tests awaiting the first held course list (`waitUntilCourseListHeld`).
+        var courseListWaiters: [AsyncStream<Void>.Continuation] = []
         /// The profile address `core_user_get_users_by_field` answers; site info lists that
         /// function only when `listsEmailFunction` is set.
         var email: String?
@@ -174,6 +176,19 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         accounts.withLock { $0[token]?.heldCourseLists.count ?? 0 }
     }
 
+    /// Returns once an enrolled-courses answer is held by `holdCourseLists` (at once if one is).
+    /// Only cancellation, by the suite's time limit, ends the wait early.
+    static func waitUntilCourseListHeld(token: String) async {
+        let event = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let ready = accounts.withLock { accounts -> Bool in
+            if accounts[token]?.heldCourseLists.isEmpty == false { return true }
+            accounts[token]?.courseListWaiters.append(event.continuation)
+            return false
+        }
+        if ready { return }
+        for await _ in event.stream { return }
+    }
+
     /// Delivers every held enrolled-courses answer, worked out now, and stops holding new ones.
     static func releaseCourseLists(token: String) {
         let held = accounts.withLock { accounts -> [@Sendable () -> Void] in
@@ -294,6 +309,8 @@ final class MoodleRecordingProtocol: URLProtocol, @unchecked Sendable {
         let held = Self.accounts.withLock { accounts in
             if function == "core_enrol_get_users_courses", accounts[token]?.holdsCourseLists == true {
                 accounts[token]?.heldCourseLists.append(deliver)
+                accounts[token]?.courseListWaiters.forEach { $0.yield(()) }
+                accounts[token]?.courseListWaiters = []
                 return true
             }
             if function == WeBeepAPIClient.ownEmailFunction, accounts[token]?.holdsEmails == true {

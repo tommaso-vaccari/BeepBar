@@ -121,7 +121,7 @@ extension BeepbarEngine {
     private func warmContext(appIsActive: Bool, pageIsVisible: Bool) -> BrowserWarmPolicy.Context {
         let warm = recordingsRuntime.warm
         return BrowserWarmPolicy.Context(
-            isEnabled: recordingsRuntime.identity != nil, isReady: state.recordings.access == .ready, appIsActive: appIsActive,
+            isEnabled: recordingsRuntime.identity != nil, isReady: state.recordings.access == .ready && usableCandidate == nil, appIsActive: appIsActive,
             pageIsVisible: pageIsVisible, lowPowerMode: false, network: nil,
             secondsSinceFailure: warm.failedAt.map { platform.clock.now().timeIntervalSince($0) }, stoppedUntilSignIn: warm.stopped)
     }
@@ -213,7 +213,8 @@ extension BeepbarEngine {
         guard epoch == recordingsRuntime.warm.epoch, !Task.isCancelled else { return nil }
         if let browser = recordingsRuntime.browser { return recordingsRuntime.browserHasSession ? browser : nil }
         guard let recordings = platform.recordings, let vault = recordingsVault(), let owner = recordingsRuntime.identity?.owner,
-              state.recordings.access == .ready, platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return nil }
+              state.recordings.access == .ready, usableCandidate == nil,
+              platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return nil }
         guard case .session(let saved) = await vault.load(now: platform.clock.now()).value, saved.ownerUserID == owner, !saved.cookies.isEmpty,
               epoch == recordingsRuntime.warm.epoch, !Task.isCancelled else { return nil }
         let browser = await recordings.makeBrowser()
@@ -358,7 +359,10 @@ extension BeepbarEngine {
         recordingsRuntime.warm.close = nil
         guard recordingsRuntime.browser != nil, recordingsRuntime.warm.queue.isEmpty else { return }
         let now = platform.clock.now()
-        let left = recordingsRuntime.warm.lastSignal.map { BrowserWarmPolicy.remaining(idleWindow: BrowserWarmPolicy.defaultIdleWindow, elapsed: now.timeIntervalSince($0)) } ?? 0
+        // A page on screen holds it.
+        if recordingsRuntime.presence == .visible, state.recordings.access == .ready, recordingsRuntime.browserHasSession { return }
+        let warmLeft = recordingsRuntime.warm.lastSignal.map { BrowserWarmPolicy.remaining(idleWindow: BrowserWarmPolicy.defaultIdleWindow, elapsed: now.timeIntervalSince($0)) } ?? 0
+        let left = max(warmLeft, recordingsRuntime.graceUntil.map { $0.timeIntervalSince(now) } ?? 0)
         guard left > 0, state.recordings.access == .ready, recordingsRuntime.browserHasSession else { return closeRecordingsBrowser() }
         let clock = platform.clock
         let deadline = now.addingTimeInterval(left)

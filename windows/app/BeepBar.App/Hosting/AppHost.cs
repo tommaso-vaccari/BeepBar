@@ -592,7 +592,7 @@ internal sealed partial class AppHost
         _lecture?.Close(); // the engine keeps the place by itself, but the sound would go on
         // Exit closes it. Closing it here, with the panel made as well, ends in a crash inside WinUI (0xC000027B).
         _signIn?.Leave();
-        _recordings?.Hide();
+        _recordings?.Leave();
         Current?.AppWindow.Hide();
         if (_delivery is { } delivery) await Task.WhenAny(delivery.StopAsync(), Task.Delay(TimeSpan.FromSeconds(1)));
         try

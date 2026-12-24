@@ -30,6 +30,8 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
     /// <summary>The main-frame load that was last allowed, and the command before it. Any other one is over.</summary>
     private (ulong Id, ulong Command) _navigation;
     private bool _isLoading, _ended;
+    /// <summary>Where the load that goes on is heading: until its page is there WebView2 still names the one before, and WebKit does not.</summary>
+    private string? _heading;
 
     public Action<CoreWebView2>? Prepare { get; init; }
 
@@ -156,6 +158,8 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
                         break;
                 }
             else if (command == PageCommand.Load) Report(PageEvent.ProcessEnded);
+            // It never started, and the engine no longer loads once the user is there: nothing would ever come.
+            else if (command == PageCommand.Show && !HasLoaded) Report(PageEvent.WindowClosed);
         }
         catch (Exception error) // the browser went in the middle, or refused what it was given: no answer is an answer
         {
@@ -196,14 +200,15 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
             // A redirect belongs to the load that it redirects, which a newer command may have replaced meanwhile.
             ulong command = e.IsRedirected && e.NavigationId == _navigation.Id ? _navigation.Command : _done;
             if (!Ask(PageQuestion.Navigation, e.Uri, 1, command)) { (e.Cancel, _isLoading) = (true, false); return; }
-            (_navigation, _isLoading, HasLoaded) = ((e.NavigationId, command), true, true);
+            (_navigation, _isLoading, HasLoaded, _heading) = ((e.NavigationId, command), true, true, e.Uri);
             Report(e.IsRedirected ? PageEvent.LoadRedirected : PageEvent.LoadStarted, e.Uri);
         };
+        core.ContentLoading += (_, e) => { if (e.NavigationId == _navigation.Id) _heading = null; };
         core.FrameNavigationStarting += (_, e) => e.Cancel = !Ask(PageQuestion.Navigation, e.Uri, 0, _done);
         core.NavigationCompleted += (_, e) =>
         {
             if (e.NavigationId != _navigation.Id) return;
-            _isLoading = false;
+            (_isLoading, _heading) = (false, null);
             // The status comes with the page and not before it, as on the Mac: a page in front of nobody.
             if (e.HttpStatusCode >= 500 && !Ask(PageQuestion.ServerError, null, e.HttpStatusCode, _navigation.Command)) return;
             // Stopped, replaced or refused: not a failure of the network, nor a page to read, although it can have a status.
@@ -235,7 +240,7 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
 
     private void Lost()
     {
-        (IsGone, _isLoading) = (true, false);
+        (IsGone, _isLoading, _heading) = (true, false, null);
         Close();
     }
 
@@ -243,7 +248,7 @@ internal sealed class RecordingsBrowser(Engine engine, string folder, string tit
     {
         get
         {
-            try { return _controller?.CoreWebView2?.Source; }
+            try { return _heading ?? _controller?.CoreWebView2?.Source; }
             catch (Exception error) when (error is COMException or InvalidOperationException) { return null; }
         }
     }

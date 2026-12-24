@@ -1,3 +1,4 @@
+using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -20,6 +21,8 @@ internal sealed partial class OnboardingView : UserControl
     private readonly OnboardingSession _session;
     private readonly Func<string, string> _text;
     private readonly TitleBar _bar;
+    private readonly HyperlinkButton _guide = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0) };
+    private readonly SelectorBar _language = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _body = new() { Spacing = 14 };
     private readonly ScrollViewer _scroll;
     private readonly Border _footer = new() { BorderThickness = new Thickness(0, 1, 0, 0) };
@@ -38,10 +41,16 @@ internal sealed partial class OnboardingView : UserControl
         AutomationProperties.SetAutomationId(this, "onboarding");
         KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
 
-        var guide = new HyperlinkButton { Content = text("how_it_works_5db941"), Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(0, 0, 8, 0) };
-        AutomationProperties.SetAutomationId(guide, "onboarding.guide");
-        guide.Click += (_, _) => ShowGuide();
-        _bar = new TitleBar { Title = "BeepBar", Height = BarHeight, IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) }, RightHeader = guide };
+        AutomationProperties.SetAutomationId(_guide, "onboarding.guide");
+        _guide.Click += (_, _) => ShowGuide();
+        // Beside the guide, in the order of the Mac.
+        // Tighter than by default, or the title bar cuts the mark under the chosen one.
+        var tight = new Thickness(10, 4, 10, 1);
+        _language.Items.Add(new SelectorBarItem { Tag = SettingsLanguage.En, Padding = tight });
+        _language.Items.Add(new SelectorBarItem { Tag = SettingsLanguage.It, Padding = tight });
+        AutomationProperties.SetAutomationId(_language, "onboarding.language");
+        _language.SelectionChanged += (_, _) => { if (_language.SelectedItem?.Tag is SettingsLanguage chosen && !_session.SetLanguage(chosen)) SelectLanguage(); };
+        _bar = new TitleBar { Title = "BeepBar", Height = BarHeight, IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) }, RightHeader = Look.Line(8, _guide, _language) };
         // As in ShellView.xaml.
         foreach (var (key, value) in new (string, object)[] { ("TitleBarCompactHeight", BarHeight), ("TitleBarExpandedHeight", BarHeight), ("TitleBarMinDragRegionWidth", 0d), ("TitleBarLeftHeaderPaddingWidth", 16d), ("TitleBarIconMaxWidth", 18d), ("TitleBarIconMaxHeight", 18d), ("TitleBarIconMargin", new Thickness(0, 0, 8, 0)) })
             _bar.Resources[key] = value;
@@ -58,7 +67,7 @@ internal sealed partial class OnboardingView : UserControl
         var enter = new KeyboardAccelerator { Key = VirtualKey.Enter };
         enter.Invoked += (_, e) =>
         {
-            if (_shown is not { Step: < OnboardingPage.Steps } || FocusManager.GetFocusedElement(XamlRoot) is Button or HyperlinkButton or ComboBox or ComboBoxItem) return;
+            if (_shown is not { Step: < OnboardingPage.Steps } || FocusManager.GetFocusedElement(XamlRoot) is Button or HyperlinkButton or ComboBox or ComboBoxItem or ItemContainer) return; // ItemContainer: the language
             e.Handled = true;
             _session.Next();
         };
@@ -82,6 +91,13 @@ internal sealed partial class OnboardingView : UserControl
         string? id = focused is not null && Look.Below(this).Contains(focused) ? AutomationProperties.GetAutomationId(focused) : null;
         var state = focused?.FocusState ?? FocusState.Unfocused;
         (_shown, _look) = (page, Look.Of(this));
+
+        // The title bar is not made again: only its words and the choice change.
+        _guide.Content = _text("how_it_works_5db941");
+        AutomationProperties.SetName(_language, _text("lingua_language_cc91af"));
+        ((SelectorBarItem)_language.Items[0]).Text = _text("en_8c4e02");
+        ((SelectorBarItem)_language.Items[1]).Text = _text("it_783ee5");
+        SelectLanguage();
 
         // The new step comes in from the side it is on. Windows leaves it out when animations are off.
         _body.ChildrenTransitions = before == page.Step || !Slides ? null : [new EntranceThemeTransition { FromHorizontalOffset = page.Step > before ? Slide : -Slide, FromVerticalOffset = 0, IsStaggeringEnabled = true }];
@@ -135,6 +151,12 @@ internal sealed partial class OnboardingView : UserControl
         // The button that goes on is the first of the footer on one step and the second on the others.
         var next = (isNext ? [] : controls[id]).Concat([_next!]).Concat(controls["onboarding.folder.choose"]).Concat(controls["onboarding.guide"]).First(control => control.IsEnabled);
         next.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state);
+    }
+
+    private void SelectLanguage()
+    {
+        _language.IsEnabled = _shown?.Language is not null;
+        _language.SelectedItem = _language.Items.FirstOrDefault(item => Equals(item.Tag, _shown?.Language));
     }
 
     private static string? Problem(OnboardingPage page) => page.Step switch { 1 => null, 2 => page.FolderProblem, _ => page.AccountProblem ?? page.FolderProblem };

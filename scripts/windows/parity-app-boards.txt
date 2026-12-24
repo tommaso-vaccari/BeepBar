@@ -25,6 +25,7 @@ WinHomeStrisciaDark
 WinLecture
 WinLectureDark
 WinLoading
+WinMenuFile
 WinNebbia_Home
 WinNebbia_HomeDark
 WinNews
@@ -38,11 +39,15 @@ WinOnboardingDark
 WinOrganize2
 WinOrganize3
 WinOrganize4
+WinPaletteCustom
+WinPaletteCustomDark
+WinPaletteCustomWarn
 WinPlayer
 WinQuickLook
 WinQuickLookDark
 WinSettings
 WinSettingsAccount
+WinSettingsAdvanced
 WinSettingsAspetto
 WinSettingsAspettoCarta
 WinSettingsAspettoDark
@@ -72,5 +77,6 @@ WinTrayPolimi
 WinTraySaver
 WinTraySyncing
 WinTrayWebeep
+WinUnsync
 WinWatchlist
 WinWatchlistDark

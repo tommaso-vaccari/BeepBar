@@ -93,14 +93,25 @@ struct EngineReadOnlyFolderTests {
         #expect(try contents(install) == before)
     }
 
-    @Test func offlineARetryThatReadsTheCredentialOpensTheFiles() async throws {
+    @Test(arguments: [true, false])
+    func offlineARetryOpensTheFilesOnlyForAnOpenWindow(_ windowOpen: Bool) async throws {
         let install = try await install()
         defer { install.remove() }
         install.fakes.credentials.failLoads(with: .write)
         let (engine, recorder) = await launch(install)
         #expect(engine.snapshot().root.readOnlyUserID == nil)
+        if windowOpen { #expect(engine.submit(.setCourseListVisible(true)) == .ok) }
         install.fakes.credentials.failLoads(with: nil)
         #expect(engine.submit(.verifyCredential) == .ok)
+        guard windowOpen else {
+            let waits = engine.snapshot().waitsCompleted
+            #expect(engine.submit(.wait(until: .distantPast)) == .ok)
+            await helpers.until(engine, recorder) { $0.waitsCompleted > waits }
+            await engine.settleLaunch()
+            #expect(engine.snapshot().root.readOnlyUserID == nil)
+            #expect(install.scopes.log.isEmpty)
+            return
+        }
         await helpers.until(engine, recorder) { $0.root.readOnlyUserID == 1 }
         await show(engine, recorder)
     }

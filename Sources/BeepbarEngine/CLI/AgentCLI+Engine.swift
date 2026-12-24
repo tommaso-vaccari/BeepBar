@@ -62,6 +62,10 @@ extension AgentCLI {
             selectCourse: { [weak engine] id, enabled, epoch, apply in
                 await engine?.agentSelectCourse(id, enabled: enabled, accountEpoch: epoch, apply: apply) ?? (.state, false)
             },
+            settings: { [weak engine] in engine?.snapshot().settings ?? EngineSettings() },
+            changeSetting: { [weak engine] change, epoch, apply in
+                await engine?.agentChangeSetting(change, accountEpoch: epoch, apply: apply) ?? (.state, false)
+            },
             conflicts: { root in
                 guard let database else { return [] }
                 var found: [AgentCLIConflict] = []

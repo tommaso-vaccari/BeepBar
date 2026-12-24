@@ -137,7 +137,7 @@ struct OwnershipRuntime {
     var generation: UInt64 = 0
     var grant: (rootID: UUID, path: String, owner: SyncRootOwner, accountEpoch: UInt64)?
     var verdict: (state: RootAuthorization, path: String, identity: ValidatedIdentity)?
-    /// Given at launch, or when a retry reads the credential (`openReadOnlyRoot`); read it through `readOnlyRoot`.
+    /// Given when the host asks for the saved courses (`openReadOnlyRoot`); read it through `readOnlyRoot`.
     var readGrant: ReadOnlyGrant?
     /// The question on screen. `folder` is the directory it was asked about, `nil` when it could not be
     /// examined then.
@@ -290,13 +290,14 @@ extension BeepbarEngine {
         publish([.courses], rejection: nil)
     }
 
-    /// At launch (or once a retry reads the credential), before Moodle answers: the files 4.0.x would list offline, and only them. All of it is
+    /// When the host asks for the saved courses, before Moodle answers: the files 4.0.x would list offline, and only them. All of it is
     /// read from the database and the settings; nothing is registered, recovered or written. The stored
     /// token is the last validated one, its user is the folder's recorded owner and no journal holds an
     /// interrupted operation (4.0.x ran the recovery before it listed: here it waits for Moodle, and so
     /// do the files).
     func openReadOnlyRoot() async {
-        guard !state.isShutDown, authorizedRoot == nil, state.account.state != .notConnected, let store = platform.courseScopes,
+        guard !state.isShutDown, !intake.isClosing, authorizedRoot == nil, readOnlyRoot == nil,
+              state.account.state != .notConnected, let store = platform.courseScopes,
               let rootID = state.settings.rootID, let path = state.settings.rootPath,
               let record = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity),
               record.version == 1, record.siteID == courseSite.id,
@@ -304,13 +305,15 @@ extension BeepbarEngine {
               let owner = SyncRootOwner(siteID: record.siteID, userID: record.userID) else { return }
         let stamp = courseStamp
         do {
-            guard try await store.rootID(rootPath: path) == rootID, try await store.rootOwner(rootID: rootID) == owner,
+            // A quit waits for the read in flight and asks for no other.
+            guard try await store.rootID(rootPath: path) == rootID, !intake.isClosing,
+                  try await store.rootOwner(rootID: rootID) == owner, !intake.isClosing,
                   try await !store.hasPendingRecovery(rootID: rootID) else { return }
         } catch {
             platform.log.log(.error, "folder not opened for reading errorType=\(String(reflecting: type(of: error)))")
             return
         }
-        guard !state.isShutDown, isCurrent(stamp), authorizedRoot == nil else { return }
+        guard !state.isShutDown, !intake.isClosing, isCurrent(stamp), authorizedRoot == nil else { return }
         ownership.readGrant = ReadOnlyGrant(
             rootID: rootID, path: path, owner: owner, fingerprint: record.fingerprint, accountEpoch: state.account.accountEpoch)
         guard readOnlyRoot != nil else { ownership.readGrant = nil; return }

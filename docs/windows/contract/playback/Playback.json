@@ -12,6 +12,8 @@
     "duration": 5400.0,
     "browserUrl": null,
     "problem": null,
+    "keepsPlace": false,
+    "audio": "original",
     "fileIds": [
       "in"
     ]

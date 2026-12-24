@@ -546,6 +546,26 @@ import Testing
         #expect(!install.scopes.log.contains("recover"))
     }
 
+    @Test func shutdownWaitsForTheFolderReadsAndOpensNothing() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        // No saved list, so the only owner read is the read-only access's.
+        let site = MoodleSite.site(id: nil).id
+        let record = VerifiedIdentityRecord(
+            siteID: site, userID: 1, fingerprint: CourseListSnapshot.credentialFingerprint(token: "A", siteID: site))
+        install.fakes.settings.set(.data(try JSONEncoder().encode(record)), for: EngineSettings.Key.verifiedIdentity)
+        let gate = PlainGate()
+        install.scopes.holdOwnerReads(gate)
+        let (engine, recorder) = await start(install)
+        #expect(engine.submit(.loadSavedCourses) == .ok)
+        for await call in install.scopes.started where call == "owner" { break }
+        await shutdownWaiting(engine)
+        #expect(!engine.snapshot().isShutDown)
+        gate.open()
+        await helpers.until(engine, recorder) { $0.isShutDown }
+        #expect(engine.snapshot().root.readOnlyUserID == nil)
+    }
+
     @Test func shutdownWaitsForARecoveryAlreadyStarted() async throws {
         let install = try await Install.make()
         defer { install.remove() }

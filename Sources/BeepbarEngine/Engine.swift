@@ -544,7 +544,6 @@ public actor BeepbarEngine {
             await self?.retireAfterGoneCredential()
             await self?.retryRecordingsDeletions()
             await self?.launchCourses()
-            await self?.openReadOnlyRoot()
             await self?.restoreSyncResult()
         })
     }

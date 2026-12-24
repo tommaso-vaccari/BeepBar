@@ -512,15 +512,18 @@ extension BeepbarEngine {
         }
     }
 
-    /// The saved list, asked for by `.loadSavedCourses` or by the list becoming visible. Not awaited:
-    /// the commands behind it must be able to make the read stale.
+    /// The saved list, asked for by `.loadSavedCourses` or by the list becoming visible, and with it the
+    /// read-only access to the folder: only a host that shows something makes the database open. One
+    /// read at a time. Not awaited: the commands behind it must be able to make the read stale.
     func readSavedCourseList() {
         let previous = courseRuntime.savedListTask
         intake.beginWork()
         courseRuntime.savedListTask = Task { [weak self, intake] in
             defer { intake.endWork() }
             await previous?.value
-            await self?.restoreSavedCourseList()
+            // A database that did not open leaves both for the next ask.
+            guard await self?.restoreSavedCourseList() == true else { return }
+            await self?.openReadOnlyRoot()
         }
     }
 
@@ -528,21 +531,22 @@ extension BeepbarEngine {
     /// this site, this folder and this very sign-in is accepted. Folders come from the database,
     /// read only: a saved list records nothing and selects nothing (`restoreScopes` does that once
     /// Moodle has answered). Anything that changes meanwhile makes the result stale, and it is dropped.
-    func restoreSavedCourseList() async {
+    /// `false` only when the folder's records could not be read.
+    func restoreSavedCourseList() async -> Bool {
         guard platform.courseListCache != nil, state.courses.freshness == .unknown, courseRuntime.list.isEmpty,
               courseRuntime.restoreAttemptEpoch != state.account.accountEpoch, state.account.state != .notConnected,
-              let rootID = state.settings.rootID else { return }
+              let rootID = state.settings.rootID else { return true }
         let stamp = courseStamp
         courseRuntime.restoreAttemptEpoch = stamp.account
         // A token that cannot be read shows nothing; the refresh that follows reports it.
-        guard let token = (try? platform.credentials.load()) ?? nil else { return }
+        guard let token = (try? platform.credentials.load()) ?? nil else { return true }
         let identity = CourseListSnapshot.Identity(siteID: stamp.site, rootID: rootID, token: token)
         let now = platform.clock.now()
-        guard let read = enqueueCourseListIO({ await $0.load(expecting: identity, now: now) }) else { return }
+        guard let read = enqueueCourseListIO({ await $0.load(expecting: identity, now: now) }) else { return true }
         let outcome = await read.value
         guard case .restored(let snapshot) = outcome else {
             if case .discarded(let reason) = outcome { platform.log.log(.info, "saved course list discarded reason=\(reason)") }
-            return
+            return true
         }
         var scopes: [SyncScope] = []
         let verified = storedRecord(VerifiedIdentityRecord.self, EngineSettings.Key.verifiedIdentity)
@@ -558,10 +562,10 @@ extension BeepbarEngine {
             } catch {
                 platform.log.log(.error, "saved course list folders not read errorType=\(String(reflecting: type(of: error)))")
                 if courseRuntime.restoreAttemptEpoch == stamp.account { courseRuntime.restoreAttemptEpoch = nil }
-                return
+                return false
             }
         }
-        guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return }
+        guard isCurrent(stamp), courseRuntime.list.isEmpty, state.courses.freshness == .unknown else { return true }
         let saved = Dictionary(scopes.compactMap { $0.localFolder.isEmpty ? nil : ($0.courseID, $0.localFolder) }, uniquingKeysWith: { first, _ in first })
         let summaries = snapshot.summaries
         let defaults = CourseFolders.defaultFolders(for: summaries, saved: saved)
@@ -575,6 +579,7 @@ extension BeepbarEngine {
         if let owner { recordingsRuntime.savedOwner = (owner, identity.credential, stamp) }
         rebuildCourseSnapshot()
         publish(owner == nil ? [.courses] : [.courses, .recordings], rejection: nil)
+        return true
     }
 
     /// Resolves once every scope write issued so far has finished. A run (#457) awaits this before it

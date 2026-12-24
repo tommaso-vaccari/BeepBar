@@ -198,6 +198,12 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
 
     // MARK: Values the app changed itself (#464)
 
+    /// The engine's run status is relayed apart from the mirrored values, also while one is held: it
+    /// moves the schedule and the next run, which no local choice sets.
+    private func settingValues(_ changes: [EngineViewChange]) -> [EngineViewChange] {
+        changes.filter { if case .sync = $0 { false } else { true } }
+    }
+
     /// The engine has run the older choice and not the newer one (held behind it): its older value
     /// must not replace the newer local one.
     @Test func anOlderValueDoesNotReplaceANewerLocalChoice() async throws {
@@ -215,11 +221,11 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         for await _ in clock.held { break }
         #expect(!harness.host.engine.snapshot().settings.dataSaver)
         harness.host.apply(harness.host.engine.snapshot())
-        #expect(delivered == [])
+        #expect(settingValues(delivered) == [])
 
         clock.release()
         await harness.host.settle()
-        #expect(delivered == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
+        #expect(settingValues(delivered) == [.automaticSyncEnabled(true), .automaticSyncInterval(14_400), .dataSaverEnabled(true), .notificationsEnabled(true)])
         await harness.remove()
     }
 
@@ -264,7 +270,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         #expect(harness.host.submit(.updateSettings([.dataSaver(true)])) == .ok)
         for await _ in clock.held { break }
         harness.host.apply(harness.host.engine.snapshot())
-        #expect(delivered == [.automaticSyncInterval(interval)])
+        #expect(settingValues(delivered) == [.automaticSyncInterval(interval)])
 
         clock.release()
         await harness.host.settle()
@@ -441,7 +447,7 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
         changes = []
         next.sync.phase = .failed(.credentialUnavailable)
         harness.host.apply(next)
-        #expect(changes == [.credentialUnavailable(true)])
+        #expect(changes == [.credentialUnavailable(true), .sync(next.sync)])
 
         changes = []
         // Read by the mapping, published by nothing.

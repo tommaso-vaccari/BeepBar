@@ -52,6 +52,8 @@ struct RecordingsRuntime {
     /// The lists a sync asked for and has not got yet, and the new lectures in those it got: announced together at the end.
     var synced: Set<RecmanCourseKey> = []
     var published = 0
+    /// The lesson whose link was asked for while a lecture was being opened, which goes first.
+    var pendingLink: String?
     /// Refreshes of that kind in a row that Polimi did not answer.
     var unanswered = 0
     /// The network is being asked whether an automatic refresh may go on.
@@ -85,7 +87,7 @@ extension BeepbarEngine {
         recordingsRuntime.links.removeAll()
         recordingsRuntime.email = nil
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
-        (recordingsRuntime.synced, recordingsRuntime.published) = ([], 0)
+        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
         recordingsRuntime.identity = identity
         recordingsRuntime.cacheLoaded = false
         guard let identity else { return }
@@ -374,7 +376,7 @@ extension BeepbarEngine {
         let isFresh = state.recordings.access == .needsSignIn
         stopLoading()
         stopRecordingsWork()
-        (recordingsRuntime.synced, recordingsRuntime.published) = ([], 0)
+        (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
         // Who starts the sign-in knows that the session is over, also when nothing comes of it.
         if isFresh { changeExpiryNotice(RecordingsSessionExpiryNotice.afterUserStartedSignIn) }
         // Also between two attempts, when nothing is being asked: the next one has just been cancelled.
@@ -523,11 +525,14 @@ extension BeepbarEngine {
     /// After a sync that reached WeBeep (`RecordingsSyncPolicy`). Apart from the run: it changes neither its outcome nor its end.
     /// Returns the events for the caller to publish.
     @discardableResult func refreshRecordings(after outcome: RunOutcome, trigger: RunTrigger) -> [EngineEvent] {
+        if recordingsRuntime.identity != nil, state.recordings.access == .needsSignIn {
+            // One sign-in at a time: WeBeep's comes first.
+            return outcome == .serviceFailure(.authenticationExpired) || outcome == .credentialUnavailable ? [] : announceExpiry()
+        }
         switch outcome {
         case .completed, .serviceFailure(.serviceUnavailable), .serviceFailure(.incompatibleResponse): break
         default: return []
         }
-        if recordingsRuntime.identity != nil, state.recordings.access == .needsSignIn { return announceExpiry() }
         guard trigger == .automatic, state.settings.dataSaver else {
             enqueueSynced(force: trigger == .manual)
             return []
@@ -609,6 +614,7 @@ extension BeepbarEngine {
         await work(self, epoch)
         guard epoch == recordingsRuntime.epoch else { return }
         recordingsRuntime.worker = nil
+        findPendingLink()
         // Asked for while the session was being saved.
         if !recordingsRuntime.queue.isEmpty { enqueueRecordings([], force: false) }
     }

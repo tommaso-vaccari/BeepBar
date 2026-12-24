@@ -65,16 +65,18 @@ public enum LessonFiles {
     private static func named(_ title: String, in paths: [String]) -> [Int] {
         guard let wanted = key(of: title) else { return [] }
         let parts = paths.map { $0.split(separator: "/").map(String.init) }
+        // The files of a folder share its name, and the expression is slow on Windows.
+        let matching = Set(parts.joined()).filter { key(of: $0) == wanted }
         // A matching folder: the outermost one, at any depth. Two unrelated ones are ambiguous.
         var folders: Set<[String]> = []
         for file in parts {
-            for end in file.indices.dropLast() where key(of: file[end]) == wanted { folders.insert(Array(file[...end])) }
+            for end in file.indices.dropLast() where matching.contains(file[end]) { folders.insert(Array(file[...end])) }
         }
         let outermost = folders.filter { folder in
             !folders.contains { $0.count < folder.count && Array(folder.prefix($0.count)) == $0 }
         }
         if outermost.count > 1 { return [] }
         if let folder = outermost.first { return parts.indices.filter { Array(parts[$0].prefix(folder.count)) == folder } }
-        return parts.indices.filter { parts[$0].last.flatMap(key(of:)) == wanted }
+        return parts.indices.filter { parts[$0].last.map(matching.contains) == true }
     }
 }

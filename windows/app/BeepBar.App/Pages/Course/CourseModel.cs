@@ -46,6 +46,8 @@ internal sealed record CourseLessonRow(string? Id, string Title, string Detail, 
 {
     public bool CanCheck { get; init; }
     public bool CanPlay { get; init; }
+    /// <summary>It came with a Webex link, and can be deleted.</summary>
+    public bool IsAdded { get; init; }
 }
 
 /// <summary>A line of the list of files: a folder, when it has no <paramref name="Id"/>, or a file.</summary>
@@ -84,6 +86,8 @@ internal sealed record CoursePage(CourseChoices Choices, CourseCover Cover,
 /// <param name="home">The user's own folder.</param>
 internal sealed class CourseBuilder(EngineText text, string home)
 {
+    public string this[string key] => text[key];
+
     /// <summary>Null for a course the engine does not have.</summary>
     public CoursePage? Build(CoursePage.Source source, CourseChoices choices, CourseEdits? edits = null, string? lessonsProblem = null)
     {
@@ -124,7 +128,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             CanEdit = model.Materials is { IsLoaded: true, IsBusy: false },
             LessonsNotice = model.Lessons.Length == 0 ? null : signedOut || signingIn ? text["sign_in_with_polimi_to_play_and_refresh_lessons_f5028c"]
                 : !archive.HasArchive && archive.IsEnabled ? text["the_course_s_name_on_webeep_doesn_t_carry_its_co_5efa54"] : null,
-            LessonsProblem = lessonsProblem is { } refused ? text[refused] : archive.Problem,
+            LessonsProblem = lessonsProblem ?? archive.Problem,
             IsSigningIn = signingIn, CanAddLesson = archive.CanAddLessons, OldestFirst = oldest,
             Toast = edits.Last is not { } done ? null : new(done.Text, done.FileId is null ? CourseToastAction.Undo
                 : excluded.Any(file => file.Id == done.FileId) ? CourseToastAction.DownloadAgain : CourseToastAction.None /* or the listing is not read yet */, done.FileId is not null), // Windows does not say where a file went in the bin
@@ -216,7 +220,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             lesson.Minutes is not { } minutes ? "" : started ? text.Left(minutes, lesson.Fraction) : PanelModelBuilder.Duration(minutes),
             started ? lesson.Fraction : null, lesson is { CheckboxVisible: true, IsDone: true }, lesson.CheckboxVisible, lesson.InWatchlist)
         {
-            CanCheck = lesson.CheckboxEnabled, CanPlay = canPlay,
+            CanCheck = lesson.CheckboxEnabled, CanPlay = canPlay, IsAdded = lesson.IsAdded,
         };
     }
 
@@ -268,7 +272,9 @@ internal sealed class CourseBuilder(EngineText text, string home)
         return sorted.ThenBy(file => file.Id, StringComparer.Ordinal);
     }
 
-    private CourseFileRow File(CourseMaterial file, int depth) => new(file.Id, file.Path, file.Name, depth, false,
+    private CourseFileRow File(CourseMaterial file, int depth) => File(text, file, depth);
+
+    internal static CourseFileRow File(EngineText text, CourseMaterial file, int depth) => new(file.Id, file.Path, file.Name, depth, false,
         file.State switch
         {
             CourseMaterialState.New => text["new_373317"],

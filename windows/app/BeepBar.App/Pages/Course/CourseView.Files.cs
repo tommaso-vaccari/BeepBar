@@ -119,11 +119,7 @@ internal sealed partial class CourseView
     private void Copy(CourseFileRow file)
     {
         if (_session.Find(file) is not { } path) return;
-        var text = new DataPackage();
-        text.SetText(path);
-        // Another program can hold the clipboard, and nothing catches an error in a click.
-        try { Clipboard.SetContent(text); }
-        catch (System.Runtime.InteropServices.COMException error) { System.Diagnostics.Debug.WriteLine(error); }
+        ClipboardText.Copy(path);
     }
 
     // ----- In the row -----

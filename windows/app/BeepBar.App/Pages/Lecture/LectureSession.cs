@@ -45,6 +45,9 @@ internal sealed class LectureHost
 {
     public required Action<ShellPage> Go { get; init; }
     public required Action<string> OpenBrowser { get; init; }
+    /// <summary>Shows a file in Explorer, or opens it.</summary>
+    public required Action<string, bool> ShowFile { get; init; }
+    public LessonLinks? Links { get; init; }
     public required Func<PlayerPreferences> Read { get; init; }
     public required Action<PlayerPreferences> Save { get; init; }
 }
@@ -54,7 +57,7 @@ internal sealed class LectureHost
 /// tells one what the other does. UI thread only.
 /// </summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
-internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builder, ILecturePlayer player, LectureHost host, TimeProvider time, IUiDispatcher ui)
+internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builder, ILecturePlayer player, LectureHost host, TimeProvider time, IUiDispatcher ui) : IFilePreviews
 {
     /// <summary>The numbers are the Mac's (RecordingStreamPolicy): change both.</summary>
     internal static readonly TimeSpan StaleAfterPause = TimeSpan.FromMinutes(10), StallThreshold = TimeSpan.FromSeconds(15);
@@ -69,6 +72,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     private LecturePage.Source _source = new(null, null, null, null, Status.Ok);
     private string? _problem;
     public LecturePage? Shown { get; private set; }
+    /// <summary>The link is on the clipboard.</summary>
+    public event Action? Copied;
     /// <summary>Whether the window has the keyboard.</summary>
     public bool IsActive { get; private set; } = true;
     public void Activated(bool active) => IsActive = active;
@@ -98,6 +103,13 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         player.Signalled += Heard;
         player.Failed += Broke;
         Start();
+        ListFiles(_course);
+    }
+
+    /// <summary>The engine reads the files of the course whose page is on screen, now and after every sync.</summary>
+    private void ListFiles(long course)
+    {
+        if (_course != 0) engine()?.ShowCourseFiles(course);
     }
 
     /// <summary>The student left the page: that is the end of the lecture, also for the engine.</summary>
@@ -105,6 +117,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         if (_draw is null) return;
         if (Mine(Read<PlaybackModel>()?.Playback) is { } playback) engine()?.ReportPlayback(playback.StreamId, PlaybackReportKind.Closed, Place, player.Duration);
+        ListFiles(0);
+        host.Links?.Quiet();
         player.Signalled -= Heard;
         player.Failed -= Broke;
         if (_stream == 0) player.Unload(); // it has one made ready
@@ -116,7 +130,9 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     /// <summary>The engine started after the page opened.</summary>
     public void EngineStarted()
     {
-        if (_draw is not null) Start();
+        if (_draw is null) return;
+        Start();
+        ListFiles(_course);
     }
 
     /// <summary>The engine published something of this <see cref="EngineEventKind"/>.</summary>
@@ -124,7 +140,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         if (_draw is null || kind is not (EngineEventKind.Recordings or EngineEventKind.Courses or EngineEventKind.Account or EngineEventKind.Settings)) return;
         bool waited = _source is { Refused: not Status.Ok, Settings.Recordings.Access: not SettingsRecordingsAccess.Ready };
-        ReadAll(_source.Refused);
+        ReadAll(_source.Refused, _source.IsAsked && kind != EngineEventKind.Recordings);
         // It was refused for want of a sign-in, which is there now.
         if (waited && _source.Settings?.Recordings.Access == SettingsRecordingsAccess.Ready) { Start(); return; }
         Follow();
@@ -136,7 +152,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     private void Start()
     {
         int status = engine()?.OpenPlayback(_id, _course) ?? Status.State;
-        ReadAll(status);
+        ReadAll(status, isAsked: status == Status.Ok);
         Follow();
         Refresh();
     }
@@ -245,7 +261,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     {
         if (_plays && _source.Playback is { Phase: not PlaybackPlaybackPhase.Stopped })
         {
-            _plays = false; // also while the stream is on its way
+            (_plays, _pausedAt) = (false, time.GetTimestamp()); // also while the stream is on its way, and before the player says so
             if (_stream != 0) player.Pause();
         }
         else Play();
@@ -349,15 +365,45 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
 
     private void Ask(string refused, Func<Engine, int> command)
     {
-        _problem = engine() is { } live && command(live) == Status.Ok ? null : refused;
+        Say(engine() is { } live && command(live) == Status.Ok ? null : builder[refused]);
+    }
+
+    private void Say(string? problem)
+    {
+        _problem = problem;
         Refresh();
+    }
+
+    /// <summary>Its page on Webex, in the browser or on the clipboard.</summary>
+    public void Link(bool copies)
+    {
+        if (Shown?.CanLink != true) return;
+        Say(null);
+        host.Links?.Ask(_id, copies, problem =>
+        {
+            Say(problem);
+            if (copies && problem is null) Copied?.Invoke();
+        });
+    }
+
+    // ----- The files: only to read, what changes them is on the page of the course -----
+
+    bool? IFilePreviews.CanEdit => null;
+    public IReadOnlyList<CourseFileRow> Previews() => Shown?.Files.ToArray() ?? [];
+    public string? Find(CourseFileRow file) => CourseFiles.Find(_source.Settings?.RootPath, _source.Course?.Course.Folder, file.Path);
+    public void OpenFile(CourseFileRow file) => Show(file, CourseFiles.Opens(file.Path));
+    public void Reveal(CourseFileRow file) => Show(file, false);
+
+    private void Show(CourseFileRow file, bool open)
+    {
+        if (Find(file) is { } path) host.ShowFile(path, open);
     }
 
     // ----- What is shown -----
 
     private void Tick()
     {
-        bool searches = _source.Playback?.Phase is PlaybackPlaybackPhase.Opening or PlaybackPlaybackPhase.Recovering;
+        bool searches = _source.Playback?.Phase is PlaybackPlaybackPhase.Opening or PlaybackPlaybackPhase.Recovering || _source is { IsAsked: true, Playback: null };
         double duration = player.Duration > 0 && _stream != 0 ? player.Duration : _source.Playback?.Duration ?? 0;
         var clock = new LectureClock(_stream != 0 && !_isThere ? _startAt : _position, duration, _isPlaying, searches || _stream != 0 && !_isOpen || _isWaiting, _isOpen && duration > 0, Speed, player.IsMuted);
         if (clock == Clock && !_isNew) return;
@@ -374,8 +420,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
 
     private PlaybackPlayback? Mine(PlaybackPlayback? playback) => playback?.LessonId == _id ? playback : null;
 
-    private void ReadAll(int refused) =>
-        _source = new(_course == 0 ? null : Read<CourseModel>(_course), Read<WatchlistModel>(), Read<SettingsModel>(), Mine(Read<PlaybackModel>()?.Playback), refused);
+    private void ReadAll(int refused, bool isAsked = false) =>
+        _source = new(_course == 0 ? null : Read<CourseModel>(_course), Read<WatchlistModel>(), Read<SettingsModel>(), Mine(Read<PlaybackModel>()?.Playback), refused, isAsked);
 
     private T? Read<T>(long argument = 0) where T : class, IReadModel
     {

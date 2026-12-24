@@ -36,7 +36,7 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         var pageView = Look.Below(view).OfType<CourseView>().Single();
         Expect(pageView.LessonMenu(session.Shown!.Lessons.First(row => row.Id is not null)).Items.Count == 5, "the menu of several lessons marks and lists them");
         lessons.SelectedItems.Clear();
-        Expect(pageView.LessonMenu(session.Shown!.Lessons.First(row => row.Id is not null)).Items.Count == 7, "the menu of a lesson");
+        Expect(pageView.LessonMenu(session.Shown!.Lessons.First(row => row.Id is not null)).Items.Count == 9, "the menu of a lesson");
 
         var filter = (SelectorBar)Find("course.lessons.filter")!;
         filter.SelectedItem = filter.Items[1];

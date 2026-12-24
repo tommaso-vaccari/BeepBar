@@ -525,4 +525,22 @@ public sealed class CourseSessionTests : IDisposable
         Assert.Equal(("Resume lesson 15", "24 lessons · 14 done", "Week of 26 Oct"), (Shown.Cover.Play, Shown.LessonsNote, Shown.Lessons[0].Title));
         Assert.Equal("1.8 MB", Shown.Files[1].Size);
     }
+
+    [Fact]
+    public void Only_a_lesson_that_came_with_a_link_can_be_deleted()
+    {
+        var session = Session();
+        Change(Model.Course, course => course["lessons"]![23]!["isAdded"] = true);
+        session.Published(EngineEventKind.Recordings);
+        var added = Assert.Single(Shown.Lessons, lesson => lesson.IsAdded);
+        _asked.Clear();
+        session.Delete(Shown.Lessons.First(lesson => lesson is { Id: not null, IsAdded: false }));
+        Assert.Empty(_asked);
+        session.Delete(added);
+        Assert.Equal($"RecordingsDeleteLesson {added.Id}", Assert.Single(_asked));
+        Assert.Null(Shown.LessonsProblem);
+        _answer = Status.State;
+        session.Delete(added);
+        Assert.Equal("Non è stato possibile salvare la lezione. Riprova.", Shown.LessonsProblem);
+    }
 }

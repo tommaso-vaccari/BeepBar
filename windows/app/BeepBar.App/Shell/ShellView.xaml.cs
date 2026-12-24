@@ -62,7 +62,8 @@ internal sealed partial class ShellView : UserControl
         (_organize, _modules, _menus, _folder) = (organize, modules, menus, folder);
         _course.AskExtension = AskExtension;
         _watched = watchlist;
-        _watched.AskDelete = AskToDelete;
+        _watched.AskDelete = lesson => AskToDelete(lesson.Title, () => _watched.Delete(lesson));
+        _course.AskDelete = lesson => AskToDelete(lesson.Title, () => _course.Delete(lesson));
         InitializeComponent();
         ShowTheme(look.Theme);
 
@@ -89,6 +90,10 @@ internal sealed partial class ShellView : UserControl
         CourseButton.Label = text("more_actions_8b9a91"); // seen only in the overflow menu of a narrow window
         ToolTipService.SetToolTip(CourseButton, text("more_actions_8b9a91"));
         PlaybackButton.Label = text("LecturePlayback");
+        BrowserButton.Label = text("open_in_browser_a1ce19"); // seen only in the overflow menu
+        ToolTipService.SetToolTip(BrowserButton, text("open_in_browser_a1ce19"));
+        DrawLinkButton(copied: false);
+        _lecture.Copied += () => DrawLinkButton(copied: true);
         PlaybackMenu.Opening += (_, _) => FillPlaybackMenu();
         CourseMenu.Opening += (_, _) => { if (_page is { Kind: ShellPageKind.Course } page) FillCourseMenu(CourseMenu, page.CourseId, onPage: true); };
         _courseMenu.Opening += (_, _) => { if (_courseMenu.Target is { Tag: ShellPage page }) FillCourseMenu(_courseMenu, page.CourseId, onPage: false); };
@@ -233,9 +238,9 @@ internal sealed partial class ShellView : UserControl
     private void DrawPageCommands(ShellPageKind page)
     {
         bool course = page == ShellPageKind.Course, lesson = page == ShellPageKind.Lesson;
-        PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
+        BrowserButton.Visibility = LinkButton.Visibility = PlaybackButton.Visibility = lesson ? Visibility.Visible : Visibility.Collapsed;
         OrganizeButton.Visibility = FolderButton.Visibility = CourseButton.Visibility = course ? Visibility.Visible : Visibility.Collapsed;
-        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : lesson ? [PlaybackButton, ViewButton, SyncButton, ShortcutsButton] : [ViewButton, SyncButton, ShortcutsButton];
+        var buttons = course ? new[] { OrganizeButton, FolderButton, ViewButton, CourseButton, SyncButton, ShortcutsButton } : lesson ? [BrowserButton, LinkButton, PlaybackButton, ViewButton, SyncButton, ShortcutsButton] : [ViewButton, SyncButton, ShortcutsButton];
         for (int i = 0; i < buttons.Length; i++) AutomationProperties.SetAutomationId(buttons[i], $"page.commandBar.button[{i}]");
     }
 

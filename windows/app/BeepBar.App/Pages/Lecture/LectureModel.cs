@@ -22,9 +22,14 @@ internal sealed record LecturePage(string Title, string Day, string Name, string
     LectureNotice? Notice, Values<LectureRow> Upcoming, string UpcomingNote, string? Problem)
 {
     public LectureRow? Next => Upcoming.Count > 0 ? Upcoming[0] : null;
+    /// <summary>«Materiali di questa lezione»: those the engine says, in its order.</summary>
+    public Values<CourseFileRow> Files { get; init; } = new([]);
+    /// <summary>Its page on Webex can be looked for.</summary>
+    public bool CanLink { get; init; }
 
     /// <param name="Refused">What the engine answered to the last request to play, <see cref="Status.Ok"/> also before the first one.</param>
-    internal sealed record Source(CourseModel? Course, WatchlistModel? Watchlist, SettingsModel? Settings, PlaybackPlayback? Playback, int Refused);
+    /// <param name="IsAsked">It took the request, and has not said anything about it yet.</param>
+    internal sealed record Source(CourseModel? Course, WatchlistModel? Watchlist, SettingsModel? Settings, PlaybackPlayback? Playback, int Refused, bool IsAsked = false);
 }
 
 /// <summary>Where the player is. It changes every second, and only the controls show it.</summary>
@@ -70,11 +75,16 @@ internal sealed class LectureBuilder(EngineText text)
             lesson is not null && source.Watchlist?.CanEdit == true && (saved is null || saved.CanLeave), Notice(source), new(upcoming),
             source.Course is not { } model ? "" : model.Counts is { CountsKnown: true, ToWatch: { } left }
                 ? EngineText.Join(course, left > 0 ? text.Format("to_watch_bb659b", left) : text["all_done_d636f4"]) : course,
-            refused is null ? null : text[refused]);
+            refused)
+        {
+            CanLink = source.Settings?.Recordings.Access == SettingsRecordingsAccess.Ready,
+            Files = new([.. (playback?.FileIds ?? []).Select(id => source.Course?.Files.FirstOrDefault(file => file.Id == id)).OfType<CourseMaterial>()
+                .Where(file => !CourseFiles.IsClutter(file.Path)).Select(file => CourseBuilder.File(text, file, 0))]),
+        };
     }
 
     private static CourseLesson Same(WatchlistLesson lesson) => new(lesson.Id, lesson.CourseId, lesson.Number, lesson.Title, lesson.Kind, lesson.Date, lesson.Minutes, lesson.Fraction,
-        lesson.IsDone, lesson.IsNew, lesson.CheckboxVisible, lesson.CheckboxEnabled, lesson.InWatchlist, lesson.Progress);
+        lesson.IsDone, lesson.IsNew, lesson.CheckboxVisible, lesson.CheckboxEnabled, lesson.InWatchlist, lesson.IsAdded, lesson.Progress);
 
     private string Name(CourseLesson lesson)
     {
@@ -101,6 +111,7 @@ internal sealed class LectureBuilder(EngineText text)
             PlaybackPlaybackPhase.Browser => new(playback.Problem ?? text["playback_is_stopped_2e4cdc"], playback.BrowserUrl is null ? null : text["open_in_browser_a1ce19"], LectureAction.Browser),
             _ => null,
         };
+        if (source is { IsAsked: true, Playback: null }) return null;
         return source.Settings?.Recordings switch
         {
             { Access: SettingsRecordingsAccess.SigningIn } => new(text["signing_in_to_polimi_88d6d7"], null, LectureAction.None, IsBusy: true),

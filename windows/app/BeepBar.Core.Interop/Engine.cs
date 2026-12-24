@@ -139,6 +139,8 @@ public sealed unsafe class Engine : IDisposable
     public int AddLesson(string link, string title, long courseId) => _disposed ? Status.State : _native.RecordingsAddLesson(_handle.DangerousGetHandle(), link, title, courseId);
     /// <summary>Only a lesson added from a link.</summary>
     public int DeleteLesson(string lessonId) => _disposed ? Status.State : _native.RecordingsDeleteLesson(_handle.DangerousGetHandle(), lessonId);
+    /// <summary>The page of the lesson on Webex: <see cref="Contract.PlaybackModel.Link"/>, once it is found.</summary>
+    public int FindLessonLink(string lessonId) => _disposed ? Status.State : _native.RecordingsFindLink(_handle.DangerousGetHandle(), lessonId);
     /// <summary>The engine finds the stream: <see cref="Model.Playback"/>. 0: the course is not known.</summary>
     public int OpenPlayback(string lessonId, long courseId) => _disposed ? Status.State : _native.PlaybackOpen(_handle.DangerousGetHandle(), lessonId, courseId);
     /// <summary>Seconds. What is said of an earlier stream is ignored. Playing is for every few seconds and publishes nothing.</summary>

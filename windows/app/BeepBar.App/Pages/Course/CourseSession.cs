@@ -8,7 +8,7 @@ namespace BeepBar.App;
 /// <summary>The page of a course without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
 /// <param name="show">Opens a file, given by its full path, or shows it in Explorer.</param>
-internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder, Action<ShellPage> go, Action<string, bool> show)
+internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder, Action<ShellPage> go, Action<string, bool> show, LessonLinks? links = null) : IFilePreviews
 {
     private static readonly CoursePage.Source Nothing = new(null, null, null);
     private CoursePage.Source _source = Nothing;
@@ -63,6 +63,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private void Leave()
     {
         _lessonsProblem = null;
+        links?.Quiet();
         if (_source.Course is { Recordings.IsEnabled: true } left && left.Lessons.Any(lesson => lesson.IsNew)) engine()?.MarkRecordingsSeen(left.Course.Id);
     }
 
@@ -191,12 +192,35 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     private void Ask(string[] lessons, string refused, Func<Engine, string, int> command)
     {
         if (lessons.Length == 0 || engine() is not { } running) return;
-        _lessonsProblem = lessons.Count(id => command(running, id) != Status.Ok) > 0 ? refused : null;
+        _lessonsProblem = lessons.Count(id => command(running, id) != Status.Ok) > 0 ? builder[refused] : null;
         Refresh();
+    }
+
+    /// <summary>Its page on Webex, in the browser or on the clipboard.</summary>
+    public void Link(CourseLessonRow lesson, bool copies)
+    {
+        if (lesson is not { Id: { } id, CanPlay: true }) return;
+        Say(null);
+        links?.Ask(id, copies, Say);
+
+        void Say(string? problem)
+        {
+            _lessonsProblem = problem;
+            Refresh();
+        }
+    }
+
+    /// <summary>Asks before a lesson that was added with a link is deleted. The answer is <see cref="Delete"/>.</summary>
+    public Action<CourseLessonRow> AskDelete { get; set; } = _ => { };
+
+    public void Delete(CourseLessonRow lesson)
+    {
+        if (lesson is { Id: { } id, IsAdded: true }) Ask([id], "couldn_t_save_the_lesson_try_again_ee48cc", (engine, id) => engine.DeleteLesson(id));
     }
 
     // ----- Files -----
 
+    bool? IFilePreviews.CanEdit => Shown?.CanEdit == true;
     public void OpenFile(CourseFileRow file) => Show(file, CourseFiles.Opens(file.Path));
     public void Reveal(CourseFileRow file) => Show(file, false);
 

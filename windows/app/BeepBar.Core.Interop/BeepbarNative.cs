@@ -88,6 +88,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
     public int RecordingsSetWatchlisted(nint engine, string lessonId, long courseId, bool on) => Guard(() => NativeMethods.beepbar_recordings_set_watchlisted(engine, lessonId, courseId, on ? 1 : 0));
     public int RecordingsAddLesson(nint engine, string link, string title, long courseId) => Guard(() => NativeMethods.beepbar_recordings_add_lesson(engine, link, title, courseId));
     public int RecordingsDeleteLesson(nint engine, string lessonId) => Guard(() => NativeMethods.beepbar_recordings_delete_lesson(engine, lessonId));
+    public int RecordingsFindLink(nint engine, string lessonId) => Guard(() => NativeMethods.beepbar_recordings_find_link(engine, lessonId));
     public int PlaybackOpen(nint engine, string lessonId, long courseId) => Guard(() => NativeMethods.beepbar_playback_open(engine, lessonId, courseId));
     public int PlaybackReport(nint engine, long streamId, int kind, double position, double duration) => Guard(() => NativeMethods.beepbar_playback_report(engine, streamId, kind, position, duration));
     public int PlaybackFailed(nint engine, long streamId, int cause, double position) => Guard(() => NativeMethods.beepbar_playback_failed(engine, streamId, cause, position));

@@ -42,10 +42,17 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         var row = (ListViewItem)Find("lecture.next.row[0]")!;
         Expect(AutomationProperties.GetName(row) == "16 · Adam and adaptive methods, mar 3 nov, 1 h 37", $"a row says all it shows: {AutomationProperties.GetName(row)}");
 
+        var file = (ListViewItem)Find("lecture.materials.row[0]")!;
+        Expect(AutomationProperties.GetName(file) == "Lecture 15 - Gradient descent.pdf, Modificato da te, Slide · 3,1 MB" && Find("lecture.materials.row[2]") is ListViewItem, $"the files of the lesson are under it: {AutomationProperties.GetName(file)}");
+        asked.Clear();
+        Press("page.commandBar.button[0]");
+        Press("page.commandBar.button[1]");
+        Expect(asked.SequenceEqual(["RecordingsFindLink l101-15", "RecordingsFindLink l101-15"]) && Find("page.commandBar.button[1]") is AppBarButton { Label: "Copia il link" }, $"the page on Webex is looked for: {string.Join(", ", asked)}");
+
         view.FillPlaybackMenu();
         string[] menu = [.. view.LectureMenu.Items.OfType<MenuFlyoutItem>().Select(item => $"{item.Text}{(item.IsEnabled ? "" : " (no)")}")];
         Expect(menu.SequenceEqual(["Lezione 15 · Gradient descent and momentum · NAML (no)", "Riproduci", "Indietro di 10 secondi", "Avanti di 10 secondi", "Più veloce · ora 1,5×", "Più lenta",
-            "Segna come fatta", "Togli dalla watchlist", "Lezione successiva · L16", "Schermo intero", "Ingrandisci la slide", "Riduci la slide"]), $"the menu: {string.Join(", ", menu)}");
+            "Segna come fatta", "Togli dalla watchlist", "Lezione successiva · L16", "Apri su Webex", "Copia il link", "Schermo intero", "Ingrandisci la slide", "Riduci la slide"]), $"the menu: {string.Join(", ", menu)}");
 
         // Over the whole screen, and on to the next lesson there.
         var window = AppWindow.GetFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);

@@ -7,7 +7,7 @@ namespace BeepBar.App;
 
 /// <summary>The page «Watchlist» without its controls: reads the engine while the page is open and passes the clicks on. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
-internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder builder, Action<ShellPage> go)
+internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder builder, Action<ShellPage> go, LessonLinks? links = null)
 {
     private const string Refused = "the_watchlist_can_t_be_changed_right_now_sign_in_d0806b";
     private static readonly WatchlistPage.Source Nothing = new(null, null);
@@ -40,7 +40,11 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
         Refresh();
     }
 
-    public void Close() => (_draw, Shown, _source, _problem, _ticked) = (null, null, Nothing, null, null);
+    public void Close()
+    {
+        links?.Quiet();
+        (_draw, Shown, _source, _problem, _ticked) = (null, null, Nothing, null, null);
+    }
 
     /// <summary>The engine started after the page opened.</summary>
     public void EngineStarted()
@@ -79,6 +83,20 @@ internal sealed class WatchlistSession(Func<Engine?> engine, WatchlistBuilder bu
     public void Play(WatchlistRow row)
     {
         if (row is { Id: { } id, CanPlay: true }) go(ShellPage.Lesson(id, row.CourseId));
+    }
+
+    /// <summary>Its page on Webex, in the browser or on the clipboard.</summary>
+    public void Link(WatchlistRow row, bool copies)
+    {
+        if (row is not { Id: { } id, CanPlay: true }) return;
+        Say(null);
+        links?.Ask(id, copies, Say);
+
+        void Say(string? problem)
+        {
+            _problem = problem;
+            Refresh();
+        }
     }
 
     /// <summary>A tick here also takes the lesson off the list, once it is saved (spec 02).</summary>

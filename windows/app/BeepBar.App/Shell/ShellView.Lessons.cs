@@ -75,9 +75,9 @@ internal sealed partial class ShellView
     }
 
     /// <summary>A lesson that was added with a link is nowhere else.</summary>
-    private void AskToDelete(WatchlistRow lesson) => Ask(Named("delete_cc09d4", lesson.Title), _text("the_lesson_and_its_progress_are_removed_from_bee_782c08"), "delete_227e94", () => true, () =>
+    private void AskToDelete(string title, Action delete) => Ask(Named("delete_cc09d4", title), _text("the_lesson_and_its_progress_are_removed_from_bee_782c08"), "delete_227e94", () => true, () =>
     {
-        _watched.Delete(lesson);
+        delete();
         return true;
     });
 }

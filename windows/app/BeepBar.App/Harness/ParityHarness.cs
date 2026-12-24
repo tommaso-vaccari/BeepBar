@@ -188,7 +188,7 @@ internal static partial class ParityHarness
         var player = new ParityPlayer();
         var lecture = new LectureSession(() => context.Engine, new LectureBuilder(texts), (ILecturePlayer?)real ?? player, new LectureHost
         {
-            Go = session.Go, OpenBrowser = _ => { }, Read = () => player.Chosen, Save = chosen => player.Chosen = chosen,
+            Go = session.Go, OpenBrowser = _ => { }, ShowFile = (_, _) => { }, Links = new LessonLinks(() => context.Engine, texts, _ => { }, _ => { }), Read = () => player.Chosen, Save = chosen => player.Chosen = chosen,
         }, stream is null ? context.Time : TimeProvider.System, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()));
         var opened = new List<(string, bool)>();
         var course = new CourseSession(() => context.Engine, new CourseBuilder(texts, @"C:\Users\studente"), session.Go, (file, open) => opened.Add((file, open)));

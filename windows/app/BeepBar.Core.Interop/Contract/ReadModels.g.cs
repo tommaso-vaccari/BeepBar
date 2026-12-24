@@ -102,6 +102,7 @@ public sealed record CourseLesson(
     bool CheckboxVisible,
     bool CheckboxEnabled,
     bool InWatchlist,
+    bool IsAdded,
     double? Progress);
 
 public enum CourseMaterialIconKey { Pdf, Notebook, Zip, Md, Doc }
@@ -225,6 +226,7 @@ public sealed record HomeLesson(
     bool CheckboxVisible,
     bool CheckboxEnabled,
     bool InWatchlist,
+    bool IsAdded,
     double? Progress);
 
 public enum HomeMaterialIconKey { Pdf, Notebook, Zip, Md, Doc }
@@ -432,12 +434,19 @@ public sealed record PlaybackPlayback(
     double? StartAt,
     double? Duration,
     string? BrowserUrl,
+    string? Problem,
+    string[] FileIds);
+
+public sealed record PlaybackLink(
+    string LessonId,
+    string? Url,
     string? Problem);
 
 public sealed record PlaybackModel(
     int SchemaVersion,
     ulong Generation,
-    PlaybackPlayback? Playback) : IReadModel
+    PlaybackPlayback? Playback,
+    PlaybackLink? Link) : IReadModel
 {
     public static int ModelId => Model.Playback;
 }
@@ -706,4 +715,5 @@ public sealed record WatchlistLesson(
     bool CheckboxVisible,
     bool CheckboxEnabled,
     bool InWatchlist,
+    bool IsAdded,
     double? Progress);

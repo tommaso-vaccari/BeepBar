@@ -39,7 +39,9 @@ public sealed class LectureSessionTests : IDisposable
     private readonly List<LecturePage> _drawn = [];
     private readonly List<LectureClock> _ticks = [];
     private readonly List<ShellPage> _went = [];
-    private readonly List<string> _asked = [], _browsed = [];
+    private readonly List<string> _asked = [], _browsed = [], _copied = [], _listed = [];
+    private readonly List<(string, bool)> _files = [];
+    private readonly LessonLinks _links;
     private readonly FakePlayer _player = new() { Duration = 5760 };
     private readonly FakeTimeProvider _time = new();
     private readonly FakeDispatcher _ui = new();
@@ -52,10 +54,12 @@ public sealed class LectureSessionTests : IDisposable
     {
         _engine = Engine.Create(new FixtureNative(_documents)
         {
-            Folders = (name, arguments) => { _asked.Add(string.Create(CultureInfo.InvariantCulture, $"{name} {string.Join(' ', arguments.Select(each => Convert.ToString(each, CultureInfo.InvariantCulture)))}").TrimEnd()); return _answer; },
+            Folders = (name, arguments) => { (name == "CourseShowFiles" ? _listed : _asked).Add(string.Create(CultureInfo.InvariantCulture, $"{name} {string.Join(' ', arguments.Select(each => Convert.ToString(each, CultureInfo.InvariantCulture)))}").TrimEnd()); return _answer; },
         }, _ui, new ParityClock(), "{}", out _)!;
-        _session = new LectureSession(() => _engine, new LectureBuilder(new EngineText(key => Texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock())), _player,
-            new LectureHost { Go = _went.Add, OpenBrowser = _browsed.Add, Read = () => _chosen, Save = chosen => _chosen = chosen }, _time, _ui);
+        var text = new EngineText(key => Texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock());
+        _links = new LessonLinks(() => _engine, text, _browsed.Add, _copied.Add);
+        _session = new LectureSession(() => _engine, new LectureBuilder(text), _player,
+            new LectureHost { Go = _went.Add, OpenBrowser = _browsed.Add, ShowFile = (file, open) => _files.Add((file, open)), Links = _links, Read = () => _chosen, Save = chosen => _chosen = chosen }, _time, _ui);
     }
 
     public void Dispose() => _engine.Dispose();
@@ -81,7 +85,7 @@ public sealed class LectureSessionTests : IDisposable
         Edit(Model.Playback, 0, model => model["playback"] = phase is null ? null : new JsonObject
         {
             ["streamId"] = stream, ["lessonId"] = "l101-15", ["courseId"] = 101, ["title"] = "Gradient descent and momentum", ["phase"] = phase,
-            ["streamUrl"] = phase == "ready" ? $"https://stream.example.invalid/{stream}.m3u8" : null, ["startAt"] = startAt, ["duration"] = 5760, ["browserUrl"] = browser, ["problem"] = problem,
+            ["streamUrl"] = phase == "ready" ? $"https://stream.example.invalid/{stream}.m3u8" : null, ["startAt"] = startAt, ["duration"] = 5760, ["browserUrl"] = browser, ["problem"] = problem, ["fileIds"] = new JsonArray("l15", "gone"),
         });
         _session.Published(EngineEventKind.Recordings);
     }
@@ -100,6 +104,110 @@ public sealed class LectureSessionTests : IDisposable
         _player.Say(LectureSignal.Playing, 3571);
         _asked.Clear();
         _player.Did.Clear();
+    }
+
+    private void Link(string? id, string? url = null, string? problem = null)
+    {
+        Edit(Model.Playback, 0, model => model["link"] = id is null ? null : new JsonObject { ["lessonId"] = id, ["url"] = url, ["problem"] = problem });
+        _links.Published(EngineEventKind.Recordings);
+        _session.Published(EngineEventKind.Recordings);
+    }
+
+    // ----- What reviews and the Mac ask for -----
+
+    [Fact]
+    public void Until_the_engine_answers_the_page_waits_and_does_not_say_that_it_stopped()
+    {
+        Edit(Model.Playback, 0, model => model["playback"] = null);
+        Open();
+        Assert.Null(Shown.Notice);
+        Assert.True(_ticks[^1].IsLoading);
+        _session.Published(EngineEventKind.Courses);
+        Assert.Null(Shown.Notice);
+        _session.Published(EngineEventKind.Recordings);
+        Assert.Equal(LectureAction.Play, Shown.Notice!.Action);
+        Assert.False(_ticks[^1].IsLoading);
+    }
+
+    [Fact]
+    public void A_pause_that_the_player_has_not_confirmed_is_not_an_old_one()
+    {
+        OpenAndPlay();
+        _time.Advance(TimeSpan.FromHours(1));
+        _session.PlayOrPause();
+        _session.PlayOrPause();
+        Assert.Equal(["pause", "play"], _player.Did);
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public void The_files_of_the_lesson_are_those_the_engine_says_and_can_only_be_read()
+    {
+        Open();
+        Assert.Equal(["CourseShowFiles 101"], _listed);
+        Assert.Equal(["Lecture 15 - Gradient descent.pdf", "Lab 06 - Gradient descent.ipynb", "Appunti L15.md"], Shown.Files.Select(file => file.Name));
+        Assert.Equal(Shown.Files, _session.Previews());
+        Assert.Null(((IFilePreviews)_session).CanEdit);
+        Playback("ready");
+        Assert.Equal(["l15"], Shown.Files.Select(file => file.Id));
+        Playback(null);
+        Assert.Empty(Shown.Files);
+        _session.Close();
+        Assert.Equal(["CourseShowFiles 101", "CourseShowFiles 0"], _listed);
+    }
+
+    [Fact]
+    public void The_link_is_copied_or_opened_when_the_engine_has_found_it()
+    {
+        int copied = 0;
+        _session.Copied += () => copied++;
+        OpenAndPlay();
+        _session.Link(copies: true);
+        Assert.Equal("RecordingsFindLink l101-15", Assert.Single(_asked));
+        Link("l101-15");
+        Link("l101-16", "https://webex.example.invalid/16");
+        Assert.Empty(_copied);
+        Link("l101-15", "https://webex.example.invalid/15");
+        Link("l101-15", "https://webex.example.invalid/15");
+        Assert.Equal(("https://webex.example.invalid/15", 1), (Assert.Single(_copied), copied));
+        _session.Link(copies: false);
+        Link("l101-15", "https://webex.example.invalid/15");
+        Assert.Equal("https://webex.example.invalid/15", Assert.Single(_browsed));
+        Assert.Equal(1, copied);
+    }
+
+    [Fact]
+    public void A_link_that_cannot_be_had_says_why()
+    {
+        OpenAndPlay();
+        _session.Link(copies: true);
+        Link("l101-15", problem: "Il Politecnico non risponde.");
+        Assert.Equal("Il Politecnico non risponde.", Shown.Problem);
+        _session.Link(copies: false);
+        Assert.Null(Shown.Problem);
+        Link("l101-15", "file:///C:/Windows/System32/calc.exe");
+        Assert.Equal("Operazione non riuscita. Riprova.", Shown.Problem);
+        _answer = Status.Busy;
+        _session.Link(copies: false);
+        Assert.Equal(Texts["NewsBusy"], Shown.Problem);
+        Assert.Empty(_copied.Concat(_browsed));
+        Access("needsSignIn");
+        _asked.Clear();
+        Assert.False(Shown.CanLink);
+        _session.Link(copies: false);
+        Assert.Empty(_asked);
+    }
+
+    [Fact]
+    public void The_link_still_opens_after_the_page_is_closed_but_nobody_is_told()
+    {
+        OpenAndPlay();
+        _session.Link(copies: false);
+        _session.Close();
+        int drawn = _drawn.Count;
+        Link("l101-15", "https://webex.example.invalid/15");
+        Assert.Single(_browsed);
+        Assert.Equal(drawn, _drawn.Count);
     }
 
     // ----- What it says -----
@@ -134,7 +242,7 @@ public sealed class LectureSessionTests : IDisposable
             ["lesson"] = new JsonObject
             {
                 ["id"] = "webex-1", ["courseId"] = 0, ["number"] = null, ["title"] = "Seminario", ["kind"] = "", ["date"] = "2026-11-28T09:00:00Z", ["minutes"] = 72, ["fraction"] = 0,
-                ["isDone"] = false, ["isNew"] = false, ["checkboxVisible"] = true, ["checkboxEnabled"] = true, ["inWatchlist"] = true, ["progress"] = null,
+                ["isDone"] = false, ["isNew"] = false, ["checkboxVisible"] = true, ["checkboxEnabled"] = true, ["inWatchlist"] = true, ["isAdded"] = true, ["progress"] = null,
             },
             ["courseId"] = null, ["courseName"] = "", ["group"] = "added", ["addedAt"] = null, ["isUnavailable"] = false, ["canLeave"] = false,
         }));

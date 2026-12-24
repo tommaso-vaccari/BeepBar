@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.System;
@@ -24,7 +25,7 @@ internal sealed partial class ShellView
         return _lectureView = new LectureView(_lecture, page.LessonId!, page.CourseId, _text, stage, named =>
         {
             if (_page?.Kind == ShellPageKind.Lesson) (PageTitle.Text, PageSubtitle.Text) = (named.Title, named.Day);
-        });
+        }, on => BrowserButton.IsEnabled = LinkButton.IsEnabled = on);
     }
 
     /// <summary>The next lesson keeps the whole screen.</summary>
@@ -104,6 +105,37 @@ internal sealed partial class ShellView
 
     // ----- Commands -----
 
+    private void OnLectureInBrowser(object sender, RoutedEventArgs e) => LinkLecture(copies: false);
+    private void OnCopyLectureLink(object sender, RoutedEventArgs e) => LinkLecture(copies: true);
+
+    private void LinkLecture(bool copies)
+    {
+        if (!IsDialogOpen) _lecture.Link(copies);
+    }
+
+    private DispatcherTimer? _copied;
+
+    /// <summary>The button says for a while that the link is copied.</summary>
+    private void DrawLinkButton(bool copied)
+    {
+        string label = _text(copied ? "link_copied_8c6167" : "copy_link_eab3c5");
+        (LinkIcon.Glyph, LinkButton.Label) = (copied ? "\uE73E" : "\uE71B", label);
+        ToolTipService.SetToolTip(LinkButton, $"{label} (Ctrl+{_text("KeyShift")}+C)");
+        if (!copied) return;
+        FrameworkElementAutomationPeer.CreatePeerForElement(LinkButton).RaiseNotificationEvent(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent, label, "lecture.link");
+        if (_copied is null)
+        {
+            _copied = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            _copied.Tick += (_, _) =>
+            {
+                _copied.Stop();
+                DrawLinkButton(copied: false);
+            };
+        }
+        _copied.Stop();
+        _copied.Start();
+    }
+
     /// <summary>For the board.</summary>
     internal MenuFlyout LectureMenu => PlaybackMenu;
 
@@ -125,6 +157,9 @@ internal sealed partial class ShellView
         Add(_text(page.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_d43743"), "Ctrl+D", _lecture.Watch, page.CanWatch);
         Add(EngineText.Join(_text("next_lesson_d64477"), page.Next?.Number is { } number ? $"L{number}" : null), "Ctrl+Alt+→", _lecture.Next, page.Next is not null);
         Line();
+        Add(_text("open_on_webex_98c164"), "", () => _lecture.Link(copies: false), page.CanLink);
+        Add(_text("copy_link_eab3c5"), $"Ctrl+{shift}+C", () => _lecture.Link(copies: true), page.CanLink);
+        Line();
         Add(_text("full_screen_aa85dd"), "F", () => ResizeLecture(LectureSize.Full));
         Add(_text("zoom_in_on_slide_da1561"), "Ctrl++", () => view.Stage.Zoom(1));
         Add(_text("zoom_out_of_slide_ba5c9a"), "Ctrl+−", () => view.Stage.Zoom(-1));
@@ -144,6 +179,7 @@ internal sealed partial class ShellView
     {
         const VirtualKeyModifiers ctrl = VirtualKeyModifiers.Control;
         Add(VirtualKey.D, ctrl, _lecture.Watch);
+        Add(VirtualKey.C, ctrl | VirtualKeyModifiers.Shift, () => _lecture.Link(copies: true));
         Add(VirtualKey.Right, ctrl | VirtualKeyModifiers.Menu, _lecture.Next);
         foreach (var plus in new[] { VirtualKey.Add, (VirtualKey)0xBB }) Add(plus, ctrl, () => _lectureView?.Stage.Zoom(1));
         foreach (var minus in new[] { VirtualKey.Subtract, (VirtualKey)0xBD }) Add(minus, ctrl, () => _lectureView?.Stage.Zoom(-1));

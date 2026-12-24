@@ -166,6 +166,8 @@ internal sealed partial class WatchlistView : UserControl
         }
         bool canEdit = _shown?.CanEdit == true;
         Add("play_15ccab", "\uE768", row.CanPlay, () => _session.Play(row));
+        Add("open_in_browser_a1ce19", "\uE774", row.CanPlay, () => _session.Link(row, copies: false));
+        Add("copy_link_120a67", "\uE71B", row.CanPlay, () => _session.Link(row, copies: true));
         menu.Items.Add(new MenuFlyoutSeparator());
         if (row.HasCheckbox) Add(row.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8", "\uE73E", row.CanCheck, () => _session.Tick(row));
         if (row.CanLeave) Add("remove_from_watchlist_5cc2b2", "\uE77A", canEdit, () => _session.Remove(row));

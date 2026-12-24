@@ -36,6 +36,7 @@ internal sealed partial class AppHost
     private HomeSession? _home;
     private NewsSession? _news;
     private WatchlistSession? _watchlist;
+    private LessonLinks? _links;
     private LectureSession? _lecture;
     private CourseSession? _course;
     private CourseMenuSession? _menus;
@@ -181,14 +182,15 @@ internal sealed partial class AppHost
         _shell = new ShellSession(() => LiveEngine, new ShellModelBuilder(_texts));
         _home = new HomeSession(() => LiveEngine, new HomeBuilder(_texts), _shell.Go, ShowFile);
         _news = new NewsSession(() => LiveEngine, new NewsBuilder(_texts), _shell.Go, ShowInExplorer, TimeProvider.System, TimeSpan.FromMilliseconds(new Windows.UI.ViewManagement.UISettings().DoubleClickTime));
-        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go);
+        _links = new LessonLinks(() => LiveEngine, _texts, Browse, ClipboardText.Copy);
+        _watchlist = new WatchlistSession(() => LiveEngine, new WatchlistBuilder(_texts), _shell.Go, _links);
         var player = new LecturePlayer(_queue);
         _lecture = new LectureSession(() => LiveEngine, new LectureBuilder(_texts), player, new LectureHost
         {
-            Go = _shell.Go, OpenBrowser = address => Start(new ProcessStartInfo(address) { UseShellExecute = true }),
+            Go = _shell.Go, OpenBrowser = Browse, ShowFile = ShowFile, Links = _links,
             Read = () => _look.Player ?? new(), Save = SavePlayer,
         }, TimeProvider.System, new DispatcherQueueDispatcher(_queue));
-        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile);
+        _course = new CourseSession(() => LiveEngine, new CourseBuilder(_texts, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)), _shell.Go, ShowFile, _links);
         _settings = new SettingsSession(() => LiveEngine, _texts, new SettingsHost
         {
             Read = () => new(LaunchAtLogin.Status, LaunchAtLogin.CanChange, _panel.Preferences, _look.Theme, _look.Palette, _look.Custom, _look.Player),
@@ -531,6 +533,8 @@ internal sealed partial class AppHost
         ShowInExplorer(file);
     }
 
+    private static void Browse(string address) => Start(new ProcessStartInfo(address) { UseShellExecute = true });
+
     private static bool Explore(string arguments)
     {
         string explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
@@ -654,6 +658,7 @@ internal sealed partial class AppHost
         host.Published += _panel.Published;
         host.Published += kind => _shell?.Published(kind);
         host.Published += kind => _home?.Published(kind);
+        host.Published += kind => _links?.Published(kind);
         host.Published += kind => _watchlist?.Published(kind);
         host.Published += kind => _lecture?.Published(kind);
         host.Published += kind => _news?.Published(kind);

@@ -66,6 +66,7 @@ public unsafe interface IBeepbarNative
     int RecordingsAddLesson(nint engine, string link, string title, long courseId);
     /// <summary>Only a lesson added from a link.</summary>
     int RecordingsDeleteLesson(nint engine, string lessonId);
+    int RecordingsFindLink(nint engine, string lessonId);
     /// <summary>The engine finds the stream: <see cref="Model.Playback"/>. 0: the course is not known.</summary>
     int PlaybackOpen(nint engine, string lessonId, long courseId);
     /// <summary>Seconds. What is said of an earlier stream is ignored. Playing is for every few seconds and publishes nothing.</summary>

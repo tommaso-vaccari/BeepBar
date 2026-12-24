@@ -107,9 +107,12 @@ internal sealed partial class CourseView
         else
         {
             Add("play_15ccab", "\uE768", lesson.CanPlay, () => _session.Play(lesson), _text("KeyEnter"));
+            Add("open_in_browser_a1ce19", "\uE774", lesson.CanPlay, () => _session.Link(lesson, copies: false), "");
+            Add("copy_link_120a67", "\uE71B", lesson.CanPlay, () => _session.Link(lesson, copies: true), "");
             menu.Items.Add(new MenuFlyoutSeparator());
             if (lesson.HasCheckbox) Add(lesson.IsDone ? "mark_as_to_do_220f3d" : "mark_as_done_fa58b8", "\uE73E", lesson.CanCheck, () => _session.Tick(lesson), $"{_text("KeyShift")}+F");
             Add(lesson.InWatchlist ? "remove_from_watchlist_5cc2b2" : "add_to_watchlist_1611e5", lesson.InWatchlist ? "\uE77A" : "\uE8A4", true, () => _session.Watch(lesson), "Ctrl+D");
+            if (lesson.IsAdded) Add("delete_lesson_27d2d4", "\uE74D", _shown?.CanAddLesson == true, () => _session.AskDelete(lesson), "");
         }
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var (key, oldest) in new[] { ("newest_first_8f020a", false), ("oldest_first_c44083", true) })

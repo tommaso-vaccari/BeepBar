@@ -80,6 +80,14 @@ public struct CourseRecordings: Sendable, Equatable {
     public internal(set) var isCached = false
 }
 
+/// The stream of the lecture the student is about to play, for the host to load ahead, paused. Signed and
+/// short-lived: never logged, never saved.
+public struct PreparedStream: Sendable, Equatable {
+    public internal(set) var lessonID: String
+    public internal(set) var stream: URL
+    public internal(set) var startAt: TimeInterval?
+}
+
 /// Neither a `url` nor a `problem`: it is being found.
 public struct LessonLink: Sendable, Equatable {
     public internal(set) var lessonID: String
@@ -118,6 +126,8 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var canForgetStudyData = false
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
+    /// `nil`: no lecture prepared ahead.
+    public internal(set) var prepared: PreparedStream?
     /// The last link asked for. `nil` again when the search was cut short.
     public internal(set) var link: LessonLink?
 
@@ -172,6 +182,12 @@ public enum RecordingsCommand: Sendable, Equatable {
     case findLink(lessonID: String)
     /// Finds the stream of a lesson: `RecordingsSnapshot.playback`. The one in the player leaves it.
     case play(lessonID: String, courseID: Int64?)
+    /// The app came to the front, its menu or a recordings page appeared, the computer woke: gets the browser onto the
+    /// archive ahead of a Play and keeps it for a while (`BrowserWarmPolicy`). Never opens a window.
+    case warmUp(BrowserWarmSignal, appIsActive: Bool, pageIsVisible: Bool)
+    /// The pointer rests on a lecture (`.hover`, `lessonID` nil when it leaves) or its page is on screen: finds its
+    /// stream ahead (`RecordingsSnapshot.prepared`). Marks nothing.
+    case intent(PlaybackIntent, lessonID: String?)
     case report(PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?)
     /// `position` nil: the stream never started.
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)

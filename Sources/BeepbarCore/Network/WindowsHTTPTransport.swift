@@ -53,11 +53,12 @@ private final class WindowsHTTPTask: HTTPTransportTask, @unchecked Sendable {
             beepbar_http_perform(url.absoluteString, request.httpMethod ?? "GET", headers,
                                  bytes.bindMemory(to: UInt8.self).baseAddress, length, timeout,
                                  cancellation, Unmanaged.passUnretained(self).toOpaque(),
-                                 { context, status, contentType, location, length in
+                                 { context, status, contentType, location, contentRange, length in
                 let task = Unmanaged<WindowsHTTPTask>.fromOpaque(context!).takeUnretainedValue()
                 var headers: [String: String] = [:]
                 if let contentType { headers["Content-Type"] = String(cString: contentType) }
                 if let location { headers["Location"] = String(cString: location) }
+                if let contentRange { headers["Content-Range"] = String(cString: contentRange) }
                 if length >= 0 { headers["Content-Length"] = String(length) }
                 guard let url = task.request.url,
                       let response = HTTPURLResponse(url: url, statusCode: Int(status), httpVersion: nil, headerFields: headers)
@@ -141,7 +142,10 @@ public enum WindowsLectureTransport {
                 url = next
                 continue
             }
-            guard response.statusCode == (range == nil ? 200 : 206), let body, range.map({ Int64(body.count) == $0.length }) ?? true else { throw Refused(status: response.statusCode) }
+            guard response.statusCode == (range == nil ? 200 : 206), let body,
+                  // As on the Mac: the bytes asked for, not as many from another place.
+                  range.map({ Int64(body.count) == $0.length && response.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes \($0.offset)-\($0.offset + $0.length - 1)/") == true }) ?? true
+            else { throw Refused(status: response.statusCode) }
             return (body, url)
         }
         throw URLError(.httpTooManyRedirects)

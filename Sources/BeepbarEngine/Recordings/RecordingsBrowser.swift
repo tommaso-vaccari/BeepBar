@@ -18,5 +18,10 @@ import FoundationNetworking
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream
     func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream
     func playbackURL(for recording: RecmanRecording) async throws -> URL
+    // The quiet ones: none of them shows a window.
+    func warmArchive() async throws
+    func renewWebexTicket(email: PolimiEmail) async throws
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream
+    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream
     func close()
 }

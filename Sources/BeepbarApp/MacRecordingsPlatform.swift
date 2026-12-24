@@ -2,9 +2,6 @@ import BeepbarCore
 import BeepbarEngine
 import Foundation
 
-/// The browser behind the shared recordings engine is the Mac's WebKit session.
-extension RecmanWebSession: RecordingsBrowser {}
-
 extension RecordingsPlatform {
     /// The Mac's adapters of the shared recordings engine (#488). Every file is where 4.0.x wrote it, so a build
     /// from before the engine reads the same session, lists and history.

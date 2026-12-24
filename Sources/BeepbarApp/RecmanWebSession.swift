@@ -77,7 +77,8 @@ extension RecmanBrowsing {
 ///   between uses only as the file the controller saves from `cookies()` after a success.
 /// - Nothing here takes part in quitting. Saving the session at quit is what made "Esci" hang in an
 ///   earlier attempt at this feature: the session is saved after each success instead.
-@MainActor final class RecmanWebSession: RecmanBrowsing {
+// Also the shared engine's browser (#488): declared here because `RecordingsBrowser` is `Sendable`.
+@MainActor final class RecmanWebSession: RecmanBrowsing, RecordingsBrowser {
     /// Receives one line per step, with addresses reduced to host and path. The probe prints these;
     /// the app leaves it nil and they go to the unified log.
     var traceHandler: ((String) -> Void)? {

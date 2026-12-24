@@ -76,7 +76,7 @@ internal sealed record SettingsPolimi(bool HasEmail, bool CanEdit, string Draft,
 /// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
 /// <param name="Lessons">Null for another university, which has no recordings, and while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -95,7 +95,12 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     private SyncStatusPhase? _phase;
     /// <summary>The engine's address as last seen, and what the field holds.</summary>
     private string _email = "", _draft = "";
-    private bool _emailSent, _emailRefused;
+    private bool _emailSent;
+    /// <summary>What the engine answered to the address it did not take, else Ok.</summary>
+    private int _emailRefusal;
+    /// <summary>The account the draft belongs to, and whether it was not confirmed when last seen.</summary>
+    private long? _user;
+    private bool _unconfirmed;
     private string Text(string key) => text[key];
 
     /// <summary>This window has the keyboard.</summary>
@@ -106,6 +111,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         (_draw, _shown, _loginFailed, _signOutHeld) = (draw, null, false, false); // a sign-in may have failed before the page was there
         ForgetPick();
         ForgetDraft();
+        _unconfirmed = false;
         ReadRoot();
         Refresh();
         AccountAppeared();
@@ -167,6 +173,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         (Tab, _loginFailed, _signOutHeld, _signInFailed, _refreshHeld) = (tab, false, false, false, false);
         ForgetPick();
         ForgetDraft();
+        _unconfirmed = false;
         Refresh();
         AccountAppeared();
         AskWindows();
@@ -320,7 +327,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         var options = host.Read();
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, Tab == SettingsTab.Advanced ? Read<SettingsModel>()?.AgentAccess : null, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -409,7 +416,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         return new(recordings.IsEnabled, canChange, Text(canChange ? "needs_the_polimi_sign_in_see_account_without_it_33b2d4" : "connect_your_webeep_account_first_65f379"), access,
             access switch
             {
-                SettingsRecordingsAccess.Ready when days == 0 => Text("SettingsSessionExpiresToday"),
+                SettingsRecordingsAccess.Ready when days == 0 => Text("SettingsSessionExpiresSoon"),
                 SettingsRecordingsAccess.Ready when days is { } n => text.Format(n == 1 ? "SettingsSessionExpiresOne" : "SettingsSessionExpiresOther", n),
                 SettingsRecordingsAccess.Ready => Text("connected_726f71"),
                 SettingsRecordingsAccess.SigningIn => Text("signing_in_to_polimi_88d6d7"),
@@ -422,7 +429,14 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         if (Read<SettingsModel>() is not { } settings || MoodleSite.With(settings.MoodleSite).Id != "polimi") return null;
         var recordings = settings.Recordings;
-        if (!recordings.IsEnabled) ForgetDraft();
+        // Off with the recordings on: Moodle has not said yet whose account it is, and the engine refuses to read it.
+        bool unconfirmed = recordings.Access == SettingsRecordingsAccess.Off;
+        if (_unconfirmed && !unconfirmed && _draw is not null) engine()?.ShowRecordingsAccount();
+        _unconfirmed = unconfirmed;
+        // What was typed for one account is not for the next.
+        long? user = UserId;
+        if (!recordings.IsEnabled || unconfirmed || user != _user) ForgetDraft();
+        _user = user;
         string email = recordings.Email ?? "";
         // What the student is typing is theirs: a new address fills only a field they left alone, or have just confirmed.
         if (email != _email)
@@ -430,24 +444,34 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
             if (_emailSent || _draft == _email) _draft = email;
             (_email, _emailSent) = (email, false);
         }
-        // Off with the recordings on: Moodle has not said yet whose account it is.
-        bool canEdit = recordings.IsEnabled && recordings.Access != SettingsRecordingsAccess.Off;
+        bool canEdit = recordings.IsEnabled && !unconfirmed;
         string typed = _draft.Trim();
-        bool changed = typed != email;
+        bool changed = !string.Equals(typed, email, StringComparison.OrdinalIgnoreCase); // the engine lowercases
+        bool invalid = _emailRefusal == Status.InvalidArgument;
         return new(recordings.IsEnabled, canEdit, _draft,
             Text(!canEdit ? "sign_in_to_webeep_again_to_enter_the_address_5e9622"
-                : _emailRefused ? "a_polimi_address_is_needed_mail_polimi_it_or_pol_226405"
+                : invalid ? "a_polimi_address_is_needed_mail_polimi_it_or_pol_226405"
+                : _emailRefusal != Status.Ok ? "operation_failed_try_again_d9a59d"
                 : changed ? "SettingsEmailStays" : "to_recognise_the_recordings_courses_161e2b"),
-            canEdit && changed && !_emailRefused ? Text(typed.Length == 0 ? "remove_246bfd" : "confirm_da13d2") : null,
+            canEdit && changed && !invalid ? Text(typed.Length == 0 ? "remove_246bfd" : "confirm_da13d2") : null,
             recordings.CanForgetStudyData, Text(recordings.CanForgetStudyData ? "SettingsStudyDataLocal" : "connect_your_webeep_account_first_65f379"));
     }
 
-    private void ForgetDraft() => (_email, _draft, _emailSent, _emailRefused) = ("", "", false, false);
+    private long? UserId => Read<AccountModel>()?.UserId;
+
+    /// <summary>A yes is for the account that was asked about: after another one has come in, it does nothing.</summary>
+    public Action Guarded(Action yes)
+    {
+        long? asked = UserId;
+        return () => { if (UserId == asked) yes(); };
+    }
+
+    private void ForgetDraft() => (_email, _draft, _emailSent, _emailRefusal) = ("", "", false, Status.Ok);
 
     public void TypeEmail(string typed)
     {
         if (typed == _draft) return;
-        (_draft, _emailSent, _emailRefused) = (typed, false, false);
+        (_draft, _emailSent, _emailRefusal) = (typed, false, Status.Ok);
         Refresh();
     }
 
@@ -456,7 +480,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         if (_shown?.Polimi?.Confirm is null) return;
         int status = engine()?.SetRecordingsEmail(_draft.Trim() is { Length: > 0 } address ? address : null) ?? Status.State;
-        (_emailSent, _emailRefused) = (status == Status.Ok, status == Status.InvalidArgument);
+        (_emailSent, _emailRefusal) = (status == Status.Ok, status);
         Refresh();
     }
 

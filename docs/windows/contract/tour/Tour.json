@@ -28,7 +28,7 @@
     {
       "index": 1,
       "id": "barra",
-      "title": "Parti dalla barra dei menu",
+      "title": "Parti dall’area di notifica",
       "body": "Un clic sull’icona: prossima lezione, «Fatta» e corsi. Si riempie mentre sincronizza.",
       "scene": "home",
       "kicker": "Passo 1 di 7",
@@ -441,7 +441,7 @@
       "tags": [
         {
           "target": "news.syncButton",
-          "title": "Sincronizza ora · ⌘R",
+          "title": "Sincronizza ora · Ctrl+R",
           "side": "right",
           "order": 1
         }
@@ -488,7 +488,7 @@
       "tags": [
         {
           "target": "settings.themeAuto",
-          "title": "Automatico segue il Mac",
+          "title": "Automatico segue Windows",
           "side": "neutral",
           "order": 1
         },

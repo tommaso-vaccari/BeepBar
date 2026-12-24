@@ -426,9 +426,11 @@ extension BeepbarEngine {
             // Picked while no identity was validated: adopted now.
             guard let access = platform.rootAccess else { return }
             let serial = courseRuntime.rootSerial
-            guard let root = try? await access.resolve(pickedPath: path) else {
+            let root: AccessibleRoot
+            do { root = try await access.resolve(pickedPath: path) } catch {
                 guard serial == courseRuntime.rootSerial, validatedIdentity == identity else { return }
-                return rootUnavailable(.folderNotReachable)
+                // Refused for what it is: trying again cannot help, another folder can.
+                return error is RootRefusal ? refuseRoot(.unusable, path: path) : rootUnavailable(.folderNotReachable)
             }
             await adopt(root, serial: serial, confirmation: nil)
             return

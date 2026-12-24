@@ -110,6 +110,10 @@ public enum HostedPageCommand: Int32, Sendable {
         case .loadStarted, .loadRedirected, .loadFinished, .loadFailed: guard command >= current else { return }
         }
         if command >= current { (self.url, self.isLoading) = (url, isLoading) }
+        if event == .processEnded {
+            // What it had been asked died with it, and only scripts have a time limit in the engine.
+            for request in answers.keys.sorted() where request <= command { answers.removeValue(forKey: request)?(nil) }
+        }
         delegate?.page(self, didReport: event)
     }
 

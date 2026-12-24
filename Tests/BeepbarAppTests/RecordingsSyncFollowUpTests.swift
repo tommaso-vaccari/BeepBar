@@ -879,9 +879,9 @@ import Testing
         (.completed(conflicts: 0, failures: 0), .synced),
         (.pendingChoicesUnreadable, .localFailure),
         (.cancelled, .cancelled),
-        (.serviceFailure(.transport(503)), .failed(.serviceUnavailable)),
-        (.serviceFailure(.network(.offline)), .failed(.connectivity)),
-        (.serviceFailure(.invalidToken), .failed(.authenticationExpired)),
+        (.serviceFailure(.serviceUnavailable), .failed(.serviceUnavailable)),
+        (.serviceFailure(.connectivity), .failed(.connectivity)),
+        (.serviceFailure(.authenticationExpired), .failed(.authenticationExpired)),
         (.localFailure, .localFailure),
         (.pausedMidRun(.hotspot), .pausedByDataSaver(.hotspot)),
         (.notRun(.deferForLowPowerMode), .notRun(.deferForLowPowerMode)),
@@ -913,7 +913,7 @@ import Testing
         }
         let first = try #require(await harness.controller.startRunForTesting(runner))
         await harness.controller.failRunForTesting(first, with: WeBeepAPIError.transport(503))
-        #expect(lastEnd() == .serviceFailure(.transport(503)))
+        #expect(lastEnd() == .serviceFailure(.serviceUnavailable))
 
         let second = try #require(await harness.controller.startRunForTesting(runner))
         await harness.controller.failRunForTesting(second, with: ScriptedSyncRunner.Injected())
@@ -968,8 +968,9 @@ private final class RecordingCenter: NotificationCenterClient, @unchecked Sendab
         return permission.withLock { $0.value }
     }
     func requestAuthorization() async {}
-    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async {
+    func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
         state.withLock { $0.append(identifier) }
+        return true
     }
 }
 

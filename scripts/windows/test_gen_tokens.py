@@ -184,5 +184,14 @@ class CommittedOutput(unittest.TestCase):
         self.assertEqual(sorted(files), ["Palette.Aurora.xaml", "Palette.Carta.xaml", "Palette.Classica.xaml", "Palette.Nebbia.xaml",
                                          "Palette.Nitido.xaml", "Palette.Politecnico.xaml", "Tokens.xaml"])
 
+    def test_the_accent_that_winui_reads_is_the_palettes_in_both_themes(self):
+        # ToggleSwitch, AccentButtonStyle, SelectorBar… resolve their brushes inside WinUI: only the system accent reaches them.
+        files = sorted(self.theme.glob("Palette.*.xaml"))
+        self.assertEqual(len(files), 6)
+        for file in files:
+            for theme, key in (("Light", "SystemAccentColorDark1"), ("Dark", "SystemAccentColorLight2")):
+                by = {e.get(X + "Key"): e for d in ET.parse(file).iter(NS + "ResourceDictionary") if d.get(X + "Key") == theme for e in d}
+                self.assertEqual(by[key].text, by["BbAccentColor"].text, "%s %s" % (file.name, theme))
+
 if __name__ == "__main__":
     unittest.main()

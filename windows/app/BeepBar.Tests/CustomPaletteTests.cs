@@ -29,6 +29,7 @@ public sealed class CustomPaletteTests
         foreach (bool isDark in new[] { false, true })
         {
             var expected = Cases[index].GetProperty(isDark ? "dark" : "light").EnumerateObject().ToDictionary(token => token.Name, token => token.Value.GetString()!);
+            if (isDark) expected["SystemAccentColorLight2"] = expected["Accent"]; // as gen-tokens.py: the design has no WinUI controls
             var made = Maker.Make(palette, isDark);
             Assert.Equal(expected.Keys.Order(), made.Keys.Order());
             foreach (var (token, colour) in made)

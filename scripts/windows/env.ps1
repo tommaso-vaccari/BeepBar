@@ -68,10 +68,14 @@ $env:PATH = "$(Split-Path $vswhere);$env:PATH"
 }
 
 $triplet = "$Arch-windows"
-& $vcpkg install "sqlite3:$triplet"
-if ($LASTEXITCODE -ne 0) { throw "vcpkg install sqlite3:$triplet failed with exit code $LASTEXITCODE." }
-
 $sqlite = Join-Path $vcpkgRoot "installed\$triplet"
+# Classic-mode `vcpkg install` never upgrades an installed package, so skip it: even as a no-op, or
+# restoring from vcpkg's binary cache, it spends ~30 s on a fresh CI runner that restored `installed`.
+$missing = 'include\sqlite3.h', 'lib\sqlite3.lib', 'bin\sqlite3.dll' | Where-Object { -not (Test-Path (Join-Path $sqlite $_)) }
+if ($missing) {
+    & $vcpkg install "sqlite3:$triplet"
+    if ($LASTEXITCODE -ne 0) { throw "vcpkg install sqlite3:$triplet failed with exit code $LASTEXITCODE." }
+}
 $vcBin = Join-Path $env:VCToolsInstallDir "bin\Host$Arch\$Arch"
 $env:PATH = "$vcBin;$sqlite\bin;$env:PATH"
 $env:INCLUDE = "$sqlite\include;$env:INCLUDE"

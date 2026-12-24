@@ -42,31 +42,6 @@ public enum RecordingsAccess: String, Sendable, Equatable {
     case needsSignIn
 }
 
-public enum RecordingsProblem: String, Sendable, Equatable {
-    case unavailable, unrecognized, incomplete, yearUnavailable, playbackUnavailable, historyUnavailable
-
-    init(_ error: any Error) {
-        switch error as? RecmanBrowserError {
-        case .unavailable: self = .unavailable
-        case .incomplete: self = .incomplete
-        case .yearUnavailable: self = .yearUnavailable
-        case .playbackUnavailable, .needsEmail: self = .playbackUnavailable
-        case .unrecognized, .needsSignIn, nil: self = .unrecognized
-        }
-    }
-
-    public var message: BilingualText {
-        switch self {
-        case .unavailable: BilingualText("Il Politecnico non risponde. Controlla la connessione e riprova.", "Polimi isn't responding. Check your connection and try again.")
-        case .unrecognized: BilingualText("L'archivio delle registrazioni è diverso dal solito e BeepBar non riesce a leggerlo.", "The recordings archive looks different from usual and BeepBar can't read it.")
-        case .incomplete: BilingualText("L'elenco è arrivato incompleto. Riprova tra poco.", "The list came back incomplete. Try again shortly.")
-        case .yearUnavailable: BilingualText("L'archivio non ha ancora le registrazioni di quest'anno accademico.", "The archive doesn't have this academic year's recordings yet.")
-        case .historyUnavailable: BilingualText("Non è stato possibile salvare lo stato delle registrazioni. Riprova.", "Couldn’t save recording history. Try again.")
-        case .playbackUnavailable: BilingualText("Non è stato possibile aprire questa registrazione.", "Couldn't open this recording.")
-        }
-    }
-}
-
 /// One course of the archive.
 public struct CourseRecordings: Sendable, Equatable {
     /// `nil` until a list has arrived.
@@ -99,6 +74,14 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
     public internal(set) var isEnabled = false
     public internal(set) var access = RecordingsAccess.off
+    /// The history or the Polimi session that should be gone could not be deleted: Settings offers to try again (#200).
+    public internal(set) var studyDeletionFailed = false
+    public internal(set) var sessionDeletionFailed = false
+    /// Changes each time the history of what was seen is replaced, so that a host's own marks do not outlive it.
+    public internal(set) var historyID = RecordingsSnapshot.firstHistoryID
+    /// The same in every launch until the history is replaced: a value of its own per launch would differ from the
+    /// empty snapshot and publish an event although nothing happened (the Windows C ABI smoke counts them, #772).
+    static let firstHistoryID = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     /// Why the last sign-in failed; not set when the user closed the window.
     public internal(set) var signInProblem: RecordingsProblem?
     /// The archive's name of each course; a course that is not in it has no archive.
@@ -196,6 +179,9 @@ public enum RecordingsCommand: Sendable, Equatable {
     /// The pointer rests on a lecture (`.hover`, `lessonID` nil when it leaves) or its page is on screen: finds its
     /// stream ahead (`RecordingsSnapshot.prepared`). Marks nothing.
     case intent(PlaybackIntent, lessonID: String?)
+    case retryStudyDeletion
+    /// Refused while the recordings are on: the session in use is not the one that should be gone.
+    case retrySessionDeletion
     /// Where the recordings pages are: the session check and the saved lists on the first visit, the browser kept
     /// while one shows, and what only they wanted stopped when they go.
     case setPagePresence(RecordingsPagePresence)
@@ -208,48 +194,4 @@ public enum RecordingsCommand: Sendable, Equatable {
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)
     /// Enhanced audio, for the lecture in the player and the next ones; `nil` turns it off.
     case setAudio(AudioEnhancementKind?)
-}
-
-/// The keys of 4.0.x. This file and `RecordingsController` are the only places that spell them.
-enum RecordingsKey {
-    private static let prefix = "io.github.tvaccari.beepbar."
-    static let enabled = prefix + "recordings-enabled.v1"
-    static let listingsDeletionPending = prefix + "recordings-listing-cache-deletion-pending.v1"
-    static let sessionDiscarded = prefix + "recordings-session-discarded.v1"
-    static let historyNamespace = prefix + "recordings-history-namespace.v2"
-    /// The files of a forgotten history are still to delete (the Mac's `studyDeletionPendingKey`).
-    static let historyDeletionPending = prefix + "study-deletion-pending.v1"
-    /// Where the student stopped in each lecture.
-    static let resume = prefix + "recordings-resume.v1"
-    static let summaries = prefix + "recordings-watch-summary.v1"
-    static let enhancedAudio = prefix + "recordings-enhanced-audio"
-    static let enhancedAudioKind = prefix + "recordings-enhanced-audio-kind"
-    static let expiryNotice = prefix + "recordings-expiry-notice.v1"
-    /// The account whose student removed the address: the one of the WeBeep profile is not taken again.
-    static let emailDeclined = prefix + "recordings-email-declined.v1"
-    static func study(_ owner: Int) -> String { prefix + "recordings-study.v1.\(owner)" }
-    static let addedPrefix = prefix + "recordings-manual.v1."
-    static func added(_ owner: Int) -> String { addedPrefix + String(owner) }
-}
-
-/// One account's counts and next lectures, by "code-year" (4.0.x `StoredWatchSummaries`).
-struct StoredRecordingSummaries: Codable {
-    var owner: Int
-    var courses: [String: StoredCourseWatchSummary]
-
-    init(owner: Int, summaries: [RecmanCourseKey: CourseWatchSummary]) {
-        self.owner = owner
-        courses = Dictionary(uniqueKeysWithValues: summaries.map { ("\($0.key.courseCode)-\($0.key.academicYear)", StoredCourseWatchSummary($0.value)) })
-    }
-
-    var summaries: [RecmanCourseKey: CourseWatchSummary] {
-        var result: [RecmanCourseKey: CourseWatchSummary] = [:]
-        for (id, stored) in courses {
-            // The year is after the last dash, whatever the code contains.
-            guard let dash = id.lastIndex(of: "-"), let year = Int(id[id.index(after: dash)...]),
-                  let key = RecmanCourseKey(courseCode: String(id[..<dash]), academicYear: year) else { continue }
-            result[key] = stored.summary
-        }
-        return result
-    }
 }

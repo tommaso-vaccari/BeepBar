@@ -82,6 +82,10 @@ Every enrolment is confirmed by the user in a BeepBar dialog that names the cour
 
 Where the site does not let BeepBar enrol (teacher approval, another method), `--dry-run` answers `method` `site_page`: confirming opens the site's enrolment page in the browser and the operation ends as `pending_approval`. No key passes through BeepBar. `operations OPERATION_ID` reads the course list again and answers `enrolled` once the course is there; after BeepBar quits, the operation is gone and the course list is the answer. `courses joined` lists a course enrolled this way only if BeepBar saw it arrive in the same run.
 
+In the dialog and in the JSON answers about courses, names from the site are one line of plain text: control, format and separator characters become a space.
+
+The confirm button stays disabled for one second after the dialog appears, and again whenever it comes back to the front.
+
 Enrolment is visible to teachers and other participants, and BeepBar cannot undo it. You are responsible for enrolling only where the site's terms allow.
 
 ## Exit codes

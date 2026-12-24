@@ -494,7 +494,7 @@ struct EngineRecordingsTests {
                 #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: now.streamID, position: 700))) == .ok)
                 if attempt > 0 {
                     await setup.install.fakes.clock.waitForSleepers(1)
-                    setup.install.fakes.clock.advance(by: PlaybackEpisode.delays[attempt])
+                    setup.install.fakes.clock.advance(by: RecordingStreamPolicy.delays[attempt])
                 }
                 let old = now.streamID
                 await until(engine, recorder) { $0.playback?.phase == .ready && $0.playback?.streamID != old }
@@ -858,7 +858,7 @@ struct EngineRecordingsTests {
             let (engine, recorder) = await signedIn(setup)
             let shown = try await playing("a", setup, engine, recorder)
             #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: shown.streamID, position: 700))) == .ok)
-            for delay in PlaybackEpisode.delays.dropFirst() {
+            for delay in RecordingStreamPolicy.delays.dropFirst() {
                 await setup.install.fakes.clock.waitForSleepers(1)
                 setup.install.fakes.clock.advance(by: delay)
             }
@@ -1156,6 +1156,7 @@ struct EngineRecordingsTests {
             await engine.settleRecordings()
             var nothing = RecordingsSnapshot()
             nothing.canForgetStudyData = true // the Watchlist is still there
+            nothing.historyID = engine.snapshot().recordings.historyID // the history was replaced
             #expect(engine.snapshot().recordings == nothing)
             #expect(setup.session.value == nil && setup.listings.value == nil)
             #expect(engine.submit(.recordings(.signIn)) == .ok)
@@ -1235,7 +1236,9 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.access == .off }
             gate.open()
             await engine.settleRecordings()
-            #expect(setup.session.value == nil && engine.snapshot().recordings == RecordingsSnapshot())
+            var blank = RecordingsSnapshot()
+            blank.historyID = engine.snapshot().recordings.historyID
+            #expect(setup.session.value == nil && engine.snapshot().recordings == blank)
             #expect(engine.submit(.recordings(.signIn)) == .notSignedIn)
         }
     }
@@ -1818,7 +1821,11 @@ struct EngineRecordingsTests {
             #expect(engine.submit(.signOut) == .ok)
             await until(engine, recorder) { $0.access == .off }
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings == RecordingsSnapshot() && setup.session.value != nil)
+            // Nothing of the account stays; the file that could not be deleted is said.
+            var blank = RecordingsSnapshot()
+            blank.sessionDeletionFailed = true
+            blank.historyID = engine.snapshot().recordings.historyID
+            #expect(engine.snapshot().recordings == blank && setup.session.value != nil)
             #expect(engine.submit(.recordings(.setEmail(Self.address))) == .notSignedIn)
             #expect(engine.submit(.recordings(.showAccount)) == .notSignedIn)
 

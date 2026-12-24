@@ -291,7 +291,7 @@ struct CourseLessonsScreen<Materials: View>: View {
             }
         }
         if let problem = recordings.studyProblem { RecordingsBanner(text: problem.text) }
-        if case .needsSignIn(let problem?) = snapshot.access { RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark") }
+        if case .needsSignIn(let problem?) = snapshot.access { RecordingsBanner(text: problem.message.text, systemImage: "wifi.exclamationmark") }
         if let problem = snapshot.listingProblem { RecordingsBanner(text: problem, systemImage: "wifi.exclamationmark") }
         if let problem = snapshot.openingProblem { RecordingsBanner(text: problem, systemImage: "play.slash") }
     }

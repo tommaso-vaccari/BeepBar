@@ -427,7 +427,7 @@ struct RecordingsListingCacheControllerTests {
         defer { cleanUp() }
         await seedCache(["a", "b"], for: course)
         world.owner = 42
-        let stored = RecordingsController.StoredWatchSummaries(owner: 42, courses: ["058167-2026": CourseWatchSummary(done: 0, total: 5, remainingMinutes: 450, unknownDurationCount: 0, newCount: 3)])
+        let stored = StoredWatchSummaries(owner: 42, courses: ["058167-2026": CourseWatchSummary(done: 0, total: 5, remainingMinutes: 450, unknownDurationCount: 0, newCount: 3)])
         defaults.set(try PropertyListEncoder().encode(stored), forKey: RecordingsController.watchSummaryKey)
         let controller = try launched()
         controller.pageAppeared()

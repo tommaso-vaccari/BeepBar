@@ -313,7 +313,7 @@ struct OnboardingRecordingsRow: View {
         switch recordings.access {
         case .ready: tr("Account collegato.", "Account connected.")
         case .signingIn: tr("Accesso al Politecnico in corso…", "Signing in to Polimi…")
-        case .needsSignIn(let problem): problem?.message ?? tr("Serve l'accesso al Politecnico", "Polimi sign-in needed")
+        case .needsSignIn(let problem): problem?.message.text ?? tr("Serve l'accesso al Politecnico", "Polimi sign-in needed")
         case .off: tr("Facoltativo: puoi farlo anche dopo, da Impostazioni › Account.", "Optional: you can do this later, from Settings › Account.")
         }
     }

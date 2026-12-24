@@ -209,6 +209,19 @@ extension EngineRecordingsTests {
         }
     }
 
+    /// `recordings play --at`: the prepared stream still serves, from the asked place.
+    @Test func aPlayFromAGivenPlaceUsesThePreparedStream() async throws {
+        try await quietly { setup, engine, recorder in
+            await signal(.intent(.lecturePage, lessonID: Self.identity("a")), engine, recorder)
+            setup.archive.clear()
+            _ = await engine.play(Self.identity("a"), courseID: 1, startAt: 120)
+            await engine.settleRecordings()
+            let playback = try #require(engine.snapshot().recordings.playback)
+            #expect(playback.stream == Self.stream("prepared").url && playback.startAt == 120)
+            #expect(setup.archive.seen == [])
+        }
+    }
+
     @Test func aPlayJoinsThePrepareInFlightInsteadOfRestartingIt() async throws {
         try await quietly { setup, engine, recorder in
             let gate = PlainGate()

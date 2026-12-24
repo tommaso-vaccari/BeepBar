@@ -20,6 +20,17 @@ import os
         #expect(h.runner.acknowledged == [[Self.update]])
     }
 
+    /// The notice an agent's keep-both owes the user in place of a confirmation (#603).
+    @Test(.timeLimit(.minutes(1))) func anAgentsKeepBothNoticeReachesMacOS() async throws {
+        let h = try await DeliveryHarness.make()
+        defer { h.remove() }
+        await h.controller.engineHostForTesting.engine.raiseKeepBothNotice()
+        await h.controller.engineHostForTesting.settle()
+        await h.controller.waitForNotificationDeliveryForTesting()
+        #expect(h.center.sent.count == 1 && h.center.sent.first?.hasPrefix("beepbar-agent-kept-both-") == true)
+        #expect(h.pending.isEmpty)
+    }
+
     @Test(.timeLimit(.minutes(1))) func aRefusedNotificationIsDiscardedAndRecordsNothing() async throws {
         let h = try await DeliveryHarness.make()
         defer { h.remove() }
@@ -93,6 +104,13 @@ import os
         h.controller.acknowledgeShownExcludedUpdates(courseID: 1)
         await h.controller.engineHostForTesting.settle()
         #expect(h.runner.acknowledged == [[Self.update]])
+    }
+}
+
+extension BeepbarEngine {
+    fileprivate func raiseKeepBothNotice() {
+        enqueueAgentNotice(count: 1, file: "a.pdf", course: "A")
+        publish([.notification], rejection: nil)
     }
 }
 

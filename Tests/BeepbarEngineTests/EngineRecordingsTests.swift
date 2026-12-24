@@ -383,6 +383,79 @@ struct EngineRecordingsTests {
         }
     }
 
+    // MARK: `recordings play` (agent CLI, #603)
+
+    private func agent(_ setup: Setup, _ engine: BeepbarEngine, shown: ShownPlayer) -> AgentCLI {
+        setup.install.fakes.settings.set(.bool(true), for: AgentCLI.allowedSettingsKey)
+        return AgentCLI(
+            engine: engine, database: nil, downloadsFolder: FileManager.default.temporaryDirectory, logFile: nil,
+            moodle: { _ in FakeMoodle() }, player: engine.agentPlayer { shown.record() })
+    }
+
+    private final class ShownPlayer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        var times: Int { lock.withLock { count } }
+        func record() { lock.withLock { count += 1 } }
+    }
+
+    @Test func anAgentOpensALectureWhereItAsks() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let shown = ShownPlayer()
+            let cli = agent(setup, engine, shown: shown)
+            // A saved place, which `--at` overrides and a plain `play` resumes from.
+            let first = try await playing("a", setup, engine, recorder)
+            #expect(await run(.report(.closed, streamID: first.streamID, position: 900, duration: 5_400), engine, recorder) == nil)
+            await engine.settleRecordings()
+
+            for (arguments, start) in [(["--at", "60"], 60.0), ([], 900.0)] {
+                setup.archive.answerStream(.success(Self.stream()))
+                let response = await cli.execute(["recordings", "play", "a"] + arguments)
+                #expect(response.exitCode == 0)
+                let object = try cliObject(response)
+                #expect(object["lessonId"] as? String == Self.identity("a") && object["courseId"] as? String == "1")
+                #expect(object["outcome"] as? String == "opening" && object["startAt"] as? Int == (arguments.isEmpty ? nil : 60))
+                await until(engine, recorder) { $0.playback?.phase == .ready }
+                await engine.settleRecordings()
+                let playback = try #require(engine.snapshot().recordings.playback)
+                #expect(playback.startAt == start)
+                #expect(await run(.report(.paused, streamID: playback.streamID, position: 900, duration: 5_400), engine, recorder) == nil)
+                await engine.settleRecordings()
+            }
+            #expect(shown.times == 2)
+        }
+    }
+
+    @Test func anAgentIsToldWhyALectureDoesNotOpen() async throws {
+        try await with { setup in
+            // The same archive id under two courses: only the full id says which.
+            setup.archive.answer(Self.other, .success([Self.lecture("a", Self.other)]))
+            let (engine, recorder) = await signedIn(setup)
+            let shown = ShownPlayer()
+            let cli = agent(setup, engine, shown: shown)
+            let foundResponse = await cli.execute(["recordings", "play", "nope"])
+            let foundCode = try cliCode(foundResponse)
+            #expect(foundCode == "not_found")
+            #expect(engine.submit(.recordings(.refresh(courseIDs: [2], force: true))) == .ok)
+            await until(engine, recorder) { $0.listings[Self.other]?.updatedAt != nil }
+            await engine.settleRecordings()
+            let idResponse = await cli.execute(["recordings", "play", "a"])
+            let idCode = try cliCode(idResponse)
+            #expect(idCode == "ambiguous_id")
+            setup.archive.answerStream(.success(Self.stream()))
+            #expect(await cli.execute(["recordings", "play", Self.identity("a", Self.other)]).exitCode == 0)
+            await engine.settleRecordings()
+
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            await engine.settleRecordings()
+            let offResponse = await cli.execute(["recordings", "play", Self.identity("a")])
+            let offCode = try cliCode(offResponse)
+            #expect(offCode == "recordings_off")
+            #expect(shown.times == 1)
+        }
+    }
+
     /// A report about a stream that was replaced says nothing about the one on screen.
     @Test func aLateReportOfAnEarlierStreamIsIgnored() async throws {
         try await with { setup in

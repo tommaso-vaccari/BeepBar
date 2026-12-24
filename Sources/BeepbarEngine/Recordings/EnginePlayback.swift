@@ -91,6 +91,8 @@ struct PlaybackRuntime {
     var firstStream: UInt64
     /// Where the stream was told to start, until it plays: a player that is not there yet stands at 0, and that is no place.
     var awaitedStart: TimeInterval?
+    /// Where the first stream is asked to start, when the caller named a place.
+    var requestedStart: TimeInterval?
 }
 
 /// The progress of a lecture whose save failed, for the next checkpoint (4.0.x `unsavedCheckpoints`).
@@ -121,7 +123,8 @@ struct CheckpointRuntime {
 extension BeepbarEngine {
     // MARK: Commands
 
-    func play(_ identity: String, courseID: Int64?) -> CourseOutcome {
+    /// `startAt` overrides the saved place for this opening (`recordings play --at`).
+    func play(_ identity: String, courseID: Int64?, startAt: TimeInterval? = nil) -> CourseOutcome {
         let manual = state.recordings.added.lessons.first { RecordingsStudyState.identity($0.recording) == identity }
         if let refused = state.recordings.refusal(ofLesson: identity) { return .rejected(refused) }
         guard let recording = manual?.recording ?? state.recordings.recording(identity) else { return .rejected(.notFound) }
@@ -135,6 +138,7 @@ extension BeepbarEngine {
         recordingsRuntime.streams += 1
         recordingsRuntime.playback = PlaybackRuntime(recording: recording, identity: identity, watch: watched?.watch ?? recordingsRuntime.streams, firstStream: recordingsRuntime.streams)
         if let watched { recordingsRuntime.playback?.session = watched.session }
+        recordingsRuntime.playback?.requestedStart = startAt
         state.recordings.playback = PlaybackSnapshot(
             lessonID: identity, courseID: manual?.courseID ?? courseID, title: RecmanPresentation.title(recording), streamID: recordingsRuntime.streams)
         findStream(at: nil)
@@ -404,7 +408,7 @@ extension BeepbarEngine {
             guard epoch == recordingsRuntime.epoch else { return }
             if let player = stream.player { recordingsRuntime.links.store(player, owner: owner, identity: identity, now: platform.clock.now()) }
             recordingsRuntime.warm.ticketConfirmedAt = platform.clock.now()
-            show(stream, startAt: position ?? resumeStart(identity, owner: owner))
+            show(stream, startAt: position ?? playback.requestedStart ?? resumeStart(identity, owner: owner))
             if state.recordings.access == .ready, recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
         } catch {
             guard epoch == recordingsRuntime.epoch else { return }

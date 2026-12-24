@@ -430,6 +430,7 @@ public actor BeepbarEngine {
     var ownership = OwnershipRuntime()
     var runtime = RunRuntime()
     var choiceRuntime = ChoiceRuntime()
+    var agentResolutions = AgentResolutionRuntime()
     var materialsRuntime = MaterialsRuntime()
     var homeMaterials = HomeMaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
@@ -1013,11 +1014,13 @@ public actor BeepbarEngine {
             await stopRecordings()
             await choiceRuntime.task?.value
             await choiceRuntime.reload?.value
+            let gathered = takeAgentNotice()
             await courseRuntime.renameTask?.value
             await courseRuntime.scopeWriteTask?.value
             await settleCourseListIO()
             platform.settings.flush()
             state.isShutDown = true
+            extra = gathered
             event = .shutdownReady
         }
         // `.account` only when the account snapshot really changed, or a sign-in attempt was counted.

@@ -316,6 +316,15 @@ int32_t beepbar_recordings_add_lesson(beepbar_engine_t engine, const char *link,
 int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *lesson_id);
 /* The lesson's page on Webex, to open it in the browser or to copy it: PLAYBACK's `link`, once it is found. */
 int32_t beepbar_recordings_find_link(beepbar_engine_t engine, const char *lesson_id);
+/* The page with SETTINGS' `recordings.email` and `recordings.sessionExpiresAt` has appeared: they are read, and an
+   address nobody has given is asked of WeBeep, once. */
+int32_t beepbar_recordings_show_account(beepbar_engine_t engine);
+/* The Polimi address for the Webex sign-in. NULL or blank removes it, until the user signs out or
+   switches the recordings off. INVALID_ARGUMENT: not name@mail.polimi.it or name@polimi.it. Personal data: never log it. */
+int32_t beepbar_recordings_set_email(beepbar_engine_t engine, const char *email);
+/* What this account has seen, its progress and places, the Watchlist and the added lessons. The files, the Polimi
+   session and the address stay. Also with the recordings off. Not undoable: the host asks first. */
+int32_t beepbar_recordings_forget_study_data(beepbar_engine_t engine);
 
 /* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
    While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the
@@ -333,6 +342,11 @@ int32_t beepbar_playback_open(beepbar_engine_t engine, const char *lesson_id, in
 int32_t beepbar_playback_report(beepbar_engine_t engine, int64_t stream_id, int32_t kind, double position, double duration);
 /* The player gave up. position < 0: it never started. */
 int32_t beepbar_playback_failed(beepbar_engine_t engine, int64_t stream_id, int32_t cause, double position);
+/* Enhanced audio, for the lesson in the player and the next ones. UNSUPPORTED: not one of SETTINGS' `enhancedAudio.kinds`. */
+#define BEEPBAR_AUDIO_OFF      0
+#define BEEPBAR_AUDIO_LEVELLED 1
+#define BEEPBAR_AUDIO_ISOLATED 2
+int32_t beepbar_playback_set_audio(beepbar_engine_t engine, int32_t kind);
 
 /* 0.3. The host's browser for the recordings (#489). The engine says what to do; the host owns the
    browser and its thread, and reports back. Every command has a number, ascending; `text` is what it

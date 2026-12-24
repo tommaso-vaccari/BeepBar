@@ -21,6 +21,10 @@
   "recordings": {
     "isEnabled": false,
     "access": "off",
-    "signInProblem": null
+    "signInProblem": null,
+    "enhancedAudio": null,
+    "email": null,
+    "sessionExpiresAt": null,
+    "canForgetStudyData": false
   }
 }

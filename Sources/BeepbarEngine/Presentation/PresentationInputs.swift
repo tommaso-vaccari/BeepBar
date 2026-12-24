@@ -52,11 +52,17 @@ public struct MaterialInput: Sendable, Equatable {
     /// Where the listing found the file and which file it was: an action on any other one is refused.
     public var rootPath: RelativePath?
     public var identity: DirectoryIdentity?
+    /// When Moodle last changed an excluded file, if known.
+    public var remoteUpdatedAt: Date?
+    /// A file of the student's own that the system hides (a dot name or the hidden flag).
+    public var isHiddenLocal: Bool
 
     public init(id: String, path: String, modified: Date, bytes: Int64, state: MaterialState = .synced, updatedOnMoodle: Bool = false,
-                isLocallyModified: Bool = false, rootPath: RelativePath? = nil, identity: DirectoryIdentity? = nil) {
+                isLocallyModified: Bool = false, rootPath: RelativePath? = nil, identity: DirectoryIdentity? = nil,
+                remoteUpdatedAt: Date? = nil, isHiddenLocal: Bool = false) {
         self.id = id; self.path = path; self.modified = modified; self.bytes = bytes; self.state = state; self.updatedOnMoodle = updatedOnMoodle
         self.isLocallyModified = isLocallyModified; self.rootPath = rootPath; self.identity = identity
+        self.remoteUpdatedAt = remoteUpdatedAt; self.isHiddenLocal = isHiddenLocal
     }
 }
 

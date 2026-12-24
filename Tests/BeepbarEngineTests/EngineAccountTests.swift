@@ -43,7 +43,7 @@ struct EngineAccountTests {
         #expect(engine.submit(.completeLogin(callbackURL: callback("TOK"), cookies: cookies)) == .ok)
         await recorder.waitForGeneration(2)
         let account = engine.snapshot().account
-        #expect(account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 7, accountEpoch: 1))
+        #expect(account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 7, validatedUserID: 7, accountEpoch: 1))
         #expect(fakes.credentials.stored == "TOK")
         #expect(recorder.recorded.map(\.event) == [.account, .account])
         #expect(await engine.storedCookies == cookies)
@@ -154,7 +154,7 @@ struct EngineAccountTests {
         await firstStart(fakes, token: "A")  // A is in flight, held
         _ = engine.submit(.completeLogin(callbackURL: callback("B"), cookies: [EngineCookie(name: "b", value: "2", domain: "d")]))
         await recorder.waitForGeneration(3)  // login A accepted, login B accepted, B finished
-        #expect(engine.snapshot().account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 2, accountEpoch: 1))
+        #expect(engine.snapshot().account == AccountSnapshot(state: .connected, feedback: nil, isAuthenticating: false, userID: 2, validatedUserID: 2, accountEpoch: 1))
         let settled = engine.snapshot()
 
         fakes.validator.release("A")

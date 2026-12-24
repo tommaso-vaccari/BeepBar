@@ -59,6 +59,18 @@ struct UserDefaultsSettingsStoreTests {
         #expect(store.value("absent") == nil)
     }
 
+    @Test func listsOnlyTheAppsOwnKeys() {
+        let (d, suite) = isolatedDefaults()
+        defer { d.removePersistentDomain(forName: suite) }
+        let prefix = "beepbar-list-\(UUID().uuidString)."
+        d.register(defaults: [prefix + "registered": 1])
+        d.set(1, forKey: prefix + "own")
+        d.set(1, forKey: "other." + prefix)
+        let store = UserDefaultsSettingsStore(d)
+        #expect(store.keys(withPrefix: prefix) == [prefix + "own"])
+        #expect(store.keys(withPrefix: "Apple")?.contains("AppleLanguages") == false)  // the global domain's
+    }
+
     @Test func writesTheTypes4_0_xWrites() {
         let (d, suite) = isolatedDefaults()
         defer { d.removePersistentDomain(forName: suite) }

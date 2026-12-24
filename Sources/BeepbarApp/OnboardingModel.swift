@@ -23,7 +23,7 @@ nonisolated struct OnboardingModel: Equatable {
     /// Sign-in stays optional, as in today's onboarding. A root is the readiness condition;
     /// completion writes the existing flag, never a new persisted format.
     var canComplete: Bool {
-        step == .account && !WeBeepAuthenticationController.resolveNeedsOnboarding(
+        step == .account && !AppPreferences.resolveNeedsOnboarding(
             existingRootURL: rootURL, onboardingAlreadyCompleted: false)
     }
     var canChooseSite: Bool { !busy }

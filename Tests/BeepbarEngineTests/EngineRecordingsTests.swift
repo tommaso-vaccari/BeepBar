@@ -1200,7 +1200,103 @@ struct EngineRecordingsTests {
         }
     }
 
+    // MARK: What 4.0.x left (#488)
+
+    /// A session file as 4.0.x saves it.
+    private static func savedSession(owner: Int, _ setup: Setup) throws -> Data {
+        try RecmanSessionCodec.encode([cookie("SSO")], ownerUserID: owner, now: setup.install.fakes.clock.now())
+    }
+
+    private func refreshedList(_ setup: Setup) async -> (BeepbarEngine, EventRecorder) {
+        setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b", day: 2), Self.lecture("c", day: 3)]))
+        let (engine, recorder) = await setup.launch()
+        #expect(engine.submit(.recordings(.refresh(courseIDs: [1], force: true))) == .ok)
+        await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil && $0.listings[Self.key]?.isCached == false }
+        await engine.settleRecordings()
+        return (engine, recorder)
+    }
+
+    /// Once: what the old keys say afterwards, as after a crash before they were removed, changes nothing.
+    @Test func theLecturesSeenBeforeTheHistoryHadAccountsAreNotNewAgain() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            settings.set(.strings(["a", "b"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)", "damaged"]), for: RecordingsKey.baselined)
+            let (first, _) = await refreshedList(setup)
+            #expect(first.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(first.snapshot().recordings.summaries[Self.key]?.newCount == 1)
+            #expect(settings.value(RecordingsKey.acknowledged) == nil && settings.value(RecordingsKey.baselined) == nil)
+
+            settings.set(.strings(["c"]), for: RecordingsKey.acknowledged)
+            let (second, _) = await refreshedList(setup)
+            #expect(second.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+            #expect(settings.value(RecordingsKey.acknowledged) == nil)
+        }
+    }
+
+    /// `nil`: no session file, so nobody can say whose the old history is.
+    @Test(arguments: [2, nil] as [Int?]) func aHistoryThatIsNotProvablyThisAccountsIsDropped(sessionOwner: Int?) async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try sessionOwner.map { try Self.savedSession(owner: $0, setup) }
+            settings.set(.strings(["a"]), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            let (engine, recorder) = await setup.launch()
+            await engine.settleRecordings()
+            #expect(settings.value(RecordingsKey.acknowledged) == nil && settings.value(RecordingsKey.baselined) == nil)
+            setup.archive.answer(Self.key, .success([Self.lecture("a"), Self.lecture("b")]))
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.listings[Self.key]?.updatedAt != nil }
+            // A first list: all of it is seen.
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs == ["a", "b"])
+        }
+    }
+
+    @Test func aDamagedOldHistoryLosesOnlyItself() async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            settings.set(.int(3), for: RecordingsKey.acknowledged)
+            settings.set(.strings(["\(Self.key.courseCode)-\(Self.key.academicYear)"]), for: RecordingsKey.baselined)
+            settings.set(.string("damaged"), for: RecordingsKey.historyNamespace)
+            let (engine, _) = await refreshedList(setup)
+            #expect(engine.snapshot().recordings.listings[Self.key]?.seenIDs == [])
+            let name = settings.value(RecordingsKey.historyNamespace)
+            #expect(name != .string("damaged") && name != nil)
+        }
+    }
+
+    @Test(arguments: [false, true]) func aSessionDeletionThe4xAppStillOwedIsDone(isLocked: Bool) async throws {
+        try await with { setup in
+            let settings = setup.install.fakes.settings
+            setup.session.value = try Self.savedSession(owner: 1, setup)
+            setup.session.isLocked = isLocked
+            settings.set(.bool(true), for: RecordingsKey.sessionDeletionPending)
+            settings.set(.strings(["a"]), for: RecordingsKey.acknowledged)
+            let (engine, recorder) = await setup.launch()
+            await engine.settleRecordings()
+            #expect((setup.session.value == nil) != isLocked)
+            // Until the file is gone the flag stays, for 4.0.x too.
+            #expect((settings.value(RecordingsKey.sessionDeletionPending) != nil) == isLocked)
+            #expect((settings.value(RecordingsKey.sessionDiscarded) != nil) == isLocked)
+            #expect(settings.value(RecordingsKey.acknowledged) == nil)
+            #expect(await run(.refresh(courseIDs: [1], force: true), engine, recorder) == nil)
+            await until(engine, recorder) { $0.access == .needsSignIn }
+            #expect(!setup.archive.seen.contains { $0.hasPrefix("open") })
+            // A new sign-in replaces the file: nothing is owed any more.
+            setup.session.isLocked = false
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await until(engine, recorder) { $0.access == .ready }
+            await engine.settleRecordings()
+            #expect(setup.session.value != nil && settings.value(RecordingsKey.sessionDeletionPending) == nil)
+        }
+    }
+
     @Test func storedNamesNeverChange() {
+        #expect(RecordingsKey.acknowledged == "io.github.tvaccari.beepbar.recordings-acknowledged.v1")
+        #expect(RecordingsKey.baselined == "io.github.tvaccari.beepbar.recordings-baselined.v1")
+        #expect(RecordingsKey.sessionDeletionPending == "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1")
         #expect(RecordingsKey.historyDeletionPending == "io.github.tvaccari.beepbar.study-deletion-pending.v1")
         #expect(RecordingsKey.study(7) == "io.github.tvaccari.beepbar.recordings-study.v1.7")
         #expect(RecordingsKey.added(7) == "io.github.tvaccari.beepbar.recordings-manual.v1.7")

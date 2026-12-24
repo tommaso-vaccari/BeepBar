@@ -157,6 +157,9 @@ struct EngineRecordingsTests {
         private let lock = NSLock()
         private var data: Data?
         private var refusesDeletion = false
+        private var refusesRead = false
+        /// A disk error: nothing can be read for now.
+        var isUnreadable: Bool { get { lock.withLock { refusesRead } } set { lock.withLock { refusesRead = newValue } } }
         private var hold: DispatchSemaphore?
         /// The next read waits for `signal`, on the reader's own queue.
         func holdNextRead(_ gate: DispatchSemaphore) { lock.withLock { hold = gate } }
@@ -193,7 +196,10 @@ struct EngineRecordingsTests {
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.read() }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
+                session: .init(load: {
+                    if session.isUnreadable { throw CocoaError(.fileReadUnknown) }
+                    return session.read()
+                }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }

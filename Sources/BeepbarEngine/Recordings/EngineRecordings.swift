@@ -60,6 +60,7 @@ struct RecordingsRuntime {
     var published = 0
     /// The lesson whose link was asked for while a lecture was being opened, which goes first.
     var pendingLink: String?
+    var audio = EnhancedAudioRuntime()
     /// Refreshes of that kind in a row that Polimi did not answer.
     var unanswered = 0
     /// The network is being asked whether an automatic refresh may go on.
@@ -83,11 +84,14 @@ extension BeepbarEngine {
         guard platform.recordings != nil else { return }
         defer {
             state.recordings.isEnabled = areRecordingsOn
+            state.recordings.enhancedAudio = enhancedAudioChoice
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
         guard identity != recordingsRuntime.identity else { return }
         stopRecordingsWork()
+        stopAudio()
+        recordingsRuntime.audio.failed = []
         state.recordings = RecordingsSnapshot()
         recordingsRuntime.playback = nil
         recordingsRuntime.checkpoints.forget() // never written for another account
@@ -174,6 +178,7 @@ extension BeepbarEngine {
         await recordingsRuntime.retired?.value
         await recordingsRuntime.closing?.value
         _ = await recordingsRuntime.legacyHistory?.isOwners.value
+        await recordingsRuntime.audio.stopping?.value
         // One write can ask for another: what is done is also seen.
         var last: Task<Void, Never>?
         while let write = recordingsRuntime.writes, write != last {
@@ -337,6 +342,7 @@ extension BeepbarEngine {
         case .findLink(let id): return findLink(id)
         case .play(let id, let courseID): return play(id, courseID: courseID)
         case .report(let kind, let stream, let position, let duration): _ = report(kind, streamID: stream, position: position, duration: duration)
+        case .setAudio(let kind): return setAudio(kind)
         case .playbackFailed(let cause, let stream, let position): return playbackFailed(cause, streamID: stream, position: position)
         }
         return CourseOutcome()
@@ -349,6 +355,9 @@ extension BeepbarEngine {
         guard current.account.state != .notConnected else { return .notSignedIn }
         switch command {
         // Said at the call: the host asks for the sign-in then.
+        case .setAudio(let kind):
+            guard let audio = current.recordings.enhancedAudio, kind.map(audio.kinds.contains) ?? true else { return .unsupported }
+            return nil
         case .play(let id, _), .findLink(let id): return current.recordings.refusal(ofLesson: id)
         default: break
         }

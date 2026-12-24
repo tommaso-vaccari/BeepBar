@@ -1,0 +1,449 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+using System.Xml.Linq;
+using BeepBar.App;
+using BeepBar.Core.Interop;
+using Microsoft.Extensions.Time.Testing;
+
+namespace BeepBar.Tests;
+
+/// <summary>The page of a lecture: what it says, what the player is told and what the engine hears of it.</summary>
+public sealed class LectureSessionTests : IDisposable
+{
+    private sealed class FakePlayer : ILecturePlayer
+    {
+        public event Action<LectureSignal>? Signalled;
+        public event Action<PlaybackFailure>? Failed;
+        public readonly List<string> Did = [];
+        public double Position { get; set; }
+        public double Duration { get; set; }
+        public bool IsMuted { get; set; }
+        public double Fastest = 4;
+        public bool Supports(double speed) => speed <= Fastest;
+        public void Load(Uri stream, double startAt, double speed, bool plays, bool shows, string title, string course) =>
+            Did.Add(FormattableString.Invariant($"load {stream.AbsolutePath} {startAt} {speed} {(plays ? "plays" : "waits")} {title} {course}"));
+        public void Play() => Did.Add("play");
+        public void Pause() => Did.Add("pause");
+        public void Seek(double position) { Position = position; Did.Add(FormattableString.Invariant($"seek {position}")); }
+        public void SetSpeed(double speed) => Did.Add(FormattableString.Invariant($"speed {speed}"));
+        public void Unload() => Did.Add("unload");
+        public void Say(LectureSignal signal, double? at = null) { Position = at ?? Position; Signalled?.Invoke(signal); }
+        public void Break(PlaybackFailure cause) => Failed?.Invoke(cause);
+    }
+
+    private static readonly Dictionary<string, string> Texts =
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Resources.it.resw")).Root!.Elements("data")
+            .ToDictionary(data => (string)data.Attribute("name")!, data => data.Element("value")!.Value);
+
+    private readonly Dictionary<(int Model, long Argument), string> _documents = Documents();
+    private readonly List<LecturePage> _drawn = [];
+    private readonly List<LectureClock> _ticks = [];
+    private readonly List<ShellPage> _went = [];
+    private readonly List<string> _asked = [], _browsed = [];
+    private readonly FakePlayer _player = new() { Duration = 5760 };
+    private readonly FakeTimeProvider _time = new();
+    private readonly FakeDispatcher _ui = new();
+    private readonly Engine _engine;
+    private readonly LectureSession _session;
+    private PlayerPreferences _chosen = new(1.5);
+    private int _answer = Status.Ok;
+
+    public LectureSessionTests()
+    {
+        _engine = Engine.Create(new FixtureNative(_documents)
+        {
+            Folders = (name, arguments) => { _asked.Add(string.Create(CultureInfo.InvariantCulture, $"{name} {string.Join(' ', arguments.Select(each => Convert.ToString(each, CultureInfo.InvariantCulture)))}").TrimEnd()); return _answer; },
+        }, _ui, new ParityClock(), "{}", out _)!;
+        _session = new LectureSession(() => _engine, new LectureBuilder(new EngineText(key => Texts[key], CultureInfo.GetCultureInfo("it-IT"), new ParityClock())), _player,
+            new LectureHost { Go = _went.Add, OpenBrowser = _browsed.Add, Read = () => _chosen, Save = chosen => _chosen = chosen }, _time, _ui);
+    }
+
+    public void Dispose() => _engine.Dispose();
+
+    private static Dictionary<(int, long), string> Documents()
+    {
+        using var json = typeof(LectureSessionTests).Assembly.GetManifestResourceStream("BeepBar.Harness.Fixtures.json")!;
+        return new ParityFixtures(json).Documents("WinLecture");
+    }
+
+    private LecturePage Shown => _drawn[^1];
+    private void Open(string id = "l101-15", long course = 101) => _session.Open(id, course, _drawn.Add, _ticks.Add);
+
+    private void Edit(int model, long argument, Action<JsonNode> change)
+    {
+        var document = JsonNode.Parse(_documents[(model, argument)])!;
+        change(document);
+        _documents[(model, argument)] = document.ToJsonString();
+    }
+
+    private void Playback(string? phase, int stream = 1, double? startAt = 3571, string? problem = null, string? browser = null)
+    {
+        Edit(Model.Playback, 0, model => model["playback"] = phase is null ? null : new JsonObject
+        {
+            ["streamId"] = stream, ["lessonId"] = "l101-15", ["courseId"] = 101, ["title"] = "Gradient descent and momentum", ["phase"] = phase,
+            ["streamUrl"] = phase == "ready" ? $"https://stream.example.invalid/{stream}.m3u8" : null, ["startAt"] = startAt, ["duration"] = 5760, ["browserUrl"] = browser, ["problem"] = problem,
+        });
+        _session.Published(EngineEventKind.Recordings);
+    }
+
+    private void Access(string access, string? problem = null)
+    {
+        Edit(Model.Settings, 0, model => model["recordings"] = new JsonObject { ["isEnabled"] = true, ["access"] = access, ["signInProblem"] = problem });
+        _session.Published(EngineEventKind.Settings);
+    }
+
+    /// <summary>The lecture plays from the place where it was left.</summary>
+    private void OpenAndPlay()
+    {
+        Open();
+        _player.Say(LectureSignal.Opened, 0);
+        _player.Say(LectureSignal.Playing, 3571);
+        _asked.Clear();
+        _player.Did.Clear();
+    }
+
+    // ----- What it says -----
+
+    [Fact]
+    public void The_page_says_what_the_board_says()
+    {
+        Open();
+        Assert.Equal(("NAML › Lezione 15", "gio 29 ott", "Lezione 15 · Gradient descent and momentum", "NAML", "gio 29 ott · 1 h 36 · 36 min rimasti"),
+            (Shown.Title, Shown.Day, Shown.Name, Shown.Course, Shown.Meta));
+        Assert.Equal((false, true, null, "NAML · 10 da guardare"), (Shown.IsDone, Shown.CanCheck, Shown.Notice, Shown.UpcomingNote));
+        Assert.Equal(["l101-16", "l101-17", "l101-18", "l101-19", "l101-20", "l101-21", "l101-22", "l101-23", "l101-24"], Shown.Upcoming.Select(row => row.Id));
+        Assert.Equal(("16 · Adam and adaptive methods", "Lezione 16 · Adam and adaptive methods", "mar 3 nov", "1 h 37"), (Shown.Next!.Title, Shown.Next.Name, Shown.Next.Detail, Shown.Next.Amount));
+        Assert.Equal(("Nuova · mar 1 dic", true), (Shown.Upcoming[^1].Detail, Shown.Upcoming[^1].IsNew));
+    }
+
+    [Fact]
+    public void The_last_lesson_has_nothing_after_it()
+    {
+        Open("l101-24");
+        Assert.Empty(Shown.Upcoming);
+        Assert.Null(Shown.Next);
+        _session.Next();
+        Assert.Empty(_went);
+    }
+
+    [Fact]
+    public void A_lesson_added_by_its_link_needs_no_course()
+    {
+        Edit(Model.Watchlist, 0, model => model["lessons"] = new JsonArray(new JsonObject
+        {
+            ["lesson"] = new JsonObject
+            {
+                ["id"] = "webex-1", ["courseId"] = 0, ["number"] = null, ["title"] = "Seminario", ["kind"] = "", ["date"] = "2026-11-28T09:00:00Z", ["minutes"] = 72, ["fraction"] = 0,
+                ["isDone"] = false, ["isNew"] = false, ["checkboxVisible"] = true, ["checkboxEnabled"] = true, ["inWatchlist"] = true, ["progress"] = null,
+            },
+            ["courseId"] = null, ["courseName"] = "", ["group"] = "added", ["addedAt"] = null, ["isUnavailable"] = false, ["canLeave"] = false,
+        }));
+        Open("webex-1", 0);
+        Assert.Equal(("Seminario", "Seminario", "sab 28 nov · 1 h 12 · Da guardare", false), (Shown.Title, Shown.Name, Shown.Meta, Shown.CanWatch));
+        Assert.Equal("PlaybackOpen webex-1 0", _asked[0]);
+    }
+
+    [Theory]
+    [InlineData(0, "0:00")]
+    [InlineData(59.9, "0:59")]
+    [InlineData(3571, "59:31")]
+    [InlineData(5760, "1:36:00")]
+    public void Time_is_short(double seconds, string says) => Assert.Equal(says, LectureClock.Time(seconds));
+
+    // ----- The stream -----
+
+    [Fact]
+    public void The_player_gets_the_stream_and_the_place()
+    {
+        Playback("opening", startAt: null);
+        Open();
+        Assert.Equal("PlaybackOpen l101-15 101", Assert.Single(_asked));
+        Assert.Empty(_player.Did);
+        Assert.True(_session.Clock.IsLoading);
+        Playback("ready", stream: 2);
+        Assert.Equal("load /2.m3u8 3571 1.5 plays Lezione 15 · Gradient descent and momentum NAML", Assert.Single(_player.Did));
+        Assert.Equal((3571, 5760), (_session.Clock.Position, _session.Clock.Duration)); // before the player is there
+        _session.Published(EngineEventKind.Recordings);
+        Assert.Single(_player.Did); // the same stream is not loaded again
+    }
+
+    [Fact]
+    public void The_place_is_kept_until_the_player_is_there()
+    {
+        Open();
+        _asked.Clear();
+        _player.Say(LectureSignal.Playing, 0);
+        Assert.Equal("PlaybackReport 1 0 -1 5760", Assert.Single(_asked));
+        Assert.Equal(3571, _session.Clock.Position);
+        _time.Advance(LectureSession.ReportInterval);
+        _player.Say(LectureSignal.Ticked, 3572);
+        Assert.Equal("PlaybackReport 1 0 3572 5760", _asked[^1]);
+    }
+
+    [Fact]
+    public void The_engine_hears_where_it_is_every_few_seconds()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ticked, 3572);
+        Assert.Empty(_asked);
+        Assert.Equal(3572, _ticks[^1].Position);
+        _time.Advance(LectureSession.ReportInterval);
+        _player.Say(LectureSignal.Ticked, 3577);
+        Assert.Equal("PlaybackReport 1 0 3577 5760", Assert.Single(_asked));
+        _player.Say(LectureSignal.Paused, 3578);
+        Assert.Equal("PlaybackReport 1 1 3578 5760", _asked[^1]);
+    }
+
+    [Fact]
+    public void Leaving_the_page_ends_the_lecture()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ticked, 3600);
+        _session.Close();
+        Assert.Equal("PlaybackReport 1 2 3600 5760", Assert.Single(_asked));
+        Assert.Equal("unload", Assert.Single(_player.Did));
+        _player.Say(LectureSignal.Playing); // late
+        _session.Close();
+        Assert.Single(_asked);
+    }
+
+    [Fact]
+    public void Leaving_before_the_stream_comes_ends_the_search()
+    {
+        Playback("opening", startAt: null);
+        Open();
+        _asked.Clear();
+        _session.Close();
+        Assert.Equal("PlaybackReport 1 2 -1 5760", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void A_stream_that_breaks_goes_on_with_a_fresh_one()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ticked, 3700);
+        _player.Break(PlaybackFailure.Recoverable);
+        Assert.Equal("PlaybackFailed 1 1 3700", Assert.Single(_asked));
+        Playback("recovering");
+        Assert.True(_session.Clock.IsLoading);
+        Assert.Empty(_player.Did); // the picture stays where it stopped
+        Playback("ready", stream: 2, startAt: 3700);
+        Assert.StartsWith("load /2.m3u8 3700 1.5 plays", Assert.Single(_player.Did));
+        _asked.Clear();
+        _player.Say(LectureSignal.Paused, 0); // what a player says while it opens
+        Assert.Empty(_asked);
+        _player.Break(PlaybackFailure.Recoverable);
+        Assert.Equal("PlaybackFailed 2 1 3700", Assert.Single(_asked)); // not the 0 where the new player stands
+    }
+
+    [Fact]
+    public void A_paused_lecture_does_not_start_by_itself()
+    {
+        OpenAndPlay();
+        _session.PlayOrPause();
+        _player.Say(LectureSignal.Paused, 3700);
+        _player.Break(PlaybackFailure.Recoverable);
+        _player.Did.Clear();
+        Playback("ready", stream: 2, startAt: 3700);
+        Assert.Contains(" waits ", Assert.Single(_player.Did));
+    }
+
+    [Fact]
+    public void It_can_be_paused_while_it_opens()
+    {
+        Playback("opening", startAt: null);
+        Open();
+        _session.PlayOrPause();
+        Playback("ready");
+        Assert.Contains(" waits ", Assert.Single(_player.Did));
+        _session.PlayOrPause();
+        Assert.Equal("play", _player.Did[^1]);
+    }
+
+    [Fact]
+    public void A_stream_that_never_played_has_no_place()
+    {
+        Playback("ready", startAt: null);
+        Open();
+        _asked.Clear();
+        _player.Break(PlaybackFailure.Unknown);
+        Assert.Equal("PlaybackFailed 1 0 -1", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Waiting_too_long_is_a_dead_stream()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Waiting, 3580);
+        _player.Say(LectureSignal.Playing, 3580);
+        _time.Advance(LectureSession.StallThreshold);
+        _ui.Pump();
+        Assert.DoesNotContain(_asked, each => each.StartsWith("PlaybackFailed", StringComparison.Ordinal));
+        _player.Say(LectureSignal.Waiting, 3590);
+        Assert.True(_session.Clock.IsLoading);
+        _time.Advance(LectureSession.StallThreshold);
+        _ui.Pump();
+        Assert.Equal("PlaybackFailed 1 1 3590", _asked[^1]);
+    }
+
+    [Fact]
+    public void After_a_long_pause_the_address_is_old()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Paused, 3600);
+        _asked.Clear();
+        _session.PlayOrPause();
+        Assert.Equal("play", _player.Did[^1]);
+        _player.Say(LectureSignal.Playing);
+        _player.Say(LectureSignal.Paused, 3700);
+        _time.Advance(LectureSession.StaleAfterPause);
+        _asked.Clear();
+        _player.Did.Clear();
+        _session.PlayOrPause();
+        Assert.Equal("PlaybackFailed 1 3 3700", Assert.Single(_asked));
+        Assert.Empty(_player.Did);
+        Playback("ready", stream: 2, startAt: 3700);
+        Assert.Contains(" plays ", Assert.Single(_player.Did));
+    }
+
+    [Fact]
+    public void Signing_out_takes_the_lecture_away()
+    {
+        OpenAndPlay();
+        Playback(null);
+        Assert.Equal("unload", Assert.Single(_player.Did));
+        Assert.Equal(new LectureNotice("La riproduzione è ferma.", "Riproduci", LectureAction.Play), Shown.Notice);
+        _session.Act();
+        Assert.Equal("PlaybackOpen l101-15 101", _asked[^1]);
+    }
+
+    // ----- What goes wrong -----
+
+    [Fact]
+    public void Without_a_sign_in_it_asks_for_one_and_then_plays()
+    {
+        Access("needsSignIn");
+        Playback(null);
+        _answer = Status.State;
+        Open();
+        Assert.Equal(new LectureNotice("Accedi con Polimi per riprodurre questa lezione.", "Accedi con Polimi", LectureAction.SignIn), Shown.Notice);
+        _answer = Status.Ok;
+        _session.Act();
+        Assert.Equal("RecordingsSignIn", _asked[^1]);
+        Access("signingIn");
+        Assert.Equal((true, null), (Shown.Notice!.IsBusy, Shown.Notice.Button));
+        Access("needsSignIn", "Il Politecnico non risponde.");
+        Assert.Equal("Il Politecnico non risponde.", Shown.Notice.Text);
+        _asked.Clear();
+        Access("ready");
+        Assert.Equal("PlaybackOpen l101-15 101", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void A_lecture_that_stopped_can_be_tried_again()
+    {
+        OpenAndPlay();
+        Playback("stopped", problem: "Webex non risponde.");
+        Assert.Equal(new LectureNotice("Webex non risponde.", "Riprova", LectureAction.Play), Shown.Notice);
+        _session.Act();
+        Assert.Equal("PlaybackOpen l101-15 101", _asked[^1]);
+    }
+
+    [Fact]
+    public void What_only_webex_can_play_opens_in_the_browser()
+    {
+        OpenAndPlay();
+        Playback("browser", problem: "Non si riproduce qui.", browser: "https://politecnicomilano.webex.com/x");
+        Assert.Equal(new LectureNotice("Non si riproduce qui.", "Apri nel browser", LectureAction.Browser), Shown.Notice);
+        Assert.Equal("unload", Assert.Single(_player.Did));
+        _session.Act();
+        Assert.Equal("https://politecnicomilano.webex.com/x", Assert.Single(_browsed));
+    }
+
+    [Fact]
+    public void An_address_that_is_not_of_the_web_is_not_opened()
+    {
+        Edit(Model.Playback, 0, model => model["playback"]!["streamUrl"] = "file:///C:/Windows/win.ini");
+        Open();
+        Assert.Empty(_player.Did);
+        Assert.StartsWith("PlaybackFailed 1 2", _asked[^1]);
+    }
+
+    // ----- The controls -----
+
+    [Fact]
+    public void Skips_stay_inside_the_lecture()
+    {
+        Open();
+        _session.Skip(10); // nothing is open yet
+        Assert.Single(_player.Did);
+        OpenAndPlay();
+        _session.Skip(-PlayerPreferences.SkipSeconds);
+        _session.Seek(5755);
+        _session.Skip(PlayerPreferences.SkipSeconds);
+        _session.Seek(-3);
+        Assert.Equal(["seek 3561", "seek 5755", "seek 5760", "seek 0"], _player.Did);
+        Assert.Equal(["PlaybackReport 1 0 3561 5760", "PlaybackReport 1 0 5755 5760", "PlaybackReport 1 0 5760 5760", "PlaybackReport 1 0 0 5760"], _asked);
+    }
+
+    [Fact]
+    public void A_place_chosen_before_the_old_one_is_reported()
+    {
+        Open();
+        _player.Say(LectureSignal.Opened, 0);
+        _session.Seek(100);
+        _asked.Clear();
+        _player.Say(LectureSignal.Playing, 100);
+        Assert.Equal("PlaybackReport 1 0 100 5760", Assert.Single(_asked));
+    }
+
+    [Fact]
+    public void Play_at_the_end_starts_again()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Ended, 5760);
+        Assert.Equal("PlaybackReport 1 1 5760 5760", _asked[^1]);
+        _session.PlayOrPause();
+        Assert.Equal(["seek 0", "play"], _player.Did);
+    }
+
+    [Fact]
+    public void The_speed_is_kept_for_the_next_lecture()
+    {
+        OpenAndPlay();
+        _player.Fastest = 2;
+        Assert.Equal(2, _session.Speeds.Last());
+        _session.Step(1);
+        Assert.Equal((1.75, 1.75), (_chosen.Speed, _ticks[^1].Speed));
+        _session.SetSpeed(2);
+        _session.Step(1); // the stream goes no faster
+        _session.SetSpeed(7);
+        Assert.Equal(2, _chosen.Speed);
+        Assert.Equal(["speed 1.75", "speed 2"], _player.Did);
+    }
+
+    [Fact]
+    public void The_buttons_ask_the_engine()
+    {
+        OpenAndPlay();
+        bool wasIn = Shown.InWatchlist;
+        _session.MarkDone();
+        _session.Watch();
+        _session.Tick(Shown.Next!);
+        Assert.Equal(["RecordingsSetDone l101-15 True False", $"RecordingsSetWatchlisted l101-15 101 {!wasIn}", "RecordingsSetDone l101-16 True False"], _asked);
+        Assert.Null(Shown.Problem);
+        _answer = Status.Busy;
+        _session.MarkDone();
+        Assert.Equal("Impossibile salvare lo stato della lezione. Riprova.", Shown.Problem);
+        _session.Next();
+        Assert.Equal(ShellPage.Lesson("l101-16", 101), Assert.Single(_went));
+    }
+
+    [Fact]
+    public void The_sound_can_be_turned_off()
+    {
+        OpenAndPlay();
+        _session.ToggleMute();
+        Assert.True(_player.IsMuted && _ticks[^1].IsMuted);
+    }
+}

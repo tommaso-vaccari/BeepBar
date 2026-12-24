@@ -518,7 +518,7 @@
           {"id": "l101-12", "courseId": 101, "number": 12, "title": "Convexity", "kind": "Lezione", "date": "2026-10-20T08:15:00Z", "minutes": 93, "fraction": 1, "isDone": true, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
           {"id": "l101-13", "courseId": 101, "number": 13, "title": "Least squares and normal equations", "kind": "Lezione", "date": "2026-10-22T08:15:00Z", "minutes": 94, "fraction": 1, "isDone": true, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
           {"id": "l101-14", "courseId": 101, "number": 14, "title": "Line search", "kind": "Lezione", "date": "2026-10-27T08:15:00Z", "minutes": 95, "fraction": 1, "isDone": true, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
-          {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and momentum", "kind": "Lezione", "date": "2026-10-29T08:15:00Z", "minutes": 94, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": 0.62},
+          {"id": "l101-15", "courseId": 101, "number": 15, "title": "Gradient descent and momentum", "kind": "Lezione", "date": "2026-10-29T08:15:00Z", "minutes": 96, "fraction": 0.62, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": 0.62},
           {"id": "l101-16", "courseId": 101, "number": 16, "title": "Adam and adaptive methods", "kind": "Lezione", "date": "2026-11-03T08:15:00Z", "minutes": 97, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
           {"id": "l101-17", "courseId": 101, "number": 17, "title": "Stochastic gradient descent", "kind": "Lezione", "date": "2026-11-05T08:15:00Z", "minutes": 98, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
           {"id": "l101-18", "courseId": 101, "number": 18, "title": "Neural networks", "kind": "Lezione", "date": "2026-11-10T08:15:00Z", "minutes": 90, "fraction": 0, "isDone": false, "isNew": false, "checkboxVisible": true, "checkboxEnabled": true, "inWatchlist": false, "progress": null},
@@ -548,6 +548,10 @@
           {"id": "excluded1", "path": "Slide/Lecture 01 - Introduction.pdf", "name": "Lecture 01 - Introduction.pdf", "folder": "Slide", "extension": "pdf", "iconKey": "pdf", "modified": "2026-10-02T07:00:00Z", "bytes": 0, "state": "excluded", "updatedOnMoodle": false, "isLocallyModified": false}
         ]
       }
+    },
+    "WinLecture": {
+      "like": "WinCourse",
+      "playback": {"playback": {"streamId": 1, "lessonId": "l101-15", "courseId": 101, "title": "Gradient descent and momentum", "phase": "ready", "streamUrl": "https://stream.example.invalid/l101-15.m3u8", "startAt": 3571, "duration": 5760, "browserUrl": null, "problem": null}}
     },
     "WinWatchlist": {
       "watchlist": {"lessons": [

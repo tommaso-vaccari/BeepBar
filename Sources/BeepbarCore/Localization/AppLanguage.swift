@@ -47,7 +47,7 @@ public enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 
 /// "1 file" / "3 files". Italian often needs no branch ("file" is invariable), English does.
 public func englishCount(_ count: Int, _ one: String, _ many: String) -> String {
-    "\(count) \(count <= 1 ? one : many)"
+    "\(count) \(count == 1 ? one : many)"
 }
 
 /// "1 registrazione" / "3 registrazioni": the Italian counterpart of `englishCount`, for the

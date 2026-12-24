@@ -6,8 +6,9 @@ using BeepBar.Core.Interop.Contract;
 namespace BeepBar.App;
 
 /// <summary>
-/// Hands the engine's pending notifications to Windows, in order, and acknowledges what Windows took. The first that is
-/// refused stays pending with those after it: the end of the next sync tries again. UI thread only, like the engine.
+/// Hands the engine's pending notifications to Windows, in order, and acknowledges each one that Windows took. It reads
+/// again before each: a sync that starts, for example, takes away those not shown yet. The first that is refused stays
+/// pending with those after it: the end of the next sync tries again. UI thread only, like the engine.
 /// </summary>
 /// <param name="show">True when Windows took the item. Runs elsewhere: one costs about 4 ms.</param>
 internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItemsItem, Task<bool>> show)
@@ -37,25 +38,19 @@ internal sealed class NotificationDelivery(Engine engine, Func<NotificationsItem
     {
         while (_again && !_stopped)
         {
-            _again = false;
-            bool owed = false;
-            foreach (var item in Pending())
+            // Shown before: the engine did not carry out the acknowledgement (it waits for a sync to end), or not yet.
+            if (Pending().Any(item => item.Id <= _accepted)) engine.AcknowledgeNotifications(_accepted);
+            while (!_stopped && Pending().FirstOrDefault(item => item.Id > _accepted) is { } next && await show(next))
             {
-                if (_stopped) break;
-                // Shown before: the engine did not carry out the acknowledgement (it waits for a sync to end), or not yet.
-                if (item.Id > _accepted)
-                {
-                    if (!await show(item)) break;
-                    _accepted = item.Id;
-                }
-                owed = true;
+                // One by one: an item that the engine took away in the meantime counts as shown only by its own id.
+                engine.AcknowledgeNotifications(_accepted = next.Id);
             }
-            if (owed) engine.AcknowledgeNotifications(_accepted);
         }
     }
 
     private NotificationsItemsItem[] Pending()
     {
+        _again = false;
         try { return engine.Read<NotificationsModel>(0, out var model) == Status.Ok ? model!.Items : []; }
         catch (JsonException error) { Debug.WriteLine(error); return []; }
     }

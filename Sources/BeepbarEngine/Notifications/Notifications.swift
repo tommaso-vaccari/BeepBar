@@ -184,6 +184,7 @@ extension BeepbarEngine {
             siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {
             let dropped = state.notifications.items.removeFirst()
+            unshownExcluded.formUnion(Self.excludedKeys(of: dropped))
             platform.log.log(.warning, "notification \(dropped.id) dropped at the cap of \(Self.notificationCap)")
         }
         persistNotifications()
@@ -224,7 +225,11 @@ extension BeepbarEngine {
             enqueueNotification(.newMaterials, count: progress.added)
             queued = true
         }
-        let updates = progress.excludedUpdates
+        // One item per file revision: not one already pending, nor one that was not shown this session.
+        let queuedOrUnshown = unshownExcluded.union(state.notifications.items.flatMap(Self.excludedKeys(of:)))
+        let updates = progress.excludedUpdates.filter {
+            !queuedOrUnshown.contains(Self.excludedKey($0, siteID: courseSite.id, rootID: state.settings.rootID))
+        }
         if !updates.isEmpty {
             let fingerprint = updates.map { "\($0.remoteID):\($0.revision)" }.sorted().joined(separator: "|")
             if deduplication.shouldNotify(condition: "excludedUpdates", fingerprint: fingerprint, now: now) {
@@ -245,12 +250,35 @@ extension BeepbarEngine {
     /// Drops every pending item and its payload: an account was retired, or the switch went off. `lastID`
     /// stays, so an id is never reused.
     func purgeNotifications() {
+        unshownExcluded = []
         guard !state.notifications.items.isEmpty else { return }
         state.notifications.items = []
         persistNotifications()
     }
 
+    private static func excludedKey(_ update: ExcludedUpdate, siteID: String?, rootID: UUID?) -> String {
+        "\(siteID ?? "")|\(rootID?.uuidString ?? "")|\(update.remoteID):\(update.revision)"
+    }
+
+    private static func excludedKeys(of item: EngineNotificationItem) -> [String] {
+        item.excluded.map { excludedKey($0, siteID: item.siteID, rootID: item.rootID) }
+    }
+
     // MARK: Acknowledgement
+
+    /// `.discardNotification`: the host could not show the item (4.0.x dropped what macOS refused, and
+    /// recorded nothing for it). Its excluded updates stay unrecorded, so they stay on the course page and
+    /// a later session reports them again; its deduplication record is forgotten. Idempotent.
+    func discardNotification(id: Int64) -> CourseOutcome {
+        guard id > 0, id <= state.notifications.lastID else { return .rejected(.invalidArgument) }
+        guard let index = state.notifications.items.firstIndex(where: { $0.id == id }) else { return CourseOutcome() }
+        let item = state.notifications.items.remove(at: index)
+        unshownExcluded.formUnion(Self.excludedKeys(of: item))
+        // New materials have no record.
+        if item.kind != .newMaterials { deduplication.resolve(condition: item.kind.rawValue) }
+        persistNotifications()
+        return CourseOutcome()
+    }
 
     private enum ExcludedRecording { case recorded, busy, failed }
 

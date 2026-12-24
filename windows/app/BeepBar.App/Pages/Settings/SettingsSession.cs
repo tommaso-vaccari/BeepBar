@@ -243,21 +243,22 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
     {
         if (_shown?.Colours?.FirstOrDefault(each => each.Id == course) is not { } shown || shown.Hue == hue) return;
         engine()?.SetCourseColor(course, hue);
-        Refresh();
     }
 
-    public void ResetColours()
+    public void ResetColours() => engine()?.ResetCourseColors();
+
+    // A menu can stay open while its course is turned off.
+    public void ShowExcluded(long course)
     {
-        engine()?.ResetCourseColors();
-        Refresh();
+        if (IsSynced(course)) host.ShowExcluded(course);
     }
-
-    public void ShowExcluded(long course) => host.ShowExcluded(course);
 
     public void Organize(long course)
     {
-        if (_shown?.Sync?.CanOrganize == true) host.Organize(course);
+        if (_shown?.Sync?.CanOrganize == true && IsSynced(course)) host.Organize(course);
     }
+
+    private bool IsSynced(long course) => _shown?.Sync?.Synced.Any(each => each.Id == course) == true;
 
     private static Values<SettingsCourse> Synced(CoursesModel? courses) =>
         new((courses?.Courses ?? []).Where(course => course.IsEnabled).Select(course => new SettingsCourse(course.Id, course.ShortName, course.DisplayName, course.HueIndex)));
@@ -331,7 +332,8 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
             : text.IsToday(at) ? text.Format("last_sync_today_at_7f54b7", text.Clock(at))
             : text.Format("last_sync_on_at_594099", text.ShortDay(text.Local(at).DateTime), text.Clock(at));
         var courseList = Synced(courses);
-        string? waits = _phase is SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling ? "stop_syncing_before_changing_folders_45263a"
+        string? waits = Read<OrganizeModel>()?.Sheet?.Step == OrganizeSheetStep.Moving ? "wait_for_the_folder_move_to_finish_4020c4"
+            : _phase is SyncStatusPhase.Checking or SyncStatusPhase.Syncing or SyncStatusPhase.Cancelling ? "stop_syncing_before_changing_folders_45263a"
             : synced == 0 ? "choose_a_course_to_sync_first_2b34a4"
             : settings?.RootPath is not { Length: > 0 } ? "choose_the_materials_folder_in_general_first_2174d7"
             : courses is { IsLoading: false, RecoveryBlocked: false, RenamingCourseId: null, Freshness: CoursesFreshness.Current } ? null : "wait_for_a_current_course_list_and_for_local_rec_5d9539";

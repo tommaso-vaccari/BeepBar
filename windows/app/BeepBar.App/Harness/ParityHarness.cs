@@ -184,7 +184,7 @@ internal static partial class ParityHarness
             SetTheme = theme => { options = options with { Theme = theme }; view!.ShowTheme(theme); },
             SetPalette = chosen => { options = options with { Palette = chosen }; Look.Use(chosen, options.Custom); view!.Recolour(); },
             SaveCustom = custom => { options = options with { Custom = custom, Palette = Palette.Custom }; Look.Use(Palette.Custom, custom); view!.Recolour(); },
-            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, ShowExcluded = id => { session.Go(ShellPage.Course(id)); course.ShowExcluded(); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
+            ShowFolder = () => { }, OpenWindowsStartup = () => { }, SignIn = _ => { }, ShowExcluded = id => { course.ShowExcluded(id); session.Go(ShellPage.Course(id)); }, Organize = id => { session.Go(ShellPage.Course(id)); organize.Open(id, restore: false); }, PickFolder = () => Task.FromResult<string?>(null), NotificationsBlocked = () => Task.FromResult(false), OpenWindowsNotifications = () => { },
             Updates = () => updates, CheckForUpdates = () => updates = updates with { LastCheck = context.Time.GetUtcNow() }, SetAutomaticUpdates = isOn => updates = updates with { IsAutomatic = isOn },
         }, @"C:\Users\studente");
         settings.Show(tab);
@@ -232,7 +232,7 @@ internal static partial class ParityHarness
             : menu is not null || question is not null ? new CourseMenuCheck(view, session, menus, context, opened).RunAsync()
             : sheet ? new OrganizeCheck(view, organize, modules, context).RunAsync()
             : tab == SettingsTab.Account ? SignInCheck.RunAsync(context.Text)
-            : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }).RunAsync()
+            : page?.Kind == ShellPageKind.Settings ? new SettingsCheck(view, session, settings, () => options, panel => options = options with { Panel = panel }, context).RunAsync()
             : page?.Kind == ShellPageKind.Course ? new CourseCheck(view, session, course, context, opened).RunAsync()
             : page is null ? new HomeCheck(view, session, home, context, layout).RunAsync() : new NewsCheck(view, session, news, context).RunAsync();
         // Mica is not in a capture.

@@ -215,9 +215,29 @@ public sealed class CourseSessionTests : IDisposable
     {
         var session = Session();
         session.Show(FileFilter.New);
-        session.ShowExcluded();
-        session.ShowExcluded();
+        session.ShowExcluded(session.Id);
+        session.ShowExcluded(session.Id);
         Assert.Equal((2, FileFilter.All), (Shown.Excluded.Count, Shown.Choices.Files));
+    }
+
+    [Fact]
+    public void They_can_be_asked_for_before_the_page_opens()
+    {
+        var session = Session();
+        long id = session.Id;
+        void Open() => session.Open(id, page => { });
+        session.Close();
+        session.ShowExcluded(id);
+        Open();
+        Assert.Equal(2, session.Shown!.Excluded.Count);
+        session.Close();
+        Open();
+        Assert.Empty(session.Shown!.Excluded); // asked for once
+        session.Close();
+        session.ShowExcluded(id + 1);
+        Open();
+        session.Close();
+        Assert.False(session.Shown?.Choices.Excluded ?? false);
     }
 
     [Fact]

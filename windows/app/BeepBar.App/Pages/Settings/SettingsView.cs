@@ -166,12 +166,39 @@ internal sealed partial class SettingsView : UserControl
         Offer(sync);
         _follow += page => Offer(page.Sync!);
         Card("course_list_12b9de", sync.Courses, refresh, live: page => page.Sync!.Courses);
-        var excluded = OfCourses("show_8f0232", "settings.sync.excluded", page => page.Sync!.Synced.Count > 0, page => page.Sync!.Excluded, _session.ShowExcluded);
+        var excluded = OfCourses("excluded_files_88dc31", "show_8f0232", "settings.sync.excluded", page => page.Sync!.Synced.Count > 0, page => page.Sync!.Excluded, _session.ShowExcluded);
         Card("excluded_files_88dc31", sync.Excluded, excluded, live: page => page.Sync!.Excluded);
-        var organize = OfCourses("organize_f7ee6b", "settings.sync.organize", page => page.Sync!.CanOrganize, page => page.Sync!.Organize, _session.Organize);
+        var organize = OfCourses("folder_organization_3fda36", "organize_f7ee6b", "settings.sync.organize", page => page.Sync!.CanOrganize, page => page.Sync!.Organize, _session.Organize);
         Card("folder_organization_3fda36", sync.Organize, organize, live: page => page.Sync!.Organize);
 
         static int Chosen(SettingsPage page) => Array.FindIndex(Intervals, choice => choice.Minutes == page.Sync?.Minutes);
+    }
+
+    /// <summary>A button with the synced courses, as they are when it opens.</summary>
+    private Button OfCourses(string row, string key, string id, Func<SettingsPage, bool> isOn, Func<SettingsPage, string> says, Action<long> choose)
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var course in _shown?.Sync?.Synced ?? new([]))
+            {
+                var item = new MenuFlyoutItem { Text = course.Name };
+                item.Click += (_, _) => choose(course.Id);
+                menu.Items.Add(item);
+            }
+        };
+        var button = new DropDownButton { Content = _text(key), Flyout = menu };
+        AutomationProperties.SetName(button, $"{_text(row)}, {_text(key)}");
+        AutomationProperties.SetAutomationId(button, id);
+        void Offer(SettingsPage page)
+        {
+            button.IsEnabled = isOn(page);
+            AutomationProperties.SetHelpText(button, says(page));
+        }
+        Offer(_shown!);
+        _follow += Offer;
+        return button;
     }
 
     // ----- Account -----
@@ -233,32 +260,6 @@ internal sealed partial class SettingsView : UserControl
 
     // ----- Appearance -----
 
-    /// <summary>A button with the synced courses, as they are when it opens.</summary>
-    private Button OfCourses(string key, string id, Func<SettingsPage, bool> isOn, Func<SettingsPage, string> says, Action<long> choose)
-    {
-        var menu = new MenuFlyout();
-        menu.Opening += (_, _) =>
-        {
-            menu.Items.Clear();
-            foreach (var course in _shown?.Sync?.Synced ?? new([]))
-            {
-                var item = new MenuFlyoutItem { Text = course.Name };
-                item.Click += (_, _) => choose(course.Id);
-                menu.Items.Add(item);
-            }
-        };
-        var button = new Button { Content = _text(key), Flyout = menu };
-        AutomationProperties.SetAutomationId(button, id);
-        void Offer(SettingsPage page)
-        {
-            button.IsEnabled = isOn(page);
-            AutomationProperties.SetHelpText(button, says(page));
-        }
-        Offer(_shown!);
-        _follow += Offer;
-        return button;
-    }
-
     /// <summary>Closed, as on the board: its rows are made the first time it opens.</summary>
     private Expander Colours()
     {
@@ -289,11 +290,8 @@ internal sealed partial class SettingsView : UserControl
         void Paint(SettingsCourse course, Button button, Border dot)
         {
             dot.Background = _look.CourseFill(course.Hue);
-            AutomationProperties.SetName(button, Says(course, Hue(course)));
+            AutomationProperties.SetName(button, HuePicker.Says(_text, course.ShortName, course.Hue));
         }
-
-        static int Hue(SettingsCourse course) => (int)((course.Hue % HuePicker.Count + HuePicker.Count) % HuePicker.Count);
-        string Says(SettingsCourse course, int hue) => string.Format(System.Globalization.CultureInfo.CurrentCulture, _text("colour_of_b0e36f"), course.ShortName, _text($"CourseHue{hue}"));
 
         void Fill()
         {
@@ -315,7 +313,7 @@ internal sealed partial class SettingsView : UserControl
                 {
                     menu.Items.Clear();
                     if (_shown?.Colours?.FirstOrDefault(each => each.Id == course.Id) is not { } now) return;
-                    var picker = new HuePicker(_look, Hue(now), hue => Says(now, hue));
+                    var picker = new HuePicker(_look, _text, now.ShortName, now.Hue);
                     AutomationProperties.SetAutomationId(picker, "settings.colours.picker");
                     picker.Click += (_, _) => _session.SetColour(course.Id, picker.Hue);
                     menu.Items.Add(picker);

@@ -1,5 +1,10 @@
+using System.Text.Json.Nodes;
+using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -7,7 +12,7 @@ using Microsoft.UI.Xaml.Media;
 namespace BeepBar.App;
 
 /// <summary>What a test without a window cannot see of the settings: the colours change at once, and the keyboard stays where it was.</summary>
-internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, SettingsSession session, Func<SettingsOptions> options, Action<PanelPreferences> elsewhere)
+internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, SettingsSession session, Func<SettingsOptions> options, Action<PanelPreferences> elsewhere, ParityContext context)
 {
     private readonly List<string> _failures = [];
 
@@ -97,6 +102,22 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(picker is not null, "a course opens the ten colours");
         course.Flyout.Hide();
         await Later();
+        var (said, dot) = (AutomationProperties.GetName(course), Look.Below(course).OfType<Border>().First(border => border.Width == 22));
+        var (colour, documents) = (dot.Background, context.Documents[(CoursesModel.ModelId, 0)]);
+        var list = JsonNode.Parse(documents)!;
+        long id = session.Shown!.Colours![0].Id;
+        var changed = list["courses"]!.AsArray().Single(each => each!["id"]!.GetValue<long>() == id)!;
+        changed["hueIndex"] = (changed["hueIndex"]!.GetValue<int>() + 5) % 10;
+        context.Documents[(CoursesModel.ModelId, 0)] = list.ToJsonString();
+        session.Published(EngineEventKind.Courses);
+        Expect(ReferenceEquals(Find("settings.colours.course[0]"), course) && dot.Background != colour && AutomationProperties.GetName(course) != said, "another colour is painted and named on the row it has");
+        context.Documents[(CoursesModel.ModelId, 0)] = documents;
+        session.Published(EngineEventKind.Courses);
+        List<string> commands = [];
+        context.Folders = (name, arguments) => { commands.Add($"{name}({string.Join(", ", arguments)})"); return Status.Ok; };
+        ((IInvokeProvider)new ButtonAutomationPeer((Button)Find("settings.colours.reset")!)).Invoke();
+        await Later();
+        Expect(commands is ["CourseResetColors()"] && colours.IsExpanded, "the palette's colours come back, and the list stays open");
         Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), course), "and gives the keyboard back");
         ((GridView)Find("settings.palette")!).SelectedIndex = 1;
         await Later();
@@ -105,7 +126,6 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
 
         session.Show(SettingsTab.Sync);
         await Later();
-        var organize = (Button)Find("settings.sync.organize")!;
         var excluded = (Button)Find("settings.sync.excluded")!;
         Expect(excluded.IsEnabled, "the files left out can be shown");
         excluded.Flyout.ShowAt(excluded);
@@ -113,14 +133,29 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(((MenuFlyout)excluded.Flyout).Items.Count == session.Shown!.Sync!.Synced.Count, "with one line for each synced course");
         excluded.Flyout.Hide();
         long first = session.Shown.Sync.Synced[0].Id;
+        var materials = JsonNode.Parse(context.Documents[(CourseModel.ModelId, first)])!;
+        materials["files"] = JsonNode.Parse("""[{"id":"x","path":"Slide/a.pdf","name":"a.pdf","folder":"Slide","extension":"pdf","iconKey":"pdf","modified":"2026-12-17T07:20:00Z","bytes":1,"state":"excluded","updatedOnMoodle":false,"isLocallyModified":false}]""");
+        materials["materials"]!["isLoaded"] = true;
+        string whole = context.Documents[(CourseModel.ModelId, first)];
+        context.Documents[(CourseModel.ModelId, first)] = materials.ToJsonString();
         session.ShowExcluded(first);
         await Later();
         Expect(shell.Page == ShellPage.Course(first) && Below<CourseView>().Any(), "choosing one opens its page");
+        await Later();
+        Expect(Find("course.materials.excluded.title") is not null, "with the files that are left out");
+        context.Documents[(CourseModel.ModelId, first)] = whole;
         shell.Go(new(ShellPageKind.Settings));
         await Later();
         view.UpdateLayout();
-        organize = (Button)Find("settings.sync.organize")!;
+        var organize = (Button)Find("settings.sync.organize")!;
         Expect(organize.IsEnabled == session.Shown.Sync.CanOrganize, "organizing waits for the engine");
+        commands.Clear();
+        session.Organize(first);
+        await Later();
+        Expect(commands.Contains($"OrganizeOpen({first}, False)") && shell.Page == ShellPage.Course(first), "organizing opens the page and the sheet");
+        context.Folders = null;
+        shell.Go(new(ShellPageKind.Settings));
+        await Later();
 
         session.Show(SettingsTab.Advanced);
         await Later();

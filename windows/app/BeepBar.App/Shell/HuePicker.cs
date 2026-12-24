@@ -16,21 +16,25 @@ internal sealed partial class HuePicker : MenuFlyoutItem
     private readonly Look _look;
     private readonly int _current;
     private readonly Func<int, string> _name;
+    private static int Index(long hue) => (int)((hue % Count + Count) % Count);
+    /// <summary>«Colore di NAML: verde».</summary>
+    public static string Says(Func<string, string> text, string course, long hue) => string.Format(System.Globalization.CultureInfo.CurrentCulture, text("colour_of_b0e36f"), course, text($"CourseHue{Index(hue)}"));
     private StackPanel? _dots;
 
     /// <summary>What a click takes.</summary>
     public int Hue { get; private set; }
 
-    /// <param name="name">What the screen reader says for a colour.</param>
-    public HuePicker(Look look, int current, Func<int, string> name)
+    /// <param name="course">Its short name, for the screen reader.</param>
+    /// <param name="current">As the engine says it.</param>
+    public HuePicker(Look look, Func<string, string> text, string course, long current)
     {
-        (_look, _current, _name, Hue) = (look, current, name, current);
+        (_look, _current, _name, Hue) = (look, Index(current), hue => Says(text, course, hue), Index(current));
         Template = (ControlTemplate)XamlReader.Load("""
             <ControlTemplate TargetType="MenuFlyoutItem" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
                 <Grid Background="Transparent" Padding="6,2,6,6"><StackPanel x:Name="Dots" Orientation="Horizontal" HorizontalAlignment="Left" /></Grid>
             </ControlTemplate>
             """);
-        AutomationProperties.SetName(this, name(current));
+        AutomationProperties.SetName(this, _name(_current));
         GotFocus += (_, _) => Draw();
         LostFocus += (_, _) => Draw();
         IsEnabledChanged += (_, _) => Draw();

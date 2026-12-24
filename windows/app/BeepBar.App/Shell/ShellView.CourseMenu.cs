@@ -47,8 +47,7 @@ internal sealed partial class ShellView
         if (!onPage && course is not null)
         {
             menu.Items.Add(new MenuFlyoutItem { Text = _text("colour_397c5f"), IsEnabled = false });
-            int current = (int)((course.Hue % HuePicker.Count + HuePicker.Count) % HuePicker.Count);
-            var picker = new HuePicker(Look.Of(this), current, hue => string.Format(CultureInfo.CurrentCulture, _text("colour_of_b0e36f"), course.ShortName, _text($"CourseHue{hue}")));
+            var picker = new HuePicker(Look.Of(this), _text, course.ShortName, course.Hue);
             AutomationProperties.SetAutomationId(picker, "menu.colours");
             picker.Click += (_, _) => _menus.SetColour(id, picker.Hue);
             menu.Items.Add(picker);

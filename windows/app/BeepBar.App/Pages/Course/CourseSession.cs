@@ -24,6 +24,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>The last file that went to the Recycle Bin, and how many actions could be undone then: with as many, it is the last action.</summary>
     private (long Course, string File, long Depth)? _bin;
     private bool _isReading;
+    private long _wantsExcluded;
     /// <summary>How many actions could be undone at the last look. More means that one has just succeeded.</summary>
     private long? _depth;
 
@@ -44,7 +45,8 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public void Open(long id, Action<CoursePage?> draw)
     {
         // Another course starts with its own filters, as on the Mac.
-        if (id != Id) _choices = new();
+        if (id != Id) _choices = new() { Excluded = id == _wantsExcluded };
+        _wantsExcluded = 0;
         (_edits, _doing, _question, _depth, _isReading) = (new(), null, null, null, false);
         (Id, _draw, _drawn) = (id, draw, false);
         List();
@@ -105,7 +107,12 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
 
     public void Show(LessonFilter filter) => Choose(_choices with { Lessons = filter });
     public void Show(FileFilter filter) => Choose(_choices with { Files = filter });
-    public void ShowExcluded() => Choose(_choices with { Excluded = true, Files = FileFilter.All });
+    /// <summary>For a page that may not be open yet: it opens itself later, with the first layout.</summary>
+    public void ShowExcluded(long course)
+    {
+        if (course == Id) Choose(_choices with { Excluded = true, Files = FileFilter.All });
+        else _wantsExcluded = course;
+    }
     public void ToggleExcluded() => Choose(_choices with { Excluded = !_choices.Excluded });
 
     /// <summary>The column that sorts already turns the order round.</summary>

@@ -179,6 +179,15 @@ public sealed class SettingsSessionTests : IDisposable
         session.ShowExcluded(id);
         Assert.Equal([$"organize {id}", $"excluded {id}"], _opened);
 
+        session.Organize(id + 1000); // turned off while its menu was open
+        session.ShowExcluded(id + 1000);
+        Assert.Equal(2, _opened.Count);
+        string closed = _documents[(Model.Organize, 0)];
+        _documents[(Model.Organize, 0)] = ContractTests.Fixture("organize", "Organize3"); // the files of a course are moving
+        session.Published(EngineEventKind.Courses);
+        Assert.Equal((false, "wait_for_the_folder_move_to_finish_4020c4"), (Shown.Sync.CanOrganize, Shown.Sync.Organize));
+        _documents[(Model.Organize, 0)] = closed;
+
         Change(Model.Courses, "freshness", "saved");
         session.Published(EngineEventKind.Courses);
         Assert.Equal((false, "wait_for_a_current_course_list_and_for_local_rec_5d9539"), (Shown.Sync.CanOrganize, Shown.Sync.Organize));

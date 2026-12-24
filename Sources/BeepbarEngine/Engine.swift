@@ -919,7 +919,16 @@ public actor BeepbarEngine {
                     intake.ran()
                     return
                 }
-            } else { rejection = perform(command).rejection }
+            } else {
+                rejection = perform(command).rejection
+                // Signals say nothing by themselves: what they lead to is published when it is there.
+                switch command {
+                case .warmUp, .intent:
+                    intake.ran()
+                    return
+                default: break
+                }
+            }
             event = .recordings
         case .clearRenameError(let id):
             state.courses.renameErrors[id] = nil

@@ -2293,7 +2293,7 @@ private final class Fixture: @unchecked Sendable {
             let trash = container.appending(path: "Trash", directoryHint: .isDirectory)
             trashDirectory = trash
             try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
-            database = try SyncDatabase(url: supportDirectory.appending(path: "state.sqlite"))
+            database = try SyncDatabase(url: supportDirectory.appending(path: "state.sqlite"), durability: .unflushed)
             SyncFixtureProtocol.upstream = upstream
             let session = FixtureHTTPTransport(SyncFixtureProtocol.self)
             client = WeBeepAPIClient(policy: policy, transport: session)
@@ -3483,7 +3483,7 @@ extension SyncCoordinatorEndToEndTests {
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents, moveEditedFiles: moveEdited)
         await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
-        let reopened = try SyncDatabase(url: dbURL)
+        let reopened = try SyncDatabase(url: dbURL, durability: .unflushed)
         let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
         let planned = try #require(journal.files.first { $0.remoteID == first.remoteID })
         #expect(planned.requiresUnchangedContents == !moveEdited)
@@ -3562,7 +3562,7 @@ extension SyncCoordinatorEndToEndTests {
         let raw = try RawSQLite(url: dbURL)
         try raw.execute("CREATE TRIGGER fail_week_mapping BEFORE UPDATE ON week_folders BEGIN SELECT RAISE(ABORT, 'interrupted'); END")
         await #expect(throws: SyncDatabaseError.self) { _ = try await fixture.synchronize(targets: [fixture.targets[0]]) }
-        let reopened = try SyncDatabase(url: dbURL)
+        let reopened = try SyncDatabase(url: dbURL, durability: .unflushed)
         #expect(try await reopened.baseline(rootID: fixture.rootID, remoteID: first.remoteID) == first)
         #expect(try await reopened.weekFolders(rootID: fixture.rootID, courseID: 1)[WeekLayout.weekStart(of: Self.monday)] == weekFolder(Self.monday))
         try raw.execute("DROP TRIGGER fail_week_mapping")
@@ -3626,7 +3626,7 @@ extension SyncCoordinatorEndToEndTests {
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
         await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
-        let reopened = try SyncDatabase(url: dbURL)
+        let reopened = try SyncDatabase(url: dbURL, durability: .unflushed)
         let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
         var moved = 0
         var remaining: PendingLayoutMoveFile?
@@ -3674,7 +3674,7 @@ extension SyncCoordinatorEndToEndTests {
         let contents = try await client.fetchContents(courseID: 1, token: "test-token")
         let preview = try await organizer.preview(courseID: 1, courseFolder: "Course 1", to: .week, contents: contents)
         await #expect(throws: LayoutInterruption.self) { try await organizer.apply(preview, courseFolder: "Course 1", token: "test-token") }
-        let reopened = try SyncDatabase(url: dbURL)
+        let reopened = try SyncDatabase(url: dbURL, durability: .unflushed)
         let journal = try #require(try await reopened.pendingLayoutMoves(rootID: fixture.rootID).first)
         let movedFile = try #require(journal.files.first { fixture.contents($0.newPath.value) != nil })
         let remaining = try #require(journal.files.first { fixture.contents($0.newPath.value) == nil })
@@ -3747,7 +3747,7 @@ extension SyncCoordinatorEndToEndTests {
         await #expect(throws: LayoutInterruption.self) {
             _ = try await transaction.install(rootID: fixture.rootID, remoteID: id, courseID: 1, moduleID: 100, destination: destination, expectedLocal: .missing, remote: RemoteState(sha256: artifact.sha256, revision: String(repeating: "a", count: 40)), artifact: artifact, weekStart: originalWeek)
         }
-        let reopened = try SyncDatabase(url: fixture.supportDirectory.appending(path: "state.sqlite"))
+        let reopened = try SyncDatabase(url: fixture.supportDirectory.appending(path: "state.sqlite"), durability: .unflushed)
         let pending = try #require(try await reopened.pendingOperations(rootID: fixture.rootID).first)
         #expect(pending.weekStart == originalWeek)
         if step == .committed {

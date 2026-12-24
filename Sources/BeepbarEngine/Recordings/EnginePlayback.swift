@@ -419,22 +419,14 @@ extension BeepbarEngine {
             if let player { return try await browser.recoverStream(for: recording, player: player, email: email) }
             return try await browser.stream(for: recording, email: email)
         }
-        do { return try await ask(player, recordingsRuntime.email) } catch {
+        do { return try await ask(player, state.recordings.email) } catch {
             let failure = error as? RecmanStreamFailure
-            guard recordingsRuntime.email == nil, (failure?.underlying ?? error) as? RecmanBrowserError == .needsEmail,
-                  let email = await recordingsEmail(owner: owner) else { throw error }
+            guard state.recordings.email == nil, (failure?.underlying ?? error) as? RecmanBrowserError == .needsEmail else { throw error }
+            await learnEmail(owner: owner)
+            guard recordingsRuntime.identity?.owner == owner, let email = state.recordings.email else { throw error }
             try Task.checkCancellation()
             return try await ask(failure?.player ?? player, email)
         }
-    }
-
-    /// The address in the WeBeep profile, asked once per identity.
-    func recordingsEmail(owner: Int) async -> PolimiEmail? {
-        if let email = recordingsRuntime.email { return email }
-        guard let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken(), recordingsRuntime.identity?.owner == owner,
-              let email = await fetch(owner, token).flatMap(PolimiEmail.init), recordingsRuntime.identity?.owner == owner else { return nil }
-        recordingsRuntime.email = email
-        return email
     }
 
     func resumeStart(_ identity: String, owner: Int) -> TimeInterval? {

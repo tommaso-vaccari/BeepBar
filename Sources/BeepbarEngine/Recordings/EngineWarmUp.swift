@@ -158,7 +158,7 @@ extension BeepbarEngine {
         return WebexTicketWarmPolicy.decision(
             confirmedAge: warm.ticketConfirmedAt.map { now.timeIntervalSince($0) },
             secondsSinceFailure: warm.ticketFailedAt.map { now.timeIntervalSince($0) },
-            hasEmail: recordingsRuntime.email != nil || platform.recordings?.profileEmail != nil)
+            hasEmail: state.recordings.email != nil || platform.recordings?.profileEmail != nil)
     }
 
     // MARK: The queue
@@ -251,10 +251,10 @@ extension BeepbarEngine {
     /// that a Play behind it waits no longer than for a sign-in of its own.
     private func renewWebexTicket(_ browser: any RecordingsBrowser, epoch: UInt64) async throws {
         guard webexTicketDecision() == .renew, let owner = recordingsRuntime.identity?.owner else { return }
-        let email = await recordingsEmail(owner: owner)
+        if state.recordings.email == nil { await learnEmail(owner: owner) }
         guard epoch == recordingsRuntime.warm.epoch else { return }
         try Task.checkCancellation()
-        guard let email else { recordingsRuntime.warm.ticketFailedAt = platform.clock.now(); return }
+        guard let email = state.recordings.email else { recordingsRuntime.warm.ticketFailedAt = platform.clock.now(); return }
         let renewal = Task { try await browser.renewWebexTicket(email: email) }
         let clock = platform.clock
         let deadline = clock.now().addingTimeInterval(WebexTicketWarmPolicy.renewalCap)

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An agent using the command line can ask to enrol you in a course: nothing happens until you confirm in BeepBar. To leave a course, BeepBar only opens the site's page and you click there.
 - The Watchlist shows roughly how much time you still have to watch.
 - With "Allow agents" turned on in Settings (off by default), an AI assistant can use the `beepbar` command to search courses, list and download their material and manage sync.
 - The materials folder now belongs to the account it was set up with. If another account, or a folder BeepBar cannot confirm, is in use, BeepBar says so in the menu bar panel and in Settings, asks what to do and changes nothing until you answer.

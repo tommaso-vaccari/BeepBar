@@ -42,7 +42,7 @@ extension EngineRecordingsTests {
     @Test func aSignalOpensTheArchiveAndKeepsTheBrowserForTheIdleWindow() async throws {
         try await quietly { setup, engine, recorder in
             await signal(Self.warmSignal, engine, recorder)
-            #expect(setup.archive.seen == ["open SSO", "warm", "renew", "warm"], "the ticket is renewed, then back on the archive")
+            #expect(setup.archive.seen == ["open SSO", "warm", "profile", "renew", "warm"], "the ticket is renewed, then back on the archive")
             // A second signal only moves the close out.
             setup.install.fakes.clock.advance(by: 300)
             setup.archive.clear()

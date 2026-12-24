@@ -226,6 +226,7 @@ struct EngineRunHardeningTests {
         await h.until { $0.sync.recentRuns.count == 1 && !$0.sync.isActive }
         #expect(h.snapshot.sync.recentRuns[0].outcome == .cancelled)
         #expect(h.install.fakes.settings.value(h.summaryKey) == nil && h.install.fakes.settings.value(h.timeKey) == nil)
+        #expect(h.snapshot.notifications.items.isEmpty)
     }
 
     // MARK: L1, L2 excluded updates

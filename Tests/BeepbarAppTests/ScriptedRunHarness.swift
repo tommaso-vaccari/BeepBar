@@ -155,12 +155,11 @@ final class ScriptedNetwork: NetworkStatus {
         courses: [(id: Int64, name: String)] = [(1, "Course")], runner: ScriptedSyncRunner = ScriptedSyncRunner(),
         clock: any EngineClock = SystemEngineClock(), defaults: UserDefaults? = nil,
         notificationCenter: NotificationCenterClient = InertNotificationCenter(),
-        network: (any NetworkStatus)? = nil, power: (any PowerStatus)? = nil
+        network: (any NetworkStatus)? = nil, power: (any PowerStatus)? = nil, rootID: UUID = UUID()
     ) async throws -> ScriptedRunFixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "beepbar-run-\(UUID().uuidString)", directoryHint: .isDirectory).resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         let database = try SyncDatabase(url: root.appending(path: "state.sqlite"))
-        let rootID = UUID()
         try await database.registerRoot(id: rootID, canonicalPath: root.path)
         let account = FakeAccount(courses: courses)
         let controller = WeBeepAuthenticationController(

@@ -1,0 +1,75 @@
+using BeepBar.Core.Interop;
+
+namespace BeepBar.App;
+
+/// <summary>The question about an enrolment, in the words it is shown with.</summary>
+internal sealed record EnrolmentDialog(string Id, string Title, Values<string> Lines, string Confirm, bool KeyRequired)
+{
+    public bool CanConfirm(string? key) => !KeyRequired || !string.IsNullOrEmpty(key);
+}
+
+/// <summary>
+/// The enrolment that an agent asked for from the terminal, as the Mac's AgentEnrolmentDialog: when the question is on screen
+/// and which answer goes to the engine, once. It lives as long as BeepBar, not as its window. The key passes through and is
+/// not kept; nothing in it is logged. UI thread only.
+/// </summary>
+/// <param name="summon">Brings the window in front, opening it when there is none.</param>
+internal sealed class EnrolmentSession(Func<Engine?> engine, Func<string, string> text, Action summon)
+{
+    private const int Longest = 200, MostTeachers = 5;
+    /// <summary>Answered here: the engine may still report it until it has heard.</summary>
+    private string? _answered;
+    private string? _seen;
+
+    public event Action? Changed;
+
+    public EnrolmentDialog? Dialog { get; private set; }
+
+    /// <summary>What the engine asks for now, null when that is nothing.</summary>
+    public void Received(EnrolmentRequest? request)
+    {
+        if (request?.Id == _answered) request = null;
+        if (request?.Id == Dialog?.Id) return;
+        Dialog = request is null ? null : Make(request);
+        Changed?.Invoke();
+        if (Dialog is not null) summon();
+    }
+
+    /// <summary>The user sees the question: from here on closing the window is an answer.</summary>
+    public void Seen(string id) => _seen = id;
+
+    public void WindowClosed()
+    {
+        if (Dialog is not { } open) return;
+        if (_seen == open.Id) Answer(open.Id, confirmed: false);
+        else summon(); // it was waiting behind another dialog
+    }
+
+    /// <summary>Only for the question on screen: another one was answered, replaced or withdrawn.</summary>
+    public void Answer(string id, bool confirmed, string? key = null)
+    {
+        if (Dialog is not { } open || open.Id != id || (confirmed && !open.CanConfirm(key))) return;
+        _answered = id;
+        Dialog = null;
+        engine()?.AnswerEnrolment(id, confirmed, confirmed && open.KeyRequired ? key : null);
+        Changed?.Invoke();
+    }
+
+    /// <summary>The address when it is one for a browser. Windows would start a program for others.</summary>
+    public static string? WebPage(string address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var page) && (page.Scheme == Uri.UriSchemeHttps || page.Scheme == Uri.UriSchemeHttp) ? page.AbsoluteUri : null;
+
+    private EnrolmentDialog Make(EnrolmentRequest request)
+    {
+        // The names are written by others on the site.
+        List<string> lines = [text("EnrolAsker"), Format("EnrolSite", request.SiteName, request.SiteAddress)];
+        if (request.Teachers.Count > 0) lines.Add(Format("EnrolTeachers", Cut(string.Join(", ", request.Teachers.Take(MostTeachers)))));
+        if (request.OnSite) lines.Add(text("EnrolOnSite"));
+        lines.Add(text("EnrolWarning"));
+        return new(request.Id, Format("EnrolTitle", Cut(request.CourseName)), new(lines), text(request.OnSite ? "EnrolOpenPage" : "EnrolConfirm"), request.KeyRequired);
+    }
+
+    private string Format(string key, params object[] values) => string.Format(text(key), values);
+
+    private static string Cut(string name) => name.Length <= Longest ? name : name[..(char.IsHighSurrogate(name[Longest - 1]) ? Longest - 1 : Longest)];
+}

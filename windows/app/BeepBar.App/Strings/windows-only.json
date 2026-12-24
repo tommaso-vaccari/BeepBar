@@ -758,5 +758,50 @@
     "it": "Più veloce · ora {0}",
     "en": "Faster · now {0}",
     "comment": "Board WinMenuLesson; {0} is the speed"
+  },
+  "EnrolTitle": {
+    "it": "Iscriverti a “{0}”?",
+    "en": "Enrol in “{0}”?",
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is the course"
+  },
+  "EnrolAsker": {
+    "it": "Lo ha chiesto un agente dal terminale.",
+    "en": "An agent asked for this from the terminal.",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolSite": {
+    "it": "Sito: {0} ({1})",
+    "en": "Site: {0} ({1})",
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its address"
+  },
+  "EnrolTeachers": {
+    "it": "Docenti: {0}",
+    "en": "Teachers: {0}",
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is a list of names"
+  },
+  "EnrolOnSite": {
+    "it": "BeepBar aprirà la pagina di iscrizione nel browser: completi tu l’iscrizione sul sito.",
+    "en": "BeepBar will open the enrolment page in your browser: you finish enrolling on the site.",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolWarning": {
+    "it": "Il tuo nome comparirà tra i partecipanti del corso. BeepBar non può annullare l’iscrizione.",
+    "en": "Your name will appear among the course participants. BeepBar cannot undo the enrolment.",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolConfirm": {
+    "it": "Iscrivimi",
+    "en": "Enrol",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolOpenPage": {
+    "it": "Apri la pagina",
+    "en": "Open the page",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolKey": {
+    "it": "Chiave di iscrizione",
+    "en": "Enrolment key",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
   }
 }

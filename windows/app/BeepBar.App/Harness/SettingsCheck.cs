@@ -91,6 +91,10 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         automatic.IsOn = false;
         Expect(!automatic.IsOn && ReferenceEquals(Find("settings.updates.automatic"), automatic) && automatic.FocusState == FocusState.Keyboard, "the automatic check can be turned off");
         automatic.IsOn = true;
+        var agents = (ToggleSwitch)Find("settings.agents")!;
+        Expect(agents is { IsOn: false, IsEnabled: true }, "agents are not allowed until the user says so");
+        agents.IsOn = true;
+        Expect(agents.IsOn && ReferenceEquals(Find("settings.agents"), agents), "agents can be allowed");
 
         var page = Below<SettingsView>().Single();
         (page.Width, page.Height) = (600, 300);

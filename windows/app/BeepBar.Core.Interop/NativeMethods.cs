@@ -60,6 +60,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int beepbar_settings_set_moodle_site(nint engine, string site);
     [LibraryImport(Dll)] internal static partial int beepbar_settings_set_onboarding_completed(nint engine, int completed);
+    [LibraryImport(Dll)] internal static partial int beepbar_settings_set_agent_access(nint engine, int enabled);
 
     [LibraryImport(Dll)] internal static partial int beepbar_host_tick(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_host_set_network(nint engine, int reachable, int metered);

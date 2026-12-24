@@ -62,7 +62,7 @@ internal sealed partial class SettingsView : UserControl
         _tabs.SelectedItem = _tabs.Items[(int)page.Tab];
         // The Sync tab as well: only the row of the notifications has another control when Windows blocks them.
         var turned = before?.Sync is { } was && page.Sync is { } now ? now with { NotificationsBlocked = was.NotificationsBlocked } : null;
-        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
+        if (!redraw && before is not null && before with { Options = page.Options, Language = page.Language, Sync = turned, Updates = page.Updates, Agents = page.Agents } == page && before.Options with { Panel = page.Options.Panel, Theme = page.Options.Theme, Palette = page.Options.Palette } == page.Options)
         {
             _follow?.Invoke(page);
             return;
@@ -215,6 +215,13 @@ internal sealed partial class SettingsView : UserControl
         check.IsEnabled = automatic.IsEnabled = updates.CanCheck;
         _follow += page => check.IsEnabled = automatic.IsEnabled = page.Updates!.CanCheck;
         Card("check_for_updates_automatically_6f92b5", null, automatic);
+
+        // The board's button installs a command: here beepbar-cli.exe comes with BeepBar, and the choice is who may use it.
+        Title("SettingsCommandLine");
+        var agents = Toggle("SettingsAgents", "settings.agents", _text("SettingsAgentsDetail"), page => page.Agents == true, _session.SetAgents);
+        Card("SettingsAgents", _text("SettingsAgentsDetail"), agents);
+        agents.IsEnabled = _shown!.Agents is not null;
+        _follow += page => agents.IsEnabled = page.Agents is not null;
     }
 
     // ----- Appearance -----

@@ -44,6 +44,7 @@ public sealed unsafe class BeepbarNative : IBeepbarNative
         EngineSetting.DataSaver => NativeMethods.beepbar_settings_set_data_saver(engine, value),
         EngineSetting.Notifications => NativeMethods.beepbar_settings_set_notifications_enabled(engine, value),
         EngineSetting.OnboardingCompleted => NativeMethods.beepbar_settings_set_onboarding_completed(engine, value),
+        EngineSetting.AgentAccess => NativeMethods.beepbar_settings_set_agent_access(engine, value),
         _ => Status.InvalidArgument,
     });
     public int SettingsSetMoodleSite(nint engine, string site) => Guard(() => NativeMethods.beepbar_settings_set_moodle_site(engine, site));

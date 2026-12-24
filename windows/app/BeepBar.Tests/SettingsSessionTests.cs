@@ -126,6 +126,27 @@ public sealed class SettingsSessionTests : IDisposable
     }
 
     [Fact]
+    public void Agents_are_allowed_only_by_the_engine()
+    {
+        var session = Session();
+        Assert.Null(Shown.Agents);
+        session.Show(SettingsTab.Advanced);
+        Assert.False(Shown.Agents);
+        session.SetAgents(true);
+        Assert.Equal((true, "AgentAccess 1"), (Shown.Agents, _set[^1]));
+        _setStatus = Status.Io;
+        int drawn = _drawn.Count;
+        session.SetAgents(false);
+        Assert.Equal((true, drawn + 1), (Shown.Agents, _drawn.Count)); // drawn back: the switch already shows it
+        Change(Model.Settings, "agentAccess", true);
+        session.Published(EngineEventKind.Settings);
+        Assert.True(Shown.Agents);
+        _running = false;
+        session.Refresh();
+        Assert.Null(Shown.Agents);
+    }
+
+    [Fact]
     public void The_language_is_the_engines()
     {
         var session = Session();

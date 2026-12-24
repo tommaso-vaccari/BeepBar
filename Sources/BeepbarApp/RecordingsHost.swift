@@ -51,6 +51,11 @@ import Foundation
         return (host.operationDefaults.bool(forKey: RecordingsController.sessionDeletionPendingKey) || host.operationDefaults.bool(forKey: RecordingsController.studyDeletionPendingKey)) ? controller : nil
     }
 
+#if DEBUG
+    var openURLForTesting: (@MainActor (URL) -> Void)?
+    var copyForTesting: (@MainActor (URL) -> Void)?
+#endif
+
     private func make() -> RecordingsController {
         var openURL: @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
         var copy: @MainActor (URL) -> Void = { url in

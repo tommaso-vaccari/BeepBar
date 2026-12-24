@@ -133,8 +133,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
 
     /// The engine plays; creating the controller is what draws its playback, then the window comes forward.
     private var agentPlayer: AgentCLIPlayer {
-        host.engineHost.engine.agentPlayer { [weak host] in
-            Task { @MainActor [weak host] in host?.recordings.showAgentPlayback() }
+        host.engineHost.engine.agentPlayer { [weak self] in
+            Task { @MainActor [weak self] in self?.host.recordings.showAgentPlayback() }
         }
     }
 

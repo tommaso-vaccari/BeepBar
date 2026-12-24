@@ -25,6 +25,7 @@ public sealed class OnboardingSessionTests : IDisposable
             SetRoot = path => Sent($"root {path}"),
             Set = (setting, value) => Sent($"{setting} {value}"),
             SetSite = site => Sent($"site {site}"),
+            SetLanguage = language => Sent($"language {language}"),
             Folders = (name, arguments) => Sent($"{name} {string.Join(' ', arguments)}"),
         }, new FakeDispatcher(), new ParityClock(), "{}", out _)!;
         _session = new OnboardingSession(() => _engine, (key, values) => values.Length == 0 ? key : $"{key} {string.Join(' ', values)}", new OnboardingHost
@@ -173,6 +174,25 @@ public sealed class OnboardingSessionTests : IDisposable
         _status = Status.Unsupported;
         _session.Next();
         Assert.Equal(1, _done);
+    }
+
+    // ----- Language -----
+
+    [Fact]
+    public void The_language_is_the_engine_setting_and_what_was_chosen_stays()
+    {
+        Settings(settings => (settings["rootPath"], settings["moodleSite"]) = (@"D:\Corsi", "unipd-law"));
+        Open(2);
+        Assert.Equal(SettingsLanguage.It, Shown.Language);
+        Assert.True(_session.SetLanguage(SettingsLanguage.It));
+        Assert.Empty(_sent);
+        Assert.True(_session.SetLanguage(SettingsLanguage.En));
+        Assert.Equal(["language en"], _sent);
+        int before = _drawn.Count;
+        Settings(settings => settings["language"] = "en");
+        Assert.Equal((before + 1, SettingsLanguage.En, 2, "unipd-law", @"D:\Corsi"), (_drawn.Count, Shown.Language, Shown.Step, Shown.Site.Id, Shown.Folder));
+        _status = Status.State;
+        Assert.False(_session.SetLanguage(SettingsLanguage.It)); // refused: the switch goes back
     }
 
     // ----- University -----

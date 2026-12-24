@@ -16,7 +16,7 @@ internal static class PreferenceFile
     {
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            DataFolder.Create(Path.GetDirectoryName(path)!);
             File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(preferences));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // the choice then lasts until BeepBar quits

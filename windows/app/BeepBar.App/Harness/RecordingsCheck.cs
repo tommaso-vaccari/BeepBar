@@ -21,6 +21,7 @@ internal static partial class RecordingsCheck
         ulong number = 0, current = 0;
         bool isPrivate = false;
         CoreWebView2? inside = null;
+        Windows.Foundation.Deferral? slow = null;
         FixtureNative native = null!;
         native = new FixtureNative(new Dictionary<(int, long), string>())
         {
@@ -51,6 +52,7 @@ internal static partial class RecordingsCheck
                 core.WebResourceRequested += (_, e) =>
                 {
                     string path = new Uri(e.Request.Uri).AbsolutePath;
+                    if (path == "/slow") { slow = e.GetDeferral(); arrived.Release(); return; }
                     (string body, int status) = path switch
                     {
                         "/start" => ("<script>document.cookie='js=1; path=/; secure'; location='/form'</script>", 200),
@@ -139,6 +141,16 @@ internal static partial class RecordingsCheck
         await Expect(() => log.Any(line => line.StartsWith("WindowClosed", StringComparison.Ordinal)), "the engine hears that the user closed it");
         if (page.Window is not { IsVisible: false } || await Ask(PageCommand.Run, "document.title") != "form") failures.Add("a closed window is only hidden: the page is the engine's");
 
+        Send(PageCommand.Show);
+        Send(PageCommand.Load, Site + "/slow");
+        await Expect(() => slow is not null && log.Contains("LoadStarted /slow True"), "a page that is slow to come has started");
+        PostMessage(Microsoft.UI.Win32Interop.GetWindowFromWindowId(page.Window!.Id), 0x0010, 0, 0);
+        await Expect(() => log.Contains("WindowClosed /slow True"), "until it comes the address is already its own, not that of the page before");
+        slow!.Complete();
+        Send(PageCommand.Load, Site + "/form");
+        await Expect(() => log.Contains("LoadFinished /form False"), "and another load takes its place");
+        Send(PageCommand.Show);
+
         _ = inside!.CallDevToolsProtocolMethodAsync("Page.crash", "{}");
         await Expect(() => log.Any(line => line.StartsWith("ProcessEnded", StringComparison.Ordinal)), "a page whose process ends says so");
         Send(PageCommand.Load, Site + "/form");
@@ -154,8 +166,23 @@ internal static partial class RecordingsCheck
         Send(PageCommand.Close);
         Send(PageCommand.Open);
         if (await Ask(PageCommand.Cookies) != "[]") failures.Add("another browser knows nothing of the one before");
+        page.Leave();
+        Send(PageCommand.Show);
+        if (await Ask(PageCommand.Cookies) is null || page.Window is not { IsVisible: false }) failures.Add("while BeepBar quits the window does not come back");
         Send(PageCommand.Close);
         if (await Ask(PageCommand.Cookies) is not null) failures.Add("without a browser the answer is nothing");
+
+        // A file where the folder should be: the browser cannot start.
+        string file = Path.GetTempFileName();
+        new RecordingsPage(engine, file, () => "BeepBar").Start();
+        log.Clear();
+        Send(PageCommand.Open);
+        Send(PageCommand.Load, Site + "/form");
+        await Expect(() => log.Any(line => line.StartsWith("ProcessEnded", StringComparison.Ordinal)), "a browser that does not start says so at the load");
+        Send(PageCommand.Show);
+        await Expect(() => log.Any(line => line.StartsWith("WindowClosed", StringComparison.Ordinal)), "and gives the sign-in up when the user should see it, instead of waiting for ever");
+        Send(PageCommand.Close);
+        File.Delete(file);
         clock.Restart();
         for (int i = 0; Directory.Exists(folder) && Directory.EnumerateDirectories(folder).Any() && i < 150; i++) await Task.Delay(100);
         if (Directory.Exists(folder) && Directory.EnumerateDirectories(folder).Any()) failures.Add("the browser's files are gone 15 s after it");

@@ -20,6 +20,8 @@ internal sealed record ParityContext(Engine Engine, TimeProvider Time, Func<stri
     public Func<string, int, int>? Resolve { get; set; }
     /// <summary>What the engine does with a command of the folders; it accepts every one when null.</summary>
     public Func<string, object?[], int>? Folders { get; set; }
+    /// <summary>What the engine does with a language; it accepts every one when null.</summary>
+    public Func<string, int>? SetLanguage { get; set; }
     /// <summary>What has to happen once the page is on screen, before the capture.</summary>
     public Func<Task>? Ready { get; set; }
     /// <summary>What a page that is a whole window does with it.</summary>
@@ -147,6 +149,7 @@ internal static partial class ParityHarness
         ["WinOnboarding2"] = Onboarding(2),
         ["WinOnboarding3"] = Onboarding(3),
         ["WinOnboardingDark"] = Onboarding(1, dark: true),
+        ["WinOnboardingEnglish"] = Onboarding(1, language: "en"), // no board: the Mac's switch, on its other side
         ["WinOnboardingRefused"] = Onboarding(2, refused: true),
         ["WinShortcuts"] = Shell(shortcuts: true),
         ["WinShortcutsDark"] = Shell(dark: true, state: "WinShortcuts", page: ShellPage.Course(101), shortcuts: true),
@@ -350,18 +353,21 @@ internal static partial class ParityHarness
         view.UpdateLayout();
     }
 
-    private static Page Onboarding(int step, bool dark = false, bool refused = false) => new(context =>
+    private static Page Onboarding(int step, bool dark = false, bool refused = false, string language = "it") => new(context =>
     {
-        var texts = new EngineText(context.Text, CultureInfo.GetCultureInfo("it-IT"), context.Time);
-        var check = new OnboardingCheck(context);
-        var session = new OnboardingSession(() => context.Engine, (key, values) => values.Length == 0 ? context.Text(key) : texts.Format(key, values), check.Host, @"C:\Users\studente");
-        var view = new OnboardingView(session, context.Text);
+        var strings = new AppText(AppText.OfWindows); // the language changes under the page, as in the app
+        strings.Use("it");
+        var texts = new EngineText(strings.GetString, CultureInfo.GetCultureInfo("it-IT"), context.Time);
+        var check = new OnboardingCheck(context, strings);
+        var session = new OnboardingSession(() => context.Engine, (key, values) => values.Length == 0 ? strings.GetString(key) : texts.Format(key, values), check.Host, @"C:\Users\studente");
+        var view = new OnboardingView(session, strings.GetString);
         context.Attach = view.Attach;
         context.Check = () => check.RunAsync(view, session);
         context.Ready = async () =>
         {
             view.Slides = false;
             check.Restore(session, isConnected: step == 3);
+            check.Speak(session, language);
             for (int i = 0; i < OnboardingPage.Steps && view.Step != step; i++)
                 if (view.Step < step) session.Next(); else session.Back();
             if (view.Step != step) throw new InvalidOperationException($"The first run stays at step {view.Step}");
@@ -421,7 +427,7 @@ internal static partial class ParityHarness
         var documents = FixtureNative.Documents(page.State ?? board);
         var clock = new ParityClock();
         ParityContext? context = null;
-        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
+        var engine = Engine.Create(new FixtureNative(documents) { Resolve = (id, option) => context?.Resolve?.Invoke(id, option) ?? Status.Ok, Folders = (name, arguments) => context?.Folders?.Invoke(name, arguments) ?? Status.Ok, SetLanguage = language => context?.SetLanguage?.Invoke(language) ?? Status.Ok }, new DispatcherQueueDispatcher(DispatcherQueue.GetForCurrentThread()), clock, "{}", out _)!;
         context = new ParityContext(engine, clock, HomePreview.ItalianTexts(), documents);
         var content = page.Build(context);
         content.RequestedTheme = page.Dark ? ElementTheme.Dark : ElementTheme.Light;

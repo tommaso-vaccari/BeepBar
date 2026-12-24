@@ -11,6 +11,12 @@
     "startAt": null,
     "duration": null,
     "browserUrl": null,
+    "problem": null,
+    "fileIds": []
+  },
+  "link": {
+    "lessonId": "2026:058167:a",
+    "url": null,
     "problem": null
   }
 }

@@ -310,6 +310,8 @@ int32_t beepbar_recordings_set_watchlisted(beepbar_engine_t engine, const char *
 int32_t beepbar_recordings_add_lesson(beepbar_engine_t engine, const char *link, const char *title, int64_t course_id);
 /* Only a lesson that was added, with its progress. Not undoable: the host asks first. */
 int32_t beepbar_recordings_delete_lesson(beepbar_engine_t engine, const char *lesson_id);
+/* The lesson's page on Webex, to open it in the browser or to copy it: PLAYBACK's `link`, once it is found. */
+int32_t beepbar_recordings_find_link(beepbar_engine_t engine, const char *lesson_id);
 
 /* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
    While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the

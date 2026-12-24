@@ -6,7 +6,8 @@
   "required": [
     "schemaVersion",
     "generation",
-    "playback"
+    "playback",
+    "link"
   ],
   "properties": {
     "schemaVersion": {
@@ -35,7 +36,8 @@
         "startAt",
         "duration",
         "browserUrl",
-        "problem"
+        "problem",
+        "fileIds"
       ],
       "properties": {
         "streamId": {
@@ -82,6 +84,41 @@
           ]
         },
         "browserUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fileIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "link": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "lessonId",
+        "url",
+        "problem"
+      ],
+      "properties": {
+        "lessonId": {
+          "type": "string"
+        },
+        "url": {
           "type": [
             "string",
             "null"

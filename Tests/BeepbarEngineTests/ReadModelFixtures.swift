@@ -369,17 +369,23 @@ enum Fx {
         out.append(entry(.home, "HomeRecordings", listed, PresentationInputs(listed)))
         // PLAYBACK (#488).
         let player = PlaybackSnapshot(lessonID: "2026:058167:b", courseID: 101, title: "Gradient descent", streamID: 3)
-        out.append(entry(.playback, "Playback", recordings { r in
+        var playing = recordings { r in
             r.playback = player
             r.playback?.phase = .ready
             r.playback?.stream = URL(string: "https://example.invalid/stream.m3u8")
             (r.playback!.startAt, r.playback!.duration) = (900, 5_400)
-        }))
-        out.append(entry(.playback, "PlaybackOpening", recordings { $0.playback = player }))
+            r.link = LessonLink(lessonID: player.lessonID, url: URL(string: "https://example.invalid/recording/b/playback"))
+        }
+        let week = WeekLayout.weekStart(of: playing.recordings.recording(player.lessonID)!.recordedAt)
+        playing.materials.files[101] = [("in", "\(week) · Settimana/slides.pdf", MaterialState.synced), ("trashed", "\(week) · Settimana/old.pdf", .trashed), ("other", "Esami/slides.pdf", .synced)]
+            .map { MaterialInput(id: $0.0, path: $0.1, modified: .distantPast, bytes: 1, state: $0.2) }
+        out.append(entry(.playback, "Playback", playing))
+        out.append(entry(.playback, "PlaybackOpening", recordings { ($0.playback, $0.link) = (player, LessonLink(lessonID: "2026:058167:a")) }))
         out.append(entry(.playback, "PlaybackStopped", recordings(.english) { r in
             r.playback = player
             r.playback?.phase = .stopped
             r.playback?.problem = RecordingsProblem.unavailable.message
+            r.link = LessonLink(lessonID: player.lessonID, problem: RecordingsProblem.unavailable.message)
         }))
         out.append(entry(.playback, "PlaybackNone", snapshot()))
         // MODULE_FOLDERS (#658), after the Mac's ModuleDestinationsSheet: no board shows it.

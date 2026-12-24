@@ -47,11 +47,13 @@ extension PresentationInputs {
 
     static func lesson(_ recording: RecmanRecording, courseID: Int64, number: Int?, _ r: RecordingsSnapshot, isMarked: Bool) -> LessonInput {
         let entry = r.entry(of: recording)
-        return LessonInput(
+        var lesson = LessonInput(
             id: RecordingsStudyState.identity(recording), courseID: courseID, number: number, title: RecmanPresentation.title(recording),
             kind: recording.kind, date: recording.recordedAt, minutes: RecmanRecording.minutes(inDuration: recording.duration),
             fraction: entry?.furthest ?? 0, isDone: entry?.isCompleted == true, isNew: r.isNew(recording), known: entry != nil,
             canEdit: r.access != .off, inWatchlist: isMarked)
+        lesson.isAdded = ManualWebexLesson.isManual(recording)
+        return lesson
     }
 }
 
@@ -109,9 +111,21 @@ extension ReadModels {
                 ("phase", .string(p.phase.rawValue)), ("streamUrl", .string(p.stream?.absoluteString)),
                 ("startAt", p.startAt.map { .number($0) } ?? .null), ("duration", p.duration.map { .number($0) } ?? .null),
                 ("browserUrl", .string(p.browserLink?.absoluteString)), ("problem", .string(p.problem?.text(for: s.language))),
+                ("fileIds", .array(fileIDs(of: p, s).map { .string($0) })),
             ])
         }
-        return .document(generation: s.generation, [("playback", shown ?? .null)])
+        let link = s.recordings.link.map { link -> ReadModelJSON in
+            .object([("lessonId", .string(link.lessonID)), ("url", .string(link.url?.absoluteString)), ("problem", .string(link.problem?.text(for: s.language)))])
+        }
+        return .document(generation: s.generation, [("playback", shown ?? .null), ("link", link ?? .null)])
+    }
+
+    /// Of the course's files, the ones of this lesson (`LessonFiles`).
+    private static func fileIDs(of playback: PlaybackSnapshot, _ s: EngineSnapshot) -> [String] {
+        guard let id = playback.courseID, let files = s.materials.files[id], !files.isEmpty,
+              let recording = s.recordings.added.lessons.first(where: { RecordingsStudyState.identity($0.recording) == playback.lessonID })?.recording
+                ?? s.recordings.recording(playback.lessonID) else { return [] }
+        return LessonFiles.files(title: recording.title, recordedAt: recording.recordedAt, in: files.filter { $0.state != .excluded && $0.state != .trashed }) { $0.path }.map(\.id)
     }
 
     static func watchlist(_ s: EngineSnapshot) -> ReadModelJSON {

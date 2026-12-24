@@ -93,6 +93,13 @@ public struct CourseRecordings: Sendable, Equatable {
     public internal(set) var isCached = false
 }
 
+/// Neither a `url` nor a `problem`: it is being found.
+public struct LessonLink: Sendable, Equatable {
+    public internal(set) var lessonID: String
+    public internal(set) var url: URL?
+    public internal(set) var problem: BilingualText?
+}
+
 public struct RecordingsSnapshot: Sendable, Equatable {
     /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
     public internal(set) var isEnabled = false
@@ -115,6 +122,21 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var canAddLessons = false
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
+    /// The last link asked for. `nil` again when the search was cut short.
+    public internal(set) var link: LessonLink?
+
+    /// Why a lesson can be neither played nor looked up now.
+    func refusal(ofLesson identity: String) -> EngineStatus? {
+        let isAdded = added.lessons.contains { RecordingsStudyState.identity($0.recording) == identity }
+        guard isAdded || recording(identity) != nil else { return .notFound }
+        return switch access {
+        case .off: .state
+        case .signingIn: .busy
+        // A lesson added by its link does not need the archive.
+        case .needsSignIn: isAdded ? nil : .state
+        case .ready: nil
+        }
+    }
 
     /// The archive recording with this identity, wherever it is known from.
     func recording(_ identity: String) -> RecmanRecording? {
@@ -143,6 +165,8 @@ public enum RecordingsCommand: Sendable, Equatable {
     case addLesson(link: String, title: String, courseID: Int64?)
     /// Only a lesson that was added. With its progress; the host asks first.
     case deleteLesson(lessonID: String)
+    /// The page of the lesson on Webex, to open it in the browser or to copy it: `RecordingsSnapshot.link`.
+    case findLink(lessonID: String)
     /// Finds the stream of a lesson: `RecordingsSnapshot.playback`. The one in the player leaves it.
     case play(lessonID: String, courseID: Int64?)
     case report(PlaybackReport, streamID: UInt64, position: TimeInterval, duration: TimeInterval?)

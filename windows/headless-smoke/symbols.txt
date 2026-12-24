@@ -45,6 +45,7 @@ beepbar_playback_open
 beepbar_playback_report
 beepbar_recordings_add_lesson
 beepbar_recordings_delete_lesson
+beepbar_recordings_find_link
 beepbar_recordings_mark_seen
 beepbar_recordings_refresh
 beepbar_recordings_set_all_done

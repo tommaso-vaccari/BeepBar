@@ -91,14 +91,8 @@ extension BeepbarEngine {
 
     func play(_ identity: String, courseID: Int64?) -> CourseOutcome {
         let manual = state.recordings.added.lessons.first { RecordingsStudyState.identity($0.recording) == identity }
+        if let refused = state.recordings.refusal(ofLesson: identity) { return .rejected(refused) }
         guard let recording = manual?.recording ?? state.recordings.recording(identity) else { return .rejected(.notFound) }
-        switch state.recordings.access {
-        case .off: return .rejected(.state)
-        case .signingIn: return .rejected(.busy)
-        // A lesson added by its link does not need the archive.
-        case .needsSignIn: if manual == nil { return .rejected(.state) }
-        case .ready: break
-        }
         // Play again on the same lecture does not end it.
         let isSame = recordingsRuntime.playback?.identity == identity
         let session = isSame ? recordingsRuntime.playback?.session : nil
@@ -215,6 +209,55 @@ extension BeepbarEngine {
         guard case .data(let data)? = platform.settings.value(RecordingsKey.resume),
               let saved = try? PropertyListDecoder().decode(RecordingResumePoints.self, from: data), saved.owner == owner else { return RecordingResumePoints(owner: owner) }
         return saved
+    }
+
+    // MARK: The link
+
+    func findLink(_ identity: String) -> CourseOutcome {
+        let manual = state.recordings.added.lessons.first { RecordingsStudyState.identity($0.recording) == identity }
+        if let refused = state.recordings.refusal(ofLesson: identity) { return .rejected(refused) }
+        guard let recording = manual?.recording ?? state.recordings.recording(identity) else { return .rejected(.notFound) }
+        guard let owner = recordingsRuntime.identity?.owner else { return .rejected(.state) }
+        let playing = recordingsRuntime.playback?.identity == identity ? recordingsRuntime.playback?.player : nil
+        if let known = ManualWebexLesson.playerLink(for: recording) ?? playing ?? recordingsRuntime.links.link(owner: owner, identity: identity, now: platform.clock.now()) {
+            state.recordings.link = LessonLink(lessonID: identity, url: known)
+            return CourseOutcome()
+        }
+        // The lecture that is about to play goes first.
+        if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { return .rejected(.busy) }
+        recordingsRuntime.queue = interruptRecordings()
+        state.recordings.link = LessonLink(lessonID: identity)
+        startRecordingsWorker { engine, epoch in
+            await engine.lookUpLink(of: recording, identity: identity, owner: owner, epoch: epoch)
+            guard epoch == engine.recordingsRuntime.epoch else { return }
+            await engine.drainRecordings(epoch: epoch)
+        }
+        return CourseOutcome()
+    }
+
+    private func lookUpLink(of recording: RecmanRecording, identity: String, owner: Int, epoch: UInt64) async {
+        var browser = recordingsRuntime.browser
+        if browser == nil { browser = await openRecordingsBrowser(epoch: epoch, cookies: nil) }
+        guard epoch == recordingsRuntime.epoch else { return }
+        var found = LessonLink(lessonID: identity)
+        var isOver = false
+        if let browser {
+            do {
+                let link = try await browser.playbackURL(for: recording)
+                guard epoch == recordingsRuntime.epoch else { return }
+                recordingsRuntime.links.store(link, owner: owner, identity: identity, now: platform.clock.now())
+                found.url = link
+                if recordingsRuntime.browserHasSession { await saveRecordingsSession(browser, epoch: epoch) }
+                guard epoch == recordingsRuntime.epoch else { return }
+            } catch {
+                guard epoch == recordingsRuntime.epoch else { return }
+                isOver = error as? RecmanBrowserError == .needsSignIn
+                found.problem = isOver ? Self.signInToPlay : RecordingsProblem(error).message
+            }
+        } else { found.problem = Self.signInToPlay }
+        if isOver { sessionLapsed() }
+        state.recordings.link = found
+        publish([.recordings], rejection: nil)
     }
 
     // MARK: The stream

@@ -25,6 +25,8 @@ public struct LessonInput: Sendable, Equatable {
     public var canEdit: Bool
     /// #438 Watchlist membership.
     public var inWatchlist: Bool
+    /// Added with a Webex link: it can be deleted.
+    public var isAdded = false
 
     public init(id: String, courseID: Int64, number: Int?, title: String, kind: String = "", date: Date, minutes: Int? = nil,
                 fraction: Double = 0, isDone: Bool = false, isNew: Bool = false, known: Bool = true, canEdit: Bool = true, inWatchlist: Bool = false) {

@@ -11,6 +11,14 @@
     "startAt": 900.0,
     "duration": 5400.0,
     "browserUrl": null,
+    "problem": null,
+    "fileIds": [
+      "in"
+    ]
+  },
+  "link": {
+    "lessonId": "2026:058167:b",
+    "url": "https://example.invalid/recording/b/playback",
     "problem": null
   }
 }

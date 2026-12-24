@@ -11,6 +11,12 @@
     "startAt": null,
     "duration": null,
     "browserUrl": null,
+    "problem": "Polimi isn't responding. Check your connection and try again.",
+    "fileIds": []
+  },
+  "link": {
+    "lessonId": "2026:058167:b",
+    "url": null,
     "problem": "Polimi isn't responding. Check your connection and try again."
   }
 }

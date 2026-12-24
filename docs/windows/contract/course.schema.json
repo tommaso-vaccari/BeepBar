@@ -324,6 +324,7 @@
         "checkboxVisible",
         "checkboxEnabled",
         "inWatchlist",
+        "isAdded",
         "progress"
       ],
       "properties": {
@@ -373,6 +374,9 @@
           "type": "boolean"
         },
         "inWatchlist": {
+          "type": "boolean"
+        },
+        "isAdded": {
           "type": "boolean"
         },
         "progress": {

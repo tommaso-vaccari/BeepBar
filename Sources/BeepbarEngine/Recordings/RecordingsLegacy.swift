@@ -14,6 +14,7 @@ extension BeepbarEngine {
     func forgetSessionDeletion() {
         platform.settings.set(nil, for: RecordingsKey.sessionDiscarded)
         platform.settings.set(nil, for: RecordingsKey.sessionDeletionPending)
+        recordingsRuntime.sessionDeletionFailed = false
     }
 
     /// The old history names no account: only the saved session can say that it is `owner`'s. It is read now, before

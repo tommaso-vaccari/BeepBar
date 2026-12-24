@@ -43,19 +43,22 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// snapshot's.
 public enum ReadModels {
     /// `nil` only for `.course` with an unknown id (the C layer answers `NOT_FOUND`).
-    public static func build(_ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: PresentationInputs = PresentationInputs()) -> ReadModelJSON? {
+    /// `inputs` is worked out only for the models that use it: SYNC_STATUS is read at every step of a sync.
+    public static func build(
+        _ model: ReadModelID, arg: Int64 = 0, snapshot: EngineSnapshot, inputs: @autoclosure () -> PresentationInputs = PresentationInputs()
+    ) -> ReadModelJSON? {
         switch model {
-        case .home: home(snapshot, inputs)
-        case .courses: courses(snapshot, inputs)
-        case .course: course(arg, snapshot, inputs)
-        case .news: news(snapshot, inputs)
+        case .home: home(snapshot, inputs())
+        case .courses: courses(snapshot, inputs())
+        case .course: course(arg, snapshot, inputs())
+        case .news: news(snapshot, inputs())
         case .settings: settings(snapshot)
-        case .tray: tray(snapshot, inputs)
+        case .tray: tray(snapshot, inputs())
         case .syncStatus: syncStatus(snapshot)
-        case .account: account(snapshot, inputs)
+        case .account: account(snapshot, inputs())
         case .pendingChoices: pendingChoices(snapshot)
         case .tour: tour(snapshot)
-        case .notifications: notifications(snapshot, inputs)
+        case .notifications: notifications(snapshot, inputs())
         case .organize: organize(snapshot)
         case .moduleFolders: moduleFolders(snapshot)
         case .root: root(snapshot)

@@ -705,8 +705,8 @@
     "comment": "Settings, Advanced: the switch of #594"
   },
   "SettingsAgentsDetail": {
-    "it": "Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, sincronizzarli e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.",
-    "en": "An assistant or a script can use beepbar-cli.exe to search for courses, sync them and download their material. When this is off, BeepBar refuses every command.",
+    "it": "Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, scegliere quali sincronizzare e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.",
+    "en": "An assistant or a script can use beepbar-cli.exe to search for courses, choose which ones are synced and download their material. When this is off, BeepBar refuses every command.",
     "comment": "Settings, Advanced: under the switch"
   },
   "SettingsColoursDetail": {

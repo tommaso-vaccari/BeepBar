@@ -138,6 +138,8 @@ public sealed class SettingsSessionTests : IDisposable
         int drawn = _drawn.Count;
         session.SetAgents(false);
         Assert.Equal((true, drawn + 1), (Shown.Agents, _drawn.Count)); // drawn back: the switch already shows it
+        session.Published(EngineEventKind.Settings); // the engine still says no
+        Assert.False(Shown.Agents);
         Change(Model.Settings, "agentAccess", true);
         session.Published(EngineEventKind.Settings);
         Assert.True(Shown.Agents);

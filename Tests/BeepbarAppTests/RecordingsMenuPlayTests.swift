@@ -3,6 +3,7 @@ import Foundation
 import Testing
 import BeepbarCore
 @testable import BeepbarApp
+import BeepbarEngine
 
 /// The controller side of "click a course's menu bar line to play its next lecture" (package P2):
 /// the saved summary's `next`, `playFromMenu`, `onMenuPlayNeedsPage`, closing the window during a
@@ -254,6 +255,23 @@ struct RecordingsMenuPlayTests {
         #expect(after.next == nil, "the finished lecture is no longer offered")
         #expect(after.done == saved.done && after.total == saved.total && after.remainingMinutes == saved.remainingMinutes)
         controller.turnOff()
+    }
+
+    // MARK: Agent Play (#603)
+
+    @Test func anAgentPlaysALectureWhereItAsks() async throws {
+        defer { cleanUp() }
+        let controller = await listedController([recording("a", daysAgo: 2), recording("b", daysAgo: 1)])
+        controller.windowClosed()
+        browser.streamResults["a"] = [.success(stream("a"))]
+
+        #expect(throws: AgentCLIError.notFound) { try controller.agentPlay("nope", at: nil) }
+        let played = try controller.agentPlay("a", at: 90)
+        #expect(played.lessonID == RecordingsStudyState.identity(recording("a", daysAgo: 2)))
+        await settle("a playing") { world.player.plays.count == 1 }
+        #expect(world.player.plays.first?.startAt == 90)
+        controller.turnOff()
+        #expect(throws: AgentCLIError.recordingsOff) { try controller.agentPlay("a", at: nil) }
     }
 
     // MARK: Menu Play

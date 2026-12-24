@@ -456,9 +456,9 @@ enum AccountState: Equatable {
     private var engineSync: SyncStatusSnapshot
     /// Runs already recorded: `RunEnd.generation` only grows.
     var lastRunEndGeneration: UInt64 = 0
-    /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
     /// «Sincronizza ora» sent to the engine and not yet taken.
     private var pendingManualStarts = 0
+    /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
     private var schedulerAwaitsRun = false
     private var recoveryTask: Task<Void, Never>?
     private var notificationDelivery: Task<Void, Never>?

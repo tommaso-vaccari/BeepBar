@@ -169,12 +169,18 @@ internal sealed unsafe partial class NativeTrayIcon(nint window, string name, Ac
             && cursor.Y >= bounds.Y && cursor.Y < bounds.Y + bounds.Height;
     }
 
-    internal uint ShowMenu(string open, string sync, string quit, bool canSync)
+    /// <param name="notice">What needs the user, on top of the menu.</param>
+    internal uint ShowMenu(string open, string sync, string quit, bool canSync, string? notice = null)
     {
         nint popup = CreatePopupMenu();
         if (popup == 0) return 0;
         try
         {
+            if (notice is not null)
+            {
+                AppendMenu(popup, 0, 4, notice);
+                AppendMenu(popup, 0x800, 0, null);
+            }
             AppendMenu(popup, 0, 1, open);
             AppendMenu(popup, canSync ? 0u : 0x1u, 2, sync);
             AppendMenu(popup, 0x800, 0, null);

@@ -79,6 +79,52 @@ struct LeasedRootAccess: RootAccess {
     func resolve(pickedPath: String) async throws -> AccessibleRoot { try await access.value.resolve(pickedPath: pickedPath) }
 }
 
+struct LeasedMaterials: MaterialsStore {
+    let store: Leased<any MaterialsStore>
+
+    func listing(courseID: Int64, rootID: UUID, rootPath: String) async throws -> [MaterialInput] {
+        try await store.value.listing(courseID: courseID, rootID: rootID, rootPath: rootPath)
+    }
+    func perform(_ action: MaterialsAction, rootID: UUID, rootPath: String) async throws -> MaterialsUndo? {
+        try await store.value.perform(action, rootID: rootID, rootPath: rootPath)
+    }
+}
+
+struct LeasedCourseFolders: CourseFolderStore {
+    let store: Leased<any CourseFolderStore>
+
+    func contents(courseID: Int64, token: String) async throws -> RemoteCourseContents { try await store.value.contents(courseID: courseID, token: token) }
+    func layout(courseID: Int64, rootID: UUID) async throws -> CourseLayout { try await store.value.layout(courseID: courseID, rootID: rootID) }
+    func preview(
+        _ layout: CourseLayout, courseID: Int64, folder: String, contents: RemoteCourseContents, moveEditedFiles: Bool,
+        rootID: UUID, rootPath: String, check: @escaping Check
+    ) async throws -> CourseLayoutPreview {
+        try await store.value.preview(
+            layout, courseID: courseID, folder: folder, contents: contents, moveEditedFiles: moveEditedFiles, rootID: rootID, rootPath: rootPath, check: check)
+    }
+    func apply(
+        _ plan: CourseLayoutPreview, folder: String, token: String, rootPath: String,
+        check: @escaping Check, admit: @escaping Check, progress: @escaping @Sendable (Int, Int) -> Void
+    ) async throws {
+        try await store.value.apply(plan, folder: folder, token: token, rootPath: rootPath, check: check, admit: admit, progress: progress)
+    }
+    func moduleRules(courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws -> [ModulePathRuleRow] {
+        try await store.value.moduleRules(courseID: courseID, token: token, rootID: rootID, rootPath: rootPath)
+    }
+    func previewModule(
+        _ moduleID: Int64, rule: String?, courseID: Int64, folder: String, token: String, rootID: UUID, rootPath: String
+    ) async throws -> ModuleMovePreview {
+        try await store.value.previewModule(moduleID, rule: rule, courseID: courseID, folder: folder, token: token, rootID: rootID, rootPath: rootPath)
+    }
+    func applyModule(_ plan: ModuleMovePreview, folder: String, token: String, rootPath: String) async throws {
+        try await store.value.applyModule(plan, folder: folder, token: token, rootPath: rootPath)
+    }
+    func deleteModuleRule(_ moduleID: Int64, courseID: Int64, token: String, rootID: UUID, rootPath: String) async throws {
+        try await store.value.deleteModuleRule(moduleID, courseID: courseID, token: token, rootID: rootID, rootPath: rootPath)
+    }
+    func hasPendingModuleMoves(rootID: UUID) async -> Bool { await store.value.hasPendingModuleMoves(rootID: rootID) }
+}
+
 struct LeasedSyncRunner: SyncRunner {
     let runner: Leased<any SyncRunner>
 
@@ -117,12 +163,16 @@ package struct EngineEnvironment: Sendable {
     package var courseScopes: any CourseScopeStore
     package var rootAccess: any RootAccess
     package var syncRunner: @Sendable (MoodleSite) -> any SyncRunner
+    /// Shares the runner's gate; nil: the file commands are unsupported.
+    package var materials: (any MaterialsStore)?
+    /// Shares the runner's gate; nil: the organize commands are unsupported.
+    package var courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
     /// The sync database behind `courseScopes`, which the agent CLI reads and never writes.
     package var database: SyncDatabase?
 
     package init(
         clock: any EngineClock, log: any EngineLog, network: any NetworkStatus, power: any PowerStatus, credentials: any CredentialStore, settingsFile: any SettingsFile, accountValidator: @escaping @Sendable (MoodleSite) -> any AccountValidator, courseAPI: @escaping @Sendable (MoodleSite) -> any CourseListAPI, courseListDirectory: @escaping @Sendable () throws -> URL, courseScopes: any CourseScopeStore, rootAccess: any RootAccess, syncRunner: @escaping @Sendable (MoodleSite) -> any SyncRunner,
-        database: SyncDatabase? = nil
+        materials: (any MaterialsStore)? = nil, courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, database: SyncDatabase? = nil
     ) {
         self.clock = clock
         self.log = log
@@ -136,6 +186,8 @@ package struct EngineEnvironment: Sendable {
         self.courseScopes = courseScopes
         self.rootAccess = rootAccess
         self.syncRunner = syncRunner
+        self.materials = materials
+        self.courseFolders = courseFolders
         self.database = database
     }
 
@@ -143,6 +195,8 @@ package struct EngineEnvironment: Sendable {
     package func platform(leasedBy lease: EngineSlotLease) -> EnginePlatform {
         let runner = Leased(syncRunner, lease)
         let directory = courseListDirectory
+        var folders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
+        if let courseFolders { folders = { LeasedCourseFolders(store: Leased(courseFolders($0), lease)) } }
         return EnginePlatform(
             clock: clock, settings: JSONSettingsStore(file: LeasedSettingsFile(settingsFile, lease), clock: clock, log: log),
             credentials: credentials, network: network, power: power, log: log,
@@ -152,7 +206,9 @@ package struct EngineEnvironment: Sendable {
             courseListCache: CourseListSnapshotStore { try withExtendedLifetime(lease) { try directory() } },
             courseScopes: LeasedCourseScopes(store: Leased(courseScopes, lease)),
             rootAccess: LeasedRootAccess(access: Leased(rootAccess, lease)),
-            syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) })
+            syncRunner: { LeasedSyncRunner(runner: Leased(runner.value($0), lease)) },
+            materials: materials.map { LeasedMaterials(store: Leased($0, lease)) },
+            courseFolders: folders)
     }
 }
 

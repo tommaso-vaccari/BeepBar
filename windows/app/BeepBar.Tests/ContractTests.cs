@@ -20,6 +20,7 @@ public class ContractTests
         Check<CoursesModel>("courses");
         Check<HomeModel>("home");
         Check<ModuleFoldersModel>("moduleFolders");
+        Check<RootModel>("root");
         Check<NewsModel>("news");
         Check<NotificationsModel>("notifications");
         Check<OrganizeModel>("organize");

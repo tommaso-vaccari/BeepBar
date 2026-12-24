@@ -378,6 +378,7 @@ extension BeepbarEngine {
 
     /// The configured folder shows the reason in `root`; a folder just picked, in `rootError`.
     func refuseRoot(_ blocked: RootAuthorization, path: String) {
+        if ownership.pending?.confirmation.path == path { ownership.pending = nil } // answered: asking again would be refused again
         if path == state.settings.rootPath {
             setVerdict(blocked)
         } else {

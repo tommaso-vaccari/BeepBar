@@ -138,7 +138,7 @@
   <data name="QuickLookPages" xml:space="preserve"><value>Pagine</value><comment>Preview of a file, screen reader: the list of its pages</comment></data>
   <data name="QuickLookPosition" xml:space="preserve"><value>{0} di {1}</value><comment>Preview of a file: which file of the list; {0=file} {1=files}</comment></data>
   <data name="SettingsAgents" xml:space="preserve"><value>Consenti agli agenti</value><comment>Settings, Advanced: the switch of #594</comment></data>
-  <data name="SettingsAgentsDetail" xml:space="preserve"><value>Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, sincronizzarli e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.</value><comment>Settings, Advanced: under the switch</comment></data>
+  <data name="SettingsAgentsDetail" xml:space="preserve"><value>Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, scegliere quali sincronizzare e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.</value><comment>Settings, Advanced: under the switch</comment></data>
   <data name="SettingsColoursDetail" xml:space="preserve"><value>Dieci colori per palette: cambiando palette i corsi li seguono e le tue scelte restano.</value><comment>Board WinSettingsAspetto</comment></data>
   <data name="SettingsCommandLine" xml:space="preserve"><value>Riga di comando</value><comment>Settings, Advanced: title of the section, board WinSettingsAdvanced</comment></data>
   <data name="SettingsExcludedDetail" xml:space="preserve"><value>File che hai spostato nel Cestino: non vengono più scaricati.</value><comment>Settings, Sync; the Mac says Trash</comment></data>

@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace BeepBar.App;
 
@@ -56,6 +57,12 @@ internal sealed class TourCheck
             Expect(step == 7 || Peers(view).Count == 1, $"step {step}: the screen reader finds only the card");
             var place = card.TransformToVisual(view).TransformBounds(new(0, 0, card.ActualWidth, card.ActualHeight));
             Expect(place.X >= 0 && place.Y >= 0 && place.Right <= view.ActualWidth && place.Bottom <= view.ActualHeight, $"step {step}: the card is in the window");
+            if (Find(view, "tour") is TourOverlay { Hole: { } hole } overlay)
+            {
+                var middle = overlay.TransformToVisual(null).TransformPoint(new(hole.X + hole.Width / 2, hole.Y + hole.Height / 2));
+                var hit = VisualTreeHelper.FindElementsInHostCoordinates(middle, view).FirstOrDefault();
+                Expect(hit is not null && (step == 7) != (hit == overlay || Look.Below(overlay).Contains(hit)), $"step {step}: a click in the cut-out reaches the page only where the user may try something");
+            }
             ((Control)view.FindName("SearchButton")).Focus(FocusState.Keyboard);
             await Quiet(view);
             Expect(Focused(view) != "titlebar.search", $"step {step}: the keyboard does not reach what is behind");

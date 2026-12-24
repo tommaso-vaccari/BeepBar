@@ -57,8 +57,10 @@ internal sealed partial class ShellView
         _tour.Changed += frame =>
         {
             if (_tourOverlay is not { } overlay) return;
+            bool wasOpen = overlay.Open is not null;
             ShowScene(frame.Step.Scene);
             overlay.Show(frame);
+            if (wasOpen != frame.Step.Interactive) TourChildrenChanged();
         };
         _tour.Demo += host.Demo;
         _tour.Ended += CloseTour;

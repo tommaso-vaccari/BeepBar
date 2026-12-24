@@ -83,7 +83,7 @@ internal sealed partial class TourOverlay : Grid
         ElementCompositionPreview.SetIsTranslationEnabled(_cursor, true);
         ElementCompositionPreview.GetElementVisual(_ripple).Opacity = 0;
 
-        // The veil takes the clicks, and its hole lets them through where the user may try something.
+        // It takes the clicks. The cut-out lets them through only where the user may try something: see `Background` in `Draw`.
         Tapped += (_, e) => e.Handled = true;
         SizeChanged += (_, _) => Measure(always: true);
         ActualThemeChanged += (_, _) =>
@@ -98,6 +98,9 @@ internal sealed partial class TourOverlay : Grid
     /// <summary>Where the keyboard goes when it may go nowhere else.</summary>
     public Button? NextButton { get; private set; }
     public FrameworkElement Card => _card;
+
+    /// <summary>The cut-out on screen.</summary>
+    public Box? Hole => _drawn;
     /// <summary>The element that can be used through the cut-out, only in a step that asks to try it.</summary>
     public FrameworkElement? Open => _shown is { Step.Interactive: true } shown ? _scan()(shown.Step.Phases[shown.Phase].Target) : null;
 
@@ -168,6 +171,7 @@ internal sealed partial class TourOverlay : Grid
         _foot = null;
         var dark = _look.Brush("Scrim").Color;
         dark.A = 255;
+        Background = step.Interactive ? null : new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         (_veil.Fill, _ring.Stroke) = (new SolidColorBrush(dark) { Opacity = step.Dim }, _look.Brush("Accent"));
         DrawCursor(dark);
 

@@ -97,9 +97,10 @@ struct InertNotificationCenter: NotificationCenterClient {
     }
 
     /// Shows one notification the engine queued and deduplicated; `false` when it was not shown
-    /// (the switch off, macOS refusing). The identifiers are 4.0.x's where it had one.
-    func deliver(_ item: EngineNotificationItem) async -> Bool {
-        guard await canSend(), isEnabled else { return false }
+    /// (the switch off, macOS refusing, superseded). `isCurrent` is asked after the permission read, with no
+    /// suspension before the send. The identifiers are 4.0.x's where it had one.
+    func deliver(_ item: EngineNotificationItem, isCurrent: @MainActor () -> Bool = { true }) async -> Bool {
+        guard await canSend(), isCurrent(), isEnabled else { return false }
         let identifier = switch item.kind {
         case .conflicts, .authenticationExpired, .serviceUnavailable, .incompatibleResponse, .partialSync: "beepbar-\(item.kind.rawValue)"
         case .newMaterials: "beepbar-new-files-\(item.id)"

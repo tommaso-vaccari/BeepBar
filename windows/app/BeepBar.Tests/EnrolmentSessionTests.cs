@@ -66,6 +66,22 @@ public sealed class EnrolmentSessionTests : IDisposable
         Assert.Equal("Docenti: ".Length + 200, _session.Dialog.Lines[2].Length);
     }
 
+    [Fact]
+    public void Names_written_by_others_stay_on_their_own_line()
+    {
+        // Line breaks, a separator, a change of direction and an invisible tag beyond U+FFFF.
+        _session.Received(Request with
+        {
+            CourseName = " Algebra”?\r\n\nSito:\u2028\u2029 \u202Ealtro\t\U000E0041 x ", SiteName = "We\u200BBeep\u0007", SiteAddress = "a\n\nb", Teachers = ["Ada\nProva", "Leo\u2066 \u2069Prova"],
+        });
+        var dialog = _session.Dialog!;
+        Assert.Equal("Iscriverti a “Algebra”? Sito: altro x”?", dialog.Title);
+        Assert.Equal("Sito: We Beep (a b)", dialog.Lines[1]);
+        Assert.Equal("Docenti: Ada Prova, Leo Prova", dialog.Lines[2]);
+        _session.Received(Request with { Id = "b", CourseName = new string('\n', 300) + new string('x', 199) + "😀" });
+        Assert.Equal("Iscriverti a “" + new string('x', 199) + "”?", _session.Dialog!.Title); // cleaned first, then cut
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -18,19 +18,34 @@ internal sealed class HomeSession(Func<Engine?> engine, HomeBuilder builder, Act
     private HomeToast? _toast;
     /// <summary>The lesson that was marked last, which can be taken back.</summary>
     private string? _marked;
+    private bool _isVisible = true;
+    /// <summary>What the engine knows.</summary>
+    private bool _told;
 
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
     public void Open(Action<HomePage> draw)
     {
         (_draw, _shown) = (draw, null);
-        engine()?.ShowHome(true);
+        Tell(_isVisible);
         ReadAll();
         Refresh();
     }
 
+    /// <summary>False while the window is minimised: the engine then reads no files for the page.</summary>
+    public void Visible(bool visible)
+    {
+        _isVisible = visible;
+        Tell(visible && _draw is not null);
+    }
+
+    private void Tell(bool shown)
+    {
+        if (shown != _told && engine()?.ShowHome(shown) is not null) _told = shown;
+    }
+
     public void Close()
     {
-        if (_draw is not null) engine()?.ShowHome(false);
+        Tell(false);
         (_draw, _source, _shown, _toast, _marked) = (null, Nothing, null, null, null);
     }
 

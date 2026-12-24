@@ -167,6 +167,7 @@ internal sealed partial class AppHost
                 _course?.Activated(active);
                 _settings?.Activated(active);
             };
+            _main.VisibilityChanged += (_, e) => _home?.Visible(e.Visible);
             // Without an icon in the notification area nothing would be left to click.
             _main.Closed += (_, _) => { _folder.WindowClosed(); CloseSessions(); _main = null; if (_tray.IsVisible) ReleaseMemory(); else Quit(); };
         }

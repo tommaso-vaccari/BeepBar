@@ -349,6 +349,26 @@ public sealed class HomeSessionTests : IDisposable
         Assert.Equal([true, false], _told);
     }
 
+    /// <summary>The engine reads the files again after every sync for a Home on screen: not for a minimised window.</summary>
+    [Fact]
+    public void Home_in_a_minimised_window_is_not_on_screen()
+    {
+        _running = false;
+        var session = Session();
+        session.Visible(false);
+        _running = true;
+        session.EngineStarted();
+        Assert.DoesNotContain(true, _told);
+        session.Visible(true);
+        session.Visible(true);
+        Assert.Equal([true], _told);
+        session.Visible(false);
+        session.Close();
+        Assert.Equal([true, false], _told);
+        session.Visible(true);
+        Assert.Equal([true, false], _told); // another page is there now
+    }
+
     // ----- Notices above the courses -----
 
     [Fact]

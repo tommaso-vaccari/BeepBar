@@ -234,8 +234,11 @@ extension BeepbarEngine {
         // Written before the deletions, which can fail or be cut off: nothing left behind is ever read again.
         platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
         platform.settings.set(nil, for: RecordingsKey.expiryNotice)
-        platform.settings.set(nil, for: RecordingsKey.emailDeclined)
-        forgetAddress()
+        // What the student here now said of the address outlives the traces of somebody else.
+        if owner == nil || platform.settings.value(RecordingsKey.emailDeclined) == owner.map({ .int($0) }) {
+            platform.settings.set(nil, for: RecordingsKey.emailDeclined)
+        }
+        if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         if let owner { forgetAddedProgress(owner: owner) }
         forgetHistory(keepsPlaces: keepsPlaces)
         discardRecordingsSession()
@@ -459,6 +462,7 @@ extension BeepbarEngine {
         if let phase = state.recordings.playback?.phase, phase == .opening || phase == .recovering { stopPlayback(Self.signInToPlay) }
         state.recordings.access = .signingIn
         state.recordings.signInProblem = nil
+        state.recordings.sessionExpiresAt = nil // the end of the session this one replaces
         startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
         return CourseOutcome()
     }
@@ -475,11 +479,12 @@ extension BeepbarEngine {
             return
         }
         guard epoch == recordingsRuntime.epoch else { return }
-        state.recordings.access = .ready
         recordingsRuntime.browserHasSession = true
         sessionWorks()
+        // Ready only once it is saved: `forgetStudyData` can end this work in between, and then there is no session to come back to.
         await saveRecordingsSession(browser, epoch: epoch)
         guard epoch == recordingsRuntime.epoch else { return }
+        state.recordings.access = .ready
         queueRecordings(selectedArchives, force: true)
         publish([.recordings], rejection: nil)
         await drainRecordings(epoch: epoch)
@@ -596,7 +601,7 @@ extension BeepbarEngine {
     }
 
     private func setEmail(_ email: PolimiEmail?) {
-        guard let owner = recordingsRuntime.identity?.owner, email != state.recordings.email else { return }
+        guard let owner = recordingsRuntime.identity?.owner, email == nil || email != state.recordings.email else { return } // a removal can come before the address is known
         state.recordings.email = email
         (recordingsRuntime.address.isEdited, recordingsRuntime.address.isFromProfile) = (true, false)
         platform.settings.set(email == nil ? .int(owner) : nil, for: RecordingsKey.emailDeclined)
@@ -645,7 +650,10 @@ extension BeepbarEngine {
         guard let vault = recordingsVault(), platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return }
         let epoch = vault.epoch
         let end = await vault.expirationDate().value
-        guard vault.epoch == epoch, recordingsRuntime.identity?.owner == owner, end != state.recordings.sessionExpiresAt else { return }
+        guard vault.epoch == epoch, recordingsRuntime.identity?.owner == owner else { return }
+        // Whoever is asking Polimi right now finds out by itself.
+        if let end, end <= platform.clock.now(), state.recordings.access == .ready, recordingsRuntime.worker == nil { return sessionLapsed() }
+        guard end != state.recordings.sessionExpiresAt else { return }
         state.recordings.sessionExpiresAt = end
         publish([.recordings], rejection: nil)
     }

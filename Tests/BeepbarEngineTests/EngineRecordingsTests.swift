@@ -33,6 +33,14 @@ struct EngineRecordingsTests {
         private var streamGate: PlainGate?
         private var jarIsSilent = false
         private var profileGate: PlainGate?
+        private var jarGates: (asked: PlainGate, answer: PlainGate)?
+        /// Opens `asked` when the host is asked for the cookies, and answers after `answer`.
+        func holdCookies(asked: PlainGate, answer: PlainGate) { lock.withLock { jarGates = (asked, answer) } }
+        func jar() async {
+            guard let gates = lock.withLock({ jarGates }) else { return }
+            gates.asked.open()
+            await gates.answer.wait()
+        }
         /// Holds the answer of the WeBeep profile.
         var profile: PlainGate? { get { lock.withLock { profileGate } } set { lock.withLock { profileGate = newValue } } }
         private var linkAnswer: Result<URL, any Error> = .success(EngineRecordingsTests.playerLink)
@@ -72,7 +80,7 @@ struct EngineRecordingsTests {
         var held: [HTTPCookie] = []
         nonisolated init(_ archive: Archive) { self.archive = archive }
         func open(cookies: [HTTPCookie]) async { held = cookies; archive.note("open \(cookies.map(\.name).joined(separator: ","))") }
-        func cookies() async -> [HTTPCookie] { archive.hidesCookies ? [] : held.isEmpty ? [EngineRecordingsTests.cookie("SSO")] : held }
+        func cookies() async -> [HTTPCookie] { await archive.jar(); return archive.hidesCookies ? [] : held.isEmpty ? [EngineRecordingsTests.cookie("SSO")] : held }
         func signIn() async throws { try await archive.signIn() }
         func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] { try await archive.list(key) }
         func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream {
@@ -1422,6 +1430,21 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// The sign-in worked, but nothing of it is on disk yet: it is not a session the next launch would find.
+    @Test func forgettingBeforeTheSessionIsSavedAsksForTheSignInAgain() async throws {
+        try await with { setup in
+            let (asked, answer) = (PlainGate(), PlainGate())
+            setup.archive.holdCookies(asked: asked, answer: answer)
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.recordings(.signIn)) == .ok)
+            await asked.wait()
+            #expect(await run(.forgetStudyData, engine, recorder) == nil)
+            answer.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .needsSignIn && setup.session.value == nil)
+        }
+    }
+
     // MARK: The address and the end of the session
 
     private static let address = PolimiEmail("mario.rossi@polimi.it")!, profile = PolimiEmail("nome.cognome@mail.polimi.it")!
@@ -1478,6 +1501,64 @@ struct EngineRecordingsTests {
             await until(second, secondRecorder) { $0.playback?.phase == .stopped }
             await second.settleRecordings()
             #expect(second.snapshot().recordings.email == nil && !setup.archive.seen.contains("profile"))
+        }
+    }
+
+    /// Nobody has read the file yet, and then while the profile is being asked.
+    @Test func anAddressIsRemovedAlsoBeforeItIsKnown() async throws {
+        try await with { setup in
+            let (first, firstRecorder) = await signedIn(setup)
+            #expect(await run(.setEmail(Self.address), first, firstRecorder) == nil)
+            await first.settleRecordings()
+            let (engine, recorder) = await setup.launch()
+            #expect(await run(.setEmail(nil), engine, recorder) == nil)
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == nil && savedEmail(setup) == nil && !setup.archive.seen.contains("profile"))
+        }
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let gate = PlainGate()
+            setup.archive.profile = gate
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            #expect(await run(.setEmail(nil), engine, recorder) == nil)
+            gate.open()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.email == nil && savedEmail(setup) == nil)
+        }
+    }
+
+    /// The saved session of somebody else goes; what this student said about the address does not.
+    @Test func anotherAccountsSessionLeavesTheAddressAlone() async throws {
+        for email in [Self.address, nil] {
+            try await with { setup in
+                _ = await signedIn(setup)
+                try setup.install.fakes.credentials.save("B")
+                setup.install.api.answer("B", userID: 2, .success(Self.courses))
+                let (engine, recorder) = await setup.launch()
+                #expect(await run(.setEmail(email), engine, recorder) == nil)
+                #expect(await run(.refresh(courseIDs: [1], force: false), engine, recorder) == nil)
+                await until(engine, recorder) { $0.access == .needsSignIn }
+                await engine.settleRecordings()
+                #expect(setup.session.value == nil && engine.snapshot().recordings.email == email)
+                #expect(setup.install.fakes.settings.value(RecordingsKey.emailDeclined) == (email == nil ? .int(2) : nil))
+            }
+        }
+    }
+
+    /// The app stayed open past the end, and nothing has asked Polimi since.
+    @Test func theAccountPageSeesThatTheSessionHasEnded() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let now = setup.install.fakes.clock.now()
+            setup.session.expiry = now.addingTimeInterval(60)
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .ready && engine.snapshot().recordings.sessionExpiresAt == now.addingTimeInterval(60))
+            setup.install.fakes.clock.advance(by: 60)
+            #expect(await run(.showAccount, engine, recorder) == nil)
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.access == .needsSignIn)
         }
     }
 

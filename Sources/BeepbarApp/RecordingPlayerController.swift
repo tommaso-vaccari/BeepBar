@@ -1256,7 +1256,7 @@ enum RecordingPlayerError: Error {
     /// `nonisolated` (#241, #30): macOS sends this to the open player window when the displays
     /// are reconfigured on wake, and an isolated witness's thunk would run the main-executor check
     /// first (see `windowWillClose`).
-    func windowDidResize(_ notification: Notification) {
+    nonisolated func windowDidResize(_ notification: Notification) {
         Task { @MainActor [weak self] in self?.zoomGeometryChanged() }
     }
 

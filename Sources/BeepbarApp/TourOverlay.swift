@@ -197,7 +197,7 @@ import BeepbarCore
 
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in event })
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: Self.makeKeyHandler())
     }
 
     private func removeKeyMonitor() {

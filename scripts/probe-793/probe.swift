@@ -43,15 +43,13 @@ func say(_ text: String) { FileHandle.standardError.write(Data((text + "\n").utf
             case "thunk": _ = target.perform(#selector(Target.ping))
             case "assume": MainActor.assumeIsolated { say("  assumeIsolated passed") }
             default:
-                DispatchQueue.main.async { say("  DispatchQueue.main.async block ran") }
                 Task { @MainActor in
-                    say("  later main-actor task started")
                     await Task.detached {}.value
                     say("  later main-actor task hopped away and back")
                 }
             }
         }
-        Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { _ in say("  end"); exit(0) }
+        Timer.scheduledTimer(withTimeInterval: 1.6, repeats: false) { _ in say("  end"); exit(0) }
         app.run()
     }
 }

@@ -13,6 +13,8 @@ Subcommands:
   `vcruntime140*`/`msvcp140*`), never from `System32`, so the arm64 bundle cannot pick up an x64
   copy. Every bundled DLL must match the requested machine type.
 - `appcast`: signs each archive with the Sparkle EdDSA key and writes `appcast-windows.xml`.
+- `dev-version`, `feed-url`, `feed-targets`, `prune`: the decisions of the two release channels (stable
+  from `main`, test builds from `dev`), kept here so they are tested without GitHub.
 
 Signing reuses the macOS Sparkle key (secret `SPARKLE_PRIVATE_KEY`, the base64 private key
 exported by Sparkle's `generate_keys -x`). Before signing, the public key derived from it must
@@ -28,12 +30,14 @@ from __future__ import annotations
 import argparse
 import base64
 import email.utils
+import json
 import os
 import plistlib
 import re
 import shutil
 import struct
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -46,6 +50,14 @@ NOT_ON_CLEAN_WINDOWS = re.compile(r"^(vcruntime140(_\d+)?d|msvcp140(_\w+)?d|conc
 # API sets are resolved by the Windows loader, never real files to ship.
 API_SET = re.compile(r"^(api|ext)-ms-", re.I)
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
+# The two channels (#475, #440 D4). `dev` publishes test builds; its tags and its feed have their own
+# prefix, so they never reach the stable feed, the `windows-v*` version check or the macOS `v*` lookup.
+TAG_PREFIXES = {"stable": "windows-v", "dev": "windows-dev-v"}
+FEEDS = {"stable": "windows-feed", "dev": "windows-dev-feed"}
+FEED_ASSET = "appcast-windows.xml"
+# Only tags this exact are ever deleted: not the feed, not a stable release, not a macOS one.
+DEV_TAG = re.compile(r"windows-dev-v(0\.\d+\.\d+)")
+KEPT_DEV_RELEASES = 5
 # Windows 11 22H2, the app's TargetPlatformMinVersion. WinSparkle compares the build since 0.8.2.
 MINIMUM_WINDOWS = "10.0.22621"
 
@@ -209,12 +221,13 @@ def verify(public: str, path: Path, signature: str) -> None:
     Ed25519PublicKey.from_public_bytes(base64.b64decode(public)).verify(base64.b64decode(signature), path.read_bytes())
 
 
-def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str, minimum_windows: str = MINIMUM_WINDOWS) -> str:
+def appcast_xml(version: str, items: list[dict], repository: str, pubdate: str, minimum_windows: str = MINIMUM_WINDOWS,
+                notes: str | None = None) -> str:
     """One <item> per architecture: WinSparkle keeps only items whose `sparkle:os` matches its
     own DLL's architecture and offers the highest compatible version, whatever the order."""
     # WinSparkle shows release notes as HTML and has no Markdown format, so the feed links to the
     # changelog page instead (the macOS feed keeps its Markdown description; see ci.yml).
-    notes = f"https://github.com/{repository}/blob/main/CHANGELOG-windows.md"
+    notes = notes or f"https://github.com/{repository}/blob/main/CHANGELOG-windows.md"
     entries = []
     for item in items:
         arguments = ""
@@ -275,8 +288,78 @@ def appcast(args: argparse.Namespace) -> None:
     if len({item["arch"] for item in items}) != len(items):
         raise SystemExit("one archive per architecture")
     pubdate = email.utils.formatdate(usegmt=True).replace("GMT", "+0000")
-    Path(args.output).write_text(appcast_xml(args.version, items, args.repository, pubdate, args.minimum_windows), encoding="utf-8")
+    Path(args.output).write_text(appcast_xml(args.version, items, args.repository, pubdate, args.minimum_windows, args.notes_url), encoding="utf-8")
     print(f"{args.output}: {len(items)} item(s), public key {public}")
+
+
+def numbers(version: str) -> tuple[int, ...]:
+    if not VERSION.match(version):
+        raise SystemExit(f"invalid version {version!r}, expected MAJOR.MINOR.PATCH")
+    return tuple(map(int, version.split(".")))
+
+
+def dev_version(run_number: int) -> str:
+    """0.<1 + run // 65536>.<run % 65536>: grows with every run of the workflow, fits the MSI limits
+    (major and minor up to 255, build up to 65535; Windows Installer ignores a fourth field) and, with
+    major 0, stays below every stable version, which must be 1.0.0 or higher (the workflow checks it).
+    Minor starts at 1 so every build is above the 0.0.1 of the upgrade smoke test."""
+    minor, patch = divmod(run_number, 65536)
+    if run_number < 0 or minor + 1 > 255:
+        raise SystemExit(f"run number {run_number} does not fit an MSI version")
+    return f"0.{minor + 1}.{patch}"
+
+
+def feed_url(repository: str, channel: str) -> str:
+    return f"https://github.com/{repository}/releases/download/{FEEDS[channel]}/{FEED_ASSET}"
+
+
+def feed_version(appcast: Path) -> str:
+    """The highest version a published feed offers."""
+    versions = [element.text or "" for element in ET.parse(appcast).iter("{http://www.andymatuschak.org/xml-namespaces/sparkle}version")]
+    if not versions:
+        raise SystemExit(f"{appcast}: no sparkle:version")
+    return max(versions, key=numbers)
+
+
+def feed_targets(channel: str, version: str, current: dict[str, str]) -> list[str]:
+    """The feeds a publication replaces. `current` maps a feed to the version it offers now, and lacks
+    the feeds that do not exist yet. A stable release also replaces the dev feed, so test builds move to
+    stable by themselves (the stable MSI reads the stable feed from then on). A feed only moves up: a
+    dev build never hides a stable release from the testers, and a re-run of an old run changes nothing."""
+    feeds = [FEEDS["stable"], FEEDS["dev"]] if channel == "stable" else [FEEDS["dev"]]
+    return [feed for feed in feeds if feed not in current or numbers(version) > numbers(current[feed])]
+
+
+def prunable(releases: list[dict], version: str, keep: int = KEPT_DEV_RELEASES) -> list[dict]:
+    """Old dev releases to delete: published ones beyond the newest `keep`, and drafts left by failed
+    publications older than `version`. Releases of any other prefix are never returned."""
+    dev = [(numbers(match[1]), release) for release in releases if (match := DEV_TAG.fullmatch(release["tag_name"]))]
+    published = sorted((item for item in dev if not item[1]["draft"]), key=lambda item: item[0], reverse=True)
+    stale = [item for item in dev if item[1]["draft"] and item[0] < numbers(version)]
+    return [release for _, release in published[keep:] + stale]
+
+
+def print_dev_version(args: argparse.Namespace) -> None:
+    print(dev_version(args.run_number))
+
+
+def print_feed_url(args: argparse.Namespace) -> None:
+    print(feed_url(args.repository, args.channel))
+
+
+def print_feed_targets(args: argparse.Namespace) -> None:
+    current = {}
+    for spec in args.current:
+        feed, _, file = spec.partition("=")
+        current[feed] = feed_version(Path(file))
+    for feed in feed_targets(args.channel, args.version, current):
+        print(feed)
+
+
+def print_prunable(args: argparse.Namespace) -> None:
+    lines = Path(args.releases).read_text(encoding="utf-8").splitlines()
+    for release in prunable([json.loads(line) for line in lines if line.strip()], args.version):
+        print(release["id"], release["tag_name"], "draft" if release["draft"] else "published")
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -300,8 +383,25 @@ def main(argv: list[str] | None = None) -> None:
     a.add_argument("--installer-arguments", help="sparkle:installerArguments, once the enclosure is an installer")
     a.add_argument("--download-base", help="URL the archives are served from, for the update test's local feed")
     a.add_argument("--minimum-windows", default=MINIMUM_WINDOWS, help="lower only for the update test, whose runner is Windows Server 2022")
+    a.add_argument("--notes-url", help="release notes page of the items; default: CHANGELOG-windows.md on main")
     a.add_argument("--output", required=True)
     a.set_defaults(run=appcast)
+    v = commands.add_parser("dev-version", help="print the version of a dev build")
+    v.add_argument("--run-number", type=int, required=True)
+    v.set_defaults(run=print_dev_version)
+    u = commands.add_parser("feed-url", help="print the feed a channel's app reads")
+    u.add_argument("--repository", required=True)
+    u.add_argument("--channel", choices=sorted(FEEDS), required=True)
+    u.set_defaults(run=print_feed_url)
+    t = commands.add_parser("feed-targets", help="print the feeds a publication replaces")
+    t.add_argument("--channel", choices=sorted(FEEDS), required=True)
+    t.add_argument("--version", required=True)
+    t.add_argument("--current", action="append", default=[], help="FEED=PATH of an existing feed (repeatable)")
+    t.set_defaults(run=print_feed_targets)
+    r = commands.add_parser("prune", help="print the old dev releases to delete: id, tag, state")
+    r.add_argument("--releases", required=True, help="one JSON object per line: id, tag_name, draft")
+    r.add_argument("--version", required=True, help="the version just published")
+    r.set_defaults(run=print_prunable)
     args = parser.parse_args(argv)
     args.run(args)
 

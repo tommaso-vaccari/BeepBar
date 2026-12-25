@@ -18,4 +18,4 @@ The smoke test installs, launches, upgrades and uninstalls for real. Run it on a
 
 ## Updates (#475)
 
-WinSparkle checks the `windows-feed` appcast every 8 hours, downloads the MSI and verifies its EdDSA signature. When the user chooses to install, BeepBar quits as from its menu (a running sync is cancelled, with up to 5 s to stop, as on the Mac) and `BeepBarUpdate.exe` (copied next to the download) runs `msiexec /passive` and starts BeepBar again, also when the installation failed. Development builds do not check. There is no silent "install automatically" mode: WinSparkle has none.
+WinSparkle checks the `windows-feed` appcast (`windows-dev-feed` in a test build from `dev`) every 8 hours, downloads the MSI and verifies its EdDSA signature. When the user chooses to install, BeepBar quits as from its menu (a running sync is cancelled, with up to 5 s to stop, as on the Mac) and `BeepBarUpdate.exe` (copied next to the download) runs `msiexec /passive` and starts BeepBar again, also when the installation failed. Development builds do not check. There is no silent "install automatically" mode: WinSparkle has none.

@@ -118,14 +118,6 @@ jobs:
       - name: Verify tests and Release app
         run: bash scripts/ci-local.sh release
 
-  probe793:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v6
-      - run: bash scripts/probe-793/run.sh
-
   # Compiles every target and test target once. On a PR into dev it hands `.build` to the two test
   # shards below as a one-day artifact, which the PR's next run also starts from (else dev's cache); on the push that merges into dev it is the whole job (no
   # tests: the PR already ran them on the same tree) and it saves the cache the next PR starts from

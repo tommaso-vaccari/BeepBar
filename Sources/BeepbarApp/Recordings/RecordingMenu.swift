@@ -7,7 +7,7 @@ import os
     var recordings: RecordingsController { get }
     var recordingsIfCreated: RecordingsController? { get }
     var recordingsOwnerUserID: Int? { get }
-    var operationDefaults: UserDefaults { get }
+    var engineHost: EngineHost { get }
     var selectedSite: MoodleSite { get }
     var enabledCourseIDs: Set<Int64> { get }
     var courses: [RemoteCourseSummary] { get }
@@ -102,7 +102,7 @@ import os
     /// off for it, the Polimi session needs a sign-in), the course's Recordings page opens,
     /// where the usual message or "Accedi con Polimi" shows.
     func playNextRecording(_ target: RecordingMenuTarget) {
-        let switchOn = host.recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: host.operationDefaults)
+        let switchOn = host.recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: host.engineHost.defaults)
         guard let recording = Self.menuPlayRecording(target: target, owner: host.recordingsOwnerUserID, isPolimi: host.selectedSite.university == .polimi,
                                                      switchOn: switchOn, enabledIDs: host.enabledCourseIDs, summaries: host.watchSummaries) else {
             BeepbarLog.lifecycle.notice("Menu recording click ignored: no longer applies")

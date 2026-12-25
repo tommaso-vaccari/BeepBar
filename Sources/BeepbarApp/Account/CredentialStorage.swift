@@ -210,3 +210,8 @@ enum CredentialStorageError: Error, Sendable, Equatable {
     case absent
     case corrupt
 }
+
+extension CredentialVault {
+    /// The vault over the installed app's token file. Creating it reads nothing.
+    static func installed() -> CredentialVault { CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save) }
+}

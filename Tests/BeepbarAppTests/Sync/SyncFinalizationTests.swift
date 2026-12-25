@@ -145,26 +145,26 @@ struct SyncFinalizationTests {
         let suite = WeBeepAuthenticationController.throwawayDefaultsSuite()
         defer { removeTestDefaults(suite) }
         let defaults = CountingDefaults(suiteName: suite)!
-        WeBeepAuthenticationController.persistLaunchPreferences(language: .italian, automaticInterval: 3_600, in: defaults)
+        AppPreferences.persistLaunchPreferences(language: .italian, automaticInterval: 3_600, in: defaults)
         #expect(defaults.writes.count == 2, "the first launch stores both")
         defaults.resetWrites()
-        WeBeepAuthenticationController.persistLaunchPreferences(language: .italian, automaticInterval: 3_600, in: defaults)
+        AppPreferences.persistLaunchPreferences(language: .italian, automaticInterval: 3_600, in: defaults)
         #expect(defaults.writes.isEmpty, "an unchanged launch wrote preferences")
-        WeBeepAuthenticationController.persistLaunchPreferences(language: .english, automaticInterval: 3_600, in: defaults)
+        AppPreferences.persistLaunchPreferences(language: .english, automaticInterval: 3_600, in: defaults)
         #expect(defaults.writes.count == 1)
         defaults.resetWrites()
         defaults.set(12_345, forKey: "io.github.tvaccari.beepbar.auto-sync-interval.v1")
         defaults.resetWrites()
-        WeBeepAuthenticationController.persistLaunchPreferences(language: .english, automaticInterval: 28_800, in: defaults)
+        AppPreferences.persistLaunchPreferences(language: .english, automaticInterval: 28_800, in: defaults)
         #expect(defaults.writes.count == 1, "an invalid stored interval is corrected")
         #expect(defaults.object(forKey: "io.github.tvaccari.beepbar.auto-sync-interval.v1") as? Int == 28_800)
 
         // The onboarding flag: written once, then left alone at every launch.
         defaults.resetWrites()
-        WeBeepAuthenticationController.markOnboardingCompletedAtLaunch(in: defaults)
+        AppPreferences.markOnboardingCompletedAtLaunch(in: defaults)
         #expect(defaults.writes.count == 1)
         defaults.resetWrites()
-        WeBeepAuthenticationController.markOnboardingCompletedAtLaunch(in: defaults)
+        AppPreferences.markOnboardingCompletedAtLaunch(in: defaults)
         #expect(defaults.writes.isEmpty, "an already completed onboarding was written again")
     }
 

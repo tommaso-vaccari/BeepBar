@@ -311,21 +311,21 @@ enum AccountState: Equatable {
             // The previous account's places in lectures, watch summaries and email opt-out go with the account
             // (#148). The engine forgets on a change it sees (`forgetRecordings`); an earlier launch's copy for another account must not stay on disk. All the forgets
             // are cheap and idempotent (one settings read, a removal only for another owner).
-            RecordingsController.forgetResumePoints(in: operationDefaults, notOwnedBy: userID)
-            RecordingsController.forgetWatchSummary(in: operationDefaults, notOwnedBy: userID)
-            RecordingsController.forgetEmailOptOut(in: operationDefaults, notOwnedBy: userID)
-            RecordingsController.forgetExpiryNotice(in: operationDefaults, notOwnedBy: userID)
+            RecordingsController.forgetResumePoints(in: engineHost.defaults, notOwnedBy: userID)
+            RecordingsController.forgetWatchSummary(in: engineHost.defaults, notOwnedBy: userID)
+            RecordingsController.forgetEmailOptOut(in: engineHost.defaults, notOwnedBy: userID)
+            RecordingsController.forgetExpiryNotice(in: engineHost.defaults, notOwnedBy: userID)
             // After the forgets above, so a previous account's numbers can't be read back. Read
             // here, once per account, and never by creating the controller: the menu shows the
             // last known numbers without a request (lazy guarantee of `recordingsIfCreated`).
-            let recordingsOn = (recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults))
+            let recordingsOn = (recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: engineHost.defaults))
                 && selectedSite.university == .polimi
             if recordingsOn, recordingsIfCreated == nil,
-               let data = operationDefaults.data(forKey: RecordingsController.manualLessonsKey(owner: userID)),
+               let data = engineHost.defaults.data(forKey: RecordingsController.manualLessonsKey(owner: userID)),
                let linked = try? PropertyListDecoder().decode(ManualWebexLessons.self, from: data) {
                 menu.updateManualLessons(linked)
             }
-            watchSummaries = recordingsOn ? RecordingsController.storedWatchSummaries(in: operationDefaults, owner: userID) ?? [:] : [:]
+            watchSummaries = recordingsOn ? RecordingsController.storedWatchSummaries(in: engineHost.defaults, owner: userID) ?? [:] : [:]
         }
     }
     /// The last known watch summary of each Recordings course, for the menu bar. Seeded from the
@@ -363,8 +363,8 @@ enum AccountState: Equatable {
     /// controller, and does nothing without an account or with Recordings off.
     func seedWatchSummariesIfNeeded() {
         guard watchSummaries.isEmpty, let userID = siteInfo?.userID, selectedSite.university == .polimi,
-              recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: operationDefaults),
-              let stored = RecordingsController.storedWatchSummaries(in: operationDefaults, owner: userID) else { return }
+              recordingsIfCreated?.isEnabled ?? RecordingsController.isSwitchedOn(in: engineHost.defaults),
+              let stored = RecordingsController.storedWatchSummaries(in: engineHost.defaults, owner: userID) else { return }
         watchSummaries = stored
     }
 
@@ -434,7 +434,6 @@ enum AccountState: Equatable {
     /// AppKit menu callback.
     let engineHost: EngineHost
     var apiClient: WeBeepAPIClient
-    let credentialVault: CredentialVault
     let notificationCoordinator: SyncNotificationCoordinator
     lazy var terminal = TerminalService(host: self)
     lazy var menu = MenuBarPresenter(host: self)
@@ -486,7 +485,7 @@ enum AccountState: Equatable {
     var showRecordingsPageForTesting: (@MainActor (Int64?) -> Void)?
     var courseLoadTaskForTesting: Task<Void, Never>?
     var courseListPruneForTesting: Task<Void, Never>?
-    var testDefaults: UserDefaults?
+    private(set) var isTestController = false
     /// Runs inside `openActivityItem` after it captured the folder and before it looks the file
     /// up: lets a test change the folder mid-lookup.
     var beforeActivityLookupForTesting: (@MainActor () async -> Void)?
@@ -624,13 +623,13 @@ enum AccountState: Equatable {
             accountState = .expired
             publishSyncState(.failed(.authenticationExpired))
             configureBackgroundScheduler()
-            Task { [credentialVault] in await credentialVault.invalidate() }
+            Task { [engineHost] in await engineHost.credentialVault.invalidate() }
         case .connected:
             guard accountState == .expired else { return }
             accountState = .connected
             configureBackgroundScheduler()
         case .notConnected:
-            Task { [credentialVault] in await credentialVault.invalidate() }
+            Task { [engineHost] in await engineHost.credentialVault.invalidate() }
             loseAccountOnScreen()
         }
     }
@@ -716,16 +715,9 @@ enum AccountState: Equatable {
     nonisolated static func resolveLanguage(stored: String?, needsOnboarding: Bool) -> AppLanguage {
         AppPreferences.resolveLanguage(stored: stored, needsOnboarding: needsOnboarding)
     }
-    nonisolated static func markOnboardingCompletedAtLaunch(in defaults: UserDefaults) { AppPreferences.markOnboardingCompletedAtLaunch(in: defaults) }
-    nonisolated static func persistLaunchPreferences(language: AppLanguage, automaticInterval: Int, in defaults: UserDefaults) {
-        AppPreferences.persistLaunchPreferences(language: language, automaticInterval: automaticInterval, in: defaults)
-    }
-    nonisolated static func storedDataSaverEnabled(in defaults: UserDefaults) -> Bool { AppPreferences.storedDataSaverEnabled(in: defaults) }
-    nonisolated static func storedNotificationsEnabled(in defaults: UserDefaults) -> Bool { AppPreferences.storedNotificationsEnabled(in: defaults) }
     nonisolated static func installedDatabaseDirectory(applicationSupport: URL) -> URL { AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport) }
 
     override init() {
-        credentialVault = CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
         fileOpener = WorkspaceFileOpener()
         // A preview shares the installed app's identity: its engine works on throwaway folders and
         // never on the installed app's files or token.
@@ -736,7 +728,9 @@ enum AccountState: Equatable {
             : try! InstalledData.applicationSupport()
         let database = LazySyncDatabase(url: Self.installedDatabaseDirectory(applicationSupport: applicationSupport).appendingPathComponent("sync.sqlite"))
         let gate = RootOperationGate()
-        var dependencies = EngineHost.Dependencies(defaults: AppPreferences.defaults, applicationSupport: applicationSupport)
+        var dependencies = EngineHost.Dependencies(
+            defaults: AppPreferences.defaults, applicationSupport: applicationSupport,
+            credentialVault: .installed())
         dependencies.gate = gate
         dependencies.database = database
         dependencies.recordings = Self.productionRecordings()
@@ -862,110 +856,42 @@ enum AccountState: Equatable {
     }
 
 #if DEBUG
-    /// `defaults` lets a test reopen the same settings in a second controller, as a relaunch would;
-    /// without it every controller gets its own throwaway suite. `automaticSyncEnvironment`
-    /// defaults to mains power and an ordinary network, so no test depends on the Mac running it.
-    ///
-    /// The Recordings session goes to `recordingsStore`, or to a throwaway folder: never to the
-    /// real one, which a sign-out in any test would otherwise delete. The saved course list goes
-    /// to `courseListStore`, or nowhere; a test that relaunches gives each controller a store of
-    /// its own over the same folder, as two launches would have. `site` is Polimi unless a test
-    /// needs another university from the first moment (Recordings exist only for Polimi).
-    /// `launchDatabase` runs the app's launch (`AppLaunch`) over what the install holds, opening the
-    /// database with it: the credential is the one `credentials` reports (present, absent or
-    /// unreadable) and `waitForBootstrap()` waits for the end. Without it nothing is launched and
-    /// the controller starts connected.
-    /// `language` sets the controller's own `language` only (see the init body). Browser and
-    /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
-    init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> any RecordingsBrowser)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil, launchDatabase: (@Sendable () async throws -> SyncDatabase)? = nil) {
-        // The token file only for a test that redirected the store; otherwise it stays in memory,
-        // as the engine reads the store at construction.
-        let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
-        let memory = OSAllocatedUnfairLock<String?>(initialState: nil)
-        let vault = credentialVault ?? (redirected
-            ? CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
-            : CredentialVault(
-                read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
-                write: { token in memory.withLock { $0 = token } }))
-        let remove: () throws -> Void = deleteCredential ?? (redirected ? { try FileTokenStore.delete() } : { memory.withLock { $0 = nil } })
-        // Over the default vault the engine starts signed in, as the controller says it is.
-        let store = credentials ?? VaultCredentialStore(vault: vault, remove: remove, signedInAtLaunch: credentialVault == nil && !redirected)
-        let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
-        // Without a store of its own a test controller saves nothing anywhere: no folder is left
-        // behind, and nothing reaches the installed app's file.
-        self.courseListStore = courseListStore ?? CourseListSnapshotStore { throw CocoaError(.fileNoSuchFile) }
-        self.credentialVault = vault
-        self.fileOpener = fileOpener
-        selectedSite = site
+    /// A controller over what a test decided (`TestSetup`, made by `init(testRootURL:)`).
+    init(_ setup: TestSetup) {
+        isTestController = true
+        courseListStore = setup.courseListStore
+        fileOpener = setup.fileOpener
+        selectedSite = setup.site
         // With `launchDatabase` the controller starts as the app does and the launch decides these.
-        let launching = launchDatabase != nil
+        let launching = setup.launchDatabase != nil
         hasStoredCredential = !launching
-        let isolatedDefaults = defaults ?? Self.throwawayDefaults()
-        testDefaults = isolatedDefaults
-        if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: AppPreferences.selectedSiteKey) == nil {
-            isolatedDefaults.set(site.id, forKey: AppPreferences.selectedSiteKey)
-        }
-        // The engine reads the folder and the selection once, at construction: what this controller is
-        // told below is stored as a signed-in 4.0.x stores it. A value already there is a relaunch's.
-        func seed(_ value: Any, _ key: String) {
-            if isolatedDefaults.object(forKey: key) == nil { isolatedDefaults.set(value, forKey: key) }
-        }
-        if let rootID {
-            seed(testRootURL.path, EngineSettings.Key.rootPath)
-            seed(rootID.uuidString, EngineSettings.Key.rootID)
-        }
-        seed(["1"], EngineSettings.Key.enabledCourses)
-        let gate = RootOperationGate()
-        var dependencies = EngineHost.Dependencies(
-            defaults: isolatedDefaults,
-            applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("BeepbarTestEngine-\(UUID().uuidString)", isDirectory: true))
-        dependencies.gate = gate
-        dependencies.database = database.map(LazySyncDatabase.init)
-        dependencies.credentials = store
-        dependencies.network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { nil }))
-        dependencies.power = MacPowerStatus(lowPowerMode: { false })
-        dependencies.log = MacEngineLog { _, _ in }
-        dependencies.apiClient = { apiClient ?? WeBeepAPIClient(policy: $0.serverPolicy) }
-        dependencies.downloader = { downloader ?? RemoteDownloader(policy: $0.policy) }
-        dependencies.courseListCache = self.courseListStore
-        dependencies.clock = clock
-        dependencies.materialsFileStore = materialsFileStore
-        // The Recordings session goes to `recordingsStore` or the throwaway folder, never to the installed app's.
-        let recordingsSessions = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
-        let testBrowser = recordingsBrowser
-        dependencies.recordings = .mac(store: recordingsSessions, makeBrowser: { testBrowser?() ?? RecmanWebSession() }) { _, _ in nil }
-        if let syncRunner { dependencies.syncRunner = { _ in syncRunner } }
-        if let power { dependencies.power = power }
-        if let network { dependencies.network = network }
-        let engineHost = EngineHost(dependencies)
+        let engineHost = EngineHost(setup.dependencies)
         self.engineHost = engineHost
         runs = SyncRuns(sync: engineHost.engine.snapshot().sync)
-#if DEBUG
-        operationGate = gate
-#endif
-        notificationCoordinator = SyncNotificationCoordinator(defaults: isolatedDefaults, center: notificationCenter)
-        notificationsEnabled = AppPreferences.storedNotificationsEnabled(in: isolatedDefaults)
-        rootURL = testRootURL
+        operationGate = setup.dependencies.gate
+        notificationCoordinator = SyncNotificationCoordinator(defaults: engineHost.defaults, center: setup.notificationCenter)
+        notificationsEnabled = AppPreferences.storedNotificationsEnabled(in: engineHost.defaults)
+        rootURL = setup.rootURL
         needsOnboarding = false
         // Only this controller's `language`, never `AppLanguage.current` (process-global, shared
         // by tests running in parallel); the menu bar's recordings section reads this one.
-        self.language = language
+        language = setup.language
         enabledCourseIDs = launching ? engineHost.viewState.enabledCourseIDs : [1]
         automaticSyncEnabled = false
         automaticSyncInterval = 28_800
-        dataSaverEnabled = AppPreferences.storedDataSaverEnabled(in: isolatedDefaults)
-        self.automaticSyncEnvironment = automaticSyncEnvironment
-        self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
-        self.database = launching ? nil : database
-        self.rootID = rootID
+        dataSaverEnabled = AppPreferences.storedDataSaverEnabled(in: engineHost.defaults)
+        automaticSyncEnvironment = setup.automaticSyncEnvironment
+        apiClient = setup.apiClient
+        database = launching ? nil : setup.database
+        rootID = setup.rootID
         hasBootstrapped = !launching
         super.init()
         runs.attach(self)
-        recordingsHost.openURLForTesting = recordingsOpenURL
-        recordingsHost.copyForTesting = recordingsCopy
+        recordingsHost.openURLForTesting = setup.recordingsOpenURL
+        recordingsHost.copyForTesting = setup.recordingsCopy
         runs.backgroundScheduler.disableForTesting()
         seedRootFromEngine()
-        courseFiles.fileStore = materialsFileStore
+        courseFiles.fileStore = setup.dependencies.materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
         engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
         if !launching {
@@ -975,7 +901,7 @@ enum AccountState: Equatable {
         }
         loadMenuPanelPreferences()
         refreshMenuBarSnapshot()
-        if let launchDatabase {
+        if let launchDatabase = setup.launchDatabase {
             bootstrapTask = AppLaunch.begin(self, credential: Self.launchCredential(engineHost.viewState), openDatabase: launchDatabase)
         }
     }
@@ -1060,21 +986,21 @@ enum AccountState: Equatable {
     /// The layout switch: saved at once (a small preference write on the student's own click).
     func setMenuPanelLayout(_ layout: MenuPanelLayout) {
         guard layout != menuPanelLayout else { return }
-        operationDefaults.set(layout.rawValue, forKey: Self.menuPanelLayoutKey)
+        engineHost.defaults.set(layout.rawValue, forKey: Self.menuPanelLayoutKey)
         menuPanelLayout = layout
     }
 
     /// Settings changes the same style the panel reads, and republishes an open panel immediately.
     func setMenuPanelProgressStyle(_ style: MenuPanelProgressStyle) {
         guard style != menuPanelProgressStyle else { return }
-        operationDefaults.set(style.rawValue, forKey: Self.menuPanelProgressKey)
+        engineHost.defaults.set(style.rawValue, forKey: Self.menuPanelProgressKey)
         menuPanelProgressStyle = style
     }
 
     /// Reads the saved layout and progress style; called once from `init`.
     private func loadMenuPanelPreferences() {
-        menuPanelLayout = operationDefaults.string(forKey: Self.menuPanelLayoutKey).flatMap(MenuPanelLayout.init(rawValue:)) ?? .list
-        menuPanelProgressStyle = operationDefaults.string(forKey: Self.menuPanelProgressKey).flatMap(MenuPanelProgressStyle.init(rawValue:)) ?? .histogram
+        menuPanelLayout = engineHost.defaults.string(forKey: Self.menuPanelLayoutKey).flatMap(MenuPanelLayout.init(rawValue:)) ?? .list
+        menuPanelProgressStyle = engineHost.defaults.string(forKey: Self.menuPanelProgressKey).flatMap(MenuPanelProgressStyle.init(rawValue:)) ?? .histogram
 #if DEBUG
         if AppPreferences.isUIPreview {
             let arguments = ProcessInfo.processInfo.arguments
@@ -1233,7 +1159,7 @@ enum AccountState: Equatable {
         // The engine says nothing of a token it cannot write back; the controller reports it.
         if accountState == .connected, hasStoredCredential {
             let account = engineAccountEpoch
-            do { _ = try await credentialVault.load() } catch let error as CredentialStorageError {
+            do { _ = try await engineHost.credentialVault.load() } catch let error as CredentialStorageError {
                 await handleCredentialStorageError(error, account: account)
             } catch {}
             guard windowGeneration == generation else { return }
@@ -1407,13 +1333,6 @@ enum AccountState: Equatable {
         choices.reload()
     }
 
-    var operationDefaults: UserDefaults {
-#if DEBUG
-        if let testDefaults { return testDefaults }
-#endif
-        return AppPreferences.defaults
-    }
-
     func folder(for course: RemoteCourseSummary) -> String {
         courseFolders[course.id] ?? defaultFolder(for: course)
     }
@@ -1522,7 +1441,7 @@ extension WeBeepAuthenticationController: TerminalHost {
 
     /// The course list saved on disk, read without changing anything; `nil` without a readable token.
     func readSavedCourseList(site: MoodleSite, rootID: UUID) async -> SavedCourseListRead? {
-        guard let token = try? await credentialVault.load() else { return nil }
+        guard let token = try? await engineHost.credentialVault.load() else { return nil }
         let identity = CourseListSnapshot.Identity(siteID: site.id, rootID: rootID, token: token)
         return SavedCourseListRead(snapshot: await courseListStore.readOnlySnapshot(expecting: identity))
     }
@@ -1606,7 +1525,7 @@ extension WeBeepAuthenticationController: LaunchTarget {
     func showStoredCredential() {
         hasStoredCredential = true
         // Written by the engine.
-        accountState = operationDefaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
+        accountState = engineHost.defaults.bool(forKey: AppPreferences.credentialExpiredKey) ? .expired : .connected
         publishSyncState(engineHost.engine.snapshot().sync.phase)
         // What the engine already holds sends no change: choices and their rows.
         choices.apply(engineHost.engine.snapshot().choices)

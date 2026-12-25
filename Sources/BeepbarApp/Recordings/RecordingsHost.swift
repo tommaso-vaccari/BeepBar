@@ -6,14 +6,12 @@ import Foundation
 
 /// What the Recordings feature reads of the app, and the two things it sends back.
 @MainActor protocol RecordingsHostSource: AnyObject {
-    var operationDefaults: UserDefaults { get }
     var selectedSite: MoodleSite { get }
     var courses: [RemoteCourseSummary] { get }
     var enabledCourseIDs: Set<Int64> { get }
     var siteInfo: WeBeepSiteInfo? { get }
     var engineHost: EngineHost { get }
     var apiClient: WeBeepAPIClient { get }
-    var credentialVault: CredentialVault { get }
     var recordingsOwnerUserID: Int? { get }
 #if DEBUG
     var recordingsPlayerForTesting: (@MainActor () -> RecordingPlaying)? { get }
@@ -48,7 +46,7 @@ import Foundation
 
     var forPrivacy: RecordingsController? {
         if let storage { return storage }
-        return (host.operationDefaults.bool(forKey: RecordingsController.sessionDeletionPendingKey) || host.operationDefaults.bool(forKey: RecordingsController.studyDeletionPendingKey)) ? controller : nil
+        return (host.engineHost.defaults.bool(forKey: RecordingsController.sessionDeletionPendingKey) || host.engineHost.defaults.bool(forKey: RecordingsController.studyDeletionPendingKey)) ? controller : nil
     }
 
 #if DEBUG
@@ -77,7 +75,7 @@ import Foundation
 #endif
         let controller = RecordingsController(
             engine: host.engineHost,
-            defaults: host.operationDefaults,
+            defaults: host.engineHost.defaults,
             isAvailable: { [weak self] in self?.host.selectedSite.university == .polimi },
             openURL: openURL,
             copy: copy,
@@ -125,7 +123,7 @@ import Foundation
         let client = host.apiClient
         let userID = host.siteInfo?.userID
         try Task.checkCancellation()
-        let token = try await host.credentialVault.load(.nonInteractive)
+        let token = try await host.engineHost.credentialVault.load(.nonInteractive)
         try Task.checkCancellation()
         guard host.apiClient === client, host.siteInfo?.userID == userID else { throw CancellationError() }
         let data = try await client.fetchCourseImage(url, token: token)
@@ -142,7 +140,7 @@ import Foundation
     /// so it simply waits for them.
     private func seedWatchlistPreview(_ controller: RecordingsController) {
         let engine = host.engineHost
-        let hadNoWatchlist = host.operationDefaults.data(forKey: RecordingsController.studyKey(owner: 1)) == nil
+        let hadNoWatchlist = host.engineHost.defaults.data(forKey: RecordingsController.studyKey(owner: 1)) == nil
         _ = controller.confirmEmail(WatchlistPreviewBrowser.studentEmail)
         controller.signIn()
         Task { @MainActor [weak self] in

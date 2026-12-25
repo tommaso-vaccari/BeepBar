@@ -76,7 +76,8 @@ private final class HeldClock: EngineClock, @unchecked Sendable {
             prepare(install)
             let before = try install.contents()
             var dependencies = EngineHost.Dependencies(
-                defaults: install.defaults, applicationSupport: install.base.appending(path: "Application Support", directoryHint: .isDirectory))
+                defaults: install.defaults, applicationSupport: install.base.appending(path: "Application Support", directoryHint: .isDirectory),
+                credentialVault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }))
             if let clock { dependencies.clock = clock }
             dependencies.network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { nil }))
             dependencies.power = MacPowerStatus(lowPowerMode: { false })

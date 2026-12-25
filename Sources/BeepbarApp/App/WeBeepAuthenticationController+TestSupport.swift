@@ -3,6 +3,7 @@ import AppKit
 import BeepbarCore
 import BeepbarEngine
 import Foundation
+import os
 
 /// What only tests, `--shell-preview` and the Xcode previews call.
 extension WeBeepAuthenticationController {
@@ -19,6 +20,25 @@ extension WeBeepAuthenticationController {
         let folder = FileManager.default.temporaryDirectory.appending(path: "BeepbarTestDefaults-\(UUID().uuidString)", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder.appending(path: "defaults").path
+    }
+
+    /// `defaults` lets a test reopen the same settings in a second controller, as a relaunch would;
+    /// without it every controller gets its own throwaway suite. `automaticSyncEnvironment`
+    /// defaults to mains power and an ordinary network, so no test depends on the Mac running it.
+    ///
+    /// The Recordings session goes to `recordingsStore`, or to a throwaway folder: never to the
+    /// real one, which a sign-out in any test would otherwise delete. The saved course list goes
+    /// to `courseListStore`, or nowhere; a test that relaunches gives each controller a store of
+    /// its own over the same folder, as two launches would have. `site` is Polimi unless a test
+    /// needs another university from the first moment (Recordings exist only for Polimi).
+    /// `launchDatabase` runs the app's launch (`AppLaunch`) over what the install holds, opening the
+    /// database with it: the credential is the one `credentials` reports (present, absent or
+    /// unreadable) and `waitForBootstrap()` waits for the end. Without it nothing is launched and
+    /// the controller starts connected.
+    /// `language` sets the controller's own `language` only (see the init body). Browser and
+    /// copy actions default to inert closures so test controllers cannot touch system apps (#284).
+    convenience init(testRootURL: URL, database: SyncDatabase? = nil, rootID: UUID? = nil, notificationCenter: NotificationCenterClient = InertNotificationCenter(), fileOpener: ActivityFileOpening = InertFileOpener(), apiClient: WeBeepAPIClient? = nil, downloader: RemoteDownloader? = nil, credentialVault: CredentialVault? = nil, deleteCredential: (() throws -> Void)? = nil, defaults: UserDefaults? = nil, automaticSyncEnvironment: AutomaticSyncEnvironment = .fixed(), network: (any NetworkStatus)? = nil, clock: any EngineClock = SystemEngineClock(), recordingsStore: RecordingsSessionStore? = nil, recordingsBrowser: (@MainActor () -> any RecordingsBrowser)? = nil, recordingsOpenURL: @escaping @MainActor (URL) -> Void = { _ in }, recordingsCopy: @escaping @MainActor (URL) -> Void = { _ in }, courseListStore: CourseListSnapshotStore? = nil, site: MoodleSite = .site(id: nil), language: AppLanguage = .italian, credentials: (any CredentialStore)? = nil, materialsFileStore: FileStore? = nil, syncRunner: (any SyncRunner)? = nil, power: (any PowerStatus)? = nil, launchDatabase: (@Sendable () async throws -> SyncDatabase)? = nil) {
+        self.init(TestSetup(testRootURL: testRootURL, database: database, rootID: rootID, notificationCenter: notificationCenter, fileOpener: fileOpener, apiClient: apiClient, downloader: downloader, credentialVault: credentialVault, deleteCredential: deleteCredential, defaults: defaults, automaticSyncEnvironment: automaticSyncEnvironment, network: network, clock: clock, recordingsStore: recordingsStore, recordingsBrowser: recordingsBrowser, recordingsOpenURL: recordingsOpenURL, recordingsCopy: recordingsCopy, courseListStore: courseListStore, site: site, language: language, credentials: credentials, materialsFileStore: materialsFileStore, syncRunner: syncRunner, power: power, launchDatabase: launchDatabase))
     }
 
     /// Waits until the settings already chosen are stored.
@@ -187,7 +207,7 @@ extension WeBeepAuthenticationController {
     }
     func lastSuccessfulTimestampForTesting() -> Double {
         guard let rootID else { return 0 }
-        return operationDefaults.double(forKey: AppPreferences.lastSuccessfulReconciliationKey + rootID.uuidString)
+        return engineHost.defaults.double(forKey: AppPreferences.lastSuccessfulReconciliationKey + rootID.uuidString)
     }
 
     /// Test seams for the sidebar tests: set what the page reads, as a commit or a rename would.
@@ -232,5 +252,93 @@ extension WeBeepAuthenticationController {
 
     /// The course-picture fetch the player is given, called directly to test its identity guard.
     func courseImageForTesting(_ url: URL) async throws -> Data { try await courseImage(url) }
+}
+
+/// What `init(testRootURL:)` was given, with the engine's dependencies built from it: nothing in here
+/// reaches the installed app's files, preferences or token.
+@MainActor struct TestSetup {
+    let rootURL: URL
+    let rootID: UUID?
+    let database: SyncDatabase?
+    let site: MoodleSite
+    let language: AppLanguage
+    let apiClient: WeBeepAPIClient
+    let courseListStore: CourseListSnapshotStore
+    let notificationCenter: NotificationCenterClient
+    let fileOpener: ActivityFileOpening
+    let automaticSyncEnvironment: AutomaticSyncEnvironment
+    let recordingsOpenURL: @MainActor (URL) -> Void
+    let recordingsCopy: @MainActor (URL) -> Void
+    let launchDatabase: (@Sendable () async throws -> SyncDatabase)?
+    let dependencies: EngineHost.Dependencies
+
+    init(testRootURL: URL, database: SyncDatabase?, rootID: UUID?, notificationCenter: NotificationCenterClient, fileOpener: ActivityFileOpening, apiClient: WeBeepAPIClient?, downloader: RemoteDownloader?, credentialVault: CredentialVault?, deleteCredential: (() throws -> Void)?, defaults: UserDefaults?, automaticSyncEnvironment: AutomaticSyncEnvironment, network: (any NetworkStatus)?, clock: any EngineClock, recordingsStore: RecordingsSessionStore?, recordingsBrowser: (@MainActor () -> any RecordingsBrowser)?, recordingsOpenURL: @escaping @MainActor (URL) -> Void, recordingsCopy: @escaping @MainActor (URL) -> Void, courseListStore: CourseListSnapshotStore?, site: MoodleSite, language: AppLanguage, credentials: (any CredentialStore)?, materialsFileStore: FileStore?, syncRunner: (any SyncRunner)?, power: (any PowerStatus)?, launchDatabase: (@Sendable () async throws -> SyncDatabase)?) {
+        // The token file only for a test that redirected the store; otherwise it stays in memory,
+        // as the engine reads the store at construction.
+        let redirected = FileTokenStore.directoryName != FileTokenStore.applicationSupportDirectoryName
+        let memory = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let vault = credentialVault ?? (redirected
+            ? CredentialVault(read: FileTokenStore.load, write: FileTokenStore.save)
+            : CredentialVault(
+                read: { _ in try memory.withLock { guard let token = $0 else { throw CredentialStorageError.absent }; return token } },
+                write: { token in memory.withLock { $0 = token } }))
+        let remove: () throws -> Void = deleteCredential ?? (redirected ? { try FileTokenStore.delete() } : { memory.withLock { $0 = nil } })
+        // Over the default vault the engine starts signed in, as the controller says it is.
+        let store = credentials ?? VaultCredentialStore(vault: vault, remove: remove, signedInAtLaunch: credentialVault == nil && !redirected)
+        let throwawayRecordingsFolder = FileManager.default.temporaryDirectory.appendingPathComponent("beepbar-recordings-test-\(UUID().uuidString)", isDirectory: true)
+        // Without a store of its own a test controller saves nothing anywhere: no folder is left
+        // behind, and nothing reaches the installed app's file.
+        let courseListStore = courseListStore ?? CourseListSnapshotStore { throw CocoaError(.fileNoSuchFile) }
+        let isolatedDefaults = defaults ?? WeBeepAuthenticationController.throwawayDefaults()
+        if site.id != MoodleSite.site(id: nil).id, isolatedDefaults.object(forKey: AppPreferences.selectedSiteKey) == nil {
+            isolatedDefaults.set(site.id, forKey: AppPreferences.selectedSiteKey)
+        }
+        // The engine reads the folder and the selection once, at construction: what this controller is
+        // told below is stored as a signed-in 4.0.x stores it. A value already there is a relaunch's.
+        func seed(_ value: Any, _ key: String) {
+            if isolatedDefaults.object(forKey: key) == nil { isolatedDefaults.set(value, forKey: key) }
+        }
+        if let rootID {
+            seed(testRootURL.path, EngineSettings.Key.rootPath)
+            seed(rootID.uuidString, EngineSettings.Key.rootID)
+        }
+        seed(["1"], EngineSettings.Key.enabledCourses)
+        var dependencies = EngineHost.Dependencies(
+            defaults: isolatedDefaults,
+            applicationSupport: FileManager.default.temporaryDirectory.appendingPathComponent("BeepbarTestEngine-\(UUID().uuidString)", isDirectory: true),
+            credentialVault: vault)
+        dependencies.database = database.map(LazySyncDatabase.init)
+        dependencies.credentials = store
+        dependencies.network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { nil }))
+        dependencies.power = MacPowerStatus(lowPowerMode: { false })
+        dependencies.log = MacEngineLog { _, _ in }
+        dependencies.apiClient = { apiClient ?? WeBeepAPIClient(policy: $0.serverPolicy) }
+        dependencies.downloader = { downloader ?? RemoteDownloader(policy: $0.policy) }
+        dependencies.courseListCache = courseListStore
+        dependencies.clock = clock
+        dependencies.materialsFileStore = materialsFileStore
+        // The Recordings session goes to `recordingsStore` or the throwaway folder, never to the installed app's.
+        let recordingsSessions = recordingsStore ?? RecordingsSessionStore { throwawayRecordingsFolder }
+        let testBrowser = recordingsBrowser
+        dependencies.recordings = .mac(store: recordingsSessions, makeBrowser: { testBrowser?() ?? RecmanWebSession() }) { _, _ in nil }
+        if let syncRunner { dependencies.syncRunner = { _ in syncRunner } }
+        if let power { dependencies.power = power }
+        if let network { dependencies.network = network }
+
+        rootURL = testRootURL
+        self.rootID = rootID
+        self.database = database
+        self.site = site
+        self.language = language
+        self.apiClient = apiClient ?? WeBeepAPIClient(policy: site.serverPolicy)
+        self.courseListStore = courseListStore
+        self.notificationCenter = notificationCenter
+        self.fileOpener = fileOpener
+        self.automaticSyncEnvironment = automaticSyncEnvironment
+        self.recordingsOpenURL = recordingsOpenURL
+        self.recordingsCopy = recordingsCopy
+        self.launchDatabase = launchDatabase
+        self.dependencies = dependencies
+    }
 }
 #endif

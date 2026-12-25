@@ -27,7 +27,8 @@ import Testing
     /// One launch of the app over `install`.
     private func launch(_ install: Upgrade402Fixture) -> EngineHost {
         var dependencies = EngineHost.Dependencies(
-            defaults: install.defaults, applicationSupport: install.base.appending(path: "Application Support", directoryHint: .isDirectory))
+            defaults: install.defaults, applicationSupport: install.base.appending(path: "Application Support", directoryHint: .isDirectory),
+            credentialVault: CredentialVault(read: { _ in throw CredentialStorageError.absent }, write: { _ in }))
         dependencies.network = MacNetworkStatus(source: NetworkPathSource(monitor: { _ in {} }, current: { nil }))
         dependencies.power = MacPowerStatus(lowPowerMode: { false })
         dependencies.log = MacEngineLog { _, _ in }

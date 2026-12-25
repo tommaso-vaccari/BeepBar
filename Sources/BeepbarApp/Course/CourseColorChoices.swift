@@ -7,7 +7,6 @@ import Foundation
     var engineHost: EngineHost { get }
     var siteInfo: WeBeepSiteInfo? { get }
     var selectedSite: MoodleSite { get }
-    var operationDefaults: UserDefaults { get }
     var courseColorRevision: Int { get set }
 }
 
@@ -38,7 +37,7 @@ import Foundation
     func chosenHues(for courseIDs: [Int64]) -> [Int64: Int] {
         guard let scope = scope else { return [:] }
         if cache?.scope != scope {
-            cache = (scope, CourseColorStore(defaults: host.operationDefaults).load(scope))
+            cache = (scope, CourseColorStore(defaults: host.engineHost.defaults).load(scope))
         }
         return cache?.preferences.chosen(for: courseIDs) ?? [:]
     }

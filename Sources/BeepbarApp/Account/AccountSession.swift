@@ -27,7 +27,6 @@ import Foundation
     var rootURL: URL? { get }
     var database: SyncDatabase? { get }
     var status: String { get set }
-    var credentialVault: CredentialVault { get }
     var engineHost: EngineHost { get }
     var notificationCoordinator: SyncNotificationCoordinator { get }
     var isSigningOut: Bool { get set }
@@ -45,14 +44,13 @@ import Foundation
     var engineAccountEpoch: UInt64 { get }
     var isSyncActive: Bool { get }
     var organizeMoveInProgress: Bool { get }
-    var operationDefaults: UserDefaults { get }
     var recordings: RecordingsController { get }
     var recordingsIfCreated: RecordingsController? { get }
     var menu: MenuBarPresenter { get }
     var courseFiles: CourseFiles { get }
     var terminal: TerminalService { get }
 #if DEBUG
-    var testDefaults: UserDefaults? { get }
+    var isTestController: Bool { get }
 #endif
 #if DEBUG
     var courseLoadTaskForTesting: Task<Void, Never>? { get set }
@@ -152,7 +150,7 @@ import Foundation
         get { host.status }
         set { host.status = newValue }
     }
-    private var credentialVault: CredentialVault { host.credentialVault }
+    private var credentialVault: CredentialVault { engineHost.credentialVault }
     private var engineHost: EngineHost { host.engineHost }
     private var notificationCoordinator: SyncNotificationCoordinator { host.notificationCoordinator }
     private var isSigningOut: Bool {
@@ -172,16 +170,14 @@ import Foundation
     private var engineAccountEpoch: UInt64 { host.engineAccountEpoch }
     private var isSyncActive: Bool { host.isSyncActive }
     private var organizeMoveInProgress: Bool { host.organizeMoveInProgress }
-    private var operationDefaults: UserDefaults { host.operationDefaults }
+    private var operationDefaults: UserDefaults { engineHost.defaults }
     private var recordings: RecordingsController { host.recordings }
     private var recordingsIfCreated: RecordingsController? { host.recordingsIfCreated }
     private var menu: MenuBarPresenter { host.menu }
     private var courseFiles: CourseFiles { host.courseFiles }
     private var terminal: TerminalService { host.terminal }
 #if DEBUG
-    private var testDefaults: UserDefaults? {
-        get { host.testDefaults }
-    }
+    private var isTestController: Bool { host.isTestController }
 #endif
 #if DEBUG
     private var courseLoadTaskForTesting: Task<Void, Never>? {
@@ -231,7 +227,7 @@ import Foundation
         authenticationFeedback = nil
         isAuthenticating = true; status = tr("Autenticazione \(selectedSite.displayName) in corso…", "Signing in to \(selectedSite.displayName)…")
 #if DEBUG
-        if testDefaults != nil { return }
+        if isTestController { return }
 #endif
         loginWindow = LoginWindowController(site: selectedSite) { [weak self] result, polimiCookies in _ = self?.completeLogin(result, polimiCookies: polimiCookies) }
         loginWindow?.showWindow(nil)

@@ -11,11 +11,13 @@ import Foundation
 /// it before anything can change the site, the folder or the token, and never over real data from a
 /// test or a preview.
 @MainActor final class EngineHost {
-    /// Everything that reaches outside. The two that hold user data have no default.
+    /// Everything that reaches outside. What holds user data has no default.
     struct Dependencies {
         var defaults: UserDefaults
         /// The folder that contains `Beepbar/`, that is `~/Library/Application Support`.
         var applicationSupport: URL
+        /// The app side's cached reading of the token. Nothing is read before its first `load`.
+        var credentialVault: CredentialVault
         var clock: any EngineClock = SystemEngineClock()
         var network: any NetworkStatus = MacNetworkStatus()
         var power: any PowerStatus = MacPowerStatus()
@@ -74,6 +76,8 @@ import Foundation
     let engine: BeepbarEngine
     /// The store the engine reads its settings from.
     let defaults: UserDefaults
+    /// What the app side reads the token through, for the player and the checks the engine does not report.
+    let credentialVault: CredentialVault
     /// The agent command line of this engine (#601), made by the first agent command and kept for
     /// its cache, limits and operations. Until then the app holds nothing for it.
     private let agent = AgentCLIReference()
@@ -131,6 +135,7 @@ import Foundation
         link.engine = engine
         self.engine = engine
         defaults = dependencies.defaults
+        credentialVault = dependencies.credentialVault
         let downloader = dependencies.downloader
         makeAgent = { [weak engine, confirmations] player in
             // Without the database a download could not tell the sync folders it must stay out of.

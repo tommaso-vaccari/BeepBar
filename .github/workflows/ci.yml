@@ -35,6 +35,16 @@ jobs:
       - name: Clean SwiftPM build
         shell: bash
         run: bash scripts/ci-local.sh build
+      - name: Where the debug build puts the app's code
+        shell: bash
+        run: |
+          dir=$(swift build --show-bin-path)
+          echo "$dir"; ls -la "$dir" | head -30
+          find .build -name 'RecordingPlayerControls*' | head
+          find .build -name '*.dylib' | grep -i beepbar | head
+          for f in "$dir"/Beepbar $(find .build -name 'RecordingPlayerControls*.o') $(find .build -name 'Beepbar*.dylib'); do
+            echo "== $f: $(xcrun otool -tvV "$f" | grep -cE 'isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor') check calls"
+          done
       - name: Release app, warnings and executor checks
         shell: bash
         run: |

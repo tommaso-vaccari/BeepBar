@@ -3,9 +3,6 @@
 @objc (RightClickCatcherView).hitTest(__C.CGPoint) -> __C.NSView?
 @objc (RightClickCatcherView).isFlipped.getter : Swift.Bool
 @objc (RightClickCatcherView).mouseDown(with: __C.NSEvent) -> ()
-@objc (TourMarkerView).hitTest(__C.CGPoint) -> __C.NSView?
-@objc (TourMarkerView).isAccessibilityElement() -> Swift.Bool
-@objc (TourMarkerView).viewDidMoveToWindow() -> ()
 @objc AppDelegate.applicationDidFinishLaunching(Foundation.Notification) -> ()
 @objc AppDelegate.applicationShouldTerminate(__C.NSApplication) -> __C.NSApplicationTerminateReply
 @objc AppDelegate.applicationWillFinishLaunching(Foundation.Notification) -> ()

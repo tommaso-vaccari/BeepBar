@@ -18,7 +18,7 @@ struct UIFixtureScenario: Equatable {
     var courseCount: Int { name == "courses-500" ? 500 : 100 }
     var activityCount: Int { name == "activity-15000" ? 15_000 : name == "activity-1000" ? 1_000 : 0 }
     var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : name == "profile-session" ? 300 : 0 }
-    /// `profile-session` (scripts/profile-app.py) enables several courses so Home, the sidebar
+    /// `profile-session` (scripts/perf/profile-app.py) enables several courses so Home, the sidebar
     /// and course pages have real synced content to build; every other scenario enables one.
     var enabledScopeCount: Int { name == "profile-session" ? 8 : 1 }
     var cycles: Int { name == "memory-cycles" ? 10 : ["launch-warm", "reopen-sync"].contains(name) ? 2 : 1 }
@@ -544,7 +544,7 @@ struct UIFixtureReport: Encodable {
     }
 
     /// The scripted `profile-session` phases. Every phase is a `ui.profile.*` signpost interval
-    /// so scripts/profile-trace.py can attribute CPU samples, hangs and hitches to it. Real
+    /// so scripts/perf/profile-trace.py can attribute CPU samples, hangs and hitches to it. Real
     /// sleeps are fine here: this is the DEBUG harness, not a test.
     private func runProfileSession() async throws {
         guard let router else { throw UIFixtureError.missingContent }

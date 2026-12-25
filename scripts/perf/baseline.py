@@ -1,4 +1,4 @@
-"""The body of scripts/perf-baseline.sh; see its header for the options and what they touch."""
+"""The body of scripts/perf/perf-baseline.sh; see its header for the options and what they touch."""
 import argparse
 import datetime
 import hashlib
@@ -154,7 +154,7 @@ def full_sync(binary, metrics, notes):
 def recordings_synthetic(metrics, notes):
     """Times the real archive scripts in a real WKWebView against a loopback fixture: the listing
     itself, without Polimi's sign-in or network, and from this checkout rather than the app."""
-    output = run("scripts/recordings-synthetic.sh", "--runs", "5")
+    output = run("scripts/probes/recordings-synthetic.sh", "--runs", "5")
     samples = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
     for courses in sorted({s["courses"] for s in samples}):
         # Run 0 is the warm-up.
@@ -357,8 +357,8 @@ def main():
     if options.recordings_synthetic:
         recordings_synthetic(metrics, notes)
 
-    os.makedirs("perf/baseline", exist_ok=True)
-    path = f"perf/baseline/{sha}.json"
+    os.makedirs("PerformanceReports/baseline", exist_ok=True)
+    path = f"PerformanceReports/baseline/{sha}.json"
     result = {"metrics": {}, "notes": []}
     if os.path.exists(path):
         with open(path) as handle:

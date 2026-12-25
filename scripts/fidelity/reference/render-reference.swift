@@ -259,18 +259,6 @@ func writeJSON(_ value: Any, _ url: URL) throws {
         } catch {
             let message = String(describing: error)
             if message == "WebKit content process terminated" { engineUnavailable = true }
-            // No exported source for this board: fall back to the static capture, converted to PNG so the
-            // compare side has a single path. Flagged with "source": "static-webp" in the manifest.
-            if !motionMode, message.hasPrefix("Source/state absent"),
-               let image = NSImage(contentsOf: design.appendingPathComponent("boards/\(name).webp")),
-               let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
-               let png = NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:]),
-               let b = boards[name + ".dc.html"] {
-                try? png.write(to: destination.appendingPathComponent(name + ".png"), options: .atomic)
-                manifest.append(["board": name, "title": b["title"] ?? name, "width": b["w"] as? Int ?? 0, "height": b["h"] as? Int ?? 0,
-                                 "scale": cg.width / max(1, b["w"] as? Int ?? 1), "dark": name.hasSuffix("Dark"), "source": "static-webp"])
-                completed.append(name); print("FALLBACK \(name): static webp converted to PNG"); continue
-            }
             failures.append(["name": name, "error": message]); print("FAIL \(name): \(error)")
         }
     }

@@ -8,7 +8,7 @@ import os
 /// "Esci" must wind the sync down *before* calling `NSApp.terminate`, and the delegate must then
 /// answer `.terminateNow`: `.terminateLater` from inside the menu's main-actor hop hangs BeepBar
 /// for good (`prepareForMenuQuit()`). The AppKit hang itself only shows in a real app, so
-/// `scripts/quit-probe` covers it; these tests pin the decisions that keep BeepBar off that path.
+/// `scripts/probes/quit-probe` covers it; these tests pin the decisions that keep BeepBar off that path.
 struct MenuQuitTests {
     /// Guards the rule that hangs BeepBar when broken: once "Esci" has drained, the answer is
     /// `.terminateNow` even if the sync outlived the timeout. A quit from outside still waits.

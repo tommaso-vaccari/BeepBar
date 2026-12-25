@@ -54,7 +54,7 @@ CORE = [
     "Package.swift",
     "Package.resolved",
 ]
-ENGINE = ["Sources/BeepbarEngine/**", "Tests/BeepbarEngineTests/**", "scripts/check-engine-imports.sh"]
+ENGINE = ["Sources/BeepbarEngine/**", "Tests/BeepbarEngineTests/**", "scripts/checks/check-engine-imports.sh"]
 ABI = ["Sources/BeepbarHeadless/**", "Sources/BeepbarHeadlessSwift/**", "windows/headless-smoke/**"]
 MAC_APP = ["Sources/BeepbarApp/**", "Tests/BeepbarAppTests/**", "Beepbar.xcodeproj/**"]
 
@@ -180,7 +180,7 @@ def classify(files: list[str], root: Path = ROOT) -> Result:
         r.area("engine")
         r.add("commit", filter_arg(suites_for(engine, "Tests/BeepbarEngineTests", root), "BeepbarEngineTests"),
               "targeted engine suites")
-        r.add("commit", "bash scripts/check-engine-imports.sh", "the engine must not import platform frameworks")
+        r.add("commit", "bash scripts/checks/check-engine-imports.sh", "the engine must not import platform frameworks")
         r.add("ci", "Windows Core x64, macOS Test (dev)", "shared code goes to dev first (ADR-5)")
 
     if abi:

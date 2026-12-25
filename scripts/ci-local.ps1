@@ -33,7 +33,7 @@ function Invoke-Step([string] $Name, [scriptblock] $Block) {
 # --- Text checks, before any toolchain work ---------------------------------------------------
 # Git's own bash (from `git --exec-path`), not whatever `bash` is first on PATH (WSL's in System32).
 $gitBash = Join-Path (git --exec-path) '..\..\..\bin\bash.exe'
-Invoke-Step 'Engine stays headless (scripts/check-engine-imports.sh)' { & $gitBash scripts/check-engine-imports.sh }
+Invoke-Step 'Engine stays headless (scripts/checks/check-engine-imports.sh)' { & $gitBash scripts/checks/check-engine-imports.sh }
 
 # --- Environment and prerequisites (the scripts developers run, issue #450) -------------------
 # env.ps1: MSVC developer shell for $Arch (VS 2022 on x64) and SQLite from vcpkg, in this process.

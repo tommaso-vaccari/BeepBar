@@ -205,12 +205,8 @@ has 167 boards. All 82 macOS app and menu-panel boards render from
 `Prototipo.dc.html` plus a state (props from `boards.json` and
 `reference/states.json`). The other 85 have no exported source: the Windows
 boards (`Win*`), `AIMap`, `Account`, `Activity`, `AppIcon`, `AppIconOptions`,
-`Courses`, `Main`, `MenuBar`, `Settings`. They fail explicitly. The repository
-has no `.webp` for them either (`boards/` only holds the 63 macOS boards, all
-of which render from the prototype, so no static fallback is needed; the
-renderer still converts a board's `boards/<Board>.webp` to PNG, flagged
-`"source": "static-webp"` in the manifest, if a board lacks a prototype state
-but has a webp). `AIMap.png` exists only outside the repository.
+`Courses`, `Main`, `MenuBar`, `Settings`. They fail explicitly, unless the
+standalone board is on `origin/design` checked out at `.design`.
 
 Known differences from the WebPs, which are older: the prototype wins. The
 Organize sheet shows page content through its glass because WKWebView snapshots
@@ -270,7 +266,7 @@ and shows the actual visible lifetime rather than extending it artificially.
 
 ## App capture and compare
 
-The app side of the fidelity harness: it drives the isolated preview harness (`BeepbarGlass`, never the installed app), captures each board's window, and compares it with the reference (rendered prototype, or the static `docs/new-ui/design/boards/*.webp` when no render exists). Everything lives in `scripts/fidelity/`; output goes to `FidelityReports/<run>/` (git-ignored).
+The app side of the fidelity harness: it drives the isolated preview harness (`BeepbarGlass`, never the installed app), captures each board's window, and compares it with the reference (rendered prototype, a board without a render is skipped). Everything lives in `scripts/fidelity/`; output goes to `FidelityReports/<run>/` (git-ignored).
 
 ### One command
 

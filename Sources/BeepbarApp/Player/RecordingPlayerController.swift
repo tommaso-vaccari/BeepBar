@@ -399,7 +399,7 @@ enum RecordingPlayerError: Error {
     private var pendingStartAt: TimeInterval?
     /// The resume seek issued before the item was ready (`play`), so the item loads at the resume
     /// point instead of at 0 and then loading it again after a seek: about half a second saved on a
-    /// local fixture, a round trip or two on a real stream (scripts/playback-synthetic.sh). Cleared
+    /// local fixture, a round trip or two on a real stream (scripts/probes/playback-synthetic.sh). Cleared
     /// with the generation; `target` is the position asked for, `landed` whether AVFoundation
     /// reported the seek done. Playback still starts only once the item is ready AND this has
     /// landed, so the progress observer never reads a time from before the jump.
@@ -975,7 +975,7 @@ enum RecordingPlayerError: Error {
     /// Still main-actor isolated, so its `@objc` thunk has the executor check: accepted (#793). The
     /// answer depends on the session, and a veto flag computed ahead could go stale and close the
     /// lecture, or leave a black video when PiP restores it: a real risk, to remove one check that
-    /// is not the cause of the wake crash. Listed in `scripts/executor-checks-allowlist.txt`.
+    /// is not the cause of the wake crash. Listed in `scripts/checks/executor-checks-allowlist.txt`.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === window else { return true }
         // The session decides: with a lecture page to return to, the close is refused and the

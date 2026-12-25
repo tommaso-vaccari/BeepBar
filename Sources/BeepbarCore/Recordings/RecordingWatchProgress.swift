@@ -4,7 +4,7 @@ import Foundation
 // lecture counts as done. Everything here is a pure value or a pure static function: the app owns
 // the storage (`RecordingsSeenStore`'s `progress` table), the player reports and the UI, and asks
 // these rules what every report means. Foundation-only and free of app types, so the decisions are
-// covered by Core tests and `scripts/recman-probe` keeps compiling this folder on its own.
+// covered by Core tests and `scripts/probes/recman-probe` keeps compiling this folder on its own.
 //
 // Product rules (approved 2026-10-11, position rule changed 2026-12-23, #635):
 // - Every lecture starts at 0 %. Progress is where the student last was, so seeking back lowers

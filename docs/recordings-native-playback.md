@@ -24,6 +24,6 @@ What keeps a Play short, and must stay:
 - **Finer timing and a lighter start.** The `play: timing` line also carries `prepared=hit|miss|stale` and, when reached, `worker` (queue wait, from the click), `browser` (browser open and archive entry), `link` (player link), `loader` and `api` (`api-retry` after a retry), each the time since the previous mark; the asset-ready and first-frame times stay the `playerReady` and `firstFrame` phases. Webex streams are a single variant (one byte-range file), so there is no lighter rendition to start on: a Play starts with a 6 s forward buffer (`PlaybackPreparePolicy.startUpForwardBuffer`) restored to 30 s 4 s after the first frame; the enhanced-audio swap never uses the short buffer.
 - No background work opens a window or signs in. Apart from the pointer-driven preparation above, nothing prefetches a lecture's stream or link.
 
-Measuring: `scripts/playback-synthetic.sh` times the Webex lookup and AVPlayer against a loopback stand-in. The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` line of a Play made with an authorized account.
+Measuring: `scripts/probes/playback-synthetic.sh` times the Webex lookup and AVPlayer against a loopback stand-in. The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` line of a Play made with an authorized account.
 
 [Original investigation and diagnostic commands](https://github.com/tommaso-vaccari/BeepBar/blob/b032996ef9d64093920b4a70de995f27f8cbbd4c/docs/recordings-native-playback.md)

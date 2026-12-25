@@ -98,7 +98,7 @@ class ClassifyTests(unittest.TestCase):
 
     def test_engine_and_abi(self):
         r = self.classify("Sources/BeepbarEngine/Settings.swift", "Sources/BeepbarHeadless/include/beepbar.h")
-        self.assertIn("bash scripts/check-engine-imports.sh", commands(r, "commit"))
+        self.assertIn("bash scripts/checks/check-engine-imports.sh", commands(r, "commit"))
         self.assertTrue(any("headless-smoke" in c for c in commands(r, "commit")))
         self.assertTrue(any("windows-c-api.md" in n for n in r.notes))
 

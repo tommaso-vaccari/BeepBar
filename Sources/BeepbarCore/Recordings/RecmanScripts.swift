@@ -14,7 +14,7 @@ import Foundation
 /// They run in an isolated content world (`WKContentWorld.defaultClient`): the page's own scripts
 /// share the DOM with them but can't replace the functions they call. Recman has no ids on its
 /// table, so the selectors follow its layout as observed on the live archive; the fixtures in
-/// `RecmanScriptsTests` copy that layout, and `scripts/recman-probe.sh` checks it against the real
+/// `RecmanScriptsTests` copy that layout, and `scripts/probes/recman-probe.sh` checks it against the real
 /// site.
 public enum RecmanScripts {
     /// What kind of page this is, as JSON for `PolimiPageFacts.decode`. "Asks for credentials"

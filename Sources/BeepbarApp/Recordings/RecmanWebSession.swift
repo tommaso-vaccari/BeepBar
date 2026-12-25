@@ -1,7 +1,7 @@
 import AppKit
 import OSLog
 import WebKit
-// `scripts/recman-probe.sh` and `scripts/playback-synthetic.sh` compile this file together with the
+// `scripts/probes/recman-probe.sh` and `scripts/probes/playback-synthetic.sh` compile this file together with the
 // sources it needs into one module, where there is nothing to import.
 #if canImport(BeepbarCore)
 import BeepbarCore
@@ -58,7 +58,7 @@ import BeepbarCore
         log: RecmanWebLog(trace: trace))
 
     var isOpen: Bool { session.isOpen }
-    /// Readable so `scripts/recman-probe` can inspect the live page; only the session drives it.
+    /// Readable so `scripts/probes/recman-probe` can inspect the live page; only the session drives it.
     var webView: WKWebView? { page?.webView }
 
     func open(cookies: [HTTPCookie]) async { await session.open(cookies: cookies) }

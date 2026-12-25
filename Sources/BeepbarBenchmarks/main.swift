@@ -2,7 +2,7 @@ import BeepbarBenchmarkKit
 import Foundation
 
 // `beepbar-bench`: BeepBar's on-demand benchmarks (docs/benchmarks.md). Run through
-// `scripts/benchmark.sh`, which builds it in release mode and passes the commit. Everything runs
+// `scripts/perf/benchmark.sh`, which builds it in release mode and passes the commit. Everything runs
 // on a synthetic corpus in a temporary folder against an in-process mock Moodle: never the user's
 // account, database, keychain, preferences or sync folder.
 
@@ -145,7 +145,7 @@ do {
     case "idle":
         passed = try idle(options)
     default:
-        if BenchmarkEnvironment.isDebugBuild { FileHandle.standardError.write(Data("warning: debug build; use scripts/benchmark.sh for comparable numbers\n".utf8)) }
+        if BenchmarkEnvironment.isDebugBuild { FileHandle.standardError.write(Data("warning: debug build; use scripts/perf/benchmark.sh for comparable numbers\n".utf8)) }
         let scenario = try await runScenario(command, options)
         let report = BenchmarkReport(environment: environment(options), scenarios: [scenario])
         try emit(report, json: options.values["json"])

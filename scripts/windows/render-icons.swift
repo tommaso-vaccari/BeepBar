@@ -1,5 +1,5 @@
 // Rasterises the Windows icon masters (SVG) into ICO files and PNG tiles. macOS only: AppKit's own
-// SVG renderer, like scripts/render-app-icon.swift. Outputs are committed, so Windows builds need no renderer.
+// SVG renderer, like scripts/release/render-app-icon.swift. Outputs are committed, so Windows builds need no renderer.
 //
 // Usage: swift scripts/windows/render-icons.swift <repo root> [--check] [--contact-sheet <reference dir>]
 //   (no flag)       writes every ICO/PNG next to the masters

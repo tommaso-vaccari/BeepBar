@@ -44,7 +44,7 @@ jobs:
               - 'Sources/BeepbarHeadlessSwift/**'
               - 'Sources/BeepbarEngine/**'
               - 'Tests/BeepbarEngineTests/**'
-              - 'scripts/check-engine-imports.sh'
+              - 'scripts/checks/check-engine-imports.sh'
               - 'Tests/BeepbarCoreTests/**'
               - 'Tests/SyncOracle/**'
               - 'windows/**'
@@ -110,9 +110,9 @@ jobs:
           if (-not '${{ steps.restore.outputs.cache-matched-key }}') {
             '.build', 'C:/vcpkg/installed', "$env:LOCALAPPDATA/clang/ModuleCache" | Where-Object { Test-Path $_ } | Remove-Item -Recurse -Force
           }
-          python scripts/test_ci_swift_inputs.py
-          python scripts/ci-swift-inputs.py restore --allow-added-swift
-          python scripts/ci-swift-inputs.py save
+          python scripts/checks/test_ci_swift_inputs.py
+          python scripts/checks/ci-swift-inputs.py restore --allow-added-swift
+          python scripts/checks/ci-swift-inputs.py save
       - name: Windows Core x64 (scripts/ci-local.ps1)
         shell: pwsh
         run: ./scripts/ci-local.ps1 -Arch x64 -BuildOnly:$${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}

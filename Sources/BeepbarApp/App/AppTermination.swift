@@ -20,7 +20,7 @@ import os
     /// `.terminateLater`, AppKit spins a nested run loop that never runs main-actor work, so the
     /// task it waits for, the 5-second fallback and every later menu action all stall, and BeepBar
     /// never quits. `DispatchQueue.main.async` hangs the same way; only `perform(_:afterDelay:)`
-    /// escapes, and it is banned on that path (issue #30). Verified with `scripts/quit-probe`.
+    /// escapes, and it is banned on that path (issue #30). Verified with `scripts/probes/quit-probe`.
     ///
     /// So "Esci" winds the sync down first, here, while the main actor is free, waiting at most
     /// `timeout` as the outside path does, then sets `menuQuitDrained` so that `terminate` is
@@ -60,7 +60,7 @@ import os
 
     /// `wait(for:atMost:)` that also cancels its timer when `task` finishes first, so a follow-up
     /// that ends in seconds leaves no sleeping task behind for the rest of the hold (#187). Kept
-    /// apart from `wait(for:atMost:)`, which the quit path uses and `scripts/quit-probe.sh` covers.
+    /// apart from `wait(for:atMost:)`, which the quit path uses and `scripts/probes/quit-probe.sh` covers.
     /// It also ends when the waiting task is cancelled, without cancelling `task`: a dropped
     /// schedule gets its `completion` at once even when the follow-up keeps running (RB-001).
     nonisolated static func waitReleasingTimer(for task: Task<Void, Never>, atMost timeout: Duration) async {

@@ -35,8 +35,8 @@ jobs:
       # that the skipped Swift tests would have checked.
       - name: Check documentation
         run: |
-          python3 scripts/test_check_docs.py
-          python3 scripts/check-docs.py
+          python3 scripts/checks/test_check_docs.py
+          python3 scripts/checks/check-docs.py
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -56,14 +56,9 @@ jobs:
               - '.github/workflows/ci.yml'
               # Text alone does not need a Mac: the documentation check above covers it.
               - '!**/*.md'
-            # What the Recordings probes compile (scripts/probe-sources.sh).
+            # What the Recordings probes compile (scripts/probes/probe-sources.sh).
             probes:
-              - 'scripts/*-synthetic*'
-              - 'scripts/*-synthetic/**'
-              - 'scripts/recman-probe*'
-              - 'scripts/recman-probe/**'
-              - 'scripts/probe-sources.sh'
-              - 'scripts/check-probes.sh'
+              - 'scripts/probes/**'
               - 'Sources/BeepbarCore/{Recordings,Filesystem,Localization,Performance}/**'
               - 'Sources/BeepbarEngine/{Platform,Recordings}/**'
               - 'Sources/BeepbarApp/{Engine/SystemEngineClock,Recordings/RecmanWebSession,Recordings/WebexURLSessionTransport}.swift'
@@ -93,8 +88,8 @@ jobs:
         # HEAD is the PR merge commit, so its first parent is the base it was built on. The event's
         # base.sha can be older than that and missing from the depth-2 checkout.
         run: |
-          bash scripts/test-check-test-waits.sh
-          bash scripts/check-test-waits.sh --base "$(git rev-parse HEAD^1)"
+          bash scripts/checks/test-check-test-waits.sh
+          bash scripts/checks/check-test-waits.sh --base "$(git rev-parse HEAD^1)"
 
   # Always test dev -> main PRs. Verify the pushed commit before publishing.
   test:
@@ -115,7 +110,7 @@ jobs:
       - name: Verify toolchain
         id: toolchain
         run: |
-          bash scripts/check-toolchain.sh
+          bash scripts/checks/check-toolchain.sh
           echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Cache package dependencies
         uses: actions/cache@v5
@@ -154,7 +149,7 @@ jobs:
       - name: Verify toolchain
         id: key
         run: |
-          bash scripts/check-toolchain.sh
+          bash scripts/checks/check-toolchain.sh
           fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
           echo "prefix=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-" >> "$GITHUB_OUTPUT"
           echo "key=swiftbuild-v2-${fingerprint}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}" >> "$GITHUB_OUTPUT"
@@ -201,19 +196,19 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           restore-keys: ${{ steps.key.outputs.prefix }}
       - name: Verify Swift input cache helper
-        run: python3 scripts/test_ci_swift_inputs.py
+        run: python3 scripts/checks/test_ci_swift_inputs.py
       # Added Swift files keep the unchanged inputs' mtimes: the incremental build compiles them and
       # whatever their declarations change. A removed input or an added non-Swift one restores none.
       - name: Restore and save Swift input timestamps
         run: |
-          python3 scripts/ci-swift-inputs.py restore --allow-added-swift
-          python3 scripts/ci-swift-inputs.py save
+          python3 scripts/checks/ci-swift-inputs.py restore --allow-added-swift
+          python3 scripts/checks/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build
       # Nothing else compiles them, so a moved source would break them unnoticed.
       - name: Type-check the Recordings probes
         if: needs.changes.outputs.probes == 'true'
-        run: bash scripts/check-probes.sh
+        run: bash scripts/probes/check-probes.sh
       # One tar, so that mtimes and file modes reach the shards (a zip artifact keeps neither);
       # overwrite, so that re-running all jobs can upload it again.
       - name: Pack the build products for the test shards
@@ -304,9 +299,9 @@ jobs:
           if [ -n "$PREVIOUS_TAG" ] && git cat-file -e "$PREVIOUS_TAG:CHANGELOG.md" 2>/dev/null; then
             git show "$PREVIOUS_TAG:CHANGELOG.md" > previous-changelog.md
           fi
-          bash scripts/release-notes.sh CHANGELOG.md previous-changelog.md > release-notes.md
+          bash scripts/release/release-notes.sh CHANGELOG.md previous-changelog.md > release-notes.md
       - name: Verify toolchain
-        run: bash scripts/check-toolchain.sh
+        run: bash scripts/checks/check-toolchain.sh
       # The version follows the last published release's `v*` tag (the same lookup as the release
       # notes step): a higher MARKETING_VERSION starts at patch 0 (3.0 after v2.2.35 is 3.0.0), the
       # same one moves the patch up by one. It fails closed rather than publish a version twice:
@@ -317,7 +312,7 @@ jobs:
           PREVIOUS_TAG=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
           if [ -z "$PREVIOUS_TAG" ]; then echo "No previous v* release tag found" >&2; exit 1; fi
           if [ -n "$(git tag --points-at HEAD --list 'v[0-9]*')" ]; then echo "This commit is already released as $(git tag --points-at HEAD --list 'v[0-9]*')" >&2; exit 1; fi
-          FULL_VERSION=$(scripts/build-version.sh "$BASE_VERSION" "$PREVIOUS_TAG")
+          FULL_VERSION=$(scripts/release/build-version.sh "$BASE_VERSION" "$PREVIOUS_TAG")
           if git rev-parse -q --verify "refs/tags/v$FULL_VERSION" >/dev/null; then echo "Tag v$FULL_VERSION already exists" >&2; exit 1; fi
           echo "Releasing $FULL_VERSION (previous: $PREVIOUS_TAG)"
           echo "FULL_VERSION=$FULL_VERSION" >> "$GITHUB_ENV"
@@ -327,9 +322,9 @@ jobs:
         run: |
           file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
           bash scripts/build-ffmpeg.sh --output build/FFmpeg
-          bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
+          bash scripts/release/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
       - name: Create DMG
-        run: scripts/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
+        run: scripts/release/create-dmg.sh build/Release/Beepbar.app build/00-Beepbar.dmg
       - uses: actions/upload-artifact@v7
         with:
           name: Beepbar-dmg

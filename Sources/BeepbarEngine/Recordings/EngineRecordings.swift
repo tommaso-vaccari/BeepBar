@@ -157,12 +157,7 @@ extension BeepbarEngine {
         if let last = recordingsRuntime.lastOwner, last != owner {
             // The newcomer's own cookies are not part of what goes: that was not a sign-out of theirs.
             let kept = recordingsRuntime.candidate
-            // Nor are counts already saved under the newcomer's name (4.0.x removed another owner's only).
-            var counts = platform.settings.value(RecordingsKey.summaries)
-            if case .data(let data)? = counts,
-               (try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data))?.owner != owner { counts = nil }
             forgetRecordings(owner: last)
-            if let counts { platform.settings.set(counts, for: RecordingsKey.summaries) }
             if var kept, kept.owner == owner, let vault = recordingsVault() {
                 kept.epoch = vault.epoch
                 recordingsRuntime.candidate = kept
@@ -328,7 +323,15 @@ extension BeepbarEngine {
         }
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         forgetAddedProgress(owner: owner)
+        // Counts already saved under another account's name are not this one's to remove (4.0.x `notOwnedBy`): the
+        // newcomer's stay, also when what goes is the session the account before left.
+        var others: SettingValue?
+        if let owner, case .data(let data)? = platform.settings.value(RecordingsKey.summaries),
+           let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data), saved.owner != owner {
+            others = .data(data)
+        }
         forgetHistory(keepsPlaces: keepsPlaces)
+        if let others { platform.settings.set(others, for: RecordingsKey.summaries) }
         discardRecordingsSession()
     }
 

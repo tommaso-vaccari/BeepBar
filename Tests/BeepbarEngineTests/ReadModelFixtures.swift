@@ -316,6 +316,7 @@ enum Fx {
         }))
         out.append(entry(.settings, "SettingsRecordings", recordings { r in
             (r.email, r.sessionExpiresAt, r.canForgetStudyData) = (PolimiEmail("mario.rossi@mail.polimi.it"), ago(-120), true)
+            r.studyDeletionFailed = true
         }))
         // ACCOUNT: SettingsAccount, Onboarding1 (not connected), TrayWebeep (expired).
         var named = PresentationInputs()

@@ -342,6 +342,10 @@ int32_t beepbar_recordings_set_email(beepbar_engine_t engine, const char *email)
 /* What this account has seen, its progress and places, the Watchlist and the added lessons. The files, the Polimi
    session and the address stay. Also with the recordings off. Not undoable: the host asks first. */
 int32_t beepbar_recordings_forget_study_data(beepbar_engine_t engine);
+/* What SETTINGS' `recordings.studyDeletionFailed` or `recordings.sessionDeletionFailed` says is still on disk is
+   deleted again. Also with nobody signed in. The second is STATE while the recordings are on. */
+int32_t beepbar_recordings_retry_study_deletion(beepbar_engine_t engine);
+int32_t beepbar_recordings_retry_session_deletion(beepbar_engine_t engine);
 
 /* 0.3. Playing a lesson (#488). The engine finds the stream (PLAYBACK) and keeps the place; the host plays it.
    While `phase` is `opening` or `recovering` the player waits; `browser` means that only `browserUrl`, in the

@@ -64,7 +64,30 @@ struct EngineShimAccountTests {
         for text in [" Mario.Rossi@polimi.it ", "", "  "] { #expect(beepbarRecordingsSetEmail(engine, text) == unsupported, "\(text)") }
         #expect(beepbarRecordingsSetEmail(engine, nil) == unsupported)
         #expect(beepbarRecordingsShowAccount(engine) == unsupported && beepbarRecordingsForgetStudyData(engine) == unsupported)
+        #expect(beepbarRecordingsRetryStudyDeletion(engine) == unsupported && beepbarRecordingsRetrySessionDeletion(engine) == unsupported)
+        #expect(beepbarRecordingsRetryStudyDeletion(nil) == invalid && beepbarRecordingsRetrySessionDeletion(nil) == invalid)
         #expect(beepbarRecordingsSetEmail(nil, nil) == invalid && beepbarRecordingsShowAccount(nil) == invalid && beepbarRecordingsForgetStudyData(nil) == invalid)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
+    /// What was not deleted stays on the disk after a sign-out too. With the recordings on, the session is the one in use.
+    @Test func whatWasNotDeletedIsTriedAgainAlsoWithNobodySignedIn() async throws {
+        let harness = ShimHarness(token: "fake")
+        let folder = harness.directory
+        harness.recordings = RecordingsPlatform(
+            makeBrowser: { preconditionFailure("nobody asked for a list") },
+            session: .init(load: { nil }, save: { _ in }, delete: {}, expirationDate: { nil }),
+            listings: .init(load: { nil }, save: { _ in }, delete: {}),
+            historyDirectory: { folder }, profileEmail: { _, _ in nil })
+        let engine = try harness.create()
+        try await harness.settle(engine)
+        let events = try harness.record(engine)
+        #expect(beepbarRecordingsRetryStudyDeletion(engine) == ok)
+        try await harness.until(engine, events, .settings) { ($0["recordings"] as? [String: Any])?["isEnabled"] as? Bool == true }
+        #expect(beepbarRecordingsRetrySessionDeletion(engine) == EngineStatus.state.rawValue)
+        #expect(beepbarAccountSignOut(engine) == ok)
+        try await harness.until(engine, events, .account) { $0["state"] as? String == "notConnected" }
+        #expect(beepbarRecordingsRetryStudyDeletion(engine) == ok && beepbarRecordingsRetrySessionDeletion(engine) == ok)
         await harness.destroyAndWaitForRelease(engine)
     }
 

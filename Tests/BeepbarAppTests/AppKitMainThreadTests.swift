@@ -87,6 +87,20 @@ struct AppKitMainThreadTests {
         #expect(window.performKeyEquivalent(with: chord))
     }
 
+    /// The monitor behind `:focus-visible` (#793): it records keyboard or mouse and keeps the event.
+    @Test func theKeyboardMonitorRecordsTheLastInputAndKeepsTheEvent() throws {
+        let modality = KeyboardModality()
+        let handler = KeyboardModality.makeHandler(for: modality)
+        let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                                                context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48))
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                    windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        #expect(handler(key) === key)
+        #expect(modality.isKeyboard)
+        #expect(handler(click) === click)
+        #expect(!modality.isKeyboard)
+    }
+
     private func key(_ characters: String, modifiers: NSEvent.ModifierFlags = [], window: NSWindow) -> NSEvent? {
         NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
                          context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 7)

@@ -31,6 +31,7 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
           filters: |
             app:
               - 'windows/app/**'
@@ -40,6 +41,7 @@ jobs:
               - 'scripts/windows/gen-read-models.py'
               - 'scripts/windows/measure-cli.ps1'
               - '.github/workflows/windows-app.yml'
+              - '!**/*.md'
       - name: Check that the generated read models are current
         if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
         run: python3 scripts/windows/gen-read-models.py --check

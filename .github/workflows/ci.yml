@@ -31,6 +31,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 2 || 1 }}
+      # Every pull request, text-only ones included: links, the index, and the privacy notice rules
+      # that the skipped Swift tests would have checked.
+      - name: Check documentation
+        run: |
+          python3 scripts/test_check_docs.py
+          python3 scripts/check-docs.py
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -45,6 +51,8 @@ jobs:
               - 'Package.swift'
               - 'Package.resolved'
               - '.github/workflows/ci.yml'
+              # Text alone does not need a Mac: the documentation check above covers it.
+              - '!**/*.md'
             # What the Recordings probes compile (scripts/probe-sources.sh).
             probes:
               - 'scripts/*-synthetic*'

@@ -21,6 +21,7 @@ on:
       - '.github/workflows/windows-ffmpeg.yml'
       - 'scripts/build-ffmpeg.*'
       - 'windows/ffmpeg/**'
+      - '!**/*.md'
   push:
     branches: [windows]
     # What goes into the package, on top of the installer's own files. Only after a merge: too slow for every PR.
@@ -45,6 +46,7 @@ on:
       - 'Sources/CSQLite/**'
       - 'Sources/CWinFilesystem/**'
       - 'Sources/CWinHTTP/**'
+      - '!**/*.md'
   workflow_dispatch:
 
 concurrency:

@@ -149,12 +149,12 @@ You sign in on your university's own page in the browser. BeepBar keeps only the
 
 <details><summary><strong>Does BeepBar collect data about me?</strong></summary>
 
-No. There is no telemetry. BeepBar connects to your university's services (including Webex for Polimi recordings) and to GitHub for updates. See the [privacy notice](docs/privacy-notice.md).
+No. There is no telemetry. BeepBar connects to your university's services (including Webex for Polimi recordings) and to GitHub for updates. On Windows, the sign-in windows use Microsoft WebView2 with SmartScreen, so Microsoft receives some data too. See the [privacy notice](docs/privacy-notice.md).
 </details>
 
 <details><summary><strong>What happens to my files if I uninstall?</strong></summary>
 
-Your course folders stay where they are. On Windows, uninstalling also removes your saved sign-in and keeps your settings.
+Your course folders stay where they are. On Windows, uninstalling removes the WeBeep sign-in but keeps your settings and the encrypted Polimi recordings session; to delete that session too, turn Recordings off or disconnect your account before uninstalling.
 </details>
 
 More answers on the [website](https://www.tommasovaccari.com/beepbar/en#faq).

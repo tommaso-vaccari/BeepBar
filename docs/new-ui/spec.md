@@ -1,6 +1,6 @@
 # New UI — implementation spec
 
-Single reference: the mockup in [`design/`](design/). Rule: **implement exactly like the mockup** ([plan](../new-ui-plan.md) §4). This page is the index; when a detail is missing here, the mockup wins.
+Single reference: the mockup in [`design/`](design/). Rule: **implement exactly like the mockup**. This page is the index; when a detail is missing here, the mockup wins.
 
 ## 1. How to read the mockup
 

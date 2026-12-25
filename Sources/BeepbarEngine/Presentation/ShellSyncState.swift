@@ -1,6 +1,6 @@
 import Foundation
 
-// Copy of `Sources/BeepbarApp/ShellSyncState.swift` (`ShellSyncState` and `resolve` only), over the
+// Copy of `Sources/BeepbarApp/Shell/ShellSyncState.swift` (`ShellSyncState` and `resolve` only), over the
 // engine's `EngineSyncState`. DUPLICATION for #464: the Mac switch deletes the app's copy. The
 // presentation half (`ShellSyncPresentation`: copy, tone, banners) is not moved: tones are visual and
 // the text is per UI; the read model carries the state id and the facts.

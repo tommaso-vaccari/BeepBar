@@ -5,9 +5,9 @@ import BeepbarCore
 
 struct PrivacyNoticeTests {
     @Test func privacyNoticeLinksRemainInSettingsAndFinalOnboardingStep() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let settings = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/SettingsScreen.swift"), encoding: .utf8)
-        let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/OnboardingView.swift"), encoding: .utf8)
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let settings = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/Settings/SettingsScreen.swift"), encoding: .utf8)
+        let onboarding = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/Onboarding/OnboardingView.swift"), encoding: .utf8)
 
         #expect(settings.contains("ComponentLink(title: tr(\"Informativa privacy\", \"Privacy notice\"))"))
         #expect(settings.contains("showPrivacy = true"))
@@ -19,7 +19,7 @@ struct PrivacyNoticeTests {
 
     /// The SwiftPM bundle matches the reviewed notice and keeps both translations and provider references complete.
     @Test func bundledNoticeMatchesReviewedDocumentAndBothLanguages() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let reviewed = try String(contentsOf: root.appendingPathComponent("docs/privacy-notice.md"), encoding: .utf8)
         let bundledURL = try #require(PrivacyNotice.bundle.url(forResource: "privacy-notice", withExtension: "md"))
         #expect(try String(contentsOf: bundledURL, encoding: .utf8) == reviewed)

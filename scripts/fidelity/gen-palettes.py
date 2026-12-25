@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates Sources/BeepbarApp/AppPaletteData.swift from the design reference.
+"""Generates Sources/BeepbarApp/Design/AppPaletteData.swift from the design reference.
 
 The six built-in palettes live in docs/new-ui/design/app.css (`.mac`, `.mac.dark` hold Politecnico,
 `.mac.pal-<name>[.dark]` the others, `.mac.pal-<name> .mbar` the menu bar tint) and their ten course
@@ -117,6 +117,6 @@ for m in re.finditer(r"(\w+): \[(.*?)\](?:,\n|\n)", pals + "\n", re.S):
     out.append('        "%s": [%s],' % (name, ", ".join("(0x%s, 0x%s)" % (a.upper(), b.upper()) for _, a, b in items)))
 out.append("    ]")
 out.append("}")
-dest = root / "Sources/BeepbarApp/AppPaletteData.swift"
+dest = root / "Sources/BeepbarApp/Design/AppPaletteData.swift"
 dest.write_text("\n".join(out) + "\n")
 print("wrote", dest)

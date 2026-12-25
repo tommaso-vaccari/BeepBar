@@ -870,9 +870,9 @@ struct RecordingsMenuBarTests {
     /// Mutations: wrap the `playNextRecording` call in `DispatchQueue.main.async`; use
     /// `MainActor.assumeIsolated` in `dispatchRecordingClick`.
     @Test func statusItemControllerHasNoForbiddenMainThreadHops() throws {
-        let file = URL(fileURLWithPath: #filePath)
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/BeepbarApp/BeepbarApp.swift")
+            .appendingPathComponent("Sources/BeepbarApp/App/BeepbarApp.swift")
         guard let source = try? String(contentsOf: file, encoding: .utf8) else {
             Issue.record("BeepbarApp.swift not found at \(file.path): the source guard can't run")
             return

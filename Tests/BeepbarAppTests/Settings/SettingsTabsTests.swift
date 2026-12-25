@@ -119,22 +119,22 @@ import Testing
     /// Colours come from tokens only: a literal colour in the Settings views would escape dark
     /// mode and the parity tests.
     @Test func settingsViewsUseNoLiteralColours() throws {
-        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
-        for name in ["SettingsScreen.swift", "SettingsTabs.swift", "SettingsLookTab.swift"] {
+        for name in ["Settings/SettingsScreen.swift", "Settings/SettingsTabs.swift", "Settings/SettingsLookTab.swift"] {
             let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
             // Aspetto draws OTHER palettes' colours (previews, swatches, wallpapers) from data, and the
             // colour well converts hex: those need `Color(red` / `NSColor(` / `Color(hex`. Every
             // chrome colour there still comes from tokens, so the rest of the list applies to it too.
-            let banned = name == "SettingsLookTab.swift"
+            let banned = name == "Settings/SettingsLookTab.swift"
                 ? ["Color(white", "Color.red", "Color.blue", "#colorLiteral", ".foregroundColor(."]
                 : ["Color(red", "Color(white", "Color.red", "Color.blue", "NSColor(", "#colorLiteral", "Color(hex", ".foregroundColor(."]
             for word in banned { #expect(!text.contains(word), "\(name) uses \(word)") }
         }
     }
 
-    private func settingsSource(_ name: String = "SettingsScreen.swift") throws -> String {
-        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    private func settingsSource(_ name: String = "Settings/SettingsScreen.swift") throws -> String {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
         return try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
     }
@@ -168,7 +168,7 @@ import Testing
     /// Connects the view to the model: every feature the model assigns to a tab is tagged in the
     /// view source, so a control dropped from the view (not only from the enum) fails here.
     @Test func everyFeatureIsInItsTabsView() throws {
-        let text = try settingsSource() + settingsSource("SettingsLookTab.swift")
+        let text = try settingsSource() + settingsSource("Settings/SettingsLookTab.swift")
         for feature in SettingsFeature.allCases {
             #expect(text.contains("SettingsFeature.\(feature.rawValue)") || text.contains("(.\(feature.rawValue),"),
                     "\(feature.rawValue) is no longer in the Settings view")

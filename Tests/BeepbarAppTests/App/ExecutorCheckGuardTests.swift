@@ -11,8 +11,8 @@ struct ExecutorCheckGuardTests {
     /// for callbacks AppKit makes on the main thread. A new file needs that review before it is
     /// listed here (#30, #241, #431).
     private static let usesAppKitMainThread: Set<String> = [
-        "AppKitMainThread.swift", "BeepbarApp.swift", "LecturePlayer.swift", "LectureScreen.swift",
-        "PlayerZoom.swift", "RecordingPlayerControls.swift", "TourTargets.swift",
+        "App/AppKitMainThread.swift", "App/BeepbarApp.swift", "Player/LecturePlayer.swift", "Player/LectureScreen.swift",
+        "Player/PlayerZoom.swift", "Player/RecordingPlayerControls.swift", "Onboarding/TourTargets.swift",
     ]
 
     @Test func uncheckedAppKitAccessStaysInTheReviewedFiles() throws {
@@ -29,11 +29,11 @@ struct ExecutorCheckGuardTests {
     /// An isolated override or delegate method gets a thunk with the executor check.
     @Test func theCallbacksThatUseItStayNonisolated() throws {
         let callbacks = [
-            "BeepbarApp.swift": ["func windowShouldClose("],
-            "LecturePlayer.swift": ["override func layout(", "override func viewDidMoveToWindow("],
-            "LectureScreen.swift": ["override func hitTest("],
-            "RecordingPlayerControls.swift": ["override func sendEvent(", "override func performKeyEquivalent("],
-            "TourTargets.swift": ["override func hitTest(", "override func isAccessibilityElement(", "override func viewDidMoveToWindow("],
+            "App/BeepbarApp.swift": ["func windowShouldClose("],
+            "Player/LecturePlayer.swift": ["override func layout(", "override func viewDidMoveToWindow("],
+            "Player/LectureScreen.swift": ["override func hitTest("],
+            "Player/RecordingPlayerControls.swift": ["override func sendEvent(", "override func performKeyEquivalent("],
+            "Onboarding/TourTargets.swift": ["override func hitTest(", "override func isAccessibilityElement(", "override func viewDidMoveToWindow("],
         ]
         let sources = Dictionary(uniqueKeysWithValues: try Self.appCode())
         for (file, declarations) in callbacks {
@@ -44,7 +44,7 @@ struct ExecutorCheckGuardTests {
             }
         }
         // `LectureInlineEvents.handle` runs in the event monitor: its class must not be isolated.
-        let player = try #require(sources["LecturePlayer.swift"])
+        let player = try #require(sources["Player/LecturePlayer.swift"])
         #expect(player.contains("\nfinal class LectureInlineEvents: @unchecked Sendable {"))
         #expect(!player.contains("@MainActor func handle("))
     }
@@ -86,19 +86,19 @@ struct ExecutorCheckGuardTests {
     /// binary check would see it (#793).
     @Test func theCallbacksAfterAWakeStayNonisolated() throws {
         let required = [
-            "RecordingPlayerController.swift": ["nonisolated func windowWillEnterFullScreen(", "nonisolated func windowWillClose(",
+            "Player/RecordingPlayerController.swift": ["nonisolated func windowWillEnterFullScreen(", "nonisolated func windowWillClose(",
                                                 "nonisolated func windowDidResize("],
-            "AgentEnrolmentDialog.swift": ["nonisolated func controlTextDidChange(", "@objc nonisolated private func activated(",
+            "CLI/AgentEnrolmentDialog.swift": ["nonisolated func controlTextDidChange(", "@objc nonisolated private func activated(",
                                            "@objc nonisolated private func pressed(", "@objc nonisolated private func parentWillClose("],
-            "LoginWindow.swift": ["@objc private nonisolated func retryTapped(", "nonisolated func windowWillClose("],
-            "RecmanWebSession.swift": ["nonisolated func cookiesDidChange(", "nonisolated func windowWillClose(",
+            "Account/LoginWindow.swift": ["@objc private nonisolated func retryTapped(", "nonisolated func windowWillClose("],
+            "Recordings/RecmanWebSession.swift": ["nonisolated func cookiesDidChange(", "nonisolated func windowWillClose(",
                                        "nonisolated func webViewWebContentProcessDidTerminate("],
-            "MenuPanelController.swift": ["nonisolated static func makeDispatcher(", "nonisolated static func makeLocalMonitor(",
+            "MenuBar/MenuPanelController.swift": ["nonisolated static func makeDispatcher(", "nonisolated static func makeLocalMonitor(",
                                           "nonisolated static func makeGlobalMonitor(", "nonisolated static func makeResignObserver(",
                                           "nonisolated static func makeClose("],
-            "RecordingNowPlaying.swift": ["_ command: @escaping @Sendable (NSObject)", "let handler: @Sendable @convention(block)"],
-            "TourOverlay.swift": ["nonisolated static func makeKeyHandler("],
-            "SyncNotifications.swift": ["final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, Sendable {"],
+            "Player/RecordingNowPlaying.swift": ["_ command: @escaping @Sendable (NSObject)", "let handler: @Sendable @convention(block)"],
+            "Onboarding/TourOverlay.swift": ["nonisolated static func makeKeyHandler("],
+            "Sync/SyncNotifications.swift": ["final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, Sendable {"],
         ]
         let sources = Dictionary(uniqueKeysWithValues: try Self.appCode())
         for (file, declarations) in required {
@@ -107,7 +107,7 @@ struct ExecutorCheckGuardTests {
                 #expect(code.contains(declaration), "\(file): \(declaration) (issues #241, #793)")
             }
         }
-        #expect(try #require(sources["SyncNotifications.swift"]).contains("@MainActor\nfinal class NotificationResponder") == false)
+        #expect(try #require(sources["Sync/SyncNotifications.swift"]).contains("@MainActor\nfinal class NotificationResponder") == false)
     }
 
     /// A closure written inside a `@MainActor` method inherits the isolation: an event monitor's
@@ -123,21 +123,24 @@ struct ExecutorCheckGuardTests {
                 }
             }
         }
-        #expect(inline == ["LecturePlayer.swift": 1])
+        #expect(inline == ["Player/LecturePlayer.swift": 1])
     }
 
     /// Without it a swallowed exception leaves no trace before the crash it causes (#793).
     @Test func theAppRecordsSwallowedExceptionsFromLaunch() throws {
-        let code = try #require(Dictionary(uniqueKeysWithValues: try Self.appCode())["BeepbarApp.swift"])
+        let code = try #require(Dictionary(uniqueKeysWithValues: try Self.appCode())["App/BeepbarApp.swift"])
         #expect(code.contains("ExceptionLog.install()\n        BeepbarApp.main()"))
     }
 
     /// Every app source file with its comments removed, by path under `Sources/BeepbarApp`.
     private static func appCode() throws -> [(String, String)] {
-        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
         let files = try #require(FileManager.default.enumerator(atPath: sources.path))
-        return try files.compactMap { $0 as? String }.filter { $0.hasSuffix(".swift") }.map { name in
+        let names = files.compactMap { $0 as? String }.filter { $0.hasSuffix(".swift") }
+        try #require(names.count > 100 && names.contains("App/BeepbarApp.swift") && names.contains("Components/ComponentControls.swift"),
+                     "the walk of Sources/BeepbarApp missed files: the source guard can't run")
+        return try names.map { name in
             let code = Self.withoutComments(try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8))
             return (name, code)
         }

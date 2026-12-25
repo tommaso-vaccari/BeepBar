@@ -645,9 +645,9 @@ struct MenuPanelTests {
     /// the hops the hard rules forbid. Mutation: use `MainActor.assumeIsolated` or
     /// `DispatchQueue.main.async` in any of them.
     @Test func panelFilesHaveNoForbiddenHops() throws {
-        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
-        for name in ["MenuPanelController.swift", "MenuPanelView.swift", "MenuPanelIcon.swift", "MenuPanelModel.swift", "Components/ComponentPanel.swift", "BeepbarApp.swift"] {
+        for name in ["MenuBar/MenuPanelController.swift", "MenuBar/MenuPanelView.swift", "MenuBar/MenuPanelIcon.swift", "MenuBar/MenuPanelModel.swift", "Components/ComponentPanel.swift", "App/BeepbarApp.swift"] {
             let url = sources.appendingPathComponent(name)
             guard let source = try? String(contentsOf: url, encoding: .utf8) else {
                 Issue.record("\(name) not found at \(url.path): the source guard can't run")
@@ -656,7 +656,7 @@ struct MenuPanelTests {
             var code = source.split(separator: "\n", omittingEmptySubsequences: false)
                 .map { line in line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? String(line) }
                 .joined(separator: "\n")
-            if name == "BeepbarApp.swift" {
+            if name == "App/BeepbarApp.swift" {
                 let start = try #require(code.range(of: "final class StatusItemController"))
                 let end = try #require(code.range(of: "final class ConfigurationWindowController", range: start.upperBound..<code.endIndex))
                 code = String(code[start.lowerBound..<end.lowerBound])

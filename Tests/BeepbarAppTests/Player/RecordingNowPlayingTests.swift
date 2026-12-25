@@ -717,9 +717,8 @@ struct RecordingNowPlayingTests {
     /// The app never links MediaPlayer: no source imports it and neither build system links it.
     /// It is loaded with `dlopen` on the first Play (`MediaPlayerLoader`), like AVKit.
     @Test func theAppDoesNotLinkMediaPlayer() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let sources = root.appendingPathComponent("Sources/BeepbarApp")
-        for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil) where file.pathExtension == "swift" {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for file in try appSwiftSources() {
             let text = try String(contentsOf: file, encoding: .utf8)
             let imports = text.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).range(of: #"^(@\w+\s+)*import\s+(\w+\s+)?MediaPlayer\b"#, options: .regularExpression) != nil }
             #expect(!imports, "\(file.lastPathComponent) imports MediaPlayer")

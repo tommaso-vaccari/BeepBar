@@ -222,8 +222,11 @@ enum MaterialsRunEnd: Equatable, Sendable {
         backgroundScheduler.configure(intervalSeconds: schedule.isWanted && !isTerminating ? schedule.intervalSeconds : nil)
     }
 
+    /// How long a scheduler callback's system activity also covers the recordings lists (#187).
+    var followUpActivityHold: Duration = .seconds(120)
+
     /// One scheduler callback: the tick and the run it may start. The engine follows a run with the recordings
-    /// lists by itself (`refreshRecordings`, #488).
+    /// lists by itself (#488); the callback's end waits for them (`holdForRecordings`).
     func runAutomatic() async -> AutomaticSyncOutcome {
         let app = host
         defer { withExtendedLifetime(app) {} }
@@ -252,7 +255,36 @@ enum MaterialsRunEnd: Equatable, Sendable {
         // As 4.0.x: a callback cancelled before any run started is finished, not cancelled.
         let outcome: AutomaticSyncOutcome = (Task.isCancelled && ran) || end == .cancelled ? .cancelled
             : sync.schedule.retryPending ? .deferred : .finished
+        if ended != nil {
+            // Read once, here: polling it during the wait would need a timer of our own.
+            let systemAsksToDefer = backgroundScheduler.shouldDefer
+            if systemAsksToDefer { BeepbarLog.sync.notice("Recordings follow-up skipped reason=scheduler-defer") }
+            let host = engineHost
+            await Self.holdForRecordings(
+                drop: Task.isCancelled || systemAsksToDefer,
+                isRefreshing: engine.snapshot().recordings.isRefreshingAfterSync, atMost: followUpActivityHold,
+                cancel: { _ = engine.submit(.recordings(.cancelSyncRefresh)) },
+                finished: { await host.finishRecordingsRefresh() })
+        }
         return outcome
+    }
+
+    /// After the run and before the scheduler's `completion`: the engine reads the recordings lists by itself once
+    /// a run ends, and the system activity that ran the materials has to cover that too, or App Nap can stall it.
+    /// Held at most `hold`, so `completion` is always called and the next automatic run always scheduled (#187).
+    /// `drop`: the system asks background work to yield (heavy use, thermal or battery pressure), or the schedule
+    /// is gone: the refresh waits for the next run (#188). `cancel` (`cancelSyncRefresh`) never stops a refresh a
+    /// "Sincronizza ora" relies on: the user's refresh must not stop with the schedule (RB-001).
+    static func holdForRecordings(
+        drop: Bool, isRefreshing: Bool, atMost hold: Duration,
+        cancel: @escaping @Sendable () -> Void, finished: @escaping @MainActor @Sendable () async -> Void
+    ) async {
+        if drop { return cancel() }
+        guard isRefreshing else { return }
+        let refreshed = Task { await finished() }
+        await withTaskCancellationHandler {
+            await AppTermination.waitReleasingTimer(for: refreshed, atMost: hold)
+        } onCancel: { cancel() }
     }
 
     /// Why a tick started no run, from the schedule it left behind.

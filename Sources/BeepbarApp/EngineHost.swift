@@ -272,6 +272,11 @@ import Foundation
         await wait { $0.sync.activeOperationID != operationID }
     }
 
+    /// Returns once the recordings lists a run asked for have been read, or dropped.
+    func finishRecordingsRefresh() async {
+        await wait { !$0.recordings.isRefreshingAfterSync }
+    }
+
     /// Returns once no recovery or choice is being carried out.
     func finishChoiceWork() async {
         await wait { !$0.choices.isRecovering && $0.choices.resolvingID == nil }

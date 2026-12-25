@@ -88,6 +88,59 @@ struct ExecutorCheckGuardTests {
         #expect(code.contains("nonisolated static func makeHandler(for modality: KeyboardModality)"))
     }
 
+    /// The same check under other names: none of these has a reason to be in the app.
+    @Test func appCodeNeverAssertsIsolationAtRunTime() throws {
+        for (name, code) in try Self.appCode() {
+            for word in ["preconditionIsolated", "assertIsolated"] {
+                #expect(!code.contains(word), "\(name): \(word) (issues #30, #241)")
+            }
+        }
+    }
+
+    /// The callbacks fixed for #241 and since: without `nonisolated` they compile, and only the
+    /// binary check would see it (#793).
+    @Test func theCallbacksAfterAWakeStayNonisolated() throws {
+        let required = [
+            "RecordingPlayerController.swift": ["nonisolated func windowWillEnterFullScreen(", "nonisolated func windowWillClose(",
+                                                "nonisolated func windowDidResize("],
+            "AgentEnrolmentDialog.swift": ["nonisolated func controlTextDidChange(", "@objc nonisolated private func activated(",
+                                           "@objc nonisolated private func pressed(", "@objc nonisolated private func parentWillClose("],
+            "LoginWindow.swift": ["@objc private nonisolated func retryTapped(", "nonisolated func windowWillClose("],
+            "RecmanWebSession.swift": ["nonisolated func cookiesDidChange(", "nonisolated func windowWillClose(",
+                                       "nonisolated func webViewWebContentProcessDidTerminate("],
+            "MenuPanelController.swift": ["nonisolated static func makeDispatcher(", "nonisolated static func makeLocalMonitor(",
+                                          "nonisolated static func makeGlobalMonitor(", "nonisolated static func makeResignObserver(",
+                                          "nonisolated static func makeClose("],
+            "RecordingNowPlaying.swift": ["_ command: @escaping @Sendable (NSObject)", "let handler: @Sendable @convention(block)"],
+            "TourOverlay.swift": ["nonisolated static func makeKeyHandler("],
+            "SyncNotifications.swift": ["final class NotificationResponder: NSObject, UNUserNotificationCenterDelegate, Sendable {"],
+        ]
+        let sources = Dictionary(uniqueKeysWithValues: try Self.appCode())
+        for (file, declarations) in required {
+            let code = try #require(sources[file])
+            for declaration in declarations {
+                #expect(code.contains(declaration), "\(file): \(declaration) (issues #241, #793)")
+            }
+        }
+        #expect(try #require(sources["SyncNotifications.swift"]).contains("@MainActor\nfinal class NotificationResponder") == false)
+    }
+
+    /// A closure written inside a `@MainActor` method inherits the isolation: an event monitor's
+    /// handler comes from a `nonisolated static` factory (#793). `LecturePlayer.swift` has the one
+    /// inline closure, inside a class that is not isolated (checked above).
+    @Test func eventMonitorHandlersComeFromNonisolatedFactories() throws {
+        var inline: [String: Int] = [:]
+        for (name, code) in try Self.appCode() {
+            for call in ["addLocalMonitorForEvents(", "addGlobalMonitorForEvents("] {
+                for rest in code.components(separatedBy: call).dropFirst() {
+                    let statement = rest.prefix { $0 != "{" }
+                    if !statement.contains("handler: Self.make") { inline[name, default: 0] += 1 }
+                }
+            }
+        }
+        #expect(inline == ["LecturePlayer.swift": 1])
+    }
+
     /// Without it a swallowed exception leaves no trace before the crash it causes (#793).
     @Test func theAppRecordsSwallowedExceptionsFromLaunch() throws {
         let code = try #require(Dictionary(uniqueKeysWithValues: try Self.appCode())["BeepbarApp.swift"])

@@ -357,8 +357,8 @@ def main():
     if options.recordings_synthetic:
         recordings_synthetic(metrics, notes)
 
-    os.makedirs("perf/baseline", exist_ok=True)
-    path = f"perf/baseline/{sha}.json"
+    os.makedirs("PerformanceReports/baseline", exist_ok=True)
+    path = f"PerformanceReports/baseline/{sha}.json"
     result = {"metrics": {}, "notes": []}
     if os.path.exists(path):
         with open(path) as handle:

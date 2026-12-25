@@ -1,5 +1,5 @@
 #!/bin/bash
-# Measures the installed (or --app) BeepBar and writes perf/baseline/<sha>.json:
+# Measures the installed (or --app) BeepBar and writes PerformanceReports/baseline/<sha>.json:
 #   scripts/perf/perf-baseline.sh --state open|minimized|closed|all [options]
 #     --sha SHA             commit the measured build comes from (default: HEAD of this checkout)
 #     --app PATH            default /Applications/Beepbar.app
@@ -21,4 +21,4 @@
 # Runs for the same sha are merged, so closed and minimized end up in one file.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-exec /usr/bin/env python3 scripts/perf/baseline.py "$@"
+exec /usr/bin/env python3 scripts/PerformanceReports/baseline.py "$@"

@@ -80,7 +80,7 @@ It takes about 9 minutes unattended: it backs up data and preferences in `~/Beep
 Compare two results (exit 1 if anything is more than 15% worse):
 
 ```sh
-scripts/perf/perf-compare.sh perf/baseline/<old>.json perf/baseline/<new>.json
+scripts/perf/perf-compare.sh PerformanceReports/baseline/<old>.json PerformanceReports/baseline/<new>.json
 ```
 
 | Key | Meaning |

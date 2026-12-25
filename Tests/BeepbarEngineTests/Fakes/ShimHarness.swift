@@ -30,6 +30,8 @@ final class ShimHarness: @unchecked Sendable {
     var materials: (any MaterialsStore)?
     /// Set before `create`; the organize commands are unsupported otherwise.
     var folders: (@Sendable (MoodleSite) -> any CourseFolderStore)?
+    /// Set before `create`; the recordings are unsupported otherwise.
+    var recordings: RecordingsPlatform?
     /// The agent CLI's site: never the real one. An enrolment nobody set is a failure.
     let moodle = FakeMoodle()
     var enrolment: any AgentCLIEnrolment = NeverEnrols()
@@ -55,6 +57,7 @@ final class ShimHarness: @unchecked Sendable {
             courseAPI: { [api] _ in api }, courseListDirectory: { directory }, courseScopes: scopes, rootAccess: rootAccess ?? access,
             syncRunner: { [runner] _ in runner }, materials: materials,
             courseFolders: folders)
+        if let recordings { environment.recordings = { _ in recordings } }
         environment.agentMoodle = { [moodle] _ in moodle }
         environment.agentDownloader = { _ in
             RemoteDownloader(transport: FixtureHTTPTransport(response: { request in

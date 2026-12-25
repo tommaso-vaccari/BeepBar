@@ -70,6 +70,27 @@ struct EngineShimAccountTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    /// What was not deleted stays on the disk after a sign-out too. With the recordings on, the session is the one in use.
+    @Test func whatWasNotDeletedIsTriedAgainAlsoWithNobodySignedIn() async throws {
+        let harness = ShimHarness(token: "fake")
+        let folder = harness.directory
+        harness.recordings = RecordingsPlatform(
+            makeBrowser: { preconditionFailure("nobody asked for a list") },
+            session: .init(load: { nil }, save: { _ in }, delete: {}, expirationDate: { nil }),
+            listings: .init(load: { nil }, save: { _ in }, delete: {}),
+            historyDirectory: { folder }, profileEmail: { _, _ in nil })
+        let engine = try harness.create()
+        try await harness.settle(engine)
+        let events = try harness.record(engine)
+        #expect(beepbarRecordingsRetryStudyDeletion(engine) == ok)
+        try await harness.until(engine, events, .settings) { ($0["recordings"] as? [String: Any])?["isEnabled"] as? Bool == true }
+        #expect(beepbarRecordingsRetrySessionDeletion(engine) == EngineStatus.state.rawValue)
+        #expect(beepbarAccountSignOut(engine) == ok)
+        try await harness.until(engine, events, .account) { $0["state"] as? String == "notConnected" }
+        #expect(beepbarRecordingsRetryStudyDeletion(engine) == ok && beepbarRecordingsRetrySessionDeletion(engine) == ok)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func afterShutdownEveryCommandIsRefused() async throws {
         let harness = ShimHarness()
         let engine = try harness.create()

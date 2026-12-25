@@ -6,7 +6,7 @@
 
 <p align="center"><strong>Your courses, up to date. Your edits, safe.</strong><br>
 A native app for WeBeep and Moodle, on Mac and Windows.<br>
-Ultra-optimised for each platform, with a core written in Swift and compiled to native code.</p>
+Ultra-optimised for each platform: a native interface on each, over one shared Swift core compiled to native code.</p>
 
 <!-- Windows links name the version: Windows releases are pre-releases, so releases/latest serves only the Mac.
      Stable windows-v* releases are never deleted and the app updates itself, so an old link still works.

@@ -18,35 +18,6 @@ permissions:
   contents: read
 
 jobs:
-  # TEMPORARY (#431): clean builds with zero warnings, and no executor check where the callbacks run.
-  warnings-probe:
-    name: Warnings probe
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: xcode-27
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v6
-      - name: Executor checks of the helper in a debug build (the assert included)
-        shell: bash
-        run: |
-          xcrun swiftc -swift-version 6 -Onone -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos14.0 -module-name Probe -parse-as-library -emit-assembly Sources/BeepbarApp/AppKitMainThread.swift -o helper.s
-          echo "isMainThread calls: $(grep -c 'isMainThread' helper.s)"
-          echo "executor checks: $(grep -cE 'isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor|checkIsolated' helper.s || true)"
-      - name: Clean SwiftPM build
-        shell: bash
-        run: bash scripts/ci-local.sh build
-      - name: Release app, warnings and executor checks
-        shell: bash
-        run: |
-          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO > xcode.log 2>&1 || { tail -80 xcode.log; exit 1; }
-          bash scripts/check-warnings.sh xcode.log
-          app=build/Release/Beepbar.app/Contents/MacOS/Beepbar
-          bash scripts/check-executor-checks.sh "$app"
-          echo "symbols: $(nm "$app" | wc -l)"
-          xcrun otool -tvV "$app" | awk '/^[^ \t0-9].*:$/{f=$0} /swift_task_isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor|checkIsolated/{print f}' | xcrun swift-demangle | LC_ALL=C sort | uniq -c > checks.txt
-          wc -l checks.txt
-          cat checks.txt
-
   # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
   # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.
   changes:

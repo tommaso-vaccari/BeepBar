@@ -42,14 +42,14 @@ jobs:
       matrix:
         arch: [x64, arm64]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       # The key covers everything that changes the binary: version, source hash and flags
       # (build-ffmpeg.sh), the Windows build itself, and the runner image with its compiler.
       - id: image
         shell: bash
         run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
       - id: cache
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: out/ffmpeg
           key: ffmpeg-${{ matrix.arch }}-${{ steps.image.outputs.id }}-${{ hashFiles('scripts/build-ffmpeg.ps1', 'scripts/build-ffmpeg.sh', 'windows/ffmpeg/NOTICE.txt') }}
@@ -83,8 +83,8 @@ jobs:
           - arch: arm64
             runner: windows-11-arm
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: ffmpeg-windows-${{ matrix.arch }}
           path: out/ffmpeg

@@ -427,7 +427,9 @@ import Foundation
             recordings: dependencies.recordings,
             priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }),
             // The system scheduler retries on the Mac: no resident network monitor.
-            watchesNetworkForSchedule: false)
+            watchesNetworkForSchedule: false,
+            // The Mac never sends `.showHome`, and asks again for any listing the engine drops (#744).
+            dropsListingsAfterRun: false)
     }
 }
 

@@ -96,7 +96,7 @@ static void *const exported[] = {
     (void *)beepbar_account_complete_login, (void *)beepbar_account_sign_out, (void *)beepbar_root_set,
     (void *)beepbar_course_refresh, (void *)beepbar_course_set_enabled, (void *)beepbar_course_rename_folder,
     (void *)beepbar_course_set_color, (void *)beepbar_course_reset_colors, (void *)beepbar_course_set_list_visible,
-    (void *)beepbar_course_show_files, (void *)beepbar_file_rename,
+    (void *)beepbar_course_show_files, (void *)beepbar_home_show, (void *)beepbar_file_rename,
     (void *)beepbar_file_move, (void *)beepbar_file_trash, (void *)beepbar_file_download_again, (void *)beepbar_file_undo,
     (void *)beepbar_organize_open, (void *)beepbar_organize_preview, (void *)beepbar_organize_back,
     (void *)beepbar_organize_apply, (void *)beepbar_organize_close,
@@ -219,6 +219,9 @@ int main(int argc, char **argv) {
     CHECK(beepbar_course_show_files(engine, -1) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_course_show_files(engine, 1) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_course_show_files(engine, 0) == BEEPBAR_OK);
+    CHECK(beepbar_home_show(engine, 2) == BEEPBAR_E_INVALID_ARGUMENT);
+    CHECK(beepbar_home_show(engine, 1) == BEEPBAR_OK);
+    CHECK(beepbar_home_show(engine, 0) == BEEPBAR_OK);
     CHECK(beepbar_file_rename(engine, 1, "id", "a.pdf", 2) == BEEPBAR_E_INVALID_ARGUMENT);
     CHECK(beepbar_file_rename(engine, 1, "id", "a.pdf", 0) == BEEPBAR_E_NOT_SIGNED_IN);
     CHECK(beepbar_file_move(engine, 1, "id", NULL) == BEEPBAR_E_INVALID_ARGUMENT);

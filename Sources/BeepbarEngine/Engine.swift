@@ -52,6 +52,9 @@ public enum EngineCommand: Sendable, Equatable {
     /// for the network after a connection failure. A folder change may ask for the list while hidden
     /// (`CourseListVisibility`).
     case setCourseListVisible(Bool)
+    /// Whether Home is on screen; not until told. While it is, the files of the enabled courses are read in the
+    /// background when a listing is missing (`HomeMaterials.swift`).
+    case showHome(Bool)
     /// Ticks or unticks a course. Refused over a list Moodle has not confirmed in this session.
     case setCourseEnabled(id: Int64, enabled: Bool)
     /// Renames a course folder; `name` is one relative component (`CourseFolders.validatedName`).
@@ -209,6 +212,11 @@ public struct EnginePlatform: Sendable {
     /// Whether a deferred automatic run also waits for a network change. `false` on macOS, where the
     /// system scheduler's retry is the only one (#464, D6); the course list's watch is not affected.
     public var watchesNetworkForSchedule: Bool
+    /// Whether the end of a run drops the listings of the courses that are not open, for `.showHome` to read
+    /// them again (#485, #744). `false` on macOS: its Home reads by itself (`CourseFiles.refreshHome`), and
+    /// `CourseFiles.apply` asks again at once for every dropped listing, so each sync, automatic ones too, would
+    /// read from disk every course listed since the launch instead of only the page on screen.
+    public var dropsListingsAfterRun: Bool
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -218,7 +226,8 @@ public struct EnginePlatform: Sendable {
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
         courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, recordings: RecordingsPlatform? = nil,
-        priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true
+        priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true,
+        dropsListingsAfterRun: Bool = true
     ) {
         self.clock = clock
         self.settings = settings
@@ -237,6 +246,7 @@ public struct EnginePlatform: Sendable {
         self.recordings = recordings
         self.priorAccount = priorAccount
         self.watchesNetworkForSchedule = watchesNetworkForSchedule
+        self.dropsListingsAfterRun = dropsListingsAfterRun
     }
 }
 
@@ -469,6 +479,7 @@ public actor BeepbarEngine {
     /// `sync --wait` of the agent CLI, by waiter.
     var runWaiters: [UUID: (run: UUID, continuation: CheckedContinuation<Void, Never>)] = [:]
     var materialsRuntime = MaterialsRuntime()
+    var homeMaterials = HomeMaterialsRuntime()
     var organizeRuntime = OrganizeRuntime()
     var moduleFoldersRuntime = ModuleFoldersRuntime()
     var recordingsRuntime = RecordingsRuntime()
@@ -651,6 +662,8 @@ public actor BeepbarEngine {
             guard current.courses.courses.contains(where: { $0.id == id }) else { return .notFound }
         case .resetCourseColors:
             guard box.read().account.state != .notConnected else { return .notSignedIn }
+        case .showHome:
+            guard platform.materials != nil else { return .unsupported }
         case .showMaterials(let id):
             guard platform.materials != nil else { return .unsupported }
             guard let id else { break }
@@ -976,6 +989,8 @@ public actor BeepbarEngine {
         case .resetCourseColors:
             rejection = resetCourseColors().rejection
             event = .courses
+        case .showHome(let visible):
+            showHome(visible)
         case .showMaterials(let id):
             rejection = showMaterials(id).rejection
         case .changeMaterial(let courseID, let id, let change):
@@ -1089,6 +1104,7 @@ public actor BeepbarEngine {
             await stopOrganize()
             await stopModuleFolders()
             await stopMaterials()
+            await stopHomeMaterials()
             await stopRecordings()
             await choiceRuntime.task?.value
             await choiceRuntime.reload?.value
@@ -1160,6 +1176,7 @@ public actor BeepbarEngine {
         reconcileRecordings()
         reconcileIdlePhase()
         reconcileWatches()
+        reconcileHomeMaterials()
         // Every input of the schedule changes through a publish, so this is the one place it is rebuilt.
         if reconfigureSchedule() { events.append(.syncStatus) }
         // Whatever changed the choices (a command, a run's end, a retired account) announces it once.
@@ -1383,6 +1400,7 @@ extension EngineCommand: CustomStringConvertible, CustomDebugStringConvertible {
         case .renameCourseFolder: "renameCourseFolder"
         case .setCourseColor: "setCourseColor"
         case .resetCourseColors: "resetCourseColors"
+        case .showHome: "showHome"
         case .showMaterials: "showMaterials"
         case .listMaterials: "listMaterials"
         case .cancelMaterialChange: "cancelMaterialChange"

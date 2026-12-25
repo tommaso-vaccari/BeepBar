@@ -262,6 +262,7 @@ extension BeepbarEngine {
         runtime.trigger = .manual
         state.sync.activeOperationID = nil
         state.sync.progress = nil
+        dropListingsAfterRun()
         // The run may have changed the files on screen.
         refreshOpenMaterials()
     }

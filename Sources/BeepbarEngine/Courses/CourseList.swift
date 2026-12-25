@@ -375,8 +375,12 @@ extension BeepbarEngine {
                     courseID: course.id, currentDefaultFolder: defaults[course.id])
                 if let replacement {
                     guard isCurrent(stamp) else { return false }
+                    pauseHomeRead()
+                    defer { homeMaterials.renaming = false }
                     do {
                         try await store.renameFolder(rootPath: rootPath, rootID: rootID, courseID: course.id, from: scope.localFolder, to: replacement)
+                        // The paths read before name the old folder.
+                        if isCurrent(stamp) { filesMoved(course.id) }
                         folders[course.id] = replacement
                         guard isCurrent(stamp) else { return false }
                         try await store.upsertScope(SyncScope(

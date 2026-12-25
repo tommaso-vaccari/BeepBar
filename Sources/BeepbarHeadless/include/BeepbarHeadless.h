@@ -189,6 +189,10 @@ int32_t beepbar_course_reset_colors(beepbar_engine_t engine);
 /* The page of this course is on screen: its files are read now and after every sync. 0: no page is. Changing
    page drops an action that is still waiting for a sync to end: nothing is changed and nothing is reported. */
 int32_t beepbar_course_show_files(beepbar_engine_t engine, int64_t course_id);
+/* 0.3. visible: 0 or 1, sent when Home appears and when it leaves. While it is on screen the engine reads the
+   files of the synced courses in the background, so the files of HOME have their full path; again after a sync.
+   COURSES is sent once they are read. */
+int32_t beepbar_home_show(beepbar_engine_t engine, int32_t visible);
 /* file_id: an id of COURSE.files. An action waits for a sync to end; E_BUSY while another one runs. */
 /* A name that changes the extension gives materials.problem.kind "confirmExtension": ask, then send it again
    with extension_confirmed 1. A name that cannot be used is reported there too. */

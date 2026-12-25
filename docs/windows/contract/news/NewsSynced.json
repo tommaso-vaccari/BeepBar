@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "generation": 7,
+  "counts": {
+    "all": 7,
+    "lessons": 0,
+    "files": 3,
+    "toResolve": 0
+  },
+  "items": [
+    {
+      "id": "101/file/f1",
+      "courseId": 101,
+      "kind": "added",
+      "title": "lezione-1.pdf",
+      "folder": "NAML",
+      "detail": "NAML",
+      "date": "2026-12-18T11:20:00Z"
+    },
+    {
+      "id": "101/file/f2",
+      "courseId": 101,
+      "kind": "updated",
+      "title": "lezione-2.pdf",
+      "folder": "NAML",
+      "detail": "NAML",
+      "date": "2026-12-18T11:20:00Z"
+    },
+    {
+      "id": "101/moved/f3",
+      "courseId": 101,
+      "kind": "moved",
+      "title": "es1.zip",
+      "folder": "Esercizi",
+      "detail": "Spostato in “Esercizi”, come su WeBeep",
+      "date": "2026-12-18T11:20:00Z"
+    },
+    {
+      "id": "101/moved/f7",
+      "courseId": 101,
+      "kind": "moved",
+      "title": "es2.zip",
+      "folder": "NAML",
+      "detail": "Su WeBeep ora è in “Esercizi”. L’hai modificato: scegli in Novità, sotto Da risolvere, se spostarlo",
+      "date": "2026-12-18T11:20:00Z"
+    },
+    {
+      "id": "101/failed/f6",
+      "courseId": 101,
+      "kind": "failed",
+      "title": "lezione-3.pdf",
+      "folder": "NAML",
+      "detail": "Download non riuscito",
+      "date": "2026-12-18T11:20:00Z"
+    },
+    {
+      "id": "102/file/f8",
+      "courseId": 102,
+      "kind": "added",
+      "title": "notes.pdf",
+      "folder": "AMSC",
+      "detail": "AMSC",
+      "date": "2026-12-18T11:20:00Z"
+    },
+    {
+      "id": "103/failure/",
+      "courseId": 103,
+      "kind": "failed",
+      "title": "Corso non raggiungibile",
+      "folder": "PC",
+      "detail": "Corso non accessibile su WeBeep.",
+      "date": "2026-12-18T11:20:00Z"
+    }
+  ]
+}

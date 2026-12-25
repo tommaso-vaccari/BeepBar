@@ -109,4 +109,24 @@ struct WebBeepLoginSessionHandoverTests {
         let window = LoginWindowController(site: .polimi) { _, _ in }
         #expect(window.webViewHandlesEditingShortcutsForTesting)
     }
+
+    /// The course picture for Now Playing: one that arrives after the account changed is the previous account's.
+    @Test(.timeLimit(.minutes(1))) func aCoursePictureArrivingAfterAnAccountChangeIsDropped() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 7)
+        let controller = makeController(token: token, browser: FakeRecmanBrowser())
+        await controller.completeLoginForTesting(moodleLoginCallback(token: token))
+        let picture = try #require(URL(string: "https://webeep.polimi.it/webservice/pluginfile.php/1/course/overviewfiles/a.png"))
+        #expect(try await controller.courseImageForTesting(picture) == Data([1, 2, 3]))
+
+        MoodleRecordingProtocol.holdCourseImages(token: token)
+        let fetch = Task { try await controller.courseImageForTesting(picture) }
+        defer { fetch.cancel(); MoodleRecordingProtocol.releaseCourseImages(token: token) }
+        #expect(await MoodleRecordingProtocol.waitUntilCourseImageHeld(token: token))
+        let other = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 8)
+        await controller.completeLoginForTesting(moodleLoginCallback(token: other))
+        MoodleRecordingProtocol.releaseCourseImages(token: token)
+        // The identity guard's own refusal: any other failure would pass with the guard removed.
+        await #expect(throws: CancellationError.self) { try await fetch.value }
+    }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import BeepbarCore
 import Foundation
 import Testing
@@ -148,6 +149,17 @@ import Testing
         playing(.ready, streamID: 2)
 
         #expect(try #require(player.metadatas.last ?? nil).courseName == "A")
+    }
+
+    /// `chooseRoot` puts the activation policy back only when it raised it and nothing else has changed it since,
+    /// and hands it to an open lecture instead of dropping the Dock icon.
+    @Test func thePanelPolicyOutcome() {
+        typealias Controller = WeBeepAuthenticationController
+        #expect(Controller.panelPolicyOutcome(previous: .accessory, current: .regular, playerOpen: false) == .restore)
+        #expect(Controller.panelPolicyOutcome(previous: .accessory, current: .regular, playerOpen: true) == .handToPlayer)
+        #expect(Controller.panelPolicyOutcome(previous: .regular, current: .regular, playerOpen: true) == .leave)
+        #expect(Controller.panelPolicyOutcome(previous: .accessory, current: .accessory, playerOpen: false) == .leave)
+        #expect(Controller.panelPolicyOutcome(previous: .accessory, current: .prohibited, playerOpen: false) == .leave)
     }
 
     // MARK: The Watchlist

@@ -159,6 +159,7 @@
   <data name="SettingsExcludedDetail" xml:space="preserve"><value>File che hai spostato nel Cestino: non vengono più scaricati.</value><comment>Settings, Sync; the Mac says Trash</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Usa questa cartella</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
+  <data name="SettingsHistoryLeft" xml:space="preserve"><value>La cronologia precedente non è più usata, ma alcuni file non sono stati eliminati dal PC.</value><comment>The Mac says «dal Mac» / «from your Mac»</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Resta nell’area di notifica e controlla le novità.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginFailed" xml:space="preserve"><value>Non è stato possibile cambiare l’avvio al login.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginNotInstalled" xml:space="preserve"><value>Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

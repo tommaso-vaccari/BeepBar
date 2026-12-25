@@ -819,6 +819,11 @@
     "en": "They stay on this PC only.",
     "comment": "The Mac says «on this Mac»"
   },
+  "SettingsHistoryLeft": {
+    "it": "La cronologia precedente non è più usata, ma alcuni file non sono stati eliminati dal PC.",
+    "en": "Previous history is no longer used, but some files could not be deleted from your PC.",
+    "comment": "The Mac says «dal Mac» / «from your Mac»"
+  },
   "SettingsEmailStays": {
     "it": "Resta su questo PC e viene cancellata con l'accesso al Politecnico.",
     "en": "It stays on this PC and is deleted with the Polimi sign-in.",

@@ -111,6 +111,7 @@ extension ReadModels {
             ("email", .string(s.recordings.email?.value)),
             ("sessionExpiresAt", .date(s.recordings.access == .ready ? s.recordings.sessionExpiresAt : nil)),
             ("canForgetStudyData", .bool(s.recordings.canForgetStudyData)),
+            ("studyDeletionFailed", .bool(s.recordings.studyDeletionFailed)), ("sessionDeletionFailed", .bool(s.recordings.sessionDeletionFailed)),
         ])
     }
 

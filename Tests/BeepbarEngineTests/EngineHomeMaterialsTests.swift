@@ -50,6 +50,8 @@ struct EngineHomeMaterialsTests {
         }
         defer { h.remove() }
         store.files[1] = [Self.file("x", .excluded)]
+        // The saved result is decoded off the engine: the launch does not wait for it.
+        await h.until { $0.sync.summary != nil }
         #expect(try Self.home(h)["newFilesTotal"] as? Int == 1)
         await h.run(.showHome(true))
         await h.until { $0.materials.files[1] != nil }

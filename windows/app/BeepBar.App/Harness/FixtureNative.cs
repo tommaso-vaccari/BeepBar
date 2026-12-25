@@ -112,6 +112,8 @@ internal sealed unsafe class FixtureNative(IReadOnlyDictionary<(int Model, long 
     public int RecordingsShowAccount(nint engine) => Folders?.Invoke(nameof(RecordingsShowAccount), []) ?? Status.Ok;
     public int RecordingsSetEmail(nint engine, string? email) => Folders?.Invoke(nameof(RecordingsSetEmail), [email]) ?? Status.Ok;
     public int RecordingsForgetStudyData(nint engine) => Folders?.Invoke(nameof(RecordingsForgetStudyData), []) ?? Status.Ok;
+    public int RecordingsRetryStudyDeletion(nint engine) => Folders?.Invoke(nameof(RecordingsRetryStudyDeletion), []) ?? Status.Ok;
+    public int RecordingsRetrySessionDeletion(nint engine) => Folders?.Invoke(nameof(RecordingsRetrySessionDeletion), []) ?? Status.Ok;
     public int RecordingsRefresh(nint engine, long courseId, bool force) => Folders?.Invoke(nameof(RecordingsRefresh), [courseId, force]) ?? Status.Ok;
     public int RecordingsMarkSeen(nint engine, long courseId) => Folders?.Invoke(nameof(RecordingsMarkSeen), [courseId]) ?? Status.Ok;
     public int RecordingsSetDone(nint engine, string lessonId, bool done, bool leavesWatchlist) => Folders?.Invoke(nameof(RecordingsSetDone), [lessonId, done, leavesWatchlist]) ?? Status.Ok;

@@ -297,6 +297,26 @@ internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, S
         Expect(!commands.Contains("RecordingsForgetStudyData"), "and forgets nothing");
         context.Documents[(AccountModel.ModelId, 0)] = account;
         session.Published(EngineEventKind.Account);
+
+        // What could not be deleted: said in full, tried again, and gone when the engine says so.
+        string settings = context.Documents[(SettingsModel.ModelId, 0)];
+        Expect(Find("settings.study.retry") is null && Find("settings.polimi.retry") is null, "nothing is left to delete");
+        var left = JsonNode.Parse(settings)!;
+        (left["recordings"]!["studyDeletionFailed"], left["recordings"]!["sessionDeletionFailed"]) = (true, true);
+        context.Documents[(SettingsModel.ModelId, 0)] = left.ToJsonString();
+        session.Published(EngineEventKind.Recordings);
+        await Later();
+        view.UpdateLayout();
+        var said = Look.Below(view).OfType<TextBlock>().Where(text => text.Text == AutomationProperties.GetHelpText(Find("settings.study.retry")!) || text.Text == AutomationProperties.GetHelpText(Find("settings.polimi.retry")!)).ToList();
+        Expect(said.Count == 2 && said.All(text => !text.IsTextTrimmed && text.ActualWidth > 0), "both are said in full");
+        Expect(!((Button)Find("settings.polimi.retry")!).IsEnabled, "the session is not deleted while the recordings are on");
+        commands.Clear();
+        Press("settings.study.retry");
+        Expect(commands is ["RecordingsRetryStudyDeletion"], "the history is deleted again");
+        context.Documents[(SettingsModel.ModelId, 0)] = settings;
+        session.Published(EngineEventKind.Recordings);
+        await Later();
+        Expect(Find("settings.study.retry") is null, "the rows go when the files are gone");
         context.Folders = null;
     }
 

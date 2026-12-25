@@ -92,6 +92,16 @@ public func beepbarRecordingsForgetStudyData(_ engine: UnsafeMutableRawPointer?)
     submit(.recordings(.forgetStudyData), to: engine)
 }
 
+@_cdecl("beepbar_recordings_retry_study_deletion")
+public func beepbarRecordingsRetryStudyDeletion(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.recordings(.retryStudyDeletion), to: engine)
+}
+
+@_cdecl("beepbar_recordings_retry_session_deletion")
+public func beepbarRecordingsRetrySessionDeletion(_ engine: UnsafeMutableRawPointer?) -> Int32 {
+    submit(.recordings(.retrySessionDeletion), to: engine)
+}
+
 // MARK: Playback
 
 @_cdecl("beepbar_playback_open")

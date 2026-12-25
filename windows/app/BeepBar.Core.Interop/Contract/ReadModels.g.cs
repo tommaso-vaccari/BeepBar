@@ -503,7 +503,9 @@ public sealed record SettingsRecordings(
     SettingsRecordingsEnhancedAudio? EnhancedAudio,
     string? Email,
     string? SessionExpiresAt,
-    bool CanForgetStudyData);
+    bool CanForgetStudyData,
+    bool StudyDeletionFailed,
+    bool SessionDeletionFailed);
 
 public sealed record SettingsModel(
     int SchemaVersion,

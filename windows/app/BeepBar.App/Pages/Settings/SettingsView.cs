@@ -238,6 +238,23 @@ internal sealed partial class SettingsView : UserControl
         AutomationProperties.SetAccessibilityView(picture, AccessibilityView.Raw);
         Card(null, account.Detail, Look.Line(12, busy, signOut, signIn), account.Name, picture, dot);
         if (lessons is not null && _shown!.Polimi is { } polimi) Polimi(lessons, polimi);
+        if (_shown!.Leftovers is { } leftovers) Leftovers(leftovers);
+    }
+
+    /// <summary>Only after a deletion that failed, as on the Mac.</summary>
+    private void Leftovers(SettingsLeftovers left)
+    {
+        Title("to_resolve_64ceef");
+        void Row(string says, Button retry)
+        {
+            AutomationProperties.SetHelpText(retry, _text(says));
+            Card(says, null, retry, wraps: true);
+        }
+        if (left.History) Row("SettingsHistoryLeft", Button("retry_deleting_history_cf1424", "settings.study.retry", _session.RetryStudyDeletion));
+        if (!left.Session) return;
+        var session = Button("retry_deletion_135f97", "settings.polimi.retry", _session.RetrySessionDeletion);
+        session.IsEnabled = left.CanRetrySession;
+        Row("session_deletion_failed_cookies_and_email_may_st_e8dd00", session);
     }
 
     /// <summary>The sign-in of the recordings, which is not the one of the materials.</summary>
@@ -611,9 +628,11 @@ internal sealed partial class SettingsView : UserControl
         _body.Children.Add(title);
     }
 
-    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null)
+    private Border Card(string? key, string? detail, FrameworkElement? control, string? name = null, FrameworkElement? leading = null, FrameworkElement? dot = null, Func<SettingsPage, string>? live = null, bool wraps = false)
     {
-        var words = new StackPanel { Children = { _look.Text(name ?? _text(key!), "Body") } };
+        var title = _look.Text(name ?? _text(key!), "Body");
+        if (wraps) title.TextWrapping = TextWrapping.Wrap;
+        var words = new StackPanel { Children = { title } };
         if (detail is not null)
         {
             var text = _look.Text(detail, "Caption", "Secondary");

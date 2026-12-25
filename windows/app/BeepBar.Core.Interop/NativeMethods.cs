@@ -84,6 +84,8 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Dll)] internal static partial int beepbar_recordings_show_account(nint engine);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)] internal static partial int beepbar_recordings_set_email(nint engine, string? email);
     [LibraryImport(Dll)] internal static partial int beepbar_recordings_forget_study_data(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_retry_study_deletion(nint engine);
+    [LibraryImport(Dll)] internal static partial int beepbar_recordings_retry_session_deletion(nint engine);
     [LibraryImport(Dll)] internal static partial int beepbar_recordings_refresh(nint engine, long courseId, int force);
     [LibraryImport(Dll)] internal static partial int beepbar_recordings_mark_seen(nint engine, long courseId);
     [LibraryImport(Dll, StringMarshalling = StringMarshalling.Utf8)]

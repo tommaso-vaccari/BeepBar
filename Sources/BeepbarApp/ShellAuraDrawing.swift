@@ -22,9 +22,9 @@ final class ShellAuraLayersView: NSView {
     static let fadeKey = "beepbar.aura.colour"
 
     enum Motion: Equatable {
-        /// Moving, in phase with `ShellAura.epoch`.
+        /// Moving, in phase with the drift's clock (`ShellAura.elapsed`).
         case drifting
-        /// Still, at the pose of this many seconds after the epoch.
+        /// Still, at the pose of this second of the clock.
         case held(at: Double)
     }
 
@@ -45,6 +45,17 @@ final class ShellAuraLayersView: NSView {
         /// The course hue behind `colours`; a change of hue cross-fades, any other change is at once.
         var hue: CourseHue?
         var fades: Bool
+
+        /// Whether every number can become layer geometry: finite, and no size negative (the
+        /// origin may be: the view can start outside the window). Core Animation answers a NaN
+        /// or infinite position or bounds with an Objective-C exception (CALayerInvalidGeometry),
+        /// the kind of crash suspected behind #30 and #241 (#793).
+        var isDrawable: Bool {
+            let sizes = [window.width, window.height, blur, edgeBlur, CGFloat(opacity)]
+            var numbers = sizes + [origin.x, origin.y]
+            if case .held(let time) = motion { numbers.append(CGFloat(time)) }
+            return numbers.allSatisfy(\.isFinite) && sizes.allSatisfy { $0 >= 0 } && colours.count == ShellAura.blobs.count
+        }
     }
 
     /// The four blob layers, in `ShellAura.blobs` order.
@@ -69,7 +80,10 @@ final class ShellAuraLayersView: NSView {
     /// Decoration only: clicks go through.
     nonisolated override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func apply(_ new: Picture, now: Date = Date()) {
+    /// `now` is on the drift's clock. A picture that is not drawable is ignored, and the last
+    /// good one stays.
+    func apply(_ new: Picture, now: Double = ShellAura.elapsed()) {
+        guard new.isDrawable else { return }
         let old = picture
         picture = new
         CATransaction.begin()
@@ -110,7 +124,7 @@ final class ShellAuraLayersView: NSView {
                 layer.position = centre
                 layer.setAffineTransform(.identity)
                 if layer.animation(forKey: Self.driftKey) == nil || layer.animation(forKey: Self.scaleKey) == nil {
-                    addDrift(blob, to: layer, elapsed: now.timeIntervalSince(ShellAura.epoch))
+                    addDrift(blob, to: layer, elapsed: now)
                 }
             }
         }

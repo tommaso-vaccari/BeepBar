@@ -589,7 +589,12 @@ nonisolated enum ShellAura {
 
     /// The common start of every blob's clock, so the window's two aura layers (behind the
     /// sidebar column and behind the page) stay aligned.
-    static let epoch = Date()
+    private static let epoch = CACurrentMediaTime()
+
+    /// Seconds on the drift's clock, which is Core Animation's: it stops while the Mac sleeps,
+    /// as the running animations do. A wall clock here would make a held blob jump after a wake,
+    /// and put a copy built after the wake out of phase with one still running from before it.
+    static func elapsed() -> Double { CACurrentMediaTime() - epoch }
 }
 
 /// The window's size, from the shell, so the aura layer behind the sidebar column places its
@@ -635,10 +640,12 @@ struct ShellAuraLayer: View {
     /// that matters.
     @State private var appActive = true
     var filter: ShellBackdropFilter?
+    /// Where the window's occlusion and the app's active state are read; a test supplies its own.
+    var system = WindowVisibilityReader.System()
 
     var body: some View {
         ShellAuraView(windowVisible: windowVisible, reduceMotion: reduceMotion, appActive: appActive, windowSize: windowSizeModel?.size ?? .zero, hue: hue, filter: filter)
-            .background { WindowVisibilityReader(onChange: { windowVisible = $0 }, onActiveChange: { appActive = $0 }) }
+            .background { WindowVisibilityReader(system: system, onChange: { windowVisible = $0 }, onActiveChange: { appActive = $0 }) }
     }
 }
 
@@ -671,7 +678,7 @@ struct ShellAuraView: View {
                 blur: (blur * blur + edge * edge).squareRoot(),
                 edgeBlur: edge,
                 // Reduce Motion holds the first pose; a hidden window or an inactive app keeps the current one.
-                motion: animates ? .drifting : .held(at: reduceMotion ? 0 : Date().timeIntervalSince(ShellAura.epoch)),
+                motion: animates ? .drifting : .held(at: reduceMotion ? 0 : ShellAura.elapsed()),
                 hue: hue,
                 fades: !reduceMotion))
         }
@@ -699,10 +706,18 @@ struct ShellBackdropFilter: Equatable {
 /// removed when the view leaves its window, when SwiftUI dismantles it, when the window closes
 /// (`willClose`, after the last report) and, as a last resort, when the view is deallocated.
 struct WindowVisibilityReader: NSViewRepresentable {
+    /// The two states a test process cannot set: it is not the active app, and macOS decides
+    /// whether its window is occluded.
+    struct System {
+        var occlusion: @MainActor (NSWindow) -> NSWindow.OcclusionState = { $0.occlusionState }
+        var appIsActive: @MainActor () -> Bool = { NSApplication.shared.isActive }
+    }
+
+    var system = System()
     let onChange: @MainActor (Bool) -> Void
     var onActiveChange: @MainActor (Bool) -> Void = { _ in }
 
-    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange, onActiveChange: onActiveChange) }
+    func makeNSView(context: Context) -> ReaderView { ReaderView(system: system, onChange: onChange, onActiveChange: onActiveChange) }
     func updateNSView(_ view: ReaderView, context: Context) {
         view.onChange = onChange
         view.onActiveChange = onActiveChange
@@ -728,6 +743,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
     final class ReaderView: NSView {
         var onChange: @MainActor (Bool) -> Void
         var onActiveChange: @MainActor (Bool) -> Void
+        private let system: System
         private let bag = ObserverBag()
         private var reported: Bool?
         private var reportedActive: Bool?
@@ -736,7 +752,8 @@ struct WindowVisibilityReader: NSViewRepresentable {
         /// the window has closed or the view has left it (`ShellAuraTests` checks it).
         var observerCount: Int { bag.count }
 
-        init(onChange: @escaping @MainActor (Bool) -> Void, onActiveChange: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        init(system: System = System(), onChange: @escaping @MainActor (Bool) -> Void, onActiveChange: @escaping @MainActor (Bool) -> Void = { _ in }) {
+            self.system = system
             self.onChange = onChange
             self.onActiveChange = onActiveChange
             super.init(frame: .zero)
@@ -787,7 +804,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
         func stopObserving() { bag.replace(with: []) }
 
         private func reportActive() {
-            let active = NSApplication.shared.isActive
+            let active = system.appIsActive()
             guard active != reportedActive else { return }
             reportedActive = active
             onActiveChange(active)
@@ -795,7 +812,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
         private func reportVisibility(closing: Bool) {
             let visible = window.map {
-                ShellAura.windowVisible(occlusion: $0.occlusionState, isVisible: $0.isVisible, isMiniaturized: $0.isMiniaturized, closing: closing)
+                ShellAura.windowVisible(occlusion: system.occlusion($0), isVisible: $0.isVisible, isMiniaturized: $0.isMiniaturized, closing: closing)
             } ?? false
             guard visible != reported else { return }
             reported = visible

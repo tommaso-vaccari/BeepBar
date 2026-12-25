@@ -44,12 +44,12 @@ import Testing
     }
 
     /// The step on screen is the one the design's clock gives: each animation starts at the phase
-    /// of `ShellAura.epoch`, so the window's aura and the panel's copy stay together. Fails if the
+    /// of the drift's clock, so the window's aura and the panel's copy stay together. Fails if the
     /// delay or the two-way period is dropped from the phase or from the sampled values.
     @Test func theAnimationIsInPhaseWithTheDesignsClock() throws {
         let view = ShellAuraLayersView(frame: .zero)
         let elapsed = 100.0
-        view.apply(picture(motion: .drifting), now: ShellAura.epoch.addingTimeInterval(elapsed))
+        view.apply(picture(motion: .drifting), now: elapsed)
         for (layer, blob) in zip(view.blobLayers, ShellAura.blobs) {
             let drift = try #require(layer.animation(forKey: ShellAuraLayersView.driftKey) as? CAKeyframeAnimation)
             let values = try #require(drift.values as? [NSValue])
@@ -63,9 +63,9 @@ import Testing
     /// A resize moves the blobs without restarting their drift.
     @Test func aResizeKeepsTheRunningAnimation() throws {
         let view = ShellAuraLayersView(frame: .zero)
-        view.apply(picture(motion: .drifting), now: ShellAura.epoch.addingTimeInterval(10))
+        view.apply(picture(motion: .drifting), now: 10)
         let first = try #require(view.blobLayers[1].animation(forKey: ShellAuraLayersView.driftKey)).timeOffset
-        view.apply(picture(window: CGSize(width: 1000, height: 700), motion: .drifting), now: ShellAura.epoch.addingTimeInterval(20))
+        view.apply(picture(window: CGSize(width: 1000, height: 700), motion: .drifting), now: 20)
         #expect(view.blobLayers[1].animation(forKey: ShellAuraLayersView.driftKey)?.timeOffset == first)
         #expect(view.blobLayers[1].position.x == ShellAura.blobs[1].frame(in: CGSize(width: 1000, height: 700)).midX)
     }
@@ -114,17 +114,73 @@ import Testing
         #expect(!ShellAura.windowVisible(occlusion: .visible, isVisible: true, isMiniaturized: false, closing: true), "closing")
     }
 
-    /// The real layer follows its window through the reader: once the window is ordered out or
-    /// closed, nothing drifts. Fails if the layer animates without asking the window.
-    @Test func theLayerStopsWithItsWindow() async throws {
-        let host = Host(ShellAuraLayer())
+    /// The real layer follows its window and the app through the reader: it drifts, stops with no
+    /// animation left on any blob, and starts again, when the window is ordered out or occluded
+    /// and when the app goes inactive. Occlusion and the active state are the test's, since a test
+    /// process is never the active app. Fails if the layer animates without asking.
+    @Test func theLayerStopsAndRestartsWithItsWindowAndTheApp() async throws {
+        let state = SystemState()
+        let host = Host(ShellAuraLayer(system: .init(occlusion: { _ in state.occlusion }, appIsActive: { state.active })))
         defer { host.close() }
         let layers = try #require(host.aura)
-        for (step, act) in [("ordered out", { host.window.orderOut(nil) }), ("closed", { host.close() })] as [(String, () -> Void)] {
-            act()
-            await settle { !layers.isDrifting }
-            #expect(!layers.isDrifting, "\(step)")
+        func post(_ name: Notification.Name, _ object: Any) { NotificationCenter.default.post(name: name, object: object) }
+        func occlusionChanged() { post(NSWindow.didChangeOcclusionStateNotification, host.window) }
+        let steps: [(String, () -> Void, () -> Void)] = [
+            ("ordered out", { host.window.orderOut(nil); occlusionChanged() }, { host.window.orderFront(nil); occlusionChanged() }),
+            ("occluded", { state.occlusion = []; occlusionChanged() }, { state.occlusion = .visible; occlusionChanged() }),
+            ("app inactive", { state.active = false; post(NSApplication.didResignActiveNotification, NSApplication.shared) },
+             { state.active = true; post(NSApplication.didBecomeActiveNotification, NSApplication.shared) }),
+        ]
+        await settle { layers.isDrifting }
+        for (step, stop, start) in steps {
+            #expect(layers.isDrifting, "before: \(step)")
+            stop()
+            await settle { layers.isStill }
+            #expect(layers.isStill, "\(step)")
+            start()
+            await settle { layers.isDrifting }
+            #expect(layers.isDrifting, "again after: \(step)")
         }
+        host.close()
+        await settle { layers.isStill }
+        #expect(layers.isStill, "closed")
+    }
+
+    /// Reduce Motion turned on while the aura drifts stops it, and turned off starts it again.
+    @Test func reduceMotionStopsARunningDriftAndReleasesItAgain() async throws {
+        let host = Host(ShellAuraView(windowVisible: true, reduceMotion: false))
+        defer { host.close() }
+        let layers = try #require(host.aura)
+        #expect(layers.isDrifting)
+        for reduce in [true, false] {
+            host.show(ShellAuraView(windowVisible: true, reduceMotion: reduce))
+            await settle { reduce ? layers.isStill : layers.isDrifting }
+            #expect(reduce ? layers.isStill : layers.isDrifting, "Reduce Motion \(reduce)")
+        }
+    }
+
+    /// A picture with a number Core Animation would raise on is refused, and the last good one
+    /// stays on screen. A negative origin is a real layout and is accepted.
+    @Test func aPictureWithImpossibleGeometryIsRefused() {
+        let view = ShellAuraLayersView(frame: .zero)
+        let good = picture(motion: .held(at: 5))
+        view.apply(good)
+        let positions = view.blobLayers.map(\.position)
+        var bad = [good, good, good, good, good]
+        bad[0].window.width = .nan
+        bad[1].window.height = -1
+        bad[2].origin.x = .infinity
+        bad[3].blur = .nan
+        bad[4].motion = .held(at: .nan)
+        for picture in bad {
+            view.apply(picture)
+            #expect(view.picture == good)
+            #expect(view.blobLayers.map(\.position) == positions)
+        }
+        var outside = good
+        outside.origin = CGPoint(x: -40, y: -8)
+        view.apply(outside)
+        #expect(view.picture == outside)
     }
 
     /// The reader listens to its window only while the window is open (Codex review of wave 2,
@@ -260,6 +316,15 @@ import Testing
 
 /// A small on-screen window hosting one view, as a window of the app would.
 @MainActor private final class VisibilityLog { var values: [Bool] = [] }
+@MainActor private final class SystemState {
+    var occlusion: NSWindow.OcclusionState = .visible
+    var active = true
+}
+
+private extension ShellAuraLayersView {
+    /// No animation on any blob.
+    var isStill: Bool { blobLayers.allSatisfy { $0.animationKeys()?.isEmpty ?? true } }
+}
 
 @MainActor private final class Host {
     let window: NSWindow
@@ -269,11 +334,16 @@ import Testing
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
-        window.contentView = NSHostingView(rootView: view.frame(width: 320, height: 200))
+        window.contentView = NSHostingView(rootView: AnyView(view.frame(width: 320, height: 200)))
         window.orderFront(nil)
     }
 
     func close() { window.close() }
+
+    /// Replaces the hosted view, as a change of its inputs would.
+    func show(_ view: some View) {
+        (window.contentView as? NSHostingView<AnyView>)?.rootView = AnyView(view.frame(width: 320, height: 200))
+    }
 
     /// The hosted aura's layer view, built by a layout pass.
     var aura: ShellAuraLayersView? {

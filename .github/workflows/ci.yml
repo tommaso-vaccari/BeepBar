@@ -42,11 +42,12 @@ jobs:
       - name: Clean SwiftPM build
         shell: bash
         run: |
-          swift build --build-tests 2>&1 | tee clean.log | tail -5
-          echo "=== warnings"
-          grep -E '\.swift:[0-9]+:[0-9]+: warning: ' clean.log | sed "s|$PWD/||" | LC_ALL=C sort -u
-          echo "=== other warnings"
-          grep -E 'warning:' clean.log | grep -vE '\.swift:[0-9]+:[0-9]+: warning: ' | sort | uniq -c | head -40
+          swift --version
+          swift build --build-tests > clean.log 2>&1 || { tail -80 clean.log; exit 1; }
+          echo "=== lines mentioning warning: $(grep -ac 'warning' clean.log || true)"
+          { grep -a 'warning:' clean.log || true; } | sed "s|$PWD/||" | LC_ALL=C sort | uniq -c
+          echo "=== head"
+          head -40 clean.log
       - name: Executor checks in the app's objects
         shell: bash
         run: |
@@ -58,7 +59,15 @@ jobs:
         run: |
           xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO > xcode.log 2>&1 || { tail -80 xcode.log; exit 1; }
           echo "=== warnings"
-          grep -E 'warning:' xcode.log | sed "s|$PWD/||" | LC_ALL=C sort -u
+          { grep -a 'warning:' xcode.log || true; } | sed "s|$PWD/||" | LC_ALL=C sort | uniq -c
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: warnings-probe
+          path: |
+            clean.log
+            xcode.log
 
   # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
   # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.

@@ -61,7 +61,10 @@ struct HomeScreen: View {
     }
 
     var body: some View {
-        HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
+#if DEBUG
+        let _ = HomeProbe.printsChanges ? Self._printChanges() : ()
+#endif
+        return HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
                     open: open, addLesson: addLesson, source: resolvedSource, usesLiveSource: usesLiveSource)
             .environment(\.courseArtworkCache, authentication.courseArtwork)
     }
@@ -287,6 +290,13 @@ struct HomeObservedState: Equatable {
         refreshScheduled = false
         comparisons += 1
         let next = read(revision)
+#if DEBUG
+        if HomeProbe.printsChanges, next != state {
+            let changed = zip(Mirror(reflecting: state).children, Mirror(reflecting: next).children)
+                .filter { String(describing: $0.0.value) != String(describing: $0.1.value) }.compactMap(\.0.label)
+            print("HomeObservedState changed: \(changed)")
+        }
+#endif
         if next != state { state = next }
     }
 
@@ -476,6 +486,9 @@ private struct HomeContent: View {
     }
 
     var body: some View {
+#if DEBUG
+        let _ = HomeProbe.printsChanges ? Self._printChanges() : ()
+#endif
         let _ = HomeProbe.count("home.body")
         let presentation = pagePresentation
         let model = presentation.model

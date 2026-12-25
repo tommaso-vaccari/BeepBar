@@ -77,6 +77,8 @@ extension View {
     /// Set only by the harness.
     static var omitted: Set<Part> = []
     static var totals: [String: Total] = [:]
+    /// Set by the environment variable of the same run: views then print what made SwiftUI evaluate them.
+    static let printsChanges = ProcessInfo.processInfo.environment["BEEPBAR_UI_HOME_CHANGES"] != nil
 #endif
 
     static func omits(_ part: Part) -> Bool {

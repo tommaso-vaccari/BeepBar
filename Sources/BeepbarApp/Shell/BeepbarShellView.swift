@@ -49,7 +49,10 @@ struct BeepbarShellView: View {
     }
 
     var body: some View {
-        page
+#if DEBUG
+        let _ = HomeProbe.printsChanges ? Self._printChanges() : ()
+#endif
+        return page
             .respectReducedMotion()
             .environment(\.locale, authentication.language.locale)
             .id(Self.pageIdentity(needsOnboarding: authentication.needsOnboarding, language: authentication.language, palette: paletteController.generation))

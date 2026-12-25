@@ -819,6 +819,7 @@ struct UIFixtureReport: Encodable {
                 let meter = UIRunLoopMeter()
                 // `ui.profile.*`: under Instruments the samples of this interval are ranked apart.
                 meter.start(signpost: index == 0 ? "ui.profile.homeReturnBlock" : nil)
+                if HomeProbe.printsChanges { print("--- arrival \(variants[index].name)") }
                 router.go(.home)
                 try await pause(900)
                 meter.stop()

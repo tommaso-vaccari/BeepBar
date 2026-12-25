@@ -227,9 +227,15 @@ struct EngineRecordingsTests {
     }
 
     func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (RecordingsSnapshot) -> Bool) async {
+        await untilSnapshot(engine, recorder) { condition($0.recordings) }
+    }
+
+    /// One snapshot per turn, for the check and for the generation to wait for: a publish between two reads would be
+    /// waited for and never come.
+    func untilSnapshot(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (EngineSnapshot) -> Bool) async {
         while !Task.isCancelled {
             let snapshot = engine.snapshot()
-            if condition(snapshot.recordings) { return }
+            if condition(snapshot) { return }
             await recorder.waitForGeneration(snapshot.generation + 1)
         }
     }
@@ -352,7 +358,9 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.playback?.audio == .enhanced)
             shown = try #require(engine.snapshot().recordings.playback)
             world.refuse("fetch 8", LiveAudioFetchError.refused(403))
-            #expect(await world.ask(shown.stream!.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
+            // Unwrapped by the test: a wait cut short by the time limit would otherwise crash the whole pass.
+            let stream = try #require(shown.stream)
+            #expect(await world.ask(stream.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
             world.refuse("fetch 8", nil)
             setup.archive.answerStream(.success(Self.stream("two")))
             #expect(await run(.playbackFailed(.recoverable, streamID: shown.streamID, position: 60), engine, recorder) == nil)

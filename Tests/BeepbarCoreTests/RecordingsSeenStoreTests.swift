@@ -35,6 +35,17 @@ struct RecordingsSeenStoreTests {
         #expect(try store.seen(owner: 42, key: key, ids: ["id0"], establishBaseline: false, legacy: empty) == nil)
     }
 
+    /// A mark or a read still waiting when the history is reset (sign-out, account change, "forget study data") must
+    /// not recreate the deleted file (#488).
+    @Test func aResetHistoryRefusesWhatWasStillWaiting() async throws {
+        defer { cleanUp() }
+        let history = RecordingsSeenHistory(store: store)
+        history.invalidate()
+        await #expect(throws: CancellationError.self) { try await history.acknowledge(owner: 42, key: key, ids: ["a"], legacy: empty) }
+        await #expect(throws: CancellationError.self) { try await history.seen(owner: 42, key: key, ids: ["a"], legacy: empty) }
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent(RecordingsSeenStore.fileName).path))
+    }
+
     /// A write failing midway must roll back both the new baseline and its seen IDs.
     /// Retrying then starts from a complete baseline instead of classifying half as New.
     @Test func baselineAndIDsRollbackTogether() throws {

@@ -4,8 +4,9 @@ import Testing
 @testable import BeepbarApp
 
 /// The window's aura (`.aura`, #337) drifts only while someone can see it: «quiet at rest»
-/// (AGENTS.md) forbids a timeline ticking behind a hidden, closed or miniaturised window, and
-/// Reduce Motion keeps it still. Each hosted test counts the renders of its own aura's timeline.
+/// (AGENTS.md) forbids motion behind a hidden, closed or miniaturised window, and Reduce Motion
+/// keeps it still. The drift is an animation its layers carry (`ShellAuraLayersView`), so these
+/// tests look at the layers: the app itself does nothing per step.
 @MainActor @Suite(.serialized) struct ShellAuraTests {
     /// The decision itself: only a visible window of the active app, without Reduce Motion,
     /// animates. Fails if any of the three stops being a condition.
@@ -17,26 +18,88 @@ import Testing
         #expect(!ShellAura.animates(windowVisible: true, reduceMotion: false, appActive: false), "BeepBar is not the active app")
     }
 
-    /// The control: a visible aura does tick, so the counts below mean something. Then Reduce
-    /// Motion, a hidden window and an inactive app (owner decision, #337: BeepBar not frontmost)
-    /// each leave it still, with zero renders. Fails if the timeline ignores any input.
-    @Test func reduceMotionAndAHiddenWindowStopTheTimeline() async throws {
-        for (visible, reduceMotion, active, ticks) in [(true, false, true, true), (true, true, true, false), (false, false, true, false), (true, false, false, false)] {
-            let counter = ShellAuraRenderCounter()
-            let host = Host(ShellAuraView(windowVisible: visible, reduceMotion: reduceMotion, appActive: active, counter: counter))
-            defer { host.close() }
-            try await Task.sleep(for: .milliseconds(300))
-            let before = counter.renders
-            for _ in 0..<30 {
-                try await Task.sleep(for: .milliseconds(ticks ? 100 : 600))
-                if ticks && counter.renders - before >= 5 { break }
-                if !ticks { break }
-            }
-            let delta = counter.renders - before
-            if ticks {
-                #expect(delta >= 5, "a visible aura must drift: \(delta) renders while visible")
-            } else {
-                #expect(delta == 0, "visible \(visible), Reduce Motion \(reduceMotion), app active \(active): \(delta) renders in 0.6 s")
+    /// The layers carry one drift and one breathing animation each while moving, and none when
+    /// held: there is nothing per step for the app to do. Fails if holding still leaves an
+    /// animation behind, or if the held pose is not `ShellAura.drift`'s.
+    @Test func movingLayersCarryAnimationsAndStillOnesNone() throws {
+        let view = ShellAuraLayersView(frame: NSRect(x: 0, y: 0, width: 1280, height: 820))
+        view.apply(picture(motion: .drifting))
+        #expect(view.isDrifting)
+        for (layer, blob) in zip(view.blobLayers, ShellAura.blobs) {
+            let drift = try #require(layer.animation(forKey: ShellAuraLayersView.driftKey) as? CAKeyframeAnimation)
+            #expect(drift.duration == blob.duration * 2 && drift.repeatCount == .infinity, "alternate, for ever")
+            #expect(drift.calculationMode == .discrete && drift.isAdditive)
+            #expect(drift.values?.count == Int(blob.duration * 2 * ShellAura.framesPerSecond), "six steps a second")
+            #expect(layer.animation(forKey: ShellAuraLayersView.scaleKey) != nil)
+        }
+
+        view.apply(picture(motion: .held(at: 30)))
+        for (layer, blob) in zip(view.blobLayers, ShellAura.blobs) {
+            #expect(layer.animationKeys()?.isEmpty ?? true, "held still: \(layer.animationKeys() ?? [])")
+            let pose = ShellAura.drift(blob, at: 30), frame = blob.frame(in: CGSize(width: 1280, height: 820))
+            #expect(abs(layer.position.x - frame.midX - pose.offset.width) < 0.001)
+            #expect(abs(layer.position.y - frame.midY - pose.offset.height) < 0.001)
+            #expect(abs(layer.affineTransform().a - pose.scale) < 0.0001)
+        }
+    }
+
+    /// The step on screen is the one the design's clock gives: each animation starts at the phase
+    /// of the drift's clock, so the window's aura and the panel's copy stay together. Fails if the
+    /// delay or the two-way period is dropped from the phase or from the sampled values.
+    @Test func theAnimationIsInPhaseWithTheDesignsClock() throws {
+        let view = ShellAuraLayersView(frame: .zero)
+        let elapsed = 100.0
+        view.apply(picture(motion: .drifting), now: elapsed)
+        for (layer, blob) in zip(view.blobLayers, ShellAura.blobs) {
+            let drift = try #require(layer.animation(forKey: ShellAuraLayersView.driftKey) as? CAKeyframeAnimation)
+            let values = try #require(drift.values as? [NSValue])
+            let index = Int(drift.timeOffset * ShellAura.framesPerSecond) % values.count
+            let shown = values[index].pointValue, expected = ShellAura.drift(blob, at: elapsed).offset
+            #expect(abs(shown.x - expected.width) < 0.5 && abs(shown.y - expected.height) < 0.5,
+                    "\(shown) instead of \(expected)")
+        }
+    }
+
+    /// A resize moves the blobs without restarting their drift.
+    @Test func aResizeKeepsTheRunningAnimation() throws {
+        let view = ShellAuraLayersView(frame: .zero)
+        view.apply(picture(motion: .drifting), now: 10)
+        let first = try #require(view.blobLayers[1].animation(forKey: ShellAuraLayersView.driftKey)).timeOffset
+        view.apply(picture(window: CGSize(width: 1000, height: 700), motion: .drifting), now: 20)
+        #expect(view.blobLayers[1].animation(forKey: ShellAuraLayersView.driftKey)?.timeOffset == first)
+        #expect(view.blobLayers[1].position.x == ShellAura.blobs[1].frame(in: CGSize(width: 1000, height: 700)).midX)
+    }
+
+    /// Only a change of course hue cross-fades; a change of appearance, and any change under
+    /// Reduce Motion, is at once.
+    @Test func onlyAChangeOfCourseHueCrossFades() throws {
+        let hue = try #require(CoursePalette.hues.first)
+        func fades(hue new: CourseHue?, fading: Bool) -> Bool {
+            let view = ShellAuraLayersView(frame: .zero)
+            view.apply(picture(motion: .drifting))
+            view.apply(picture(motion: .drifting, colourHue: new ?? hue, hue: new, fades: fading))
+            return view.blobLayers[0].animation(forKey: ShellAuraLayersView.fadeKey) != nil
+        }
+        #expect(fades(hue: hue, fading: true))
+        #expect(!fades(hue: hue, fading: false), "Reduce Motion")
+        #expect(!fades(hue: nil, fading: true), "same hue, other colours: an appearance change")
+    }
+
+    /// The SwiftUI view hands its inputs to the layers: it moves only when visible, without Reduce
+    /// Motion and in the active app (owner decision, #337: BeepBar not frontmost). Under Reduce
+    /// Motion it holds the first pose. The same holds for the copy behind the sidebar panel,
+    /// which draws itself already blurred and saturated. Fails if any input is ignored.
+    @Test func reduceMotionAHiddenWindowAndAnInactiveAppHoldTheLayers() throws {
+        for (visible, reduceMotion, active) in [(true, false, true), (true, true, true), (false, false, true), (true, false, false)] {
+            for filter in [nil, ShellBackdropFilter(blur: ShellMetrics.backdropBlur, saturation: ShellMetrics.backdropSaturation)] {
+                let host = Host(ShellAuraView(windowVisible: visible, reduceMotion: reduceMotion, appActive: active, filter: filter))
+                defer { host.close() }
+                let layers = try #require(host.aura)
+                let picture = try #require(layers.picture)
+                #expect(layers.isDrifting == (visible && !reduceMotion && active), "visible \(visible), Reduce Motion \(reduceMotion), active \(active)")
+                if reduceMotion { #expect(picture.motion == .held(at: 0) && !picture.fades) }
+                #expect(picture.edgeBlur == filter?.blur ?? 0)
+                #expect(picture.blur >= ShellAura.blurRadius)
             }
         }
     }
@@ -51,32 +114,73 @@ import Testing
         #expect(!ShellAura.windowVisible(occlusion: .visible, isVisible: true, isMiniaturized: false, closing: true), "closing")
     }
 
-    /// The real layer follows its window through the reader: it drifts only while macOS reports
-    /// the window visible, and renders nothing more once the window is ordered out or closed.
-    /// (A test process's window is often reported occluded; then the first check expects no
-    /// renders at all, which is the «not visible» case end to end.) Fails if the layer animates
-    /// without asking the window, which would leave a display link running nobody sees.
-    @Test func theLayerAnimatesOnlyWhileItsWindowIsVisible() async throws {
-        let counter = ShellAuraRenderCounter()
-        let host = Host(ShellAuraLayer(counter: counter))
+    /// The real layer follows its window and the app through the reader: it drifts, stops with no
+    /// animation left on any blob, and starts again, when the window is ordered out or occluded
+    /// and when the app goes inactive. Occlusion and the active state are the test's, since a test
+    /// process is never the active app. Fails if the layer animates without asking.
+    @Test func theLayerStopsAndRestartsWithItsWindowAndTheApp() async throws {
+        let state = SystemState()
+        let host = Host(ShellAuraLayer(system: .init(occlusion: { _ in state.occlusion }, appIsActive: { state.active }, reduceMotion: false)))
         defer { host.close() }
-        try await Task.sleep(for: .milliseconds(500))
-        let before = counter.renders
-        try await Task.sleep(for: .milliseconds(600))
-        // A test process is often not the active app either; then the aura must stand still.
-        if host.window.occlusionState.contains(.visible) && NSApplication.shared.isActive {
-            #expect(counter.renders - before >= 5, "a visible window's aura drifts")
-        } else {
-            #expect(counter.renders == 0, "an occluded window or inactive app's aura never ticks: \(counter.renders) renders")
+        let layers = try #require(host.aura)
+        func post(_ name: Notification.Name, _ object: Any) { NotificationCenter.default.post(name: name, object: object) }
+        func occlusionChanged() { post(NSWindow.didChangeOcclusionStateNotification, host.window) }
+        let steps: [(String, () -> Void, () -> Void)] = [
+            ("ordered out", { host.window.orderOut(nil); occlusionChanged() }, { host.window.orderFront(nil); occlusionChanged() }),
+            ("occluded", { state.occlusion = []; occlusionChanged() }, { state.occlusion = .visible; occlusionChanged() }),
+            ("app inactive", { state.active = false; post(NSApplication.didResignActiveNotification, NSApplication.shared) },
+             { state.active = true; post(NSApplication.didBecomeActiveNotification, NSApplication.shared) }),
+        ]
+        await settle { layers.isDrifting }
+        for (step, stop, start) in steps {
+            #expect(layers.isDrifting, "before: \(step)")
+            stop()
+            await settle { layers.isStill }
+            #expect(layers.isStill, "\(step)")
+            start()
+            await settle { layers.isDrifting }
+            #expect(layers.isDrifting, "again after: \(step)")
         }
+        host.close()
+        await settle { layers.isStill }
+        #expect(layers.isStill, "closed")
+    }
 
-        for (step, act) in [("ordered out", { host.window.orderOut(nil) }), ("closed", { host.close() })] as [(String, () -> Void)] {
-            act()
-            try await Task.sleep(for: .milliseconds(400))
-            let start = counter.renders
-            try await Task.sleep(for: .milliseconds(600))
-            #expect(counter.renders == start, "\(step): \(counter.renders - start) renders")
+    /// Reduce Motion turned on while the aura drifts stops it, and turned off starts it again.
+    @Test func reduceMotionStopsARunningDriftAndReleasesItAgain() async throws {
+        let host = Host(ShellAuraView(windowVisible: true, reduceMotion: false))
+        defer { host.close() }
+        let layers = try #require(host.aura)
+        #expect(layers.isDrifting)
+        for reduce in [true, false] {
+            host.show(ShellAuraView(windowVisible: true, reduceMotion: reduce))
+            await settle { reduce ? layers.isStill : layers.isDrifting }
+            #expect(reduce ? layers.isStill : layers.isDrifting, "Reduce Motion \(reduce)")
         }
+    }
+
+    /// A picture with a number Core Animation would raise on is refused, and the last good one
+    /// stays on screen. A negative origin is a real layout and is accepted.
+    @Test func aPictureWithImpossibleGeometryIsRefused() {
+        let view = ShellAuraLayersView(frame: .zero)
+        let good = picture(motion: .held(at: 5))
+        view.apply(good)
+        let positions = view.blobLayers.map(\.position)
+        var bad = [good, good, good, good, good]
+        bad[0].window.width = .nan
+        bad[1].window.height = -1
+        bad[2].origin.x = .infinity
+        bad[3].blur = .nan
+        bad[4].motion = .held(at: .nan)
+        for picture in bad {
+            view.apply(picture)
+            #expect(view.picture == good)
+            #expect(view.blobLayers.map(\.position) == positions)
+        }
+        var outside = good
+        outside.origin = CGPoint(x: -40, y: -8)
+        view.apply(outside)
+        #expect(view.picture == outside)
     }
 
     /// The reader listens to its window only while the window is open (Codex review of wave 2,
@@ -123,22 +227,6 @@ import Testing
         bag = nil
         NotificationCenter.default.post(name: name, object: nil)
         #expect(hits.values.count == 1, "the bag's deinit removed the observer")
-    }
-
-    /// The panel's backdrop copy brings no timeline of its own and obeys the same inputs: hosted
-    /// as the sidebar panel's blurred copy, it renders nothing while the app is inactive.
-    /// Fails if the copy ticked on its own (a second display link behind an idle window).
-    @Test func theBlurredBackdropCopyIsFrozenWithTheAura() async throws {
-        let counter = ShellAuraRenderCounter()
-        let host = Host(ZStack {
-            ShellAuraView(windowVisible: true, reduceMotion: false, appActive: false, counter: counter)
-                .blur(radius: ShellMetrics.backdropBlur).saturation(ShellMetrics.backdropSaturation)
-        })
-        defer { host.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        let before = counter.renders
-        try await Task.sleep(for: .milliseconds(600))
-        #expect(counter.renders == before, "an inactive app's blurred copy rendered \(counter.renders - before) times")
     }
 
     /// `willClose` arrives before the window is really gone. If the window is ordered back in
@@ -215,14 +303,28 @@ import Testing
         #expect(ShellAura.drift(delayed, at: 0).offset != .zero, "a negative delay starts mid-way")
     }
 
-    private func settle(_ done: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(15)
-        while !done(), Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+    private func settle(_ done: () -> Bool) async {
+        for _ in 0..<2000 where !done() { try? await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    private func picture(window: CGSize = CGSize(width: 1280, height: 820), motion: ShellAuraLayersView.Motion,
+                         colourHue: CourseHue? = nil, hue: CourseHue? = nil, fades: Bool = true) -> ShellAuraLayersView.Picture {
+        .init(window: window, origin: .zero, colours: ShellAura.colours(courseHue: colourHue).map(\.light),
+              opacity: ShellAura.opacity.light, blur: ShellAura.blurRadius, edgeBlur: 0, motion: motion, hue: hue, fades: fades)
     }
 }
 
 /// A small on-screen window hosting one view, as a window of the app would.
 @MainActor private final class VisibilityLog { var values: [Bool] = [] }
+@MainActor private final class SystemState {
+    var occlusion: NSWindow.OcclusionState = .visible
+    var active = true
+}
+
+private extension ShellAuraLayersView {
+    /// No animation on any blob.
+    var isStill: Bool { blobLayers.allSatisfy { $0.animationKeys()?.isEmpty ?? true } }
+}
 
 @MainActor private final class Host {
     let window: NSWindow
@@ -232,9 +334,23 @@ import Testing
                           backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
-        window.contentView = NSHostingView(rootView: view.frame(width: 320, height: 200))
+        window.contentView = NSHostingView(rootView: AnyView(view.frame(width: 320, height: 200)))
         window.orderFront(nil)
     }
 
     func close() { window.close() }
+
+    /// Replaces the hosted view, as a change of its inputs would.
+    func show(_ view: some View) {
+        (window.contentView as? NSHostingView<AnyView>)?.rootView = AnyView(view.frame(width: 320, height: 200))
+    }
+
+    /// The hosted aura's layer view, built by a layout pass.
+    var aura: ShellAuraLayersView? {
+        window.contentView?.layoutSubtreeIfNeeded()
+        func find(_ view: NSView) -> ShellAuraLayersView? {
+            view as? ShellAuraLayersView ?? view.subviews.lazy.compactMap(find).first
+        }
+        return window.contentView.flatMap(find)
+    }
 }

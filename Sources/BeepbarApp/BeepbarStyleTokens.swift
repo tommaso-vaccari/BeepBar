@@ -90,6 +90,29 @@ nonisolated struct RGBA: Equatable, Sendable {
 
     var color: Color { Color(.sRGB, red: red, green: green, blue: blue, opacity: alpha) }
     var nsColor: NSColor { NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
+
+    /// This translucent colour such that, drawn over `background` saturated by `amount`, it gives
+    /// what saturating by `amount` after drawing it over `background` gives (CSS `saturate`).
+    /// A channel the saturation pushes out of range is kept by raising the alpha instead: clamping
+    /// it would dull the colour, as a saturation of the finished picture does not.
+    func saturated(_ amount: Double, over background: RGBA) -> RGBA {
+        func saturate(_ colour: RGBA) -> [Double] {
+            let luminance = 0.2126 * colour.red + 0.7152 * colour.green + 0.0722 * colour.blue
+            return [colour.red, colour.green, colour.blue].map { luminance + amount * ($0 - luminance) }
+        }
+        let under = saturate(background).map { min(1, max(0, $0)) }
+        let offsets = zip(saturate(self), under).map { $0 - $1 }
+        // How much further than the channel's room the colour wants to go.
+        let excess = zip(offsets, under).map { offset, base in
+            offset > 0 ? offset / max(1 - base, 0.001) : -offset / max(base, 0.001)
+        }.max() ?? 1
+        let stretch = min(max(1, excess), alpha > 0 ? 1 / alpha : 1)
+        let channels = zip(offsets, under).map { min(1, max(0, $1 + $0 / stretch)) }
+        var result = self
+        result.red = channels[0]; result.green = channels[1]; result.blue = channels[2]
+        result.alpha = alpha * stretch
+        return result
+    }
 }
 
 /// A semantic colour with its light and dark value. `color` follows the appearance of the view it

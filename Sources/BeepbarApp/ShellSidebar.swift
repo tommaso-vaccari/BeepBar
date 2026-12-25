@@ -312,6 +312,12 @@ struct ShellSidebar: View {
 /// colour: without it the window shows whatever the real desktop is, and the sidebar panel reads
 /// as an opaque grey (owner, #337). Values are app.css's; `DesignCSSParityTests` compares them.
 nonisolated enum ShellWall {
+    /// The wall's base under `--win`, as one colour: what mostly lies under the aura.
+    @MainActor static func flat(for scheme: ColorScheme) -> RGBA {
+        let top = base.top.value(for: scheme), bottom = base.bottom.value(for: scheme)
+        return BeepbarStyle.Tokens.window.value(for: scheme).over(top.mixed(0.5, with: bottom))
+    }
+
     /// `radial-gradient(rx% ry% at cx% cy%, colour 0%, transparent fade%)`, all as fractions.
     struct Layer: Equatable, Sendable {
         let colour: ColorToken
@@ -393,16 +399,18 @@ struct ShellWindowBackground: View {
 /// drawn at the window's size and placed so that each point of it sits where the same point of
 /// the window's own background sits, whatever the frame this view is given. Two users:
 /// the window background itself, and the sidebar panel's `backdrop-filter` copy (`.lg`), which
-/// must show the very picture that lies behind the panel, blurred.
+/// must show the very picture that lies behind the panel, blurred (`filter`). The still part is
+/// filtered by SwiftUI; the aura draws itself already filtered, because SwiftUI's filters do not
+/// reach its layers.
 ///
 /// `bleed` grows the drawn area past the view's frame on every side with the wall's base colour
 /// and the tint, so that a blur sampled near the frame's edge finds colour rather than the
-/// transparency outside it. The caller blurs and clips; this view adds no timeline of its own:
-/// the aura inside it runs, or stands still, exactly as `ShellAuraLayer` decides, so a copy of
-/// the backdrop is frozen when the aura is (inactive app, hidden window, Reduce Motion).
+/// transparency outside it. The caller clips. The aura moves, or stands still, exactly as
+/// `ShellAuraLayer` decides, so the copy is frozen when the aura is.
 struct ShellBackdrop: View {
     @Environment(\.shellWindowSize) private var windowSizeModel
     var bleed: CGFloat = 0
+    var filter: ShellBackdropFilter?
     /// DEBUG only: the name under which the stack's frame is recorded (`SidebarProbes.frames`).
     var probe: String?
 
@@ -413,14 +421,26 @@ struct ShellBackdrop: View {
             // Without the window's size (a test host) the view is its own window.
             let shift = known ? proxy.frame(in: .global).origin : .zero
             let area = CGSize(width: proxy.size.width + 2 * bleed, height: proxy.size.height + 2 * bleed)
+            let offset = CGSize(width: bleed - shift.x, height: bleed - shift.y)
             ZStack(alignment: .topLeading) {
-                if bleed > 0 { ShellWallEdge().frame(width: area.width, height: area.height) }
-                ShellBackdropStack()
+                ZStack(alignment: .topLeading) {
+                    if bleed > 0 { ShellWallEdge().frame(width: area.width, height: area.height) }
+                    ZStack {
+                        ShellWallView()
+                        BeepbarStyle.Tokens.window.color
+                    }
                     .frame(width: window.width, height: window.height)
 #if DEBUG
                     .modifier(SidebarProbe(name: probe))
 #endif
-                    .offset(x: bleed - shift.x, y: bleed - shift.y)
+                    .offset(offset)
+                }
+                .frame(width: area.width, height: area.height, alignment: .topLeading)
+                .modifier(ShellBackdropFiltering(filter: filter))
+                // `.aura` is inside `.win`, above its background and below `.side` and `.main`.
+                ShellAuraLayer(filter: filter)
+                    .frame(width: window.width, height: window.height)
+                    .offset(offset)
             }
             .frame(width: area.width, height: area.height, alignment: .topLeading)
             .clipped()
@@ -429,14 +449,14 @@ struct ShellBackdrop: View {
     }
 }
 
-/// `ShellBackdrop`'s content in the window's frame.
-private struct ShellBackdropStack: View {
-    var body: some View {
-        ZStack {
-            ShellWallView()
-            BeepbarStyle.Tokens.window.color
-            // `.aura` is inside `.win`, above its background and below `.side` and `.main`.
-            ShellAuraLayer()
+private struct ShellBackdropFiltering: ViewModifier {
+    let filter: ShellBackdropFilter?
+
+    func body(content: Content) -> some View {
+        if let filter {
+            content.blur(radius: filter.blur).saturation(filter.saturation)
+        } else {
+            content
         }
     }
 }
@@ -503,6 +523,8 @@ nonisolated enum ShellAura {
     static let opacity = (light: 0.78, dark: 0.55)
     /// `.aura { transition: --a1 .6s, --a2 .6s }`.
     static let colourTransition: Double = 0.6
+    /// Steps of the drift per second, plenty for a few points a second.
+    static let framesPerSecond: Double = 6
 
     /// `--a1`…`--a4` of the palette in use.
     static var defaultColours: [ColorToken] {
@@ -552,8 +574,8 @@ nonisolated enum ShellAura {
     /// hidden, occluded or miniaturised, never with Reduce Motion (they stay at their first
     /// pose), and never while BeepBar is not the active app: a window that is still on screen
     /// behind another app's is not being looked at (owner decision, #337). Everything stops
-    /// together and resumes when the app becomes active again. When this is false no timeline
-    /// runs, so no display link is left behind. Drives every copy of the aura, the sidebar
+    /// together and resumes when the app becomes active again. When this is false the layers
+    /// carry no animation, so the render server has nothing to do either. Drives every copy of the aura, the sidebar
     /// panel's blurred backdrop included.
     static func animates(windowVisible: Bool, reduceMotion: Bool, appActive: Bool) -> Bool {
         windowVisible && appActive && !reduceMotion
@@ -567,7 +589,12 @@ nonisolated enum ShellAura {
 
     /// The common start of every blob's clock, so the window's two aura layers (behind the
     /// sidebar column and behind the page) stay aligned.
-    static let epoch = Date()
+    private static let epoch = CACurrentMediaTime()
+
+    /// Seconds on the drift's clock, which is Core Animation's: it stops while the Mac sleeps,
+    /// as the running animations do. A wall clock here would make a held blob jump after a wake,
+    /// and put a copy built after the wake out of phase with one still running from before it.
+    static func elapsed() -> Double { CACurrentMediaTime() - epoch }
 }
 
 /// The window's size, from the shell, so the aura layer behind the sidebar column places its
@@ -601,15 +628,8 @@ extension EnvironmentValues {
     }
 }
 
-/// Counts one aura's timeline renders, for `ShellAuraTests`: a timeline that keeps ticking while
-/// nobody can see it is what «quiet at rest» forbids. Per instance, so shells other tests open
-/// in parallel don't add to it; the window's own aura passes none.
-@MainActor final class ShellAuraRenderCounter {
-    var renders = 0
-}
-
 /// The aura in the window: reads the window's visibility, whether BeepBar is the active app and
-/// Reduce Motion, and runs the drift timeline only while `ShellAura.animates` allows it.
+/// Reduce Motion, and drifts only while `ShellAura.animates` allows it.
 struct ShellAuraLayer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.shellWindowSize) private var windowSizeModel
@@ -619,16 +639,18 @@ struct ShellAuraLayer: View {
     /// the reader's first report, on moving to the window, corrects it before anything is drawn
     /// that matters.
     @State private var appActive = true
-    var counter: ShellAuraRenderCounter?
+    var filter: ShellBackdropFilter?
+    /// Where the machine's states are read; a test supplies its own.
+    var system = WindowVisibilityReader.System()
 
     var body: some View {
-        ShellAuraView(windowVisible: windowVisible, reduceMotion: reduceMotion, appActive: appActive, windowSize: windowSizeModel?.size ?? .zero, hue: hue, counter: counter)
-            .background { WindowVisibilityReader(onChange: { windowVisible = $0 }, onActiveChange: { appActive = $0 }) }
+        ShellAuraView(windowVisible: windowVisible, reduceMotion: system.reduceMotion ?? reduceMotion, appActive: appActive, windowSize: windowSizeModel?.size ?? .zero, hue: hue, filter: filter)
+            .background { WindowVisibilityReader(system: system, onChange: { windowVisible = $0 }, onActiveChange: { appActive = $0 }) }
     }
 }
 
 /// The blobs themselves, with every input explicit so a test can host them with Reduce Motion
-/// or a hidden window. The 30 fps cap is plenty for a drift of a few points a second.
+/// or a hidden window.
 struct ShellAuraView: View {
     let windowVisible: Bool
     let reduceMotion: Bool
@@ -636,65 +658,40 @@ struct ShellAuraView: View {
     var appActive = true
     var windowSize: CGSize = .zero
     var hue: CourseHue?
-    var counter: ShellAuraRenderCounter?
+    /// Set on the copy seen through the sidebar panel.
+    var filter: ShellBackdropFilter?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let animates = ShellAura.animates(windowVisible: windowVisible, reduceMotion: reduceMotion, appActive: appActive)
         GeometryReader { proxy in
-            let origin = proxy.frame(in: .global).origin
             let window = windowSize == .zero ? proxy.size : windowSize
-            // No timeline at all when still: a paused schedule did not resume reliably once the
-            // window came back, and without one nothing can keep a display link alive.
-            if animates {
-                TimelineView(.animation(minimumInterval: 1.0 / 6)) { context in
-                    let _ = counter?.renders += 1
-                    blobs(at: context.date.timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
-                }
-            } else {
+            let blur = ShellAura.blurRadius, edge = filter?.blur ?? 0
+            let colours = ShellAura.colours(courseHue: hue).map { $0.value(for: scheme) }
+            ShellAuraDrawing(picture: .init(
+                window: window,
+                origin: proxy.frame(in: .global).origin,
+                // A blur and a saturation of the whole picture are the same as a wider blur and
+                // saturated colours, and need no filter on a moving layer.
+                colours: filter.map { filter in colours.map { $0.saturated(filter.saturation, over: ShellWall.flat(for: scheme)) } } ?? colours,
+                opacity: scheme == .dark ? ShellAura.opacity.dark : ShellAura.opacity.light,
+                blur: (blur * blur + edge * edge).squareRoot(),
+                edgeBlur: edge,
                 // Reduce Motion holds the first pose; a hidden window or an inactive app keeps the current one.
-                blobs(at: reduceMotion ? 0 : Date().timeIntervalSince(ShellAura.epoch), origin: origin, window: window)
-            }
+                motion: animates ? .drifting : .held(at: reduceMotion ? 0 : ShellAura.elapsed()),
+                hue: hue,
+                fades: !reduceMotion))
         }
         .clipped()
         .allowsHitTesting(false)
-        .motionAnimation(BeepbarStyle.Motion.Curve.css.animation(ShellAura.colourTransition), value: hue)
+        .accessibilityHidden(true)
     }
+}
 
-    private func blobs(at time: Double, origin: CGPoint, window: CGSize) -> some View {
-        let colours = ShellAura.colours(courseHue: hue)
-        let opacity = scheme == .dark ? ShellAura.opacity.dark : ShellAura.opacity.light
-        let pad = ShellAura.blurRadius * 2
-        return ZStack(alignment: .topLeading) {
-            ForEach(ShellAura.blobs.indices, id: \.self) { index in
-                let blob = ShellAura.blobs[index]
-                let frame = blob.frame(in: window)
-                let drift = ShellAura.drift(blob, at: time)
-                // The colour is a plain rectangle masked by the blurred ellipse, so only the mask is
-                // rasterised (once, `drawingGroup`) and it does not depend on the colour: a hue,
-                // theme or palette change recolours the rectangle without re-blurring four
-                // 600 pt ellipses on every frame of the 0.6 s colour transition. A uniform
-                // colour's blur is that colour with the blurred alpha, so the picture is the same.
-                colours[index].value(for: scheme).color
-                    .frame(width: frame.width + pad * 2, height: frame.height + pad * 2)
-                    .mask {
-                        Ellipse()
-                            .fill(Color.white)
-                            .frame(width: frame.width, height: frame.height)
-                            // Room for the blur's spread, so rasterising does not clip it.
-                            .padding(pad)
-                            .blur(radius: ShellAura.blurRadius)
-                            // Rasterised once: the drift below only moves and scales the finished layer,
-                            // so a frame no longer re-blurs (idle CPU on every page).
-                            .drawingGroup()
-                    }
-                    .opacity(opacity)
-                    .scaleEffect(drift.scale)
-                    .offset(x: frame.minX - pad - origin.x + drift.offset.width, y: frame.minY - pad - origin.y + drift.offset.height)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
+/// The sidebar panel's `backdrop-filter`: what lies behind it, blurred and saturated.
+struct ShellBackdropFilter: Equatable {
+    let blur: CGFloat
+    let saturation: Double
 }
 
 /// Reports whether the hosting window can be seen (on screen, not occluded, not miniaturised, not
@@ -709,10 +706,21 @@ struct ShellAuraView: View {
 /// removed when the view leaves its window, when SwiftUI dismantles it, when the window closes
 /// (`willClose`, after the last report) and, as a last resort, when the view is deallocated.
 struct WindowVisibilityReader: NSViewRepresentable {
+    /// The states a test cannot set, so that none depends on the machine it runs on: a test
+    /// process is not the active app, macOS decides whether its window is occluded, and Reduce
+    /// Motion is a system setting (on, on the CI runner).
+    struct System {
+        var occlusion: @MainActor (NSWindow) -> NSWindow.OcclusionState = { $0.occlusionState }
+        var appIsActive: @MainActor () -> Bool = { NSApplication.shared.isActive }
+        /// In place of the environment's Reduce Motion; nil, as in the app, uses the environment's.
+        var reduceMotion: Bool?
+    }
+
+    var system = System()
     let onChange: @MainActor (Bool) -> Void
     var onActiveChange: @MainActor (Bool) -> Void = { _ in }
 
-    func makeNSView(context: Context) -> ReaderView { ReaderView(onChange: onChange, onActiveChange: onActiveChange) }
+    func makeNSView(context: Context) -> ReaderView { ReaderView(system: system, onChange: onChange, onActiveChange: onActiveChange) }
     func updateNSView(_ view: ReaderView, context: Context) {
         view.onChange = onChange
         view.onActiveChange = onActiveChange
@@ -738,6 +746,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
     final class ReaderView: NSView {
         var onChange: @MainActor (Bool) -> Void
         var onActiveChange: @MainActor (Bool) -> Void
+        private let system: System
         private let bag = ObserverBag()
         private var reported: Bool?
         private var reportedActive: Bool?
@@ -746,7 +755,8 @@ struct WindowVisibilityReader: NSViewRepresentable {
         /// the window has closed or the view has left it (`ShellAuraTests` checks it).
         var observerCount: Int { bag.count }
 
-        init(onChange: @escaping @MainActor (Bool) -> Void, onActiveChange: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        init(system: System = System(), onChange: @escaping @MainActor (Bool) -> Void, onActiveChange: @escaping @MainActor (Bool) -> Void = { _ in }) {
+            self.system = system
             self.onChange = onChange
             self.onActiveChange = onActiveChange
             super.init(frame: .zero)
@@ -797,7 +807,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
         func stopObserving() { bag.replace(with: []) }
 
         private func reportActive() {
-            let active = NSApplication.shared.isActive
+            let active = system.appIsActive()
             guard active != reportedActive else { return }
             reportedActive = active
             onActiveChange(active)
@@ -805,7 +815,7 @@ struct WindowVisibilityReader: NSViewRepresentable {
 
         private func reportVisibility(closing: Bool) {
             let visible = window.map {
-                ShellAura.windowVisible(occlusion: $0.occlusionState, isVisible: $0.isVisible, isMiniaturized: $0.isMiniaturized, closing: closing)
+                ShellAura.windowVisible(occlusion: system.occlusion($0), isVisible: $0.isVisible, isMiniaturized: $0.isMiniaturized, closing: closing)
             } ?? false
             guard visible != reported else { return }
             reported = visible
@@ -1139,8 +1149,8 @@ enum GlassChromeKind: Equatable {
 /// `--glass` (a vertical two-stop gradient), the top highlight `inset 0 1px 0 --spec`, the bottom
 /// and edge lines in `--spec-2`, the `--rim` hairline, and `--drop` outside the edge.
 ///
-/// The backdrop copy adds no timeline of its own: its aura is a `ShellAuraLayer`, which stands
-/// still at the same fixed pose as the window's aura. Both copies ease their course-colour
+/// The backdrop copy's aura is a `ShellAuraLayer`, in phase with the window's aura and still
+/// when it is. Both copies ease their course-colour
 /// changes together, so the blur never shows a stale hue.
 private struct MockupPanelSurface: ViewModifier {
     let radius: CGFloat
@@ -1158,9 +1168,7 @@ private struct MockupPanelSurface: ViewModifier {
             .overlay(edge(shape, colour: BeepbarStyle.Tokens.spec2.color, y: -hair))
             .overlay(shape.inset(by: -hair / 2).strokeBorder(BeepbarStyle.Tokens.rim.color, lineWidth: hair))
             .background {
-                ShellBackdrop(bleed: bleed)
-                    .blur(radius: ShellMetrics.backdropBlur)
-                    .saturation(ShellMetrics.backdropSaturation)
+                ShellBackdrop(bleed: bleed, filter: ShellBackdropFilter(blur: ShellMetrics.backdropBlur, saturation: ShellMetrics.backdropSaturation))
                     .clipShape(shape)
                     .accessibilityHidden(true)
             }

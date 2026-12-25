@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- BeepBar uses far less processor, graphics and battery while its window is open and in front: the coloured background looks and moves the same, but no longer makes the app redraw the window.
 - A lecture that was still loading when the Mac went to sleep is no longer reported as stopped as soon as the Mac wakes.
 - An agent using the command line can ask to enrol you in a course: nothing happens until you confirm in BeepBar. To leave a course, BeepBar only opens the site's page and you click there.
 - The Watchlist shows roughly how much time you still have to watch.

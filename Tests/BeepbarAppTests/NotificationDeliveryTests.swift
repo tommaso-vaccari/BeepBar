@@ -67,6 +67,17 @@ import os
         #expect(h.center.sent.isEmpty && h.pending.isEmpty)
     }
 
+    /// The account goes while macOS is being asked for the permission: its announcement goes with it.
+    @Test(.timeLimit(.minutes(1))) func aPendingAnnouncementDiesWithTheAccount() async throws {
+        let h = try await DeliveryHarness.make()
+        defer { h.remove() }
+        h.center.beforeAnswering { [controller = h.controller] in await controller.signOut() }
+        h.runner.set(added: 1)
+        await h.sync()
+        #expect(h.center.attempted.isEmpty && h.pending.isEmpty)
+        #expect(h.controller.siteInfo == nil, "the permission was read, so the account did go meanwhile")
+    }
+
     @Test(.timeLimit(.minutes(1))) func quittingDuringASendKeepsWhatWasNotShown() async throws {
         let h = try await DeliveryHarness.make()
         defer { h.remove() }
@@ -162,6 +173,7 @@ private final class GatedCenter: NotificationCenterClient, @unchecked Sendable {
         var held = false
         var attempted: [String] = []
         var sent: [String] = []
+        var beforeAnswering: (@MainActor @Sendable () async -> Void)?
     }
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let started = AsyncStream.makeStream(of: Void.self)
@@ -174,7 +186,16 @@ private final class GatedCenter: NotificationCenterClient, @unchecked Sendable {
     func release() { gate.continuation.yield() }
     func waitForSend() async { for await _ in started.stream { return } }
 
-    func authorization() async -> NotificationAuthorization { .allowed }
+    /// Run once, during the next permission read.
+    func beforeAnswering(_ body: @escaping @MainActor @Sendable () async -> Void) { state.withLock { $0.beforeAnswering = body } }
+    func authorization() async -> NotificationAuthorization {
+        let body = state.withLock { state in
+            defer { state.beforeAnswering = nil }
+            return state.beforeAnswering
+        }
+        await body?()
+        return .allowed
+    }
     func requestAuthorization() async {}
     func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool {
         let (held, shown) = state.withLock { state -> (Bool, Bool) in

@@ -66,6 +66,7 @@ struct HomeScreen: View {
 #endif
         return HomeContent(authentication: authentication, recordings: authentication.recordings, watchProgress: authentication.recordings.watchProgress,
                     open: open, addLesson: addLesson, source: resolvedSource, usesLiveSource: usesLiveSource)
+            .equatable()
             .environment(\.courseArtworkCache, authentication.courseArtwork)
     }
 
@@ -245,6 +246,10 @@ struct HomeObservedState: Equatable {
     let syncedAt: Date?
     let enabledCourses: Set<Int64>
     var folderMessage: BilingualText?
+    // Read by the «Da link Webex» button and the file rows; the shell's passes no longer redraw
+    // Home (`HomeContent` is `Equatable`), so a value read only from a controller would go stale.
+    var canAddLesson = false
+    var canChangeFiles = false
 }
 
 /// Publishes `HomeObservedState` only when it changes. It subscribes to the controllers' own
@@ -325,7 +330,8 @@ struct HomeObservedState: Equatable {
                     materialsIdentity: authentication.courseMaterialsIdentity, undoDepth: authentication.materialsUndoDepth,
                     latestUndo: authentication.latestMaterialsUndo, materialsReady: authentication.canLoadCourseMaterials, materialsBusy: authentication.courseMaterialsBusy,
                     syncedAt: authentication.lastSyncSummary?.completedAt, enabledCourses: authentication.enabledCourseIDs,
-                    folderMessage: authentication.rootMessage)
+                    folderMessage: authentication.rootMessage,
+                    canAddLesson: source.canAddLesson(), canChangeFiles: authentication.canChangeCourseFiles)
             })
     }
 }
@@ -351,7 +357,22 @@ struct HomeObservedState: Equatable {
     }
 }
 
-private struct HomeContent: View {
+private struct HomeContent: View, Equatable {
+    /// What the parent passes that can change what is drawn. The closures cannot be compared and
+    /// SwiftUI therefore evaluated the whole page on every pass of the shell, several per arrival
+    /// (#529); they do the same work for one controller, and the data they read is observed below.
+    struct Identity: Equatable {
+        let authentication: ObjectIdentifier
+        let recordings: ObjectIdentifier
+        let offersAddLesson: Bool
+    }
+    /// `nil` for an injected or sample source, whose data nothing observes: always evaluated.
+    nonisolated let identity: Identity?
+
+    nonisolated static func == (lhs: HomeContent, rhs: HomeContent) -> Bool {
+        lhs.identity != nil && lhs.identity == rhs.identity
+    }
+
     // Deliberately not `@ObservedObject`: the controllers publish dozens of properties and Home
     // reads a handful. `observer` redraws the page only when what it draws changes.
     let authentication: WeBeepAuthenticationController
@@ -474,6 +495,8 @@ private struct HomeContent: View {
 
     init(authentication: WeBeepAuthenticationController, recordings: RecordingsController, watchProgress: RecordingsWatchProgressModel,
          open: @escaping (ShellRoute) -> Void, addLesson: (() -> Void)?, source: HomeSource, usesLiveSource: Bool) {
+        identity = usesLiveSource ? Identity(authentication: ObjectIdentifier(authentication), recordings: ObjectIdentifier(recordings),
+                                             offersAddLesson: addLesson != nil) : nil
         self.authentication = authentication
         self.recordings = recordings
         self.watchProgress = watchProgress

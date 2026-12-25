@@ -40,6 +40,9 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          # On a push, compare with the branch's previous commit: the default is the default branch,
+          # against which `dev` always differs. Ignored on pull requests.
+          base: ${{ github.event_name == 'push' && github.ref || '' }}
           predicate-quantifier: some-with-excludes # a pattern with `!` excludes; the default would match everything else
           filters: |
             macos:
@@ -138,7 +141,7 @@ jobs:
     timeout-minutes: 25
     if: >-
       (github.event_name == 'pull_request' && github.base_ref == 'dev' && needs.changes.outputs.macos == 'true')
-      || (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      || (github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.changes.outputs.macos == 'true')
       || github.event_name == 'workflow_dispatch'
     # `actions: read` finds and downloads the artifact of this PR's previous run.
     permissions:

@@ -41,4 +41,13 @@ One topic, one document. Open the line that matches your task. Plans, task notes
 
 ## Removed documents
 
-The last commit with the redesign plan, briefs, screenshots, working notes, `sync-rules.*.md` and `ui-benchmarks.md` is [`e62d743d`](https://github.com/tommaso-vaccari/BeepBar/tree/e62d743d/docs). Code comments citing `sync rules §n` mean [`sync-rules.en.md`](https://github.com/tommaso-vaccari/BeepBar/blob/e62d743d/docs/new-ui/sync-rules.en.md) there; the rules in force are in [sync-behavior.en.md](sync-behavior.en.md).
+The last commit with the redesign plan, briefs, screenshots, working notes, `sync-rules.*.md` and `ui-benchmarks.md` is [`e62d743d`](https://github.com/tommaso-vaccari/BeepBar/tree/e62d743d/docs).
+
+Code comments citing `sync rules §n` use the numbers of [`sync-rules.en.md` at that commit](https://github.com/tommaso-vaccari/BeepBar/blob/e62d743d/docs/new-ui/sync-rules.en.md). The rules in force are in [sync-behavior.en.md](sync-behavior.en.md):
+
+| `sync rules` | Now |
+|---|---|
+| §1, §1.1–1.3, §1.5 | [2.1 Renaming and moving](sync-behavior.en.md#21-renaming-and-moving-tracked-files) |
+| §2, §2.1–2.4, §2.6 | [2.2 Trash and exclusion](sync-behavior.en.md#22-moving-tracked-files-to-the-trash-from-beepbar) |
+| §3, §3.1–3.3 | [5.1 Layouts](sync-behavior.en.md#51-the-three-layouts-pr-364) |
+| §1.4, §2.5, §3.4 (tables and journals), §4 (Windows notes), §5 (tests) | only in the old file; for the schema the code is the reference |

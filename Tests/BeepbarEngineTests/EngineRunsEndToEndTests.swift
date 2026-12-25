@@ -310,7 +310,6 @@ struct EngineRunsEndToEndTests {
         await h.runToEnd(ends: 1)
 
         #expect(try Data(contentsOf: file) == Data("mine".utf8))
-        // The run did meet that file: the server's version waits beside it for the user's choice.
         // The run did meet that file: the server's version is beside it, under a free name.
         let copy = file.deletingLastPathComponent().appendingPathComponent("file0 (1).txt")
         #expect(try String(contentsOf: copy, encoding: .utf8) == RunUpstream.text(0, size: 8))

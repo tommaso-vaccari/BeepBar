@@ -137,7 +137,7 @@ import Testing
             link: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/abc",
             title: "Lab", courseName: "A", courseID: 1).get()
 
-        guard case .addLesson(_, _, _, let id) = link.commands.first else { return Issue.record("no command") }
+        guard case .addLesson(_, _, _, let id) = link.commands.first else { Issue.record("no command"); return }
         #expect(id == lesson.id)
     }
 

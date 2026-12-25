@@ -3,6 +3,12 @@ import BeepbarCore
 import Foundation
 import Testing
 
+private extension BeepbarEngine {
+    func queueAgentNotices(_ count: Int) {
+        for _ in 0..<count { enqueueAgentNotice(count: 2, file: "", course: nil) }
+    }
+}
+
 extension RunHarness {
     var items: [EngineNotificationItem] { snapshot.notifications.items }
     var lastNotificationID: Int64 { snapshot.notifications.lastID }
@@ -429,12 +435,10 @@ struct EngineNotificationsTests {
     @Test func atMostAHundredStayPendingAndTheOldestIsDropped() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }
-        for n in 1...105 {
-            let update = ExcludedUpdate(remoteID: "r\(n)", courseID: 1, fileName: "a.pdf", revision: "1")
-            h.runner.script { _, _ in FakeSyncRunner.progress(excluded: [update]) }
-            #expect(h.engine.submit(.startSync(.all)) == .ok)
-            await h.until { $0.notifications.lastID >= Int64(n) && !$0.sync.isActive }
-        }
+        // The queue is filled on the actor and one run goes past the cap. With one run per item the test took
+        // 50 s of its 60 s limit on a Windows CI runner, and once over it (#770).
+        await h.engine.queueAgentNotices(104)
+        await h.excludedRun(105, ends: 1)
         #expect(h.items.count == BeepbarEngine.notificationCap && h.items.first?.id == 6 && h.items.last?.id == 105)
         #expect(h.lastNotificationID == 105)
         #expect(h.fakes.log.entries.contains { $0.0 == .warning && $0.1.contains("dropped at the cap") })

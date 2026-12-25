@@ -122,6 +122,30 @@ private struct MaterialsWiringFixture: Sendable {
         await fixture.remove()
     }
 
+    /// After a sync only the page on screen is read again (docs/sync-behavior.en.md): the engine keeps the Mac's
+    /// other listings, so `CourseFiles.apply` asks for none (#744).
+    @Test func aRunAsksForNoListingOfACourseNotOnScreen() async throws {
+        let fixture = try await MaterialsWiringFixture.make()
+        let account = FakeAccount(courses: [(1, "Synthetic"), (2, "Second")])
+        let runner = ScriptedSyncRunner()
+        let controller = WeBeepAuthenticationController(testRootURL: fixture.root,
+            database: fixture.database, rootID: fixture.rootID, apiClient: account.client, downloader: account.downloader,
+            credentialVault: account.vault, deleteCredential: {}, materialsFileStore: fixture.store, syncRunner: runner)
+        await controller.loadEngineCoursesForTesting()
+        controller.setEnabledCourseIDsForTesting([1, 2])
+        await controller.refreshHomeCourseMaterials()
+        let host = controller.engineHostForTesting
+        let before = await host.engine.materialsRuntime.batchSerial
+
+        #expect(await controller.syncForTesting(runner))
+        await host.finishMaterialsReads()
+
+        #expect(runner.requests.count == 1)
+        #expect(await host.engine.materialsRuntime.batchSerial == before)
+        #expect(await host.engine.state.materials.files.keys.sorted() == [1, 2])
+        await fixture.remove()
+    }
+
     /// Empty/path names are rejected before extension prompts; a changed extension requires
     /// explicit confirmation, while case-only changes and an unchanged suffix do not.
     @Test func renameDecision() {

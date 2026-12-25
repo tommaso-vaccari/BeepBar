@@ -150,7 +150,7 @@ private struct LecturePlaybackStatus: View {
     var body: some View {
         if recordings.access != .ready {
             let message = if case .needsSignIn(let problem?) = recordings.access {
-                problem.message
+                problem.message.text
             } else {
                 tr("Accedi con Polimi per riprodurre questa lezione.", "Sign in with Polimi to play this lesson.")
             }
@@ -158,7 +158,7 @@ private struct LecturePlaybackStatus: View {
                 if recordings.access == .signingIn { ComponentSpinner() }
                 else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
             }
-        } else if let message = recordings.lectureFailure(for: recording)?.problem.message ?? presentation.snapshot.problem {
+        } else if let message = recordings.lectureFailure(for: recording)?.problem.message.text ?? presentation.snapshot.problem {
             RecordingsBanner(text: message, systemImage: "play.slash") {
                 Button(tr("Riprova", "Retry"), action: retry)
                     .accessibilityIdentifier("lecture-retry")

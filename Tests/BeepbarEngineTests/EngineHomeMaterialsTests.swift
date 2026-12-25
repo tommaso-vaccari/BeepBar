@@ -123,6 +123,19 @@ struct EngineHomeMaterialsTests {
         #expect(store.log == [1, 1, 2] && h.snapshot.materials.files.isEmpty)
     }
 
+    /// The Mac: it reads Home by itself and asks again for any listing that disappears, so a run and a choice of
+    /// an unknown course leave them (#744). The other hosts drop them: `aFileAddedAfterThePageWasLeftIsNew`.
+    @Test func aHostThatReadsHomeItselfKeepsItsListings() async throws {
+        let store = HomeStore()
+        let h = try await RunHarness.make(bothEnabled: true, materials: { _ in store }, dropsListingsAfterRun: false)
+        defer { h.remove() }
+        await h.run(.listMaterials(courseIDs: [1, 2]))
+        await h.until { $0.materials.files.count == 2 }
+        await h.runToEnd(ends: 1)
+        #expect(h.snapshot.materials.files.keys.sorted() == [1, 2])
+        #expect(store.log == [1, 2])
+    }
+
     // MARK: What overtakes it
 
     @Test func aSignOutDuringTheReadDropsIt() async throws {

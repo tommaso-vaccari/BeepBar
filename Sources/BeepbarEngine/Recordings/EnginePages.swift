@@ -23,6 +23,8 @@ struct SessionCandidate {
     var cookies: [HTTPCookie]
     var owner: Int
     var epoch: Int
+    /// Tells a newer offer from the one a browser is being opened with.
+    var serial: Int
 }
 
 extension BeepbarEngine {
@@ -96,8 +98,15 @@ extension BeepbarEngine {
         let kept = cookies.filter { RecmanSessionCodec.keeps($0, now: now) }
         // Nobody vouched for yet: held for that owner. Somebody else: ignored.
         guard !kept.isEmpty, areRecordingsOn, recordingsRuntime.identity.map({ $0.owner == owner }) ?? true, let vault = recordingsVault() else { return }
-        recordingsRuntime.candidate = SessionCandidate(cookies: kept, owner: owner, epoch: vault.epoch)
+        recordingsRuntime.candidatesOffered += 1
+        recordingsRuntime.candidate = SessionCandidate(cookies: kept, owner: owner, epoch: vault.epoch, serial: recordingsRuntime.candidatesOffered)
         returnToReadyForCandidate()
+    }
+
+    /// Drops the candidate a browser was opened with, and only that one: newer cookies, offered while that browser was
+    /// being made, stay for the next opening (#234).
+    func consumeCandidate(_ serial: Int) {
+        if recordingsRuntime.candidate?.serial == serial { recordingsRuntime.candidate = nil }
     }
 
     /// Whether a candidate still describes the connected account.

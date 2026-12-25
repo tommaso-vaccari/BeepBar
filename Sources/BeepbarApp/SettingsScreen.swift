@@ -798,7 +798,7 @@ private struct AccountPolimiSettings: View {
             }.accessibilityIdentifier(SettingsFeature.polimiSignIn.rawValue)
         case .needsSignIn(let problem):
             ComponentFormRow(title: tr("Accesso Polimi", "Polimi sign-in"),
-                             subtitle: problem?.message ?? tr("Serve l'accesso al Politecnico. Le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+                             subtitle: problem?.message.text ?? tr("Serve l'accesso al Politecnico. Le lezioni restano, ma per riprodurle devi accedere di nuovo.",
                                                               "Polimi sign-in needed. Lessons stay, but to play them you need to sign in again."),
                              first: true, dot: BeepbarStyle.Tokens.warn) {
                 ComponentButton(title: tr("Accedi con Polimi", "Sign in with Polimi"), kind: .primary) { recordings.signIn() }

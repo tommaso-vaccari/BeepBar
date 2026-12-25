@@ -212,6 +212,11 @@ public struct EnginePlatform: Sendable {
     /// Whether a deferred automatic run also waits for a network change. `false` on macOS, where the
     /// system scheduler's retry is the only one (#464, D6); the course list's watch is not affected.
     public var watchesNetworkForSchedule: Bool
+    /// Whether the end of a run drops the listings of the courses that are not open, for `.showHome` to read
+    /// them again (#485, #744). `false` on macOS: its Home reads by itself (`CourseFiles.refreshHome`), and
+    /// `CourseFiles.apply` asks again at once for every dropped listing, so each sync, automatic ones too, would
+    /// read from disk every course listed since the launch instead of only the page on screen.
+    public var dropsListingsAfterRun: Bool
 
     public init(
         clock: any EngineClock, settings: any SettingsStore, credentials: any CredentialStore,
@@ -221,7 +226,8 @@ public struct EnginePlatform: Sendable {
         courseScopes: (any CourseScopeStore)? = nil, rootAccess: (any RootAccess)? = nil,
         syncRunner: (@Sendable (MoodleSite) -> any SyncRunner)? = nil, materials: (any MaterialsStore)? = nil,
         courseFolders: (@Sendable (MoodleSite) -> any CourseFolderStore)? = nil, recordings: RecordingsPlatform? = nil,
-        priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true
+        priorAccount: (@Sendable () -> PriorAccount?)? = nil, watchesNetworkForSchedule: Bool = true,
+        dropsListingsAfterRun: Bool = true
     ) {
         self.clock = clock
         self.settings = settings
@@ -240,6 +246,7 @@ public struct EnginePlatform: Sendable {
         self.recordings = recordings
         self.priorAccount = priorAccount
         self.watchesNetworkForSchedule = watchesNetworkForSchedule
+        self.dropsListingsAfterRun = dropsListingsAfterRun
     }
 }
 

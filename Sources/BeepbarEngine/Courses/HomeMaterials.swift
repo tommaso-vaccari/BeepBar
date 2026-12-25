@@ -4,7 +4,8 @@ import Foundation
 // The files of the enabled courses while Home is on screen (the Mac's `refreshHomeCourseMaterials`): Home's new
 // and recent files need the paths and the exclusions that only a listing has. The courses without a listing are
 // read one after the other and published together. A run drops the listings of the pages that are not open, so
-// they are read again at its end if Home is still there. Nothing runs while Home is hidden.
+// they are read again at its end if Home is still there. Nothing runs while Home is hidden. A host that reads
+// Home by itself keeps its listings (`EnginePlatform.dropsListingsAfterRun`).
 
 struct HomeMaterialsRuntime {
     /// What a read is for. Another account, root or set of courses makes it a different read.
@@ -112,6 +113,9 @@ extension BeepbarEngine {
     /// The end of a run, or of a choice of an unknown course: a listing of before it would hide what changed.
     func dropListingsAfterRun() {
         homeMaterials.failed = nil
+        // Not inferred from a first `.showHome`: a course page left before Home ever appeared would keep, past a
+        // run, a listing that hides the new files from News and the tray (#744).
+        guard platform.dropsListingsAfterRun else { return }
         let open = materialsRuntime.openCourseID
         state.materials.files = state.materials.files.filter { $0.key == open }
     }

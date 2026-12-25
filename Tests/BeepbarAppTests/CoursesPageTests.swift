@@ -19,14 +19,17 @@ extension ProbeHostedUI {
         defaults.set(true, forKey: RecordingsController.enabledKey)
         let store = RecordingsSessionStore { root }
         try store.save(RecmanSessionCodec.encode([FakeRecmanBrowser.cookie("SSO_LOGIN")], ownerUserID: 1, now: Date()))
+        let name = "058167 - NUMERICAL LINEAR ALGEBRA [2026-27]"
+        let token = MoodleRecordingProtocol.register(courses: [(1, name)], userID: 1)
         let browser = FakeRecmanBrowser()
         let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
         let lesson = RecmanRecording(id: "home-lesson", courseCode: key.courseCode, academicYear: key.academicYear,
             title: "Home lesson", recordedAt: Date(), kind: "Lezione", duration: "90 min", size: nil,
             previewURL: URL(string: "https://example.com/lesson")!)
         browser.listResults[key.courseCode] = .success([lesson])
-        let controller = WeBeepAuthenticationController(testRootURL: root, defaults: defaults, recordingsStore: store, recordingsBrowser: { browser })
-        controller.setPreviewAccountName("Test")
+        let controller = WeBeepAuthenticationController(testRootURL: root.appendingPathComponent("sync"),
+            apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: CredentialVault(read: { _ in token }, write: { _ in }),
+            defaults: defaults, recordingsStore: store, recordingsBrowser: { browser })
         let host = NSHostingView(rootView: HomeScreen(authentication: controller, open: { _ in }))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 700), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -35,8 +38,8 @@ extension ProbeHostedUI {
         defer { window.close() }
         for _ in 0..<10 { host.layoutSubtreeIfNeeded(); try await Task.sleep(for: .milliseconds(20)) }
         #expect(browser.listCalls.isEmpty)
-        let name = "058167 - NUMERICAL LINEAR ALGEBRA [2026-27]"
-        controller.setCoursesForTesting([RemoteCourseSummary(id: 1, shortName: name, displayName: name, isVisible: true, startDate: nil, endDate: nil)])
+        // The courses, and with them their archive keys, arrive with the sign-in while Home is on screen.
+        await controller.completeLoginForTesting(moodleLoginCallback(token: token))
         for _ in 0..<750 {
             host.layoutSubtreeIfNeeded()
             if controller.recordings.listing(for: key)?.recordings != nil { break }

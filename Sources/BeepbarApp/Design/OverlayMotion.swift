@@ -521,10 +521,17 @@ extension View {
     /// own their button and their open state (a row's hover actions). Same mechanism as `ComponentDropdown`.
     func dropdownPresenting(_ isPresented: Binding<Bool>, heading: String? = nil, trailing: Bool = true, above: Bool = false,
                             items: @escaping () -> [ComponentMenu.Item]) -> some View {
-        anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
-            isPresented.wrappedValue
-                ? [DropdownRequest(anchor: anchor, heading: heading, items: items(), trailing: trailing, above: above, close: { isPresented.wrappedValue = false })]
-                : []
+        // The anchor sits on a background that exists only while open, never on the content itself. A
+        // writer that returns `[]` while closed still is a preference node: every layout pass of the
+        // page combined one per button and row, about 20 ms per arrival on Home in the Time Profiler
+        // trace (#529). Not `if isPresented { content.anchorPreference } else { content }`: that
+        // changes the trigger's identity on opening and drops its focus and state.
+        background {
+            if isPresented.wrappedValue {
+                Color.clear.allowsHitTesting(false).anchorPreference(key: DropdownKey.self, value: .bounds) { anchor in
+                    [DropdownRequest(anchor: anchor, heading: heading, items: items(), trailing: trailing, above: above, close: { isPresented.wrappedValue = false })]
+                }
+            }
         }
     }
 }

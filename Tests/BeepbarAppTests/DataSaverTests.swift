@@ -299,7 +299,7 @@ import Testing
         await harness.setDataSaver(true)
         await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
-        harness.sequence.onRead(2) { harness.controller.setDataSaver(enabled: false) }
+        harness.onReadOfARunningSync(2) { $0.setDataSaver(enabled: false) }
 
         let outcome = await harness.controller.runAutomaticSyncForTesting()
 
@@ -318,7 +318,7 @@ import Testing
         await harness.setDataSaver(true)
         await harness.show(.synced(Self.lastResult))
         MoodleRecordingProtocol.setOnHotspot(token: harness.token, true)
-        harness.sequence.onRead(2) { harness.controller.cancelSynchronization() }
+        harness.onReadOfARunningSync(2) { $0.cancelSynchronization() }
 
         await harness.controller.runAutomaticSyncForTesting()
 
@@ -746,7 +746,7 @@ private final class NetworkSequence: Sendable {
     private struct State {
         var networks: [NetworkPathConditions?]
         var reads = 0
-        var actions: [Int: @MainActor @Sendable () -> Void] = [:]
+        var actions: [Int: @MainActor @Sendable () async -> Void] = [:]
     }
 
     private let state: OSAllocatedUnfairLock<State>
@@ -757,12 +757,12 @@ private final class NetworkSequence: Sendable {
 
     var reads: Int { state.withLock { $0.reads } }
 
-    func onRead(_ number: Int, _ action: @escaping @MainActor @Sendable () -> Void) {
+    func onRead(_ number: Int, _ action: @escaping @MainActor @Sendable () async -> Void) {
         state.withLock { $0.actions[number] = action }
     }
 
     func next() async -> NetworkPathConditions? {
-        let (network, action) = state.withLock { state -> (NetworkPathConditions?, (@MainActor @Sendable () -> Void)?) in
+        let (network, action) = state.withLock { state -> (NetworkPathConditions?, (@MainActor @Sendable () async -> Void)?) in
             state.reads += 1
             let network = state.networks.count > 1 ? state.networks.removeFirst() : state.networks.first ?? nil
             return (network, state.actions[state.reads])
@@ -894,6 +894,20 @@ private extension BeepbarEngine {
     func setRecoveryBlocked(_ blocked: Bool) async {
         await controller.engineHostForTesting.engine.blockRecoveryForDataSaverTest(blocked)
         await controller.settleEngineForTesting()
+    }
+
+    /// The user acts on a run that is on screen while it waits for network read `number`, and the engine
+    /// has the command before the read answers. Without both, under load: the app has not heard of the
+    /// run yet and «Annulla» sends nothing, or the run resumes before the command is applied. Not for
+    /// read 1 of a tick: its decision holds the barrier back.
+    func onReadOfARunningSync(_ number: Int, _ action: @escaping @MainActor @Sendable (WeBeepAuthenticationController) -> Void) {
+        let controller = controller
+        sequence.onRead(number) {
+            controller.engineHostForTesting.applyCurrent()
+            #expect(controller.activeOperationID != nil, "no run on screen to act on")
+            action(controller)
+            await controller.engineHostForTesting.settle()
+        }
     }
 
     func setDataSaver(_ enabled: Bool) async {

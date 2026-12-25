@@ -64,6 +64,8 @@ struct EngineShimAccountTests {
         for text in [" Mario.Rossi@polimi.it ", "", "  "] { #expect(beepbarRecordingsSetEmail(engine, text) == unsupported, "\(text)") }
         #expect(beepbarRecordingsSetEmail(engine, nil) == unsupported)
         #expect(beepbarRecordingsShowAccount(engine) == unsupported && beepbarRecordingsForgetStudyData(engine) == unsupported)
+        #expect(beepbarRecordingsRetryStudyDeletion(engine) == unsupported && beepbarRecordingsRetrySessionDeletion(engine) == unsupported)
+        #expect(beepbarRecordingsRetryStudyDeletion(nil) == invalid && beepbarRecordingsRetrySessionDeletion(nil) == invalid)
         #expect(beepbarRecordingsSetEmail(nil, nil) == invalid && beepbarRecordingsShowAccount(nil) == invalid && beepbarRecordingsForgetStudyData(nil) == invalid)
         await harness.destroyAndWaitForRelease(engine)
     }

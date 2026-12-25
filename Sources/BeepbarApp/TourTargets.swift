@@ -32,7 +32,8 @@ final class TourTargetRegistry: @unchecked Sendable {
     private struct Entry { weak var view: NSView? }
     nonisolated(unsafe) private var entries: [TourTarget: [Entry]] = [:]
     nonisolated(unsafe) private var notificationPending = false
-    @MainActor var onGeometryChange: (() -> Void)?
+    // Only the main actor sets and calls it; a `@MainActor` stored property would make the initializer main-actor too.
+    nonisolated(unsafe) var onGeometryChange: (@MainActor () -> Void)?
 
     @MainActor func geometryChanged() { onGeometryChange?() }
 

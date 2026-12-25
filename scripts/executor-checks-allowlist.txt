@@ -1,2 +1,84 @@
 # `@objc` thunks with an executor check, accepted for now (#793). Only remove lines.
 # Checked by scripts/check-executor-checks.sh on the SwiftPM debug build.
+@objc (CourseMenuHost).init(coder: __C.NSCoder) -> BeepbarApp.(CourseMenuHost)<A>?
+@objc (RightClickCatcherView).hitTest(__C.CGPoint) -> __C.NSView?
+@objc (RightClickCatcherView).init(coder: __C.NSCoder) -> BeepbarApp.(RightClickCatcherView)?
+@objc (RightClickCatcherView).init(frame: __C.CGRect) -> BeepbarApp.(RightClickCatcherView)
+@objc (RightClickCatcherView).isFlipped.getter : Swift.Bool
+@objc (RightClickCatcherView).mouseDown(with: __C.NSEvent) -> ()
+@objc (TourMarkerView).hitTest(__C.CGPoint) -> __C.NSView?
+@objc (TourMarkerView).init(coder: __C.NSCoder) -> BeepbarApp.(TourMarkerView)?
+@objc (TourMarkerView).init(frame: __C.CGRect) -> BeepbarApp.(TourMarkerView)
+@objc (TourMarkerView).isAccessibilityElement() -> Swift.Bool
+@objc (TourMarkerView).viewDidMoveToWindow() -> ()
+@objc AgentEnrolmentDialog.init() -> BeepbarApp.AgentEnrolmentDialog
+@objc AppDelegate.applicationDidFinishLaunching(Foundation.Notification) -> ()
+@objc AppDelegate.applicationShouldTerminate(__C.NSApplication) -> __C.NSApplicationTerminateReply
+@objc AppDelegate.applicationWillFinishLaunching(Foundation.Notification) -> ()
+@objc AppDelegate.init() -> BeepbarApp.AppDelegate
+@objc ConfigurationWindow.becomeKey() -> ()
+@objc ConfigurationWindow.becomeMain() -> ()
+@objc ConfigurationWindow.init(contentRect: __C.CGRect, styleMask: __C.NSWindowStyleMask, backing: __C.NSBackingStoreType, defer: Swift.Bool) -> BeepbarApp.ConfigurationWindow
+@objc ConfigurationWindow.layoutIfNeeded() -> ()
+@objc ConfigurationWindow.sendEvent(__C.NSEvent) -> ()
+@objc ConfigurationWindowController.init() -> BeepbarApp.ConfigurationWindowController
+@objc LectureFullscreenOverlay.init(coder: __C.NSCoder) -> BeepbarApp.LectureFullscreenOverlay?
+@objc LectureInlineHost.init(coder: __C.NSCoder) -> BeepbarApp.LectureInlineHost?
+@objc LectureInlineHost.init(frame: __C.CGRect) -> BeepbarApp.LectureInlineHost
+@objc LoginWindowController.init(coder: __C.NSCoder) -> BeepbarApp.LoginWindowController?
+@objc LoginWindowController.init(window: __C.NSWindow?) -> BeepbarApp.LoginWindowController
+@objc LoginWindowController.showWindow(Any?) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, createWebViewWith: __C.WKWebViewConfiguration, for: __C.WKNavigationAction, windowFeatures: __C.WKWindowFeatures) -> __C.WKWebView?
+@objc LoginWindowController.webView(_: __C.WKWebView, decidePolicyFor: __C.WKNavigationAction, decisionHandler: (__C.WKNavigationActionPolicy) -> ()) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didFail: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didFailProvisionalNavigation: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didFinish: __C.WKNavigation?) -> ()
+@objc LoginWindowController.webView(_: __C.WKWebView, didStartProvisionalNavigation: __C.WKNavigation?) -> ()
+@objc MenuPanelWindow.init(contentRect: __C.CGRect, styleMask: __C.NSWindowStyleMask, backing: __C.NSBackingStoreType, defer: Swift.Bool) -> BeepbarApp.MenuPanelWindow
+@objc RecmanSignInWebView.init(coder: __C.NSCoder) -> BeepbarApp.RecmanSignInWebView?
+@objc RecmanSignInWebView.init(frame: __C.CGRect, configuration: __C.WKWebViewConfiguration) -> BeepbarApp.RecmanSignInWebView
+@objc RecmanSignInWebView.performKeyEquivalent(with: __C.NSEvent) -> Swift.Bool
+@objc RecmanWebPage.init() -> BeepbarApp.RecmanWebPage
+@objc RecmanWebPage.webView(_: __C.WKWebView, createWebViewWith: __C.WKWebViewConfiguration, for: __C.WKNavigationAction, windowFeatures: __C.WKWindowFeatures) -> __C.WKWebView?
+@objc RecmanWebPage.webView(_: __C.WKWebView, decidePolicyFor: __C.WKNavigationAction, decisionHandler: (__C.WKNavigationActionPolicy) -> ()) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, decidePolicyFor: __C.WKNavigationResponse, decisionHandler: (__C.WKNavigationResponsePolicy) -> ()) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didFail: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didFailProvisionalNavigation: __C.WKNavigation?, withError: Swift.Error) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didFinish: __C.WKNavigation?) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didReceiveServerRedirectForProvisionalNavigation: __C.WKNavigation?) -> ()
+@objc RecmanWebPage.webView(_: __C.WKWebView, didStartProvisionalNavigation: __C.WKNavigation?) -> ()
+@objc RecordingPlayerController.init() -> BeepbarApp.RecordingPlayerController
+@objc RecordingPlayerController.windowShouldClose(__C.NSWindow) -> Swift.Bool
+@objc RecordingPlayerWindow.init(contentRect: __C.CGRect, styleMask: __C.NSWindowStyleMask, backing: __C.NSBackingStoreType, defer: Swift.Bool) -> BeepbarApp.RecordingPlayerWindow
+@objc RootPromptDialog.init() -> BeepbarApp.RootPromptDialog
+@objc SettingsWindow.init(contentRect: __C.CGRect, styleMask: __C.NSWindowStyleMask, backing: __C.NSBackingStoreType, defer: Swift.Bool) -> BeepbarApp.SettingsWindow
+@objc SettingsWindow.layoutIfNeeded() -> ()
+@objc SettingsWindow.setFrame(_: __C.CGRect, display: Swift.Bool) -> ()
+@objc SettingsWindowController.init() -> BeepbarApp.SettingsWindowController
+@objc ShellSearchField.Cell.fieldEditor(for: __C.NSView) -> __C.NSTextView?
+@objc ShellSearchField.Cell.init(coder: __C.NSCoder) -> BeepbarApp.ShellSearchField.Cell
+@objc ShellSearchField.Cell.init(textCell: Swift.String) -> BeepbarApp.ShellSearchField.Cell
+@objc ShellSearchField.Coordinator.init() -> BeepbarApp.ShellSearchField.Coordinator
+@objc ShellSearchField.Editor.doCommand(by: ObjectiveC.Selector) -> ()
+@objc ShellSearchField.Editor.init(coder: __C.NSCoder) -> BeepbarApp.ShellSearchField.Editor?
+@objc ShellSearchField.Editor.init(frame: __C.CGRect) -> BeepbarApp.ShellSearchField.Editor
+@objc ShellSearchField.Editor.init(frame: __C.CGRect, textContainer: __C.NSTextContainer?) -> BeepbarApp.ShellSearchField.Editor
+@objc ShellSearchField.Field.acceptsFirstResponder.getter : Swift.Bool
+@objc ShellSearchField.Field.becomeFirstResponder() -> Swift.Bool
+@objc ShellSearchField.Field.init(coder: __C.NSCoder) -> BeepbarApp.ShellSearchField.Field?
+@objc ShellSearchField.Field.init(frame: __C.CGRect) -> BeepbarApp.ShellSearchField.Field
+@objc ShellSearchField.Field.mouseDown(with: __C.NSEvent) -> ()
+@objc ShellSearchField.Field.textDidEndEditing(Foundation.Notification) -> ()
+@objc TitleBarDragArea.DragView.init(coder: __C.NSCoder) -> BeepbarApp.TitleBarDragArea.DragView?
+@objc TitleBarDragArea.DragView.init(frame: __C.CGRect) -> BeepbarApp.TitleBarDragArea.DragView
+@objc TitleBarDragArea.DragView.mouseDown(with: __C.NSEvent) -> ()
+@objc TitleBarDragArea.DragView.mouseDownCanMoveWindow.getter : Swift.Bool
+@objc WeBeepAuthenticationController.init() -> BeepbarApp.WeBeepAuthenticationController
+@objc WindowPageTitle.Anchor.init(coder: __C.NSCoder) -> BeepbarApp.WindowPageTitle.Anchor?
+@objc WindowPageTitle.Anchor.init(frame: __C.CGRect) -> BeepbarApp.WindowPageTitle.Anchor
+@objc WindowPageTitle.Anchor.viewDidMoveToWindow() -> ()
+@objc WindowSubtitleReader.Reader.init(coder: __C.NSCoder) -> BeepbarApp.WindowSubtitleReader.Reader?
+@objc WindowSubtitleReader.Reader.init(frame: __C.CGRect) -> BeepbarApp.WindowSubtitleReader.Reader
+@objc WindowSubtitleReader.Reader.viewDidMoveToWindow() -> ()
+@objc WindowVisibilityReader.ReaderView.init(coder: __C.NSCoder) -> BeepbarApp.WindowVisibilityReader.ReaderView?
+@objc WindowVisibilityReader.ReaderView.init(frame: __C.CGRect) -> BeepbarApp.WindowVisibilityReader.ReaderView

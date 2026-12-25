@@ -6,9 +6,9 @@ public enum RootOperation: Sendable, Equatable {
     case resolving(UUID)
     case renaming(Int64)
     case movingModule(Int64, Int64)
-    /// Rinomina, Sposta in, Sposta nel Cestino and their Undo (wave 5 sync rules).
+    /// Rinomina, Sposta in, Sposta nel Cestino and their Undo (sync-behavior §2.1, §2.2).
     case movingLocalFile(UUID)
-    /// Organizza: a change of the course's layout (wave 5 sync rules §3.2).
+    /// Organizza: a change of the course's layout (sync-behavior §5.1).
     case organizingCourse(Int64)
     /// A coherent, read-only Materials snapshot; sync waits for this short lease.
     case listingMaterials(UUID)

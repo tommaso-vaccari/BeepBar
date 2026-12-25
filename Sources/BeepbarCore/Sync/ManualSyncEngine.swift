@@ -65,7 +65,7 @@ public actor ManualSyncEngine {
     }
 
     /// Records the identity of a file just installed, so renaming it in Finder before the next
-    /// sync is still recognized (sync rules §1.2): a replacement gets a new identity, and the next
+    /// sync is still recognized (sync-behavior §2.1): a replacement gets a new identity, and the next
     /// sync would otherwise look for the old one. Best effort: if this fails, the next sync that
     /// finds the file in its place records it.
     private func recordIdentity(remoteID: String, at path: RelativePath) async {

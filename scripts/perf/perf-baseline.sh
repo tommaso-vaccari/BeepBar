@@ -21,4 +21,4 @@
 # Runs for the same sha are merged, so closed and minimized end up in one file.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-exec /usr/bin/env python3 scripts/PerformanceReports/baseline.py "$@"
+exec /usr/bin/env python3 scripts/perf/baseline.py "$@"

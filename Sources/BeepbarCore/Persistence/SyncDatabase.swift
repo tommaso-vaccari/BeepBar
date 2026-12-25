@@ -674,7 +674,7 @@ public actor SyncDatabase {
             try deleteRows("items", rootID: rootID, remoteID: oldRemoteID)
             try deleteRows("remote_changes", rootID: rootID, remoteID: oldRemoteID)
             try upsertBaseline(rootID: rootID, baseline: baseline)
-            // The week too: a re-upload stays in its copy's week (§3.3).
+            // The week too: a re-upload stays in its copy's week (sync-behavior §5.1).
             try withStatement("UPDATE items SET placement_section = ?, placement_module = ?, placement_single = ?, local_device = ?, local_inode = ?, user_placement = ?, week_start = ? WHERE root_id = ? AND remote_id = ?") { statement in
                 try bindPlacement(placement, to: statement, from: 1)
                 try bind(carried.0, to: statement, index: 4); try bind(carried.1, to: statement, index: 5); try bind(carried.2, to: statement, index: 6)
@@ -857,7 +857,7 @@ public actor SyncDatabase {
         }
     }
 
-    // MARK: Files the user renamed or moved (wave 5 sync rules §1)
+    // MARK: Files the user renamed or moved (sync-behavior §2.1)
 
     /// The file identity recorded for each tracked file, with the path it was recorded at. A
     /// baseline whose identity was never recorded (tracked by an older version) is absent.
@@ -928,7 +928,7 @@ public actor SyncDatabase {
     }
 
     /// Points baselines at the places where the user moved their files in Finder or Explorer
-    /// (§1.2), and sets the module and week folders those moves imply, in one transaction.
+    /// (sync-behavior §2.1), and sets the module and week folders those moves imply, in one transaction.
     /// Nothing on disk changes. A baseline no longer at the path it was found missing from is
     /// left alone (another step moved it meanwhile); entries under Da risolvere follow the file.
     public func commitDetectedMoves(rootID: UUID, _ moves: [DetectedLocalMove], moduleFolders: [ModuleFolderChange], weekFolders: [(courseID: Int64, weekStart: String, name: String)] = []) throws {
@@ -980,7 +980,7 @@ public actor SyncDatabase {
         }
     }
 
-    /// Journals a rename or move made from BeepBar before the file is renamed (§1.4).
+    /// Journals a rename or move made from BeepBar before the file is renamed.
     public func beginLocalMove(rootID: UUID, _ move: PendingLocalMove) throws {
         try withStatement("INSERT INTO pending_local_moves(root_id, remote_id, from_path, to_path, local_device, local_inode, user_placement, origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?)") { statement in
             try bind(rootID.uuidString, to: statement, index: 1); try bind(move.remoteID, to: statement, index: 2)
@@ -1020,7 +1020,7 @@ public actor SyncDatabase {
         try deleteRows("pending_local_moves", rootID: rootID, remoteID: remoteID)
     }
 
-    // MARK: Files moved to the Trash from BeepBar (wave 5 sync rules §2)
+    // MARK: Files moved to the Trash from BeepBar (sync-behavior §2.2)
 
     private static let excludedColumns = "remote_id, course_id, module_id, relative_path, base_sha256, remote_revision, placement_section, placement_module, placement_single, user_placement, local_sha256, locally_modified, local_device, local_inode, trash_location, latest_remote_revision, remote_updated_at, notified_revision, excluded_at, phase"
 
@@ -1048,7 +1048,7 @@ public actor SyncDatabase {
         }
     }
 
-    /// Step 1 of «Sposta nel Cestino»: journals the exclusion before the file moves (§2.5).
+    /// Step 1 of «Sposta nel Cestino»: journals the exclusion before the file moves.
     /// A stale exclusion of the same file (an older version downloaded it again, and the baseline
     /// wins) is replaced.
     public func beginExclusion(rootID: UUID, _ item: ExcludedItem) throws {
@@ -1158,7 +1158,7 @@ public actor SyncDatabase {
         } catch { try? execute("ROLLBACK"); throw error }
     }
 
-    /// Forgets the root's exclusions (§2.2). The app keeps them with their folder and no longer calls
+    /// Forgets the root's exclusions (sync-behavior §2.2). The app keeps them with their folder and no longer calls
     /// this; `disableAllScopes` does.
     ///
     /// Only effective exclusions (`excluded`) go. A `trashing` row is the journal of a move to
@@ -1172,7 +1172,7 @@ public actor SyncDatabase {
         }
     }
 
-    // MARK: «Per settimana» (wave 5 sync rules §3)
+    // MARK: «Per settimana» (sync-behavior §5.1)
 
     /// First sightings in this root, independent of when a file is downloaded or organized (#370).
     public func firstSeenDates(rootID: UUID) throws -> [String: Date] {
@@ -1246,7 +1246,7 @@ public actor SyncDatabase {
     }
 
     /// Fixes the week of tracked files that have none yet, in one transaction; a week already
-    /// stored never changes (§3.1).
+    /// stored never changes (sync-behavior §5.1).
     public func recordWeekStarts(rootID: UUID, _ weeks: [String: String]) throws {
         guard !weeks.isEmpty else { return }
         try execute("BEGIN IMMEDIATE")
@@ -1297,7 +1297,7 @@ public actor SyncDatabase {
     }
 
     /// A week folder the user renamed in Finder or Explorer: the week is found by its week, so
-    /// its new files go to the new name (§3.1, §1.2).
+    /// its new files go to the new name (sync-behavior §5.1, §2.1).
     public func renameWeekFolder(rootID: UUID, courseID: Int64, weekStart: String, to name: String) throws {
         try withStatement("UPDATE week_folders SET folder_name = ? WHERE root_id = ? AND course_id = ? AND week_start = ?") { statement in
             try bind(name, to: statement, index: 1); try bind(rootID.uuidString, to: statement, index: 2)
@@ -1307,7 +1307,7 @@ public actor SyncDatabase {
         }
     }
 
-    /// Journals a change of layout before any file moves (§3.2).
+    /// Journals a change of layout before any file moves (sync-behavior §5.1).
     public func beginLayoutMove(_ move: PendingLayoutMove) throws {
         try execute("BEGIN IMMEDIATE")
         do {
@@ -1983,7 +1983,7 @@ public actor SyncDatabase {
         if try !columnExists(database, table: "items", column: "placement_section") { try execute(database, "ALTER TABLE items ADD COLUMN placement_section TEXT") }
         if try !columnExists(database, table: "items", column: "placement_module") { try execute(database, "ALTER TABLE items ADD COLUMN placement_module TEXT") }
         if try !columnExists(database, table: "items", column: "placement_single") { try execute(database, "ALTER TABLE items ADD COLUMN placement_single INTEGER") }
-        // Wave 5 sync rules §1.4: where the tracked file is on disk (its file identity, so a rename
+        // Wave 5: where the tracked file is on disk (its file identity, so a rename
         // or move made in Finder or Explorer is recognized), and whether the user renamed or moved
         // it (`UserPlacement`). Older rows start empty: identity is filled at the next sync that
         // sees the file, placement stays `NULL` (today's behaviour). An older version ignores them.
@@ -1993,10 +1993,10 @@ public actor SyncDatabase {
         // Renames and moves made from BeepBar, journaled before the file is renamed (see
         // `LocalMoveJournal`).
         try execute(database, "CREATE TABLE IF NOT EXISTS pending_local_moves (root_id TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE, remote_id TEXT NOT NULL, from_path TEXT NOT NULL, to_path TEXT NOT NULL, local_device INTEGER NOT NULL, local_inode INTEGER NOT NULL, user_placement TEXT CHECK(user_placement IS NULL OR user_placement IN ('renamed', 'placed')), origin TEXT NOT NULL CHECK(origin IN ('app', 'undo')), PRIMARY KEY(root_id, remote_id))")
-        // Wave 5 sync rules §2.5: Moodle files the user moved to the Trash from BeepBar. A row
+        // Wave 5: Moodle files the user moved to the Trash from BeepBar. A row
         // with `phase = 'trashing'` is the journal of a move to the Trash in progress
         // (`ExclusionJournal`). An older version ignores the table and downloads those files again.
-        // Wave 5 sync rules §3: the «Per settimana» layout. A course's layout, each file's week
+        // sync-behavior §5.1: the «Per settimana» layout. A course's layout, each file's week
         // (fixed once), each week's folder name (decided once), and the journal of a change of
         // layout, recovered like a module move. An older version ignores all of it and keeps
         // tracking the files at their places (guarantee 4).

@@ -25,7 +25,7 @@ private let temporaryVolumeIgnoresCase: Bool = {
     return onWindows || values?.volumeSupportsCaseSensitiveNames == false // Foundation does not say it there
 }()
 
-private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the Recycle Bin yet (sync rules §2.3)"
+private let noUndoFromTheRecycleBin: Comment = "Windows offers no Undo from the Recycle Bin yet (sync-behavior §2.2)"
 
 /// Files in each of the fixture's ten courses. Every file is staged, flushed, renamed and journaled, which costs
 /// tens of milliseconds on the Windows runners, so a fixture has the smallest number no behaviour is below: more
@@ -2670,7 +2670,7 @@ private final class DirectorySyncFailure: @unchecked Sendable {
     }
 }
 
-/// Wave 5 sync rules §1: tracked files the user renames or moves stay the same tracked file.
+/// sync-behavior §2.1: tracked files the user renames or moves stay the same tracked file.
 /// The oracle scenarios 08 and 30–39 cover what the user sees; these prove the costs and the
 /// edge cases the oracle cannot express (download counts, writes, older baselines, journal states).
 extension SyncCoordinatorEndToEndTests {
@@ -2775,7 +2775,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await fixture.database.modulePathOverrides(rootID: fixture.rootID).isEmpty)
     }
 
-    /// Interrupted renames from BeepBar are settled from the disk (§1.5): at the old place the
+    /// Interrupted renames from BeepBar are settled from the disk (sync-behavior §2.1): at the old place the
     /// rename did not happen, at the new place the baseline follows, nowhere the baseline stays.
     @Test(arguments: ["atSource", "atDestination", "nowhere"])
     func interruptedRenameIsSettledFromTheDisk(_ state: String) async throws {
@@ -2870,7 +2870,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 }
 
-// MARK: Sync rules §2: Trash = excluded
+// MARK: sync-behavior §2.2: Trash = excluded
 
 extension SyncCoordinatorEndToEndTests {
     private func actions(_ fixture: Fixture) -> LocalFileActions {
@@ -2882,7 +2882,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// A tracked file moved to the Trash from BeepBar is excluded: the next syncs download
-    /// nothing for it and put nothing at its place (§2.1, §2.5).
+    /// nothing for it and put nothing at its place (sync-behavior §2.2).
     @Test func trashedFileIsNotDownloadedAgain() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3006,7 +3006,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await excluded(fixture).count == 1)
     }
 
-    /// Undo brings the user's version back and tracks it with the baseline it had (§2.3): an
+    /// Undo brings the user's version back and tracks it with the baseline it had (sync-behavior §2.2): an
     /// edited file stays edited, so the next sync keeps it and downloads nothing.
     @Test(.disabled(if: onWindows, noUndoFromTheRecycleBin)) func undoOfTrashKeepsTheEdits() async throws {
         let fixture = try await Fixture()
@@ -3065,7 +3065,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// A file put back from the Trash by hand, at its place with the same identity, is tracked
-    /// again at the next sync with its baseline, and nothing is downloaded (§2.2).
+    /// again at the next sync with its baseline, and nothing is downloaded (sync-behavior §2.2).
     @Test func putBackFromTheTrashIsRecognized() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3123,7 +3123,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(fixture.upstream.downloadCount == 0)
     }
 
-    /// Removed from a course read in full: the exclusion is forgotten (§2.2).
+    /// Removed from a course read in full: the exclusion is forgotten (sync-behavior §2.2).
     @Test func exclusionIsForgottenWhenMoodleRemovesTheFile() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3141,7 +3141,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// Uploaded again with the same contents: the exclusion moves to the new copy, which is not
-    /// downloaded (§2.2, recognized as in §4.2).
+    /// downloaded (sync-behavior §2.2, recognized as in §4.2).
     @Test func exclusionFollowsAReuploadWithTheSameContents() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3184,12 +3184,12 @@ extension SyncCoordinatorEndToEndTests {
         #expect(record.remoteID == nil)
         #expect(try await excluded(fixture).isEmpty)
         try FileManager.default.removeItem(at: fixture.root.appending(path: "Course 1/Mine"))
-        guard !onWindows else { return } // no Undo from the Recycle Bin there (sync rules §2.3)
+        guard !onWindows else { return } // no Undo from the Recycle Bin there (sync-behavior §2.2)
         try await actions.undo(record)
         #expect(fixture.contents(path.value) == "mine")
     }
 
-    /// An interrupted move to the Trash is settled from the disk (§2.6): the file still at its
+    /// An interrupted move to the Trash is settled from the disk (sync-behavior §2.2): the file still at its
     /// place means it did not happen; gone means the exclusion is completed, without Undo.
     @Test(arguments: [true, false])
     func interruptedTrashIsSettledFromTheDisk(_ stillThere: Bool) async throws {
@@ -3213,7 +3213,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// An older version downloaded the excluded file again: the baseline wins and the exclusion
-    /// is dropped (§2.5). Changing university forgets exclusions with that site's data.
+    /// is dropped. Changing university forgets exclusions with that site's data.
     @Test func baselineWinsOverAnExclusionAndSiteChangeForgetsThem() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3235,7 +3235,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 }
 
-// MARK: Sync rules §3: «Per settimana»
+// MARK: sync-behavior §5.1: «Per settimana»
 
 extension SyncCoordinatorEndToEndTests {
     private func organizer(_ fixture: Fixture) -> CourseLayoutOrganizer {
@@ -3257,7 +3257,7 @@ extension SyncCoordinatorEndToEndTests {
 
     private func weekFolder(_ date: Date) -> String { WeekLayout.folderName(weekStart: WeekLayout.weekStart(of: date)) }
 
-    /// §3.1: the week comes from Moodle's publication date, Monday to Sunday, the folder name
+    /// sync-behavior §5.1: the week comes from Moodle's publication date, Monday to Sunday, the folder name
     /// starts with the Monday's date.
     @Test func weekRules() {
         let utc = TimeZone(identifier: "UTC")!
@@ -3311,7 +3311,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// The week is fixed once given: a later change of the date on Moodle moves nothing, and
-    /// neither does a section moved on Moodle (§3.1, §3.3).
+    /// neither does a section moved on Moodle (sync-behavior §5.1).
     @Test func weekIsFixedAndMoodleMovesDoNotMoveFiles() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3329,7 +3329,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(again.files.isEmpty)
     }
 
-    /// §3.2: your place stays, your name is kept, edited files stay with the toggle off, files the
+    /// sync-behavior §5.1: your place stays, your name is kept, edited files stay with the toggle off, files the
     /// user does not track never move; going back to «Come su WeBeep» restores Moodle's folders.
     @Test func organizeKeepsTheUsersChoicesAndGoesBack() async throws {
         let fixture = try await Fixture()
@@ -3361,7 +3361,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await trackedFirst(fixture).relativePath == placed.to)
     }
 
-    /// §3.2, «Sposta anche i file con le tue note» on (the default): an edited file moves with the
+    /// sync-behavior §5.1, «Sposta anche i file con le tue note» on (the default): an edited file moves with the
     /// layout as it is, never overwritten, and is still "Modifiche tue" afterwards (its baseline
     /// keeps the downloaded contents). Guards against a toggle that keeps edited files whatever
     /// its value, which `organizeKeepsTheUsersChoicesAndGoesBack` (toggle off) cannot see.
@@ -3399,7 +3399,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await fixture.database.scope(rootID: fixture.rootID, courseID: 1)?.layout == .webeep)
     }
 
-    /// A change of layout interrupted by a crash is completed at the next start (§3.2).
+    /// A change of layout interrupted by a crash is completed at the next start (sync-behavior §5.1).
     @Test func interruptedOrganizeIsCompleted() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3417,7 +3417,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// A week folder renamed in Finder keeps its week: its files stay tracked there and a new
-    /// file of that week goes to the new name (§3.1).
+    /// file of that week goes to the new name (sync-behavior §5.1).
     @Test func renamedWeekFolderKeepsItsWeek() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
@@ -3819,7 +3819,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 }
 
-// MARK: Review of #362 (sync rules §1–2)
+// MARK: Review of #362 (sync-behavior §2.1, §2.2)
 
 extension SyncCoordinatorEndToEndTests {
     /// P1: a baseline spelled with other letter case is the file acted on only when the file at
@@ -4007,7 +4007,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// P2: a crash before the Trash call, then an app's safe save at the place (a new inode):
-    /// the file never left, so recovery drops the row and keeps the baseline (§2.2, "the file
+    /// the file never left, so recovery drops the row and keeps the baseline (sync-behavior §2.2, "the file
     /// still at its place means nothing happened"). Guards against completing an exclusion,
     /// which would untrack the user's file and stop its updates.
     @Test func interruptedTrashWithASafeSaveAtThePlaceIsDropped() async throws {
@@ -4124,7 +4124,7 @@ extension SyncCoordinatorEndToEndTests {
     }
 
     /// Identity checks must still allow Undo after a sync installs a new Moodle revision,
-    /// including when the student edited that installed file afterwards (§2.1).
+    /// including when the student edited that installed file afterwards (sync-behavior §2.1).
     @Test(arguments: [false, true])
     func undoOfARenameAcceptsTheIdentityInstalledBySync(_ edited: Bool) async throws {
         let fixture = try await Fixture()
@@ -4202,7 +4202,7 @@ extension SyncCoordinatorEndToEndTests {
         #expect(try await fixture.database.baseline(rootID: fixture.rootID, remoteID: second.remoteID) == nil)
     }
 
-    /// P2 (D3): a module's only file moved in Finder into another module's existing folder is
+    /// P2: a module's only file moved in Finder into another module's existing folder is
     /// *your place*; that folder does not become the module's folder, so its future files keep
     /// going to their own place. Into a new folder (the control) D3 still applies.
     @Test(arguments: ["existing", "new"])

@@ -60,7 +60,7 @@ final class RejectedContentCandidates: @unchecked Sendable {
     }
 }
 
-/// Recognizes tracked files the user renamed or moved in Finder or Explorer (sync rules §1.2),
+/// Recognizes tracked files the user renamed or moved in Finder or Explorer (sync-behavior §2.1),
 /// so they keep being synced instead of being downloaded again.
 ///
 /// What it promises:
@@ -166,7 +166,7 @@ enum LocalMoveDetector {
     }
 
     /// Week folders of a course organized «Per settimana» that the user renamed in Finder or
-    /// Explorer (sync rules §3.1): every tracked file under the old name was found at the same
+    /// Explorer (sync-behavior §5.1): every tracked file under the old name was found at the same
     /// place under one new name directly in the course folder. The
     /// week is found by its week, so it keeps its files and gets the new name.
     static func weekFolderRenames(_ found: [(missing: Missing, entry: LocalFileEntry)], courseID: Int64, weekFolders: [String: String], baselines: [String: Baseline], goneFolders: Set<String>) -> [(weekStart: String, name: String, remoteIDs: Set<String>)] {

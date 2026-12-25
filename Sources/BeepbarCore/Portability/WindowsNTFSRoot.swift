@@ -91,7 +91,7 @@ final class WindowsNTFSRoot {
         } ?? nil
     }
 
-    /// Every regular file under `folder` with identity and size (sync rules §1.2). Each entry is
+    /// Every regular file under `folder` with identity and size (sync-behavior §2.1). Each entry is
     /// reached through the anchored chain, so a reparse point is never followed; the private
     /// `.beepbar` folder is skipped, and so is a subfolder that cannot be listed.
     func regularFiles(under folder: RelativePath, recursive: Bool = true, limit: Int) throws -> [LocalFileEntry] {
@@ -283,7 +283,7 @@ final class WindowsNTFSRoot {
     func moveFile(from source: RelativePath, to destination: RelativePath, expected: FileSnapshot,
                   preservingCurrentContents: Bool) throws {
         guard source != destination else { return }
-        // A name that differs only in letter case is the same NTFS entry (sync rules §1.1,
+        // A name that differs only in letter case is the same NTFS entry (sync-behavior §2.1,
         // «Slide.pdf» for «slide.pdf»): renaming the open handle to it changes the spelling, and
         // NTFS refuses it as occupied only if another file holds that name.
         let caseOnly = source.comparisonKey == destination.comparisonKey

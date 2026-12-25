@@ -169,7 +169,7 @@ struct SyncDatabaseTests {
         #expect(try await reopened.detachedPaths(rootID: rootID).isEmpty)
     }
 
-    /// Sync rules §3.1: a file's week, once stored, never changes. Both writers of `week_start`
+    /// sync-behavior §5.1: a file's week, once stored, never changes. Both writers of `week_start`
     /// fill it only when it is empty: `recordWeekStarts` (weeks given by a sync) and
     /// `commitLayoutMove` (weeks given by Organize, here with a different week for a file that has
     /// one, and a week for a file that has none). The callers already pass only new weeks, so

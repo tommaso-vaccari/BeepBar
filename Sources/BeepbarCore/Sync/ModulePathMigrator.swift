@@ -179,7 +179,7 @@ public actor ModulePathMigrator {
             } catch {
                 throw ModulePathMigrationError.invalidFolder
             }
-            // Sync rules §1.3: a file in *your place* stays where the user put it; a file with
+            // sync-behavior §2.1: a file in *your place* stays where the user put it; a file with
             // *your name* moves with the module's folder and keeps its name.
             if let baseline = baselines[candidate.id] {
                 switch baseline.userPlacement {

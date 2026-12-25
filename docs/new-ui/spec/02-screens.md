@@ -1,6 +1,6 @@
 # 02 · Screens
 
-Board names refer to `design/boards/<name>.png` (and the same board on the canvas). Every screen exists in light and dark. Sample data: 4 synced courses (NAML, AMSC, PC, NMPDE) + 2 not synced.
+Board names refer to `design/boards/<name>.webp` on the `design` branch (and the same board on the canvas). Every screen exists in light and dark. Sample data: 4 synced courses (NAML, AMSC, PC, NMPDE) + 2 not synced.
 
 ## Shared rules
 

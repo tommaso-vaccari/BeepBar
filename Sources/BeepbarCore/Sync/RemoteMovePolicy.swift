@@ -38,11 +38,11 @@ public enum RemoteMovePolicy {
         case move(to: RelativePath)
     }
 
-    /// `userPlacement` is what the user did to the file (sync rules §1.3): a file in *your place*
+    /// `userPlacement` is what the user did to the file (sync-behavior §2.1): a file in *your place*
     /// never follows Moodle (only the new placement is recorded, so «Come su WeBeep» knows it);
     /// a file with *your name* follows Moodle's folder and keeps its name.
     ///
-    /// `weekFolder`: the course is organized «Per settimana» (§3.3). The folder no longer depends
+    /// `weekFolder`: the course is organized «Per settimana» (sync-behavior §5.1). The folder no longer depends
     /// on Moodle's section or module position. A renamed single-file resource follows its name;
     /// a renamed folder module moves its files into the renamed subfolder of the same week (#369).
     public static func decide(baselinePath: RelativePath, recorded: RemotePlacement?, file: RemoteFileCandidate, courseFolder: String, moduleFolderOverride: String?, userPlacement: UserPlacement? = nil, weekFolder: String? = nil) throws -> Decision {

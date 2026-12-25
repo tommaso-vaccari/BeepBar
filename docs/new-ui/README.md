@@ -11,4 +11,4 @@ The mockup the macOS interface was built from. Tests and generators read [`desig
 | [`parity.md`](parity.md) | where each feature lives, and the owner decisions |
 | [`fidelity.md`](fidelity.md) | reference renderer and app capture (`scripts/fidelity/`) |
 
-`design/boards/` holds board images exported on 3 Dec 2026. A new export uses the names in `design/boards.json`, then `cwebp -q 92 -m 6`.
+The full mockup, with every board and its images, is on the `design` branch.

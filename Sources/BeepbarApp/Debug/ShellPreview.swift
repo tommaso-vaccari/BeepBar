@@ -609,7 +609,7 @@ import BeepbarCore
 }
 
 // One preview per board of the shell slice (#337), light and dark, with the prototype's sample.
-// Compare each with `docs/new-ui/design/boards/<Board>.webp` in the Xcode canvas. DEBUG only, so
+// Compare each with `docs/new-ui/design/boards/<Board>.webp` (`design` branch) in the Xcode canvas. DEBUG only, so
 // the Release build has none of this. The harness (`--shell-preview`) stays the screenshot source.
 #Preview("AppHome") { ShellPreview.board(.home).preferredColorScheme(.light) }
 #Preview("AppHomeDark") { ShellPreview.board(.home).preferredColorScheme(.dark) }

@@ -121,7 +121,7 @@ public actor FileStore {
         return try rootDirectory.migrationDestinationIsOccupied(path)
     }
 
-    /// Keep organized files usable by Explorer and the Recycle Bin (sync rules §4).
+    /// Keep organized files usable by Explorer and the Recycle Bin.
     func validateLayoutDestination(_ destination: RelativePath) throws {
         guard layoutRootURL.path.utf16.count + 1 + destination.value.utf16.count <= 259 else {
             throw LocalFileActionError.invalidName(.tooLong)
@@ -157,7 +157,7 @@ public actor FileStore {
         return try rootDirectory.trash(path, expected: expected, using: trash)
     }
 
-    /// Undo from the Recycle Bin is not offered on Windows yet (sync rules §2.3): restoring by
+    /// Undo from the Recycle Bin is not offered on Windows yet (sync-behavior §2.2): restoring by
     /// rename would leave the bin's own record of the item behind. «Scarica di nuovo» and the
     /// bin's own «Ripristina» remain.
     public func restoreFromTrash(_ location: URL, identity: DirectoryIdentity, to destination: RelativePath) throws {

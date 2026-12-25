@@ -273,10 +273,10 @@
   "missing": "Source-row origin is wired for the synthetic Quick Look overlay, but a double-click/Space trigger and verified row coordinate are still required."
  },
  "excluded-row-entrance": {
-  "missing": "Code updated; needs a dedicated presentation trigger. Exact timing: docs/new-ui/motion-study.md at e62d743d."
+  "missing": "Code updated; needs a dedicated presentation trigger."
  },
  "fullscreen-top-fade": {
-  "missing": "Code updated; needs a dedicated presentation trigger. Exact timing: docs/new-ui/motion-study.md at e62d743d."
+  "missing": "Code updated; needs a dedicated presentation trigger."
  },
  "news-last-card-exit": {
   "missing": "Continuous340 ms E rcfade after100 ms now differs from multi-card rcout; needs an isolated last-card resolution trigger."

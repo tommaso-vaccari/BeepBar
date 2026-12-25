@@ -7,9 +7,9 @@ Single reference: the mockup in [`design/`](design/). Rule: **implement exactly 
 - [`design/Prototipo.dc.html`](design/Prototipo.dc.html): **the whole app in one file**. The markup (top) is the screen structure; the script `class Component extends DCLogic` (bottom, ~90 KB) holds sample data, states, copy, menus, shortcuts and the behaviour of every action. The state is selected with the `data-props` properties (`screen`, `overlay`, `sync`, `demo`, `dark`, …).
 - [`design/boards.json`](design/boards.json): the 63 app boards are not separate files, they are **prototype states**. For each board: title, size and the properties that produce it (e.g. `AppCourseTrash` = `screen: course, overlay: menu-edit, demo: trash`). A slice implements its boards' states and reproduces them in the harness with the same values.
 - [`design/app.css`](design/app.css): every token and the 175 CSS components (`.row`, `.chk`, `.cab`, `.prog`, …). Exact values for colours, sizes, radii, shadows, blurs and curves.
-- Standalone boards: [`MenuIcon`](design/MenuIcon.dc.html) («Tocco» logo and icon states), [`CoursePalette`](design/CoursePalette.dc.html), [`MenuHistogram`](design/MenuHistogram.dc.html) (progress thresholds), [`AppMap`](design/AppMap.dc.html) (where each feature lives).
+- Standalone boards (`design` branch unless linked): `MenuIcon` («Tocco» logo and icon states), [`CoursePalette`](design/CoursePalette.dc.html), `MenuHistogram` (progress thresholds), `AppMap` (where each feature lives).
 - **Never** the archived boards (Main, Courses, Activity, Settings, MenuBar, Account) or the AI board: they are not in the repo and are not a reference.
-- Reference images: `design/boards/<Board>.webp` (exported from the canvas, 2880×1800; exact values remain those of `app.css` and the prototype, the image is for visual comparison). CoursePalette, MenuHistogram and MenuIcon have no image: read their `.dc.html`.
+- Reference images: `design/boards/<Board>.webp` on the `design` branch (exported from the canvas, 2880×1800; exact values remain those of `app.css` and the prototype, the image is for visual comparison). CoursePalette, MenuHistogram and MenuIcon have no image: read their `.dc.html`.
 
 ## 2. Tokens
 

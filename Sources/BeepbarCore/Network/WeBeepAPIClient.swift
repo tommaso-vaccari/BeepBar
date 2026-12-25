@@ -199,7 +199,7 @@ public struct RemoteFileCandidate: Sendable, Equatable, Identifiable {
     public var ineligibilityReason: String?
     /// When the teacher published the file (Moodle's `timecreated`), `nil` when Moodle does not
     /// say or the date cannot be right (zero, in the future, before 2000). Decides the file's week
-    /// in the «Per settimana» layout (sync rules §3.1); never part of its revision.
+    /// in the «Per settimana» layout (sync-behavior §5.1); never part of its revision.
     public var createdAt: Date?
 
     public init(id: String, courseID: Int64, sectionID: Int64, moduleID: Int64, sectionName: String, moduleName: String, moduleType: String = "unknown", isSingleFileResource: Bool = false, filename: String, remoteFilePath: String, canonicalPluginPath: String, downloadURL: URL?, size: Int64, modifiedAt: Date?, observedRevision: String, isSupported: Bool, ineligibilityReason: String? = nil) {
@@ -223,7 +223,7 @@ public struct RemoteFileCandidate: Sendable, Equatable, Identifiable {
         self.createdAt = nil
     }
 
-    /// Moodle's `timecreated`, kept only when it can be a publication date (§3.1).
+    /// Moodle's `timecreated`, kept only when it can be a publication date (sync-behavior §5.1).
     static func publicationDate(_ seconds: TimeInterval?, now: Date = Date()) -> Date? {
         guard let seconds, seconds.isFinite, seconds >= 946_684_800 else { return nil } // 2000-01-01
         let date = Date(timeIntervalSince1970: seconds)

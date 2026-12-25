@@ -3,7 +3,7 @@
 import Foundation
 
 /// The contract fixture states (#461). Names follow the boards in `scripts/windows/parity-boards.json` (on the
-/// `windows` branch, #520) without the `Win` prefix, and the Mac mockup boards (`docs/new-ui/design/boards`)
+/// `windows` branch, #520) without the `Win` prefix, and the Mac mockup boards (`docs/new-ui/design/boards`, `design` branch)
 /// of the same name; a state with no board says so where it is built; `Fx.catalog` is the single list the recorder and the comparing test both read.
 enum Fx {
     struct Entry {

@@ -5,7 +5,7 @@ import Crypto
 #endif
 import Foundation
 
-/// What «Organizza» would do to a course (sync rules §3.2, step 2 of the sheet).
+/// What «Organizza» would do to a course (sync-behavior §5.1, step 2 of the sheet).
 public struct CourseLayoutPreview: Sendable, Equatable {
     public struct File: Sendable, Equatable {
         public let remoteID: String
@@ -42,7 +42,7 @@ public struct CourseLayoutPreview: Sendable, Equatable {
     let fingerprint: String
 }
 
-/// «Organizza» a course: «Come su WeBeep», «Per modulo» or «Per settimana» (sync rules §3).
+/// «Organizza» a course: «Come su WeBeep», «Per modulo» or «Per settimana» (sync-behavior §5.1).
 ///
 /// Only tracked files move. Files the user does not track and folders the user made never
 /// move; a file in *your place* stays; a file with *your name* keeps it. The preview is checked

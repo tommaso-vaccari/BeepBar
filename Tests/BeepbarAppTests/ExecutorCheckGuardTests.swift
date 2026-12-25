@@ -79,6 +79,14 @@ struct ExecutorCheckGuardTests {
         #expect(!player.contains("@MainActor func handle("))
     }
 
+    /// The keyboard-or-mouse monitor runs on every key press and click: written inside the
+    /// `@MainActor` `start()`, its closure got the executor check (#793).
+    @Test func theKeyboardMonitorIsBuiltOutsideTheMainActor() throws {
+        let code = try #require(Dictionary(uniqueKeysWithValues: try Self.appCode())["Components/ComponentControls.swift"])
+        #expect(code.contains("handler: Self.makeHandler(for: self))"))
+        #expect(code.contains("nonisolated static func makeHandler(for modality: KeyboardModality)"))
+    }
+
     /// Every app source file with its comments removed, by path under `Sources/BeepbarApp`.
     private static func appCode() throws -> [(String, String)] {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

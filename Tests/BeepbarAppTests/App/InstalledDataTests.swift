@@ -27,10 +27,8 @@ import Testing
 
     /// Every other way to the folder would skip the guard.
     @Test func applicationSupportIsResolvedInOnePlace() throws {
-        let sources = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "../../Sources/BeepbarApp").standardizedFileURL
         var users: [String] = []
-        for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil) where file.pathExtension == "swift" {
+        for file in try appSwiftSources() {
             // Not `applicationSupportDirectoryName`, the folder's own name.
             let count = try String(contentsOf: file, encoding: .utf8).matches(of: /\.applicationSupportDirectory\b/).count
             users += Array(repeating: file.lastPathComponent, count: count)

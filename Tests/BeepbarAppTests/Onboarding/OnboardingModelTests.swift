@@ -40,9 +40,9 @@ struct OnboardingModelTests {
     /// This structural guard fails if a language-only .id is restored above onboarding,
     /// including when the pure pageIdentity tests would still pass.
     @Test func shellUsesPageIdentityAboveOnboarding() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let source = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/BeepbarShellView.swift"), encoding: .utf8)
+        let source = try String(contentsOf: root.appendingPathComponent("Sources/BeepbarApp/Shell/BeepbarShellView.swift"), encoding: .utf8)
         let start = try #require(source.range(of: "    var body: some View {"))
         let end = try #require(source.range(of: "    @ViewBuilder private var page: some View {"))
         let body = source[start.upperBound..<end.lowerBound].filter { !$0.isWhitespace }

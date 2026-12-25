@@ -9,7 +9,7 @@ import Testing
 /// them with `BeepbarStyle.Tokens`, `CoursePalette` and `ShellMetrics`. Any drift on either side
 /// fails here: change the CSS first, then the Swift value.
 @Suite struct DesignCSSParityTests {
-    private static let design = URL(fileURLWithPath: #filePath)
+    private static let design = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         .appendingPathComponent("docs/new-ui/design")
     private static let css = DesignCSS(try! String(contentsOf: design.appendingPathComponent("app.css"), encoding: .utf8))

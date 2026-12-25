@@ -19,7 +19,7 @@ enum WeBeepLoginOutcome {
 }
 
 /// The WeBeep sign-in window, a minimal copy of the app's `LoginWindowController`
-/// (Sources/BeepbarApp/WeBeepAuthenticationController.swift, around lines 4223-4400): same
+/// (Sources/BeepbarApp/App/WeBeepAuthenticationController.swift, around lines 4223-4400): same
 /// non-persistent store, same login URL, same hand-off into `launch.php` once the site lands on
 /// `/my`, same interception of `moodlemobile://token=`. That file can't be compiled into the
 /// probe, so the URLs (`MoodleSite.polimi`: loginURL, mobileLaunchURL, isAuthenticatedLandingURL)

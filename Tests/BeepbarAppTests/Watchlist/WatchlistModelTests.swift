@@ -338,9 +338,9 @@ struct WatchlistModelTests {
 
     /// The new page files draw only with tokens and components: no literal colours. Fails if a `Color(` or `.white` slips in.
     @Test func newFilesHaveNoLiteralColours() throws {
-        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/BeepbarApp")
-        for name in ["WatchlistModel.swift", "WatchlistScreen.swift", "WatchlistAddSheet.swift"] {
+        for name in ["Watchlist/WatchlistModel.swift", "Watchlist/WatchlistScreen.swift", "Watchlist/WatchlistAddSheet.swift"] {
             let text = try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
             for line in text.split(separator: "\n") where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
                 for bad in ["Color(", "Color.white", "Color.black", ".foregroundColor(.", "NSColor("] {

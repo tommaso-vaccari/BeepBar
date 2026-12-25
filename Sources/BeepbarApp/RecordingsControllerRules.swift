@@ -17,13 +17,10 @@ extension RecordingsController {
     /// The kind the student chose last, kept when they turn enhanced audio off.
     nonisolated static let enhancedAudioKindKey = RecordingsKey.enhancedAudioKind
     nonisolated static let studyDeletionPendingKey = RecordingsKey.historyDeletionPending
-    nonisolated static let listingCapacity = 64
     /// A course shown again within this time isn't asked for again unless the user refreshes.
     static let freshness: TimeInterval = 300
 
     nonisolated static let enabledKey = RecordingsKey.enabled
-    /// Set while a listing-cache deletion has not been confirmed; `init` retries it.
-    nonisolated static let listingCacheDeletionPendingKey = RecordingsKey.listingsDeletionPending
     nonisolated static let sessionDeletionPendingKey = RecordingsKey.sessionDeletionPending
     /// The session file is obsolete (turn-off, logout, account change, damage): never read it.
     /// Cleared when its deletion is confirmed (`trackSessionDeletion`) or a new session is saved.
@@ -37,8 +34,6 @@ extension RecordingsController {
     }
     static let acknowledgedKey = RecordingsKey.acknowledged
     static let baselinedKey = RecordingsKey.baselined
-    /// Durable reset tombstone: a failed file removal can never reuse the old namespace.
-    static let historyNamespaceKey = RecordingsKey.historyNamespace
     /// Where the student stopped in each lecture (`RecordingResumePoints`), for one account.
     /// Removed on disconnect, university change and account change.
     nonisolated static let resumePointsKey = RecordingsKey.resume

@@ -80,7 +80,10 @@ struct OpeningProblem: Equatable {
     @Published var lecturePlayer: RecordingPlayerController?
     /// Presentation notification only, including Next from fullscreen.
     @Published var presentedLecture: LectureRoute?
-    var deck = PlayerDeck()
+    var deck = PlayerDeck() {
+        // Replaced, closed or left, however it happened: the live values of the lecture that went stop here.
+        didSet { if let gone = oldValue.recording, gone.id != deck.recording?.id { dropLive(gone) } }
+    }
 
     /// What the window draws of watch progress. Separate from this controller so a tick doesn't
     /// re-evaluate every view observing the controller (see the model's comment).
@@ -434,6 +437,7 @@ struct OpeningProblem: Equatable {
         let identity = RecordingsStudyState.identity(recording)
         guard progressOwner != nil, !watchProgress.pending.contains(identity),
               engine.submit(.recordings(.setDone(lessonID: identity, done, leavesWatchlist: leavesWatchlist))) == .ok else { return false }
+        // The box stays locked until the write has landed, so a second click cannot undo it half way (#208).
         watchProgress.setPending(true, for: identity)
         let history = progressIdentity
         Task { [weak self, engine] in

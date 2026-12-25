@@ -79,8 +79,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
     private(set) var lastRunEndGeneration: UInt64 = 0
     /// «Sincronizza ora» sent to the engine and not yet taken.
     private(set) var pendingManualStarts = 0
-    /// A scheduler callback is waiting for its run and starts the recordings follow-up itself.
-    private var schedulerAwaitsRun = false
     private(set) lazy var backgroundScheduler = BackgroundSyncScheduler { [weak self] in await self?.runAutomatic() ?? .finished }
 #if DEBUG
     private var previewSyncTask: Task<Void, Never>?
@@ -232,8 +230,6 @@ enum MaterialsRunEnd: Equatable, Sendable {
         let lowPowerMode = automaticSyncEnvironment.isLowPowerModeEnabled()
         let floor = lastRunEndGeneration
         let before = engineHost.engine.snapshot().sync.activeOperationID
-        schedulerAwaitsRun = true
-        defer { schedulerAwaitsRun = false }
         guard engineHost.submit(.hostTick) == .ok else { return .finished }
         // A cancelled callback withdraws a tick still reading the network. The wait itself outlives the
         // cancellation, so what follows reads the engine after it has decided.

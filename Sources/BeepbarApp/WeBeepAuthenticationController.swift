@@ -778,6 +778,7 @@ enum AccountState: Equatable {
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         seedRootFromEngine()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
+        engineHost.onRecordingsNeeded = { [weak self] in _ = self?.recordings }
         if !previewing {
             rootFolder.makeDialog()
             engineHost.confirmations.dialog = AgentEnrolmentDialog(
@@ -955,6 +956,7 @@ enum AccountState: Equatable {
         seedRootFromEngine()
         courseFiles.fileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
+        engineHost.onRecordingsNeeded = { [weak self] in _ = self?.recordings }
         if !launching {
             accountState = .connected
             // As the end of the app's launch does.
@@ -1475,7 +1477,8 @@ enum AccountState: Equatable {
             return .mac(store: store, makeBrowser: { WatchlistPreviewBrowser() }) { _, _ in nil }
         }
         #endif
-        // The address in the WeBeep profile, for the Webex sign-in. Never logged.
+        // The address in the WeBeep profile, for the Webex sign-in. Never logged. Unlike 4.0.x, the site's listed
+        // functions are not checked first (they are not known here): a site without this one refuses the request.
         return .mac(store: .standard) { user, token in
             (try? await WeBeepAPIClient(policy: MoodleSite.polimi.serverPolicy).fetchOwnEmail(userID: user, token: token)) ?? nil
         }

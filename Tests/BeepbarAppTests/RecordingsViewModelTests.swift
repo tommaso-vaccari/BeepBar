@@ -165,6 +165,56 @@ import Testing
         #expect(link.commands.count { $0 == .play(lessonID: identity, courseID: 1) } == 1)
     }
 
+    // MARK: A lecture that left the player
+
+    @Test func theLiveValuesGoWithTheLectureWhetherReplacedOrLeft() async {
+        let controller = makeController()
+        ready()
+        let route = LectureRoute(recording: lecture, courseID: 1, owner: 1)
+        controller.playFromLecture(route)
+        playing(.ready)
+        player.tick(at: 1_000)
+        #expect(controller.watchProgress.live[identity] != nil)
+
+        controller.leaveInlineLecture(route)
+        for _ in 0..<100 where controller.watchProgress.live[identity] != nil { await Task.yield() }
+
+        #expect(controller.watchProgress.live[identity] == nil)
+    }
+
+    @Test func aStreamForALectureNotListedYetStartsWhenItsListArrives() {
+        let controller = makeController()
+        ready()
+        link.deliver { $0.listings = [:] }
+        // As after an agent's Play: the engine has the stream, the list is still being read.
+        playing(.ready)
+        #expect(player.plays.isEmpty)
+
+        link.deliver {
+            var listing = CourseRecordings()
+            listing.recordings = [lecture]
+            $0.listings = [key: listing]
+        }
+
+        #expect(player.plays.count == 1)
+        _ = controller
+    }
+
+    // MARK: The menu, with nobody listening (no window opened in this launch)
+
+    @Test func theMenuAsksForTheViewModelOnlyWhenThereIsSomethingToShow() {
+        var snapshot = RecordingsSnapshot()
+        snapshot.isEnabled = true
+        #expect(!EngineHost.menuShows(snapshot))
+        snapshot.access = .needsSignIn
+        #expect(EngineHost.menuShows(snapshot))
+        snapshot.access = .ready
+        snapshot.summaries = [key: CourseWatchSummary(done: 0, total: 1, remainingMinutes: 90, unknownDurationCount: 0)]
+        #expect(EngineHost.menuShows(snapshot))
+        snapshot.isEnabled = false
+        #expect(!EngineHost.menuShows(snapshot))
+    }
+
     // MARK: Turning off
 
     @Test func turningOffReportsTheLecturesPlaceBeforeTheSwitch() {

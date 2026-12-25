@@ -26,8 +26,6 @@ import Foundation
         /// Asked once per site.
         var apiClient: @Sendable (MoodleSite) -> WeBeepAPIClient = { WeBeepAPIClient(policy: $0.serverPolicy) }
         var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
-        /// What a run found linked in the courses (Recordings), with the account it started under.
-        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks], _ accountEpoch: UInt64) async -> Void)?
         /// Replaces the default file store of the course file actions, e.g. with a fake Trash.
         var materialsFileStore: FileStore?
         /// Replaces the sync over the folder, e.g. with a scripted one.
@@ -94,6 +92,9 @@ import Foundation
         didSet { onRecordings?(recordingsSnapshot) }
     }
     private(set) var recordingsSnapshot: RecordingsSnapshot
+    /// Called when a snapshot has something the menu shows and nobody listens yet: the engine reads the lists after
+    /// a sync and at launch by itself, and the menu gets them through the view model, which this lets the app make.
+    var onRecordingsNeeded: (@MainActor () -> Void)?
     /// The last values delivered of the models that are not part of `viewState`.
     private var sync: SyncStatusSnapshot
     private var choices: ChoicesSnapshot
@@ -348,7 +349,8 @@ import Foundation
         }
         if snapshot.recordings != recordingsSnapshot {
             recordingsSnapshot = snapshot.recordings
-            onRecordings?(recordingsSnapshot)
+            if let onRecordings { onRecordings(recordingsSnapshot) }
+            else if Self.menuShows(recordingsSnapshot) { onRecordingsNeeded?() }
         }
         guard !waiters.isEmpty else { return }
         for (id, waiter) in waiters where waiter.isDone(snapshot) {
@@ -401,21 +403,18 @@ import Foundation
         return (needsOnboarding, language)
     }
 
+    nonisolated static func menuShows(_ recordings: RecordingsSnapshot) -> Bool {
+        recordings.isEnabled && (!recordings.summaries.isEmpty || !recordings.added.lessons.isEmpty || recordings.access == .needsSignIn)
+    }
+
     private static func platform(_ dependencies: Dependencies, database: LazySyncDatabase, clients: SiteClients, link: EngineLink) -> EnginePlatform {
         let applicationSupport = dependencies.applicationSupport
         let directory = AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport)
         let services = EngineRootServices(database: database, gate: dependencies.gate)
         let downloader = dependencies.downloader
-        let linkedContent = dependencies.linkedContent
         let runner: @Sendable (MoodleSite) -> any SyncRunner = { site in
             let api = clients.api(site)
-            var found: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
-            if let linkedContent {
-                // Asked when a run starts: what it finds is that account's.
-                let epoch = link.engine?.snapshot().account.accountEpoch ?? 0
-                found = { links in await linkedContent(links, epoch) }
-            }
-            return services.runner(apiClient: api, downloader: downloader(api), linkedContent: found)
+            return services.runner(apiClient: api, downloader: downloader(api))
         }
         return EnginePlatform(
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),

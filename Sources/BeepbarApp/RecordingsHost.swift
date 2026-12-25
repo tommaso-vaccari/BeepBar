@@ -88,6 +88,9 @@ import Foundation
         // Pushed from the main actor (never read from the menu's AppKit callback). Each push is
         // the controller's whole picture, `[:]` included: that one is a reset.
         controller.onWatchSummaryChange = { [weak self] summaries in self?.host.watchSummaries = summaries }
+        // Made after the engine already had something (`onRecordingsNeeded`): that first picture was applied in
+        // `init`, before the line above. Only when there is one, or it would erase the menu's seed.
+        if !controller.watchSummaries.isEmpty { host.watchSummaries = controller.watchSummaries }
         // The panel's Recordings switch and Polimi session (wave 4, issue #347). `@Published`
         // emits before the property changes, so the emitted value is stored, never re-read.
         // Combine delivers on the setter's thread: the controller is `@MainActor`.

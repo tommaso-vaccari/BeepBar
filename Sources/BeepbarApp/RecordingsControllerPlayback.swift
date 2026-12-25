@@ -296,8 +296,15 @@ extension RecordingsController {
             (deck.route, deck.menu, deck.metadata, deck.courseID, deck.requested) = (nil, nil, nil, shown.courseID, identity)
         }
         guard deck.handled?.streamID != shown.streamID || deck.handled?.phase != shown.phase else { return }
+        guard let recording = lesson(identity) else {
+            // Its list is not here yet (an agent's Play): the stream waits for it. An ending needs no lecture.
+            guard shown.phase == .stopped || shown.phase == .browser else { return }
+            deck.handled = (shown.streamID, shown.phase)
+            endOpening(identity)
+            if shown.phase == .browser, let link = shown.browserLink { openURL(link) }
+            return
+        }
         deck.handled = (shown.streamID, shown.phase)
-        guard let recording = lesson(identity) else { return }
         switch shown.phase {
         case .opening:
             openingFailure = nil
@@ -455,6 +462,21 @@ extension RecordingsController {
         if let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) { refreshLiveSummary(for: key) }
     }
 
+    /// The save the lecture's last report started has to land first, or the row would jump back for a moment.
+    func dropLive(_ recording: RecmanRecording) {
+        let identity = RecordingsStudyState.identity(recording)
+        guard watchProgress.live[identity] != nil else { return }
+        Task { [weak self, engine] in
+            await engine.settleRecordings()
+            guard let self, self.deck.recording?.id != recording.id else { return }
+            self.watchProgress.setLive(nil, for: identity)
+            guard let key = RecmanCourseKey(courseCode: recording.courseCode, academicYear: recording.academicYear) else { return }
+            // The saved counts again, then those of whatever else of the course is playing.
+            self.watchProgress.setSummary(self.snapshot.summaries[key], for: key)
+            self.refreshLiveSummary(for: key)
+        }
+    }
+
     private func playerProgress(id: String, position: TimeInterval, duration: TimeInterval?) {
         guard let recording = deck.recording, recording.id == id else { return }
         report(.playing, position: position, duration: duration)
@@ -471,13 +493,10 @@ extension RecordingsController {
             report(.closed, position: checkpoint.position, duration: checkpoint.duration)
             // Until the save lands, the row shows where the student left.
             showLive(recording, position: checkpoint.position, duration: checkpoint.duration)
-            Task { [weak self, engine] in
-                await engine.settleRecordings()
-                guard let self, self.deck.recording?.id != recording.id else { return }
-                self.watchProgress.setLive(nil, for: RecordingsStudyState.identity(recording))
-            }
         case .replaced:
-            // The place went with the Play that replaced it (`start`).
+            // The place went with the Play that replaced it (`start`). An agent's Play replaces the lecture in the
+            // engine before the Mac hears of it: the place kept is then the last periodic one, up to ~30 s behind.
+            // Accepted limit: getting it exactly would need the engine to ask the player before replacing.
             break
         case .failed:
             // `playbackFailed` carries the place: a pause here would count as the student's.

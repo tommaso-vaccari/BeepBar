@@ -7,44 +7,12 @@ import Testing
 /// `Task { @MainActor in … }`. Behaviour tests can't see the check, so the app's code is scanned.
 /// The check is where the damage shows; the throw that causes it is recorded by `ExceptionLog` (#793).
 struct ExecutorCheckGuardTests {
-    /// The uses that remain, by file under `Sources/BeepbarApp`: how many, and why each is still
-    /// there. Lower a count when a use goes away; never add one to silence the compiler.
-    private static let remaining: [String: (uses: Int, reason: String)] = [
-        "Components/ComponentMaterials.swift": (1, "didLiveScroll observer on the main queue: AppKit posts it, so it can follow a wake; to be fixed"),
-        "ShellPreview.swift": (1, "DEBUG `--ui-preview` timer inside a menu's tracking loop, where a hop would wait for the menu to close"),
-        "TourTargets.swift": (3, "TourMarkerView's target and viewDidMoveToWindow, under SwiftUI updates and an AppKit override; to be fixed"),
-    ]
-
-    @Test func appCodeAssumesIsolationOnlyWhereListed() throws {
-        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/BeepbarApp")
-        let files = try #require(FileManager.default.enumerator(atPath: sources.path), "Sources/BeepbarApp not found: the source guard can't run")
-        var scanned = 0
-        var found: [String: Int] = [:]
-        for case let name as String in files where name.hasSuffix(".swift") {
-            scanned += 1
-            let source = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
-            guard source.contains("assumeIsolated") else { continue }
-            let uses = source.split(separator: "\n").reduce(0) { total, line in
-                let code = line.range(of: "//").map { line[..<$0.lowerBound] } ?? line
-                return total + code.components(separatedBy: "assumeIsolated").count - 1
-            }
-            if uses > 0 { found[name] = uses }
-        }
-        #expect(scanned > 100, "the scan sees the app's sources")
-        for name in Set(found.keys).union(Self.remaining.keys).sorted() {
-            let allowed = Self.remaining[name]
-            #expect(found[name, default: 0] == allowed?.uses ?? 0,
-                    "\(name): \(found[name, default: 0]) assumeIsolated, \(allowed?.uses ?? 0) listed (\(allowed?.reason ?? "none allowed")). Hop with Task { @MainActor in … } instead (issues #30, #241)")
-        }
-    }
-
     /// `AppKitMainThread.swift` takes AppKit calls out of the compiler's isolation checking: only
     /// for callbacks AppKit makes on the main thread. A new file needs that review before it is
     /// listed here (#30, #241, #431).
     private static let usesAppKitMainThread: Set<String> = [
         "AppKitMainThread.swift", "BeepbarApp.swift", "LecturePlayer.swift", "LectureScreen.swift",
-        "PlayerZoom.swift", "RecordingPlayerControls.swift",
+        "PlayerZoom.swift", "RecordingPlayerControls.swift", "TourTargets.swift",
     ]
 
     @Test func uncheckedAppKitAccessStaysInTheReviewedFiles() throws {
@@ -65,6 +33,7 @@ struct ExecutorCheckGuardTests {
             "LecturePlayer.swift": ["override func layout(", "override func viewDidMoveToWindow("],
             "LectureScreen.swift": ["override func hitTest("],
             "RecordingPlayerControls.swift": ["override func sendEvent(", "override func performKeyEquivalent("],
+            "TourTargets.swift": ["override func hitTest(", "override func isAccessibilityElement(", "override func viewDidMoveToWindow("],
         ]
         let sources = Dictionary(uniqueKeysWithValues: try Self.appCode())
         for (file, declarations) in callbacks {
@@ -88,13 +57,29 @@ struct ExecutorCheckGuardTests {
         #expect(code.contains("nonisolated static func makeHandler(for modality: KeyboardModality)"))
     }
 
-    /// The same check under other names: none of these has a reason to be in the app.
-    @Test func appCodeNeverAssertsIsolationAtRunTime() throws {
-        for (name, code) in try Self.appCode() {
-            for word in ["preconditionIsolated", "assertIsolated"] {
-                #expect(!code.contains(word), "\(name): \(word) (issues #30, #241)")
-            }
+    /// No exceptions since #767. The other two are the same check under other names.
+    @Test func appCodeNeverAssumesOrAssertsIsolation() throws {
+        let files = try Self.appCode()
+        #expect(files.count > 100, "the scan sees the app's sources")
+        for (name, code) in files {
+            #expect(Self.isolationChecks(in: code) == [], "\(name): hop with Task { @MainActor in … } instead (issues #30, #241, #767)")
         }
+    }
+
+    /// The guard itself: it must see a use that comes back, and not one in a comment.
+    @Test func theIsolationGuardRefusesEveryForm() {
+        let source = """
+            // MainActor.assumeIsolated is only named here
+            observer = { _ in MainActor.assumeIsolated { scroll() } } // trailing comment
+            MainActor.preconditionIsolated()
+            MainActor.assertIsolated()
+            """
+        #expect(Self.isolationChecks(in: Self.withoutComments(source)) == ["assumeIsolated", "preconditionIsolated", "assertIsolated"])
+        #expect(Self.isolationChecks(in: Self.withoutComments("// assumeIsolated")) == [])
+    }
+
+    private static func isolationChecks(in code: String) -> [String] {
+        ["assumeIsolated", "preconditionIsolated", "assertIsolated"].filter { code.contains($0) }
     }
 
     /// The callbacks fixed for #241 and since: without `nonisolated` they compile, and only the
@@ -153,11 +138,14 @@ struct ExecutorCheckGuardTests {
             .appendingPathComponent("Sources/BeepbarApp")
         let files = try #require(FileManager.default.enumerator(atPath: sources.path))
         return try files.compactMap { $0 as? String }.filter { $0.hasSuffix(".swift") }.map { name in
-            let code = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map { line in line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? String(line) }
-                .joined(separator: "\n")
+            let code = Self.withoutComments(try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8))
             return (name, code)
         }
+    }
+
+    private static func withoutComments(_ source: String) -> String {
+        source.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line in line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? String(line) }
+            .joined(separator: "\n")
     }
 }

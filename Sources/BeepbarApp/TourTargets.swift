@@ -21,31 +21,56 @@ nonisolated enum TourTarget: Hashable, Sendable {
     case settingsTheme, settingsPalettes, settingsCourseColours, paletteFirst, paletteThird
 }
 
-@MainActor final class TourTargetRegistry {
+/// Main-thread only, but not `@MainActor` as a whole: the marker views register from an AppKit
+/// override, which must reach the registry without an executor check (#767, see
+/// `AppKitMainThread.swift`). The entries are only touched on the main thread (AppKit callbacks,
+/// SwiftUI updates and the `@MainActor` readers below), and registration stays synchronous, so a
+/// frame read right after a view moves or changes target already sees it.
+final class TourTargetRegistry: @unchecked Sendable {
     static let shared = TourTargetRegistry()
 
     private struct Entry { weak var view: NSView? }
-    private var entries: [TourTarget: [Entry]] = [:]
-    var onGeometryChange: (() -> Void)?
+    nonisolated(unsafe) private var entries: [TourTarget: [Entry]] = [:]
+    nonisolated(unsafe) private var notificationPending = false
+    // Only the main actor sets and calls it; a `@MainActor` stored property would make the initializer main-actor too.
+    nonisolated(unsafe) var onGeometryChange: (@MainActor () -> Void)?
 
-    func geometryChanged() { onGeometryChange?() }
+    @MainActor func geometryChanged() { onGeometryChange?() }
 
-    func register(_ target: TourTarget, _ view: NSView) {
+    nonisolated func register(_ target: TourTarget, _ view: NSView) {
+        assert(Thread.isMainThread)
         var list = entries[target, default: []].filter { $0.view != nil && $0.view !== view }
         list.append(Entry(view: view))
         entries[target] = list
-        geometryChanged()
+        markersChanged()
     }
 
-    func unregister(_ target: TourTarget, _ view: NSView) {
+    nonisolated func unregister(_ target: TourTarget, _ view: NSView) {
+        assert(Thread.isMainThread)
         guard var list = entries[target] else { return }
         list.removeAll { $0.view == nil || $0.view === view }
         entries[target] = list.isEmpty ? nil : list
-        geometryChanged()
+        markersChanged()
+    }
+
+    nonisolated func taggedViews(_ target: TourTarget) -> [NSView] {
+        assert(Thread.isMainThread)
+        return (entries[target] ?? []).compactMap(\.view)
+    }
+
+    /// Only the notification hops (the Tour measures in a later task anyway); one for a whole batch,
+    /// since lazy rows register many markers at once.
+    private nonisolated func markersChanged() {
+        guard !notificationPending else { return }
+        notificationPending = true
+        Task { @MainActor in
+            self.notificationPending = false
+            self.geometryChanged()
+        }
     }
 
     /// The frame, in AppKit screen coordinates, of the topmost visible view tagged `target`.
-    func screenFrame(of target: TourTarget, in window: NSWindow) -> CGRect? {
+    @MainActor func screenFrame(of target: TourTarget, in window: NSWindow) -> CGRect? {
         var best: CGRect?
         for entry in entries[target] ?? [] {
             guard let view = entry.view, view.window === window, window.isVisible,
@@ -61,13 +86,13 @@ nonisolated enum TourTarget: Hashable, Sendable {
     }
 
     /// The overlay can have a different origin from the window frame (title bar, safe area).
-    func overlayFrame(in window: NSWindow) -> CGRect {
+    @MainActor func overlayFrame(in window: NSWindow) -> CGRect {
         let frame = screenFrame(of: .overlay, in: window) ?? window.frame
         return CGRect(x: Self.rounded(frame.minX), y: Self.rounded(frame.minY), width: Self.rounded(frame.width), height: Self.rounded(frame.height))
     }
 
     /// Keep markers from other windows out of the tour. Settings is the only external scene.
-    func frames(in window: NSWindow, settings: NSWindow? = nil) -> [TourTarget: CGRect] {
+    @MainActor func frames(in window: NSWindow, settings: NSWindow? = nil) -> [TourTarget: CGRect] {
         let origin = overlayFrame(in: window)
         var result: [TourTarget: CGRect] = [:]
         for target in entries.keys where target != .overlay {
@@ -79,36 +104,48 @@ nonisolated enum TourTarget: Hashable, Sendable {
     }
 
     /// AppKit screen rectangle to a top-left-origin rectangle relative to `frame`.
-    nonisolated static func local(_ screen: CGRect, in frame: CGRect) -> CGRect {
+    static func local(_ screen: CGRect, in frame: CGRect) -> CGRect {
         // AppKit transforms in a hosted SwiftUI view can differ by floating-point noise between
         // otherwise identical layouts. Quantize below a display pixel to avoid a measurement loop.
         return CGRect(x: rounded(screen.minX - frame.minX), y: rounded(frame.maxY - screen.maxY),
                       width: rounded(screen.width), height: rounded(screen.height))
     }
 
-    nonisolated private static func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
+    private static func rounded(_ value: CGFloat) -> CGFloat { (value * 100).rounded() / 100 }
 }
 
-private final class TourMarkerView: NSView {
-    var target: TourTarget? {
+/// In the main window even with the Tour off, and hit-tested on every mouse event: everything AppKit
+/// calls here is `nonisolated` (#767, `AppKitMainThread.swift`).
+final class TourMarkerView: NSView {
+    nonisolated static var appKitSuperclass: AnyClass { NSView.self }
+
+    private nonisolated let registry: TourTargetRegistry
+
+    /// Written by SwiftUI's updates and read by the AppKit callback, both on the main thread.
+    nonisolated(unsafe) var target: TourTarget? {
         didSet {
-            if oldValue != target, window != nil {
-                if let oldValue { MainActor.assumeIsolated { TourTargetRegistry.shared.unregister(oldValue, self) } }
-                if let target { MainActor.assumeIsolated { TourTargetRegistry.shared.register(target, self) } }
+            if oldValue != target, onMainThread.window != nil {
+                if let oldValue { registry.unregister(oldValue, self) }
+                if let target { registry.register(target, self) }
             }
         }
     }
 
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func isAccessibilityElement() -> Bool { false }
+    init(registry: TourTargetRegistry = .shared) {
+        self.registry = registry
+        super.init(frame: .zero)
+    }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    nonisolated override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    nonisolated override func isAccessibilityElement() -> Bool { false }
+
+    nonisolated override func viewDidMoveToWindow() {
+        AppKitSuper.viewDidMoveToWindow(self, superclass: Self.appKitSuperclass)
         guard let target else { return }
-        MainActor.assumeIsolated {
-            if window != nil { TourTargetRegistry.shared.register(target, self) }
-            else { TourTargetRegistry.shared.unregister(target, self) }
-        }
+        if onMainThread.window != nil { registry.register(target, self) }
+        else { registry.unregister(target, self) }
     }
 }
 

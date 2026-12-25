@@ -33,8 +33,8 @@ if ! grep -qE "^@objc $app\.RecordingPlayerWindow\.init" <<< "$checked"; then
     echo "$0: no check found where one is expected: the scan of $1 is broken" >&2
     exit 1
 fi
-classes='RecordingPlayerWindow|LectureInlineHost|LectureFullscreenOverlay'
-found=$(grep -E "^@objc $app\.($classes)\.|$app\.(LectureInlineEvents|PlayerVideoViews)\.|$app\.RecordingPlayerWindow\.\(?(isOverVideo|handlePointer|takeShortcut)|^@objc $app\.ConfigurationWindowController\.windowShouldClose|$app\.(KeyboardModality|ExceptionLog)\.|AppKitSuper|onMainThread" <<< "$checked" \
+classes='RecordingPlayerWindow|LectureInlineHost|LectureFullscreenOverlay|TourMarkerView'
+found=$(grep -E "^@objc $app\.($classes)\.|$app\.(LectureInlineEvents|PlayerVideoViews)\.|$app\.RecordingPlayerWindow\.\(?(isOverVideo|handlePointer|takeShortcut)|^@objc $app\.ConfigurationWindowController\.windowShouldClose|$app\.(KeyboardModality|ExceptionLog|MaterialsScrollMonitor)\.|AppKitSuper|onMainThread" <<< "$checked" \
     | grep -vE "^@objc $app\.($classes)\.init\(" || true)
 if [[ -n "$found" ]]; then
     echo "Executor checks in AppKit callbacks (#30, #241, #793), see Sources/BeepbarApp/AppKitMainThread.swift:" >&2

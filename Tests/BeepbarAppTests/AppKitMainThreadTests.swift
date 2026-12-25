@@ -41,6 +41,7 @@ struct AppKitMainThreadTests {
             (LectureInlineHost.self, LectureInlineHost.appKitSuperclass,
              [#selector(NSView.layout), #selector(NSView.viewDidMoveToWindow)]),
             (LectureFullscreenOverlay.self, LectureFullscreenOverlay.appKitSuperclass, [#selector(NSView.hitTest(_:))]),
+            (TourMarkerView.self, TourMarkerView.appKitSuperclass, [#selector(NSView.viewDidMoveToWindow)]),
         ]
         for (subclass, literal, selectors): (AnyClass, AnyClass, [Selector]) in overrides {
             #expect(class_getSuperclass(subclass).map(ObjectIdentifier.init) == ObjectIdentifier(literal), "\(subclass)")

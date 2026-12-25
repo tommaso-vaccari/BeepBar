@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- BeepBar uses far less processor, graphics and battery while its window is open and in front: the coloured background looks and moves the same, but no longer makes the app redraw the window.
 - An agent using the command line can ask to enrol you in a course: nothing happens until you confirm in BeepBar. To leave a course, BeepBar only opens the site's page and you click there.
 - The Watchlist shows roughly how much time you still have to watch.
 - With "Allow agents" turned on in Settings (off by default), an AI assistant can use the `beepbar` command to search courses, list and download their material, manage sync and open a lecture in the player.

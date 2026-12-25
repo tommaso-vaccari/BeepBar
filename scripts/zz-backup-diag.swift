@@ -23,19 +23,26 @@ try FileManager.default.createDirectory(at: folder, withIntermediateDirectories:
 DispatchQueue.concurrentPerform(iterations: 16) { worker in
     for round in 0..<600 {
         let file = folder.appendingPathComponent("\(worker)-\(round)")
-        FileManager.default.createFile(atPath: file.path, contents: Data("x".utf8))
+        let temporary = folder.appendingPathComponent("\(worker)-\(round).tmp")
         do {
-            // The test's sequence: excluded, cleared, excluded again.
-            for (step, value) in [("set", true), ("clear", false), ("again", true)] {
-                try set(file, value)
-                let disk = onDisk(file), read = resource(file)
-                if disk != value { tally.add("\(step): disk=\(disk) expected=\(value)") }
-                if read != value {
-                    tally.add("\(step): resource=\(String(describing: read)) disk=\(disk) expected=\(value)")
-                    Thread.sleep(forTimeInterval: 0.2)
-                    tally.add("\(step):   200 ms later resource=\(String(describing: resource(file))) disk=\(onDisk(file))")
-                }
-            }
+            // The product's save: excluded while empty, written, renamed into place.
+            FileManager.default.createFile(atPath: temporary.path, contents: nil)
+            try set(temporary, true)
+            try Data("x".utf8).write(to: temporary)
+            _ = rename(temporary.path, file.path)
+            if !onDisk(file) { tally.add("product save: not on disk") }
+            // As the old test: cleared through the URL API and set again at once.
+            try set(file, false)
+            try set(file, true)
+            if !onDisk(file) { tally.add("api clear, set: not on disk at once") }
+            usleep(100_000)
+            if !onDisk(file) { tally.add("api clear, set: not on disk 100 ms later") }
+            // As the new test: cleared with the system call.
+            removexattr(file.path, attribute, 0)
+            try set(file, true)
+            if !onDisk(file) { tally.add("removexattr, set: not on disk at once") }
+            usleep(100_000)
+            if !onDisk(file) { tally.add("removexattr, set: not on disk 100 ms later") }
         } catch { tally.add("error \(error)") }
         try? FileManager.default.removeItem(at: file)
     }

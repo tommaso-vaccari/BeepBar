@@ -26,6 +26,8 @@
     "enhancedAudio": null,
     "email": null,
     "sessionExpiresAt": null,
-    "canForgetStudyData": false
+    "canForgetStudyData": false,
+    "studyDeletionFailed": false,
+    "sessionDeletionFailed": false
   }
 }

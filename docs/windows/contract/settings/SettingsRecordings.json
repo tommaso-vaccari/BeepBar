@@ -26,6 +26,8 @@
     "enhancedAudio": null,
     "email": "mario.rossi@mail.polimi.it",
     "sessionExpiresAt": "2026-12-23T13:20:00Z",
-    "canForgetStudyData": true
+    "canForgetStudyData": true,
+    "studyDeletionFailed": true,
+    "sessionDeletionFailed": false
   }
 }

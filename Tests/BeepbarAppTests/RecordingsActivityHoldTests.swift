@@ -37,13 +37,14 @@ import Testing
     @Test func droppingTheScheduleDuringTheWaitCancels() async {
         let (blocked, release) = AsyncStream<Void>.makeStream()
         let (started, entered) = AsyncStream<Void>.makeStream()
-        let callback = Task {
+        let callback = Task { [cancels] in
             await SyncRuns.holdForRecordings(drop: false, isRefreshing: true, atMost: .seconds(60),
-                                             cancel: { release.finish() },
+                                             cancel: { cancels.withLock { $0 += 1 }; release.finish() },
                                              finished: { entered.finish(); for await _ in blocked {} })
         }
         for await _ in started {}
         callback.cancel()
         await callback.value
+        #expect(cancels.withLock { $0 } == 1)
     }
 }

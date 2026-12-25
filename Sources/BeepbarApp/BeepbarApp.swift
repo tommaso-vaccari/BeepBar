@@ -384,7 +384,6 @@ final class StatusItemController: NSObject {
     /// `ShellGeometryTests.toolbarKeepsEveryControlAtTheMinimum` pins it on every page. The
     /// height keeps the toolbar, a page's action bar and a few rows of its list (the mockup
     /// sets no minimum).
-    /// `docs/new-ui/screenshots/wave2/NOTES.md` records the same reasoning and the screenshots.
     ///
     /// Both sizes are the whole window: with `.fullSizeContentView` the content view fills the
     /// frame, title bar included (Codex round 2 P2). `BeepbarShellView` gives SwiftUI the height

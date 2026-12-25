@@ -13,15 +13,17 @@ fi
 # Every function that calls into the executor check, by its demangled name.
 checked=$(xcrun otool -tvV "$1" | awk '/^[^ \t0-9].*:$/ { f = $0 }
     /swift_task_isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor|checkIsolated/ { print f }' | xcrun swift-demangle | LC_ALL=C sort -u)
+# The module is `BeepbarApp` in the SwiftPM build and `Beepbar` in the Xcode one.
+app='Beepbar(App)?'
 # The inherited initializers of an AppKit subclass have one, at creation, on the main actor. Finding
 # them proves the list is being read right.
-if ! grep -q '^@objc Beepbar\.RecordingPlayerWindow\.init' <<< "$checked"; then
+if ! grep -qE "^@objc $app\.RecordingPlayerWindow\.init" <<< "$checked"; then
     echo "$0: no check found where one is expected: the scan of $1 is broken" >&2
     exit 1
 fi
 classes='RecordingPlayerWindow|LectureInlineHost|LectureFullscreenOverlay'
-found=$(grep -E "^@objc Beepbar\.($classes)\.|Beepbar\.(LectureInlineEvents|PlayerVideoViews)\.|Beepbar\.RecordingPlayerWindow\.\(?(isOverVideo|handlePointer|takeShortcut)|^@objc Beepbar\.ConfigurationWindowController\.windowShouldClose|AppKitSuper|onMainThread" <<< "$checked" \
-    | grep -vE "^@objc Beepbar\.($classes)\.init\(" || true)
+found=$(grep -E "^@objc $app\.($classes)\.|$app\.(LectureInlineEvents|PlayerVideoViews)\.|$app\.RecordingPlayerWindow\.\(?(isOverVideo|handlePointer|takeShortcut)|^@objc $app\.ConfigurationWindowController\.windowShouldClose|AppKitSuper|onMainThread" <<< "$checked" \
+    | grep -vE "^@objc $app\.($classes)\.init\(" || true)
 if [[ -n "$found" ]]; then
     echo "Executor checks in AppKit callbacks (#30, #241), see Sources/BeepbarApp/AppKitMainThread.swift:" >&2
     printf '%s\n' "$found" | sed 's/^/  /' >&2

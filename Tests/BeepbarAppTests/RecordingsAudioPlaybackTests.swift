@@ -977,7 +977,8 @@ struct AudioSelectorPresentationTests {
     func settleRecordings() async { await last?.value }
 
     private func find(_ playback: inout PlaybackSnapshot) {
-        guard let recording = recordingsSnapshot.listings.values.lazy.compactMap({ $0.recordings?.first { RecordingsStudyState.identity($0) == playback.lessonID } }).first else { return }
+        let lessonID = playback.lessonID
+        guard let recording = recordingsSnapshot.listings.values.lazy.compactMap({ $0.recordings?.first { RecordingsStudyState.identity($0) == lessonID } }).first else { return }
         streamCalls.append("stream \(recording.id)")
         guard var results = streamResults[recording.id], !results.isEmpty, case .success(let stream) = results.removeFirst() else {
             browser(&playback)

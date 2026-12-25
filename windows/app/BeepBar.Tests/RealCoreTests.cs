@@ -62,7 +62,7 @@ public class RealCoreTests
 
             bool Allowed() => engine.Read<SettingsModel>(0, out var settings) == Status.Ok && settings!.AgentAccess;
         }
-        finally { home.Delete(true); }
+        finally { Remove(home); }
     }
 
     /// <summary>The exports of the enrolment question and of the folder of the agents' downloads exist and take what the app sends.</summary>
@@ -91,7 +91,17 @@ public class RealCoreTests
 
             string Folder() => engine.Read<SettingsModel>(0, out var settings) == Status.Ok ? settings!.AgentDownloadsDir : "";
         }
-        finally { home.Delete(true); }
+        finally { Remove(home); }
+    }
+
+    /// <summary><c>beepbar_engine_destroy</c> does not wait for the last work, which can still have the database open, and nothing says when it is over.</summary>
+    private static void Remove(DirectoryInfo home)
+    {
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            try { home.Delete(true); return true; }
+            catch (IOException) { return false; }
+        }, TimeSpan.FromSeconds(30)), $"{home.FullName} is still in use");
     }
 
     /// <summary>The Core refuses a read from inside its callback.</summary>

@@ -29,7 +29,7 @@ jobs:
     outputs:
       windows: ${{ steps.filter.outputs.windows }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
         id: filter
         with:
@@ -67,8 +67,8 @@ jobs:
       # One value for the installed toolchain and the cache key: a bump cannot reuse an old .build.
       SWIFT_VERSION: '6.2.1'
     steps:
-      - uses: actions/checkout@v6
-      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+      - uses: actions/checkout@v7
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
           swift-version: swift-${{ env.SWIFT_VERSION }}-release
           swift-build: ${{ env.SWIFT_VERSION }}-RELEASE
@@ -88,7 +88,7 @@ jobs:
           "prefix=$prefix", "key=$prefix$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
       - name: Restore the latest build products
         id: restore
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: |
             .build
@@ -120,7 +120,7 @@ jobs:
       # shared ones out of the repository's 10 GB.
       - name: Save the build products
         if: github.event_name != 'pull_request' && steps.restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: |
             .build
@@ -139,8 +139,8 @@ jobs:
     # and publishing.
     runs-on: windows-11-arm
     steps:
-      - uses: actions/checkout@v6
-      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+      - uses: actions/checkout@v7
+      - uses: compnerd/gha-setup-swift@9ff1ee4c44888c5817fc14d1b257ac8cabb4935f # v0.5.1
         with:
           swift-version: swift-6.2.1-release
           swift-build: 6.2.1-RELEASE

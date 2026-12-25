@@ -28,7 +28,7 @@ jobs:
       production: ${{ steps.filter.outputs.production }}
       probes: ${{ steps.filter.outputs.probes }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 2 || 1 }}
       # Every pull request, text-only ones included: links, the index, and the privacy notice rules
@@ -106,14 +106,14 @@ jobs:
       group: ${{ github.workflow }}-test-${{ github.head_ref || github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Verify toolchain
         id: toolchain
         run: |
           bash scripts/checks/check-toolchain.sh
           echo "fingerprint=$( { xcodebuild -version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - name: Cache package dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             .build/artifacts
@@ -145,7 +145,7 @@ jobs:
     outputs:
       artifact: ${{ steps.key.outputs.artifact }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Verify toolchain
         id: key
         run: |
@@ -176,7 +176,7 @@ jobs:
         id: download
         if: steps.previous.outputs.run
         continue-on-error: true
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ${{ steps.key.outputs.artifact }}
           run-id: ${{ steps.previous.outputs.run }}
@@ -190,7 +190,7 @@ jobs:
           rm build.tar.zst
       - name: Restore the latest build products
         if: steps.unpack.outputs.ok != 'true'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: .build
           key: ${{ steps.key.outputs.key }}
@@ -227,7 +227,7 @@ jobs:
           if-no-files-found: error
       - name: Save the build products
         if: github.event_name != 'pull_request'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: .build
           key: ${{ steps.key.outputs.key }}
@@ -245,9 +245,9 @@ jobs:
       matrix:
         pass: [parallel, serial]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: Download the build products
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.artifact }}
       - name: Unpack the build products
@@ -282,7 +282,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # Changelog release gate (issue #210), first so a bad changelog fails before the build.

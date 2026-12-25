@@ -12,15 +12,18 @@ import os
 /// Strict, finite workloads: a typo must not silently turn a large-corpus measurement into a
 /// smaller one. This constructor is available to tests; the alternate entry point is opt-in.
 struct UIFixtureScenario: Equatable {
-    static let names = ["launch-cold", "launch-warm", "launch-offline", "courses-100", "courses-500", "reopen-sync", "activity-1000", "activity-15000", "recordings-1000", "recordings-5000", "progress-burst", "memory-cycles", "idle", "profile-session"]
+    static let names = ["launch-cold", "launch-warm", "launch-offline", "courses-100", "courses-500", "reopen-sync", "activity-1000", "activity-15000", "recordings-1000", "recordings-5000", "progress-burst", "memory-cycles", "idle", "profile-session", "home-return"]
     let name: String
     let report: URL
     var courseCount: Int { name == "courses-500" ? 500 : 100 }
     var activityCount: Int { name == "activity-15000" ? 15_000 : name == "activity-1000" ? 1_000 : 0 }
-    var recordingsCount: Int { name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : name == "profile-session" ? 300 : 0 }
+    var recordingsCount: Int { name == "home-return" ? Self.setting("BEEPBAR_UI_HOME_LESSONS", 60) : name == "recordings-5000" ? 5_000 : name == "recordings-1000" ? 1_000 : name == "profile-session" ? 300 : 0 }
     /// `profile-session` (scripts/profile-app.py) enables several courses so Home, the sidebar
     /// and course pages have real synced content to build; every other scenario enables one.
-    var enabledScopeCount: Int { name == "profile-session" ? 8 : 1 }
+    var enabledScopeCount: Int { name == "home-return" ? Self.setting("BEEPBAR_UI_HOME_COURSES", 6) : name == "profile-session" ? 8 : 1 }
+    private static func setting(_ key: String, _ fallback: Int) -> Int {
+        ProcessInfo.processInfo.environment[key].flatMap(Int.init) ?? fallback
+    }
     var cycles: Int { name == "memory-cycles" ? 10 : ["launch-warm", "reopen-sync"].contains(name) ? 2 : 1 }
     var idleSeconds: Int { name == "idle" ? 1_800 : 0 }
     var page: ShellPage { activityCount > 0 ? .news : recordingsCount > 0 ? .watchlist : .home }
@@ -430,7 +433,96 @@ struct UIFixtureCycle: Codable {
     let resourcesAfterClose: UIFixtureResources
 }
 
+/// One way of arriving on Home, and what each arrival cost.
+struct UIHomeReturnVariant: Encodable {
+    let name: String
+    let from: ShellPage
+    let omitted: Set<HomeProbe.Part>
+    /// Per arrival: the longest stretch the main thread did not go back to waiting, and all of them.
+    private(set) var longestBlockMilliseconds: [Double] = []
+    private(set) var busyMilliseconds: [Double] = []
+    private(set) var probes: [String: HomeProbe.Total] = [:]
+
+    private enum CodingKeys: String, CodingKey { case name, longestBlockMilliseconds, busyMilliseconds, probes }
+
+    init(name: String, from: ShellPage, omitted: Set<HomeProbe.Part>) {
+        self.name = name; self.from = from; self.omitted = omitted
+    }
+
+    mutating func add(_ meter: UIRunLoopMeter, _ totals: [String: HomeProbe.Total]) {
+        longestBlockMilliseconds.append(meter.longest)
+        busyMilliseconds.append(meter.busy)
+        for (key, value) in totals {
+            probes[key, default: .init()].count += value.count
+            probes[key, default: .init()].milliseconds += value.milliseconds
+        }
+    }
+
+    var summary: String {
+        func spread(_ values: [Double]) -> String {
+            let sorted = values.sorted()
+            guard !sorted.isEmpty else { return "-" }
+            return String(format: "%.0f [%.0f-%.0f]", sorted[sorted.count / 2], sorted[0], sorted[sorted.count - 1])
+        }
+        let arrivals = Double(max(1, longestBlockMilliseconds.count))
+        let parts = probes.sorted { $0.key < $1.key }.map {
+            String(format: "%@ %.1fx %.1fms", $0.key, Double($0.value.count) / arrivals, $0.value.milliseconds / arrivals)
+        }.joined(separator: ", ")
+        return "\(name): longest block ms \(spread(longestBlockMilliseconds)), busy ms \(spread(busyMilliseconds)); per arrival: \(parts)"
+    }
+}
+
+/// The main thread's busy stretches, from run-loop observers: the last one of a turn runs after
+/// Core Animation's commit (SwiftUI updates there), so a stretch includes layout and drawing.
+/// Touched on the main thread only; `nonisolated`, so the observer blocks carry no executor check (#793).
+nonisolated final class UIRunLoopMeter: @unchecked Sendable {
+    private(set) var longest = 0.0
+    private(set) var busy = 0.0
+    private var mark: UInt64 = 0
+    private var signpost: (name: StaticString, state: OSSignpostIntervalState)?
+    private var observers: [CFRunLoopObserver] = []
+
+    func start(signpost name: StaticString?) {
+        if let name { signpost = (name, PerformanceTrace.shared.begin(name, category: .ui)) }
+        mark = DispatchTime.now().uptimeNanoseconds
+        observe([.afterWaiting], order: CFIndex.min) { meter, _ in meter.mark = DispatchTime.now().uptimeNanoseconds }
+        observe([.beforeTimers, .beforeWaiting], order: CFIndex.max) { meter, activity in meter.close(sleeping: activity == .beforeWaiting) }
+    }
+
+    func stop() {
+        endSignpost()
+        for observer in observers { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
+        observers = []
+    }
+
+    private func observe(_ activities: CFRunLoopActivity, order: CFIndex, _ body: @escaping @Sendable (UIRunLoopMeter, CFRunLoopActivity) -> Void) {
+        let observer = CFRunLoopObserverCreateWithHandler(kCFAllocatorDefault, activities.rawValue, true, order) { [weak self] _, activity in
+            if let self { body(self, activity) }
+        }
+        guard let observer else { return }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+        observers.append(observer)
+    }
+
+    private func close(sleeping: Bool) {
+        guard mark != 0 else { return }
+        let now = DispatchTime.now().uptimeNanoseconds
+        let milliseconds = Double(now - mark) / 1_000_000
+        longest = max(longest, milliseconds)
+        busy += milliseconds
+        mark = sleeping ? 0 : now
+        if sleeping { endSignpost() }
+    }
+
+    private func endSignpost() {
+        guard let signpost else { return }
+        PerformanceTrace.shared.end(signpost.name, category: .ui, state: signpost.state)
+        self.signpost = nil
+    }
+}
+
 struct UIFixtureReport: Encodable {
+    var homeReturn: [UIHomeReturnVariant]? = nil
     let schemaVersion = 1
     let scenario: String
     let valid: Bool
@@ -499,9 +591,11 @@ struct UIFixtureReport: Encodable {
     private func signalReady() {
         // profile-session waits for the key window only: the v4 shell no longer reports the
         // `.courses` content marker, and a missing marker must not abort a profile.
-        guard keyMilliseconds != nil, scenario.name == "profile-session" || contentMilliseconds[scenario.requiredContent.rawValue] != nil else { return }
+        guard keyMilliseconds != nil, ["profile-session", "home-return"].contains(scenario.name) || contentMilliseconds[scenario.requiredContent.rawValue] != nil else { return }
         ready?.resume(); ready = nil
     }
+
+    private var homeReturn: [UIHomeReturnVariant]?
 
     private func open(_ fixture: UIFixture) async throws {
         generation += 1
@@ -697,6 +791,46 @@ struct UIFixtureReport: Encodable {
         router.go(.home); try await pause(500)
     }
 
+    /// Times the return to Home (#529). Every variant runs once per round, so drift over the run
+    /// spreads over all of them; each leaves one part of Home out (`HomeProbe.Part`), and
+    /// «empty-page» draws no Home at all, which is what leaving the course costs by itself. The
+    /// sleeps let a page settle before and after: this is the DEBUG harness, not a test.
+    private func runHomeReturn() async throws -> [UIHomeReturnVariant] {
+        guard let router, let fixture else { throw UIFixtureError.missingContent }
+        func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+        try seedCourseFiles(fixture)
+        // Warm up: the lesson lists and the file listings arrive on the first visits.
+        for page in [ShellPage.course(1), .home, .course(1), .home] { router.go(page); try await pause(2_000) }
+        var variants = [
+            UIHomeReturnVariant(name: "course-to-home", from: .course(1), omitted: []),
+            UIHomeReturnVariant(name: "watchlist-to-home", from: .watchlist, omitted: []),
+            UIHomeReturnVariant(name: "empty-page", from: .course(1), omitted: [.home]),
+            UIHomeReturnVariant(name: "no-cards", from: .course(1), omitted: [.cards]),
+            UIHomeReturnVariant(name: "no-lessons-pane", from: .course(1), omitted: [.lessons]),
+            UIHomeReturnVariant(name: "no-files-pane", from: .course(1), omitted: [.files]),
+            UIHomeReturnVariant(name: "no-entrance", from: .course(1), omitted: [.entrance]),
+        ]
+        let rounds = ProcessInfo.processInfo.environment["BEEPBAR_UI_HOME_ROUNDS"].flatMap(Int.init) ?? 8
+        for _ in 0..<rounds {
+            for index in variants.indices {
+                router.go(variants[index].from); try await pause(900)
+                HomeProbe.omitted = variants[index].omitted
+                HomeProbe.totals = [:]
+                let meter = UIRunLoopMeter()
+                // `ui.profile.*`: under Instruments the samples of this interval are ranked apart.
+                meter.start(signpost: index == 0 ? "ui.profile.homeReturnBlock" : nil)
+                router.go(.home)
+                try await pause(900)
+                meter.stop()
+                variants[index].add(meter, HomeProbe.totals)
+                HomeProbe.omitted = []
+            }
+        }
+        for variant in variants { print(variant.summary) }
+        fflush(stdout)
+        return variants
+    }
+
     private func seedCourseFiles(_ fixture: UIFixture) throws {
         let manager = FileManager.default
         let base = fixture.root.appending(path: "Synthetic course", directoryHint: .isDirectory)
@@ -770,6 +904,7 @@ struct UIFixtureReport: Encodable {
                 try await open(fixture)
                 PerformanceTrace.shared.end("ui.profile.launchHome", category: .ui, state: launchTrace)
                 if scenario.name == "profile-session" { try await runProfileSession() }
+                if scenario.name == "home-return" { homeReturn = try await runHomeReturn() }
                 if scenario.activityCount > 0, ProcessInfo.processInfo.environment["BEEPBAR_UI_SCROLL_ALL"] == "1", let view = window?.contentView {
                     let measurement = UIFixtureScroll()
                     scrollMeasurement = measurement
@@ -798,7 +933,7 @@ struct UIFixtureReport: Encodable {
                 idleRequests = UIFixtureProtocol.accounts.withLock { ($0[fixture.token]?.requests ?? 0) - requestsBefore }
             }
         } catch { failure = error }
-        let report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
+        var report = UIFixtureReport(scenario: scenario.name, valid: failure == nil && cycles.count == scenario.cycles, error: failure.map { String(describing: $0) }, courseCount: scenario.courseCount, activityCount: scenario.activityCount, recordingsCount: scenario.recordingsCount, fixtureSetupMilliseconds: setupMilliseconds, iconConstructionMilliseconds: iconMilliseconds, cycles: cycles, scrollWorkMilliseconds: scrollMeasurement?.workMilliseconds, scrollDeliveryMilliseconds: scrollMeasurement?.deliveryMilliseconds, idleSeconds: scenario.idleSeconds, idleBefore: idleBefore, idleAfter: idleAfter, fixtureRequestsDuringIdle: idleRequests, limitations: [
             "Synthetic controller DI startup; production credential/bootstrap/migration and process-loader latency are not measured.",
             "Content is SwiftUI onAppear of populated data; not compositor presentation. Key window latency is separate.",
             "Fixtures seed known courses online before offline refresh; this does not prove persisted course restoration at offline app launch (D10).",
@@ -808,6 +943,7 @@ struct UIFixtureReport: Encodable {
             "Real scheduler, notifications, login-at-launch and Sparkle are absent. Idle measures the isolated closed-window baseline, not due production checks.",
             "Five samples produce a maximum labeled p95; no reliable tail claim. Main-thread occupancy requires a Time Profiler trace."
         ])
+        report.homeReturn = homeReturn
         do {
             let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             try encoder.encode(report).write(to: scenario.report, options: .withoutOverwriting)

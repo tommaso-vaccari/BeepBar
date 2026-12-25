@@ -488,7 +488,7 @@ struct EntranceModifier: ViewModifier {
             .onAppear {
                 guard !shown else { return }
                 let fresh = !pageOnly || born.map { Date().timeIntervalSince($0) < Self.pageWindow } ?? true
-                if reduceMotion || !fresh {
+                if reduceMotion || !fresh || HomeProbe.omits(.entrance) {
                     shown = true
                 } else {
                     withAnimation(spring ? BeepbarStyle.Motion.spring(duration, delay: delay) : BeepbarStyle.Motion.ease(duration, delay: delay)) { shown = true }

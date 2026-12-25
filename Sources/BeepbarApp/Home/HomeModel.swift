@@ -293,6 +293,19 @@ nonisolated struct HomeModel: Equatable {
             fileRows: shownFiles, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completed, otherFileRows: otherFiles, isSearching: !needle.isEmpty, matchingNewFilesTotal: newFiles.count)
     }
 
+#if DEBUG
+    /// The model with the parts `HomeProbe` leaves out emptied, for the `home-return` measurement.
+    @MainActor func omittingProbedParts() -> HomeModel {
+        guard !HomeProbe.omitted.isEmpty else { return self }
+        let noLessons = HomeProbe.omits(.lessons), noFiles = HomeProbe.omits(.files)
+        return HomeModel(
+            cards: HomeProbe.omits(.cards) ? [] : cards, toWatchTotal: toWatchTotal, hoursTotal: hoursTotal,
+            lessonRows: noLessons ? [] : lessonRows, moreLessons: noLessons ? 0 : moreLessons,
+            fileRows: noFiles ? [] : fileRows, newFilesTotal: newFilesTotal, toResolve: toResolve, completedLessonIDs: completedLessonIDs,
+            otherFileRows: noFiles ? [] : otherFileRows, isSearching: isSearching, matchingNewFilesTotal: matchingNewFilesTotal)
+    }
+#endif
+
     func lessonsEmptyNote(isWeek: Bool) -> String {
         if cards.contains(where: { $0.lessonsState == .failed }) {
             return tr("Le lezioni non sono aggiornate.", "Lessons are not up to date.")

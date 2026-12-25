@@ -430,11 +430,16 @@ private struct HomeContent: View {
     }
 
     private func makeModel() -> Presentation {
-        let signpost = PerformanceTrace.shared.begin("home.makeModel", category: .ui)
-        defer { PerformanceTrace.shared.end("home.makeModel", category: .ui, state: signpost) }
-        let inputs = source.courses()
+        HomeProbe.measure("home.makeModel") { buildModel() }
+    }
+
+    private func buildModel() -> Presentation {
+        let inputs = HomeProbe.measure("home.courses") { source.courses() }
         let lessonsByCourse = Dictionary(inputs.map { ($0.link.id, $0.lessons) }, uniquingKeysWith: { first, _ in first })
-        let base = HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query)
+        var base = HomeProbe.measure("home.model") { HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query) }
+#if DEBUG
+        base = base.omittingProbedParts()
+#endif
         // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.
         guard layout == .settimana else { return Presentation(model: base, lessonsByCourse: lessonsByCourse) }
         let context = layoutContext
@@ -469,6 +474,7 @@ private struct HomeContent: View {
     }
 
     var body: some View {
+        let _ = HomeProbe.count("home.body")
         let presentation = pagePresentation
         let model = presentation.model
         let courses = coursesPane(presentation)
@@ -963,6 +969,7 @@ private struct HomeCardView: View {
     @State private var headerPressed = false
 
     var body: some View {
+        let _ = HomeProbe.count("home.cardBody")
         let hue = CoursePalette.hues[card.link.hueIndex]
         let wash = hue.tileWash(for: scheme)
         let shape = RoundedRectangle(cornerRadius: ComponentMetrics.card.radius, style: .continuous)

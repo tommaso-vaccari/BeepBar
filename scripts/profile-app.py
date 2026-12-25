@@ -101,17 +101,18 @@ def fixture_executable(app):
     return executable
 
 
-def record(executable, scenario, destination, fixture_parent, time_limit, template=DEFAULT_TEMPLATE):
+def record(executable, scenario, destination, fixture_parent, time_limit, template=DEFAULT_TEMPLATE,
+           fixture_scenario="profile-session", environment=None):
     """One xctrace run of the fixture; returns (trace path, harness report dict or None, notes)."""
     destination.mkdir(parents=True, exist_ok=False)
     trace = destination / "run.trace"
     report = destination / "harness-report.json"
-    environment = dict(SCENARIOS[scenario], BEEPBAR_UI_FIXTURE_TEMP_ROOT=str(fixture_parent))
+    environment = dict(SCENARIOS[scenario] if environment is None else environment, BEEPBAR_UI_FIXTURE_TEMP_ROOT=str(fixture_parent))
     command = ["xcrun", "xctrace", "record", "--template", template] + INSTRUMENTS + [
         "--output", str(trace), "--time-limit", "%ds" % time_limit, "--target-stdout", str(destination / "stdout.log")]
     for key, value in environment.items():
         command += ["--env", "%s=%s" % (key, value)]
-    command += ["--launch", "--", str(executable), "--scenario", "profile-session", "--report", str(report)]
+    command += ["--launch", "--", str(executable), "--scenario", fixture_scenario, "--report", str(report)]
     started = time.time()
     result = subprocess.run(command, capture_output=True, text=True, timeout=time_limit + 120)
     (destination / "xctrace.log").write_text(result.stdout + result.stderr)

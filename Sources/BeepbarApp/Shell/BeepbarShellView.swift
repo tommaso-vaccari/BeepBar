@@ -342,7 +342,14 @@ struct BeepbarShellView: View {
 
     @ViewBuilder private var pageContent: some View {
         switch shownPage {
-        case .home: HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+        case .home:
+#if DEBUG
+            if HomeProbe.omits(.home) { Color.clear } else {
+                HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+            }
+#else
+            HomeScreen(authentication: authentication, open: open, addLesson: { router.addingWebexLesson = true })
+#endif
         case .watchlist: WatchlistScreen(authentication: authentication, recordings: recordings, addLesson: { router.addingWebexLesson = true })
         case .news: NewsScreen(authentication: authentication, router: router)
                 .pageEntrance(duration: BeepbarStyle.Motion.pageDuration)

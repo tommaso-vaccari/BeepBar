@@ -61,3 +61,51 @@ extension View {
     static var hit: ((String) -> Void)?
 }
 #endif
+
+/// Measures what rebuilding Home costs on the way back to it (#529): the `home-return` scenario of
+/// the isolated fixture (`scripts/home-return.py`) reads these totals and leaves one part of the
+/// page out at a time. Release builds only run the closure: nothing is timed, counted or left out.
+@MainActor enum HomeProbe {
+    /// A part the harness can leave out, so its cost is the difference from the whole page.
+    enum Part: Hashable { case home, cards, lessons, files, entrance }
+
+#if DEBUG
+    struct Total: Encodable, Equatable {
+        var count = 0
+        var milliseconds = 0.0
+    }
+    /// Set only by the harness.
+    static var omitted: Set<Part> = []
+    static var totals: [String: Total] = [:]
+#endif
+
+    static func omits(_ part: Part) -> Bool {
+#if DEBUG
+        omitted.contains(part)
+#else
+        false
+#endif
+    }
+
+    static func measure<T>(_ name: StaticString, _ body: () -> T) -> T {
+#if DEBUG
+        let signpost = PerformanceTrace.shared.begin(name, category: .ui)
+        let start = DispatchTime.now().uptimeNanoseconds
+        let value = body()
+        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+        PerformanceTrace.shared.end(name, category: .ui, state: signpost)
+        totals["\(name)", default: Total()].count += 1
+        totals["\(name)", default: Total()].milliseconds += elapsed
+        return value
+#else
+        body()
+#endif
+    }
+
+    /// One more evaluation of a view's body.
+    static func count(_ name: StaticString) {
+#if DEBUG
+        totals["\(name)", default: Total()].count += 1
+#endif
+    }
+}

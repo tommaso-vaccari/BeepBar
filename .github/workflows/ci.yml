@@ -210,6 +210,11 @@ jobs:
           python3 scripts/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build
+      - name: TEMPORARY Xcode Release build (remove before merge)
+        shell: bash
+        run: |
+          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcode.log
+          bash scripts/check-warnings.sh xcode.log
       # Nothing else compiles them, so a moved source would break them unnoticed.
       - name: Type-check the Recordings probes
         if: needs.changes.outputs.probes == 'true'

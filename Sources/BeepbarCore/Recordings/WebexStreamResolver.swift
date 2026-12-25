@@ -279,7 +279,9 @@ public enum WebexTransportError: Error, Equatable {
 /// resolver forgets a page the API refuses and asks the loader once more (`stream(player:...)`).
 @PageActor public final class WebexPlaybackPageMemory {
     public static let capacity = 16
-    public static let defaultTimeToLive: TimeInterval = 30 * 60
+    /// `nonisolated`: an immutable constant used as `init`'s default, which the Recordings probes'
+    /// type-check evaluates outside the actor and warns about (#431).
+    public nonisolated static let defaultTimeToLive: TimeInterval = 30 * 60
     private var entries: [URL: (page: WebexPlaybackPage, at: Date)] = [:]
     private let timeToLive: TimeInterval
     private let now: @PageActor () -> Date

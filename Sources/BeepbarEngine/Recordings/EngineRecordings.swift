@@ -97,6 +97,8 @@ struct RecordingsRuntime {
     var sessionEnd: Task<Void, Never>?
     /// The open browser has the candidate's cookies and nothing has proved them yet.
     var browserHasCandidate = false
+    /// The bookmarks taken off last, by identity. Forgotten with the account.
+    var unbookmarked: [String: RecordingsStudyState.Bookmark] = [:]
     /// By lesson, what the last tick replaced.
     var undos: [String: TickUndo] = [:]
     /// Refreshes of that kind in a row that Polimi did not answer.
@@ -129,6 +131,7 @@ extension BeepbarEngine {
             state.recordings.historyID = recordingsRuntime.historyID
             state.recordings.isRefreshingAfterSync = !recordingsRuntime.synced.isEmpty || recordingsRuntime.isCheckingNetwork
             state.recordings.canForgetStudyData = knownRecordingsOwner != nil
+            state.recordings.ownerUserID = knownRecordingsOwner
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
@@ -180,6 +183,7 @@ extension BeepbarEngine {
         recordingsRuntime.cacheLoaded = false
         recordingsRuntime.sessionChecked = false
         recordingsRuntime.undos = [:]
+        recordingsRuntime.unbookmarked = [:]
         recordingsRuntime.candidate = nil // cookies do not outlive the identity
     }
 
@@ -258,6 +262,16 @@ extension BeepbarEngine {
         await settleRecordings()
     }
 
+    /// Returns once the history writes accepted so far have landed, or failed. A screen that disables a tick while
+    /// it is saved waits for this, and not for `settleRecordings`: a list being read can take a minute (#488).
+    public func settleRecordingWrites() async {
+        var last: Task<Void, Never>?
+        while let write = recordingsRuntime.writes, write != last {
+            await write.value
+            last = write
+        }
+    }
+
     /// Returns when nothing asked for so far is going on any more.
     func settleRecordings() async {
         await recordingsRuntime.followUp?.value
@@ -309,7 +323,15 @@ extension BeepbarEngine {
         }
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         forgetAddedProgress(owner: owner)
+        // Counts already saved under another account's name are not this one's to remove (4.0.x `notOwnedBy`): the
+        // newcomer's stay, also when what goes is the session the account before left.
+        var others: SettingValue?
+        if let owner, case .data(let data)? = platform.settings.value(RecordingsKey.summaries),
+           let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data), saved.owner != owner {
+            others = .data(data)
+        }
         forgetHistory(keepsPlaces: keepsPlaces)
+        if let others { platform.settings.set(others, for: RecordingsKey.summaries) }
         discardRecordingsSession()
     }
 
@@ -497,6 +519,7 @@ extension BeepbarEngine {
         switch command {
         case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion, .cancelSyncRefresh: break
         case .undoDone(let id): return undoDone(id)
+        case .setDestination(let destination): return changeStudy { $0.destination = destination }
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
         case .signIn: return beginRecordingsSignIn()
@@ -510,7 +533,7 @@ extension BeepbarEngine {
         case .setDone(let id, let done, let leaves): return setDone(id, done, leavesWatchlist: leaves)
         case .setAllDone(let id, let done): return setAllDone(courseID: id, done)
         case .setWatchlisted(let id, let courseID, let on): return setWatchlisted(id, courseID: courseID, on)
-        case .addLesson(let link, let title, let courseID): return addLesson(link: link, title: title, courseID: courseID)
+        case .addLesson(let link, let title, let courseID, let id): return addLesson(link: link, title: title, courseID: courseID, id: id)
         case .deleteLesson(let id):
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
             if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
@@ -542,7 +565,7 @@ extension BeepbarEngine {
         case .showAccount, .setEmail: return current.recordings.access == .off ? .state : nil
         default: break
         }
-        guard case .addLesson(let link, let title, let courseID) = command else { return nil }
+        guard case .addLesson(let link, let title, let courseID, _) = command else { return nil }
         if let courseID, !current.courses.courses.contains(where: { $0.id == courseID }) { return .notFound }
         var added = current.recordings.added
         do { _ = try added.add(link: link, title: title, courseName: "", courseID: courseID) }
@@ -1451,19 +1474,27 @@ extension BeepbarEngine {
             lesson.isWatchlisted = on
             return changeAdded { $0.replace(lesson) }
         }
-        guard on else { return changeStudy { $0.bookmarks.removeAll { $0.id == identity } } }
-        guard let recording = state.recordings.recording(identity) else { return .rejected(.notFound) }
-        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? recording.courseCode
-        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(.init(recording: recording, courseName: name)) } }
+        guard on else {
+            // Kept for an «Annulla»: a lesson the archive no longer lists is known only by its bookmark.
+            if let removed = state.recordings.study.bookmarks.first(where: { $0.id == identity }) {
+                if recordingsRuntime.unbookmarked.count >= 20 { recordingsRuntime.unbookmarked = [:] }
+                recordingsRuntime.unbookmarked[identity] = removed
+            }
+            return changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+        }
+        let removed = recordingsRuntime.unbookmarked[identity]
+        guard let recording = state.recordings.recording(identity) ?? removed?.recording else { return .rejected(.notFound) }
+        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? removed?.courseName ?? recording.courseCode
+        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(removed ?? .init(recording: recording, courseName: name)) } }
     }
 
-    private func addLesson(link: String, title: String, courseID: Int64?) -> CourseOutcome {
+    private func addLesson(link: String, title: String, courseID: Int64?, id: String?) -> CourseOutcome {
         let course = courseRuntime.list.first { $0.id == courseID }
         if courseID != nil, course == nil { return .rejected(.notFound) }
         var updated = state.recordings.added
         let now = platform.clock.now()
         let lesson: ManualWebexLesson
-        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now) }
+        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now, id: id) }
         catch ManualWebexLessons.AddError.duplicate { return .rejected(.busy) }
         catch { return .rejected(.invalidArgument) }
         let outcome = changeAdded { $0 = updated }

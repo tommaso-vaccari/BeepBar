@@ -535,6 +535,13 @@ struct EngineRecordingsTests {
             _ = try await playing("a", setup, engine, recorder)
             _ = try await playing("b", setup, engine, recorder)
             #expect(setup.archive.seen.filter { $0.hasPrefix("stream") || $0.hasPrefix("recover") } == ["stream a", "recover a with email", "stream b with email"])
+            // The Play log says how the session was found and where the address came from, never the address.
+            var starts: [String] = []
+            for await message in setup.install.fakes.log.messages where message.hasPrefix("play: start") {
+                starts.append(message)
+                if starts.count == 2 { break }
+            }
+            #expect(starts == ["play: start session=cold email=none", "play: start session=cold email=profile"])
         }
     }
 
@@ -1174,6 +1181,7 @@ struct EngineRecordingsTests {
             var nothing = RecordingsSnapshot()
             nothing.canForgetStudyData = true // the Watchlist is still there
             nothing.historyID = engine.snapshot().recordings.historyID // the history was replaced
+            nothing.ownerUserID = 1 // the account is still signed in
             #expect(engine.snapshot().recordings == nothing)
             #expect(setup.session.value == nil && setup.listings.value == nil)
             #expect(engine.submit(.recordings(.signIn)) == .ok)

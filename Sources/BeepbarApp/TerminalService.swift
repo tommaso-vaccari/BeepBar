@@ -131,20 +131,11 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         return TerminalResponse(exitCode: response.exitCode, json: response.json)
     }
 
-    /// The Mac plays through `RecordingsController` until playback moves to the engine. Then
-    /// this goes, for `engine.agentPlayer(show:)`.
+    /// The engine plays; creating the controller is what draws its playback, then the window comes forward.
     private var agentPlayer: AgentCLIPlayer {
-        { [weak self] id, at, accountEpoch in
-            guard let self else { throw AgentCLIError.notReady }
-            return try await self.play(id, at: at, accountEpoch: accountEpoch)
+        host.engineHost.engine.agentPlayer { [weak self] in
+            Task { @MainActor [weak self] in self?.host.recordings.showAgentPlayback() }
         }
-    }
-
-    private func play(_ id: String, at: TimeInterval?, accountEpoch: UInt64) throws -> AgentCLIPlayedRecording {
-        guard !host.menuQuitDrained, host.engineHost.engine.snapshot().account.accountEpoch == accountEpoch else {
-            throw AgentCLIError.stateChanged
-        }
-        return try host.recordings.agentPlay(id, at: at)
     }
 
     private func terminalSync(wait: Bool) async -> TerminalResponse {

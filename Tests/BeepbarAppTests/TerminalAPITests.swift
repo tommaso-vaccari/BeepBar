@@ -185,7 +185,12 @@ struct TerminalAPITests {
         browser.listResults[key.courseCode] = .success([archive])
         await controller.completeLoginForTesting(moodleLoginCallback(token: fixture.token),
             polimiCookies: [FakeRecmanBrowser.cookie("SSO_LOGIN")])
-        _ = await controller.recordings.refreshForSync([key], force: false)
+        // The view model asks for lists only while a page is on screen.
+        controller.recordings.pageAppeared()
+        for _ in 0..<5_000 where controller.recordings.listing(for: key)?.recordings == nil {
+            controller.recordings.refresh([key], selected: nil, showing: false)
+            await controller.recordings.engine.settleRecordings()
+        }
         let calls = browser.listCalls
 
         let first = try await payload(controller.terminalResponse(["recordings", "--limit", "1"]))
@@ -205,7 +210,7 @@ struct TerminalAPITests {
         #expect(linkedRow["freshness"] as? String == "local")
         #expect(linkedRow["link"] == nil)
         #expect(browser.listCalls == calls)
-        await controller.recordings.settleSessionFile()
+        await controller.recordings.engine.settleRecordings()
     }
 
     /// What only the agent grammar has reaches the engine of the app (#601), which refuses all of it
@@ -283,7 +288,7 @@ struct TerminalAPITests {
         @MainActor init(setCurrentCourses: Bool = true,
                         enrollments: [(Int64, String)] = [(1, "CLI Course")],
                         defaults: UserDefaults? = nil,
-                        recordingsBrowser: (@MainActor () -> RecmanBrowsing)? = nil,
+                        recordingsBrowser: (@MainActor () -> RecordingsBrowser)? = nil,
                         holding: (AsyncStream<Void>.Continuation, RunGate)? = nil) async throws {
             let root = FileManager.default.temporaryDirectory.appending(path: "BeepbarCLITest-" + UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

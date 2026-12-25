@@ -26,8 +26,6 @@ import Foundation
         /// Asked once per site.
         var apiClient: @Sendable (MoodleSite) -> WeBeepAPIClient = { WeBeepAPIClient(policy: $0.serverPolicy) }
         var downloader: @Sendable (WeBeepAPIClient) -> RemoteDownloader = { RemoteDownloader(policy: $0.policy) }
-        /// What a run found linked in the courses (Recordings), with the account it started under.
-        var linkedContent: (@Sendable ([Int64: RemoteCourseLinks], _ accountEpoch: UInt64) async -> Void)?
         /// Replaces the default file store of the course file actions, e.g. with a fake Trash.
         var materialsFileStore: FileStore?
         /// Replaces the sync over the folder, e.g. with a scripted one.
@@ -39,6 +37,8 @@ import Foundation
         var database: LazySyncDatabase?
         /// `nil`: the saved course list beside the database.
         var courseListCache: CourseListSnapshotStore?
+        /// The adapters of the lecture recordings; `nil`: the engine answers `.unsupported`, and reads and writes nothing of them.
+        var recordings: RecordingsPlatform?
     }
 
     /// What the mapping reads of a snapshot. Unchanged (a sync's progress, a notification), there is
@@ -87,6 +87,14 @@ import Foundation
     /// same main-actor turn.
     private(set) var viewState: EngineViewState
     var onChange: (@MainActor (EngineViewChange) -> Void)?
+    /// The recordings screens' input, delivered when it changes. Commands go back through `submit(.recordings(_:))`.
+    var onRecordings: (@MainActor (RecordingsSnapshot) -> Void)? {
+        didSet { onRecordings?(recordingsSnapshot) }
+    }
+    private(set) var recordingsSnapshot: RecordingsSnapshot
+    /// The snapshots nobody listens to: the engine reads the lists after a sync and at launch by itself, and the
+    /// menu takes them from here while no view model exists.
+    var onUnheardRecordings: (@MainActor (RecordingsSnapshot) -> Void)?
     /// The last values delivered of the models that are not part of `viewState`.
     private var sync: SyncStatusSnapshot
     private var choices: ChoicesSnapshot
@@ -144,6 +152,7 @@ import Foundation
         sync = snapshot.sync
         choices = snapshot.choices
         notifications = snapshot.notifications
+        recordingsSnapshot = snapshot.recordings
         viewState = EngineViewState(snapshot, needsOnboardingAtLaunch: launch.needsOnboarding)
         let (ready, continuation) = AsyncStream.makeStream(of: Void.self)
         shutdownReady = ready
@@ -263,6 +272,11 @@ import Foundation
         await wait { $0.sync.activeOperationID != operationID }
     }
 
+    /// Returns once the recordings lists a run asked for have been read, or dropped.
+    func finishRecordingsRefresh() async {
+        await wait { !$0.recordings.isRefreshingAfterSync }
+    }
+
     /// Returns once no recovery or choice is being carried out.
     func finishChoiceWork() async {
         await wait { !$0.choices.isRecovering && $0.choices.resolvingID == nil }
@@ -338,6 +352,11 @@ import Foundation
             notifications = snapshot.notifications
             onChange?(.notifications(notifications))
         }
+        if snapshot.recordings != recordingsSnapshot {
+            recordingsSnapshot = snapshot.recordings
+            if let onRecordings { onRecordings(recordingsSnapshot) }
+            else { onUnheardRecordings?(recordingsSnapshot) }
+        }
         guard !waiters.isEmpty else { return }
         for (id, waiter) in waiters where waiter.isDone(snapshot) {
             waiters[id] = nil
@@ -394,16 +413,9 @@ import Foundation
         let directory = AppPreferences.installedDatabaseDirectory(applicationSupport: applicationSupport)
         let services = EngineRootServices(database: database, gate: dependencies.gate)
         let downloader = dependencies.downloader
-        let linkedContent = dependencies.linkedContent
         let runner: @Sendable (MoodleSite) -> any SyncRunner = { site in
             let api = clients.api(site)
-            var found: (@Sendable ([Int64: RemoteCourseLinks]) async -> Void)?
-            if let linkedContent {
-                // Asked when a run starts: what it finds is that account's.
-                let epoch = link.engine?.snapshot().account.accountEpoch ?? 0
-                found = { links in await linkedContent(links, epoch) }
-            }
-            return services.runner(apiClient: api, downloader: downloader(api), linkedContent: found)
+            return services.runner(apiClient: api, downloader: downloader(api))
         }
         return EnginePlatform(
             clock: dependencies.clock, settings: UserDefaultsSettingsStore(dependencies.defaults),
@@ -412,6 +424,7 @@ import Foundation
             courseListCache: dependencies.courseListCache ?? CourseListSnapshotStore { directory }, courseScopes: services.scopes, rootAccess: dependencies.rootAccess,
             syncRunner: dependencies.syncRunner ?? runner,
             materials: services.materials(fileStore: dependencies.materialsFileStore), courseFolders: { services.folders(apiClient: clients.api($0)) },
+            recordings: dependencies.recordings,
             priorAccount: MacPriorAccount.provider(applicationSupport: { applicationSupport }),
             // The system scheduler retries on the Mac: no resident network monitor.
             watchesNetworkForSchedule: false)

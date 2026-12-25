@@ -70,7 +70,7 @@ extension RecordingsSnapshot {
     }
 
     /// An added lesson hides while the archive has the course's own recordings (`LinkedLessonVisibility`).
-    var visibleLessons: ManualWebexLessons {
+    public var visibleLessons: ManualWebexLessons {
         guard added.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else { return added }
         return added.applyingVisibility { courseID in
             let key = keys[courseID]

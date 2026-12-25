@@ -71,6 +71,9 @@ public struct LessonLink: Sendable, Equatable {
 }
 
 public struct RecordingsSnapshot: Sendable, Equatable {
+    /// What a host holds before the engine's first one.
+    public init() {}
+
     /// The switch in Settings, for a Polimi account. True also while Moodle has not said whose account it is.
     public internal(set) var isEnabled = false
     public internal(set) var access = RecordingsAccess.off
@@ -110,6 +113,9 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     public internal(set) var sessionExpiresAt: Date?
     /// The account is known, whatever the switch says: what it studied can be forgotten.
     public internal(set) var canForgetStudyData = false
+    /// Whose lists, study and playback these are. In the snapshot, so that a host drops what it holds of another
+    /// account in the same step that shows the new one (#97, #191).
+    public internal(set) var ownerUserID: Int?
     /// `nil`: no lecture in the player.
     public internal(set) var playback: PlaybackSnapshot?
     /// `nil`: no lecture prepared ahead.
@@ -131,7 +137,7 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     }
 
     /// The archive recording with this identity, wherever it is known from.
-    func recording(_ identity: String) -> RecmanRecording? {
+    public func recording(_ identity: String) -> RecmanRecording? {
         for listing in listings.values {
             if let found = listing.recordings?.first(where: { RecordingsStudyState.identity($0) == identity }) { return found }
         }
@@ -169,7 +175,8 @@ public enum RecordingsCommand: Sendable, Equatable {
     case setDone(lessonID: String, Bool, leavesWatchlist: Bool)
     case setAllDone(courseID: Int64, Bool)
     case setWatchlisted(lessonID: String, courseID: Int64?, Bool)
-    case addLesson(link: String, title: String, courseID: Int64?)
+    /// `id`: the identity of the new lesson, when the host has to know it at the call.
+    case addLesson(link: String, title: String, courseID: Int64?, id: String? = nil)
     /// Only a lesson that was added. With its progress; the host asks first.
     case deleteLesson(lessonID: String)
     /// The page of the lesson on Webex, to open it in the browser or to copy it: `RecordingsSnapshot.link`.
@@ -199,4 +206,6 @@ public enum RecordingsCommand: Sendable, Equatable {
     case playbackFailed(PlaybackFailureCause, streamID: UInt64, position: TimeInterval?)
     /// Enhanced audio, for the lecture in the player and the next ones; `nil` turns it off.
     case setAudio(AudioEnhancementKind?)
+    /// The page the Recordings were last on (`RecordingsStudyState.destination`), so it is found again.
+    case setDestination(RecordingsDestination)
 }

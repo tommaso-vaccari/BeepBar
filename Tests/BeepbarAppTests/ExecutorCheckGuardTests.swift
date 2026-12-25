@@ -5,6 +5,7 @@ import Testing
 /// (`assumeIsolated`, or the thunk of an isolated witness) crashed with SIGBUS on the first
 /// callback after a wake from sleep. A callback is `nonisolated` and only hops with
 /// `Task { @MainActor in … }`. Behaviour tests can't see the check, so the app's code is scanned.
+/// The check is where the damage shows; the throw that causes it is recorded by `ExceptionLog` (#793).
 struct ExecutorCheckGuardTests {
     /// The uses that remain, by file under `Sources/BeepbarApp`: how many, and why each is still
     /// there. Lower a count when a use goes away; never add one to silence the compiler.
@@ -85,6 +86,12 @@ struct ExecutorCheckGuardTests {
         let code = try #require(Dictionary(uniqueKeysWithValues: try Self.appCode())["Components/ComponentControls.swift"])
         #expect(code.contains("handler: Self.makeHandler(for: self))"))
         #expect(code.contains("nonisolated static func makeHandler(for modality: KeyboardModality)"))
+    }
+
+    /// Without it a swallowed exception leaves no trace before the crash it causes (#793).
+    @Test func theAppRecordsSwallowedExceptionsFromLaunch() throws {
+        let code = try #require(Dictionary(uniqueKeysWithValues: try Self.appCode())["BeepbarApp.swift"])
+        #expect(code.contains("ExceptionLog.install()\n        BeepbarApp.main()"))
     }
 
     /// Every app source file with its comments removed, by path under `Sources/BeepbarApp`.

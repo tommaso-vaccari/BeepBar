@@ -4,11 +4,7 @@ The mockup the macOS interface was built from. Tests and generators read [`desig
 
 | File | Contents |
 |---|---|
-| [`spec.md`](spec.md) | tokens, palette, typography, motion, states, menus, shortcuts, IT→EN glossary |
-| [`spec/01-visual-system.md`](spec/01-visual-system.md), [`02-screens`](spec/02-screens.md), [`04-motion`](spec/04-motion.md), [`06-implementation-notes`](spec/06-implementation-notes.md) | companion specifications |
-| [`spec/08-menu-bar-icon.md`](spec/08-menu-bar-icon.md) | menu bar icon, with its [reference implementation](spec/MenuBarIcon.swift.txt) (not compiled) |
 | [`components.md`](components.md) | shared components |
 | [`parity.md`](parity.md) | where each feature lives, and the owner decisions |
-| [`fidelity.md`](fidelity.md) | reference renderer and app capture (`scripts/fidelity/`) |
 
 The full mockup, with every board and its images, is on the `design` branch.

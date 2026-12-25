@@ -293,7 +293,7 @@ struct PagesModelTests {
     // MARK: The line under the status lines
 
     /// Under a Data Saver pause the banner replaces the counts and the state's detail, but the time
-    /// of the last result stays (spec, Home row); a running sync is never paused. Fails when the
+    /// of the last result stays (Home row); a running sync is never paused. Fails when the
     /// pause hides the time, or when the counts show beside it.
     @Test func aDataSaverPauseReplacesTheResultLine() {
         // The pause replaces the counts, not the time: spec "after a completed sync it still shows when that was".

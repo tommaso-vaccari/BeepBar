@@ -37,4 +37,4 @@ One topic, one document. Open the line that matches your task. Plans, task notes
 
 | Document | Answers |
 |---|---|
-| [new-ui/README.md](new-ui/README.md) | the mockup files and the specifications written from them |
+| [new-ui/README.md](new-ui/README.md) | the mockup files, the shared components and where each feature lives |

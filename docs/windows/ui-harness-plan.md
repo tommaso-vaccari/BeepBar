@@ -19,7 +19,7 @@ The Mac redesign reached mockup fidelity with one loop, run by agents without th
    side-by-side PNGs itself (Claude reads images), fixes, repeats. The owner reviews the report, not every build.
 5. **Generated tokens** (`scripts/fidelity/gen-palettes.py`): palettes generated from `app.css`, never hand-copied.
 
-Docs: `docs/new-ui/fidelity.md` (output contract), `docs/new-ui/parity.md` (feature placement decisions).
+Docs: `docs/new-ui/parity.md` (feature placement decisions).
 
 For Windows, steps 2–5 carry over as designed in #477 and #476. Step 1 does **not** need porting: the
 reference renderer runs on a Mac and its output is just PNGs (see §2).
@@ -172,7 +172,7 @@ Rules:
 ## 8. Materials for the Windows team
 
 - `AGENTS.md`, #440 (ADR, budgets), #441 (coordination), #443 ordering comment.
-- `docs/new-ui/fidelity.md`, `docs/new-ui/parity.md`, `scripts/fidelity/` (the Mac harness to mirror).
+- `docs/new-ui/parity.md`, `scripts/fidelity/` (the Mac harness to mirror).
 - `docs/new-ui/design/win.css`, `canvas.json`; `Win*.dc.html` are on the `design` branch (open one through a local web server to click
   through the prototype: `python3 -m http.server` in that folder, then `WinPrototipo.dc.html`).
 - `docs/windows/parity/reference/` on the `design` branch (the rendered boards to compare against).

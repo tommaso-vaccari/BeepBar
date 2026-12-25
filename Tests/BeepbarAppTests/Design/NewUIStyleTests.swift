@@ -61,7 +61,7 @@ struct NewUIStyleTests {
         #expect(CoursePalette.resolve(courseIDs: [1, 2], chosen: [2: 99]).indices[2] == 1)
     }
 
-    /// Light mode uses variant A and dark mode variant B (spec section 2). Fails if they swap.
+    /// Light mode uses variant A and dark mode variant B. Fails if they swap.
     @Test func lightUsesAAndDarkUsesB() {
         let blue = CoursePalette.classicHues[0]
         #expect(blue.solid(for: .light) == RGBA(hex: 0x426DD7))

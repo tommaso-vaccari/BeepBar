@@ -6,7 +6,7 @@ import SwiftUI
 // reads a controller, so a page adopts them by mapping its own model onto these structs, and the
 // gallery (`StyleGallery`) can show them with the prototype's sample data.
 //
-// Colour rules (spec section 2): the course hue is identity (tile, bars, play); status is a dot
+// Colour rules: the course hue is identity (tile, bars, play); status is a dot
 // plus a word; blue means new; graphite means action and selection.
 
 extension View {

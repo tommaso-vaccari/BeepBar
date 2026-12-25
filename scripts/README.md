@@ -8,7 +8,7 @@
 | `release/` | versioning, release notes, packaging, app icon, local Sparkle update test |
 | `perf/` | benchmarks, profiles, idle and launch measurements ([how to measure](../docs/benchmarks.md)) |
 | `probes/` | throwaway Recordings probes and the quit probe |
-| `fidelity/` | macOS mockup renderer and app capture ([contract](../docs/new-ui/fidelity.md)) |
+| `fidelity/` | macOS mockup renderer and app capture (options in each script's header or `--help`) |
 | `windows/` | Windows build, test, packaging and parity |
 
 Left at the root: `build-ffmpeg.*` and `windows_release.py` (Windows release pipeline).

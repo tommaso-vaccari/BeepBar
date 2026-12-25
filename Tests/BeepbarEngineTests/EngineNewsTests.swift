@@ -188,6 +188,8 @@ struct EngineNewsTests {
             EngineSettings.setLastSuccessfulReconciliation(saved.completedAt, in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        // The saved result is decoded off the engine: the launch does not wait for it.
+        await h.until { $0.sync.summary != nil }
         #expect(Self.texts(try Self.rows(try Self.read(.news, h.snapshot)), "id") == ["1/file/a"])
         #expect(try Self.read(.home, h.snapshot)["newFilesTotal"] as? Int == 1)
         #expect(try Self.read(.tray, h.snapshot)["newFilesTotal"] as? Int == 1)

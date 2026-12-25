@@ -37,10 +37,14 @@ if [[ -n "$found" ]]; then
     exit 1
 fi
 # `@objc` thunks with a check, without the module name and the hashes of private declarations.
+# Initializers and deinit thunks are left out of both sides: every new NSView or NSWindow subclass
+# inherits some, they run when our own main-actor code creates or releases the object, not as system
+# callbacks, and listing them would make any new view fail while the list may only shrink (#793).
 allowlist="$(dirname "$0")/executor-checks-allowlist.txt"
-thunks=$(grep -E "^@objc $app\." <<< "$checked" \
+lifetime='\.(init\(|__deallocating_deinit|__isolated_deallocating_deinit|__ivar_destroyer)'
+thunks=$(grep -E "^@objc $app\." <<< "$checked" | grep -vE "$lifetime" \
     | sed -E "s/^@objc $app\./@objc /; s/ in _[0-9A-F]{32}//g; s/:$//" | LC_ALL=C sort -u)
-listed=$(grep -v '^#' "$allowlist" | grep -v '^$' | LC_ALL=C sort -u || true)
+listed=$(grep -v '^#' "$allowlist" | grep -v '^$' | grep -vE "$lifetime" | LC_ALL=C sort -u || true)
 added=$(LC_ALL=C comm -23 <(printf '%s\n' "$thunks") <(printf '%s\n' "$listed"))
 gone=$(LC_ALL=C comm -13 <(printf '%s\n' "$thunks") <(printf '%s\n' "$listed"))
 if [[ -n "$added" ]]; then

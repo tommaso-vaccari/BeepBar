@@ -605,7 +605,7 @@ public sealed class SettingsSessionTests : IDisposable
     }
 
     private void Recordings(bool on, string access, string? problem = null, JsonObject? audio = null) =>
-        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = audio, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false });
+        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = on, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = audio, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false, ["studyDeletionFailed"] = false, ["sessionDeletionFailed"] = false });
 
     /// <summary>The engine says what changed of the recordings, also of their settings, with their own event.</summary>
     [Fact]
@@ -679,8 +679,8 @@ public sealed class SettingsSessionTests : IDisposable
         Assert.StartsWith("RecordingsSignIn", Assert.Single(_folders));
     }
 
-    private void Polimi(string access, string? email = null, string? expires = null, bool isOn = true, bool canForget = true) =>
-        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = isOn, ["access"] = access, ["signInProblem"] = null, ["enhancedAudio"] = null, ["email"] = email, ["sessionExpiresAt"] = expires, ["canForgetStudyData"] = canForget });
+    private void Polimi(string access, string? email = null, string? expires = null, bool isOn = true, bool canForget = true, bool historyLeft = false, bool sessionLeft = false) =>
+        Change(Model.Settings, "recordings", new JsonObject { ["isEnabled"] = isOn, ["access"] = access, ["signInProblem"] = null, ["enhancedAudio"] = null, ["email"] = email, ["sessionExpiresAt"] = expires, ["canForgetStudyData"] = canForget, ["studyDeletionFailed"] = historyLeft, ["sessionDeletionFailed"] = sessionLeft });
 
     private SettingsSession OnAccount()
     {
@@ -873,6 +873,38 @@ public sealed class SettingsSessionTests : IDisposable
         _native.Folders = (name, _) => { _folders.Add(name); return Status.State; };
         session.ForgetStudyData();
         Assert.Equal("RecordingsForgetStudyData", Assert.Single(_folders));
+    }
+
+    [Fact]
+    public void What_could_not_be_deleted_is_said_and_tried_again()
+    {
+        Polimi("ready");
+        var session = OnAccount();
+        Assert.Null(Shown.Leftovers);
+        Polimi("ready", historyLeft: true, sessionLeft: true);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(new SettingsLeftovers(History: true, Session: true, CanRetrySession: false), Shown.Leftovers);
+        Polimi("off", isOn: false, historyLeft: true, sessionLeft: true);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Equal(new SettingsLeftovers(History: true, Session: true, CanRetrySession: true), Shown.Leftovers);
+        _folders.Clear();
+        session.RetryStudyDeletion();
+        session.RetrySessionDeletion();
+        Assert.Equal(["RecordingsRetryStudyDeletion()", "RecordingsRetrySessionDeletion()"], _folders);
+        Polimi("off", isOn: false);
+        session.Published(EngineEventKind.Recordings);
+        Assert.Null(Shown.Leftovers);
+    }
+
+    /// <summary>The files are on this PC whatever the account is now.</summary>
+    [Fact]
+    public void What_could_not_be_deleted_is_said_with_another_university_too()
+    {
+        Polimi("off", isOn: false, sessionLeft: true);
+        Change(Model.Settings, "moodleSite", "unipd-stem");
+        OnAccount();
+        Assert.Null(Shown.Polimi);
+        Assert.Equal(new SettingsLeftovers(History: false, Session: true, CanRetrySession: true), Shown.Leftovers);
     }
 
     [Fact]

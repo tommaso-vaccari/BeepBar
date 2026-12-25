@@ -66,6 +66,9 @@ public unsafe interface IBeepbarNative
     int RecordingsSetEmail(nint engine, string? email);
     /// <summary>Cannot be undone: the host asks first.</summary>
     int RecordingsForgetStudyData(nint engine);
+    int RecordingsRetryStudyDeletion(nint engine);
+    /// <summary>State while the recordings are on: the session in use is not the one that should be gone.</summary>
+    int RecordingsRetrySessionDeletion(nint engine);
     /// <summary>0: all the synced courses. Without <paramref name="force"/> a list younger than five minutes stays.</summary>
     int RecordingsRefresh(nint engine, long courseId, bool force);
     int RecordingsMarkSeen(nint engine, long courseId);

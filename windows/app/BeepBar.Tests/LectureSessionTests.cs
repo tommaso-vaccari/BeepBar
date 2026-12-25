@@ -93,7 +93,7 @@ public sealed class LectureSessionTests : IDisposable
 
     private void Access(string access, string? problem = null)
     {
-        Edit(Model.Settings, 0, model => model["recordings"] = new JsonObject { ["isEnabled"] = true, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = new JsonObject { ["choice"] = _audio, ["kinds"] = new JsonArray("levelled") }, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false });
+        Edit(Model.Settings, 0, model => model["recordings"] = new JsonObject { ["isEnabled"] = true, ["access"] = access, ["signInProblem"] = problem, ["enhancedAudio"] = new JsonObject { ["choice"] = _audio, ["kinds"] = new JsonArray("levelled") }, ["email"] = null, ["sessionExpiresAt"] = null, ["canForgetStudyData"] = false, ["studyDeletionFailed"] = false, ["sessionDeletionFailed"] = false });
         _session.Published(EngineEventKind.Settings);
     }
 

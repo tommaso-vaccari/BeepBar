@@ -159,6 +159,7 @@
   <data name="SettingsExcludedDetail" xml:space="preserve"><value>Files you moved to the Recycle Bin are no longer downloaded.</value><comment>Settings, Sync; the Mac says Trash</comment></data>
   <data name="SettingsFolderDetail" xml:space="preserve"><value>One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.</value><comment>Settings, General, under the materials folder</comment></data>
   <data name="SettingsFolderPick" xml:space="preserve"><value>Use this folder</value><comment>The button of the Windows dialog that chooses the materials folder</comment></data>
+  <data name="SettingsHistoryLeft" xml:space="preserve"><value>Previous history is no longer used, but some files could not be deleted from your PC.</value><comment>The Mac says «dal Mac» / «from your Mac»</comment></data>
   <data name="SettingsLoginDetail" xml:space="preserve"><value>Stays in the notification area and checks for news.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginFailed" xml:space="preserve"><value>Couldn’t change opening at login.</value><comment>Settings, General, under Open BeepBar at login</comment></data>
   <data name="SettingsLoginNotInstalled" xml:space="preserve"><value>Install BeepBar to open it at login: this copy may be moved or deleted.</value><comment>Settings, General, under Open BeepBar at login</comment></data>

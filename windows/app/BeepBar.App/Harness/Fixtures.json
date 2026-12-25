@@ -182,7 +182,7 @@
       "onboardingCompleted": true,
       "credentialExpired": false,
       "enabledCourseIds": [101, 102, 103, 104],
-      "recordings": {"isEnabled": true, "access": "ready", "signInProblem": null, "enhancedAudio": {"choice": "levelled", "kinds": ["levelled"]}, "email": "studente@mail.polimi.it", "sessionExpiresAt": "2026-12-09T09:43:00Z", "canForgetStudyData": true}
+      "recordings": {"isEnabled": true, "access": "ready", "signInProblem": null, "enhancedAudio": {"choice": "levelled", "kinds": ["levelled"]}, "email": "studente@mail.polimi.it", "sessionExpiresAt": "2026-12-09T09:43:00Z", "canForgetStudyData": true, "studyDeletionFailed": false, "sessionDeletionFailed": false}
     },
     "watchlist": {"schemaVersion": 1, "generation": 1, "isEnabled": true, "access": "ready", "signInProblem": null, "problem": null, "canEdit": true, "canAddLessons": true, "remainingText": null, "lessons": []},
     "playback": {"schemaVersion": 1, "generation": 1, "playback": null, "link": null},

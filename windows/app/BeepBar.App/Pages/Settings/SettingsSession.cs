@@ -71,6 +71,10 @@ internal sealed record SettingsLessons(bool IsOn, bool CanChange, string Detail,
 /// <param name="Confirm">The button next to the field, null when there is nothing to confirm or remove.</param>
 internal sealed record SettingsPolimi(bool HasEmail, bool CanEdit, string Draft, string Note, string? Confirm, bool CanForget, string ForgetDetail);
 
+/// <summary>What should be gone and is still on this PC, whatever the account is now. Null when nothing is.</summary>
+/// <param name="CanRetrySession">Not with the recordings on: the session in use is not the one to delete.</param>
+internal sealed record SettingsLeftovers(bool History, bool Session, bool CanRetrySession);
+
 /// <param name="Folder">The courses folder without the user's own one, null when none is chosen.</param>
 /// <param name="FolderDetail">Why the last folder was refused, or what the folder is for.</param>
 /// <param name="Language">Null while the engine does not say.</param>
@@ -79,7 +83,7 @@ internal sealed record SettingsPolimi(bool HasEmail, bool CanEdit, string Draft,
 /// <param name="Colours">The synced courses with the colour each one has, only on the tab that shows them.</param>
 /// <param name="Lessons">Null for another university, which has no recordings, and while the engine does not say.</param>
 /// <param name="LoginNeedsWindows">Only Windows can turn it back on: the page leads there.</param>
-internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null, string? Downloads = null, string? DownloadsPath = null);
+internal sealed record SettingsPage(SettingsTab Tab, SettingsOptions Options, string? Folder, string? FolderPath, string FolderDetail, string LoginDetail, bool LoginNeedsWindows, SettingsLanguage? Language, SettingsAccount? Account, SettingsSync? Sync, SettingsUpdates? Updates, bool? Agents, Values<SettingsCourse>? Colours, SettingsLessons? Lessons, SettingsPolimi? Polimi = null, long? User = null, string? Downloads = null, string? DownloadsPath = null, SettingsLeftovers? Leftovers = null);
 
 /// <summary>The settings without their controls. UI thread only.</summary>
 /// <param name="engine">Null until the engine runs, and with a Core that has none.</param>
@@ -149,7 +153,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         if (kind == EngineEventKind.Recordings)
         {
             if (Tab == SettingsTab.Lessons && ReadLessons() != _shown?.Lessons
-                || Tab == SettingsTab.Account && (ReadLessons() != _shown?.Lessons || ReadPolimi() != _shown?.Polimi)) Refresh();
+                || Tab == SettingsTab.Account && (ReadLessons() != _shown?.Lessons || ReadPolimi() != _shown?.Polimi || ReadLeftovers() != _shown?.Leftovers)) Refresh();
             return;
         }
         if (kind is not (EngineEventKind.Settings or EngineEventKind.Courses or EngineEventKind.PendingChoices or EngineEventKind.Account or EngineEventKind.RunEnded)) return;
@@ -346,7 +350,7 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
         bool needsWindows = options.Login == LoginItemStatus.DisabledInWindows;
         string detail = _loginFailed ? "SettingsLoginFailed" : needsWindows ? "SettingsLoginOffInWindows" : options.CanChangeLogin ? "SettingsLoginDetail" : "SettingsLoginNotInstalled";
         var advanced = Tab == SettingsTab.Advanced ? Read<SettingsModel>() : null;
-        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, advanced?.AgentAccess, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null, advanced is null ? null : Short(advanced.AgentDownloadsDir), advanced?.AgentDownloadsDir);
+        var page = new SettingsPage(Tab, options, _root is { Length: > 0 } root ? Short(root) : null, _root, FolderDetail(), Text(detail), needsWindows, Tab == SettingsTab.General ? Read<SettingsModel>()?.Language : null, Tab == SettingsTab.Account ? ReadAccount() : null, Tab == SettingsTab.Sync ? ReadSync() : null, Tab == SettingsTab.Advanced ? ReadUpdates() : null, advanced?.AgentAccess, Tab == SettingsTab.Look ? Synced(Read<CoursesModel>()) : null, Tab is SettingsTab.Lessons or SettingsTab.Account ? ReadLessons() : null, Tab == SettingsTab.Account ? ReadPolimi() : null, Tab == SettingsTab.Account ? UserId : null, advanced is null ? null : Short(advanced.AgentDownloadsDir), advanced?.AgentDownloadsDir, Tab == SettingsTab.Account ? ReadLeftovers() : null);
         if (page == _shown) return;
         _draw(_shown = page);
     }
@@ -475,6 +479,15 @@ internal sealed class SettingsSession(Func<Engine?> engine, EngineText text, Set
             canEdit && changed && !invalid ? Text(typed.Length == 0 ? "remove_246bfd" : "confirm_da13d2") : null,
             recordings.CanForgetStudyData, Text(recordings.CanForgetStudyData ? "SettingsStudyDataLocal" : "connect_your_webeep_account_first_65f379"));
     }
+
+    private SettingsLeftovers? ReadLeftovers() =>
+        Read<SettingsModel>()?.Recordings is { } recordings && (recordings.StudyDeletionFailed || recordings.SessionDeletionFailed)
+            ? new(recordings.StudyDeletionFailed, recordings.SessionDeletionFailed, !recordings.IsEnabled) : null;
+
+    /// <summary>The row goes when the engine says that the files are gone.</summary>
+    public void RetryStudyDeletion() => engine()?.RetryStudyDeletion();
+
+    public void RetrySessionDeletion() => engine()?.RetrySessionDeletion();
 
     private long? UserId => Read<AccountModel>()?.UserId;
 

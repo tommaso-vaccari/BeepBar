@@ -350,6 +350,12 @@ jobs:
           latest() { gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName; }
           releases() { gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | {id, tag_name, draft}'; }
           MAC_LATEST=$(latest)
+          # GitHub refuses GITHUB_TOKEN (it can never hold the `workflows` permission) a new tag on a commit
+          # whose workflow files differ from the default branch's, which a commit of dev usually is (403/404
+          # from "Create a release"). Dev releases are therefore tagged on main; their notes link the commit
+          # that was built. A stable release is built from main and tagged where it was built.
+          TARGET=$GITHUB_SHA
+          if [ "$CHANNEL" = dev ]; then TARGET=main; fi
           COMMIT="commit [\`$GITHUB_SHA\`](https://github.com/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)"
           if [ "$CHANNEL" = dev ]; then
             TITLE="BeepBar for Windows $VERSION (test build from dev)"
@@ -377,7 +383,7 @@ jobs:
           # below cannot publish an incomplete one.
           releases | jq -r --arg tag "$TAG" 'select(.draft and .tag_name == $tag) | .id' |
             while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --draft \
             --title "$TITLE" --notes-file notes.md --prerelease --latest=false \
             dist/BeepBar-*.msi dist/appcast-windows.xml dist/ffmpeg-source.tar.gz
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
@@ -398,7 +404,7 @@ jobs:
           if [ -z "$TARGETS" ]; then echo "::warning::the feeds already offer $VERSION or newer: left as they are"; fi
           for feed in $TARGETS; do
             if ! jq -e --arg tag "$feed" -s 'any(.[]; .tag_name == $tag)' releases.jsonl >/dev/null; then
-              gh release create "$feed" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+              gh release create "$feed" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --prerelease --latest=false \
                 --title "Windows update feed ($feed)" --notes "Read by BeepBar for Windows to find updates. Download the app from the newest release of its channel."
             fi
             gh release upload "$feed" --repo "$GITHUB_REPOSITORY" --clobber dist/appcast-windows.xml

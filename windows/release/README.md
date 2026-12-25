@@ -18,6 +18,7 @@
 - **Moving to stable.** A stable publication also writes its appcast to `windows-dev-feed`. Testers are offered the stable version, and its app reads `windows-feed`: they have left the test channel. A feed never moves to a lower version, so test builds published after that are not offered to anyone who reads the feed.
 - **After the first stable release** a test build cannot update or install over a stable one. To test one, uninstall BeepBar first (the sign-in is removed, settings and files stay).
 - A test build of `dev` is not release-ready and may carry changes not in any changelog. Its release page asks testers to open an issue with the version number.
+- The `windows-dev-*` tags point at `main`, not at the built commit: GitHub does not let the workflow token tag a commit whose workflow files differ from `main`'s. The release notes link the commit that was built (the source archives GitHub attaches to the release are `main`'s).
 - arm64 testers: an x64-only publication replaces the feed, so an arm64 test build is offered updates only by runs that built arm64.
 
 ## Principles

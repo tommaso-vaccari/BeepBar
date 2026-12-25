@@ -92,9 +92,9 @@ import Foundation
         didSet { onRecordings?(recordingsSnapshot) }
     }
     private(set) var recordingsSnapshot: RecordingsSnapshot
-    /// Called when a snapshot has something the menu shows and nobody listens yet: the engine reads the lists after
-    /// a sync and at launch by itself, and the menu gets them through the view model, which this lets the app make.
-    var onRecordingsNeeded: (@MainActor () -> Void)?
+    /// The snapshots nobody listens to: the engine reads the lists after a sync and at launch by itself, and the
+    /// menu takes them from here while no view model exists.
+    var onUnheardRecordings: (@MainActor (RecordingsSnapshot) -> Void)?
     /// The last values delivered of the models that are not part of `viewState`.
     private var sync: SyncStatusSnapshot
     private var choices: ChoicesSnapshot
@@ -355,7 +355,7 @@ import Foundation
         if snapshot.recordings != recordingsSnapshot {
             recordingsSnapshot = snapshot.recordings
             if let onRecordings { onRecordings(recordingsSnapshot) }
-            else if Self.menuShows(recordingsSnapshot) { onRecordingsNeeded?() }
+            else { onUnheardRecordings?(recordingsSnapshot) }
         }
         guard !waiters.isEmpty else { return }
         for (id, waiter) in waiters where waiter.isDone(snapshot) {
@@ -406,10 +406,6 @@ import Foundation
         let interval = EngineSettings.validatedAutomaticInterval(defaults.object(forKey: EngineSettings.Key.autoSyncInterval) as? Int)
         AppPreferences.persistLaunchPreferences(language: language, automaticInterval: interval, in: defaults)
         return (needsOnboarding, language)
-    }
-
-    nonisolated static func menuShows(_ recordings: RecordingsSnapshot) -> Bool {
-        recordings.isEnabled && (!recordings.summaries.isEmpty || !recordings.added.lessons.isEmpty || recordings.access == .needsSignIn)
     }
 
     private static func platform(_ dependencies: Dependencies, database: LazySyncDatabase, clients: SiteClients, link: EngineLink) -> EnginePlatform {

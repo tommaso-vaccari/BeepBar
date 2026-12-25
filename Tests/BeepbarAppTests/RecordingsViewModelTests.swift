@@ -33,7 +33,7 @@ import Testing
     private let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
     private let lecture = RecmanRecording(id: "a", courseCode: "058167", academicYear: 2026, title: "Lezione a",
         recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min", size: nil,
-        previewURL: URL(string: "https://onlineservices.polimi.it/x?transfer_id=a")!)
+        previewURL: URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link=1&transfer_id=a")!)
     private var identity: String { RecordingsStudyState.identity(lecture) }
 
     private func course(_ id: Int64, _ name: String) -> RemoteCourseSummary {
@@ -250,21 +250,6 @@ import Testing
 
         #expect(player.plays.count == 1)
         _ = controller
-    }
-
-    // MARK: The menu, with nobody listening (no window opened in this launch)
-
-    @Test func theMenuAsksForTheViewModelOnlyWhenThereIsSomethingToShow() {
-        var snapshot = RecordingsSnapshot()
-        snapshot.isEnabled = true
-        #expect(!EngineHost.menuShows(snapshot))
-        snapshot.access = .needsSignIn
-        #expect(EngineHost.menuShows(snapshot))
-        snapshot.access = .ready
-        snapshot.summaries = [key: CourseWatchSummary(done: 0, total: 1, remainingMinutes: 90, unknownDurationCount: 0)]
-        #expect(EngineHost.menuShows(snapshot))
-        snapshot.isEnabled = false
-        #expect(!EngineHost.menuShows(snapshot))
     }
 
     // MARK: A click on a menu line

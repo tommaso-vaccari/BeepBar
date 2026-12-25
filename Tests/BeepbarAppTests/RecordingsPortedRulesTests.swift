@@ -19,7 +19,7 @@ import Testing
     private let key = RecmanCourseKey(courseCode: "058167", academicYear: 2026)!
     private let lecture = RecmanRecording(id: "a", courseCode: "058167", academicYear: 2026, title: "Lezione a",
         recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min", size: nil,
-        previewURL: URL(string: "https://onlineservices.polimi.it/x?transfer_id=a")!)
+        previewURL: URL(string: "https://onlineservices.polimi.it/recman_frontend/recman_frontend/controller/ArchivioListActivity.do?evn_preview_link=1&transfer_id=a")!)
     private var identity: String { RecordingsStudyState.identity(lecture) }
 
     private func course(_ id: Int64, _ name: String) -> RemoteCourseSummary {
@@ -141,7 +141,7 @@ import Testing
         let controller = makeController()
         world.courses = [course(7, "A"), course(8, "B")]
         ready()
-        _ = controller.playFromMenu(lecture, owner: 1, courseID: 8)
+        #expect(controller.playFromMenu(lecture, owner: 1, courseID: 8))
         playing(.browser)
 
         ready(owner: 2)

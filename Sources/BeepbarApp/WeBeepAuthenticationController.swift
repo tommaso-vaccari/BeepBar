@@ -346,6 +346,17 @@ enum AccountState: Equatable {
         didSet { if watchSummaries != oldValue { recordingMenuInputsChanged() } }
     }
 
+    /// What the menu shows of a recordings snapshot while nobody has opened Recordings: new lectures, added lessons
+    /// and an ended session reach it without making the view model. Only the signed-in account's.
+    func menuTakes(_ recordings: RecordingsSnapshot) {
+        guard recordings.isEnabled, selectedSite.university == .polimi,
+              let owner = recordingsOwnerUserID, recordings.ownerUserID == owner else { return }
+        if !recordings.summaries.isEmpty { watchSummaries = recordings.summaries }
+        if !recordings.added.lessons.isEmpty { menu.updateManualLessons(recordings.added) }
+        menu.polimiExpiration = recordings.access == .ready ? recordings.sessionExpiresAt : nil
+        if case .needsSignIn = recordings.access { menu.recordingsNeedsSignIn = true } else { menu.recordingsNeedsSignIn = false }
+    }
+
     /// Reads the saved summaries when the Recordings page opens with none in memory: the seed
     /// in `siteInfo.didSet` is empty when Recordings was switched on after the account became
     /// known. Cheap (one settings read, once per appearance), never creates the Recordings
@@ -778,7 +789,7 @@ enum AccountState: Equatable {
         missingRootAtLaunch = rootURL == nil ? settings.rootURL : nil
         seedRootFromEngine()
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
-        engineHost.onRecordingsNeeded = { [weak self] in _ = self?.recordings }
+        engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
         if !previewing {
             rootFolder.makeDialog()
             engineHost.confirmations.dialog = AgentEnrolmentDialog(
@@ -956,7 +967,7 @@ enum AccountState: Equatable {
         seedRootFromEngine()
         courseFiles.fileStore = materialsFileStore
         engineHost.onChange = { [weak self] in self?.engineChanged($0) }
-        engineHost.onRecordingsNeeded = { [weak self] in _ = self?.recordings }
+        engineHost.onUnheardRecordings = { [weak self] in self?.menuTakes($0) }
         if !launching {
             accountState = .connected
             // As the end of the app's launch does.

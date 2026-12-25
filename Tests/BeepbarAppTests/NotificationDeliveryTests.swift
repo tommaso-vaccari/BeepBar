@@ -71,11 +71,17 @@ import os
     @Test(.timeLimit(.minutes(1))) func aPendingAnnouncementDiesWithTheAccount() async throws {
         let h = try await DeliveryHarness.make()
         defer { h.remove() }
-        h.center.beforeAnswering { [controller = h.controller] in await controller.signOut() }
+        let engine = h.controller.engineHostForTesting
+        let asked = OSAllocatedUnfairLock(initialState: false)
+        h.center.beforeAnswering {
+            asked.withLock { $0 = true }
+            _ = engine.submit(.signOut)
+            await engine.settle()
+        }
         h.runner.set(added: 1)
         await h.sync()
         #expect(h.center.attempted.isEmpty && h.pending.isEmpty)
-        #expect(h.controller.siteInfo == nil, "the permission was read, so the account did go meanwhile")
+        #expect(asked.withLock { $0 }, "the account went during the permission read")
     }
 
     @Test(.timeLimit(.minutes(1))) func quittingDuringASendKeepsWhatWasNotShown() async throws {

@@ -291,9 +291,9 @@ struct RecordingsMenuBarTests {
         #expect(lines(controller) == ["ANALISI 2 — 0/2 · ~3 h"])
 
         recordings.setEnabled(false)
+        await recordings.engine.settleRecordings()
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
-        await recordings.engine.settleRecordings()
     }
 
     /// Numbers seeded from the saved copy go when Recordings is switched off, even though the
@@ -310,9 +310,9 @@ struct RecordingsMenuBarTests {
         #expect(lines(controller).count == 1)
 
         controller.recordings.setEnabled(false)
+        await controller.recordings.engine.settleRecordings()
         #expect(lines(controller).isEmpty)
         #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil)
-        await controller.recordings.engine.settleRecordings()
     }
 
     // MARK: Language
@@ -370,6 +370,26 @@ struct RecordingsMenuBarTests {
         MenuBarSnapshot(title: "Sincronizzato", detail: "3 nuovi", actionTitle: "Sincronizza ora", openTitle: "Apri BeepBar", quitTitle: "Esci da BeepBar", recordingsTitle: "Registrazioni", recordingLines: lines)
     }
 
+    /// The engine reads the lists by itself: with no view model its numbers still reach the menu, and only the
+    /// signed-in account's.
+    @Test func theMenuTakesTheEnginesNumbersWithoutAViewModel() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let controller = try await signedIn(defaults: MemoryCountingDefaults.isolated())
+        select([11], on: controller)
+        var recordings = RecordingsSnapshot()
+        recordings.isEnabled = true
+        recordings.ownerUserID = 9
+        recordings.summaries = [analisi: analisiSummary]
+        controller.menuTakes(recordings)
+        #expect(lines(controller).isEmpty)
+
+        recordings.ownerUserID = 7
+        controller.menuTakes(recordings)
+
+        #expect(lines(controller) == ["ANALISI 2 — 12/30 · ~14 h"])
+        #expect(controller.recordingsIfCreated == nil)
+    }
+
     // MARK: Account changes around the seed
 
     /// A Recordings controller that already exists (the window was opened before WeBeep named the
@@ -381,6 +401,7 @@ struct RecordingsMenuBarTests {
         try storeSummaries([analisi: analisiSummary], owner: 7, in: defaults)
         let controller = try await makeController(defaults: defaults)
         let recordings = controller.recordings
+        await recordings.engine.settleRecordings()
         #expect(recordings.isEnabled)
         await signIn(controller, as: 7)
         select([11], on: controller)

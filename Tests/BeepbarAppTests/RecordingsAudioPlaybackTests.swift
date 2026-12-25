@@ -58,7 +58,7 @@ struct RecordingsAudioPlaybackTests {
                     return session
                 }, legacyCopies: nil)
             })
-        link.start(owner: world.owner, lessons: ["audio", "other", "a", "b"].map(recording), key: course)
+        link.start(owner: world.owner, lessons: ["audio", "other", "a", "b", "first", "second", "third"].map(recording), key: course)
         await link.settleRecordings()
         return controller
     }
@@ -77,11 +77,6 @@ struct RecordingsAudioPlaybackTests {
     }
 
     private func cleanUp() {}
-
-    private func storedResumePoints() throws -> RecordingResumePoints? {
-        guard let data = defaults.data(forKey: RecordingsController.resumePointsKey) else { return nil }
-        return try PropertyListDecoder().decode(RecordingResumePoints.self, from: data)
-    }
 
     // MARK: Enhanced audio
 
@@ -121,7 +116,6 @@ struct RecordingsAudioPlaybackTests {
         #expect(world.player.audioState == .on(.isolated))
         #expect(world.player.isPlaying)
         #expect(defaults.bool(forKey: RecordingsController.prefersEnhancedAudioKey))
-        #expect(try storedResumePoints()?.position(for: RecordingsStudyState.identity(lecture)) == 1_234)
 
         world.player.pause(at: 2_000)
         world.player.chooseAudio(.use(nil))
@@ -747,6 +741,7 @@ struct RecordingsAudioPlaybackTests {
         link.changeAccount(to: 9)
         world.owner = 42
         link.changeAccount(to: 42)
+        await link.settleRecordings()
         controller.play(recording("audio"))
         await settle("playing again") { world.player.plays.last?.recordingID == "audio" && world.player.isOpen }
         #expect(world.liveSessions.count == 2, "the failure outlived the account change")

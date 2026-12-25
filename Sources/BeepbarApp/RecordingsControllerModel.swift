@@ -217,6 +217,9 @@ struct OpeningProblem: Equatable {
         publish(\.access, RecordingsAccess(next))
         publish(\.sessionExpiration, next.access == .ready ? next.sessionExpiresAt : nil)
         applyProgress(next)
+        // Switching off resets the menu even when this view model, just made for it, never had numbers to lose:
+        // the menu may still show its own.
+        if previous.isEnabled, !next.isEnabled, watchSummaries == next.summaries { onWatchSummaryChange?(next.summaries) }
         if watchSummaries != next.summaries {
             watchSummaries = next.summaries
             onWatchSummaryChange?(next.summaries)

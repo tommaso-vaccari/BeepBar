@@ -125,6 +125,53 @@ import Testing
         #expect(!link.commands.contains(.markSeen(courseID: 1)))
     }
 
+    @Test func aCourseHiddenBehindTheSignInScreenIsNotLeft() {
+        let controller = makeController()
+        ready()
+        controller.pageAppeared()
+        controller.refresh([], selected: key, showing: false)
+        link.forget()
+
+        controller.windowClosed()
+
+        #expect(!link.commands.contains(.markSeen(courseID: 1)))
+    }
+
+    // MARK: The Watchlist
+
+    @Test func theWatchlistCountIncludesAddedLessonsAndItsSectionsReopenOnSignOut() {
+        let controller = makeController()
+        ready()
+        #expect(controller.watchlistCount() == 0)
+        link.deliver {
+            _ = try? $0.added.add(
+                link: "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/abc",
+                title: "Guest", courseName: "", courseID: nil)
+        }
+        #expect(controller.watchlistCount() == 1)
+
+        controller.collapsedWatchlistSections = ["course"]
+        controller.turnOff()
+        #expect(controller.collapsedWatchlistSections.isEmpty)
+    }
+
+    // MARK: The player window
+
+    @Test func thePolicyHandOverReachesOnlyAnOpenPlayer() {
+        var made = 0
+        let controller = RecordingsController(engine: link, defaults: MemoryCountingDefaults.isolated(), isAvailable: { true },
+                                              openURL: { _ in }, copy: { _ in }, makePlayer: { [player] in made += 1; return player })
+        ready()
+        controller.keepPolicyAfterLecture(.accessory)
+        #expect(made == 0 && !controller.isPlayerOpen, "asking about the player never creates it")
+
+        controller.play(lecture)
+        playing(.ready)
+        controller.keepPolicyAfterLecture(.accessory)
+
+        #expect(player.adoptedPolicies == [.accessory])
+    }
+
     // MARK: Added lessons
 
     @Test func theLessonReturnedByAnAddIsTheOneTheEngineMakes() throws {

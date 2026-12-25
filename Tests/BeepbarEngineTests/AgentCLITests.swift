@@ -204,6 +204,23 @@ struct AgentCLITests {
         #expect(world.moodle.calls.isEmpty)
     }
 
+    /// Before Moodle has given the list of the courses, an unknown course is a gap and not an error.
+    @Test func recordingsOfACourseNotKnownYetAreUnavailable() async throws {
+        let world = World()
+        #expect(try cliCode(await world.makeCLI().execute(["recordings"])) == "not_ready")
+        var recordings = RecordingsSnapshot()
+        world.recordings = (CoursesSnapshot(), recordings)
+        #expect(try cliCode(await world.makeCLI().execute(["recordings"])) == "recordings_off")
+        recordings.isEnabled = true
+        world.recordings = (CoursesSnapshot(), recordings)
+        #expect(try cliCode(await world.makeCLI().execute(["recordings"])) == "not_ready")
+        recordings.ownerUserID = 1
+        world.recordings = (CoursesSnapshot(), recordings)
+        let document = try cliObject(await world.makeCLI().execute(["recordings", "--course", "7"]))
+        #expect(document["unavailableCourseIds"] as? [String] == ["7"] && document["courseListAvailable"] as? Bool == false)
+        #expect(document["total"] as? Int == 0)
+    }
+
     @Test func recordingsPlayNeedsAHostWithAPlayer() async throws {
         #expect(try AgentCLICommand(["recordings", "--json"]) == .listRecordings(courseID: nil, .init(offset: 0, limit: 50)))
         #expect(try AgentCLICommand(["recordings", "--limit", "200", "--course", "3", "--offset", "7"]) == .listRecordings(courseID: 3, .init(offset: 7, limit: 200)))

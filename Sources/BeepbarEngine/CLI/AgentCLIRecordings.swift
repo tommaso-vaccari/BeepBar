@@ -17,7 +17,8 @@ extension AgentCLI {
         guard courseID == nil || !asked.isEmpty || courses.freshness == .unknown else { throw AgentCLIError.notEnrolled }
 
         var lectures: [(recording: RecmanRecording, courseID: Int64, freshness: String, updatedAt: Date?)] = []
-        var unavailable: [String] = []
+        // Asked for before Moodle has given the list of the courses: a gap, not a course without lectures.
+        var unavailable = asked.isEmpty ? courseID.map { [String($0)] } ?? [] : []
         var coverage: [[String: Any]] = []
         let now = dependencies.now()
         for id in asked {

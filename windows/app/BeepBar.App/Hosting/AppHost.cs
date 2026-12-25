@@ -782,7 +782,7 @@ internal sealed partial class AppHost
         host.Published += kind => { if (kind is EngineEventKind.Recordings or EngineEventKind.Account) SignInToPolimi(); };
         host.Published += kind => _watchlist?.Published(kind);
         host.Published += kind => _lecture?.Published(kind);
-        host.Published += kind => { if (kind == EngineEventKind.PlayerAsked) ShowAskedLecture(); }; // after the lecture has read it
+        host.Published += kind => { if (kind == EngineEventKind.PlayerAsked) ShowAskedLecture(); };
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _menus?.Published(kind);

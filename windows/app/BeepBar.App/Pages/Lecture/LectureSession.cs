@@ -93,7 +93,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     private bool _isNew;
     private long _pausedAt, _reportedAt;
     private ITimer? _stall;
-    /// <summary>The stream an agent asked for, until its page opens.</summary>
+    /// <summary>The stream an agent asked for, until its page opens. The engine gives the same lecture higher numbers as it goes on.</summary>
     private long _asked;
 
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
@@ -104,7 +104,7 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         (_id, _course, _draw, _tick, _plays, _isNew) = (id, course, draw, tick, true, true);
         player.Signalled += Heard;
         player.Failed += Broke;
-        Start(asks: _asked == 0 || Mine(Read<PlaybackModel>()?.Playback)?.StreamId != _asked);
+        Start(asks: _asked == 0 || !(Mine(Read<PlaybackModel>()?.Playback)?.StreamId >= _asked));
         _asked = 0;
         ListFiles(_course);
     }
@@ -164,7 +164,11 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
             _asked = playback.StreamId;
             return ShellPage.Lesson(playback.LessonId, playback.CourseId ?? 0);
         }
-        if (!_plays) Play(); // it was paused
+        // The event about the recordings may still be on its way: what was read before is the stream of the pause.
+        ReadAll(Status.Ok, isAsked: true);
+        Follow();
+        if (!_plays) Play();
+        Refresh();
         return ShellPage.Lesson(_id, _course);
     }
 

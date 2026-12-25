@@ -320,6 +320,22 @@ struct EngineCoursesTests {
     // MARK: enablement
 
     /// Enabling writes `enabled-courses.v1` and the scope; disabling keeps the local files (#386).
+    /// A course joined from outside the app, by the agent CLI or on the site, is listed and not synced
+    /// until the user selects it (#602).
+    @Test func aCourseThatAppearsLaterIsNotSelected() async throws {
+        let install = try await Install.make()
+        defer { install.remove() }
+        install.api.answer("A", .success([remoteCourse(1, "Analisi")]))
+        let (engine, recorder) = await launch(install)
+        await refreshed(engine, recorder)
+        install.api.answer("A", .success([remoteCourse(1, "Analisi"), remoteCourse(3, "Chimica")]))
+        _ = engine.submit(.refreshCourses)
+        await until(engine, recorder) { $0.courses.courses.count == 2 && !$0.courses.isLoading }
+        await engine.settleCourseListIO()
+        #expect(engine.snapshot().settings.enabledCourses == [1])
+        #expect(install.fakes.settings.value(EngineSettings.Key.enabledCourses) == .strings(["1"]))
+    }
+
     @Test func enablingAndDisablingKeepsLocalFiles() async throws {
         let install = try await Install.make()
         defer { install.remove() }

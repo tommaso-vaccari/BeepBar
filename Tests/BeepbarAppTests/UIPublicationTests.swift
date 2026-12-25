@@ -18,7 +18,7 @@ extension ProbeHostedUI {
 ///
 /// Limits, repeated in `docs/performance-plan.md`: this proves body evaluations and main-thread
 /// occupancy of the hosted views on the fixture, not compositor frames, scrolling or Instruments
-/// hitches (`docs/ui-benchmarks.md`).
+/// hitches (`docs/benchmarks.md`).
 @Suite(.serialized) @MainActor struct UIPublicationTests {
     enum PageKind: Sendable { case courses, recordings }
 

@@ -20,3 +20,4 @@ xcuserdata/
 /FidelityReports/
 # Design references: `git worktree add .design origin/design` (see the design branch README)
 /.design/
+__pycache__/

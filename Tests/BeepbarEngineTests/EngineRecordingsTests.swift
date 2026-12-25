@@ -43,6 +43,9 @@ struct EngineRecordingsTests {
         }
         /// Opens when the WeBeep profile is asked.
         let profileAsked = PlainGate()
+        /// The WeBeep profile has no address.
+        var profileIsBlank: Bool { get { lock.withLock { blank } } set { lock.withLock { blank = newValue } } }
+        private var blank = false
         /// Holds the answer of the WeBeep profile.
         var profile: PlainGate? { get { lock.withLock { profileGate } } set { lock.withLock { profileGate = newValue } } }
         private var linkAnswer: Result<URL, any Error> = .success(EngineRecordingsTests.playerLink)
@@ -154,6 +157,9 @@ struct EngineRecordingsTests {
         private let lock = NSLock()
         private var data: Data?
         private var refusesDeletion = false
+        private var refusesRead = false
+        /// A disk error: nothing can be read for now.
+        var isUnreadable: Bool { get { lock.withLock { refusesRead } } set { lock.withLock { refusesRead = newValue } } }
         private var hold: DispatchSemaphore?
         /// The next read waits for `signal`, on the reader's own queue.
         func holdNextRead(_ gate: DispatchSemaphore) { lock.withLock { hold = gate } }
@@ -190,7 +196,10 @@ struct EngineRecordingsTests {
             platform.syncRunner = { _ in runner }
             platform.recordings = RecordingsPlatform(
                 makeBrowser: { Browser(archive) },
-                session: .init(load: { session.read() }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
+                session: .init(load: {
+                    if session.isUnreadable { throw CocoaError(.fileReadUnknown) }
+                    return session.read()
+                }, save: { session.value = $0 }, delete: { try session.delete() }, expirationDate: { session.expiry }),
                 listings: .init(load: { listings.value }, save: { listings.value = $0 }, delete: { try listings.delete() }),
                 historyDirectory: {
                     if disk.isLocked { throw CocoaError(.fileWriteOutOfSpace) }
@@ -200,7 +209,7 @@ struct EngineRecordingsTests {
                     archive.note("profile")
                     archive.profileAsked.open()
                     await archive.profile?.wait()
-                    return id == 1 ? "nome.cognome@mail.polimi.it" : nil
+                    return id == 1 && !archive.profileIsBlank ? "nome.cognome@mail.polimi.it" : nil
                 }, liveAudio: audio)
             let engine = BeepbarEngine(config: EngineConfig(), platform: platform)
             let recorder = EventRecorder()
@@ -218,9 +227,15 @@ struct EngineRecordingsTests {
     }
 
     func until(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (RecordingsSnapshot) -> Bool) async {
+        await untilSnapshot(engine, recorder) { condition($0.recordings) }
+    }
+
+    /// One snapshot per turn, for the check and for the generation to wait for: a publish between two reads would be
+    /// waited for and never come.
+    func untilSnapshot(_ engine: BeepbarEngine, _ recorder: EventRecorder, _ condition: (EngineSnapshot) -> Bool) async {
         while !Task.isCancelled {
             let snapshot = engine.snapshot()
-            if condition(snapshot.recordings) { return }
+            if condition(snapshot) { return }
             await recorder.waitForGeneration(snapshot.generation + 1)
         }
     }
@@ -343,7 +358,9 @@ struct EngineRecordingsTests {
             #expect(engine.snapshot().recordings.playback?.audio == .enhanced)
             shown = try #require(engine.snapshot().recordings.playback)
             world.refuse("fetch 8", LiveAudioFetchError.refused(403))
-            #expect(await world.ask(shown.stream!.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
+            // Unwrapped by the test: a wait cut short by the time limit would otherwise crash the whole pass.
+            let stream = try #require(shown.stream)
+            #expect(await world.ask(stream.path.replacingOccurrences(of: AudioEnhancement.playlistName, with: AudioEnhancement.segmentName(7))).status == 502)
             world.refuse("fetch 8", nil)
             setup.archive.answerStream(.success(Self.stream("two")))
             #expect(await run(.playbackFailed(.recoverable, streamID: shown.streamID, position: 60), engine, recorder) == nil)
@@ -494,7 +511,7 @@ struct EngineRecordingsTests {
                 #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: now.streamID, position: 700))) == .ok)
                 if attempt > 0 {
                     await setup.install.fakes.clock.waitForSleepers(1)
-                    setup.install.fakes.clock.advance(by: PlaybackEpisode.delays[attempt])
+                    setup.install.fakes.clock.advance(by: RecordingStreamPolicy.delays[attempt])
                 }
                 let old = now.streamID
                 await until(engine, recorder) { $0.playback?.phase == .ready && $0.playback?.streamID != old }
@@ -518,6 +535,13 @@ struct EngineRecordingsTests {
             _ = try await playing("a", setup, engine, recorder)
             _ = try await playing("b", setup, engine, recorder)
             #expect(setup.archive.seen.filter { $0.hasPrefix("stream") || $0.hasPrefix("recover") } == ["stream a", "recover a with email", "stream b with email"])
+            // The Play log says how the session was found and where the address came from, never the address.
+            var starts: [String] = []
+            for await message in setup.install.fakes.log.messages where message.hasPrefix("play: start") {
+                starts.append(message)
+                if starts.count == 2 { break }
+            }
+            #expect(starts == ["play: start session=cold email=none", "play: start session=cold email=profile"])
         }
     }
 
@@ -858,7 +882,7 @@ struct EngineRecordingsTests {
             let (engine, recorder) = await signedIn(setup)
             let shown = try await playing("a", setup, engine, recorder)
             #expect(engine.submit(.recordings(.playbackFailed(.recoverable, streamID: shown.streamID, position: 700))) == .ok)
-            for delay in PlaybackEpisode.delays.dropFirst() {
+            for delay in RecordingStreamPolicy.delays.dropFirst() {
                 await setup.install.fakes.clock.waitForSleepers(1)
                 setup.install.fakes.clock.advance(by: delay)
             }
@@ -1156,6 +1180,8 @@ struct EngineRecordingsTests {
             await engine.settleRecordings()
             var nothing = RecordingsSnapshot()
             nothing.canForgetStudyData = true // the Watchlist is still there
+            nothing.historyID = engine.snapshot().recordings.historyID // the history was replaced
+            nothing.ownerUserID = 1 // the account is still signed in
             #expect(engine.snapshot().recordings == nothing)
             #expect(setup.session.value == nil && setup.listings.value == nil)
             #expect(engine.submit(.recordings(.signIn)) == .ok)
@@ -1235,7 +1261,9 @@ struct EngineRecordingsTests {
             await until(engine, recorder) { $0.access == .off }
             gate.open()
             await engine.settleRecordings()
-            #expect(setup.session.value == nil && engine.snapshot().recordings == RecordingsSnapshot())
+            var blank = RecordingsSnapshot()
+            blank.historyID = engine.snapshot().recordings.historyID
+            #expect(setup.session.value == nil && engine.snapshot().recordings == blank)
             #expect(engine.submit(.recordings(.signIn)) == .notSignedIn)
         }
     }
@@ -1818,7 +1846,11 @@ struct EngineRecordingsTests {
             #expect(engine.submit(.signOut) == .ok)
             await until(engine, recorder) { $0.access == .off }
             await engine.settleRecordings()
-            #expect(engine.snapshot().recordings == RecordingsSnapshot() && setup.session.value != nil)
+            // Nothing of the account stays; the file that could not be deleted is said.
+            var blank = RecordingsSnapshot()
+            blank.sessionDeletionFailed = true
+            blank.historyID = engine.snapshot().recordings.historyID
+            #expect(engine.snapshot().recordings == blank && setup.session.value != nil)
             #expect(engine.submit(.recordings(.setEmail(Self.address))) == .notSignedIn)
             #expect(engine.submit(.recordings(.showAccount)) == .notSignedIn)
 

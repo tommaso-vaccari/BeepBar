@@ -46,14 +46,15 @@ $parallel = 0
 foreach ($target in $targets) {
     if ($target -ne 'BeepbarEngineTests') { $parallel += Invoke-Pass "parallel $target" @('--filter', "^$target\.", '--skip', $serial); continue }
     # Every test of a pass starts at once and shares the cores until the end, while its time limit runs: with 973 engine
-    # tests the 4-core arm64 runner finished most of them at 60 s, the limit of one. So many suites at a time.
-    $group = @(); $size = 0
-    $suites = @($names | Where-Object { $_.StartsWith("$target.") } | Group-Object { $_.Substring($target.Length + 1).Split('/')[0] })
-    foreach ($suite in $suites) {
-        $group += [regex]::Escape($suite.Name); $size += $suite.Count
-        if ($size -lt 400 -and $suite -ne $suites[-1]) { continue }
-        $parallel += Invoke-Pass "parallel $target ($size)" @('--filter', "^$target\.($($group -join '|'))(/|`$)", '--skip', $serial)
-        $group = @(); $size = 0
+    # tests the 4-core arm64 runner finished most of them at 60 s, the limit of one, and with 428 a slow x64 runner at 84 s
+    # (53 s on the others). So many tests at a time, by name and not by suite: one suite of recordings tests grew past what
+    # a pass can hold (278 tests with its neighbours ran past 60 s on x64, #780). 150 names stay well under the 32k
+    # characters of a Windows command line.
+    $tests = @($names | Where-Object { $_.StartsWith("$target.") -and $_ -notmatch $serial })
+    for ($start = 0; $start -lt $tests.Count; $start += 150) {
+        $group = @($tests[$start..([Math]::Min($start + 150, $tests.Count) - 1)])
+        $filter = ($group | ForEach-Object { [regex]::Escape($_.Substring($target.Length + 1)) }) -join '|'
+        $parallel += Invoke-Pass "parallel $target ($($group.Count))" @('--filter', "^$target\.($filter)(/|`$)")
     }
 }
 $alone = Invoke-Pass 'serial' @('--no-parallel', '--filter', $serial)

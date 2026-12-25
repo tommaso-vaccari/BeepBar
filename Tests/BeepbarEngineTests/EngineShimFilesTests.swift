@@ -63,6 +63,21 @@ struct EngineShimFilesTests {
         await harness.destroyAndWaitForRelease(engine)
     }
 
+    @Test func homeOnScreenReadsTheSyncedCourses() async throws {
+        let (harness, engine, events, store) = try await open()
+        try #require(beepbarCourseShowFiles(engine, 0) == ok)
+        harness.api.answer("fake", .success([remoteCourse(1, "Analisi"), remoteCourse(2, "Fisica")]))
+        try #require(beepbarCourseRefresh(engine) == ok)
+        try await harness.until(engine, events, .courses) { ($0["courses"] as? [Any])?.count == 2 }
+        try #require(beepbarCourseSetEnabled(engine, 2, 1) == ok)
+        try await harness.until(engine, events, .courses) { ($0["courses"] as? [[String: Any]])?.contains { $0["isEnabled"] as? Bool == true } == true }
+        #expect(store.listings == 1)
+        #expect(beepbarHomeShow(engine, 1) == ok)
+        try await harness.until(engine, events, .course, arg: 2) { status($0)?["isLoaded"] as? Bool == true }
+        #expect(store.listings == 2 && beepbarHomeShow(engine, 0) == ok)
+        await harness.destroyAndWaitForRelease(engine)
+    }
+
     @Test func aCourseTakesTheChosenColourAndGivesItBack() async throws {
         let (harness, engine, events, _) = try await open()
         func hue(_ document: [String: Any]?) -> Int? { (document?["courses"] as? [[String: Any]])?.first?["hueIndex"] as? Int }
@@ -139,6 +154,7 @@ struct EngineShimFilesTests {
         #expect(beepbarFileDownloadAgain(nil, 1, "gone") == invalid)
         #expect(beepbarFileUndo(nil) == invalid)
         #expect(beepbarCourseSetListVisible(nil, 1) == invalid)
+        #expect(beepbarHomeShow(nil, 1) == invalid)
 
         #expect(beepbarCourseShowFiles(engine, -1) == invalid)
         #expect(beepbarFileRename(engine, 1, nil, "a.pdf", 0) == invalid)
@@ -149,7 +165,7 @@ struct EngineShimFilesTests {
         #expect(beepbarFileMove(engine, 1, "remote", "../Fisica") == invalid)
         #expect(beepbarFileTrash(engine, 1, nil) == invalid)
         #expect(beepbarFileDownloadAgain(engine, 1, nil) == invalid)
-        for value: Int32 in [-1, 2] { #expect(beepbarCourseSetListVisible(engine, value) == invalid) }
+        for value: Int32 in [-1, 2] { #expect(beepbarCourseSetListVisible(engine, value) == invalid && beepbarHomeShow(engine, value) == invalid) }
 
         #expect(beepbarCourseShowFiles(engine, 99) == notFound)
         #expect(beepbarFileTrash(engine, 1, "nope") == notFound)
@@ -184,6 +200,7 @@ struct EngineShimFilesTests {
         #expect(beepbarFileDownloadAgain(engine, 1, "gone") == state)
         #expect(beepbarFileUndo(engine) == state)
         #expect(beepbarCourseSetListVisible(engine, 1) == state)
+        #expect(beepbarHomeShow(engine, 1) == state)
         #expect(store.performed.isEmpty)
         await harness.destroyAndWaitForRelease(engine)
     }

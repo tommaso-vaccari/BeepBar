@@ -1,9 +1,10 @@
 import Foundation
 import BeepbarCore
+import BeepbarEngine
 
 #if DEBUG
 /// Deterministic lessons for the isolated --ui-preview --watchlist-preview demo; no Polimi requests.
-@MainActor final class WatchlistPreviewBrowser: RecmanBrowsing {
+@MainActor final class WatchlistPreviewBrowser: RecordingsBrowser {
     /// The demo student's courses, in the order the sidebar lists them. The first is the one the
     /// design shows: its five lessons carry every state (new, started, watched, not bookmarked).
     static let courseNames = ["055002 - NUMERICAL ANALYSIS FOR MATHEMATICAL ENGINEERING [2026-27]", "055003 - PARALLEL COMPUTING [2026-27]",
@@ -74,5 +75,10 @@ import BeepbarCore
     func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] { Self.lessons(for: key) }
     func playbackURL(for recording: RecmanRecording) async throws -> URL { throw RecmanBrowserError.playbackUnavailable }
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
+    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
+    func warmArchive() async throws {}
+    func renewWebexTicket(email: PolimiEmail) async throws {}
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
+    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
 }
 #endif

@@ -20,6 +20,9 @@ struct RecordingsAddress {
     var isFromProfile = false
     /// `showAccount` asks WeBeep once.
     var wasAsked = false
+    /// The one question to WeBeep of this account, per vault epoch: a Play and Settings share it while it runs, and
+    /// none asks again after it answered, also with nothing (4.0.x `suggestionAttempted`, #148).
+    var suggestion: (epoch: Int, task: Task<Void, Never>)?
 }
 
 struct RecordingsRuntime {
@@ -71,6 +74,10 @@ struct RecordingsRuntime {
     var quiet: Set<RecmanCourseKey> = []
     /// The lists a sync asked for and has not got yet, and the new lectures in those it got: announced together at the end.
     var synced: Set<RecmanCourseKey> = []
+    /// A manual sync waits for `synced` too: a dropped schedule does not stop it (RB-001 of #188).
+    var syncedServesManual = false
+    /// The Data Saver look at the network before an automatic run's refresh is under way.
+    var isCheckingNetwork = false
     var published = 0
     /// The lesson whose link was asked for while a lecture was being opened, which goes first.
     var pendingLink: String?
@@ -81,9 +88,17 @@ struct RecordingsRuntime {
     var graceUntil: Date?
     /// Whether this identity's saved session was looked for.
     var sessionChecked = false
+    var studyDeletionFailed = false
+    var sessionDeletionFailed = false
+    var historyID = RecordingsSnapshot.firstHistoryID
     var candidate: SessionCandidate?
+    var candidatesOffered = 0
+    /// The one deadline at the saved session's end.
+    var sessionEnd: Task<Void, Never>?
     /// The open browser has the candidate's cookies and nothing has proved them yet.
     var browserHasCandidate = false
+    /// The bookmarks taken off last, by identity. Forgotten with the account.
+    var unbookmarked: [String: RecordingsStudyState.Bookmark] = [:]
     /// By lesson, what the last tick replaced.
     var undos: [String: TickUndo] = [:]
     /// Refreshes of that kind in a row that Polimi did not answer.
@@ -110,27 +125,45 @@ extension BeepbarEngine {
         defer {
             state.recordings.isEnabled = areRecordingsOn
             state.recordings.enhancedAudio = enhancedAudioChoice
+            // Also signed out or switched off: what could not be deleted is still on the disk.
+            state.recordings.studyDeletionFailed = recordingsRuntime.studyDeletionFailed
+            state.recordings.sessionDeletionFailed = recordingsRuntime.sessionDeletionFailed
+            state.recordings.historyID = recordingsRuntime.historyID
+            state.recordings.isRefreshingAfterSync = !recordingsRuntime.synced.isEmpty || recordingsRuntime.isCheckingNetwork
             state.recordings.canForgetStudyData = knownRecordingsOwner != nil
+            state.recordings.ownerUserID = knownRecordingsOwner
             if recordingsRuntime.identity != nil { state.recordings.keys = recordingsKeys }
         }
         let identity = wantedRecordingsIdentity
-        guard identity != recordingsRuntime.identity else { return }
+        guard identity != recordingsRuntime.identity else { return forgetAnotherAccount() }
         // A sign-in's cookies can come before Moodle has vouched for its account: they wait for it, unless a sign-out
         // moved the vault's epoch meanwhile.
         let held = recordingsRuntime.candidate.flatMap { $0.epoch == recordingsVault()?.epoch ? $0 : nil }
         clearRecordings()
         forgetAddress()
         recordingsRuntime.identity = identity
+        if held?.owner == identity?.owner { recordingsRuntime.candidate = held }
+        forgetAnotherAccount()
         guard let identity else { return }
-        if let last = recordingsRuntime.lastOwner, last != identity.owner { forgetRecordings(owner: last) }
-        recordingsRuntime.lastOwner = identity.owner
-        // After the previous account's session went: that was not a sign-out of this one.
-        if var held, held.owner == identity.owner, let vault = recordingsVault() {
-            held.epoch = vault.epoch
-            recordingsRuntime.candidate = held
-        }
         loadStudy(owner: identity.owner)
         claimLegacyHistory(owner: identity.owner)
+        readSavedSession()
+    }
+
+    /// Somebody else's account: what the one before left goes, also with the recordings switched off, when there is no
+    /// identity to change (4.0.x `accountChanged`).
+    private func forgetAnotherAccount() {
+        guard let owner = knownRecordingsOwner else { return }
+        if let last = recordingsRuntime.lastOwner, last != owner {
+            // The newcomer's own cookies are not part of what goes: that was not a sign-out of theirs.
+            let kept = recordingsRuntime.candidate
+            forgetRecordings(owner: last)
+            if var kept, kept.owner == owner, let vault = recordingsVault() {
+                kept.epoch = vault.epoch
+                recordingsRuntime.candidate = kept
+            }
+        }
+        recordingsRuntime.lastOwner = owner
     }
 
     /// Nothing of the recordings stays in memory, and what is going on ends without a result.
@@ -145,9 +178,12 @@ extension BeepbarEngine {
         forgetWarmState()
         (recordingsRuntime.quiet, recordingsRuntime.unanswered, recordingsRuntime.removals) = ([], 0, [:])
         (recordingsRuntime.synced, recordingsRuntime.published, recordingsRuntime.pendingLink) = ([], 0, nil)
+        recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.isCheckingNetwork = false
         recordingsRuntime.cacheLoaded = false
         recordingsRuntime.sessionChecked = false
         recordingsRuntime.undos = [:]
+        recordingsRuntime.unbookmarked = [:]
         recordingsRuntime.candidate = nil // cookies do not outlive the identity
     }
 
@@ -221,8 +257,19 @@ extension BeepbarEngine {
         saveAgain() // the last chance
         recordingsRuntime.followUp?.cancel()
         recordingsRuntime.lookup?.cancel()
+        disarmSessionEnd()
         stopRecordingsWork()
         await settleRecordings()
+    }
+
+    /// Returns once the history writes accepted so far have landed, or failed. A screen that disables a tick while
+    /// it is saved waits for this, and not for `settleRecordings`: a list being read can take a minute (#488).
+    public func settleRecordingWrites() async {
+        var last: Task<Void, Never>?
+        while let write = recordingsRuntime.writes, write != last {
+            await write.value
+            last = write
+        }
     }
 
     /// Returns when nothing asked for so far is going on any more.
@@ -276,7 +323,15 @@ extension BeepbarEngine {
         }
         if owner == nil || recordingsRuntime.identity.map({ $0.owner == owner }) ?? true { forgetAddress() }
         forgetAddedProgress(owner: owner)
+        // Counts already saved under another account's name are not this one's to remove (4.0.x `notOwnedBy`): the
+        // newcomer's stay, also when what goes is the session the account before left.
+        var others: SettingValue?
+        if let owner, case .data(let data)? = platform.settings.value(RecordingsKey.summaries),
+           let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data), saved.owner != owner {
+            others = .data(data)
+        }
         forgetHistory(keepsPlaces: keepsPlaces)
+        if let others { platform.settings.set(others, for: RecordingsKey.summaries) }
         discardRecordingsSession()
     }
 
@@ -314,6 +369,7 @@ extension BeepbarEngine {
         previous?.invalidate()
         let current = RecordingsSeenHistory(store: RecordingsSeenStore(directory: recordings.historyDirectory, namespace: namespace))
         recordingsRuntime.history = current
+        recordingsRuntime.historyID = UUID()
         recordingsRuntime.checkpoints.forget() // part of what is forgotten
         dropLegacyHistory()
         discardCachedListings()
@@ -326,7 +382,11 @@ extension BeepbarEngine {
         guard platform.recordings != nil else { return }
         let settings = platform.settings
         adoptPendingSessionDeletion()
-        if settings.value(RecordingsKey.sessionDiscarded) == .bool(true), let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
+        if settings.value(RecordingsKey.sessionDiscarded) == .bool(true) {
+            if let vault = recordingsVault() { confirmDiscard(vault.retryDiscard(), of: vault) }
+        } else {
+            discardExpiredSession()
+        }
         if settings.value(RecordingsKey.listingsDeletionPending) == .bool(true) { discardCachedListings() }
         if settings.value(RecordingsKey.historyDeletionPending) == .bool(true), let history = recordingsHistory() {
             deleteObsoleteHistory(after: nil, keeping: history)
@@ -349,13 +409,35 @@ extension BeepbarEngine {
         cleanUpRecordings { engine in
             // Its files are obsolete too: what fails here is tried again below.
             try? await previous?.invalidateAndDelete()
-            do { try await current.removeObsoleteFiles() } catch { return engine.platform.log.log(.error, "obsolete recording history not deleted") }
+            var failed = false
+            do { try await current.removeObsoleteFiles() } catch {
+                failed = true
+                engine.platform.log.log(.error, "obsolete recording history not deleted")
+            }
             guard engine.recordingsRuntime.history === current else { return }
-            engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending)
+            if !failed { engine.platform.settings.set(nil, for: RecordingsKey.historyDeletionPending) }
+            guard engine.recordingsRuntime.studyDeletionFailed != failed else { return }
+            engine.recordingsRuntime.studyDeletionFailed = failed
+            engine.publish([.recordings], rejection: nil)
+        }
+    }
+
+    /// As 4.0.x at launch: a session past its end does not wait on the disk for a first use that may never come. On
+    /// the vault's own queue, off the launch path.
+    private func discardExpiredSession() {
+        guard let vault = recordingsVault() else { return }
+        let deletion = vault.discardExpired(now: platform.clock.now())
+        cleanUpRecordings { engine in
+            guard case .failed(let type) = await deletion.value else { return }
+            engine.platform.log.log(.error, "expired Polimi session not deleted: \(type)")
+            engine.platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+            engine.recordingsRuntime.sessionDeletionFailed = true
+            engine.publish([.recordings], rejection: nil)
         }
     }
 
     private func discardRecordingsSession() {
+        disarmSessionEnd()
         guard let vault = recordingsVault() else { return }
         confirmDiscard(vault.discard(), of: vault)
     }
@@ -366,7 +448,11 @@ extension BeepbarEngine {
             let outcome = await deletion.value
             if case .failed(let type) = outcome { engine.platform.log.log(.error, "saved Polimi session not deleted: \(type)") }
             // A newer discard has a deletion of its own.
-            if outcome == .deleted, vault.epoch == epoch { engine.forgetSessionDeletion() }
+            guard vault.epoch == epoch else { return }
+            let before = engine.recordingsRuntime.sessionDeletionFailed
+            if outcome == .deleted { engine.forgetSessionDeletion() }
+            if case .failed = outcome { engine.recordingsRuntime.sessionDeletionFailed = true }
+            if engine.recordingsRuntime.sessionDeletionFailed != before { engine.publish([.recordings], rejection: nil) }
         }
     }
 
@@ -413,14 +499,27 @@ extension BeepbarEngine {
         if case .warmUp(let signal, let active, let visible) = command { warmUp(signal, appIsActive: active, pageIsVisible: visible); return CourseOutcome() }
         if case .intent(let intent, let id) = command { playbackIntent(intent, lessonID: id); return CourseOutcome() }
         if command == .forgetStudyData { return forgetStudyData() }
+        // Harmless with nothing under way.
+        if command == .cancelSyncRefresh { cancelSyncRefresh(); return CourseOutcome() }
+        // From Settings, also with nobody signed in.
+        if command == .retryStudyDeletion {
+            if let history = recordingsHistory() { deleteObsoleteHistory(after: nil, keeping: history) }
+            return CourseOutcome()
+        }
+        if command == .retrySessionDeletion {
+            guard !areRecordingsOn else { return .rejected(.state) }
+            if recordingsRuntime.sessionDeletionFailed { discardRecordingsSession() }
+            return CourseOutcome()
+        }
         // Also with nobody there yet: the presence is remembered.
         if case .setPagePresence(let presence) = command { setPagePresence(presence); return CourseOutcome() }
         // Kept for its account also when Moodle has not vouched for it yet.
         if case .offerSession(let cookies, let owner) = command { offerSession(cookies, owner: owner); return CourseOutcome() }
         guard recordingsRuntime.identity != nil else { return .rejected(state.account.state == .notConnected ? .notSignedIn : .state) }
         switch command {
-        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession: break
+        case .setEnabled, .forgetStudyData, .warmUp, .intent, .setPagePresence, .offerSession, .retryStudyDeletion, .retrySessionDeletion, .cancelSyncRefresh: break
         case .undoDone(let id): return undoDone(id)
+        case .setDestination(let destination): return changeStudy { $0.destination = destination }
         case .showAccount: showRecordingsAccount()
         case .setEmail(let email): setEmail(email)
         case .signIn: return beginRecordingsSignIn()
@@ -434,7 +533,7 @@ extension BeepbarEngine {
         case .setDone(let id, let done, let leaves): return setDone(id, done, leavesWatchlist: leaves)
         case .setAllDone(let id, let done): return setAllDone(courseID: id, done)
         case .setWatchlisted(let id, let courseID, let on): return setWatchlisted(id, courseID: courseID, on)
-        case .addLesson(let link, let title, let courseID): return addLesson(link: link, title: title, courseID: courseID)
+        case .addLesson(let link, let title, let courseID, let id): return addLesson(link: link, title: title, courseID: courseID, id: id)
         case .deleteLesson(let id):
             guard let lesson = addedLesson(id) else { return .rejected(.notFound) }
             if recordingsRuntime.playback?.identity == id { leavePlayback(closes: true) }
@@ -452,6 +551,9 @@ extension BeepbarEngine {
     nonisolated func refusal(of command: RecordingsCommand) -> EngineStatus? {
         guard platform.recordings != nil else { return .unsupported }
         let current = snapshot()
+        // What is left to delete is left also after a sign-out.
+        if command == .retryStudyDeletion { return nil }
+        if command == .retrySessionDeletion { return current.recordings.isEnabled ? .state : nil }
         guard current.account.state != .notConnected else { return .notSignedIn }
         switch command {
         // Said at the call: the host asks for the sign-in then.
@@ -463,7 +565,7 @@ extension BeepbarEngine {
         case .showAccount, .setEmail: return current.recordings.access == .off ? .state : nil
         default: break
         }
-        guard case .addLesson(let link, let title, let courseID) = command else { return nil }
+        guard case .addLesson(let link, let title, let courseID, _) = command else { return nil }
         if let courseID, !current.courses.courses.contains(where: { $0.id == courseID }) { return .notFound }
         var added = current.recordings.added
         do { _ = try added.add(link: link, title: title, courseName: "", courseID: courseID) }
@@ -517,6 +619,7 @@ extension BeepbarEngine {
         state.recordings.access = .signingIn
         state.recordings.signInProblem = nil
         state.recordings.sessionExpiresAt = nil // the end of the session this one replaces
+        disarmSessionEnd()
         startRecordingsWorker { engine, epoch in await engine.signInToArchive(epoch: epoch, fresh: isFresh) }
         return CourseOutcome()
     }
@@ -530,7 +633,6 @@ extension BeepbarEngine {
             state.recordings.signInProblem = error is CancellationError ? nil : RecordingsProblem(error)
             closeRecordingsBrowser()
             publish([.recordings], rejection: nil)
-            returnToReadyForCandidate()
             return
         }
         guard epoch == recordingsRuntime.epoch else { return }
@@ -569,7 +671,7 @@ extension BeepbarEngine {
         recordingsRuntime.browser = browser
         recordingsRuntime.browserHasSession = !cookies.isEmpty
         recordingsRuntime.browserHasCandidate = candidate != nil && given?.isEmpty != false
-        if candidate != nil { recordingsRuntime.candidate = nil } // used once, whatever comes of it
+        if let candidate { consumeCandidate(candidate.serial) } // used once, whatever comes of it
         await browser.open(cookies: cookies)
         return epoch == recordingsRuntime.epoch ? browser : nil
     }
@@ -604,6 +706,8 @@ extension BeepbarEngine {
                 discardUnusableSession { forgetRecordings(owner: saved.ownerUserID) }
                 return []
             }
+            // Read, so its end is known from now on: it does not wait for Settings to ask.
+            if recordingsRuntime.sessionEnd == nil { cleanUpRecordings { await $0.readSessionEnd(owner: owner) } }
             return saved.cookies
         }
     }
@@ -645,22 +749,28 @@ extension BeepbarEngine {
 
     // MARK: The address for Webex and the end of the session (the Mac's Settings, #148)
 
+    /// 4.0.x read the saved session at launch: the menu says when it ends, and the deadline is armed, with no page
+    /// open. WeBeep is not asked. Off the launch path.
+    private func readSavedSession() {
+        cleanUpRecordings { await $0.lookUpAccount(asksProfile: false) }
+    }
+
     private func showRecordingsAccount() {
         let previous = recordingsRuntime.lookup
         intake.beginWork()
         recordingsRuntime.lookup = Task { [weak self, intake] in
             defer { intake.endWork() }
             await previous?.value
-            await self?.lookUpAccount()
+            await self?.lookUpAccount(asksProfile: true)
         }
     }
 
-    private func lookUpAccount() async {
+    private func lookUpAccount(asksProfile: Bool) async {
         guard !Task.isCancelled, let owner = recordingsRuntime.identity?.owner else { return }
         await loadEmail(owner: owner)
         if state.recordings.email != snapshot().recordings.email { publish([.recordings], rejection: nil) }
         if recordingsRuntime.address.isLoaded { await readSessionEnd(owner: owner) }
-        guard !Task.isCancelled, !recordingsRuntime.address.wasAsked, recordingsRuntime.identity?.owner == owner else { return }
+        guard asksProfile, !Task.isCancelled, !recordingsRuntime.address.wasAsked, recordingsRuntime.identity?.owner == owner else { return }
         recordingsRuntime.address.wasAsked = true
         await learnEmail(owner: owner)
     }
@@ -668,10 +778,19 @@ extension BeepbarEngine {
     /// Takes the address of the WeBeep profile, unless there is one or the student removed it. Without one nothing is said.
     func learnEmail(owner: Int) async {
         await loadEmail(owner: owner)
-        guard !Task.isCancelled, mayLearnEmail(owner: owner), let vault = recordingsVault(),
-              let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken() else { return }
+        guard !Task.isCancelled, mayLearnEmail(owner: owner), let vault = recordingsVault() else { return }
+        if let asked = recordingsRuntime.address.suggestion, asked.epoch == vault.epoch { return await asked.task.value }
+        guard let fetch = platform.recordings?.profileEmail, let token = try? loadRunToken() else { return }
         let epoch = vault.epoch
-        let email = await fetch(owner, token).flatMap(PolimiEmail.init)
+        let question = Task { [weak self] in
+            let email = await fetch(owner, token).flatMap(PolimiEmail.init)
+            await self?.takeSuggestion(email, owner: owner, vault: vault, epoch: epoch)
+        }
+        recordingsRuntime.address.suggestion = (epoch, question)
+        await question.value
+    }
+
+    private func takeSuggestion(_ email: PolimiEmail?, owner: Int, vault: RecmanSessionVault, epoch: Int) {
         // A sign-out, or the student's own choice, came first.
         guard let email, vault.epoch == epoch, mayLearnEmail(owner: owner) else { return }
         state.recordings.email = email
@@ -730,21 +849,55 @@ extension BeepbarEngine {
     }
 
     private func forgetAddress() {
+        disarmSessionEnd() // the next account's session has an end of its own
+        recordingsRuntime.address.suggestion?.task.cancel()
         recordingsRuntime.address = RecordingsAddress()
         recordingsRuntime.lookup?.cancel()
         (state.recordings.email, state.recordings.sessionExpiresAt) = (nil, nil)
     }
 
     /// Only once the file is known to be this account's.
-    private func readSessionEnd(owner: Int) async {
+    func readSessionEnd(owner: Int) async {
         guard let vault = recordingsVault(), platform.settings.value(RecordingsKey.sessionDiscarded) != .bool(true) else { return }
         let epoch = vault.epoch
         let end = await vault.expirationDate().value
         guard vault.epoch == epoch, recordingsRuntime.identity?.owner == owner else { return }
         // Whoever is asking Polimi right now finds out by itself.
         if let end, end <= platform.clock.now(), state.recordings.access == .ready, recordingsRuntime.worker == nil { return sessionLapsed() }
+        armSessionEnd(end, vaultEpoch: epoch)
         guard end != state.recordings.sessionExpiresAt else { return }
         state.recordings.sessionExpiresAt = end
+        publish([.recordings], rejection: nil)
+    }
+
+    /// 4.0.x `scheduleSessionExpiration`: at the saved session's end the lecture is left, the file goes and the sign-in
+    /// is asked for, without waiting for Polimi to refuse something. One sleep to a date, nothing polled.
+    private func armSessionEnd(_ end: Date?, vaultEpoch: Int) {
+        disarmSessionEnd()
+        let clock = platform.clock
+        guard let end, end > clock.now() else { return }
+        recordingsRuntime.sessionEnd = Task { [weak self] in
+            do { try await clock.sleep(until: end) } catch { return }
+            await self?.savedSessionEnded(vaultEpoch: vaultEpoch)
+        }
+    }
+
+    private func disarmSessionEnd() {
+        recordingsRuntime.sessionEnd?.cancel()
+        recordingsRuntime.sessionEnd = nil
+    }
+
+    private func savedSessionEnded(vaultEpoch: Int) {
+        // Signed out, or somebody else, since it was armed.
+        guard !Task.isCancelled, recordingsVault()?.epoch == vaultEpoch, recordingsRuntime.identity != nil else { return }
+        leavePlayback(closes: true)
+        stopRecordingsWork()
+        sessionLapsed()
+        forgetAddress() // it lived in the file
+        // Said before the deletion, which can fail or be cut off.
+        platform.settings.set(.bool(true), for: RecordingsKey.sessionDiscarded)
+        discardUnusableSession { discardRecordingsSession() }
+        returnToReadyForCandidate()
         publish([.recordings], rejection: nil)
     }
 
@@ -812,12 +965,15 @@ extension BeepbarEngine {
         }
         guard trigger == .automatic, state.settings.dataSaver else {
             enqueueSynced(force: trigger == .manual)
+            // The list a manual sync asks for can be the one already on its way.
+            if trigger == .manual, !recordingsRuntime.synced.isEmpty { recordingsRuntime.syncedServesManual = true }
             return []
         }
         // The network can have changed while the run went.
         guard let identity = recordingsRuntime.identity, state.recordings.access == .ready else { return [] }
         let network = platform.network
         recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.isCheckingNetwork = true
         intake.beginWork()
         recordingsRuntime.followUp = Task { [weak self, intake] in
             defer { intake.endWork() }
@@ -830,14 +986,35 @@ extension BeepbarEngine {
 
     private func enqueueSynced(force: Bool) {
         let keys = selectedArchives
+        if recordingsRuntime.synced.isEmpty { recordingsRuntime.syncedServesManual = false }
         enqueueRecordings(keys, force: force, quiet: true)
         recordingsRuntime.synced.formUnion(keys.filter { $0 == recordingsRuntime.running || recordingsRuntime.queue.contains($0) })
     }
 
     private func refreshRecordings(on network: NetworkSnapshot, for identity: RecordingsIdentity) {
-        guard identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) else { return }
-        enqueueSynced(force: false)
+        // Again, on the actor: a cancel, or a newer look, can have come between the task's own check and this hop.
+        guard !Task.isCancelled else { return }
+        recordingsRuntime.isCheckingNetwork = false
+        if identity == recordingsRuntime.identity, !(state.settings.dataSaver && Self.pause(on: network) != nil) { enqueueSynced(force: false) }
         publish([.recordings], rejection: nil)
+    }
+
+    /// The system wants background work to yield (#188), or the schedule was dropped: the lists an automatic sync
+    /// asked for are not read, and nothing is announced. Not while a manual sync waits for them (RB-001). What a page
+    /// asked for, and a lecture being opened, stay.
+    private func cancelSyncRefresh() {
+        recordingsRuntime.followUp?.cancel()
+        recordingsRuntime.isCheckingNetwork = false
+        guard !recordingsRuntime.synced.isEmpty, !recordingsRuntime.syncedServesManual else { return }
+        let dropped = recordingsRuntime.synced.intersection(recordingsRuntime.quiet)
+        (recordingsRuntime.synced, recordingsRuntime.published) = ([], 0)
+        for key in recordingsRuntime.queue where dropped.contains(key) { state.recordings.listings[key]?.isLoading = false }
+        recordingsRuntime.queue.removeAll { dropped.contains($0) }
+        guard let running = recordingsRuntime.running, dropped.contains(running), recordingsRuntime.worker != nil,
+              !isOpeningPlayback, recordingsRuntime.pendingLink == nil else { return }
+        let rest = interruptRecordings().filter { $0 != running }
+        state.recordings.listings[running]?.isLoading = false
+        resumeLists(rest)
     }
 
     /// Also when a page that shows them appears.
@@ -898,6 +1075,8 @@ extension BeepbarEngine {
         findPendingLink()
         // Asked for while the session was being saved.
         if !recordingsRuntime.queue.isEmpty { enqueueRecordings([], force: false) }
+        // Cookies offered during a sign-in that was given up, or failed: only now is nothing running (#234).
+        returnToReadyForCandidate()
         startQuiet()
     }
 
@@ -1216,7 +1395,7 @@ extension BeepbarEngine {
         guard let owner = recordingsRuntime.identity?.owner,
               state.recordings.summaries[key].map({ StoredCourseWatchSummary($0).persisted }) != StoredCourseWatchSummary(summary).persisted else { return }
         state.recordings.summaries[key] = summary
-        guard let data = try? PropertyListEncoder().encode(StoredRecordingSummaries(owner: owner, summaries: state.recordings.summaries)) else { return }
+        guard let data = try? PropertyListEncoder().encode(StoredWatchSummaries(owner: owner, summaries: state.recordings.summaries)) else { return }
         platform.settings.set(.data(data), for: RecordingsKey.summaries)
     }
 
@@ -1238,7 +1417,7 @@ extension BeepbarEngine {
             }
         }
         if case .data(let data)? = platform.settings.value(RecordingsKey.summaries),
-           let saved = try? PropertyListDecoder().decode(StoredRecordingSummaries.self, from: data), saved.owner == owner {
+           let saved = try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data), saved.owner == owner {
             state.recordings.summaries = saved.summaries
         }
         state.recordings.canEditStudy = !recordingsRuntime.studyUnreadable
@@ -1295,19 +1474,27 @@ extension BeepbarEngine {
             lesson.isWatchlisted = on
             return changeAdded { $0.replace(lesson) }
         }
-        guard on else { return changeStudy { $0.bookmarks.removeAll { $0.id == identity } } }
-        guard let recording = state.recordings.recording(identity) else { return .rejected(.notFound) }
-        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? recording.courseCode
-        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(.init(recording: recording, courseName: name)) } }
+        guard on else {
+            // Kept for an «Annulla»: a lesson the archive no longer lists is known only by its bookmark.
+            if let removed = state.recordings.study.bookmarks.first(where: { $0.id == identity }) {
+                if recordingsRuntime.unbookmarked.count >= 20 { recordingsRuntime.unbookmarked = [:] }
+                recordingsRuntime.unbookmarked[identity] = removed
+            }
+            return changeStudy { $0.bookmarks.removeAll { $0.id == identity } }
+        }
+        let removed = recordingsRuntime.unbookmarked[identity]
+        guard let recording = state.recordings.recording(identity) ?? removed?.recording else { return .rejected(.notFound) }
+        let name = courseRuntime.list.first { $0.id == courseID }.map(RecmanCourseSidebar.courseName) ?? removed?.courseName ?? recording.courseCode
+        return changeStudy { if !$0.contains(recording) { $0.bookmarks.append(removed ?? .init(recording: recording, courseName: name)) } }
     }
 
-    private func addLesson(link: String, title: String, courseID: Int64?) -> CourseOutcome {
+    private func addLesson(link: String, title: String, courseID: Int64?, id: String?) -> CourseOutcome {
         let course = courseRuntime.list.first { $0.id == courseID }
         if courseID != nil, course == nil { return .rejected(.notFound) }
         var updated = state.recordings.added
         let now = platform.clock.now()
         let lesson: ManualWebexLesson
-        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now) }
+        do { lesson = try updated.add(link: link, title: title, courseName: course.map(RecmanCourseSidebar.courseName) ?? "", courseID: courseID, now: now, id: id) }
         catch ManualWebexLessons.AddError.duplicate { return .rejected(.busy) }
         catch { return .rejected(.invalidArgument) }
         let outcome = changeAdded { $0 = updated }

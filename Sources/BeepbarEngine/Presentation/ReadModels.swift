@@ -35,7 +35,7 @@ public enum ReadModelID: Int32, CaseIterable, Sendable {
 /// (+ `CourseLessonsLive`, #438), `CourseMaterialsModel`, `MenuPanelModel`, `PagesModel`. `AppPaletteData`
 /// stays per UI (RGBA colours). Ported here: `TourSteps`, `ShellSyncState.resolve`, the tray icon rule and
 /// the Home counting math, `CourseLessonsModel.make`'s counts and targets, and `HomeModel.make`'s file fallback and
-/// saved-summary stand-in. Still missing (the view's job, or #464): the search query and `excluding`, the Course
+/// saved-summary stand-in, `NewsModel.materials` and the new and recent files (`SyncNewsModel`). Still missing (the view's job, or #464): the search query and `excluding`, the Course
 /// page's filter, sort and week grouping, `canPlay`/`isOpening`/`rawDuration` of a lesson, the pending-card note
 /// text, the Watchlist and MenuPanel layout models. Until #464 the app's copies and these are duplicated: change both.
 ///
@@ -372,6 +372,8 @@ public enum ReadModels {
         var toWatchTotal = 0
         var minutes = 0
         var rows: [LessonInput] = []
+        var newFilesTotal = 0
+        /// The first ones of each course (`NewFiles.first`): enough for the rows.
         var newFiles: [(file: MaterialInput, course: Int64)] = []
         var recentFiles: [(file: MaterialInput, course: Int64)] = []
         var completed: [String] = []
@@ -392,8 +394,9 @@ public enum ReadModels {
             let leftMinutes = saved?.remainingMinutes ?? minutesLeft(ordered)
             f.minutes += leftMinutes
             f.rows += left
-            let files = (s.materials.files[c.id] ?? []).filter { $0.state == .new }
-            f.newFiles += files.map { ($0, c.id) }
+            let files = inputs.newFiles[c.id] ?? NewFiles()
+            f.newFilesTotal += files.count
+            f.newFiles += files.first.map { ($0, c.id) }
             f.recentFiles += (inputs.recentFiles[c.id] ?? []).map { ($0, c.id) }
             let total = saved?.total ?? ordered.count
             let toWatch = saved.map { max(0, $0.total - $0.done) } ?? left.count
@@ -401,7 +404,7 @@ public enum ReadModels {
             let next = saved == nil ? started ?? left.first : nil
             let needsSignIn = inputs.needsPlaySignIn.contains(c.id)
             let playAction: String? = next == nil ? nil : (needsSignIn ? "signIn" : "play")
-            let latestFile = files.max { $0.modified < $1.modified }
+            let latestFile = files.first.max { $0.modified < $1.modified }
             f.cards.append(.object([
                 ("courseId", .int(c.id)), ("shortName", .string(c.shortName)), ("name", .string(c.displayName)),
                 ("hueIndex", .int(c.hueIndex)),
@@ -430,6 +433,7 @@ public enum ReadModels {
         // «Nuovi materiali»: the new files, else the recent ones (5 while choices wait, else 6); with new
         // files, `otherFileRows` tops the list up to 5 from the recent ones that are not new.
         let shown = f.newFiles.isEmpty ? Array(f.recentFiles.prefix(s.choices.items.isEmpty ? 6 : 5)) : Array(f.newFiles.prefix(fileLimit))
+        // Others are listed only below 5 new files, and then `newFiles` holds them all.
         let newIDs = Set(f.newFiles.map(\.file.id))
         let others = f.newFiles.isEmpty ? [] : Array(f.recentFiles.filter { !newIDs.contains($0.file.id) }.prefix(max(0, 5 - shown.count)))
         return .document(generation: s.generation, [
@@ -438,7 +442,7 @@ public enum ReadModels {
             ("lessonRows", .array(f.rows.prefix(lessonLimit).map { lessonJSON($0, gated: false) })),
             ("moreLessons", .int(max(0, f.rows.count - lessonLimit))),
             ("fileRows", .array(shown.map(fileRow))), ("otherFileRows", .array(others.map(fileRow))),
-            ("newFilesTotal", .int(f.newFiles.count)),
+            ("newFilesTotal", .int(f.newFilesTotal)),
             ("toResolve", .int(s.choices.items.count)),
             ("completedLessonIds", .array(f.completed.sorted().map { .string($0) })),
         ])
@@ -455,8 +459,10 @@ public enum ReadModels {
     }
 
     static func tray(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
+        // The run's own count, also of files excluded since, as the Mac's panel.
+        let added = Dictionary((s.sync.summary?.perCourse ?? []).map { ($0.courseID, $0.added) }, uniquingKeysWith: { first, _ in first })
         let courses = s.courses.courses.filter(\.isEnabled).map { c in
-            (course: c, lessons: inputs.trayLessons[c.id], newFiles: (s.materials.files[c.id] ?? []).count { $0.state == .new })
+            (course: c, lessons: inputs.trayLessons[c.id], newFiles: added[c.id] ?? 0)
         }
         let toWatch = courses.reduce(0) { $0 + ($1.lessons?.toWatch ?? 0) }
         let isCounted = inputs.recordingsEnabled && inputs.trayUnknown.isEmpty && courses.contains { $0.lessons != nil }
@@ -493,11 +499,14 @@ public enum ReadModels {
     // MARK: NEWS, PENDING_CHOICES, TOUR, NOTIFICATIONS
 
     static func news(_ s: EngineSnapshot, _ inputs: PresentationInputs) -> ReadModelJSON {
-        let items = inputs.news.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+        let items = inputs.news.enumerated().sorted { a, b in
+            a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset
+        }.map(\.element)
         return .document(generation: s.generation, [
             ("counts", .object([
                 ("all", .int(items.count)), ("lessons", .int(items.lazy.filter { $0.kind == .lesson }.count)),
-                ("files", .int(items.lazy.filter { $0.kind != .lesson }.count)), ("toResolve", .int(s.choices.items.count)),
+                // The Mac's badge: new and updated files, not the notices of moves and failures.
+                ("files", .int(items.lazy.filter { $0.kind == .added || $0.kind == .updated }.count)), ("toResolve", .int(s.choices.items.count)),
             ])),
             ("items", .array(items.map { n in
                 .object([("id", .string(n.id)), ("courseId", .int(n.courseID)), ("kind", .string(n.kind.rawValue)), ("title", .string(n.title)),

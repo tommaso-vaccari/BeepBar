@@ -151,7 +151,7 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
 
 /// No WebKit, default browser, pasteboard or SSO. The controller still exercises its real
 /// session codec/store and listing state transitions using a synthetic reusable cookie.
-@MainActor final class UIFixtureBrowser: RecmanBrowsing {
+@MainActor final class UIFixtureBrowser: RecordingsBrowser {
     var isOpen = false
     var playerLink: URL?
     let count: Int
@@ -169,6 +169,11 @@ final class UIFixtureProtocol: URLProtocol, @unchecked Sendable {
     }
     /// Refuse stream lookup without Webex; manual lessons may then fall back to the saved link.
     func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
+    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
+    func warmArchive() async throws {}
+    func renewWebexTicket(email: PolimiEmail) async throws {}
+    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
+    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw UIFixtureError.unexpectedResponse }
     func close() { isOpen = false }
     func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording] {
         if showcase { return WatchlistPreviewBrowser.showcaseLessons(for: key) }

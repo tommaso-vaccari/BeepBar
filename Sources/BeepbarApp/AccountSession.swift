@@ -51,7 +51,6 @@ import Foundation
     var menu: MenuBarPresenter { get }
     var courseFiles: CourseFiles { get }
     var terminal: TerminalService { get }
-    var followUp: RecordingsFollowUp { get }
 #if DEBUG
     var testDefaults: UserDefaults? { get }
 #endif
@@ -179,7 +178,6 @@ import Foundation
     private var menu: MenuBarPresenter { host.menu }
     private var courseFiles: CourseFiles { host.courseFiles }
     private var terminal: TerminalService { host.terminal }
-    private var followUp: RecordingsFollowUp { host.followUp }
 #if DEBUG
     private var testDefaults: UserDefaults? {
         get { host.testDefaults }
@@ -388,11 +386,8 @@ import Foundation
     func retireAccount(keepingList: Bool = false) {
         courseListEpoch += 1
         terminal.forgetRuns()
-        // The account goes: its recordings follow-up, its last fetched enrollments and the last
-        // follow-up's result go with it (memory only).
-        followUp.cancel()
+        // The account goes: its last fetched enrollments go with it (memory only).
         lastRunCourses = []
-        followUp.lastOutcome = nil
         isPreparingCourseList = false
         courseListVisibilityDeferred = false
         if keepingList {
@@ -450,12 +445,9 @@ import Foundation
             // that cleanup drops a previous account's candidate, so the new one must come
             // after it or it would be discarded with the old (#234). Polimi only, with the
             // feature on; the controller is not created for anyone else.
-            // A logout in this launch left Recordings off although the stored choice is still
-            // on (the default): back on as at a normal start, with no window, before the offer.
+            // The engine is back on by itself after a logout; the saved summaries are read again here, as
+            // `siteInfo`'s seed may have run while the feature was off.
             if self.selectedSite.university == .polimi, RecordingsController.isSwitchedOn(in: self.operationDefaults) {
-                // Only an existing controller can be off from a logout; a new one reads the stored choice itself.
-                self.recordingsIfCreated?.resumeIfSwitchedOn()
-                // `siteInfo`'s seed ran while the feature was off.
                 self.seedWatchSummariesIfNeeded()
             }
             if self.selectedSite.university == .polimi, !polimiCookies.isEmpty,

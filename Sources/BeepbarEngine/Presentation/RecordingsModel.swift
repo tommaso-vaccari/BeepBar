@@ -5,9 +5,13 @@ import Foundation
 // what Home needs of them (`HomeLive`) and WATCHLIST (`WatchlistScreen.lessons`). Pure functions of the snapshot.
 
 extension PresentationInputs {
-    /// What the engine itself knows. News and the files of the last syncs have no source yet.
-    public init(_ s: EngineSnapshot) {
+    /// What the engine itself knows. `model`: work out only what that model reads (a sync result can hold 15,000
+    /// files); `nil` for everything.
+    public init(_ s: EngineSnapshot, for model: ReadModelID? = nil) {
         self.init()
+        if model == nil || model == .news { news = Self.news(s) }
+        if model == .news { return }
+        if model == nil || model == .home { (newFiles, recentFiles) = (Self.newFiles(s), Self.recentFiles(s)) }
         let r = s.recordings
         recordingsEnabled = r.isEnabled
         guard r.isEnabled else { return }
@@ -70,7 +74,7 @@ extension RecordingsSnapshot {
     }
 
     /// An added lesson hides while the archive has the course's own recordings (`LinkedLessonVisibility`).
-    var visibleLessons: ManualWebexLessons {
+    public var visibleLessons: ManualWebexLessons {
         guard added.lessons.contains(where: { WeBeepLinkedRecordings.isLinked(id: $0.id) }) else { return added }
         return added.applyingVisibility { courseID in
             let key = keys[courseID]

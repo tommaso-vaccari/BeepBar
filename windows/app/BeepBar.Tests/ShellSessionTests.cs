@@ -19,7 +19,7 @@ public sealed class ShellSessionTests : IDisposable
     private readonly Dictionary<(int Model, long Argument), string> _documents = Documents("WinShortcuts");
     private readonly List<ShellContent> _shown = [];
     private readonly Engine _engine;
-    private int _reads;
+    private int _reads, _generation = 100;
 
     public ShellSessionTests() => _engine = Engine.Create(new FixtureNative(_documents), new FakeDispatcher(), new ParityClock(), "{}", out _)!;
 
@@ -48,6 +48,13 @@ public sealed class ShellSessionTests : IDisposable
         var document = JsonNode.Parse(_documents[(model, 0)])!.AsObject();
         change(document);
         _documents[(model, 0)] = document.ToJsonString();
+        _generation++;
+        foreach (int each in (int[])[Model.News, Model.Tray]) // every document has the number of the last change
+        {
+            document = JsonNode.Parse(_documents[(each, 0)])!.AsObject();
+            document["generation"] = _generation;
+            _documents[(each, 0)] = document.ToJsonString();
+        }
         session.Published(kind);
     }
 
@@ -217,6 +224,9 @@ public sealed class ShellSessionTests : IDisposable
         var session = Session();
         Publish(session, Model.News, EngineEventKind.RunEnded, news => news["counts"]!["all"] = 12);
         Assert.Equal(12, Shown.Model.News);
+        _reads = 0;
+        foreach (int kind in (int[])[EngineEventKind.PendingChoices, EngineEventKind.RunEnded]) session.Published(kind);
+        Assert.Equal(2, _reads); // the same change again: only the tray says so, the news can be 2 MB
     }
 
     [Fact]
@@ -254,6 +264,27 @@ public sealed class ShellSessionTests : IDisposable
         Assert.Equal(ShellPage.Home, Shown.Page);
         session.Back();
         Assert.Equal(ShellPageKind.News, Shown.Page.Kind);
+    }
+
+    [Theory]
+    [InlineData(EngineEventKind.Courses)]
+    [InlineData(EngineEventKind.PendingChoices)]
+    [InlineData(EngineEventKind.Recordings)]
+    public void The_count_of_the_news_follows_what_they_are_made_of(int kind)
+    {
+        var session = Session();
+        Publish(session, Model.News, kind, news => news["counts"]!["all"] = 12);
+        Assert.Equal(12, Shown.Model.News);
+    }
+
+    [Fact]
+    public void A_sync_that_starts_counts_the_news_again()
+    {
+        var session = Session();
+        Publish(session, Model.News, EngineEventKind.SyncStatus, news => news["counts"]!["all"] = 0);
+        Assert.Equal(9, Shown.Model.News); // its progress reads nothing
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["canStop"] = true);
+        Assert.Equal(0, Shown.Model.News);
     }
 
     [Fact]

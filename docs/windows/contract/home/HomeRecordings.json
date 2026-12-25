@@ -11,12 +11,12 @@
       "toWatch": 2,
       "hoursLeft": 2,
       "newLessons": 1,
-      "newFiles": 1,
+      "newFiles": 0,
       "status": "behind",
       "nextLessonId": "2026:058167:b",
       "markTargetLessonId": "2026:058167:c",
       "hasLessons": true,
-      "lastFileName": "lezione-1.pdf",
+      "lastFileName": null,
       "lessonsState": "loaded",
       "isPending": false,
       "needsPlaySignIn": false,
@@ -45,12 +45,12 @@
       "toWatch": 1,
       "hoursLeft": 0,
       "newLessons": 0,
-      "newFiles": 1,
+      "newFiles": 0,
       "status": "behind",
       "nextLessonId": "0:manual:manual-1",
       "markTargetLessonId": "0:manual:manual-1",
       "hasLessons": true,
-      "lastFileName": "notes.pdf",
+      "lastFileName": null,
       "lessonsState": "loaded",
       "isPending": false,
       "needsPlaySignIn": false,
@@ -172,10 +172,58 @@
         "updatedOnMoodle": true,
         "isLocallyModified": false
       }
+    },
+    {
+      "courseId": 103,
+      "file": {
+        "id": "f5",
+        "path": "Lab/main.cpp",
+        "name": "main.cpp",
+        "folder": "Lab",
+        "extension": "cpp",
+        "iconKey": "doc",
+        "modified": "2026-12-17T07:20:00Z",
+        "bytes": 120000,
+        "state": "personal",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
+    },
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f3",
+        "path": "Esercizi/es1.zip",
+        "name": "es1.zip",
+        "folder": "Esercizi",
+        "extension": "zip",
+        "iconKey": "zip",
+        "modified": "2026-12-17T07:20:00Z",
+        "bytes": 120000,
+        "state": "synced",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
+    },
+    {
+      "courseId": 101,
+      "file": {
+        "id": "f2",
+        "path": "Slide/lezione-2.pdf",
+        "name": "lezione-2.pdf",
+        "folder": "Slide",
+        "extension": "pdf",
+        "iconKey": "pdf",
+        "modified": "2026-12-17T07:20:00Z",
+        "bytes": 120000,
+        "state": "synced",
+        "updatedOnMoodle": false,
+        "isLocallyModified": false
+      }
     }
   ],
   "otherFileRows": [],
-  "newFilesTotal": 2,
+  "newFilesTotal": 0,
   "toResolve": 0,
   "completedLessonIds": [
     "2026:058167:a"

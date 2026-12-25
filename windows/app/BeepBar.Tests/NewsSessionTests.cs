@@ -22,7 +22,7 @@ public sealed class NewsSessionTests : IDisposable
     private readonly Engine _engine;
     private readonly FakeTimeProvider _time = new();
     private static readonly TimeSpan DoubleClick = TimeSpan.FromMilliseconds(500);
-    private int _answer = Status.Ok, _reads;
+    private int _answer = Status.Ok, _reads, _generation = 100;
     private Action? _settledMeanwhile;
     private bool _running = true;
 
@@ -68,9 +68,56 @@ public sealed class NewsSessionTests : IDisposable
 
     private void Change(int model, Action<JsonObject> change)
     {
+        _generation++;
         var document = JsonNode.Parse(_documents[(model, 0)])!.AsObject();
         change(document);
         _documents[(model, 0)] = document.ToJsonString();
+        foreach (int each in (int[])[Model.News, Model.Tray]) // every document has the number of the last change
+        {
+            document = JsonNode.Parse(_documents[(each, 0)])!.AsObject();
+            document["generation"] = _generation;
+            _documents[(each, 0)] = document.ToJsonString();
+        }
+    }
+
+    /// <summary>The engine has no event of its own for the news: they change with these.</summary>
+    [Theory]
+    [InlineData(EngineEventKind.Courses)]
+    [InlineData(EngineEventKind.PendingChoices)]
+    [InlineData(EngineEventKind.RunEnded)]
+    [InlineData(EngineEventKind.Recordings)]
+    public void The_news_follow_what_they_are_made_of(int kind)
+    {
+        var session = Session();
+        Publish(session, Model.News, kind, news => news["items"] = new JsonArray());
+        Assert.Empty(Rows);
+    }
+
+    /// <summary>The end of one run raises four or five events, and the document can be 2 MB.</summary>
+    [Fact]
+    public void The_news_are_read_once_for_all_the_events_of_one_change()
+    {
+        var session = Session();
+        Change(Model.News, news => news["items"] = new JsonArray());
+        _reads = 0;
+        foreach (int kind in (int[])[EngineEventKind.RunEnded, EngineEventKind.Courses, EngineEventKind.Recordings, EngineEventKind.PendingChoices]) session.Published(kind);
+        Assert.Empty(Rows);
+        Assert.Equal(4 + 2 + 1, _reads); // the tray each time, the courses, the choices, and the news
+        Change(Model.News, news => news["counts"]!["all"] = 1);
+        _reads = 0;
+        session.Published(EngineEventKind.Account);
+        Assert.Equal(1 + 5, _reads); // the tray, then everything
+    }
+
+    [Fact]
+    public void A_sync_that_starts_takes_the_news_of_the_last_one_away()
+    {
+        var session = Session();
+        Change(Model.News, news => news["items"] = new JsonArray());
+        session.Published(EngineEventKind.SyncStatus);
+        Assert.NotEmpty(Rows); // its progress reads nothing
+        Publish(session, Model.Tray, EngineEventKind.SyncStatus, tray => tray["canStop"] = true);
+        Assert.Empty(Rows);
     }
 
     [Fact]

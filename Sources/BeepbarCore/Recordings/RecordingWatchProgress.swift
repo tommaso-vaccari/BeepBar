@@ -137,7 +137,7 @@ public enum RecordingCheckpointReason: String, Sendable, CaseIterable {
 /// copy through `StoredCourseWatchSummary`, retaining only the playback target and counts.
 ///
 /// Persistence: the app saves `[course: CourseWatchSummary]` under the UserDefaults key
-/// `io.github.tvaccari.beepbar.recordings-watch-summary.v1` (`RecordingsController.StoredWatchSummaries`)
+/// `io.github.tvaccari.beepbar.recordings-watch-summary.v1` (`StoredWatchSummaries`)
 /// and deletes the whole value at launch when it can't be decoded. `next` was added after that key
 /// shipped, without bumping it, so every combination of builds keeps working:
 /// - a new build reading data written by an old one finds no `next` and decodes it as nil (the

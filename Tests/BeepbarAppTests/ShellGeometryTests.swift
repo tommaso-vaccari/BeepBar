@@ -668,7 +668,7 @@ extension ProbeHostedUI {
             let lesson = try #require(recordings.listing(for: key)?.recordings?.first)
             recordings.playInSeparateWindow(lesson)
             try await shell.settle { recordings.openingProblem != nil }
-            let problem = try #require(recordings.openingProblem).message
+            let problem = try #require(recordings.openingProblem).message.text
             try await shell.settle { shell.element(containing: problem) != nil && (shell.element(containing: label)?.accessibilityFrame?().maxY ?? before) < before }
             let banner = try #require(shell.element(containing: problem))
             let afterRow = try #require(shell.element(containing: label))

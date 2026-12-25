@@ -61,7 +61,7 @@ public actor ConflictResolver {
     /// all open or all closed. A crash before it leaves copies with the conflicts still open,
     /// and only another call for the same file finishes: it finds them by their contents.
     public func keepBoth(id: UUID, rootID: UUID, owner: SyncRootOwner, expectedLocalSHA256: String) async throws -> KeepBothOutcome {
-        try await gate.withLease(.resolving(id)) {
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) {
             try await self.performKeepBoth(id: id, rootID: rootID, owner: owner, expectedLocalSHA256: expectedLocalSHA256)
         }
     }
@@ -226,7 +226,7 @@ public actor ConflictResolver {
     }
 
     public func keepLocal(id: UUID) async throws {
-        try await gate.withLease(.resolving(id)) { [database, fileStore] in
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) { [database, fileStore] in
             guard let pending = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
             // A rename may have reached disk without committing its metadata (#367). Settle it
             // under the same lease before resolving; acceptRemoteAndResolve reads the new path.
@@ -237,7 +237,7 @@ public actor ConflictResolver {
     }
 
     public func useRemote(id: UUID) async throws -> TransactionOutcome {
-        try await gate.withLease(.resolving(id)) { [database, fileStore] in
+        try await gate.withLease(.resolving(id), waitingForMaterialsListing: true) { [database, fileStore] in
             guard let pending = try await database.conflict(id: id) else { throw SyncDatabaseError.execution }
             // Re-read after recovery: using the displayed path could install at the old name
             // after an interrupted in-app rename (#367). The local hash check remains required.

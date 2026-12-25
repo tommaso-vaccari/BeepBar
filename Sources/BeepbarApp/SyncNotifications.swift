@@ -62,8 +62,8 @@ struct InertNotificationCenter: NotificationCenterClient {
     func send(identifier: String, title: String, body: String, destination: NotificationDestination) async -> Bool { false }
 }
 
-/// Decides and sends every BeepBar notification: the materials results of a sync and, after its
-/// Recordings follow-up, "N nuove registrazioni" (`announceRecordingsRefresh`). Each path checks the "Notifiche" switch
+/// Sends the notifications the engine queued: the materials results of a sync, "N nuove registrazioni" and the
+/// expired Polimi sign-in. Each send checks the "Notifiche" switch
 /// (`NotificationPolicy.enabledKey` in `defaults`) and macOS's permission before recording
 /// anything as notified: with the switch off nothing reaches the notification center and nothing
 /// is recorded, so a conflict still open when notifications come back on is still announced (#64).
@@ -118,57 +118,10 @@ struct InertNotificationCenter: NotificationCenterClient {
     /// notification would then stack next to the new one.
     static let recordingsIdentifier = "beepbar-new-recordings"
 
-    /// The single entry point of the Recordings follow-up of a sync (automatic or manual): it
-    /// announces the lectures that refresh first observed, and nothing for any other ending.
-    /// The follow-up (`WeBeepAuthenticationController`) calls it once, after the refresh ends:
-    /// `await notificationCoordinator.announceRecordingsRefresh(outcome, isCurrent: isCurrent)`.
-    /// The decision is `RecordingsNotificationDecision` (pure, in Core); the switch is read here
-    /// and read again, with macOS's permission and `isCurrent`, at send time.
-    func announceRecordingsRefresh(_ outcome: RecordingsSyncOutcome, isCurrent: @MainActor () -> Bool = { true }) async {
-        guard let count = RecordingsNotificationDecision.count(for: outcome, notificationsEnabled: isEnabled) else { return }
-        await postRecordingsSummary(newCount: count, isCurrent: isCurrent)
-    }
-
-    /// Sends "N nuove registrazioni", opening Registrazioni on click, when `newCount` is above
-    /// zero, the "Notifiche" switch is on, macOS allows it and the result is still current
-    /// (`isCurrent`: a sign-out, account or site change while the permission read was pending
-    /// must not announce the old account's lectures). Same gating as the materials notifications
-    /// (`canSend`, then a synchronous `isEnabled` with no suspension before the send).
-    ///
-    /// No deduplication record: `newCount` already counts only lectures first observed in this
-    /// refresh, so a later run that finds nothing new posts nothing, and a fingerprint on the
-    /// count would wrongly swallow a genuine second "1 nuova registrazione". The text carries the
-    /// count only, never a course or lecture name (`NotificationPolicy.recordingsNotification`).
-    func postRecordingsSummary(newCount: Int, isCurrent: @MainActor () -> Bool = { true }) async {
-        guard let text = NotificationPolicy.recordingsNotification(newCount: newCount), isCurrent() else { return }
-        guard await canSend(), isCurrent(), isEnabled else { return }
-        _ = await center.send(identifier: Self.recordingsIdentifier, title: text.title.text, body: text.body.text, destination: .recordings)
-    }
-
     /// Identifier of the "Polimi sign-in expired" notification: its own, so it neither replaces nor
-    /// is replaced by "N nuove registrazioni" (#295, #190: both may be delivered after one sync).
+    /// is replaced by "N nuove registrazioni" (#295, #190: both may be delivered after one sync). When each is queued is
+    /// the engine's (`announceExpiry`, `endSynced`); both are sent by `deliver`.
     static let recordingsSessionExpiredIdentifier = "beepbar-recordings-session-expired"
-
-    /// Sends the "Polimi sign-in expired" notification (opening Recordings on click) at most once
-    /// per expiry: only when `RecordingsSessionExpiryNotice.shouldNotify` says so for the account
-    /// `owner` and its persisted `record`, the "Notifiche" switch is on, macOS allows it and the
-    /// result is still current. Same gating as `postRecordingsSummary`.
-    ///
-    /// The record is read again after macOS answers (a second follow-up may have claimed the
-    /// expiry meanwhile) and `markNotified` runs with no suspension before the send, so two
-    /// overlapping follow-ups can't both send. With the switch off or macOS refusing, nothing is
-    /// recorded: the expiry is still announced if notifications come back while it lasts.
-    func announceRecordingsSessionExpiry(_ outcome: RecordingsSyncOutcome, owner: Int?,
-                                         record: @MainActor () -> RecordingsSessionExpiryNotice.Record?,
-                                         markNotified: @MainActor () -> Void,
-                                         isCurrent: @MainActor () -> Bool = { true }) async {
-        guard RecordingsSessionExpiryNotice.shouldNotify(for: outcome, record: record(), owner: owner, notificationsEnabled: isEnabled) else { return }
-        guard await canSend(), isCurrent(), isEnabled,
-              RecordingsSessionExpiryNotice.shouldNotify(for: outcome, record: record(), owner: owner, notificationsEnabled: true) else { return }
-        markNotified()
-        let text = RecordingsSessionExpiryNotice.text()
-        _ = await center.send(identifier: Self.recordingsSessionExpiredIdentifier, title: text.title.text, body: text.body.text, destination: .recordings)
-    }
 
     /// A sign-out: the next account hears about a failure again.
     func clearFailure() {

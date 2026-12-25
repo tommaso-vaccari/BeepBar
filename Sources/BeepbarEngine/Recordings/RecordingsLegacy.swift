@@ -3,14 +3,6 @@ import Foundation
 
 // What 4.0.x left behind that the engine's own formats do not cover (#488). None of it exists on Windows.
 
-extension RecordingsKey {
-    /// The lectures already seen, before the history was kept per account (#106).
-    static let acknowledged = "io.github.tvaccari.beepbar.recordings-acknowledged.v1"
-    static let baselined = "io.github.tvaccari.beepbar.recordings-baselined.v1"
-    /// Set by the Mac beside `sessionDiscarded`, and left alone by a deletion that failed.
-    static let sessionDeletionPending = "io.github.tvaccari.beepbar.recordings-session-deletion-pending.v1"
-}
-
 extension BeepbarEngine {
     /// At launch, before anything reads the session: a deletion the Mac still owed is owed by the engine too.
     func adoptPendingSessionDeletion() {
@@ -22,6 +14,7 @@ extension BeepbarEngine {
     func forgetSessionDeletion() {
         platform.settings.set(nil, for: RecordingsKey.sessionDiscarded)
         platform.settings.set(nil, for: RecordingsKey.sessionDeletionPending)
+        recordingsRuntime.sessionDeletionFailed = false
     }
 
     /// The old history names no account: only the saved session can say that it is `owner`'s. It is read now, before

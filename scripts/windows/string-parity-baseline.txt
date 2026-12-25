@@ -186,3 +186,5 @@ skipped Sources/BeepbarEngine/Presentation/OrganizeModel.swift d8aa628b5b
 skipped Sources/BeepbarEngine/Presentation/RootPrompt.swift 4af4c5cb68
 skipped Sources/BeepbarEngine/Presentation/RootPrompt.swift 7233adecf7
 skipped Sources/BeepbarEngine/Presentation/RootPrompt.swift cd5720b416
+skipped Sources/BeepbarEngine/Presentation/SyncNewsModel.swift b3c2a8c819
+skipped Sources/BeepbarEngine/Presentation/SyncNewsModel.swift d7402fdc70

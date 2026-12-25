@@ -119,7 +119,6 @@ extension WeBeepAuthenticationController {
 
     func waitForRootChangeForTesting() async { await rootChangeTask?.value }
 
-    func setFollowUpActivityHoldForTesting(_ hold: Duration) { runs.followUpActivityHold = hold }
 
     func setBackgroundSchedulerForTesting(_ register: @escaping (TimeInterval, @escaping @Sendable (@escaping NSBackgroundActivityScheduler.CompletionHandler) -> Void) -> BackgroundActivityRegistration) {
         runs.backgroundScheduler.setRegistrationForTesting(register)
@@ -151,8 +150,6 @@ extension WeBeepAuthenticationController {
     }
 
     /// The running recordings follow-up, nil when none runs.
-    var recordingsFollowUpForTesting: Task<Void, Never>? { followUp.task }
-    var recordingsExpiryAnnouncementForTesting: Task<Void, Never>? { followUp.expiryAnnouncement }
 
     var isMenuQuitInProgressForTesting: Bool { termination.inProgress }
 
@@ -232,10 +229,6 @@ extension WeBeepAuthenticationController {
     var homeMaterialsCourseReadsForTesting: Int { courseFiles.homeMaterialsCourseReadsForTesting }
 
     var choiceRecordReadsForTesting: Int { choices.readsForTesting }
-
-    /// The profile lookup Recordings uses, called directly so tests can check its own guards
-    /// (the listed function, the account after the answer) apart from Recordings' epochs.
-    func profileEmailForTesting() async -> String? { await recordingsHost.profileEmail() }
 
     /// The course-picture fetch the player is given, called directly to test its identity guard.
     func courseImageForTesting(_ url: URL) async throws -> Data { try await courseImage(url) }

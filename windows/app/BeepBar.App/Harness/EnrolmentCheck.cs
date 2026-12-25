@@ -1,4 +1,6 @@
 using BeepBar.Core.Interop;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
@@ -24,7 +26,7 @@ internal sealed class HeldTime : TimeProvider
 }
 
 /// <summary>What only the real dialog can show about the question on an enrolment: where the keyboard is, its buttons, and that it waits for its turn.</summary>
-internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, EnrolmentRequest request, HeldTime pause, ParityContext context)
+internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, EnrolmentRequest request, HeldTime pause, TourCheck tours, ParityContext context)
 {
     internal static readonly EnrolmentRequest Request = new("a", "WeBeep", "Politecnico di Milano", "Analisi matematica 2", ["Ada Prova", "Leo Prova"], KeyRequired: true, OnSite: false);
     internal static readonly EnrolmentRequest Longest = Request with
@@ -90,6 +92,14 @@ internal sealed class EnrolmentCheck(ShellView view, EnrolmentSession session, E
         Expect(session.Dialog is { Id: "e" } && Dialog != other, "and comes when it closes");
         await Closing(() => Press("CloseButton"));
         Expect(commands is [_, _, "EnrolmentAnswer(e, False, null)"], "it is still answered once");
+
+        await tours.ShowAsync(view, 3); // on another page than the one it goes back to
+        session.Received(request with { Id = "f" });
+        await Later();
+        Expect(Dialog is null, "the question waits for the guided tour");
+        await Opening(() => view.EndTour(back: true));
+        Expect(Look.Below(Dialog!).Contains(Focused), $"after the tour the keyboard is in the question, not on {Focused} «{(Focused is DependencyObject at ? AutomationProperties.GetAutomationId(at) : "")}»");
+        await Closing(() => Press("CloseButton"));
     }
 
     private ContentDialog? Dialog => Look.Below(view).OfType<ContentDialog>().FirstOrDefault();

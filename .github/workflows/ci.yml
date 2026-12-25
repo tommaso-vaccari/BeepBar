@@ -178,9 +178,11 @@ jobs:
           restore-keys: ${{ steps.key.outputs.prefix }}
       - name: Verify Swift input cache helper
         run: python3 scripts/test_ci_swift_inputs.py
+      # Added Swift files keep the unchanged inputs' mtimes: the incremental build compiles them and
+      # whatever their declarations change. A removed input or an added non-Swift one restores none.
       - name: Restore and save Swift input timestamps
         run: |
-          python3 scripts/ci-swift-inputs.py restore
+          python3 scripts/ci-swift-inputs.py restore --allow-added-swift
           python3 scripts/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build

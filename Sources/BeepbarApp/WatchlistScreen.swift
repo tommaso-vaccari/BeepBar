@@ -546,12 +546,12 @@ private struct WatchlistLiveScreen: View {
                 else { Button(tr("Accedi con Polimi", "Sign in with Polimi")) { recordings.signIn() } }
             }
             if case .needsSignIn(let problem?) = recordings.access {
-                RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark")
+                RecordingsBanner(text: problem.message.text, systemImage: "wifi.exclamationmark")
             }
         }
         if let problem = recordings.studyProblem { RecordingsBanner(text: problem.text) }
-        if let problem = listings.compactMap(\.problem).first { RecordingsBanner(text: problem.message, systemImage: "wifi.exclamationmark") }
-        if let problem = recordings.openingProblem { RecordingsBanner(text: problem.message, systemImage: "play.slash") }
+        if let problem = listings.compactMap(\.problem).first { RecordingsBanner(text: problem.message.text, systemImage: "wifi.exclamationmark") }
+        if let problem = recordings.openingProblem { RecordingsBanner(text: problem.message.text, systemImage: "play.slash") }
     }
 
     private func actions(byID: [String: RecordingsStudyState.Bookmark], toggleableLinkedIDs: Set<String>) -> WatchlistActions {

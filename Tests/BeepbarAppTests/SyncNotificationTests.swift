@@ -140,50 +140,25 @@ private final class FakeNotificationCenter: NotificationCenterClient, @unchecked
         #expect(center.sent.last?.identifier == "beepbar-authenticationExpired")
     }
 
-    /// A refresh that newly published lectures sends ONE notification with the count, the Recordings
-    /// destination and the fixed identifier (a second post replaces, not stacks). Guards against one
-    /// notification per course, a wrong page, or stacking.
-    @Test func newRecordingsSendOneNotificationWithAStableIdentifier() async {
+    /// The two recordings items keep fixed identifiers (4.0.x's), so a later post replaces the one still in Notification
+    /// Centre instead of stacking, and neither is sent when stale or with the switch off. When they are queued and what
+    /// they say is the engine's (`EngineRecordingsTests`, `NotificationPolicyTests`).
+    @Test func recordingsItemsKeepTheirStableIdentifiers() async {
         let center = FakeNotificationCenter()
         let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.announceRecordingsRefresh(.refreshed(newlyPublished: 3, failedKeys: 0))
-        await coordinator.announceRecordingsRefresh(.refreshed(newlyPublished: 1, failedKeys: 0))
-        #expect(center.sent.map(\.identifier) == ["beepbar-new-recordings", "beepbar-new-recordings"])
-        #expect(center.sent.map(\.destination) == [.recordings, .recordings])
-        #expect(center.sent.map(\.title) == ["3 nuove registrazioni", "1 nuova registrazione"])
-    }
-
-    /// Nothing is sent for zero, a baseline, a skip, an expired session, an outage or a cancel, nor
-    /// with the switch off or macOS denying. Guards against any failure or silent ending notifying.
-    @Test func everyOtherEndingSendsNothing() async {
-        let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        for outcome: RecordingsSyncOutcome in [.refreshed(newlyPublished: 0, failedKeys: 0), .skipped(.switchedOff), .needsSignIn(newlyPublished: 0), .unavailable(newlyPublished: 0), .cancelled] {
-            await coordinator.announceRecordingsRefresh(outcome)
+        func item(_ kind: EngineNotificationKind) -> EngineNotificationItem {
+            EngineNotificationItem(id: 1, kind: kind, title: BilingualText("t", "t"), body: BilingualText("b", "b"), actionIds: ["open"],
+                                   destination: .recordings, createdAt: .distantPast, excluded: [], siteID: nil, rootID: nil)
         }
-        await coordinator.postRecordingsSummary(newCount: 0)
-        await coordinator.postRecordingsSummary(newCount: -1)
-        #expect(center.sent.isEmpty)
+        for kind: EngineNotificationKind in [.newRecordings, .newRecordings, .recordingsSignInExpired] {
+            #expect(await coordinator.deliver(item(kind)))
+        }
+        #expect(center.sent.map(\.identifier) == ["beepbar-new-recordings", "beepbar-new-recordings", "beepbar-recordings-session-expired"])
+        #expect(center.sent.map(\.destination) == [.recordings, .recordings, .recordings])
+        #expect(await coordinator.deliver(item(.newRecordings), isCurrent: { false }) == false)
         turnOff()
-        await coordinator.announceRecordingsRefresh(.refreshed(newlyPublished: 2, failedKeys: 0))
-        #expect(center.contacts == 0)
-        turnOn()
-        let denied = FakeNotificationCenter(authorization: .denied)
-        await SyncNotificationCoordinator(defaults: defaults, center: denied).announceRecordingsRefresh(.refreshed(newlyPublished: 2, failedKeys: 0))
-        #expect(denied.sent.isEmpty)
-    }
-
-    /// A result no longer current (sign-out, account change) is not posted, whether it turned stale
-    /// before or during the permission read. Guards against the old account's lectures being announced.
-    @Test func aStaleResultIsNotPosted() async {
-        let center = FakeNotificationCenter()
-        let coordinator = SyncNotificationCoordinator(defaults: defaults, center: center)
-        await coordinator.announceRecordingsRefresh(.refreshed(newlyPublished: 2, failedKeys: 0), isCurrent: { false })
-        let flag = OSAllocatedUnfairLock(initialState: true)
-        let late = FakeNotificationCenter(onAuthorizationRead: { flag.withLock { $0 = false } })
-        await SyncNotificationCoordinator(defaults: defaults, center: late).postRecordingsSummary(newCount: 2, isCurrent: { flag.withLock { $0 } })
-        #expect(center.contacts == 0)
-        #expect(late.sent.isEmpty)
+        #expect(await coordinator.deliver(item(.newRecordings)) == false)
+        #expect(center.sent.count == 3)
     }
 
     /// Singular and plural in both languages, through BilingualText, and no course or lecture name:

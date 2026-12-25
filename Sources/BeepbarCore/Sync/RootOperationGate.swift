@@ -20,8 +20,13 @@ public enum RootOperationGateError: Error, Sendable, Equatable {
 
 public actor RootOperationGate {
     private var active: RootOperation?
+    private let pause: @Sendable (Duration) async throws -> Void
 
-    public init() {}
+    public init() { pause = { try await Task.sleep(for: $0) } }
+
+    /// `sleep` replaces the 100 ms pause of `withLease` where the caller gives none, so a test of an operation
+    /// that waits needs no real time.
+    init(sleep: @escaping @Sendable (Duration) async throws -> Void) { pause = sleep }
 
     public func acquire(_ operation: RootOperation) throws -> Lease {
         if let active { throw RootOperationGateError.busy(active) }
@@ -56,10 +61,11 @@ public actor RootOperationGate {
         }
     }
 
-    /// Sync may wait for a coherent Materials snapshot (`waitingForMaterialsListing`) or for an
-    /// Organize move in progress (`waitingForOrganize`), without turning unrelated overlapping
-    /// operations into queued syncs: every other busy operation still fails at once. Cancellation
-    /// stops the wait before acquiring the lease.
+    /// Sync, recovery, a choice, a course rename and a module move wait for a coherent Materials
+    /// snapshot (`waitingForMaterialsListing`): it only reads and is short. Sync also waits for an
+    /// Organize move in progress (`waitingForOrganize`). Every other busy operation still fails at
+    /// once, so unrelated overlapping operations never queue. Cancellation stops the wait before
+    /// acquiring the lease.
     ///
     /// Deadlock invariant: the waiter holds no lease while it waits, it only re-checks the gate
     /// every 100 ms, so there is no hold-and-wait. Organize itself waits with `withLeaseWhenFree`
@@ -71,9 +77,10 @@ public actor RootOperationGate {
         _ operation: RootOperation,
         waitingForMaterialsListing: Bool = false,
         waitingForOrganize: Bool = false,
-        sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         _ body: @Sendable () async throws -> T
     ) async throws -> T {
+        let sleep = sleep ?? pause
         let lease: Lease
         while true {
             try Task.checkCancellation()

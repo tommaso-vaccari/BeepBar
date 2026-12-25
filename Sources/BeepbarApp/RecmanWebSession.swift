@@ -10,64 +10,6 @@ import BeepbarCore
 @_spi(Testing) import BeepbarEngine
 #endif
 
-/// The Recman browser as the Recordings controller sees it. `RecmanWebSession` is the real one;
-/// controller tests use a fake.
-@MainActor protocol RecmanBrowsing: AnyObject {
-    /// Whether `open(cookies:)` ran and `close()` hasn't since.
-    var isOpen: Bool { get }
-    /// Starts a fresh, empty browser holding `cookies` (the saved Polimi session, if any).
-    func open(cookies: [HTTPCookie]) async
-    /// The browser's cookies, for saving the Polimi session after a success.
-    func cookies() async -> [HTTPCookie]
-    /// Gets to the archive with the user's help: a sign-in window appears only if Polimi asks
-    /// for the user. Throws `CancellationError` if the user closes it.
-    func signIn() async throws
-    /// Every recording of one course and year. Never asks the user: a lapsed Polimi session
-    /// throws `needsSignIn`.
-    func recordings(for key: RecmanCourseKey) async throws -> [RecmanRecording]
-    /// The Webex player of a recording, to open in the default browser.
-    func playbackURL(for recording: RecmanRecording) async throws -> URL
-    /// The recording's stream for the native player (#148): the player link as `playbackURL`
-    /// finds it, then Webex's stream API, signing in to Webex once with `email` if needed. Only
-    /// for a Play the user asked for: the sign-in window may appear if Webex or Polimi needs the
-    /// user. Throws `playbackUnavailable` when the browser should open the player instead. A
-    /// failure after the player link was found may come wrapped in `RecmanStreamFailure`, which
-    /// hands the link back for that fallback.
-    func stream(for recording: RecmanRecording, email: PolimiEmail?) async throws -> RecordingStream
-    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream
-    /// What Webex says about a lesson added by link (its date and length), asked when the lesson
-    /// is added (#289) and never for a Play: with the Webex cookies already in the browser, it
-    /// never signs in and never shows a window, so a missing or lapsed Webex session simply
-    /// throws and the lesson keeps its added-date until its first Play. Default: unavailable.
-    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream
-    /// The stream of `recording` for a lecture the student has only shown an intent to play
-    /// (`RecordingsController.lectureIntent`): as `recoverStream` / `stream`, but never signs in
-    /// to Webex and never shows a window. A lookup that would need the user (a lapsed Webex
-    /// ticket, a Polimi session that needs the user) throws and the caller drops it silently.
-    /// `player` is the remembered player link, tried before the archive. Default: unavailable.
-    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream
-    /// Gets the browser onto the archive ahead of a Play (`RecordingsController.warmUp`). Never
-    /// opens a window: a session that needs the user throws, and the caller drops it quietly.
-    /// Default: nothing to warm.
-    func warmArchive() async throws
-    /// Renews the Webex ticket ahead of a Play (`RecordingsController.warmUp`): the same hidden
-    /// Webex sign-in a Play runs when Webex refuses its ticket, without naming a recording and
-    /// never with a window (a sign-in that needs the user throws `needsSignIn`). Default: nothing.
-    func renewWebexTicket(email: PolimiEmail) async throws
-    /// Stops whatever is running and discards the browser and its cookies.
-    func close()
-}
-
-extension RecmanBrowsing {
-    func recoverStream(for recording: RecmanRecording, player: URL, email: PolimiEmail?) async throws -> RecordingStream {
-        try await stream(for: recording, email: email)
-    }
-    func quietStream(for recording: RecmanRecording) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
-    func prepareStream(for recording: RecmanRecording, player: URL?) async throws -> RecordingStream { throw RecmanBrowserError.playbackUnavailable }
-    func warmArchive() async throws {}
-    func renewWebexTicket(email: PolimiEmail) async throws {}
-}
-
 /// The Mac's Recman browser: the engine's `RecmanSession` (#488), which decides every page, script
 /// and wait, over a `RecmanWebPage` (WKWebView). Here there is only what belongs to the Mac.
 ///
@@ -77,7 +19,8 @@ extension RecmanBrowsing {
 ///   between uses only as the file the controller saves from `cookies()` after a success.
 /// - Nothing here takes part in quitting. Saving the session at quit is what made "Esci" hang in an
 ///   earlier attempt at this feature: the session is saved after each success instead.
-@MainActor final class RecmanWebSession: RecmanBrowsing {
+// Also the shared engine's browser (#488): declared here because `RecordingsBrowser` is `Sendable`.
+@MainActor final class RecmanWebSession: RecordingsBrowser {
     /// Receives one line per step, with addresses reduced to host and path. The probe prints these;
     /// the app leaves it nil and they go to the unified log.
     var traceHandler: ((String) -> Void)? {

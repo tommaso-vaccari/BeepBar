@@ -38,16 +38,19 @@ internal sealed class ShellSession(Func<Engine?> engine, ShellModelBuilder build
         if (!_open) return;
         switch (kind)
         {
-            case EngineEventKind.SyncStatus or EngineEventKind.PendingChoices: break;
-            case EngineEventKind.RunEnded: _source = _source with { News = Read<NewsModel>() }; break; // the engine has no event for the news a run brings
+            case EngineEventKind.SyncStatus or EngineEventKind.PendingChoices or EngineEventKind.RunEnded or EngineEventKind.News: break;
             case EngineEventKind.Courses: _source = _source with { Courses = Read<CoursesModel>(), Watchlist = Read<WatchlistModel>() }; break; // which lessons can still leave the list
-            case EngineEventKind.News: _source = _source with { News = Read<NewsModel>() }; break;
-            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>(), Courses = Read<CoursesModel>(), News = Read<NewsModel>(), Watchlist = Read<WatchlistModel>() }; break; // signing out forgets the courses and publishes the account alone
+            case EngineEventKind.Account: _source = _source with { Account = Read<AccountModel>(), Courses = Read<CoursesModel>(), Watchlist = Read<WatchlistModel>() }; break; // signing out forgets the courses and publishes the account alone
             case EngineEventKind.Settings: _source = _source with { Settings = Read<SettingsModel>() }; break;
             case EngineEventKind.Recordings: _source = _source with { Settings = Read<SettingsModel>(), Watchlist = Read<WatchlistModel>() }; break;
             default: return;
         }
-        _source = _source with { Tray = Read<TrayModel>() };
+        var (before, tray) = (_source.Tray, Read<TrayModel>());
+        _source = _source with { Tray = tray };
+        // The engine makes the news from all of these and has no event for them. The progress of a sync, ten times a second, does not change them.
+        // One change raises several events: the same generation is the same document, which can be 2 MB.
+        if ((kind != EngineEventKind.SyncStatus || before?.CanStop != tray?.CanStop || before?.LastSyncAt != tray?.LastSyncAt)
+            && (_source.News is not { } news || tray is null || news.Generation < tray.Generation)) _source = _source with { News = Read<NewsModel>() };
         Refresh();
     }
 

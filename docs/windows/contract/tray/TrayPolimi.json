@@ -6,7 +6,7 @@
   "shellState": "polimi",
   "canStop": false,
   "pendingChoices": 0,
-  "newFilesTotal": 2,
+  "newFilesTotal": 3,
   "toWatchTotal": 3,
   "hoursTotal": 4,
   "lastSyncAt": "2026-12-18T11:20:00Z",
@@ -23,14 +23,14 @@
       "courseId": 101,
       "shortName": "NAML",
       "hueIndex": 0,
-      "newCount": 2,
+      "newCount": 4,
       "toWatch": 2
     },
     {
       "courseId": 102,
       "shortName": "AMSC",
       "hueIndex": 1,
-      "newCount": 1,
+      "newCount": 0,
       "toWatch": 1
     },
     {

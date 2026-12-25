@@ -50,7 +50,7 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
             case EngineEventKind.SyncStatus:
                 if (NewsBuilder.IsLocked(before, _source.Choices) == NewsBuilder.IsLocked(tray, _source.Choices) && before?.LastSyncAt == tray?.LastSyncAt) return;
                 break;
-            case EngineEventKind.RunEnded or EngineEventKind.News: _source = _source with { News = Read<NewsModel>() }; break;
+            case EngineEventKind.RunEnded or EngineEventKind.News or EngineEventKind.Recordings: break;
             case EngineEventKind.PendingChoices:
                 _source = _source with { Choices = Read<PendingChoicesModel>() };
                 if (_problem == Busy) _problem = null; // what it was busy with may be this
@@ -64,6 +64,9 @@ internal sealed class NewsSession(Func<Engine?> engine, NewsBuilder builder, Act
             case EngineEventKind.Settings: ReadAll(); break; // in another language the engine writes other texts
             default: return;
         }
+        // The engine makes the news from all of these and has no event for them. One change raises several events: the same
+        // generation is the same document, which can be 2 MB.
+        if (_source.News is not { } news || tray is null || news.Generation < tray.Generation) _source = _source with { News = Read<NewsModel>() };
         _source = _source with { Tray = tray };
         Refresh();
     }

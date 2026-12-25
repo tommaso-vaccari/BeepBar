@@ -2,6 +2,24 @@
 
 `.github/workflows/windows-release.yml` builds, tests, signs and publishes BeepBar for Windows.
 
+## Channels
+
+| | `stable` | `dev` (test builds, #475) |
+|---|---|---|
+| Source | a commit on `main` | `dev` |
+| Starts | by hand, or by pushing a `windows-v*` tag | every push to `dev` that changes the package; also by hand |
+| Version | chosen by the user, 1.0.0 or higher | `0.<1 + run // 65536>.<run % 65536>`, from the workflow run number |
+| Tag | `windows-v<version>` | `windows-dev-v<version>` |
+| Feed release | `windows-feed` | `windows-dev-feed` |
+| Architectures | x64, arm64 | x64; arm64 only by hand with `arm64` ticked |
+| Kept | all | the newest 5 (`windows_release.py prune`, which matches `windows-dev-v0.*` tags only) |
+
+- **Why 0.x.** MSI versions are three numbers and Windows Installer compares nothing else. The run number only grows, and major 0 keeps every test build below every stable version, so a stable MSI always installs over a test build and never the other way round.
+- **Moving to stable.** A stable publication also writes its appcast to `windows-dev-feed`. Testers are offered the stable version, and its app reads `windows-feed`: they have left the test channel. A feed never moves to a lower version, so test builds published after that are not offered to anyone who reads the feed.
+- **After the first stable release** a test build cannot update or install over a stable one. To test one, uninstall BeepBar first (the sign-in is removed, settings and files stay).
+- A test build of `dev` is not release-ready and may carry changes not in any changelog. Its release page asks testers to open an issue with the version number.
+- arm64 testers: an x64-only publication replaces the feed, so an arm64 test build is offered updates only by runs that built arm64.
+
 ## Principles
 
 - **Not code-signed.** No Authenticode certificate, now or later. Update integrity comes from the EdDSA signature that WinSparkle checks, the same scheme Sparkle uses on macOS.
@@ -10,15 +28,15 @@
 
 ## What a release contains
 
-The release is tagged `windows-v<MAJOR.MINOR.PATCH>` and includes:
+A release is tagged as in the table above and includes:
 
 | Asset | Content |
 |---|---|
 | `BeepBar-<version>-windows-x64.msi` | The per-user installer (`windows/installer/README.md`) |
-| `BeepBar-<version>-windows-arm64.msi` | The same for ARM64 |
+| `BeepBar-<version>-windows-arm64.msi` | The same for ARM64 (not in most test builds) |
 | `appcast-windows.xml` | WinSparkle feed: one item per architecture (`sparkle:os="windows-x64"` / `"windows-arm64"`), each with `sparkle:edSignature` and `length` |
 
-Installed apps read the feed from `releases/download/windows-feed/appcast-windows.xml`. `windows-feed` is a fixed pre-release holding only that file; each publication replaces it after the version's own release is public, and never with an older version. The first publication creates it.
+Installed apps read the feed from `releases/download/<feed release>/appcast-windows.xml`. A feed release is a fixed pre-release holding only that file; publications replace it after the version's own release is public, and never with an older version. The first publication creates it. The feed URL is compiled into the app (`BeepBarUpdateFeed`); `scripts/windows/check-release-app.ps1` checks it against the channel.
 
 Each build job installs, launches, upgrades and uninstalls its MSI before uploading it. The update from one version to the next through WinSparkle is tested by `windows-installer.yml` (`scripts/windows/smoke-update.ps1`).
 
@@ -32,7 +50,7 @@ The Windows feed is signed with the **same EdDSA key as macOS**. The public key 
 |---|---|
 | `SPARKLE_PRIVATE_KEY` | Already used by the macOS release (`ci.yml`). The base64 private key exported by Sparkle's `generate_keys -x <file>`. |
 
-No new secret is needed. The private key never enters the repository, and the workflow never passes it to pull-request runs (they sign with an ephemeral key).
+No new secret is needed. The private key never enters the repository. The workflow uses it only on `dev`, on `main` or to publish; pull requests and dry runs of other branches sign with an ephemeral key.
 
 Two checks run before anything is published:
 
@@ -41,10 +59,12 @@ Two checks run before anything is published:
 
 ## How to release
 
-Releasing is the user's decision alone, as on macOS.
+Releasing a stable version is the user's decision alone, as on macOS. Test builds need no action: they publish on their own from `dev`.
 
-1. Make sure the commit is on `main`. The workflow refuses to publish any other commit, because `dev` never publishes.
+1. Make sure the commit is on `main`. The workflow refuses to publish a stable version from any other commit.
 2. Do one of the following:
-   - Run **Actions → Windows Release → Run workflow**, enter the version and tick `publish`. Without `publish`, the run builds and signs with the real key and keeps the installers and appcast as workflow artifacts (14 days), but creates no release.
+   - Run **Actions → Windows Release → Run workflow**, enter the version and tick `publish`. Without `publish`, the run builds, signs (with the real key on `dev` or `main`) and keeps the installers and appcast as workflow artifacts (14 days), but creates no release.
    - Push the tag: `git tag windows-v1.0.0 <commit> && git push origin windows-v1.0.0`. A pushed tag always publishes.
 3. Windows versions grow independently of macOS versions. WinSparkle offers the highest compatible `sparkle:version`, so the workflow refuses a version that is not above the last `windows-v*` tag, and a manual run refuses a tag that already exists. A dry run (without `publish`) works from any branch.
+
+A test build by hand: **Run workflow** on `dev` with `channel: dev`, the version empty, and `publish` ticked (without it, artifacts only, from any branch). Two publications never run at the same time, and a newer push to `dev` replaces the queued run, never the running one.

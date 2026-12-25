@@ -414,6 +414,43 @@ struct RecordingsAudioPlaybackTests {
         controller.turnOff()
     }
 
+    /// Two recoveries in a row: the kind chosen is still the one that filters the fresh stream.
+    @Test func enhancedAudioStaysOnAcrossSeveralRecoveries() async throws {
+        world.ffmpeg = fakeFFmpegPath
+        let controller = await readyController()
+        let lecture = await playing(controller, "audio")
+        world.player.chooseAudio(.use(.levelled))
+        let fresh = RecordingStream(url: URL(string: "https://media.example.test/fresh/\(lecture.id).m3u8")!, title: nil, duration: nil)
+        link.streamResults[lecture.id] = [.success(fresh), .success(fresh)]
+        try #require(world.liveSessions.last).onFailure(.streamRefused)
+        world.player.failDuringPlayback(at: 900, error: nil)
+        await settle("first recovery") { world.liveSessions.count == 2 }
+        // The fresh stream starts on Webex's own audio: fail it only once it is on the filter again.
+        await settleOnTheFilter()
+        try #require(world.liveSessions.last).onFailure(.network)
+        world.player.failDuringPlayback(at: 950, error: nil)
+        await settle("second recovery") { world.liveSessions.count == 3 }
+        #expect(world.liveSessions.last?.kind == .levelled)
+        #expect(world.liveSessions.last?.stream == fresh.url)
+        #expect(world.player.audioState == .on(.levelled))
+        #expect(world.opened.isEmpty)
+        controller.turnOff()
+    }
+
+    /// Settings and the player's selector read and write the same two keys, with no copy in between.
+    @Test func settingsAudioChoiceSharesTheKeysOfThePlayerSelector() async {
+        let controller = await readyController()
+        #expect(controller.audioPreference == nil)
+        controller.setAudioPreference(.levelled)
+        #expect(controller.audioPreference == .levelled)
+        controller.setAudioPreference(nil)
+        #expect(controller.audioPreference == nil)
+        #expect(defaults.string(forKey: RecordingsController.enhancedAudioKindKey) == AudioEnhancementKind.levelled.rawValue, "Spento forgot the last kind")
+        defaults.set(AudioEnhancementKind.isolated.rawValue, forKey: RecordingsController.enhancedAudioKindKey)
+        defaults.set(true, forKey: RecordingsController.prefersEnhancedAudioKey)
+        #expect(LessonsSettingsModel.AudioChoice(preference: controller.audioPreference) == .isolated)
+    }
+
     /// Left on, enhanced audio is what every later Play starts on, each lecture with its own
     /// new filter (the previous one stopped); turned off, the next Play is Webex's stream with no
     /// filter at all. Guards against a preference that isn't kept, a filter of the previous

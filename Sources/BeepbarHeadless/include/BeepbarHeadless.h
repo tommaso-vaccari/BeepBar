@@ -88,7 +88,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_MODEL_PLAYBACK        16  /* holds a signed address: never log or save it */
 
 /* Event ids passed to the observer. Append-only; a host ignores ids it does not know.
-   Coalesced per kind, except RUN_ENDED (one per run). */
+   Coalesced per kind, except RUN_ENDED (one per run) and PLAYER_ASKED (one per command). */
 #define BEEPBAR_EVENT_SYNC_STATUS      1
 #define BEEPBAR_EVENT_COURSES          2
 #define BEEPBAR_EVENT_NEWS             3
@@ -99,6 +99,7 @@ void beepbar_sync_destroy(beepbar_sync_t handle);
 #define BEEPBAR_EVENT_RUN_ENDED        8
 #define BEEPBAR_EVENT_SHUTDOWN_READY   9
 #define BEEPBAR_EVENT_RECORDINGS      10  /* COURSE, HOME, TRAY, WATCHLIST, PLAYBACK and SETTINGS may have changed */
+#define BEEPBAR_EVENT_PLAYER_ASKED    11  /* an agent started the lecture in PLAYBACK: show it, in front, playing */
 
 /* beepbar_engine_sync_start scope values. */
 #define BEEPBAR_SCOPE_ALL     0

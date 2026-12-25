@@ -19,6 +19,7 @@ enum EngineEventID {
     static let runEnded: Int32 = 8
     static let shutdownReady: Int32 = 9
     static let recordings: Int32 = 10
+    static let playerAsked: Int32 = 11
 }
 
 /// Owns the C observer and enforces "no callback inside a call, none after set/destroy returns".
@@ -35,6 +36,8 @@ package final class EngineObserverGate: @unchecked Sendable {
     private var callback: EngineObserverFunction?
     private var context: UnsafeMutableRawPointer?
     private var callbackThread: UInt64?
+    /// Of the last event delivered; `nil` after the last one of all. Guarded by `observerLock`.
+    private var lastGeneration: UInt64? = 0
     /// Threads inside an agent CLI completion, which may run several at once.
     private var completionThreads: Set<UInt64> = []
 
@@ -45,6 +48,27 @@ package final class EngineObserverGate: @unchecked Sendable {
         guard let code = Self.eventID(event) else { return }
         observerLock.lock()
         defer { observerLock.unlock() }
+        lastGeneration = event == .shutdownReady ? nil : generation
+        call(code, generation)
+    }
+
+    /// An agent's `recordings play` has started a lecture: the host brings its player to the front.
+    /// Not an `EngineEvent`: nothing was published, so it carries the generation delivered last.
+    package func askForPlayer() {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        if let lastGeneration { call(EngineEventID.playerAsked, lastGeneration) }
+    }
+
+    /// Whether anybody would hear `askForPlayer`.
+    package var hasObserver: Bool {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        return callback != nil
+    }
+
+    /// With `observerLock` held.
+    private func call(_ code: Int32, _ generation: UInt64) {
         guard let callback else { return }
         tag(currentThreadToken())
         callback(context, code, generation)

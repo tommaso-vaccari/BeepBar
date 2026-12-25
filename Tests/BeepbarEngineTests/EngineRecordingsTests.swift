@@ -459,6 +459,46 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// What an agent needs to find the lecture that `play` opens: archive first, then the added lessons, over all the pages.
+    @Test func anAgentListsTheLecturesItCanOpen() async throws {
+        try await with { setup in
+            let (engine, recorder) = await signedIn(setup)
+            let cli = agent(setup, engine, shown: ShownPlayer())
+            let link = "https://politecnicomilano.webex.com/recordingservice/sites/politecnicomilano/recording/playback/0123456789abcdef0123456789abcdef"
+            #expect(await run(.addLesson(link: link, title: "Ospite", courseID: nil), engine, recorder) == nil)
+            #expect(await run(.setDone(lessonID: Self.identity("b"), true, leavesWatchlist: false), engine, recorder) == nil)
+            await engine.settleRecordings()
+
+            func page(_ arguments: String...) async throws -> (rows: [[String: Any]], document: [String: Any]) {
+                let response = await cli.execute(["recordings"] + arguments)
+                #expect(response.exitCode == 0 && !String(decoding: response.json, as: UTF8.self).contains("http"))
+                let document = try cliObject(response)
+                return (try #require(document["items"] as? [[String: Any]]), document)
+            }
+            let first = try await page("--limit", "2")
+            #expect(first.document["total"] as? Int == 4 && first.document["nextOffset"] as? Int == 2)
+            #expect(first.document["unavailableCourseIds"] as? [String] == ["2"])
+            let last = try await page("--limit", "2", "--offset", "2")
+            #expect(last.document["nextOffset"] is NSNull)
+            let rows = first.rows + last.rows
+            #expect(rows.map { $0["source"] as? String } == ["archive", "archive", "archive", "linked"])
+            #expect(Set(rows.prefix(3).compactMap { $0["id"] as? String }) == ["a", "b", "c"] && rows[3]["title"] as? String == "Ospite")
+            #expect(rows.first { $0["id"] as? String == "b" }?["completed"] as? Bool == true)
+            let ofTheCourse = try await page("--course", "1")
+            #expect(ofTheCourse.rows.count == 3 && ofTheCourse.rows.allSatisfy { $0["courseId"] as? String == "1" })
+            #expect(try cliCode(await cli.execute(["recordings", "--course", "99"])) == "not_enrolled")
+
+            // What the list calls it, `play` opens.
+            setup.archive.answerStream(.success(Self.stream()))
+            let lesson = try #require(rows.first?["lessonId"] as? String)
+            #expect(try cliObject(await cli.execute(["recordings", "play", lesson]))["lessonId"] as? String == lesson)
+            await engine.settleRecordings()
+
+            #expect(await run(.setEnabled(false), engine, recorder) == nil)
+            #expect(try cliCode(await cli.execute(["recordings"])) == "recordings_off")
+        }
+    }
+
     @Test func anAgentIsToldWhyALectureDoesNotOpen() async throws {
         try await with { setup in
             // The same archive id under two courses: only the full id says which.

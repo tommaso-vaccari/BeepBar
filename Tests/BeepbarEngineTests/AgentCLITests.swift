@@ -85,6 +85,7 @@ final class World: @unchecked Sendable {
     var settingChanges: [String] = []
     var enrolmentHost: AgentCLIEnrolmentHost?
     var player: AgentCLIPlayer?
+    var recordings: (courses: CoursesSnapshot, recordings: RecordingsSnapshot)?
     var openConflicts: [AgentCLIConflict] = []
     /// What the engine answers to `conflicts resolve`.
     var keepBothAnswer: Result<KeepBothResult, AgentCLIError> = .success(KeepBothResult(outcome: .kept(copies: [])))
@@ -169,7 +170,8 @@ final class World: @unchecked Sendable {
                 self.duringKeepBoth?()
                 return try answer.get()
             },
-            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 }, player: player))
+            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 },
+            recordings: { self.recordings }, player: player))
     }
 }
 
@@ -203,12 +205,15 @@ struct AgentCLITests {
     }
 
     @Test func recordingsPlayNeedsAHostWithAPlayer() async throws {
+        #expect(try AgentCLICommand(["recordings", "--json"]) == .listRecordings(courseID: nil, .init(offset: 0, limit: 50)))
+        #expect(try AgentCLICommand(["recordings", "--limit", "200", "--course", "3", "--offset", "7"]) == .listRecordings(courseID: 3, .init(offset: 7, limit: 200)))
         #expect(try AgentCLICommand(["recordings", "play", "a"]) == .playRecording(id: "a", at: nil))
         #expect(try AgentCLICommand(["recordings", "play", "--at", "90", "a"]) == .playRecording(id: "a", at: 90))
         for arguments in [
-            ["recordings"], ["recordings", "play"], ["recordings", "play", "a", "b"], ["recordings", "play", "a", "--at"],
+            ["recordings", "play"], ["recordings", "play", "a", "b"], ["recordings", "play", "a", "--at"],
             ["recordings", "play", "a", "--at", "-1"], ["recordings", "play", "a", "--at", "86401"],
             ["recordings", "play", "a", "--at", "1", "--at", "1"], ["recordings", "play", ""], ["recordings", "stop", "a"],
+            ["recordings", "--course", "0"], ["recordings", "--course", "1", "--course", "2"], ["recordings", "--limit", "201"], ["recordings", "--offset", "-1"],
         ] {
             #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
         }

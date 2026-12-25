@@ -28,6 +28,7 @@ extension AgentCLI {
         case .settings: log("settings", ids: [], outcome: outcome)
         case .setSetting(let setting, let value, let dryRun):
             log(dryRun ? "settings set dry-run" : "settings set", ids: [setting.rawValue, value], outcome: outcome)
+        case .listRecordings(let courseID, _): log("recordings", ids: courseID.map { [String($0)] } ?? [], outcome: outcome)
         // A lesson added by its link has an id of its own, never the link.
         case .playRecording(let id, _): log("recordings play", ids: [id], outcome: outcome)
         case .listConflicts: log("conflicts list", ids: [], outcome: outcome)

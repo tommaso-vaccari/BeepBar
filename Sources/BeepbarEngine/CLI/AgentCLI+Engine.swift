@@ -117,6 +117,7 @@ extension AgentCLI {
                 settings.set(.data($0), for: AgentCLI.joinedSettingsKey)
                 settings.flush()
             },
+            recordings: { [weak engine] in engine.map { let now = $0.snapshot(); return (now.courses, now.recordings) } },
             player: player))
     }
 }

@@ -692,6 +692,7 @@ private struct HomeContent: View, Equatable {
                         let delay = 0.11 + Double(min(index, 5)) * 0.035
                         HomeCardView(card: card, marks: marks, height: cardHeight, entranceDelay: delay + 0.12,
                                      play: source.play, signIn: source.signInPolimi, policy: playPolicy, open: { open($0.route) })
+                            .equatable()
                             .modifier(EntranceModifier(delay: delay, duration: 0.34))
                     }
                 }.padding(.horizontal, 12).padding(.bottom, 12)  // `.scroll` 8 + `.hcards` 4
@@ -988,16 +989,22 @@ private struct HomeLessonEntries<Content: View>: View {
 
 /// One course card (`.pcard`): tile and name, the new-lessons chip, the histogram with its status
 /// word and the file chip, then the next lesson with «In aula».
-private struct HomeCardView: View {
-    let card: HomeCard
+private struct HomeCardView: View, Equatable {
+    /// The values the card draws; the closures act on the lesson or course named by `card`, and
+    /// `marks` is observed. Without this every evaluation of the page laid out every card again.
+    nonisolated static func == (lhs: HomeCardView, rhs: HomeCardView) -> Bool {
+        lhs.card == rhs.card && lhs.height == rhs.height && lhs.entranceDelay == rhs.entranceDelay && lhs.policy == rhs.policy
+    }
+
+    nonisolated let card: HomeCard
     @ObservedObject var marks: HomeMarkCoordinator
     /// The height the pane gives the card (`HomeCardLayout`); its rows are spread over it.
-    let height: CGFloat
+    nonisolated let height: CGFloat
     /// When the card's histogram wipe starts, after the card's own entrance (`bb-wipe`).
-    var entranceDelay: Double = 0.15
+    nonisolated let entranceDelay: Double
     let play: (HomeLesson) -> Void
     let signIn: () -> Void
-    let policy: HomePlayPolicy
+    nonisolated let policy: HomePlayPolicy
     let open: (HomeTarget) -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

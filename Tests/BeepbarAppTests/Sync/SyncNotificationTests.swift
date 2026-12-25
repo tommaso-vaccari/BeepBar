@@ -458,11 +458,11 @@ struct NotificationMappingTests {
         let suiteName = WeBeepAuthenticationController.throwawayDefaultsSuite()
         defer { removeTestDefaults(suiteName) }
         let defaults = UserDefaults(suiteName: suiteName)!
-        #expect(WeBeepAuthenticationController.storedNotificationsEnabled(in: defaults))
+        #expect(AppPreferences.storedNotificationsEnabled(in: defaults))
         defaults.set(false, forKey: NotificationPolicy.enabledKey)
-        #expect(!WeBeepAuthenticationController.storedNotificationsEnabled(in: defaults))
+        #expect(!AppPreferences.storedNotificationsEnabled(in: defaults))
         defaults.set(true, forKey: NotificationPolicy.enabledKey)
-        #expect(WeBeepAuthenticationController.storedNotificationsEnabled(in: defaults))
+        #expect(AppPreferences.storedNotificationsEnabled(in: defaults))
     }
 }
 

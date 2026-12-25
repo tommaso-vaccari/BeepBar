@@ -12,7 +12,7 @@ import Foundation
     var remoteChanges: [RemoteChange] { get }
     var progressStore: SyncProgressStore { get }
     var recordingsIfCreated: RecordingsController? { get }
-    var operationDefaults: UserDefaults { get }
+    var engineHost: EngineHost { get }
     var language: AppLanguage { get }
     var recordingMenuLines: [RecordingMenuEntry] { get }
     var selectedSite: MoodleSite { get }
@@ -60,7 +60,7 @@ import Foundation
     private var remoteChanges: [RemoteChange] { host.remoteChanges }
     private var progressStore: SyncProgressStore { host.progressStore }
     private var recordingsIfCreated: RecordingsController? { host.recordingsIfCreated }
-    private var operationDefaults: UserDefaults { host.operationDefaults }
+    private var operationDefaults: UserDefaults { host.engineHost.defaults }
     private var language: AppLanguage { host.language }
     private var recordingMenuLines: [RecordingMenuEntry] { host.recordingMenuLines }
     private var selectedSite: MoodleSite { host.selectedSite }

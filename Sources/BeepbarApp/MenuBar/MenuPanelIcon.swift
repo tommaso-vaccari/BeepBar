@@ -3,7 +3,7 @@ import AppKit
 /// Draws the icon as a vector template image. Every number comes from
 /// docs/new-ui/design/assets/menubar-icon/*.svg (24×18 pt canvas, y grows downwards).
 enum MenuBarIcon {
-    /// Owner exception to spec 08 (#335): cap ink stays 13.3 pt instead of 11.1 pt.
+    /// Owner exception to the mockup (#335): cap ink stays 13.3 pt instead of 11.1 pt.
     /// Scale the geometry and 1.35 pt stroke uniformly; a fixed canvas contains the
     /// exterior badge and 1.18× pop, independent of status-bar/notch height.
     nonisolated static let inkHeight: CGFloat = 13.3

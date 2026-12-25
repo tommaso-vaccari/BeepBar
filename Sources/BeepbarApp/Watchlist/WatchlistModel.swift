@@ -235,7 +235,7 @@ nonisolated struct WatchlistModel: Equatable {
         // Every lesson given is a row, done or not. Being on the Watchlist is the bookmark (or a
         // linked lesson's own flag), never the progress: a lesson bookmarked after it was watched,
         // or watched to its end from the Lecture page, stays listed with its tick until the student
-        // takes it off. Ticking a row *on this page* is what takes it off (spec 02: «checking a
+        // takes it off. Ticking a row *on this page* is what takes it off («checking a
         // lesson removes it from the watchlist»): the page removes the bookmark with the tick
         // (`WatchlistTick`), so the row leaves because it is no longer given here.
         // Filtering done lessons out at this point was the «Your watchlist is empty» bug of 6 Dec

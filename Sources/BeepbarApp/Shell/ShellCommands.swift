@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 import BeepbarCore
 
-// The app menus and keyboard shortcuts of the new UI (issue #337, spec §4 and §5).
+// The app menus and keyboard shortcuts of the new UI (issue #337).
 //
 // One table, three readers. `ShellCommand.shortcut` is the only place a shortcut is written:
 // - the app menus (`ShellMenuCatalog`, drawn by `BeepbarCommands`),
@@ -121,7 +121,7 @@ enum ShellCommand: Hashable, Sendable {
     // Navigation (toolbar and keys; no menu item in the mockup)
     case back
 
-    /// The single table of shortcuts (spec §5, the prototype's `menuDefs` and `keyGroups`).
+    /// The single table of shortcuts (the prototype's `menuDefs` and `keyGroups`).
     /// Courses take ⌘4… by position (`ShellShortcutTable.courseShortcut`).
     var shortcut: KeyCombo? {
         switch self {
@@ -804,7 +804,7 @@ enum BeepbarLinks {
     static let reportProblem = URL(string: "https://github.com/tommaso-vaccari/BeepBar/issues/new")!
 }
 
-/// The app menus (spec §4), drawn from `ShellMenuCatalog`. Every action only hops to the main
+/// The app menus, drawn from `ShellMenuCatalog`. Every action only hops to the main
 /// actor and hands the command to `ShellCommandCenter.perform`: nothing here reads controller
 /// state, so a menu tracking session never touches `@MainActor` state from AppKit (issue #30).
 struct BeepbarCommands: Commands {

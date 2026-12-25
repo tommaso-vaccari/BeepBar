@@ -28,7 +28,7 @@ nonisolated struct CourseHue: Equatable, Sendable, Identifiable {
     }
 }
 
-/// The ten course colours and how they are assigned (spec section 2, `CoursePalette.dc.html`).
+/// The ten course colours and how they are assigned (`CoursePalette.dc.html`).
 ///
 /// Colour is the course's identity (tile, bars, play button); it never means a state. Courses get
 /// colours in order, and the student can change one from the course's context menu (stored by

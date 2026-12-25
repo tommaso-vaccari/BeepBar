@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import BeepbarCore
 
-/// The main window's content (issue #337, spec §3): a `NavigationSplitView` with the sidebar
+/// The main window's content (issue #337): a `NavigationSplitView` with the sidebar
 /// (`ShellSidebar`) and one page, a toolbar with «Indietro», the page's title, the sync state, the
 /// search field (⌘F); the shortcuts sheet is on ⌘/. Settings is its own window
 /// (`SettingsWindowController`).

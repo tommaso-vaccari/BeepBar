@@ -1,7 +1,7 @@
 import SwiftUI
 import BeepbarCore
 
-/// The ⌘/ sheet (spec §5, mockup `.kbs`): every shortcut in three columns, read from
+/// The ⌘/ sheet (mockup `.kbs`): every shortcut in three columns, read from
 /// `ShellShortcutTable.groups`, which takes them from `ShellCommand.shortcut`, the table the app
 /// menus use too. Drawn by `ComponentKeySheet` (the mockup's glass dialog, groups rising in one
 /// after the other) and presented by `overlaySheet(kind: .keys)`, which animates it in and out.

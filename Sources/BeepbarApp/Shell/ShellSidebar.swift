@@ -98,7 +98,7 @@ import BeepbarCore
     }
 }
 
-/// The window's sidebar (spec §3, mockup `.side`): Home, Watchlist and Novità, the synced courses
+/// The window's sidebar (mockup `.side`): Home, Watchlist and Novità, the synced courses
 /// with their tile and short name, «Non sincronizzati» listed open, and the account footer with
 /// the sync state and the gear that opens Settings (its own window, ⌘,).
 ///

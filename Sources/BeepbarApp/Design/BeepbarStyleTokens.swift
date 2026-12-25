@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 import os
 
-// The semantic tokens of the new visual system (docs/new-ui/spec.md section 2). Values are copied
-// from `.mac` / `.mac.dark` in docs/new-ui/design/app.css; views use these names and never write a
-// literal colour, size or radius of their own (issue #336).
+// The semantic tokens of the new visual system. Values are copied from `.mac` / `.mac.dark` in
+// docs/new-ui/design/app.css; views use these names and never write a literal colour, size or
+// radius of their own (issue #336).
 
 /// Increase Contrast and Reduce Transparency, read once and refreshed when System Settings changes
 /// them. Every dynamic colour asked `NSWorkspace` for both on each resolution (hundreds per window

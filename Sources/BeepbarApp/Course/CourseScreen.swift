@@ -1,7 +1,7 @@
 import SwiftUI
 import BeepbarCore
 
-/// A course's page (spec §3, mockup `course`): the cover, then its lessons on the left and its
+/// A course's page (mockup `course`): the cover, then its lessons on the left and its
 /// materials on the right, side by side, with no tabs. Slice 3b draws the cover and the lessons
 /// (`CourseLessonsScreen`); slice 3c replaces the materials pane. With Recordings off the
 /// materials take the whole page.

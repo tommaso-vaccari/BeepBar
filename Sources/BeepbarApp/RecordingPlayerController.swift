@@ -430,6 +430,11 @@ enum RecordingPlayerError: Error {
     private let workspaceNotificationCenter: NotificationCenter
     private let now: () -> Date
     private let sleep: @Sendable (TimeInterval) async throws -> Void
+    /// The clock of the default `sleep`, which only times the stall watch and the buffer restore.
+    /// It stops while the Mac sleeps: with the default clock a lecture that was buffering failed as
+    /// stalled right after a wake, before the network was back (#793). What must count real time
+    /// (`pausedSince`, `lastWake`) is read from `now`.
+    nonisolated static let waitClock = SuspendingClock()
     /// The wake observer: exists only while a lecture is open (added by `play`, removed by
     /// `stopPlayback`), so a closed player has no observer at all. Its block is `@Sendable` and
     /// only hops to the main actor, like every callback of the player (#241, #30).
@@ -579,7 +584,9 @@ enum RecordingPlayerError: Error {
          notificationCenter: NotificationCenter = .default,
          workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
          now: @escaping () -> Date = Date.init,
-         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+             try await Task.sleep(for: .seconds($0), clock: RecordingPlayerController.waitClock)
+         },
          toggleFullScreen: @escaping @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) },
          progressInterval: TimeInterval = RecordingPlayerController.progressInterval,
          nowPlaying: NowPlayingPublishing = SystemNowPlaying(),
@@ -796,12 +803,20 @@ enum RecordingPlayerError: Error {
         let observation = item.observe(\.status, options: [.new, .initial]) { [weak host] item, _ in
             guard item.status == .readyToPlay else { return }
             Task { @MainActor [weak host] in
-                guard let host, host.currentItem === item, host.rate == 0 else { return }
+                guard let host, Self.mayPreroll(player: host.status, isCurrentItem: host.currentItem === item, rate: host.rate) else { return }
                 host.preroll(atRate: 1) { _ in }
             }
         }
         prepared = Prepared(url: url, recordingID: recordingID, startAt: seconds, item: item, statusObservation: observation)
         Self.log.notice("player: prepared an item ahead")
+    }
+
+    /// `preroll(atRate:)` raises `NSInvalidArgumentException` unless the PLAYER is ready, whatever its
+    /// item says (probe on #793). The call runs in a main-actor task, where an exception leaves the
+    /// runtime broken until the next launch, so both are required. A player that is not ready is not
+    /// prerolled later: the Play loads as usual.
+    nonisolated static func mayPreroll(player: AVPlayer.Status, isCurrentItem: Bool, rate: Float) -> Bool {
+        player == .readyToPlay && isCurrentItem && rate == 0
     }
 
     func discardPrepared() {
@@ -957,6 +972,10 @@ enum RecordingPlayerError: Error {
     /// Closing it (the red button, or AVKit's PiP restore) hands the video back to the lecture
     /// page instead of closing the lecture: `windowWillClose` would stop playback and release the
     /// player, leaving a black surface and the "Playback is stopped" banner.
+    /// Still main-actor isolated, so its `@objc` thunk has the executor check: accepted (#793). The
+    /// answer depends on the session, and a veto flag computed ahead could go stale and close the
+    /// lecture, or leave a black video when PiP restores it: a real risk, to remove one check that
+    /// is not the cause of the wake crash. Listed in `scripts/executor-checks-allowlist.txt`.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === window else { return true }
         // The session decides: with a lecture page to return to, the close is refused and the

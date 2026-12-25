@@ -77,6 +77,9 @@ public struct RecordingsSnapshot: Sendable, Equatable {
     /// The history or the Polimi session that should be gone could not be deleted: Settings offers to try again (#200).
     public internal(set) var studyDeletionFailed = false
     public internal(set) var sessionDeletionFailed = false
+    /// The lists a sync asked for are still being read, or about to be: a host that runs the sync inside a system
+    /// background activity waits for this, with a bound of its own (#187).
+    public internal(set) var isRefreshingAfterSync = false
     /// Changes each time the history of what was seen is replaced, so that a host's own marks do not outlive it.
     public internal(set) var historyID = RecordingsSnapshot.firstHistoryID
     /// The same in every launch until the history is replaced: a value of its own per launch would differ from the
@@ -180,6 +183,8 @@ public enum RecordingsCommand: Sendable, Equatable {
     /// stream ahead (`RecordingsSnapshot.prepared`). Marks nothing.
     case intent(PlaybackIntent, lessonID: String?)
     case retryStudyDeletion
+    /// Drops the refresh of the lists an automatic sync asked for (#188).
+    case cancelSyncRefresh
     /// Refused while the recordings are on: the session in use is not the one that should be gone.
     case retrySessionDeletion
     /// Where the recordings pages are: the session check and the saved lists on the first visit, the browser kept

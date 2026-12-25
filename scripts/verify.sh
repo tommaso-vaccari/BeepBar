@@ -98,7 +98,7 @@ if [[ "$pass" == all || "$pass" == serial ]]; then
     bash scripts/check-test-run-complete.sh "$test_log" 1 308
 fi
 [[ "$mode" == --release ]] || exit 0
-python3 scripts/recordings-seen-isolated-tests.py
+bash scripts/check-probes.sh
 bash scripts/test-release-notes.sh
 bash scripts/test-build-version.sh
 xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$test_log"

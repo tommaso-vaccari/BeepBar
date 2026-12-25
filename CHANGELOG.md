@@ -11,6 +11,7 @@
 - Offline after a restart, your course files can still be listed, opened, previewed and shown in Finder; changing them waits for Moodle. Unlike 4.0.2, the files are not shown offline at the first launch after updating, before a sign-in has been confirmed, or while an interrupted operation waits to be completed.
 - Lesson progress and time left now follow where you stopped, also after going back. A lesson counts as watched, and leaves the Watchlist, only if you close the player near its end.
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
+- The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
 
 ## 2026-12-20
 

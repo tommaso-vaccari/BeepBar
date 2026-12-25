@@ -59,7 +59,7 @@ Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Setting
 | `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. See [Enrolling and leaving](#enrolling-and-leaving). |
 | `courses leave COURSE_ID [--dry-run]` | Opens in the browser the page where the user leaves the course. BeepBar never unenrols: `changed` is always `false`, `state` is `page_opened`, `url` is the page. |
 | `courses joined` | Courses enrolled through the CLI, newest first: `courseId`, `joinedAt`, `url`, `enrolled` (false once left) and `name` while enrolled. The last 200, per site and user. |
-| `courses enable COURSE_ID [--dry-run]`, `courses disable COURSE_ID [--dry-run]` | Selects or deselects a course for sync, by the rules of the menu. Disabling keeps the local files. |
+| `courses enable COURSE_ID [--dry-run]`, `courses disable COURSE_ID [--dry-run]` | Selects or deselects a course for sync, by the rules of the menu. Disabling keeps the local files. Unlike the menu, `disable` asks for no confirmation: nothing is deleted and `enable` undoes it (#386). |
 | `materials (--course ID... \| --all-enrolled) [--match TEXT]... [--ext EXT]... [--kind file\|link] [--since DATE] [--refresh] [--offset N] [--limit N]` | Files and links of enrolled courses, with `id`, `localPath` and `matchedIn`. |
 | `download ID... [--dry-run] [--wait]` | Downloads the listed files into the download folder, outside the sync. |
 | `operations [OPERATION_ID] [--wait]` | Downloads and enrolments of this run of the app. |

@@ -22,6 +22,8 @@ struct PlayerDeck {
     var requested: String?
     /// The course the student played it from, for Now Playing when two courses share an archive.
     var courseID: Int64?
+    /// `recordings play` asked for the stream still being found: the player comes forward when it gets it.
+    var raisesNextStream = false
     /// Explicit opt-in from the shell; legacy openings never inherit its fullscreen chrome.
     var route: LectureRoute?
     /// A click on a course's menu line: only its failure may open the window.
@@ -110,6 +112,7 @@ extension RecordingsController {
         guard isEnabled, access == .ready else { return false }
         let identity = RecordingsStudyState.identity(recording)
         deck.route = route
+        deck.raisesNextStream = false
         // Clears the chrome immediately, also on a second Play of the same lecture.
         (deck.player as? RecordingPlayerController)?.configureLectureFullscreen(recordings: self,
             model: deck.recording?.id == recording.id ? route.map { lectureModel(for: $0) } : nil)
@@ -175,9 +178,12 @@ extension RecordingsController {
         return true
     }
 
-    /// After `recordings play` of the agent CLI, which plays through the engine: the window comes forward.
+    /// After `recordings play` of the agent CLI, which plays through the engine: the window comes forward,
+    /// over the terminal that asked. Call with the engine's current snapshot applied. The stream may still be
+    /// on its way, with or without a player: then the player is raised again when it gets it (#603).
     func showAgentPlayback() {
-        if deck.player?.isOpen == true { deck.player?.bringToFront() }
+        if deck.player?.isOpen == true { deck.player?.raise() }
+        deck.raisesNextStream = snapshot.playback?.phase == .opening
     }
 
     /// «Prossime lezioni» reads the selected course's loaded archive. A lecture opened from Home or the Watchlist
@@ -318,6 +324,7 @@ extension RecordingsController {
         case .recovering:
             if stillShowing(recording) { deck.player?.showProblem(Self.reopeningMessage) }
         case .stopped:
+            deck.raisesNextStream = false
             endOpening(identity)
             let problem = shown.problem ?? RecordingsProblem.playbackUnavailable.message
             // A lecture that stopped half way leaves its window open: it says why (#197).
@@ -328,6 +335,7 @@ extension RecordingsController {
                 onMenuPlayNeedsPage?(menu.key)
             }
         case .browser:
+            deck.raisesNextStream = false
             endOpening(identity)
             guard let link = shown.browserLink else { return }
             // The window of a lecture that can't continue is no use next to the browser. Closing it reports the
@@ -437,6 +445,10 @@ extension RecordingsController {
         }
         if let startedSession {
             beginEnhancedSwitch(recordingID: recording.id, kind: startedSession.kind, key: startedSession.key, address: startedSession.address)
+        }
+        if deck.raisesNextStream {
+            deck.raisesNextStream = false
+            player.raise()
         }
         publishAudioState()
     }

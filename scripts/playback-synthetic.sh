@@ -9,22 +9,10 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/beepbar-playback-synthetic.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-core=()
-for file in "$root"/Sources/BeepbarCore/Recordings/*.swift; do
-  case "$(basename "$file")" in RecmanCourseKey+Course.swift|RecordingsListingCache.swift) ;; *) core+=("$file") ;; esac
-done
-swiftc -swift-version 6 -module-cache-path "$work/module-cache" -parse-as-library -O \
-  "$root/scripts/playback-synthetic/bench.swift" \
-  "$root/scripts/playback-synthetic/RemoteContentLinkStub.swift" \
-  "${core[@]}" \
-  "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" "$root/Sources/BeepbarCore/Performance/PlaybackTimeline.swift" "$root/Sources/BeepbarCore/Performance/PerformanceTrace.swift" \
-  "$root/Sources/BeepbarEngine/Platform/EngineClock.swift" \
-  "$root/Sources/BeepbarEngine/Platform/EngineLog.swift" \
-  "$root/Sources/BeepbarEngine/Recordings/RecmanSession.swift" \
-  "$root/Sources/BeepbarEngine/Recordings/RecordingsBrowser.swift" \
-  "$root/Sources/BeepbarEngine/Recordings/ScriptedPage.swift" \
-  "$root/Sources/BeepbarApp/SystemEngineClock.swift" \
-  "$root/Sources/BeepbarApp/RecmanWebSession.swift" \
-  "$root/Sources/BeepbarApp/WebexURLSessionTransport.swift" \
-  -framework WebKit -framework AVFoundation -framework AppKit -o "$work/bench"
+. "$root/scripts/probe-sources.sh"
+build=(swiftc -swift-version 6 -package-name beepbar -module-cache-path "$work/module-cache" -parse-as-library
+  "$root/scripts/playback-synthetic/bench.swift" "${core_sources[@]}" "${session_sources[@]}"
+  -framework WebKit -framework AVFoundation -framework AppKit)
+if [ "${1:-}" = --typecheck ]; then "${build[@]}" -typecheck; exit 0; fi
+"${build[@]}" -O -o "$work/bench"
 python3 "$root/scripts/playback-synthetic/fixture.py" "$work/bench" "$@"

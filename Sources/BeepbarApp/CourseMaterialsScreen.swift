@@ -79,7 +79,7 @@ struct CourseMaterialsScreen: View {
                     .transition(.opacity)
                     // The excluded-update rows are acknowledged once on screen (#410); again after a
                     // run, during which the engine refuses it.
-                    .task(id: [authentication.isSyncActive ? 1 : 0, source.excludedUpdates.count]) {
+                    .whileOnScreen(key: [authentication.isSyncActive ? 1 : 0, source.excludedUpdates.count]) {
                         authentication.acknowledgeShownExcludedUpdates(courseID: courseID)
                     }
             } else {
@@ -959,5 +959,28 @@ struct CourseListSkeleton: View {
         }
         .padding(.horizontal, ComponentMetrics.row.horizontal)
         .frame(height: ComponentMetrics.row.height)
+    }
+}
+
+extension View {
+    /// Runs `action` when the view's window can be seen, and again when `key` changes while it can. A view
+    /// tree outlives a hidden app (Cmd-H), another Space and a covering window, so `.task` alone would act
+    /// on things nobody saw (#410). Driven by the window's own notifications: nothing wakes at rest.
+    func whileOnScreen(key: [Int], perform action: @escaping @MainActor () -> Void) -> some View {
+        modifier(WhileOnScreen(key: key, action: action))
+    }
+}
+
+private struct WhileOnScreen: ViewModifier {
+    let key: [Int]
+    let action: @MainActor () -> Void
+    @State private var onScreen = false
+
+    func body(content: Content) -> some View {
+        content
+            .background { WindowVisibilityReader(onChange: { onScreen = $0 }) }
+            .task(id: key + [onScreen ? 1 : 0]) {
+                if onScreen { action() }
+            }
     }
 }

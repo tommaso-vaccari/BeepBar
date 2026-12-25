@@ -80,13 +80,19 @@ struct RecordingsSessionStoreTests {
     @Test func sessionAndMigratedFileAreExcludedFromBackups() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try store.save(Data("session".utf8))
-        #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
-        var url = file
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = false
-        try url.setResourceValues(values)
+        #expect(isExcludedOnDisk(file))
+        // Cleared with the system call: a removal made through `URLResourceValues` can reach the disk after
+        // the call returns, and then undoes what `load` sets (measured on macOS 27 under load).
+        #expect(removexattr(file.path, Self.exclusionAttribute, 0) == 0)
         _ = try store.load()
-        #expect(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+        #expect(isExcludedOnDisk(file))
+    }
+
+    private static let exclusionAttribute = "com.apple.metadata:com_apple_backup_excludeItem"
+
+    /// What Time Machine reads. The resource value can be stale just after a change.
+    private func isExcludedOnDisk(_ url: URL) -> Bool {
+        getxattr(url.path, Self.exclusionAttribute, nil, 0, 0, 0) >= 0
     }
 
     /// Delete removes the session and the temporary files a crash mid-save can leave, but

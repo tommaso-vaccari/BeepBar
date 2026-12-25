@@ -54,6 +54,7 @@ jobs:
     outputs:
       macos: ${{ steps.filter.outputs.macos }}
       production: ${{ steps.filter.outputs.production }}
+      probes: ${{ steps.filter.outputs.probes }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -71,6 +72,18 @@ jobs:
               - 'scripts/**'
               - 'Package.swift'
               - 'Package.resolved'
+              - '.github/workflows/ci.yml'
+            # What the Recordings probes compile (scripts/probe-sources.sh).
+            probes:
+              - 'scripts/*-synthetic*'
+              - 'scripts/*-synthetic/**'
+              - 'scripts/recman-probe*'
+              - 'scripts/recman-probe/**'
+              - 'scripts/probe-sources.sh'
+              - 'scripts/check-probes.sh'
+              - 'Sources/BeepbarCore/{Recordings,Filesystem,Localization,Performance}/**'
+              - 'Sources/BeepbarEngine/{Platform,Recordings}/**'
+              - 'Sources/BeepbarApp/{SystemEngineClock,RecmanWebSession,WebexURLSessionTransport}.swift'
               - '.github/workflows/ci.yml'
             production:
               - 'Sources/**'
@@ -214,6 +227,10 @@ jobs:
           python3 scripts/ci-swift-inputs.py save
       - name: Build all targets and tests
         run: bash scripts/ci-local.sh build
+      # Nothing else compiles them, so a moved source would break them unnoticed.
+      - name: Type-check the Recordings probes
+        if: needs.changes.outputs.probes == 'true'
+        run: bash scripts/check-probes.sh
       # One tar, so that mtimes and file modes reach the shards (a zip artifact keeps neither);
       # overwrite, so that re-running all jobs can upload it again.
       - name: Pack the build products for the test shards

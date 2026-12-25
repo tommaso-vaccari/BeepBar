@@ -1416,6 +1416,33 @@ struct EngineRecordingsTests {
         }
     }
 
+    /// The links a run found before the account changed are not the next account's (#488).
+    @Test func theLinksOfARunThatOutlivesItsAccountAreDropped() async throws {
+        try await with { setup in
+            let link = RemoteContentLink(
+                moduleID: 1, moduleName: "Lecture 01 - October 25, 2026", sectionName: "Recordings",
+                url: URL(string: "https://politecnicomilano.webex.com/webappng/sites/politecnicomilano/recording/1123456789abcdef0123456789abcdef/playback")!)
+            setup.runner.setLinks([1: RemoteCourseLinks(links: [link], isComplete: true)])
+            let gate = PlainGate()
+            setup.runner.holdLinks(gate)
+            let (engine, recorder) = await setup.launch()
+            #expect(engine.submit(.startSync(.all)) == .ok)
+            for await _ in setup.runner.started { break }
+
+            setup.install.fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 2)))
+            setup.install.api.answer("B", userID: 2, .success(Self.courses))
+            let callback = URL(string: "moodlemobile://token=" + Data("site:::B".utf8).base64EncodedString())!
+            let epoch = engine.snapshot().account.accountEpoch
+            #expect(engine.submit(.completeLogin(callbackURL: callback, cookies: [])) == .ok)
+            await untilSnapshot(engine, recorder) { $0.account.accountEpoch > epoch && $0.account.state == .connected && !$0.courses.isLoading }
+            gate.open()
+            // The superseded run is over once a new one may hand its links over.
+            await engine.awaitRetiredRun()
+            await engine.settleRecordings()
+            #expect(engine.snapshot().recordings.added.lessons.isEmpty)
+        }
+    }
+
     /// What an incomplete list lacks may still be on the page: only a complete one forgets that a lesson was deleted.
     @Test(arguments: [false, true]) func onlyACompleteListForgetsADeletedLesson(isComplete: Bool) async throws {
         try await with { setup in

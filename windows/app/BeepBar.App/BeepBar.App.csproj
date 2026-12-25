@@ -1,0 +1,81 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.22621.0</TargetPlatformMinVersion>
+    <RootNamespace>BeepBar.App</RootNamespace>
+    <AssemblyName>BeepBar</AssemblyName>
+    <UseWinUI>true</UseWinUI>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon\BeepBar.ico</ApplicationIcon>
+    <!-- Unpackaged and self-contained: no framework package, no bootstrapper (#440 section 8.1). -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'x64'">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <!-- Compiled ahead for a published app: a third less time to the icon and to the panel's first frame (B1, B6). -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <!-- No trimming or AOT at first: WinUI 3 + XAML trimming is fragile (#440 section 8.1). -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- Updates (#475). The key is SUPublicEDKey of App/Info.plist (checked by a test). A test build overrides both. -->
+    <BeepBarUpdateFeed Condition="'$(BeepBarUpdateFeed)' == ''">https://github.com/tommaso-vaccari/BeepBar/releases/download/windows-feed/appcast-windows.xml</BeepBarUpdateFeed>
+    <BeepBarUpdateKey Condition="'$(BeepBarUpdateKey)' == ''">MuhLUDcKP0PlrwcTowmYFg4oouSn9FVcfs2L19x0X7E=</BeepBarUpdateKey>
+    <!-- Hosting/Program.cs is the entry point: single instance before XAML loads. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <!-- Only the update test (scripts/windows/smoke-update.ps1) sets this: the app checks and installs on its own. -->
+    <DefineConstants Condition="'$(BeepBarUpdateTest)' == 'true'">$(DefineConstants);BEEPBAR_UPDATE_TEST</DefineConstants>
+    <DefineConstants Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_STANDALONE_PREVIEW</DefineConstants>
+    <DefineConstants Condition="'$(BeepBarHybridPreview)' == 'true' and '$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' == 'Debug'">$(DefineConstants);BEEPBAR_HYBRID_PREVIEW</DefineConstants>
+    <!-- BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll must sit next to the exe. Nothing copies them yet: until #463 do it by hand (or the CI step that prepares BEEPBAR_CORE_DIR for the tests). -->
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Component packages, not the Microsoft.WindowsAppSDK meta package: that adds AI, ML, Search and Widgets (about 60 MB, B7). -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.InteractiveExperiences" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Base" />
+    <PackageReference Include="WinSparkle" />
+    <ProjectReference Include="..\BeepBar.Core.Interop\BeepBar.Core.Interop.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BeepBarUpdateFeed" Value="$(BeepBarUpdateFeed)" />
+    <AssemblyMetadata Include="BeepBarUpdateKey" Value="$(BeepBarUpdateKey)" />
+    <!-- Read by scripts/windows/check-release-app.ps1: a test build must never be released. -->
+    <AssemblyMetadata Include="BeepBarUpdateTest" Value="true" Condition="'$(BeepBarUpdateTest)' == 'true'" />
+  </ItemGroup>
+  <Target Name="ValidateStandalonePreview" BeforeTargets="PrepareForBuild" Condition="'$(BeepBarStandalonePreview)' == 'true' and '$(Configuration)' != 'Debug'">
+    <Error Text="The standalone Home preview requires a Debug build." />
+  </Target>
+  <ItemGroup>
+    <!-- Runtime icons and the high-resolution hero tile used by the standalone onboarding preview. -->
+    <Content Include="Assets\AppIcon\BeepBar.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\AppIcon\BeepBar.ico" />
+    <Content Include="Assets\Tray\Icons\*.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\Tray\Icons\%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Content Include="Assets\AppIcon\Tiles\OnboardingHero.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\AppIcon\Tiles\Square44x44Logo.targetsize-16.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\HomeCourses\*.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\SettingsPalettes\*.svg" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="..\..\..\docs\windows\contract\home\Home.json" LogicalName="BeepBar.Preview.Home.json" />
+    <EmbeddedResource Include="Pages\Home\WinHome.Board.json" LogicalName="BeepBar.Preview.WinHome.json" />
+    <EmbeddedResource Include="Harness\Fixtures.json" LogicalName="BeepBar.Harness.Fixtures.json" />
+    <EmbeddedResource Include="..\..\..\docs\windows\contract\tour\Tour.json" LogicalName="BeepBar.Harness.Tour.json" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Page Remove="Theme\QuickLookPaper.xaml" />
+    <!-- The parity harness (#477). Not #if DEBUG: the tests compile some of these files, in Release too. -->
+    <Compile Remove="Harness\**" />
+  </ItemGroup>
+  <!-- dotnet publish of an unpackaged WinUI app (WindowsPackageType=None) leaves out BeepBar.pri and the .xbf files
+       (compiled XAML). Without them the published app dies at start with 0xC000027B (STOWED_EXCEPTION, E_FAIL) in
+       Microsoft.UI.Xaml.dll. Build output has them; this adds them to the publish folder. -->
+  <Target Name="BbPublishResources" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_BbRes Include="$(OutDir)BeepBar.pri;$(OutDir)**\*.xbf" />
+      <ResolvedFileToPublish Include="@(_BbRes)" Exclude="@(ResolvedFileToPublish)" RelativePath="$([MSBuild]::MakeRelative($(OutDir), %(_BbRes.FullPath)))" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+</Project>

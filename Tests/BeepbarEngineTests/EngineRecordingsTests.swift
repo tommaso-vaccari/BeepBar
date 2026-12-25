@@ -1917,8 +1917,12 @@ struct EngineRecordingsTests {
             let (engine, _) = await signedIn(setup)
             #expect(engine.snapshot().recordings.sessionExpiresAt == end)
 
+            // The launch reads the end in the background: there is none to find yet.
+            setup.session.expiry = nil
             let (second, secondRecorder) = await setup.launch()
+            await second.settleRecordings()
             #expect(second.snapshot().recordings.sessionExpiresAt == nil)
+            setup.session.expiry = end
             #expect(await run(.showAccount, second, secondRecorder) == nil)
             await second.settleRecordings()
             #expect(second.snapshot().recordings.sessionExpiresAt == end)

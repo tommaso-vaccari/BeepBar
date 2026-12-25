@@ -1,0 +1,93 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
+namespace BeepBar.App;
+
+/// <summary>
+/// A hidden top-level window that lives as long as the process and receives what Windows sends to windows only.
+/// Not a message-only window: those get no broadcasts, no end of session and no TaskbarCreated (#470).
+/// </summary>
+internal sealed unsafe partial class HostWindow : IDisposable
+{
+    private const uint WmClose = 0x0010, WmEndSession = 0x0016, WmPowerBroadcast = 0x0218;
+    private const nuint ResumeAutomatic = 0x0012; // PBT_APMRESUMEAUTOMATIC: every resume, with or without the user
+    private const string ClassName = "BeepBar.Host";
+    private static HostWindow? s_instance; // one per process, like the engine
+
+    private nint _handle;
+    private nint _suspendRegistration;
+
+    public nint Handle => _handle;
+    /// <summary>The session or the Restart Manager ends the process: everything must be done when the handler returns.</summary>
+    public event Action? SessionEnding;
+    /// <summary>Another program asks BeepBar to quit (for example taskkill without /F).</summary>
+    public event Action? CloseRequested;
+    public event Action? Resumed;
+
+    public HostWindow()
+    {
+        nint module = GetModuleHandle(null);
+        fixed (char* name = ClassName)
+        {
+            var windowClass = new WindowClass { Size = (uint)sizeof(WindowClass), Procedure = &WindowProcedure, Module = module, Name = name };
+            if (RegisterClass(ref windowClass) == 0) throw new Win32Exception();
+        }
+        s_instance = this;
+        _handle = CreateWindow(0, ClassName, "BeepBar", 0x80000000 /* WS_POPUP, never shown */, 0, 0, 0, 0, 0, 0, module, 0);
+        if (_handle == 0) throw new Win32Exception();
+        // Needed on PCs with Modern Standby, which do not broadcast suspend and resume.
+        _suspendRegistration = RegisterSuspendResumeNotification(_handle, 0);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    private static nint WindowProcedure(nint window, uint message, nuint wParam, nint lParam)
+    {
+        if (s_instance is { } host)
+        {
+            switch (message)
+            {
+                case WmEndSession when wParam != 0: host.SessionEnding?.Invoke(); return 0;
+                case WmClose: host.CloseRequested?.Invoke(); return 0;
+                case WmPowerBroadcast when wParam == ResumeAutomatic: host.Resumed?.Invoke(); return 1;
+            }
+        }
+        return DefWindowProc(window, message, wParam, lParam);
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0) return;
+        if (_suspendRegistration != 0) UnregisterSuspendResumeNotification(_suspendRegistration);
+        s_instance = null;
+        DestroyWindow(_handle);
+        _handle = _suspendRegistration = 0;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowClass
+    {
+        public uint Size, Style;
+        public delegate* unmanaged[Stdcall]<nint, uint, nuint, nint, nint> Procedure;
+        public int ClassExtra, WindowExtra;
+        public nint Module, Icon, Cursor, Background;
+        public char* MenuName;
+        public char* Name;
+        public nint SmallIcon;
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetModuleHandleW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint GetModuleHandle(string? name);
+    [LibraryImport("user32.dll", EntryPoint = "RegisterClassExW", SetLastError = true)]
+    private static partial ushort RegisterClass(ref WindowClass windowClass);
+    [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint CreateWindow(uint extendedStyle, string className, string title, uint style, int x, int y, int width, int height, nint parent, nint menu, nint module, nint parameter);
+    [LibraryImport("user32.dll", EntryPoint = "DefWindowProcW")]
+    private static partial nint DefWindowProc(nint window, uint message, nuint wParam, nint lParam);
+    [LibraryImport("user32.dll")]
+    private static partial int DestroyWindow(nint window);
+    [LibraryImport("user32.dll")]
+    private static partial nint RegisterSuspendResumeNotification(nint recipient, uint flags);
+    [LibraryImport("user32.dll")]
+    private static partial int UnregisterSuspendResumeNotification(nint registration);
+}

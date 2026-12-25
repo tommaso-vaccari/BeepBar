@@ -137,6 +137,16 @@ PNG dimensions are checked; the renderer never silently resizes a snapshot.
 Network access is blocked by a content security policy in the generated page.
 Navigation, layout and snapshot operations each have a 30-second timeout.
 
+## Element geometry for the Windows parity check
+
+`render-reference.sh --boards WinHome --boxes` also writes `<Board>.boxes.json` next to each PNG: the board name and
+size plus the boxes (`name`, `selector`, `x`, `y`, `w`, `h`, CSS pixels, 0.5 rounding) of the elements listed in
+`scripts/windows/parity-elements.json` (`--elements FILE` to use another list). Without `--boxes` the output is
+unchanged. An entry is `{name, selector, boards?, each?, modalHides?}`; `each: N` measures the first N matches as
+`name[0..N-1]`; `boards` takes globs (`!` excludes); hidden, fully clipped and (with `modalHides`) modal-covered
+matches are omitted. Render at `--scale 2` (scale 1 fails on a few fractional-height tray boards). The committed
+results are in `docs/windows/parity/reference/`; `scripts/windows/gen-parity-boards.py` builds the board map from them.
+
 ## Add a board
 
 1. Add its entry to `docs/new-ui/design/canvas.json` with the exact title and size.

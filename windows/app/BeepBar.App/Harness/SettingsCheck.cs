@@ -1,0 +1,359 @@
+using System.Text.Json.Nodes;
+using BeepBar.Core.Interop;
+using BeepBar.Core.Interop.Contract;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+
+namespace BeepBar.App;
+
+/// <summary>What a test without a window cannot see of the settings: the colours change at once, and the keyboard stays where it was.</summary>
+internal sealed class SettingsCheck(FrameworkElement view, ShellSession shell, SettingsSession session, Func<SettingsOptions> options, Action<PanelPreferences> elsewhere, ParityContext context)
+{
+    private readonly List<string> _failures = [];
+
+    public async Task RunAsync()
+    {
+        var (start, tab) = (options(), session.Tab);
+        session.Show(SettingsTab.General);
+        Login().Focus(FocusState.Keyboard);
+        Login().IsOn = false; // each change makes the switch again
+        Expect(options().Login == LoginItemStatus.NotRegistered && !Login().IsOn, "the switch turns opening at login off");
+        Expect(Login().FocusState == FocusState.Keyboard, "and keeps the keyboard");
+        Login().IsOn = true;
+        Expect(options().Login == LoginItemStatus.Enabled && Login().IsOn, "and on again");
+        var progress = (SelectorBar)Find("settings.segment[1]")!;
+        progress.SelectedItem = progress.Items[1];
+        Expect(options().Panel.Progress == PanelProgress.Pie, "the progress of the panel is chosen here");
+        elsewhere(new(Grid: true, PanelProgress.Hidden));
+        session.Activated(true);
+        Expect(ReferenceEquals(progress.SelectedItem, progress.Items[2]) && Find("settings.segment[0]") is SelectorBar courses && ReferenceEquals(courses.SelectedItem, courses.Items[1]), "what the panel changed shows here");
+        Expect(options().Panel == new PanelPreferences(true, PanelProgress.Hidden), "and showing it changes nothing");
+
+        session.Show(SettingsTab.Look);
+        await Later();
+        var (ink, mica, picture) = (Ink(), Colour("BbMicaBrush"), Picture());
+        var themes = (GridView)Find("settings.theme")!;
+        themes.SelectedIndex = -1;
+        Expect(themes.SelectedIndex == (int)options().Theme, "one theme is always chosen");
+        var tile = (GridViewItem)Find("settings.palette[2]")!;
+        tile.Focus(FocusState.Keyboard);
+        ((GridView)Find("settings.palette")!).SelectedIndex = 2;
+        await Later();
+        Expect(options().Palette == Palette.Carta && Colour("BbMicaBrush") != mica, "a palette is used at once");
+        Expect(Ink() != ink, $"and the page is drawn with it ({ink}, then {Ink()})");
+        Expect(Picture() != picture, "the pictures of the themes too");
+        Expect(FocusManager.GetFocusedElement(view.XamlRoot) is GridViewItem now && AutomationProperties.GetAutomationId(now) == "settings.palette[2]", "the keyboard stays on the palette");
+        Expect(((GridView)Find("settings.palette")!).SelectedIndex == 2, "which is the chosen one");
+        ((GridView)Find("settings.theme")!).SelectedIndex = 2;
+        await Later();
+        Expect(options().Theme == ShellTheme.Dark && view.ActualTheme == ElementTheme.Dark, "the theme changes at once");
+
+        ((Button)Find("settings.palette.edit")!).Focus(FocusState.Keyboard);
+        Below<SettingsView>().Single().Edit(new("Mia", Palette.Politecnico, "#2F8AF0", -.8, Palette.Politecnico));
+        await Later();
+        var save = (Button)Find("palette.save")!;
+        Expect(!save.IsEnabled, "a colour that cannot be read is not saved");
+        Press("palette.fix");
+        Expect(save.IsEnabled, "and is corrected with one click");
+        long begun = System.Diagnostics.Stopwatch.GetTimestamp();
+        var tone = (Slider)Find("palette.tone")!;
+        for (int i = 0; i < 50; i++) tone.Value = i;
+        Console.Error.WriteLine($"Palette editor: a step of a slider in {System.Diagnostics.Stopwatch.GetElapsedTime(begun).TotalMilliseconds / 50:0.0} ms");
+        var walls = (GridView)Find("palette.wall")!;
+        walls.SelectedIndex = -1;
+        Expect(walls.SelectedIndex == (int)Palette.Politecnico, "one of the wallpapers is always chosen");
+        tone.Focus(FocusState.Keyboard);
+        var before = view.ActualTheme;
+        session.SetTheme(before == ElementTheme.Dark ? ShellTheme.Light : ShellTheme.Dark);
+        await Later();
+        view.UpdateLayout();
+        await Later();
+        Expect(view.ActualTheme != before && !ReferenceEquals(Find("palette.tone"), tone) && ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find("palette.tone")), $"another theme leaves the keyboard where it was, not on {FocusManager.GetFocusedElement(view.XamlRoot)}");
+        var editor = Below<PaletteEditor>().Single();
+        Expect(Math.Abs(editor.Draft.Tone - .49) < .001 && options().Custom is null, "nothing changes until it is saved");
+        (editor.Width, editor.Height) = (600, 300);
+        view.UpdateLayout();
+        foreach (var part in Look.Below(editor).OfType<Control>().Where(part => AutomationProperties.GetAutomationId(part).StartsWith("palette.", StringComparison.Ordinal) && part.ActualWidth > 0))
+        {
+            double left = part.TransformToVisual(editor).TransformPoint(new(0, 0)).X;
+            Expect(left >= 0 && left + part.ActualWidth <= 600.5, $"{AutomationProperties.GetAutomationId(part)} is inside a small window ({left:0} + {part.ActualWidth:0})");
+        }
+        Press("palette.save");
+        await Later();
+        Expect(options() is { Palette: Palette.Custom, Custom.Name: "Mia" } && Colour("BbAccentBrush") == PaletteEditor.Colour(Look.Maker.Make(options().Custom!, view.ActualTheme == ElementTheme.Dark)["Accent"]), "the palette is used once it is saved");
+        Expect(((GridView)Find("settings.palette")!).SelectedIndex == (int)Palette.Custom, "and is one of the palettes");
+        Expect(FocusManager.GetFocusedElement(view.XamlRoot) is Button { } edit && AutomationProperties.GetAutomationId(edit) == "settings.palette.edit", "the keyboard is back on the button");
+
+        var colours = (Expander)Find("settings.colours")!;
+        Expect(!colours.IsExpanded && Find("settings.colours.course[0]") is null, "the colours of the courses are closed, and not made");
+        colours.IsExpanded = true;
+        await Later();
+        view.UpdateLayout();
+        var course = (Button)Find("settings.colours.course[0]")!;
+        course.Focus(FocusState.Keyboard);
+        course.Flyout.ShowAt(course);
+        await Later();
+        var picker = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Look.Below(popup.Child)).OfType<HuePicker>().SingleOrDefault();
+        Expect(picker is not null, "a course opens the ten colours");
+        course.Flyout.Hide();
+        await Later();
+        var (said, dot) = (AutomationProperties.GetName(course), Look.Below(course).OfType<Border>().First(border => border.Width == 22));
+        var (colour, documents) = (dot.Background, context.Documents[(CoursesModel.ModelId, 0)]);
+        var list = JsonNode.Parse(documents)!;
+        long id = session.Shown!.Colours![0].Id;
+        var changed = list["courses"]!.AsArray().Single(each => each!["id"]!.GetValue<long>() == id)!;
+        changed["hueIndex"] = (changed["hueIndex"]!.GetValue<int>() + 5) % 10;
+        context.Documents[(CoursesModel.ModelId, 0)] = list.ToJsonString();
+        session.Published(EngineEventKind.Courses);
+        Expect(ReferenceEquals(Find("settings.colours.course[0]"), course) && dot.Background != colour && AutomationProperties.GetName(course) != said, "another colour is painted and named on the row it has");
+        context.Documents[(CoursesModel.ModelId, 0)] = documents;
+        session.Published(EngineEventKind.Courses);
+        List<string> commands = [];
+        context.Folders = (name, arguments) => { commands.Add($"{name}({string.Join(", ", arguments)})"); return Status.Ok; };
+        ((IInvokeProvider)new ButtonAutomationPeer((Button)Find("settings.colours.reset")!)).Invoke();
+        await Later();
+        Expect(commands is ["CourseResetColors()"] && colours.IsExpanded, "the palette's colours come back, and the list stays open");
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), course), "and gives the keyboard back");
+        ((GridView)Find("settings.palette")!).SelectedIndex = 1;
+        await Later();
+        view.UpdateLayout();
+        Expect(((Expander)Find("settings.colours")!).IsExpanded && Find("settings.colours.course[0]") is not null, "another palette leaves them open");
+
+        session.Show(SettingsTab.Sync);
+        await Later();
+        var excluded = (Button)Find("settings.sync.excluded")!;
+        Expect(excluded.IsEnabled, "the files left out can be shown");
+        excluded.Flyout.ShowAt(excluded);
+        await Later();
+        Expect(((MenuFlyout)excluded.Flyout).Items.Count == session.Shown!.Sync!.Synced.Count, "with one line for each synced course");
+        excluded.Flyout.Hide();
+        long first = session.Shown.Sync.Synced[0].Id;
+        var materials = JsonNode.Parse(context.Documents[(CourseModel.ModelId, first)])!;
+        materials["files"] = JsonNode.Parse("""[{"id":"x","path":"Slide/a.pdf","name":"a.pdf","folder":"Slide","extension":"pdf","iconKey":"pdf","modified":"2026-12-17T07:20:00Z","bytes":1,"state":"excluded","updatedOnMoodle":false,"isLocallyModified":false}]""");
+        materials["materials"]!["isLoaded"] = true;
+        string whole = context.Documents[(CourseModel.ModelId, first)];
+        context.Documents[(CourseModel.ModelId, first)] = materials.ToJsonString();
+        session.ShowExcluded(first);
+        await Later();
+        Expect(shell.Page == ShellPage.Course(first) && Below<CourseView>().Any(), "choosing one opens its page");
+        await Later();
+        Expect(Find("course.materials.excluded.title") is not null, "with the files that are left out");
+        context.Documents[(CourseModel.ModelId, first)] = whole;
+        shell.Go(new(ShellPageKind.Settings));
+        await Later();
+        view.UpdateLayout();
+        var organize = (Button)Find("settings.sync.organize")!;
+        Expect(organize.IsEnabled == session.Shown.Sync.CanOrganize, "organizing waits for the engine");
+        commands.Clear();
+        session.Organize(first);
+        await Later();
+        Expect(commands.Contains($"OrganizeOpen({first}, False)") && shell.Page == ShellPage.Course(first), "organizing opens the page and the sheet");
+        context.Folders = null;
+        shell.Go(new(ShellPageKind.Settings));
+        await Later();
+
+        session.Show(SettingsTab.Lessons);
+        await Later();
+        var speed = (ComboBox)Find("settings.player.speed")!;
+        speed.Focus(FocusState.Keyboard);
+        speed.SelectedIndex = 4;
+        Expect(options().Player is { Speed: 1.5, MediaControls: true } && ReferenceEquals(Find("settings.player.speed"), speed), "the default speed is chosen here");
+        context.Folders = (name, _) => { commands.Add(name); return name == "RecordingsSetEnabled" ? Status.Busy : Status.Ok; };
+        var show = (ToggleSwitch)Find("settings.lessons.show")!;
+        bool wasOn = show.IsOn;
+        show.IsOn = !wasOn;
+        Expect(show.IsOn == wasOn && commands.Contains("RecordingsSetEnabled"), "a switch that the engine refuses turns back");
+        context.Folders = null;
+
+        await Account(commands);
+
+        session.Show(SettingsTab.Advanced);
+        await Later();
+        var automatic = (ToggleSwitch)Find("settings.updates.automatic")!;
+        automatic.Focus(FocusState.Keyboard);
+        automatic.IsOn = false;
+        Expect(!automatic.IsOn && ReferenceEquals(Find("settings.updates.automatic"), automatic) && automatic.FocusState == FocusState.Keyboard, "the automatic check can be turned off");
+        automatic.IsOn = true;
+        var agents = (ToggleSwitch)Find("settings.agents")!;
+        Expect(agents is { IsOn: false, IsEnabled: true }, "agents are not allowed until the user says so");
+        agents.Focus(FocusState.Keyboard);
+        agents.IsOn = true;
+        Expect(agents.IsOn && ReferenceEquals(Find("settings.agents"), agents) && agents.FocusState == FocusState.Keyboard, "agents can be allowed");
+        session.Refresh(); // the fixture's engine takes the change and still says no: the switch follows the engine
+        Expect(!agents.IsOn && agents.FocusState == FocusState.Keyboard, "and the switch shows what the engine says");
+        var choose = (Button)Find("settings.agents.folder.choose")!;
+        string Folder() => Look.Below(Find("settings.row[3]")!).OfType<TextBlock>().ElementAt(1).Text;
+        Expect(choose.IsEnabled && Folder() == @"Downloads\BeepBar", $"the folder of the agents is under their switch, not {Folder()}");
+        choose.Focus(FocusState.Keyboard);
+        context.Folders = (_, _) => Status.InvalidArgument;
+        Press("settings.agents.folder.choose");
+        await Later();
+        Expect(Folder() == @"Downloads\BeepBar", "a folder that the engine refuses is not shown");
+        context.Folders = null;
+        Press("settings.agents.folder.choose");
+        await Later();
+        Expect(Folder() == @"D:\Agenti" && ReferenceEquals(Find("settings.agents.folder.choose"), choose) && choose.FocusState == FocusState.Keyboard, "another folder is shown at once, and the keyboard stays");
+        session.Refresh();
+
+        var page = Below<SettingsView>().Single();
+        (page.Width, page.Height) = (600, 300);
+        foreach (var each in new[] { SettingsTab.General, SettingsTab.Look, SettingsTab.Sync, SettingsTab.Lessons, SettingsTab.Account, SettingsTab.Advanced })
+        {
+            session.Show(each);
+            view.UpdateLayout();
+            foreach (var part in Look.Below(page).OfType<FrameworkElement>().Where(part => AutomationProperties.GetAutomationId(part).StartsWith("settings.", StringComparison.Ordinal) && part.ActualWidth > 0))
+            {
+                double left = part.TransformToVisual(page).TransformPoint(new(0, 0)).X;
+                Expect(left >= 0 && left + part.ActualWidth <= page.ActualWidth + .5, $"{AutomationProperties.GetAutomationId(part)} is inside a small window ({left:0} + {part.ActualWidth:0})");
+            }
+        }
+        (page.Width, page.Height) = (double.NaN, double.NaN);
+
+        var times = new List<double>();
+        for (int i = 0; i < 5; i++)
+        {
+            shell.Go(ShellPage.Home);
+            view.UpdateLayout();
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            shell.Go(new(ShellPageKind.Settings));
+            view.UpdateLayout();
+            times.Add(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        Console.Error.WriteLine($"Settings, appearance: made in {string.Join(", ", times.Select(time => time.ToString("0")))} ms");
+
+        // The capture that follows is of the board.
+        elsewhere(start.Panel);
+        session.SetPalette(start.Palette);
+        session.SetTheme(start.Theme);
+        session.Show(tab);
+        await Later();
+        if (_failures.Count > 0) throw new InvalidOperationException("The settings do not do this:\n" + string.Join('\n', _failures));
+    }
+
+    /// <summary>The rows of the Polimi: the address is typed, refused and kept, and the study data is asked about first.</summary>
+    private async Task Account(List<string> commands)
+    {
+        context.Folders = (name, _) => { commands.Add(name); return name == "RecordingsSetEmail" ? Status.InvalidArgument : Status.Ok; };
+        commands.Clear();
+        session.Show(SettingsTab.Account);
+        await Later();
+        Expect(commands.Contains("RecordingsShowAccount"), "the page of the account asks for the address and the end of the session");
+        var box = (TextBox)Find("settings.polimi.email")!;
+        var confirm = (Button)Find("settings.polimi.email.confirm")!;
+        Expect(box.Text.Length > 0 && AutomationProperties.GetName(box).Length > 0 && confirm.Visibility == Visibility.Collapsed, "the address is shown, with nothing to confirm");
+        box.Focus(FocusState.Keyboard);
+        box.Text = "no@example.org";
+        await Later();
+        Expect(confirm.Visibility == Visibility.Visible && ReferenceEquals(Find("settings.polimi.email"), box), "another one can be confirmed, on the same field");
+        confirm.Focus(FocusState.Keyboard);
+        var note = session.Shown!.Polimi!.Note;
+        Press("settings.polimi.email.confirm");
+        await Later();
+        Expect(box.Text == "no@example.org" && session.Shown.Polimi!.Note != note && confirm.Visibility == Visibility.Collapsed, "one that is not of the Polimi stays typed and is said");
+        Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), box), "with the keyboard on the field");
+
+        var forget = (Button)Find("settings.study.forget")!;
+        Expect(forget.IsEnabled, "the study data can be forgotten");
+        commands.Clear();
+        foreach (bool yes in new[] { false, true })
+        {
+            await Asked();
+            Press("settings.study.forget"); // a second one does not open
+            var open = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().ToList();
+            Expect(open is [{ DefaultButton: ContentDialogButton.Close }], $"one question, with Cancel as the default button ({open.Count})");
+            if (open.FirstOrDefault() is not { } dialog) break;
+            var closed = new TaskCompletionSource();
+            dialog.Closed += (_, _) => closed.TrySetResult();
+            if (yes) ((IInvokeProvider)new ButtonAutomationPeer(Look.Below(dialog).OfType<Button>().First(button => button.Name == "PrimaryButton"))).Invoke();
+            else dialog.Hide();
+            await closed.Task;
+            await Later();
+            // The answer reaches whoever asked after the dialog says it has closed.
+            for (int turn = 0; yes && !commands.Contains("RecordingsForgetStudyData") && turn < 100; turn++) await Later();
+            Expect(commands.Count(name => name == "RecordingsForgetStudyData") == (yes ? 1 : 0), yes ? "yes forgets" : "Cancel forgets nothing");
+        }
+
+        // Another account comes in while the question is open: it goes away and nothing is forgotten.
+        commands.Clear();
+        await Asked();
+        var asked = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).Select(popup => popup.Child).OfType<ContentDialog>().Single();
+        bool closing = false;
+        var gone = new TaskCompletionSource();
+        asked.Closing += (_, _) => closing = true;
+        asked.Closed += (_, _) => gone.TrySetResult();
+        string account = context.Documents[(AccountModel.ModelId, 0)];
+        var other = JsonNode.Parse(account)!;
+        other["userId"] = 2;
+        context.Documents[(AccountModel.ModelId, 0)] = other.ToJsonString();
+        session.Published(EngineEventKind.Account);
+        Expect(closing, "a question about one account closes when another comes in");
+        if (!closing) asked.Hide();
+        await gone.Task;
+        Expect(!commands.Contains("RecordingsForgetStudyData"), "and forgets nothing");
+        context.Documents[(AccountModel.ModelId, 0)] = account;
+        session.Published(EngineEventKind.Account);
+
+        // What could not be deleted: said in full, tried again, and gone when the engine says so.
+        string settings = context.Documents[(SettingsModel.ModelId, 0)];
+        Expect(Find("settings.study.retry") is null && Find("settings.polimi.retry") is null, "nothing is left to delete");
+        var left = JsonNode.Parse(settings)!;
+        (left["recordings"]!["studyDeletionFailed"], left["recordings"]!["sessionDeletionFailed"]) = (true, true);
+        context.Documents[(SettingsModel.ModelId, 0)] = left.ToJsonString();
+        session.Published(EngineEventKind.Recordings);
+        await Later();
+        view.UpdateLayout();
+        var said = Look.Below(view).OfType<TextBlock>().Where(text => text.Text == AutomationProperties.GetHelpText(Find("settings.study.retry")!) || text.Text == AutomationProperties.GetHelpText(Find("settings.polimi.retry")!)).ToList();
+        Expect(said.Count == 2 && said.All(text => !text.IsTextTrimmed && text.ActualWidth > 0), "both are said in full");
+        Expect(!((Button)Find("settings.polimi.retry")!).IsEnabled, "the session is not deleted while the recordings are on");
+        commands.Clear();
+        Press("settings.study.retry");
+        Expect(commands is ["RecordingsRetryStudyDeletion"], "the history is deleted again");
+        context.Documents[(SettingsModel.ModelId, 0)] = settings;
+        session.Published(EngineEventKind.Recordings);
+        await Later();
+        Expect(Find("settings.study.retry") is null, "the rows go when the files are gone");
+        context.Folders = null;
+    }
+
+    /// <summary>Presses the button and waits until its question is open.</summary>
+    private async Task Asked()
+    {
+        var page = Below<SettingsView>().Single();
+        var opened = new TaskCompletionSource();
+        page.QuestionOpened = () => opened.TrySetResult();
+        Press("settings.study.forget");
+        await opened.Task;
+        page.QuestionOpened = null;
+    }
+
+    private void Press(string id) => ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer((Button)Find(id)!)).Invoke();
+    private ToggleSwitch Login() => (ToggleSwitch)Find("settings.toggle[0]")!;
+    private Windows.UI.Color Picture() => ((SolidColorBrush)Look.Below(Find("settings.theme[1]")!).OfType<Border>().First(border => border.Child is Canvas).Background).Color;
+    private Windows.UI.Color Ink() => ((SolidColorBrush)Look.Below(Find("settings.row[0]")!).OfType<TextBlock>().First().Foreground).Color;
+    private Windows.UI.Color Colour(string key) => ((SolidColorBrush)((ResourceDictionary)Application.Current.Resources.MergedDictionaries[^1].ThemeDictionaries[view.ActualTheme == ElementTheme.Dark ? "Dark" : "Light"])[key]).Color;
+
+    private Task Later()
+    {
+        var done = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, done.SetResult);
+        return done.Task;
+    }
+
+    private void Expect(bool holds, string rule)
+    {
+        if (!holds) _failures.Add(rule);
+    }
+
+    private IEnumerable<T> Below<T>() => Look.Below(view).OfType<T>();
+
+    private DependencyObject? Find(string id)
+    {
+        view.UpdateLayout();
+        return Look.Below(view).FirstOrDefault(element => AutomationProperties.GetAutomationId(element) == id);
+    }
+}

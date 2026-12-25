@@ -4,6 +4,7 @@ import Testing
 import BeepbarCore
 import BeepbarEngine
 @testable import BeepbarApp
+@testable import BeepbarEngine
 
 /// The recordings lines of the menu bar (package F of "recording view tracking"): what the menu
 /// shows of each synced course's watch summary, read from the snapshot only. The account tests run
@@ -82,7 +83,7 @@ struct RecordingsMenuBarTests {
         if !withFolder { defaults.set([String](), forKey: EngineSettings.Key.enabledCourses) }
         let tokens = tokens
         let vault = CredentialVault(read: { _ in tokens.value }, write: { tokens.value = $0 })
-        var makeBrowser: (@MainActor () -> RecmanBrowsing)?
+        var makeBrowser: (@MainActor () -> RecordingsBrowser)?
         if let browser { makeBrowser = { browser } }
         return WeBeepAuthenticationController(testRootURL: sync, database: database, rootID: withFolder ? rootID : nil, apiClient: MoodleRecordingProtocol.makeClient(), credentialVault: vault, deleteCredential: {}, defaults: defaults, recordingsStore: store, recordingsBrowser: makeBrowser, site: site, language: language)
     }
@@ -260,7 +261,7 @@ struct RecordingsMenuBarTests {
         await controller.signOut()
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
-        await controller.recordings.settleSessionFile()
+        await controller.recordings.engine.settleRecordings()
     }
 
     // MARK: Pushes from the Recordings controller
@@ -292,7 +293,7 @@ struct RecordingsMenuBarTests {
         recordings.setEnabled(false)
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
-        await recordings.settleSessionFile()
+        await recordings.engine.settleRecordings()
     }
 
     /// Numbers seeded from the saved copy go when Recordings is switched off, even though the
@@ -311,7 +312,7 @@ struct RecordingsMenuBarTests {
         controller.recordings.setEnabled(false)
         #expect(lines(controller).isEmpty)
         #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil)
-        await controller.recordings.settleSessionFile()
+        await controller.recordings.engine.settleRecordings()
     }
 
     // MARK: Language
@@ -384,7 +385,7 @@ struct RecordingsMenuBarTests {
         await signIn(controller, as: 7)
         select([11], on: controller)
         #expect(lines(controller) == ["ANALISI 2 — 12/30 · ~14 h"])
-        await recordings.settleSessionFile()
+        await recordings.engine.settleRecordings()
     }
 
     /// Another account signing in directly (7 → 9, without a sign-out in between) never shows
@@ -405,7 +406,7 @@ struct RecordingsMenuBarTests {
         #expect(lines(controller).isEmpty)
         #expect(controller.watchSummaries.isEmpty)
         #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil)
-        if withController { await controller.recordings.settleSessionFile() }
+        if withController { await controller.recordings.engine.settleRecordings() }
     }
 
     /// Reloading the course list for the same account (WeBeep answers the same user again)
@@ -440,7 +441,7 @@ struct RecordingsMenuBarTests {
         await signIn(controller, as: 9)
         #expect(defaults.data(forKey: RecordingsController.watchSummaryKey) == nil)
         #expect(lines(controller).isEmpty)
-        await recordings.settleSessionFile()
+        await recordings.engine.settleRecordings()
     }
 
     /// Opening the Recordings page seeds the saved summaries when the account's seed was empty

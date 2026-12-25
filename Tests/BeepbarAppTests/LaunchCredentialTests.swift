@@ -146,7 +146,6 @@ import Testing
         #expect(controller.courses.isEmpty, sourceLocation: sourceLocation)
         #expect(controller.courseListFreshness == .unknown, sourceLocation: sourceLocation)
         #expect(controller.lastSyncSummary == nil, sourceLocation: sourceLocation)
-        #expect(controller.recordingsFollowUpForTesting == nil, sourceLocation: sourceLocation)
         #expect(controller.menuBarSnapshot.recordingLines.isEmpty, sourceLocation: sourceLocation)
     }
 

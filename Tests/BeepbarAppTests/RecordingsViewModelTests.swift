@@ -1,3 +1,4 @@
+import AppKit
 import BeepbarCore
 import Foundation
 import Testing
@@ -34,6 +35,10 @@ import Testing
         recordedAt: Date(timeIntervalSince1970: 1_790_000_000), kind: "Lezione", duration: "90 min", size: nil,
         previewURL: URL(string: "https://onlineservices.polimi.it/x?transfer_id=a")!)
     private var identity: String { RecordingsStudyState.identity(lecture) }
+
+    private func course(_ id: Int64, _ name: String) -> RemoteCourseSummary {
+        RemoteCourseSummary(id: id, shortName: "058167 - \(name) [2026-27]", displayName: "058167 - \(name) [2026-27]", isVisible: true, startDate: nil, endDate: nil)
+    }
 
     private func makeController() -> RecordingsController {
         RecordingsController(engine: link, defaults: MemoryCountingDefaults.isolated(), isAvailable: { true },
@@ -213,6 +218,96 @@ import Testing
         #expect(EngineHost.menuShows(snapshot))
         snapshot.isEnabled = false
         #expect(!EngineHost.menuShows(snapshot))
+    }
+
+    // MARK: A click on a menu line
+
+    @Test func aMenuPlayBringsTheOpenLectureForwardInsteadOfReplayingIt() {
+        let controller = makeController()
+        ready()
+        controller.play(lecture)
+        playing(.ready)
+        link.forget()
+
+        #expect(controller.playFromMenu(lecture, owner: 1))
+
+        #expect(player.broughtToFront == 1 && player.plays.count == 1)
+        #expect(link.commands.isEmpty)
+    }
+
+    @Test func aMenuPlayNeedsTheWindowWhenOffOrSignedOutAndIgnoresAnotherAccountsLine() {
+        let controller = makeController()
+        ready()
+        link.forget()
+        #expect(controller.playFromMenu(lecture, owner: 2), "handled: a stale click does nothing")
+        link.deliver { $0.access = .needsSignIn }
+        #expect(!controller.playFromMenu(lecture, owner: 1))
+        link.deliver { $0.isEnabled = false; $0.access = .off }
+        #expect(!controller.playFromMenu(lecture, owner: 1))
+        #expect(link.commands.isEmpty)
+    }
+
+    @Test(arguments: [(menu: true, page: false, asks: true), (menu: true, page: true, asks: false), (menu: false, page: false, asks: false)])
+    func onlyAMenuPlaysFailureWithNoPageAsksForTheCoursePage(menu: Bool, page: Bool, asks: Bool) {
+        let controller = makeController()
+        var asked: [RecmanCourseKey] = []
+        controller.onMenuPlayNeedsPage = { asked.append($0) }
+        ready()
+        if page { controller.pageAppeared() }
+        if menu { _ = controller.playFromMenu(lecture, owner: 1) } else { controller.play(lecture) }
+
+        playing(.stopped)
+
+        #expect(asked == (asks ? [key] : []))
+    }
+
+    // MARK: Now Playing (#243)
+
+    @Test func thePlayerGetsTheCourseTheStudentPlayedFrom() throws {
+        let courses = [course(7, "A"), course(8, "B")]
+        let controller = RecordingsController(engine: link, defaults: MemoryCountingDefaults.isolated(), isAvailable: { true },
+                                              openURL: { _ in }, copy: { _ in }, makePlayer: { [player] in player }, courses: { courses })
+        ready()
+
+        controller.play(lecture, courseID: 8)
+        playing(.ready)
+
+        let expected = RecordingPlaybackMetadata(recording: lecture, course: courses[1], streamTitle: "Lezione a")
+        #expect(try #require(player.metadatas.first) == expected)
+    }
+
+    @Test func thePlaybackCourseRules() {
+        let (a, b) = (course(7, "A"), course(8, "B"))
+        let other = RemoteCourseSummary(id: 9, shortName: "099999 - X [2026-27]", displayName: "099999 - X [2026-27]", isVisible: true, startDate: nil, endDate: nil)
+        #expect(RecordingsController.playbackCourse(for: lecture, preferredID: 8, in: [a, b]) == b)
+        #expect(RecordingsController.playbackCourse(for: lecture, preferredID: nil, in: [a, b]) == nil)
+        #expect(RecordingsController.playbackCourse(for: lecture, preferredID: 9, in: [a, other]) == a)
+        #expect(RecordingsController.playbackCourse(for: lecture, preferredID: nil, in: [other]) == nil)
+    }
+
+    // MARK: Settings and system signals
+
+    @Test func theEmailFieldRules() {
+        let confirmed = PolimiEmail("a.b@polimi.it")
+        #expect(RecordingsController.emailFieldState(draft: "  ", confirmed: nil) == .empty)
+        #expect(RecordingsController.emailFieldState(draft: "", confirmed: confirmed) == .removable)
+        #expect(RecordingsController.emailFieldState(draft: "A.B@polimi.it", confirmed: confirmed) == .confirmed)
+        #expect(RecordingsController.emailFieldState(draft: "c.d@polimi.it", confirmed: confirmed) == .ready(PolimiEmail("c.d@polimi.it")!))
+        #expect(RecordingsController.emailFieldState(draft: "c.d@gmail.com", confirmed: confirmed) == .invalid)
+        #expect(RecordingsController.emailFieldState(draft: "a.b", confirmed: nil) == .invalid)
+    }
+
+    @Test func activationAndWakeWarmTheEngine() async {
+        let app = NotificationCenter(), workspace = NotificationCenter()
+        let controller = RecordingsController(engine: link, defaults: MemoryCountingDefaults.isolated(), isAvailable: { true },
+                                              observesSystem: true, notificationCenter: app, workspaceNotificationCenter: workspace)
+        app.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        workspace.post(name: NSWorkspace.didWakeNotification, object: nil)
+        for _ in 0..<100 where link.commands.count < 2 { await Task.yield() }
+
+        let signals = link.commands.compactMap { if case .warmUp(let signal, _, _) = $0 { signal } else { nil } }
+        #expect(signals == [.appActivated, .wake])
+        _ = controller
     }
 
     // MARK: Turning off

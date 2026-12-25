@@ -88,6 +88,11 @@ struct OpeningProblem: Equatable {
     /// What the window draws of watch progress. Separate from this controller so a tick doesn't
     /// re-evaluate every view observing the controller (see the model's comment).
     let watchProgress = RecordingsWatchProgressModel()
+    #if DEBUG
+    /// Only the opt-in table captures set these (a fixture: a first listing has nothing new or watched).
+    static var previewUnseenIDs: Set<String> = []
+    static var previewProgress: [String: RecordingWatchEntry] = [:]
+    #endif
     private(set) var watchSummaries: [RecmanCourseKey: CourseWatchSummary] = [:]
     /// Pushed whenever `watchSummaries` changes: the menu never asks this controller from an AppKit callback.
     var onWatchSummaryChange: (@MainActor ([RecmanCourseKey: CourseWatchSummary]) -> Void)?
@@ -197,7 +202,11 @@ struct OpeningProblem: Equatable {
         publish(\.isEnabled, next.isEnabled)
         publish(\.studyDeletionFailed, next.studyDeletionFailed)
         publish(\.sessionDeletionFailed, next.sessionDeletionFailed)
-        publish(\.listings, next.listings.mapValues(RecordingsListing.init))
+        var shownListings = next.listings.mapValues(RecordingsListing.init)
+        #if DEBUG
+        for key in shownListings.keys { shownListings[key]?.seenIDs?.subtract(Self.previewUnseenIDs) }
+        #endif
+        publish(\.listings, shownListings)
         publish(\.study, next.study)
         publish(\.studyProblem, next.studyProblem)
         publish(\.confirmedEmail, next.email)
@@ -225,6 +234,9 @@ struct OpeningProblem: Equatable {
         for lesson in next.added.lessons {
             entries[RecordingsStudyState.identity(lesson.recording)] = lesson.progress ?? .untouched
         }
+        #if DEBUG
+        entries.merge(Self.previewProgress) { _, demo in demo }
+        #endif
         watchProgress.setEntries(entries, for: Array(entries.keys))
         for (key, summary) in next.summaries { watchProgress.setSummary(summary, for: key) }
         guard !watchProgress.live.isEmpty else { return }

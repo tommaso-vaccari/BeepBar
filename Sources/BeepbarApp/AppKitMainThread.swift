@@ -5,8 +5,12 @@ import ObjectiveC
 ///
 /// **What must not be done in an AppKit callback** (an override, a delegate method, an event
 /// monitor): no `@MainActor` on it or on its type's conformance, no `MainActor.assumeIsolated`,
-/// nothing else that makes the runtime check the executor inside it. That check crashed the app
-/// with SIGBUS on the first callback after the Mac woke from sleep. An async hop
+/// nothing else that makes the runtime check the executor inside it. The app crashed with SIGBUS
+/// in that check on the first callback after the Mac woke from sleep. The check is where the damage
+/// shows, not its cause: an Objective-C exception that unwinds through a main-actor job leaves the
+/// runtime's executor record dangling, and the next check reads it (reproduced in isolation, #793;
+/// not confirmed for BeepBar; `ExceptionLog` records such throws). Fewer checks under callbacks
+/// still means fewer places that crash. An async hop
 /// (`Task { @MainActor in … }`) is right for the *work*, never for an answer AppKit needs now
 /// (a `hitTest` result, whether a key was taken) or for `super`, which would change the order of
 /// events and focus.

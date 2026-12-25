@@ -25,6 +25,7 @@ enum BeepbarEntryPoint {
             || AgentCLI.isAgentOnly(Array(arguments.dropFirst())) {
             exit(TerminalClient.run(arguments: Array(arguments.dropFirst())))
         }
+        ExceptionLog.install()
         BeepbarApp.main()
     }
 }

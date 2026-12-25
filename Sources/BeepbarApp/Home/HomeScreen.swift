@@ -436,9 +436,11 @@ private struct HomeContent: View {
     private func buildModel() -> Presentation {
         let inputs = HomeProbe.measure("home.courses") { source.courses() }
         let lessonsByCourse = Dictionary(inputs.map { ($0.link.id, $0.lessons) }, uniquingKeysWith: { first, _ in first })
-        var base = HomeProbe.measure("home.model") { HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query) }
+        let whole = HomeProbe.measure("home.model") { HomeModel.make(courses: inputs, toResolve: source.toResolve(), query: query) }
 #if DEBUG
-        base = base.omittingProbedParts()
+        let base = whole.omittingProbedParts()
+#else
+        let base = whole
 #endif
         // Settimana shows some lessons in its grid: «Da recuperare» leaves them out.
         guard layout == .settimana else { return Presentation(model: base, lessonsByCourse: lessonsByCourse) }

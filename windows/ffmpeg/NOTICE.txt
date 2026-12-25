@@ -1,0 +1,4 @@
+BeepBar uses FFmpeg (https://ffmpeg.org/), copyright the FFmpeg developers, as a separate
+program (ffmpeg.exe) under the GNU Lesser General Public License, version 2.1 or later. The
+license text is in COPYING.LGPLv2.1. The corresponding source and build scripts are in the
+ffmpeg-source.tar.gz asset of the same BeepBar release.

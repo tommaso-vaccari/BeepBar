@@ -1,0 +1,832 @@
+{
+  "AbiCoreMissing": {
+    "it": "BeepBar non può avviarsi: la libreria Core (BeepbarCore.dll) non è stata trovata accanto a BeepBar.exe.",
+    "en": "BeepBar cannot start: the Core library (BeepbarCore.dll) was not found next to BeepBar.exe.",
+    "comment": "Startup ABI check, Core DLL missing or not loadable"
+  },
+  "AbiMismatch": {
+    "it": "BeepBar non può avviarsi: la libreria Core è alla versione {0}, ma l'app richiede la {1}. Reinstalla BeepBar.",
+    "en": "BeepBar cannot start: the Core library is version {0}, but this app needs {1}. Reinstall BeepBar.",
+    "comment": "{0=actual ABI major.minor, 1=expected ABI major.minor} Startup ABI check, version mismatch"
+  },
+  "TraySyncing": {
+    "it": "BeepBar · sincronizzazione in corso, {0}%",
+    "en": "BeepBar · syncing, {0}%",
+    "comment": "{0=percent} Notification area icon tooltip; the Mac pair is interpolated and cannot be converted"
+  },
+  "EngineStartFailed": {
+    "it": "BeepBar non può aprire i suoi dati (codice {0}). Controlla lo spazio su disco e riprova.",
+    "en": "BeepBar cannot open its data (code {0}). Check your disk space and try again.",
+    "comment": "{0=Core status code} The engine refused to start"
+  },
+  "AlreadyRunningElsewhere": {
+    "it": "BeepBar è già in esecuzione da un'altra cartella. Chiudi quella copia, poi riprova.",
+    "en": "BeepBar is already running from another folder. Quit that copy, then try again.",
+    "comment": "A second copy of BeepBar was started while the first uses the same data"
+  },
+  "CrashReportTitle": {
+    "it": "BeepBar si è chiusa all’improvviso",
+    "en": "BeepBar closed unexpectedly",
+    "comment": "Offered once, at the first window after a crash"
+  },
+  "CrashReportBody": {
+    "it": "Vuoi segnalare il problema? Si apre una pagina di GitHub già compilata: la leggi e decidi se inviarla. BeepBar non invia nulla da sola.",
+    "en": "Do you want to report the problem? A prefilled GitHub page opens: you read it and decide whether to send it. BeepBar sends nothing by itself.",
+    "comment": "Offered once, at the first window after a crash"
+  },
+  "CrashReportOpen": {
+    "it": "Apri la segnalazione",
+    "en": "Open the report",
+    "comment": "Opens the prefilled GitHub issue"
+  },
+  "CrashReportSkip": {
+    "it": "Non ora",
+    "en": "Not now",
+    "comment": "Closes the crash report offer"
+  },
+  "OnboardingWelcomeWindows": {
+    "it": "Tiene sul tuo PC i materiali dei corsi e le lezioni registrate, sempre aggiornati. Da dove arrivano i tuoi corsi?",
+    "en": "Keeps course materials and recorded lectures on your PC, always up to date. Where do your courses come from?",
+    "comment": "Windows device wording for first run"
+  },
+  "OnboardingPolimiAccountWindows": {
+    "it": "Accedi una volta con le credenziali del Politecnico. L'accesso resta su questo PC, cifrato da Windows.",
+    "en": "Sign in once with your Polimi credentials. Your sign-in stays on this PC, encrypted by Windows.",
+    "comment": "Windows first-run account board"
+  },
+  "OnboardingMoodleAccountWindows": {
+    "it": "Accedi una volta con le credenziali del tuo ateneo. L'accesso resta su questo PC, cifrato da Windows.",
+    "en": "Sign in once with your university credentials. Your sign-in stays on this PC, encrypted by Windows.",
+    "comment": "Windows first-run account board for a Moodle area"
+  },
+  "OnboardingPreviewAccount": {
+    "it": "Collega account di prova",
+    "en": "Connect demo account",
+    "comment": "Confirmation for the first-run account fixture"
+  },
+  "OnboardingPreviewAccountNote": {
+    "it": "L’anteprima usa un account di prova. Non servono credenziali.",
+    "en": "The preview uses a demo account. No credentials are needed.",
+    "comment": "Makes the fixture boundary visible before sign-in"
+  },
+  "OnboardingPreviewRecordings": {
+    "it": "Collega le registrazioni di prova",
+    "en": "Connect demo recordings",
+    "comment": "Confirmation for the optional recordings fixture"
+  },
+  "OnboardingPreviewFolderNote": {
+    "it": "Scegli una cartella di esempio per l’anteprima.",
+    "en": "Choose an example folder for the preview.",
+    "comment": "The first-run fixture does not touch the user's filesystem"
+  },
+  "TrayPreviewFileProgress": {
+    "it": "{0} di {1} file · {2}",
+    "en": "{0} of {1} files · {2}",
+    "comment": "{0=files done, 1=files in total, 2=current file} Tray panel preview"
+  },
+  "TrayFileProgress": {
+    "it": "{0} di {1} file",
+    "en": "{0} of {1} files",
+    "comment": "{0=files done, 1=files in total} Tray panel while syncing; the Mac pair is interpolated and cannot be converted"
+  },
+  "TrayFolderMoved": {
+    "it": "spostata in Esplora file?",
+    "en": "moved in File Explorer?",
+    "comment": "Tray panel, the courses folder is missing (the Mac says Finder)"
+  },
+  "HybridSettingsReadOnly": {
+    "it": "Dal Core di BeepBar · Sola lettura",
+    "en": "From BeepBar Core · Read-only",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsExamples": {
+    "it": "Questi controlli modificano solo l’anteprima.",
+    "en": "These controls change the preview only.",
+    "comment": "Settings preview with live Core values"
+  },
+  "SettingsStartupPreview": {
+    "it": "Anteprima di avvio",
+    "en": "Startup preview",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsDemoTray": {
+    "it": "Anteprima del pannello di notifica",
+    "en": "Notification panel preview",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsLoading": {
+    "it": "Lettura delle impostazioni dal Core di BeepBar…",
+    "en": "Reading settings from BeepBar Core…",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsUnavailable": {
+    "it": "Impostazioni non disponibili. Verifica che la DLL Core 0.3 e le sue dipendenze siano nella cartella dell’app.",
+    "en": "Settings are unavailable. Check that the Core 0.3 DLL and its dependencies are in the app folder.",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsPreferences": {
+    "it": "Preferenze",
+    "en": "Preferences",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsMaterials": {
+    "it": "Materiali dei corsi",
+    "en": "Course materials",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsSchedule": {
+    "it": "Quando sincronizzare",
+    "en": "Schedule",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsAutomatic": {
+    "it": "Sincronizzazione automatica",
+    "en": "Automatic sync",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsInterval": {
+    "it": "Intervallo di sincronizzazione",
+    "en": "Sync interval",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsCourses": {
+    "it": "Corsi abilitati",
+    "en": "Enabled courses",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsMoodle": {
+    "it": "Sito Moodle",
+    "en": "Moodle site",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsUnset": {
+    "it": "Non configurato",
+    "en": "Not configured",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsSetup": {
+    "it": "Configurazione iniziale",
+    "en": "Initial setup",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsComplete": {
+    "it": "Completata",
+    "en": "Complete",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsIncomplete": {
+    "it": "Incompleta",
+    "en": "Incomplete",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsCredentials": {
+    "it": "Credenziali scadute",
+    "en": "Credentials expired",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsOn": {
+    "it": "Attiva",
+    "en": "On",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsOff": {
+    "it": "Disattiva",
+    "en": "Off",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsYes": {
+    "it": "Sì",
+    "en": "Yes",
+    "comment": "Settings preview with live Core values"
+  },
+  "HybridSettingsNo": {
+    "it": "No",
+    "en": "No",
+    "comment": "Settings preview with live Core values"
+  },
+  "ShellView": {
+    "it": "Visualizza",
+    "en": "View",
+    "comment": "Main window, the button of the view menu"
+  },
+  "ShellTheme": {
+    "it": "Tema dell'app",
+    "en": "App theme",
+    "comment": "View menu"
+  },
+  "ShellThemeSystem": {
+    "it": "Usa l'impostazione di sistema",
+    "en": "Use system setting",
+    "comment": "View menu"
+  },
+  "HomeLayoutStrip": {
+    "it": "Striscia",
+    "en": "Strip",
+    "comment": "View menu, layout of the courses on Home: a row of covers"
+  },
+  "HomeLayoutRows": {
+    "it": "Righe",
+    "en": "Rows",
+    "comment": "View menu, layout of the courses on Home: the lesson to resume and a list"
+  },
+  "ShellGoTo": {
+    "it": "Vai a",
+    "en": "Go to",
+    "comment": "View menu"
+  },
+  "ShellStop": {
+    "it": "Ferma",
+    "en": "Stop",
+    "comment": "Main window, stops the running sync"
+  },
+  "ShellShowInExplorer": {
+    "it": "Mostra in Esplora file",
+    "en": "Show in File Explorer",
+    "comment": "Shortcuts (the Mac says Finder)"
+  },
+  "ShellFileRange": {
+    "it": "Intervallo di file",
+    "en": "File range",
+    "comment": "Shortcuts, selecting files with Shift"
+  },
+  "CourseKindExercise": {
+    "it": "Esercitazione",
+    "en": "Exercise",
+    "comment": "Course page, the kind of a lesson"
+  },
+  "CourseKindLab": {
+    "it": "Laboratorio",
+    "en": "Lab",
+    "comment": "Course page, the kind of a lesson"
+  },
+  "CourseSynced": {
+    "it": "sincronizzati {0}",
+    "en": "synced {0}",
+    "comment": "Course page, footer, when the sync was not today: yesterday 18:20"
+  },
+  "CourseFilesUnread": {
+    "it": "L’elenco dei file non è ancora disponibile qui.",
+    "en": "The list of files is not available here yet.",
+    "comment": "Course page, when the engine has not read the folder of the course"
+  },
+  "CourseSortedAscending": {
+    "it": "Ordine crescente",
+    "en": "Sorted ascending",
+    "comment": "Course page, the column that sorts the files, for a screen reader"
+  },
+  "CourseSortedDescending": {
+    "it": "Ordine decrescente",
+    "en": "Sorted descending",
+    "comment": "Course page, the column that sorts the files, for a screen reader"
+  },
+  "CourseFolderOpen": {
+    "it": "cartella aperta",
+    "en": "open folder",
+    "comment": "Course page, a folder of the files, for a screen reader"
+  },
+  "CourseFolderClosed": {
+    "it": "cartella chiusa",
+    "en": "closed folder",
+    "comment": "Course page, a folder of the files, for a screen reader"
+  },
+  "SettingsStartup": {
+    "it": "Avvio",
+    "en": "Startup",
+    "comment": "Settings, General"
+  },
+  "SettingsLoginDetail": {
+    "it": "Resta nell’area di notifica e controlla le novità.",
+    "en": "Stays in the notification area and checks for news.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsLoginOffInWindows": {
+    "it": "È disattivata in Impostazioni di Windows, dove puoi riattivarla.",
+    "en": "It’s turned off in Windows Settings, where you can turn it back on.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsLoginNotInstalled": {
+    "it": "Installa BeepBar per aprirla al login: questa copia può essere spostata o eliminata.",
+    "en": "Install BeepBar to open it at login: this copy may be moved or deleted.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsLoginFailed": {
+    "it": "Non è stato possibile cambiare l’avvio al login.",
+    "en": "Couldn’t change opening at login.",
+    "comment": "Settings, General, under Open BeepBar at login"
+  },
+  "SettingsOpenWindows": {
+    "it": "Apri Impostazioni di Windows",
+    "en": "Open Windows Settings",
+    "comment": "Settings, General"
+  },
+  "SettingsFolderPick": {
+    "it": "Usa questa cartella",
+    "en": "Use this folder",
+    "comment": "The button of the Windows dialog that chooses the materials folder"
+  },
+  "SettingsFolderDetail": {
+    "it": "Una sottocartella per corso. Per spostarla usa «Cambia…»: spostarla in Esplora file interrompe la sincronizzazione.",
+    "en": "One subfolder per course. To move it use “Change…”: moving it in File Explorer stops the sync.",
+    "comment": "Settings, General, under the materials folder"
+  },
+  "SettingsPanel": {
+    "it": "Pannello nell’area di notifica",
+    "en": "Notification area panel",
+    "comment": "Settings, General"
+  },
+  "SettingsThemeDetail": {
+    "it": "Chiaro, scuro o come il resto di Windows. Le miniature usano i colori della palette scelta qui sotto.",
+    "en": "Light, dark or like the rest of Windows. The pictures use the colours of the palette chosen below.",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteDefault": {
+    "it": "predefinita",
+    "en": "default",
+    "comment": "Settings, Appearance, beside the default palette"
+  },
+  "SettingsPalettePolitecnico": {
+    "it": "Blu d’ateneo e cielo lombardo",
+    "en": "University blue and Lombard sky",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteClassica": {
+    "it": "Grafite sobrio, come Windows",
+    "en": "Sober graphite, like Windows",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteNebbia": {
+    "it": "Ardesia fredda, quieta e tecnica",
+    "en": "Cool slate, quiet and technical",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteNitido": {
+    "it": "Neutri puliti, contrasto alto",
+    "en": "Clean neutrals, high contrast",
+    "comment": "Settings, Appearance"
+  },
+  "SettingsPaletteAurora": {
+    "it": "Pastelli lilla, pesca e menta",
+    "en": "Lilac, peach and mint pastels",
+    "comment": "Settings, Appearance"
+  },
+  "QuickLookPage": {
+    "it": "Pagina {0} di {1}",
+    "en": "Page {0} of {1}",
+    "comment": "Preview of a file, screen reader; {0=page} {1=pages}"
+  },
+  "QuickLookPages": {
+    "it": "Pagine",
+    "en": "Pages",
+    "comment": "Preview of a file, screen reader: the list of its pages"
+  },
+  "QuickLookPosition": {
+    "it": "{0} di {1}",
+    "en": "{0} of {1}",
+    "comment": "Preview of a file: which file of the list; {0=file} {1=files}"
+  },
+  "QuickLookNone": {
+    "it": "Per vedere il contenuto, apri il file.",
+    "en": "To see what is inside, open the file.",
+    "comment": "Preview of a file that Windows cannot show"
+  },
+  "ShellPageMissing": {
+    "it": "Questa pagina non è ancora pronta.",
+    "en": "This page is not ready yet.",
+    "comment": "Main window, until the page is built (#481-#486)"
+  },
+  "ShellNoCourse": {
+    "it": "Nessun corso trovato",
+    "en": "No course found",
+    "comment": "Main window, search"
+  },
+  "KeyEnter": {
+    "it": "Invio",
+    "en": "Enter",
+    "comment": "Key cap"
+  },
+  "LanguageTag": {
+    "it": "it-IT",
+    "en": "en-US",
+    "comment": "Not shown: the language of these texts, for the names of days and months"
+  },
+  "KeyDelete": {
+    "it": "Canc",
+    "en": "Del",
+    "comment": "Key cap"
+  },
+  "KeyShift": {
+    "it": "Maiusc",
+    "en": "Shift",
+    "comment": "Key cap"
+  },
+  "NewsLastSync": {
+    "it": "Ultima sincronizzazione: {0}",
+    "en": "Last sync: {0}",
+    "comment": "{0=when} What's New, above the list; the Mac pair is interpolated and cannot be converted"
+  },
+  "NewsConflict": {
+    "it": "L’hai modificato sul PC e su {0} è arrivata una nuova versione.",
+    "en": "You edited it on your PC and a new version arrived on {0}.",
+    "comment": "{0=platform} What's New, pending choice (the Mac says Mac)"
+  },
+  "NewsMoved": {
+    "it": "Su {0} ora è in un’altra cartella. L’hai modificato, quindi è rimasto qui.",
+    "en": "On {0} it is now in another folder. You edited it, so it stayed here.",
+    "comment": "{0=platform} What's New, pending choice; the read model does not say which folder"
+  },
+  "NewsReuploaded": {
+    "it": "Su {0} è stato ricaricato in un’altra cartella. La tua copia è modificata. Prima di spostarla nel Cestino o sostituire quella nuova, BeepBar verifica che il download sia disponibile.",
+    "en": "On {0} it was uploaded again to another folder. Your copy is edited. Before moving it to the Trash or replacing the new copy, BeepBar checks that the download is available.",
+    "comment": "{0=platform} What's New, pending choice; the read model does not say which folder"
+  },
+  "NewsKeepMineDetail": {
+    "it": "La copia sul PC resta com’è",
+    "en": "The copy on your PC stays as it is",
+    "comment": "What's New, under «Mantieni la mia» (the Mac says Mac)"
+  },
+  "NewsKeepDetail": {
+    "it": "Resta sul PC come file tuo",
+    "en": "Stays on your PC as your own file",
+    "comment": "What's New, under «Tieni» (the Mac says Mac)"
+  },
+  "NewsBusy": {
+    "it": "BeepBar sta finendo un’altra operazione. Riprova tra poco.",
+    "en": "BeepBar is finishing something else. Try again in a moment.",
+    "comment": "What's New, a choice made while the engine is busy"
+  },
+  "NewsFilter": {
+    "it": "Filtra le novità",
+    "en": "Filter what's new",
+    "comment": "What's New, name of the filter button for Narrator"
+  },
+  "NewsRemoved": {
+    "it": "Rimosso",
+    "en": "Removed",
+    "comment": "What's New, status of a file that left the platform"
+  },
+  "NotificationIgnore": {
+    "it": "Ignora",
+    "en": "Ignore",
+    "comment": "Notification of new files: the button that closes it"
+  },
+  "NotificationLater": {
+    "it": "Più tardi",
+    "en": "Later",
+    "comment": "Notification of a choice to make: the button that closes it"
+  },
+  "SettingsSignInFailed": {
+    "it": "Accesso non riuscito. Riprova.",
+    "en": "Sign-in failed. Try again.",
+    "comment": "Settings, account: the browser did not start or the Core refused its answer"
+  },
+  "OrganizeStep": {
+    "it": "Passaggio {0} di 4: {1}",
+    "en": "Step {0} of 4: {1}",
+    "comment": "Organize folders, said by Narrator at each step; {0=step number; 1=step name}"
+  },
+  "OrganizeMoving_one": {
+    "it": "Sposto {0} file di {1} nelle nuove cartelle.",
+    "en": "Moving {0} file of {1} into the new folders.",
+    "comment": "Organize folders, step 3, as on the Mac; {0=files; 1=course}"
+  },
+  "OrganizeMoving_other": {
+    "it": "Sposto {0} file di {1} nelle nuove cartelle.",
+    "en": "Moving {0} files of {1} into the new folders.",
+    "comment": "Organize folders, step 3, as on the Mac; {0=files; 1=course}"
+  },
+  "OrganizeDone_one": {
+    "it": "{0} file organizzati {1}",
+    "en": "{0} file organized {1}",
+    "comment": "Organize folders, step 4, as on the Mac; {0=files; 1=«per modulo»}"
+  },
+  "OrganizeDone_other": {
+    "it": "{0} file organizzati {1}",
+    "en": "{0} files organized {1}",
+    "comment": "Organize folders, step 4, as on the Mac; {0=files; 1=«per modulo»}"
+  },
+  "OrganizeRestoreLayout": {
+    "it": "Ripristina il layout di WeBeep…",
+    "en": "Restore WeBeep Layout…",
+    "comment": "Course page, menu «…»: named by the last step of Organize folders"
+  },
+  "ModuleFoldersPlan": {
+    "it": "Anteprima · {0}",
+    "en": "Preview · {0}",
+    "comment": "Module folders, title of a plan, as on the Mac; {0=module}"
+  },
+  "SettingsSignOutDetail": {
+    "it": "Il token salvato viene eliminato da questo PC. La cartella dei materiali, il database di sincronizzazione e le scelte di studio salvate restano sul PC.",
+    "en": "The saved token is removed from this PC. The materials folder, sync database and saved study choices remain on this PC.",
+    "comment": "The Mac's sign-out confirmation, with PC instead of Mac"
+  },
+  "SignInRuntimeTitle": {
+    "it": "Per accedere serve WebView2",
+    "en": "Signing in needs WebView2",
+    "comment": "Sign-in, the WebView2 runtime is missing"
+  },
+  "SignInRuntimeBody": {
+    "it": "BeepBar mostra la pagina di accesso con Microsoft Edge WebView2, che manca su questo PC. Installalo dal sito di Microsoft, poi riprova.",
+    "en": "BeepBar shows the sign-in page with Microsoft Edge WebView2, which is missing on this PC. Install it from Microsoft's site, then try again.",
+    "comment": "Sign-in, the WebView2 runtime is missing"
+  },
+  "SignInRuntimeGet": {
+    "it": "Scarica WebView2",
+    "en": "Get WebView2",
+    "comment": "Sign-in, button that opens Microsoft's download page"
+  },
+  "UpdateFailed": {
+    "it": "L'aggiornamento non è riuscito. Stai usando la versione precedente di BeepBar.",
+    "en": "The update failed. You are still on the previous version of BeepBar.",
+    "comment": "The installer of an update failed or was cancelled"
+  },
+  "CourseHue0": {
+    "it": "Blu",
+    "en": "Blue",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue1": {
+    "it": "Viola",
+    "en": "Violet",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue2": {
+    "it": "Magenta",
+    "en": "Magenta",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue3": {
+    "it": "Lampone",
+    "en": "Raspberry",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue4": {
+    "it": "Arancio",
+    "en": "Orange",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue5": {
+    "it": "Senape",
+    "en": "Mustard",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue6": {
+    "it": "Oliva",
+    "en": "Olive",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue7": {
+    "it": "Smeraldo",
+    "en": "Emerald",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue8": {
+    "it": "Laguna",
+    "en": "Lagoon",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "CourseHue9": {
+    "it": "Cielo",
+    "en": "Sky",
+    "comment": "Name of a course colour, as in the Mac's CoursePalette"
+  },
+  "SettingsUpdatesChecked": {
+    "it": "Ultimo controllo {0}.",
+    "en": "Last checked {0}.",
+    "comment": "Settings, Advanced: {0} is «oggi alle 9:00», «ieri alle 9:00» or «28 nov 9:00»"
+  },
+  "SettingsUpdatesNever": {
+    "it": "Nessun controllo finora.",
+    "en": "Not checked yet.",
+    "comment": "Settings, Advanced, under the version"
+  },
+  "SettingsUpdatesNone": {
+    "it": "Questa copia non si aggiorna da sola.",
+    "en": "This copy does not update itself.",
+    "comment": "Settings, Advanced, under the version"
+  },
+  "SettingsSyncShortcut": {
+    "it": "Sincronizza ora con Ctrl+R.",
+    "en": "Sync now with Ctrl+R.",
+    "comment": "Settings, Sync, after when the last sync was"
+  },
+  "SettingsNotificationsBlocked": {
+    "it": "Windows blocca le notifiche di BeepBar. Puoi consentirle nelle Impostazioni di Windows.",
+    "en": "Windows is blocking BeepBar's notifications. You can allow them in Windows Settings.",
+    "comment": "Settings, Sync, under Notifications when Windows does not show them"
+  },
+  "OnboardingFolderHasFiles": {
+    "it": "Questa cartella contiene già dei file. Se non è una cartella di BeepBar, scegline una vuota: in una con altri file BeepBar non sincronizza.",
+    "en": "This folder already has files in it. Unless it is one of BeepBar’s own, choose an empty one: BeepBar does not sync into a folder with other files.",
+    "comment": "First run: the engine does not take a folder with files that are not its own (#621)"
+  },
+  "OnboardingGuideTray": {
+    "it": "Nativo e leggero: vive nell'area di notifica, senza appesantire il PC.",
+    "en": "Native and lightweight: it lives in the notification area without slowing down your PC.",
+    "comment": "How BeepBar works; the Mac says menu bar"
+  },
+  "OnboardingGuideConflict": {
+    "it": "Se un file cambia sia sul tuo PC sia su {0}, lo trovi in Novità, sotto Da risolvere: decidi tu quale versione tenere.",
+    "en": "If a file changes both on your PC and on {0}, you'll find it in What's New, under To resolve: you decide which version to keep.",
+    "comment": "{0=WeBeep or Moodle} How BeepBar works; the Mac says Mac"
+  },
+  "PaletteName": {
+    "it": "La mia palette",
+    "en": "My palette",
+    "comment": "Name of the user's palette until they write one"
+  },
+  "PaletteAccentDetail": {
+    "it": "Pulsanti, selezione e interruttori. Il blu resta riservato a «Nuovo».",
+    "en": "Buttons, selection and switches. Blue stays reserved for “New”.",
+    "comment": "Board WinPaletteCustom"
+  },
+  "PaletteShowColours": {
+    "it": "Visualizza colori",
+    "en": "Show colours",
+    "comment": "Board WinPaletteColorPicker: opens the color picker"
+  },
+  "PaletteMinimum": {
+    "it": "contrasto minimo {0} : 1",
+    "en": "lowest contrast {0} : 1",
+    "comment": "{0=ratio} Board WinPaletteCustom"
+  },
+  "PaletteCustomDetail": {
+    "it": "Scegli accento, neutri e sfondo.",
+    "en": "Choose the accent, the neutrals and the background.",
+    "comment": "Board WinSettingsAspetto"
+  },
+  "PaletteBoth": {
+    "it": "Serve una correzione",
+    "en": "This needs a fix",
+    "comment": "Board WinPaletteCustomWarn"
+  },
+  "PaletteBothDetail": {
+    "it": "Il testo sui pulsanti avrebbe contrasto {0}:1 (ne servono {1}:1) e il colore somiglia troppo al blu di «Nuovo».",
+    "en": "Text on buttons would have a contrast of {0}:1 ({1}:1 is needed), and the colour is too much like the blue of “New”.",
+    "comment": "{0=ratio, 1=needed} Board WinPaletteCustomWarn"
+  },
+  "PaletteLow": {
+    "it": "Contrasto troppo basso",
+    "en": "Contrast too low",
+    "comment": "Palette editor"
+  },
+  "PaletteLowDetail": {
+    "it": "Il testo sui pulsanti avrebbe contrasto {0}:1; ne servono almeno {1}:1. Salva resta disattivato finché non correggi.",
+    "en": "Text on buttons would have a contrast of {0}:1; at least {1}:1 is needed. Save stays off until you fix it.",
+    "comment": "{0=ratio, 1=needed} Palette editor"
+  },
+  "PaletteNear": {
+    "it": "Troppo vicino al blu di «Nuovo»",
+    "en": "Too close to the blue of “New”",
+    "comment": "Palette editor"
+  },
+  "PaletteNearDetail": {
+    "it": "Il blu è riservato a «Nuovo»: con un accento simile le novità non si distinguono più.",
+    "en": "Blue is reserved for “New”: with a similar accent you could no longer tell what is new.",
+    "comment": "Palette editor"
+  },
+  "PaletteIntensity": {
+    "it": "Intensità dello sfondo",
+    "en": "Wallpaper intensity",
+    "comment": "Palette editor: spoken name of the slider"
+  },
+  "PaletteSaturation": {
+    "it": "Saturazione dei colori dei corsi",
+    "en": "Saturation of the course colours",
+    "comment": "Palette editor: spoken name of the slider"
+  },
+  "SettingsCommandLine": {
+    "it": "Riga di comando",
+    "en": "Command line",
+    "comment": "Settings, Advanced: title of the section, board WinSettingsAdvanced"
+  },
+  "SettingsAgentsDetail": {
+    "it": "Un assistente o uno script può usare beepbar-cli.exe per cercare corsi, scegliere quali sincronizzare e scaricarne il materiale. Se è spento, BeepBar rifiuta ogni comando.",
+    "en": "An assistant or a script can use beepbar-cli.exe to search for courses, choose which ones are synced and download their material. When this is off, BeepBar refuses every command.",
+    "comment": "Settings, Advanced: under the switch"
+  },
+  "SettingsColoursDetail": {
+    "it": "Dieci colori per palette: cambiando palette i corsi li seguono e le tue scelte restano.",
+    "en": "Ten colours per palette: when you change palette the courses follow it, and your choices stay.",
+    "comment": "Board WinSettingsAspetto"
+  },
+  "SettingsExcludedDetail": {
+    "it": "File che hai spostato nel Cestino: non vengono più scaricati.",
+    "en": "Files you moved to the Recycle Bin are no longer downloaded.",
+    "comment": "Settings, Sync; the Mac says Trash"
+  },
+  "SettingsMediaControls": {
+    "it": "Mostra nei controlli multimediali",
+    "en": "Show in the media controls",
+    "comment": "Board WinSettingsLessons; the Mac says Control Center"
+  },
+  "SettingsAudioDetail": {
+    "it": "Rende uniforme il volume della voce del docente.",
+    "en": "Evens out the volume of the teacher's voice.",
+    "comment": "Settings, Lessons: the Mac's text names voice isolation and an ffmpeg of the user's, which Windows does not have (#491)"
+  },
+  "SettingsMediaControlsDetail": {
+    "it": "Play, pausa e titolo della lezione nei controlli multimediali di Windows.",
+    "en": "Play, pause and the lecture title in the media controls of Windows.",
+    "comment": "Board WinSettingsLessons; the Mac says Now Playing"
+  },
+  "LectureVideo": {
+    "it": "Video della lezione",
+    "en": "Lecture video",
+    "comment": "The player, for a screen reader"
+  },
+  "LectureUnmute": {
+    "it": "Riattiva l’audio",
+    "en": "Unmute",
+    "comment": "The player: the button after Mute"
+  },
+  "LectureBackToPage": {
+    "it": "Torna alla pagina",
+    "en": "Back to the page",
+    "comment": "The small window of a lecture"
+  },
+  "LecturePlayback": {
+    "it": "Riproduzione",
+    "en": "Playback",
+    "comment": "Board WinMenuLesson: the menu of a lecture"
+  },
+  "LectureFaster": {
+    "it": "Più veloce · ora {0}",
+    "en": "Faster · now {0}",
+    "comment": "Board WinMenuLesson; {0} is the speed"
+  },
+  "EnrolTitle": {
+    "it": "Iscriverti a “{0}”?",
+    "en": "Enrol in “{0}”?",
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is the course"
+  },
+  "EnrolAsker": {
+    "it": "Lo ha chiesto un agente dal terminale.",
+    "en": "An agent asked for this from the terminal.",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolSite": {
+    "it": "Sito: {0} ({1})",
+    "en": "Site: {0} ({1})",
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is the site, {1} its university or area"
+  },
+  "EnrolTeachers": {
+    "it": "Docenti: {0}",
+    "en": "Teachers: {0}",
+    "comment": "Mac: AgentEnrolmentDialog.swift; {0} is a list of names"
+  },
+  "EnrolOnSite": {
+    "it": "BeepBar aprirà la pagina di iscrizione nel browser: completi tu l’iscrizione sul sito.",
+    "en": "BeepBar will open the enrolment page in your browser: you finish enrolling on the site.",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolWarning": {
+    "it": "Il tuo nome comparirà tra i partecipanti del corso. BeepBar non può annullare l’iscrizione.",
+    "en": "Your name will appear among the course participants. BeepBar cannot undo the enrolment.",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolConfirm": {
+    "it": "Iscrivimi",
+    "en": "Enrol",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolOpenPage": {
+    "it": "Apri la pagina",
+    "en": "Open the page",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "EnrolKey": {
+    "it": "Chiave di iscrizione",
+    "en": "Enrolment key",
+    "comment": "Mac: AgentEnrolmentDialog.swift"
+  },
+  "SettingsSessionExpiresOne": {
+    "it": "Scade tra {0} giorno. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires in {0} day. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "{0=days, 1} Mac: SettingsScreen.swift, which still has the plural form «giorni»"
+  },
+  "SettingsSessionExpiresSoon": {
+    "it": "Scade tra meno di un giorno. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires in less than a day. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "Less than a day left, which can be tomorrow morning. The Mac still says «0 giorni» / «0 days»"
+  },
+  "SettingsSessionExpiresOther": {
+    "it": "Scade tra {0} giorni. Quando scade le lezioni restano, ma per riprodurle devi accedere di nuovo.",
+    "en": "Expires in {0} days. When it does, lessons stay, but to play them you need to sign in again.",
+    "comment": "{0=days, not 1} As SettingsSessionExpiresOne"
+  },
+  "SettingsStudyDataLocal": {
+    "it": "Restano solo su questo PC.",
+    "en": "They stay on this PC only.",
+    "comment": "The Mac says «on this Mac»"
+  },
+  "SettingsHistoryLeft": {
+    "it": "La cronologia precedente non è più usata, ma alcuni file non sono stati eliminati dal PC.",
+    "en": "Previous history is no longer used, but some files could not be deleted from your PC.",
+    "comment": "The Mac says «dal Mac» / «from your Mac»"
+  },
+  "SettingsEmailStays": {
+    "it": "Resta su questo PC e viene cancellata con l'accesso al Politecnico.",
+    "en": "It stays on this PC and is deleted with the Polimi sign-in.",
+    "comment": "The Mac says «on this Mac»"
+  }
+}

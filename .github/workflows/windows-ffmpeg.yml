@@ -1,0 +1,93 @@
+name: Windows FFmpeg
+
+# Builds the minimal LGPL ffmpeg.exe for lecture-audio enhancement (#491) and runs it on a
+# fixture segment. Not a required check, so `on.paths` is safe here (unlike windows-core.yml).
+# arm64 is cross-compiled on the x64 runner and tested on an arm64 one.
+on:
+  pull_request:
+    branches: [dev, windows]
+    paths:
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.ps1'
+      - 'scripts/build-ffmpeg.sh'
+      - 'windows/ffmpeg/**'
+      - 'Sources/BeepbarCore/Recordings/AudioEnhancement.swift'
+  push:
+    branches: [windows]
+    paths:
+      - '.github/workflows/windows-ffmpeg.yml'
+      - 'scripts/build-ffmpeg.ps1'
+      - 'scripts/build-ffmpeg.sh'
+      - 'windows/ffmpeg/**'
+      - 'Sources/BeepbarCore/Recordings/AudioEnhancement.swift'
+  workflow_dispatch:
+  # windows-installer.yml and windows-release.yml: their run gets the artifacts `ffmpeg-windows-<arch>`.
+  workflow_call:
+
+concurrency:
+  # Called, `github.workflow` is the caller's name: without the prefix this would cancel the run that waits for it.
+  group: ffmpeg-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ffmpeg ${{ matrix.arch }}
+    runs-on: windows-2022
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    steps:
+      - uses: actions/checkout@v6
+      # The key covers everything that changes the binary: version, source hash and flags
+      # (build-ffmpeg.sh), the Windows build itself, and the runner image with its compiler.
+      - id: image
+        shell: bash
+        run: echo "id=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache@v5
+        with:
+          path: out/ffmpeg
+          key: ffmpeg-${{ matrix.arch }}-${{ steps.image.outputs.id }}-${{ hashFiles('scripts/build-ffmpeg.ps1', 'scripts/build-ffmpeg.sh', 'windows/ffmpeg/NOTICE.txt') }}
+      - name: Install MSYS2 build tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed make diffutils nasm"
+          if ($LASTEXITCODE -ne 0) { throw 'pacman failed' }
+      - name: Build (scripts/build-ffmpeg.ps1)
+        if: steps.cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./scripts/build-ffmpeg.ps1 -Arch ${{ matrix.arch }} -Output out/ffmpeg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-windows-${{ matrix.arch }}
+          path: out/ffmpeg
+          if-no-files-found: error
+
+  test:
+    name: Test ffmpeg ${{ matrix.arch }}
+    needs: [build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: windows-2022
+          - arch: arm64
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: ffmpeg-windows-${{ matrix.arch }}
+          path: out/ffmpeg
+      - name: Run the enhancement commands on the fixture
+        shell: pwsh
+        run: python windows/ffmpeg/test_ffmpeg.py --ffmpeg out/ffmpeg/ffmpeg.exe --report $env:GITHUB_STEP_SUMMARY

@@ -155,6 +155,46 @@
     action(name) { const fn = instance.renderVals()[name]; if (typeof fn !== 'function') throw new Error('Unknown action ' + name); fn(); },
     click(sel) { const el = document.querySelector(sel); if (!el) throw new Error('Missing click target ' + sel); el.click(); },
     class(sel, name) { const el = document.querySelector(sel); if (!el) throw new Error('Missing class target ' + sel); el.classList.add(name); },
+    // Geometry for the Windows parity check (render-reference --boxes). specs = parity-elements.json entries
+    // {name, selector, boards?, each?, modalHides?}. Returns the <Board>.boxes.json text. Coordinates are CSS pixels
+    // in board space (the root sits at 0,0), rounded to 0.5.
+    //  - A match is skipped when it has no size, or it or an ancestor is display:none, visibility:hidden or opacity 0.
+    //  - The box is clipped to every ancestor with overflow other than visible (scroll panes); a fully clipped match is skipped.
+    //  - `each: N` measures the first N remaining matches as name[0..N-1]; otherwise only the first is measured.
+    //  - `boards`: globs, a leading "!" excludes. `modalHides`: skipped while a .scrim (modal dialog) is shown.
+    boxes(specs, board) {
+      const glob = g => new RegExp('^' + g.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$');
+      const round = v => Math.round(v * 2) / 2, seen = new Set(), elements = [];
+      const shown = el => { for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const c = getComputedStyle(n); if (c.display === 'none' || c.visibility === 'hidden' || c.opacity === '0') return false; } return true; };
+      const visible = el => { // box clipped by scrolling/overflow ancestors, or null
+        const r = el.getBoundingClientRect();
+        let x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
+        for (let n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
+          const c = getComputedStyle(n);
+          if (c.overflowX === 'visible' && c.overflowY === 'visible') continue;
+          const a = n.getBoundingClientRect();
+          x0 = Math.max(x0, a.left); y0 = Math.max(y0, a.top); x1 = Math.min(x1, a.right); y1 = Math.min(y1, a.bottom);
+        }
+        return x1 > x0 && y1 > y0 ? {x: x0, y: y0, w: x1 - x0, h: y1 - y0} : null;
+      };
+      const modal = [...document.querySelectorAll('.scrim')].some(shown);
+      for (const spec of specs) {
+        if (spec.boards) {
+          const pos = spec.boards.filter(g => g[0] !== '!'), neg = spec.boards.filter(g => g[0] === '!');
+          if ((pos.length && !pos.some(g => glob(g).test(board))) || neg.some(g => glob(g.slice(1)).test(board))) continue;
+        }
+        if (spec.modalHides && modal) continue;
+        const hits = [...document.querySelectorAll(spec.selector)].filter(shown).map(visible).filter(Boolean);
+        hits.slice(0, spec.each || 1).forEach((r, i) => {
+          const name = spec.each ? spec.name + '[' + i + ']' : spec.name;
+          if (seen.has(name)) return; // first definition wins
+          seen.add(name);
+          elements.push({name, selector: spec.selector, x: round(r.x), y: round(r.y), w: round(r.w), h: round(r.h)});
+        });
+      }
+      const head = JSON.stringify({board, width: window.fidelitySize.width, height: window.fidelitySize.height});
+      return head.slice(0, -1) + ',"elements":[\n' + elements.map(e => JSON.stringify(e)).join(',\n') + '\n]}\n';
+    },
     rect(sel) {
       if (!sel) return null;
       const el = document.querySelector(sel); if (!el) throw new Error('Missing crop ' + sel);

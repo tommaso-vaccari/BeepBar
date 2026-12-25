@@ -1,0 +1,174 @@
+name: Windows App
+
+# Job-level path filter (`changes`), not `on.paths`, for the same reason as windows-core.yml: a job skipped by
+# `if` counts as passed, a workflow skipped by `on.paths` leaves a required check pending.
+# Runs on PRs into dev, windows and main and on push to windows only (a win/** branch runs on its PR, never on push).
+# Same rule as windows-core.yml: x64 is the PR gate (PRs into dev and windows, and the dev -> main release PR);
+# arm64 is informational and runs on push to windows, on the dev -> main release PR and by hand, not on ordinary PRs.
+# The Core DLL steps mirror windows-core.yml (check.ps1 + env.ps1 + swift build); tests and Core tests stay there.
+on:
+  pull_request:
+    branches: [dev, windows, main]
+  push:
+    branches: [windows]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect Windows app changes
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.filter.outputs.app }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            app:
+              - 'windows/app/**'
+              - 'Sources/BeepbarHeadless/**'
+              - 'Sources/BeepbarHeadlessSwift/**'
+              - 'docs/windows/contract/**'
+              - 'scripts/windows/gen-read-models.py'
+              - 'scripts/windows/measure-cli.ps1'
+              - '.github/workflows/windows-app.yml'
+      - name: Check that the generated read models are current
+        if: steps.filter.outputs.app == 'true' || github.event_name == 'workflow_dispatch'
+        run: python3 scripts/windows/gen-read-models.py --check
+
+  # Its own job, so a stale string does not hide the result of the app build. On `windows` only: a new Mac text must not
+  # fail a PR into dev, it shows up in the merge of dev into windows. No path filter: any Swift source can hold a text.
+  windows-theme-strings:
+    name: Windows theme and strings
+    if: github.event_name != 'pull_request' || github.base_ref == 'windows'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check that the generated theme and strings are current, and used
+        run: |
+          status=0
+          python3 scripts/windows/gen-tokens.py --check || status=1
+          python3 scripts/windows/string-parity.py --check || status=1
+          python3 scripts/windows/lint-visual-values.py || status=1
+          exit $status
+
+  windows-app:
+    name: Windows App x64
+    needs: [changes]
+    if: (github.event_name != 'pull_request' || github.base_ref == 'dev' || github.head_ref == 'dev' || github.base_ref == 'windows') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true')
+    timeout-minutes: 30
+    # Same image as Windows Core x64: Swift 6.2.1's Clang predates the VS 2026 STL.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+      - name: Build the Core DLL and prepare the Core folder
+        shell: pwsh
+        # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the
+        # dependencies must sit with the DLL. RealCoreAbiVersionMatches finds the folder through BEEPBAR_CORE_DIR.
+        # sqlite3.dll comes from VCPKG_INSTALLATION_ROOT (as windows-release.yml does): the VS dev shell may overwrite VCPKG_ROOT.
+        # #463 must copy the same files next to the app for any run that loads the real Core.
+        run: |
+          ./scripts/windows/check.ps1 -Scope Core -Arch x64
+          ./scripts/windows/env.ps1 -Arch x64
+          swift build --product BeepbarCore
+          if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
+          $core = Join-Path $env:RUNNER_TEMP 'core'
+          New-Item -ItemType Directory $core | Out-Null
+          Copy-Item (Join-Path (swift build --show-bin-path) 'BeepbarCore.dll') $core
+          $runtime = $env:PATH -split ';' | Where-Object { $_ -and (Test-Path (Join-Path $_ 'swiftCore.dll')) } | Select-Object -First 1
+          if (-not $runtime) { throw "swiftCore.dll not found on PATH" }
+          Copy-Item (Join-Path $runtime '*.dll') $core
+          Copy-Item (Join-Path $env:VCPKG_INSTALLATION_ROOT "installed\x64-windows\bin\sqlite3.dll") $core
+          "BEEPBAR_CORE_DIR=$core" | Out-File -Append $env:GITHUB_ENV
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build windows/app/BeepBar.sln -p:Platform=x64 -c Release
+      - name: Test
+        shell: pwsh
+        run: |
+          # Load dependencies from the Core folder only: a PATH that still holds the Swift or sqlite directories would hide a broken copy step.
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'swiftCore.dll')) -and -not (Test-Path (Join-Path $_ 'sqlite3.dll')) }) -join ';'
+          dotnet test windows/app/BeepBar.sln -p:Platform=x64 -c Release --no-build
+      - name: Publish and report the folder size (B7)
+        shell: pwsh
+        run: |
+          dotnet publish windows/app/BeepBar.App -p:Platform=x64 -c Release -r win-x64 -o publish/x64
+          $mb = [math]::Round((Get-ChildItem publish/x64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          $core = [math]::Round((Get-ChildItem $env:BEEPBAR_CORE_DIR -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          "Published BeepBar.App win-x64: $mb MB (app only); Core folder (DLL, Swift runtime, sqlite3): $core MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Measure beepbar-cli (size and start time)
+        shell: pwsh
+        run: ./scripts/windows/measure-cli.ps1 -Arch x64 -AppDir publish/x64 -OutputDir "$env:RUNNER_TEMP\cli"
+
+  windows-app-arm64:
+    name: Windows App arm64
+    needs: [changes]
+    if: (github.event_name != 'pull_request' || github.head_ref == 'dev') && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.app == 'true')
+    timeout-minutes: 30
+    # arm64 is informational, as in windows-core.yml: not on ordinary PRs.
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: compnerd/gha-setup-swift@397094e75494a93fa8d81db0268dbc8f5d6cf7c6 # v0.4.1
+        with:
+          swift-version: swift-6.2.1-release
+          swift-build: 6.2.1-RELEASE
+          build_arch: arm64
+      - name: Build the Core DLL and prepare the Core folder
+        shell: pwsh
+        # The folder holds BeepbarCore.dll, the Swift runtime DLLs and sqlite3.dll: the shipped app cannot rely on PATH, so the
+        # dependencies must sit with the DLL. RealCoreAbiVersionMatches finds the folder through BEEPBAR_CORE_DIR.
+        # sqlite3.dll comes from VCPKG_INSTALLATION_ROOT (as windows-release.yml does): the VS dev shell may overwrite VCPKG_ROOT.
+        # #463 must copy the same files next to the app for any run that loads the real Core.
+        run: |
+          ./scripts/windows/check.ps1 -Scope Core -Arch arm64
+          ./scripts/windows/env.ps1 -Arch arm64
+          swift build --product BeepbarCore -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH -Xcc -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH
+          if ($LASTEXITCODE -ne 0) { throw "swift build failed" }
+          $core = Join-Path $env:RUNNER_TEMP 'core'
+          New-Item -ItemType Directory $core | Out-Null
+          Copy-Item (Join-Path (swift build --show-bin-path) 'BeepbarCore.dll') $core
+          $runtime = $env:PATH -split ';' | Where-Object { $_ -and (Test-Path (Join-Path $_ 'swiftCore.dll')) } | Select-Object -First 1
+          if (-not $runtime) { throw "swiftCore.dll not found on PATH" }
+          Copy-Item (Join-Path $runtime '*.dll') $core
+          Copy-Item (Join-Path $env:VCPKG_INSTALLATION_ROOT "installed\arm64-windows\bin\sqlite3.dll") $core
+          "BEEPBAR_CORE_DIR=$core" | Out-File -Append $env:GITHUB_ENV
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build windows/app/BeepBar.sln -p:Platform=ARM64 -c Release
+      - name: Test
+        shell: pwsh
+        run: |
+          # Load dependencies from the Core folder only: a PATH that still holds the Swift or sqlite directories would hide a broken copy step.
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'swiftCore.dll')) -and -not (Test-Path (Join-Path $_ 'sqlite3.dll')) }) -join ';'
+          dotnet test windows/app/BeepBar.sln -p:Platform=ARM64 -c Release --no-build
+      - name: Publish and report the folder size (B7)
+        shell: pwsh
+        run: |
+          dotnet publish windows/app/BeepBar.App -p:Platform=ARM64 -c Release -r win-arm64 -o publish/arm64
+          $mb = [math]::Round((Get-ChildItem publish/arm64 -Recurse -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          $core = [math]::Round((Get-ChildItem $env:BEEPBAR_CORE_DIR -File | Measure-Object Length -Sum).Sum / 1MB, 1)
+          "Published BeepBar.App win-arm64: $mb MB (app only); Core folder (DLL, Swift runtime, sqlite3): $core MB" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+      - name: Measure beepbar-cli (size and start time)
+        shell: pwsh
+        run: ./scripts/windows/measure-cli.ps1 -Arch arm64 -AppDir publish/arm64 -OutputDir "$env:RUNNER_TEMP\cli"
+

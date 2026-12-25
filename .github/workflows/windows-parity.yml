@@ -1,0 +1,84 @@
+name: Windows screen parity
+
+on:
+  pull_request:
+    paths:
+      - 'windows/app/BeepBar.App/**'
+      - 'windows/app/BeepBar.Core.Interop/**'
+      - 'windows/app/Directory.*.props'
+      - 'docs/windows/contract/home/**'
+      - 'scripts/windows/*parity*'
+      - '.github/workflows/windows-parity.yml'
+  push:
+    branches: [windows]
+    paths:
+      - 'windows/app/BeepBar.App/**'
+      - 'windows/app/BeepBar.Core.Interop/**'
+      - 'windows/app/Directory.*.props'
+      - 'docs/windows/contract/home/**'
+      - 'scripts/windows/*parity*'
+      - '.github/workflows/windows-parity.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  home:
+    name: Compare Windows screens with the mockups
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          ref: design
+          path: .design
+          sparse-checkout: docs/windows/parity/reference
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/windows/requirements-parity.txt
+      - name: Install comparison dependencies
+        run: python -m pip install -r scripts/windows/requirements-parity.txt
+      - name: Test the comparison script
+        run: python -m unittest scripts/windows/test_parity.py
+      - name: Build the app with its previews
+        run: dotnet publish windows/app/BeepBar.App -c Debug -p:Platform=x64 -p:BeepBarStandalonePreview=true -o "${{ runner.temp }}/beepbar-preview"
+      # First the harness itself, on a page of known colours and positions: an exact match, or the scores mean nothing.
+      - name: Check the capture on the self-test page
+        shell: pwsh
+        run: |
+          ./scripts/windows/capture-home-parity.ps1 -SelfTest `
+            -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
+            -RunDirectory (Join-Path $env:RUNNER_TEMP 'beepbar-self-test')
+      # Every board of parity-app-boards.txt. The scores are a signal for the review, not a gate.
+      - name: Capture and compare the screens
+        shell: pwsh
+        run: |
+          $run = Join-Path $env:RUNNER_TEMP 'beepbar-parity'
+          ./scripts/windows/capture-home-parity.ps1 `
+            -Executable (Join-Path $env:RUNNER_TEMP 'beepbar-preview/BeepBar.exe') `
+            -RunDirectory $run -ReferenceDirectory '.design/docs/windows/parity/reference'
+          git -C .design rev-parse HEAD | Set-Content (Join-Path $run 'design-revision.txt')
+      # Also after a failure: the captures show what went wrong.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-screen-parity
+          path: |
+            ${{ runner.temp }}/beepbar-parity/
+            ${{ runner.temp }}/beepbar-self-test/
+          if-no-files-found: error
+          retention-days: 7

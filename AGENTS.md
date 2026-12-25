@@ -113,6 +113,6 @@ CI: `.github/workflows/windows-core.yml` (Windows x64 and arm64 Core, C ABI smok
 
 ## Releases
 
-A production-path push to `main` publishes a Sparkle release. Integrate `dev` → `main` with a merge commit only for an authorized release. For an authorized hotfix from `main`, verify the full gate and merge `main` back into `dev` after release. Windows publication also requires authorization and a commit already on `main`. See [Windows release instructions](windows/release/README.md).
+A production-path push to `main` publishes a Sparkle release. Integrate `dev` → `main` with a merge commit only for an authorized release. For an authorized hotfix from `main`, verify the full gate and merge `main` back into `dev` after release. A stable Windows publication also requires authorization and a commit already on `main`. The one exception to "`dev` never publishes" are Windows test builds (#475): a push to `dev` that changes what goes into the Windows package publishes a `windows-dev-v*` prerelease by itself, read only by installed test builds. A merge into `dev` that touches those paths therefore ships to testers. See [Windows release instructions](windows/release/README.md).
 
 Record user-visible changes under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md). At release, move them under a dated heading with `### Release highlights`, leave `## Unreleased` empty and clear the unreleased markers in the sync contract. Describe any first-launch migration or action. CI assigns the version.

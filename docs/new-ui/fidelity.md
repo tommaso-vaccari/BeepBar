@@ -298,7 +298,7 @@ Reproduce one board by hand, for example:
 - `--trigger=<action>@<seconds>[,…]`: runs a UI action after a delay, prints `shell-preview-trigger <action> <epoch>`. Actions: `organize-open`, `organize-step-1..4`, `shortcuts-open|close`, `unsync-open`, `add-sheet-open|close`, `go-home|watchlist|news|course-<id>`, `sync-state-<state>`.
 - `shell-preview-ready` on stderr: window up and run loop idle for about 1.2 s; the scripts take their still after it. Every harness (shell, settings, onboarding, lecture, panel) also prints `shell-preview-window <number>`.
 
-The code is `PreviewFlags` in `Sources/BeepbarApp/ShellPreview.swift`.
+The code is `PreviewFlags` in `Sources/BeepbarApp/Debug/ShellPreview.swift`.
 
 ### Motion
 

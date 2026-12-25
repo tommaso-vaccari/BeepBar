@@ -135,6 +135,43 @@ public sealed class LectureSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_lecture_opened_by_an_agent_is_shown_where_the_agent_said_and_not_opened_again()
+    {
+        Playback("opening", stream: 7, startAt: 60);
+        Assert.Equal(ShellPage.Lesson("l101-15", 101), _session.TakeAsked());
+        Playback("ready", stream: 8, startAt: 60); // found before the window is there
+        Open();
+        Assert.DoesNotContain(_asked, each => each.StartsWith("PlaybackOpen", StringComparison.Ordinal));
+        Assert.StartsWith("load /8.m3u8 60 1.5 plays", _player.Did[^1], StringComparison.Ordinal);
+        // The next page the student opens asks for its own.
+        _session.Close();
+        Open();
+        Assert.Contains(_asked, each => each.StartsWith("PlaybackOpen", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void An_agent_that_opens_the_lecture_already_on_the_page_makes_it_play_again()
+    {
+        OpenAndPlay();
+        _player.Say(LectureSignal.Paused, 3600);
+        Playback("ready", stream: 8, startAt: 60);
+        Assert.StartsWith("load /8.m3u8 60 1.5 waits", _player.Did[^1], StringComparison.Ordinal);
+        Assert.Equal(ShellPage.Lesson("l101-15", 101), _session.TakeAsked());
+        Assert.Equal("play", _player.Did[^1]);
+        // Asked before the page has heard of the new stream.
+        _player.Say(LectureSignal.Playing, 60);
+        _player.Say(LectureSignal.Paused, 70);
+        _player.Did.Clear();
+        Edit(Model.Playback, 0, model => (model["playback"]!["streamId"], model["playback"]!["streamUrl"], model["playback"]!["startAt"]) = (9, "https://stream.example.invalid/9.m3u8", 90));
+        _session.TakeAsked();
+        Assert.StartsWith("load /9.m3u8 90 1.5", _player.Did.First(each => each != "unload"), StringComparison.Ordinal);
+        Assert.Equal("play", _player.Did[^1]);
+        Assert.DoesNotContain(_asked, each => each.StartsWith("PlaybackOpen", StringComparison.Ordinal));
+        Playback(null);
+        Assert.Null(_session.TakeAsked());
+    }
+
+    [Fact]
     public void A_pause_that_the_player_has_not_confirmed_is_not_an_old_one()
     {
         OpenAndPlay();

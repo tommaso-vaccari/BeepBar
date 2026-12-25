@@ -24,7 +24,7 @@ session_sources=(
   "$root/Sources/BeepbarEngine/Recordings/RecmanSession.swift"
   "$root/Sources/BeepbarEngine/Recordings/RecordingsBrowser.swift"
   "$root/Sources/BeepbarEngine/Recordings/ScriptedPage.swift"
-  "$root/Sources/BeepbarApp/SystemEngineClock.swift"
-  "$root/Sources/BeepbarApp/RecmanWebSession.swift"
-  "$root/Sources/BeepbarApp/WebexURLSessionTransport.swift"
+  "$root/Sources/BeepbarApp/Engine/SystemEngineClock.swift"
+  "$root/Sources/BeepbarApp/Recordings/RecmanWebSession.swift"
+  "$root/Sources/BeepbarApp/Recordings/WebexURLSessionTransport.swift"
 )

@@ -77,7 +77,7 @@ def check_privacy(root):
     if not (italian and english and marker):
         return ['privacy notice: missing language section or provider references']
     texts = {'italian': italian + marker + references, 'english': english + marker + references}
-    tests = (root / 'Tests/BeepbarAppTests/PrivacyNoticeTests.swift').read_text(encoding='utf-8')
+    tests = (root / 'Tests/BeepbarAppTests/Account/PrivacyNoticeTests.swift').read_text(encoding='utf-8')
     body = tests[tests.index('func bundledNoticeMatchesReviewedDocumentAndBothLanguages'):]
     rule = re.compile(r'#expect\((!?)(italian|english|text)\.(contains|localizedCaseInsensitiveContains)\("([^"\\]*)"\)\)')
     rules = rule.findall(body)

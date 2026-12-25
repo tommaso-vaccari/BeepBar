@@ -49,5 +49,5 @@ public enum PageQuestion { Navigation = 1, ServerError = 2, NewWindow = 3 }
 public static class EngineEventKind
 {
     public const int SyncStatus = 1, Courses = 2, News = 3, Account = 4, Settings = 5, Notification = 6,
-        PendingChoices = 7, RunEnded = 8, ShutdownReady = 9, Recordings = 10;
+        PendingChoices = 7, RunEnded = 8, ShutdownReady = 9, Recordings = 10, PlayerAsked = 11;
 }

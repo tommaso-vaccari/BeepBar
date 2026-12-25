@@ -704,11 +704,8 @@ struct RecordingPlayerControllerTests {
     /// Linking it would make every launch load ~335 more images (see `AVKitLoader`) for users who
     /// never press Play. The Release binary was checked with `otool -L` as well.
     @Test func theAppDoesNotLinkAVKit() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let sources = root.appendingPathComponent("Sources/BeepbarApp")
-        let files = try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil).filter { $0.pathExtension == "swift" }
-        #expect(files.count > 10)
-        for file in files {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for file in try appSwiftSources() {
             let text = try String(contentsOf: file, encoding: .utf8)
             let importsAVKit = text.split(separator: "\n").contains { $0.trimmingCharacters(in: .whitespaces).range(of: #"^(@\w+\s+)*import\s+(\w+\s+)?AVKit\b"#, options: .regularExpression) != nil }
             #expect(!importsAVKit, "\(file.lastPathComponent) imports AVKit")

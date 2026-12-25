@@ -38,7 +38,7 @@ struct ProductNameTests {
     /// pinned above. `Sources/` has no multi-line `"""` literals today; one added later would
     /// need this scan extended.
     @Test func noStringInTheSourcesUsesTheOldSpellingAsAWord() throws {
-        let sources = URL(fileURLWithPath: #filePath)
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources", isDirectory: true)
         let files = try #require(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
@@ -74,7 +74,7 @@ struct ProductNameTests {
 /// is what produces `Beepbar.app`, the file Sparkle replaces on update and the one existing
 /// installs, the DMG script and CI refer to (#56).
 struct BundleDisplayNameTests {
-    private static let repositoryRoot = URL(fileURLWithPath: #filePath)
+    private static let repositoryRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
     /// Proves the display name is BeepBar while name and identifier still come from build settings.

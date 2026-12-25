@@ -1,6 +1,6 @@
 # 08 · Menu bar icon — how to build it
 
-The status item shows BeepBar's graduation cap («tocco»), not SF Symbols. It changes with the sync state and, while syncing, **fills from bottom to top from 0 to 100%**. This replaces `menuBarSymbol(for:pause:)` (today: `arrow.triangle.2.circlepath`, `arrow.down.circle`, `clock.arrow.circlepath`, `wifi.slash`, `exclamationmark.triangle`, `pause.circle`) in `StatusItemController` (`Sources/BeepbarApp/BeepbarApp.swift`).
+The status item shows BeepBar's graduation cap («tocco»), not SF Symbols. It changes with the sync state and, while syncing, **fills from bottom to top from 0 to 100%**. This replaces `menuBarSymbol(for:pause:)` (today: `arrow.triangle.2.circlepath`, `arrow.down.circle`, `clock.arrow.circlepath`, `wifi.slash`, `exclamationmark.triangle`, `pause.circle`) in `StatusItemController` (`Sources/BeepbarApp/App/BeepbarApp.swift`).
 
 Files:
 
@@ -76,7 +76,7 @@ statusItem.button?.imagePosition = .imageOnly
 3. Turn on **Reduce Motion** and check that there is no pop and no easing.
 4. On a MacBook with a notch the menu bar is taller. The image must stay 18 pt tall and centered, not scaled.
 5. Run a sync with the panel closed and watch the fill end at 100% and pop. Then start a sync and press Stop: the fill should drain, with no pop.
-6. Update the tests that check SF Symbol names (`Tests/BeepbarAppTests/LanguageResolutionTests.swift`, `menuBarSymbol(for:)`) so they check `MenuBarIconState.from(…)` for every `AppSyncState` and `AppFailure` instead.
+6. Update the tests that check SF Symbol names (`Tests/BeepbarAppTests/App/LanguageResolutionTests.swift`, `menuBarSymbol(for:)`) so they check `MenuBarIconState.from(…)` for every `AppSyncState` and `AppFailure` instead.
 
 ## Owner size exception (#335)
 

@@ -1,7 +1,7 @@
 import BeepbarCore
 import Foundation
 
-// DUPLICATION for #464: copy of `Sources/BeepbarApp/TourSteps.swift` for the engine. Changes from the
+// DUPLICATION for #464: copy of `Sources/BeepbarApp/Onboarding/TourSteps.swift` for the engine. Changes from the
 // original: `CG*` types are the plain `Engine*` values below (CoreGraphics is not available on
 // Windows); texts are `BilingualText` (the read model resolves them with the engine language, so no
 // process-global language is read); `TourFlag`'s UserDefaults helpers stay in the app (tourSeen is

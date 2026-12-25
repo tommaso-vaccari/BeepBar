@@ -8,7 +8,7 @@
 # hands on the build products, so the next run compiles that file and sees the warning again.
 #
 # AppKit callbacks: never silence a warning with `@MainActor` or `MainActor.assumeIsolated`, that
-# brings back the crash after the Mac wakes (#30, #241). See Sources/BeepbarApp/AppKitMainThread.swift.
+# brings back the crash after the Mac wakes (#30, #241). See Sources/BeepbarApp/App/AppKitMainThread.swift.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 if [[ $# != 1 || ! -f "$1" ]]; then

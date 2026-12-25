@@ -25,7 +25,7 @@ Scope: issue [#257](https://github.com/tommaso-vaccari/BeepBar/issues/257), with
 | 0.0 | `create`, `start`, `state`, `cancel`, `destroy` (PR #317), no version function |
 | 0.1 | `beepbar_abi_version`, `beepbar_sync_set_observer` |
 | 0.2 | The engine (#463) |
-| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `beepbar_settings_set_agent_downloads`, `SETTINGS.agentDownloadsDir`, `config_json.downloadsDir` (#595). Confirming an enrolment: `beepbar_host_set_enrolment`, `beepbar_enrolment_answer` (#602). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS`, `SETTINGS.recordings.studyDeletionFailed` and `sessionDeletionFailed` (#488) |
+| 0.3 | The agent CLI: `beepbar_cli_execute`, `beepbar_settings_set_agent_access`, `SETTINGS.agentAccess`, `beepbar_settings_set_agent_downloads`, `SETTINGS.agentDownloadsDir`, `config_json.downloadsDir` (#595). Confirming an enrolment: `beepbar_host_set_enrolment`, `beepbar_enrolment_answer` (#602). The recordings page: `beepbar_host_set_page`, `beepbar_host_page_event`, `beepbar_host_page_answer`, `beepbar_host_page_decide` (#489). The recordings: `beepbar_recordings_*`, `beepbar_playback_*`, `WATCHLIST`, `PLAYBACK`, `BEEPBAR_EVENT_RECORDINGS`, `BEEPBAR_EVENT_PLAYER_ASKED` (#595), `SETTINGS.recordings.studyDeletionFailed` and `sessionDeletionFailed` (#488) |
 
 ## Ownership
 
@@ -184,6 +184,7 @@ int32_t beepbar_cli_execute(beepbar_engine_t engine, const char *argv_json,
 - The callback runs on a Core thread, never inside a `beepbar_*` call, with no engine lock held. Callbacks of different commands can run at the same time. The observer's rules apply: it must not call `beepbar_*` (such a call returns `E_STATE`, and `destroy` does nothing) and must not wait for the shell's thread.
 - `request_shutdown` and `destroy` answer `cancelled` to the commands still in flight and stop their downloads. These callbacks can arrive after `SHUTDOWN_READY`. `destroy` returns only when no callback is running or still to come.
 - `E_INVALID_ARGUMENT` (NULL engine, arguments or callback, malformed UTF-8) and `E_STATE` (after shutdown, inside a callback) call nothing.
+- `recordings play` starts the lecture in the engine and then sends `PLAYER_ASKED`, once per command. Without an observer it answers `player_unavailable`.
 - With "Allow agents" off, every command answers `agent_access_disabled`.
 - Confirming or denying an operation is not reachable through this function. `courses enrol` and `courses leave` answer `enrolment_unavailable` while no shell is registered to ask the user (next section).
 - Commands are recorded in `agent.log` in `logDir`, without tokens, keys or names from the site.
@@ -508,6 +509,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 | 8 | `RUN_ENDED` | `SYNC_STATUS` |
 | 9 | `SHUTDOWN_READY` | — |
 | 10 | `RECORDINGS` | `COURSE`, `HOME`, `TRAY`, `NEWS`, `WATCHLIST`, `PLAYBACK`, `SETTINGS` |
+| 11 | `PLAYER_ASKED` | `PLAYBACK`: an agent's `recordings play` started this lecture. The host shows its page, in front and playing, without calling `beepbar_playback_open` again |
 
 ### Generation
 
@@ -519,6 +521,7 @@ The observer is `void cb(void *context, int32_t event, uint64_t generation)`, of
 
 - Events are coalesced per kind. A new event replaces the pending one of its kind, carries the newer generation and moves to the back of the queue, so delivered generations never decrease.
 - `SYNC_STATUS` events are limited to 10 per second or fewer.
+- `PLAYER_ASKED` is not coalesced either. It changes no model, so it carries the generation of the event delivered before it.
 - **`RUN_ENDED` is not coalesced.** Exactly one `RUN_ENDED` is sent per run that records an end, carrying that run's generation; a superseded run (new sign-in, site change, reported credential failure) records none. Its payload is read through `SYNC_STATUS`. Recordings (app-side) hook on `ACCOUNT` and `RUN_ENDED`.
 - An unknown event id is never delivered. A host ignores any id it does not know.
 

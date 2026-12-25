@@ -61,7 +61,7 @@ jobs:
               - 'scripts/probes/**'
               - 'Sources/BeepbarCore/{Recordings,Filesystem,Localization,Performance}/**'
               - 'Sources/BeepbarEngine/{Platform,Recordings}/**'
-              - 'Sources/BeepbarApp/{SystemEngineClock,RecmanWebSession,WebexURLSessionTransport}.swift'
+              - 'Sources/BeepbarApp/{Engine/SystemEngineClock,Recordings/RecmanWebSession,Recordings/WebexURLSessionTransport}.swift'
               - '.github/workflows/ci.yml'
             production:
               - 'Sources/**'

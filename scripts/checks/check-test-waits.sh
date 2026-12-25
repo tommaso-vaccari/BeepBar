@@ -25,6 +25,8 @@ if [[ "${1:-}" == --base && $# == 2 ]]; then
         (( result == 1 )) || exit "$result"
     }
     baseline=$(printf '%s\n' "$baseline" | sed 's/^[^:]*://')
+    # A moved file keeps the baseline of its old path: "R<score> TAB old TAB new".
+    renames=$(git -c core.quotePath=false diff -M --name-status --diff-filter=R "$base" -- Tests)
 elif [[ $# -gt 0 && !( $# == 1 && "$1" == --update ) ]]; then
     echo "Usage: $0 [--update | --base <git-sha>]" >&2
     exit 1
@@ -39,7 +41,8 @@ while IFS=: read -r file count; do
         status=1
     fi
     if [[ -n "$base" ]]; then
-        old=$(printf '%s\n' "$baseline" | awk -F: -v f="$file" '$1 == f { print $2 }')
+        was=$(printf '%s\n' "$renames" | awk -F'\t' -v f="$file" '$3 == f { print $2 }')
+        old=$(printf '%s\n' "$baseline" | awk -F: -v f="${was:-$file}" '$1 == f { print $2 }')
         old=${old:-0}
         if (( count > old )); then
             echo "$file: $count real-time waits, $old at baseline $base" >&2

@@ -93,6 +93,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
     private bool _isNew;
     private long _pausedAt, _reportedAt;
     private ITimer? _stall;
+    /// <summary>The stream an agent asked for, until its page opens. The engine gives the same lecture higher numbers as it goes on.</summary>
+    private long _asked;
 
     /// <param name="draw">Gets the page now and whenever it changes, until <see cref="Close"/>.</param>
     /// <param name="tick">Gets where the player is, each second.</param>
@@ -102,7 +104,8 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
         (_id, _course, _draw, _tick, _plays, _isNew) = (id, course, draw, tick, true, true);
         player.Signalled += Heard;
         player.Failed += Broke;
-        Start();
+        Start(asks: _asked == 0 || !(Mine(Read<PlaybackModel>()?.Playback)?.StreamId >= _asked));
+        _asked = 0;
         ListFiles(_course);
     }
 
@@ -151,9 +154,27 @@ internal sealed class LectureSession(Func<Engine?> engine, LectureBuilder builde
 
     // ----- The stream -----
 
-    private void Start()
+    /// <summary>An agent has opened a lecture. Its page takes the stream already on its way, which starts where the agent said.</summary>
+    /// <returns>The page to show, null when the lecture is gone.</returns>
+    public ShellPage? TakeAsked()
     {
-        int status = engine()?.OpenPlayback(_id, _course) ?? Status.State;
+        if (Read<PlaybackModel>()?.Playback is not { } playback) return null;
+        if (_draw is null || playback.LessonId != _id)
+        {
+            _asked = playback.StreamId;
+            return ShellPage.Lesson(playback.LessonId, playback.CourseId ?? 0);
+        }
+        // The event about the recordings may still be on its way: what was read before is the stream of the pause.
+        ReadAll(Status.Ok, isAsked: true);
+        Follow();
+        if (!_plays) Play();
+        Refresh();
+        return ShellPage.Lesson(_id, _course);
+    }
+
+    private void Start(bool asks = true)
+    {
+        int status = asks ? engine()?.OpenPlayback(_id, _course) ?? Status.State : Status.Ok;
         ReadAll(status, isAsked: status == Status.Ok);
         Follow();
         Refresh();

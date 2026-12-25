@@ -9,7 +9,7 @@ import Testing
 /// Reads the design on every test run. This is separate from the shell parser and never edits
 /// DesignCSSParityTests. Missing selectors/properties fail rather than silently skipping a check.
 @Suite struct ComponentCSSParityTests {
-    fileprivate static let root = URL(fileURLWithPath: #filePath)
+    fileprivate static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     fileprivate static let css = ComponentCSS(try! String(contentsOf: root.appendingPathComponent("docs/new-ui/design/app.css"), encoding: .utf8))
 
@@ -164,7 +164,7 @@ import Testing
     /// `ComponentMetrics`: its sources hold no `Color(...)`, hex or named system colour. Guards against a literal
     /// paint that would not follow dark mode, the accent or the course's colour.
     @Test func courseLessonsSourcesHoldNoLiteralColours() throws {
-        let files = ["CourseLessonsScreen", "CourseLessonsStates", "CourseScreen", "Components/ComponentLessonList"]
+        let files = ["Course/CourseLessonsScreen", "Course/CourseLessonsStates", "Course/CourseScreen", "Components/ComponentLessonList"]
         let forbidden = try [#"Color\("#, #"Color\.(red|green|blue|orange|yellow|gray|black|white|pink|purple)\b"#, #"NSColor\."#, #"\.(red|green|orange|yellow)\b"#,
                              #"#[0-9A-Fa-f]{6}\b"#, #"0x[0-9A-Fa-f]{6}"#, #"\.foregroundColor\("#].map { try NSRegularExpression(pattern: $0) }
         for name in files {
@@ -821,7 +821,7 @@ extension ComponentCSSParityTests {
     /// files. Guards against a hand-picked colour or size creeping in beside the tokens.
     @Test func homeSourcesHaveNoLiteralColoursOrSizes() throws {
         let sources = Self.root.appendingPathComponent("Sources/BeepbarApp")
-        for name in ["HomeScreen.swift", "HomeModel.swift"] {
+        for name in ["Home/HomeScreen.swift", "Home/HomeModel.swift"] {
             let text = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
             let code = text.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
             for pattern in [#"\bColor\("#, #"\bNSColor\b"#, #"\.(white|black|red|green|blue|orange|yellow|gray|pink|purple)\b"#, #"RGBA\("#, #"hex:"#, #"#colorLiteral"#,

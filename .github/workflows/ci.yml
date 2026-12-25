@@ -26,48 +26,29 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - name: SIL of the patterns
-        shell: bash
-        run: |
-          xcrun swiftc --version
-          sdk=$(xcrun --show-sdk-path)
-          for mode in sil assembly; do
-            xcrun swiftc -swift-version 6 -sdk "$sdk" -target arm64-apple-macos14.0 -module-name Probe -parse-as-library -emit-$mode ci-probe/probe.swift -o probe.$mode 2>probe.diag || { cat probe.diag; exit 1; }
-          done
-          cat probe.diag
-          echo "=== functions with an executor check (SIL)"
-          awk '/^sil /{f=$0} /checkExpectedExecutor|isCurrentExecutor|reportUnexpectedExecutor|dynamic_isolation|hop_to_executor|assert_executor|extract_executor/{print f " :: " $0}' probe.sil | xcrun swift-demangle
-          echo "=== functions with an executor check (assembly)"
-          awk '/^[_A-Za-z"$][^ \t]*:/{f=$1} /isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor/{print f}' probe.assembly | sort | uniq -c | xcrun swift-demangle
-      - name: Clean SwiftPM build
-        shell: bash
-        run: |
-          swift --version
-          swift build --build-tests > clean.log 2>&1 || { tail -80 clean.log; exit 1; }
-          echo "=== lines mentioning warning: $(grep -ac 'warning' clean.log || true)"
-          { grep -a 'warning:' clean.log || true; } | sed "s|$PWD/||" | LC_ALL=C sort | uniq -c
-          echo "=== head"
-          head -40 clean.log
-      - name: Executor checks in the app's objects
-        shell: bash
-        run: |
-          for o in $(find .build -path '*BeepbarApp.build/*' -name '*.o' | sort); do
-            xcrun otool -tvV "$o" | awk -v o="$(basename "$o")" '/^[^ \t0-9].*:$/{f=$0} /swift_task_isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor/{print o " " f}'
-          done | sort | uniq -c | xcrun swift-demangle
       - name: Release app warnings
         shell: bash
         run: |
           xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO > xcode.log 2>&1 || { tail -80 xcode.log; exit 1; }
           echo "=== warnings"
           { grep -a 'warning:' xcode.log || true; } | sed "s|$PWD/||" | LC_ALL=C sort | uniq -c
+      # The check is what crashed after a wake (#30, #241): list every function of the app that has one.
+      - name: Executor checks in the app binary
+        shell: bash
+        run: |
+          app=build/Release/Beepbar.app/Contents/MacOS/Beepbar
+          echo "symbols: $(nm "$app" | wc -l)"
+          xcrun otool -tvV "$app" | awk '/^[^ \t0-9].*:$/{f=$0} /swift_task_isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor|checkIsolated/{print f}' | xcrun swift-demangle | LC_ALL=C sort | uniq -c > checks.txt
+          wc -l checks.txt
+          cat checks.txt
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: warnings-probe
           path: |
-            clean.log
             xcode.log
+            checks.txt
 
   # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
   # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.

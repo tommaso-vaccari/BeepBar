@@ -19,5 +19,7 @@ printf '%s\n' "$tmp/Tests/New file.swift:1:1: warning: new" > log
 if check; then exit 1; fi
 printf '%s: \033[1;33mwarning: \033[0mcoloured\n' "$tmp/Sources/App/A.swift:1:2" > log
 if check; then exit 1; fi
+printf '%s\n' 'macro expansion #expect:1:35: warning: redundant' > log
+if check; then exit 1; fi
 if bash scripts/check-warnings.sh missing-log; then exit 1; fi
 echo 'All warning guard tests passed.'

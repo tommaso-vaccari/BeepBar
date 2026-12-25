@@ -42,7 +42,7 @@ struct AppKitMainThreadTests {
              [#selector(NSView.layout), #selector(NSView.viewDidMoveToWindow)]),
             (LectureFullscreenOverlay.self, LectureFullscreenOverlay.appKitSuperclass, [#selector(NSView.hitTest(_:))]),
         ]
-        for (subclass, literal, selectors) in overrides {
+        for (subclass, literal, selectors): (AnyClass, AnyClass, [Selector]) in overrides {
             #expect(class_getSuperclass(subclass).map(ObjectIdentifier.init) == ObjectIdentifier(literal), "\(subclass)")
             for selector in selectors {
                 #expect(class_getInstanceMethod(literal, selector) != nil, "\(literal) \(selector)")

@@ -18,6 +18,8 @@ fi
 # Only this checkout's own sources (dependencies are not ours to fix), each location and message
 # once: a file can be compiled for more than one module.
 found=$(sed -E $'s/\x1b\\[[0-9;]*m//g' "$1" | awk -v root="$PWD/" '
+    # A warning inside a macro expansion (`#expect`, `@Test`…) names no file on its own line.
+    /^macro expansion .*: warning: / && !seen[$0]++ { print }
     index($0, root) == 1 {
         line = substr($0, length(root) + 1)
         if (line ~ /^(Sources|Tests)\/.*\.swift:[0-9]+:[0-9]+: warning: / && !seen[line]++) print line

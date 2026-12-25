@@ -535,6 +535,10 @@ struct EngineRecordingsTests {
             _ = try await playing("a", setup, engine, recorder)
             _ = try await playing("b", setup, engine, recorder)
             #expect(setup.archive.seen.filter { $0.hasPrefix("stream") || $0.hasPrefix("recover") } == ["stream a", "recover a with email", "stream b with email"])
+            // The Play log says how the session was found and where the address came from, never the address.
+            let starts = setup.install.fakes.log.entries.map(\.1).filter { $0.hasPrefix("play: start") }
+            #expect(starts.count == 2 && starts.first?.hasSuffix("email=none") == true && starts.last?.contains("session=warm") == true)
+            #expect(!starts.joined().contains("@"))
         }
     }
 

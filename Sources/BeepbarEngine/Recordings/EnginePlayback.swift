@@ -399,6 +399,11 @@ extension BeepbarEngine {
         let (recording, identity) = (playback.recording, playback.identity)
         let isManual = ManualWebexLesson.isManual(recording)
         var browser = recordingsRuntime.browser
+        // Whether a slow Play found the browser open, and where the Webex address came from: never the address.
+        if position == nil {
+            let email = state.recordings.email == nil ? "none" : recordingsRuntime.address.isFromProfile ? "profile" : "confirmed"
+            platform.log.log(.info, "play: start session=\(browser == nil ? "cold" : "warm") email=\(email)")
+        }
         if browser == nil { browser = await openRecordingsBrowser(epoch: epoch, cookies: nil, mayBeEmpty: isManual) }
         guard epoch == recordingsRuntime.epoch else { return }
         guard let browser else { return stopPlayback(Self.signInToPlay) }

@@ -949,7 +949,7 @@ struct AudioSelectorPresentationTests {
         streamResults[recording.id] = results
         playback.phase = .ready
         playback.stream = stream.url
-        playback.title = stream.title
+        playback.title = stream.title ?? playback.title
         playback.duration = stream.duration
     }
 

@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 import BeepbarCore
 import Testing
@@ -8,6 +9,22 @@ import Testing
 /// covers the boundaries a plausible edit would move.
 struct RecordingPlayerPolicyTests {
     typealias Policy = RecordingPlayerPolicy
+
+    /// `preroll(atRate:)` raises when the player is not ready, in a main-actor task (#793).
+    @Test func prerollNeedsAReadyPlayerHoldingTheItemAtRest() {
+        let cases: [(AVPlayer.Status, Bool, Float, Bool)] = [
+            (.readyToPlay, true, 0, true), (.unknown, true, 0, false), (.failed, true, 0, false),
+            (.readyToPlay, false, 0, false), (.readyToPlay, true, 1, false),
+        ]
+        for (status, current, rate, expected) in cases {
+            #expect(RecordingPlayerController.mayPreroll(player: status, isCurrentItem: current, rate: rate) == expected)
+        }
+    }
+
+    /// The default wait must not count the time the Mac sleeps (#793).
+    @Test func thePlayerWaitsOnAClockThatStopsDuringSleep() {
+        #expect("\(type(of: RecordingPlayerController.waitClock))" == "SuspendingClock")
+    }
 
     /// The offered speeds are exactly the product owner's list, slowest first. Guards against a
     /// speed silently dropped or reordered (stepping relies on the order).

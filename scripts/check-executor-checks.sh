@@ -4,6 +4,13 @@
 #
 #   scripts/check-executor-checks.sh <Beepbar binary>
 #
+# Two rules. Some functions must never have a check (listed below by name). And every `@objc` thunk
+# of the app that has one today is in scripts/executor-checks-allowlist.txt: a new one fails, so
+# removing `nonisolated` from a callback is caught whatever its name (#793), and a listed one that is
+# gone fails too, so the list only shrinks. Closures are not listed: their compiler names change with
+# unrelated edits, so `ExecutorCheckGuardTests` pins where they are built. The names are those of the
+# SwiftPM debug build, the one CI checks (`scripts/ci-local.sh build`).
+#
 # The source guard (`ExecutorCheckGuardTests`) sees what is written; this sees what was compiled.
 set -euo pipefail
 if [[ $# != 1 || ! -f "$1" ]]; then
@@ -29,4 +36,21 @@ if [[ -n "$found" ]]; then
     printf '%s\n' "$found" | sed 's/^/  /' >&2
     exit 1
 fi
-echo "No executor check in the guarded AppKit callbacks."
+# `@objc` thunks with a check, without the module name and the hashes of private declarations.
+allowlist="$(dirname "$0")/executor-checks-allowlist.txt"
+thunks=$(grep -E "^@objc $app\." <<< "$checked" \
+    | sed -E "s/^@objc $app\./@objc /; s/ in _[0-9A-F]{32}//g; s/:$//" | LC_ALL=C sort -u)
+listed=$(grep -v '^#' "$allowlist" | grep -v '^$' | LC_ALL=C sort -u || true)
+added=$(LC_ALL=C comm -23 <(printf '%s\n' "$thunks") <(printf '%s\n' "$listed"))
+gone=$(LC_ALL=C comm -13 <(printf '%s\n' "$thunks") <(printf '%s\n' "$listed"))
+if [[ -n "$added" ]]; then
+    echo "New executor checks in @objc thunks (#30, #241, #793). Make the method nonisolated:" >&2
+    printf '%s\n' "$added" | sed 's/^/  /' >&2
+    exit 1
+fi
+if [[ -n "$gone" ]]; then
+    echo "These checks are gone: remove them from $allowlist:" >&2
+    printf '%s\n' "$gone" | sed 's/^/  /' >&2
+    exit 1
+fi
+echo "No executor check in the guarded AppKit callbacks, and no new one in an @objc thunk."

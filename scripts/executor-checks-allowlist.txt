@@ -1,0 +1,2 @@
+# `@objc` thunks with an executor check, accepted for now (#793). Only remove lines.
+# Checked by scripts/check-executor-checks.sh on the SwiftPM debug build.

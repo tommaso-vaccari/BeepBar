@@ -1,6 +1,6 @@
 #!/bin/bash
-# Fails when an AppKit callback that must have none got a runtime executor check, the check that
-# crashed the app after the Mac woke from sleep (#30, #241, #431). Reads the built app (macOS).
+# Fails when an AppKit callback that must have none got a runtime executor check, where the app
+# crashed after the Mac woke from sleep (#30, #241, #431, #793). Reads the built app (macOS).
 #
 #   scripts/check-executor-checks.sh <Beepbar binary>
 #
@@ -22,7 +22,7 @@ if ! grep -qE "^@objc $app\.RecordingPlayerWindow\.init" <<< "$checked"; then
     exit 1
 fi
 classes='RecordingPlayerWindow|LectureInlineHost|LectureFullscreenOverlay'
-found=$(grep -E "^@objc $app\.($classes)\.|$app\.(LectureInlineEvents|PlayerVideoViews)\.|$app\.RecordingPlayerWindow\.\(?(isOverVideo|handlePointer|takeShortcut)|^@objc $app\.ConfigurationWindowController\.windowShouldClose|$app\.KeyboardModality\.|AppKitSuper|onMainThread" <<< "$checked" \
+found=$(grep -E "^@objc $app\.($classes)\.|$app\.(LectureInlineEvents|PlayerVideoViews)\.|$app\.RecordingPlayerWindow\.\(?(isOverVideo|handlePointer|takeShortcut)|^@objc $app\.ConfigurationWindowController\.windowShouldClose|$app\.(KeyboardModality|ExceptionLog)\.|AppKitSuper|onMainThread" <<< "$checked" \
     | grep -vE "^@objc $app\.($classes)\.init\(" || true)
 if [[ -n "$found" ]]; then
     echo "Executor checks in AppKit callbacks (#30, #241, #793), see Sources/BeepbarApp/AppKitMainThread.swift:" >&2

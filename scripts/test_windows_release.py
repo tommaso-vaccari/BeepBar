@@ -352,6 +352,13 @@ class DevChannel(unittest.TestCase):
         self.assertFalse(wr.TAG_PREFIXES["dev"].startswith((wr.TAG_PREFIXES["stable"], "v")))
         self.assertFalse(wr.FEEDS["dev"].startswith(wr.TAG_PREFIXES["stable"]))
 
+    def test_dev_releases_are_never_tagged_on_the_dev_commit(self):
+        # GITHUB_TOKEN may not tag a commit whose workflows differ from the default branch's (#475).
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        self.assertIn('if [ "$CHANNEL" = dev ]; then TARGET=main; fi', text)
+        self.assertEqual(re.findall(r'--target "\$(\w+)"', text), ["TARGET", "TARGET"])
+        self.assertEqual(text.count("--target "), 2)
+
     def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
         def push_paths(workflow):
             text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")

@@ -743,7 +743,9 @@ final class StatusItemController: NSObject {
     nonisolated func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard let window = sender as? ConfigurationWindow, window.closeMinimizes else { return true }
         // AppKit won't minimize a full-screen window, so X/⌘W leave full screen instead.
-        let leavesFullScreen = Self.closeLeavesFullScreen(styleMask: window.styleMask)
+        // Read through AppKitMainThread.swift: no isolation or executor check in a delegate
+        // callback (crash after wake, #30, #241).
+        let leavesFullScreen = Self.closeLeavesFullScreen(styleMask: window.onMainThread.styleMask)
         let target = window
         Task { @MainActor in
             if leavesFullScreen { target.toggleFullScreen(nil) } else { target.miniaturize(nil) }

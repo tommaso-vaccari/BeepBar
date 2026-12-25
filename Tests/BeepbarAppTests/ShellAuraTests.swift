@@ -120,7 +120,7 @@ import Testing
     /// process is never the active app. Fails if the layer animates without asking.
     @Test func theLayerStopsAndRestartsWithItsWindowAndTheApp() async throws {
         let state = SystemState()
-        let host = Host(ShellAuraLayer(system: .init(occlusion: { _ in state.occlusion }, appIsActive: { state.active })))
+        let host = Host(ShellAuraLayer(system: .init(occlusion: { _ in state.occlusion }, appIsActive: { state.active }, reduceMotion: false)))
         defer { host.close() }
         let layers = try #require(host.aura)
         func post(_ name: Notification.Name, _ object: Any) { NotificationCenter.default.post(name: name, object: object) }

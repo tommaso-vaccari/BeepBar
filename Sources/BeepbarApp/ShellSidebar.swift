@@ -640,11 +640,11 @@ struct ShellAuraLayer: View {
     /// that matters.
     @State private var appActive = true
     var filter: ShellBackdropFilter?
-    /// Where the window's occlusion and the app's active state are read; a test supplies its own.
+    /// Where the machine's states are read; a test supplies its own.
     var system = WindowVisibilityReader.System()
 
     var body: some View {
-        ShellAuraView(windowVisible: windowVisible, reduceMotion: reduceMotion, appActive: appActive, windowSize: windowSizeModel?.size ?? .zero, hue: hue, filter: filter)
+        ShellAuraView(windowVisible: windowVisible, reduceMotion: system.reduceMotion ?? reduceMotion, appActive: appActive, windowSize: windowSizeModel?.size ?? .zero, hue: hue, filter: filter)
             .background { WindowVisibilityReader(system: system, onChange: { windowVisible = $0 }, onActiveChange: { appActive = $0 }) }
     }
 }
@@ -706,11 +706,14 @@ struct ShellBackdropFilter: Equatable {
 /// removed when the view leaves its window, when SwiftUI dismantles it, when the window closes
 /// (`willClose`, after the last report) and, as a last resort, when the view is deallocated.
 struct WindowVisibilityReader: NSViewRepresentable {
-    /// The two states a test process cannot set: it is not the active app, and macOS decides
-    /// whether its window is occluded.
+    /// The states a test cannot set, so that none depends on the machine it runs on: a test
+    /// process is not the active app, macOS decides whether its window is occluded, and Reduce
+    /// Motion is a system setting (on, on the CI runner).
     struct System {
         var occlusion: @MainActor (NSWindow) -> NSWindow.OcclusionState = { $0.occlusionState }
         var appIsActive: @MainActor () -> Bool = { NSApplication.shared.isActive }
+        /// In place of the environment's Reduce Motion; nil, as in the app, uses the environment's.
+        var reduceMotion: Bool?
     }
 
     var system = System()

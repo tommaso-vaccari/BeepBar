@@ -73,13 +73,14 @@ final class FileTokenStoreTests: XCTestCase {
         try FileTokenStore.save("synthetic-token")
         let directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
             .appendingPathComponent(testDirectoryName, isDirectory: true)
-        var url = directory.appendingPathComponent("credential.token")
-        XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = false
-        try url.setResourceValues(values)
+        let url = directory.appendingPathComponent("credential.token")
+        // The attribute on disk, cleared with the system call: resource values can be stale, and a removal
+        // made through them can reach the disk late and undo what the store sets (macOS 27, under load).
+        let attribute = "com.apple.metadata:com_apple_backup_excludeItem"
+        XCTAssertGreaterThanOrEqual(getxattr(url.path, attribute, nil, 0, 0, 0), 0)
+        XCTAssertEqual(removexattr(url.path, attribute, 0), 0)
         XCTAssertTrue(try FileTokenStore.containsCredential())
-        XCTAssertEqual(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertGreaterThanOrEqual(getxattr(url.path, attribute, nil, 0, 0, 0), 0)
     }
 
     func testSaveOverwritesPreviousToken() throws {

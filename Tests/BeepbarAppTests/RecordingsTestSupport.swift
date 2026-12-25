@@ -317,6 +317,8 @@ import class BeepbarApp.LiveAudioSession
     /// How many times the controller brought the open window forward (`bringToFront`).
     private(set) var broughtToFront = 0
     func bringToFront() { if isOpen { broughtToFront += 1 } }
+    private(set) var raised = 0
+    func raise() { if isOpen { raised += 1 } }
     /// What the controller told the open window about a lecture that can't continue
     /// (`showProblem`), in order.
     private(set) var problems: [String] = []

@@ -67,6 +67,8 @@ struct AgentCLIEnrolmentTests {
 
         #expect(await cli.confirmEnrolment(id, key: "hunter2") == .enrolled)
         #expect(api.keys == ["hunter2"])
+        // Enrolling is not selecting for sync (#602): the user does that.
+        #expect(world.selections.isEmpty)
         // A second confirmation sends nothing.
         #expect(await cli.confirmEnrolment(id, key: "hunter2") == .enrolled)
         #expect(api.keys.count == 1)

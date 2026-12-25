@@ -1,5 +1,7 @@
 # BeepBar terminal API
 
+On Windows the CLI is `%LOCALAPPDATA%\Programs\BeepBar\beepbar-cli.exe`. It accepts only the [agent commands](#agent-commands), all of which need "Allow agents"; `recordings play` answers `player_unavailable` there. The rest of this first section is about the Mac.
+
 The CLI is included in the macOS app. Invoke it directly from the bundle:
 
 ```sh

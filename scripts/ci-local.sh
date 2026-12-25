@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 cmd=${1:-fast}
 shift || true
 
-# Compiles everything and compares the warnings with scripts/warnings-allowlist.txt.
+# Compiles everything; any compiler warning fails.
 build_tests() {
     build_log=$(mktemp)
     trap 'rm -f "$build_log"' EXIT

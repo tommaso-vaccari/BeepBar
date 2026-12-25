@@ -96,7 +96,9 @@ extension ProbeHostedUI {
             host.confirmed = []
             try await press(0)
             #expect(host.confirmed.isEmpty)
-            #expect(try #require(dialog.alertForTesting) !== alert)
+            // Unwrapped outside `#expect`: nested there, `#require` warns in the macro expansion.
+            let replacement = try #require(dialog.alertForTesting)
+            #expect(replacement !== alert)
 
             // A standalone alert stays standalone when replaced, main window or not.
             host.hasWindow = true

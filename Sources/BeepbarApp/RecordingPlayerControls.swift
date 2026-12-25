@@ -298,11 +298,9 @@ struct RateSupport: Equatable, Sendable {
 /// runs, the check that crashed with SIGBUS on the first callback after the Mac woke from sleep
 /// (`StatusItemController`). AppKit delivers every event on the main thread, so the stored
 /// properties below are `nonisolated(unsafe)`: written by the controller on the main actor, read
-/// here on the main thread, never concurrently. The compiler still warns about the calls into
-/// `NSWindow`/`NSView` members from a nonisolated context (`super.sendEvent`, `contentView`,
-/// `hitTest`); they are plain Objective-C calls made on the main thread by AppKit's own
-/// dispatch, and `MainActor.assumeIsolated` (the usual silencer) is exactly what AGENTS.md
-/// forbids on these paths.
+/// here on the main thread, never concurrently. The reads of `NSWindow`/`NSView` members and the
+/// calls to `super` go through `AppKitMainThread.swift`, which says why: never
+/// `MainActor.assumeIsolated` or `@MainActor` on these paths (crash after wake, #30, #241).
 final class RecordingPlayerWindow: NSWindow {
     /// Runs a shortcut; called only from the main-actor hop, never inside `sendEvent`.
     nonisolated(unsafe) var shortcutHandler: (@MainActor @Sendable (PlayerShortcut) -> Void)?
@@ -327,14 +325,14 @@ final class RecordingPlayerWindow: NSWindow {
     nonisolated(unsafe) weak var playbackView: NSView?
     nonisolated(unsafe) var playerControlsNeedSpace = false
 
+    nonisolated static var appKitSuperclass: AnyClass { NSWindow.self }
+
+    // AppKit callbacks: no isolation or executor check (#30, #241), see AppKitMainThread.swift.
     nonisolated override func sendEvent(_ event: NSEvent) {
         if let activity = activityHandler, Self.countsAsActivity(event.type) { Task { @MainActor in activity() } }
         if takeShortcut(event) { return }
         if let pointer = PlayerPointerEvent(event), handlePointer(pointer) { return }
-        // The same event, on the same (main) thread AppKit called us on: `NSEvent` is not
-        // `Sendable`, so the compiler wants it declared as not crossing an isolation boundary.
-        nonisolated(unsafe) let forwarded = event
-        super.sendEvent(forwarded)
+        AppKitSuper.sendEvent(self, event, superclass: Self.appKitSuperclass)
     }
 
     /// ⌘ chords reach the key window here before the main menu, and reach `sendEvent` as a
@@ -343,9 +341,8 @@ final class RecordingPlayerWindow: NSWindow {
     /// Only for this window's own events: AppKit may offer a key equivalent to windows other
     /// than the key one, and ⌘- typed in Settings must not zoom a lecture behind it.
     nonisolated override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.windowNumber == windowNumber && takeShortcut(event) { return true }
-        nonisolated(unsafe) let forwarded = event
-        return super.performKeyEquivalent(with: forwarded)
+        if event.windowNumber == onMainThread.windowNumber && takeShortcut(event) { return true }
+        return AppKitSuper.performKeyEquivalent(self, event, superclass: Self.appKitSuperclass)
     }
 
     private nonisolated static func countsAsActivity(_ type: NSEvent.EventType) -> Bool {
@@ -367,7 +364,7 @@ final class RecordingPlayerWindow: NSWindow {
     private nonisolated func takeShortcut(_ event: NSEvent) -> Bool {
         // Esc leaves full screen, as in every macOS video player. Plain Esc only, and only while
         // full screen: in the inline player Esc keeps its normal meaning (closing a menu).
-        if Self.isFullScreenEscape(event, fullScreen: styleMask.contains(.fullScreen)), let handler = shortcutHandler {
+        if Self.isFullScreenEscape(event, fullScreen: onMainThread.styleMask.contains(.fullScreen)), let handler = shortcutHandler {
             if !event.isARepeat { Task { @MainActor in handler(.toggleFullScreen) } }
             return true
         }
@@ -399,13 +396,13 @@ final class RecordingPlayerWindow: NSWindow {
     /// Whether the point (window coordinates) is over the video, rather than over the controls
     /// or outside the content view (title bar, speed menu): see `PlayerVideoViews`.
     nonisolated func isOverVideo(_ location: CGPoint) -> Bool {
-        guard let content = contentView else { return false }
-        let point = content.superview?.convert(location, from: nil) ?? location
+        guard let content = onMainThread.contentView else { return false }
+        let point = content.onMainThread.superview?.onMainThread.convert(location, from: nil) ?? location
         let video = playbackView ?? content
-        if videoHost.map({ !$0.isDescendant(of: video) }) ?? true {
+        if videoHost.map({ !$0.onMainThread.isDescendant(of: video) }) ?? true {
             videoHost = PlayerVideoViews.videoHost(in: video)
         }
-        return PlayerVideoViews.isVideo(content.hitTest(point), in: video, videoHost: videoHost)
+        return PlayerVideoViews.isVideo(content.onMainThread.hitTest(point), in: video, videoHost: videoHost)
     }
 }
 

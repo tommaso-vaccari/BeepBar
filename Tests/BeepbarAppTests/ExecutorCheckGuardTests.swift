@@ -37,4 +37,59 @@ struct ExecutorCheckGuardTests {
                     "\(name): \(found[name, default: 0]) assumeIsolated, \(allowed?.uses ?? 0) listed (\(allowed?.reason ?? "none allowed")). Hop with Task { @MainActor in … } instead (issues #30, #241)")
         }
     }
+
+    /// `AppKitMainThread.swift` takes AppKit calls out of the compiler's isolation checking: only
+    /// for callbacks AppKit makes on the main thread. A new file needs that review before it is
+    /// listed here (#30, #241, #431).
+    private static let usesAppKitMainThread: Set<String> = [
+        "AppKitMainThread.swift", "BeepbarApp.swift", "LecturePlayer.swift", "LectureScreen.swift",
+        "PlayerZoom.swift", "RecordingPlayerControls.swift",
+    ]
+
+    @Test func uncheckedAppKitAccessStaysInTheReviewedFiles() throws {
+        var found: Set<String> = []
+        for (name, code) in try Self.appCode() {
+            if code.contains(".onMainThread") || code.contains("AppKitSuper") || code.contains("class_getMethodImplementation")
+                || code.contains("MainThreadView") || code.contains("MainThreadWindow") {
+                found.insert(name)
+            }
+        }
+        #expect(found == Self.usesAppKitMainThread)
+    }
+
+    /// An isolated override or delegate method gets a thunk with the executor check.
+    @Test func theCallbacksThatUseItStayNonisolated() throws {
+        let callbacks = [
+            "BeepbarApp.swift": ["func windowShouldClose("],
+            "LecturePlayer.swift": ["override func layout(", "override func viewDidMoveToWindow("],
+            "LectureScreen.swift": ["override func hitTest("],
+            "RecordingPlayerControls.swift": ["override func sendEvent(", "override func performKeyEquivalent("],
+        ]
+        let sources = Dictionary(uniqueKeysWithValues: try Self.appCode())
+        for (file, declarations) in callbacks {
+            let code = try #require(sources[file])
+            for declaration in declarations {
+                let lines = code.split(separator: "\n").filter { $0.contains(declaration) }
+                #expect(!lines.isEmpty && lines.allSatisfy { $0.contains("nonisolated") }, "\(file): \(declaration)")
+            }
+        }
+        // `LectureInlineEvents.handle` runs in the event monitor: its class must not be isolated.
+        let player = try #require(sources["LecturePlayer.swift"])
+        #expect(player.contains("\nfinal class LectureInlineEvents: @unchecked Sendable {"))
+        #expect(!player.contains("@MainActor func handle("))
+    }
+
+    /// Every app source file with its comments removed, by path under `Sources/BeepbarApp`.
+    private static func appCode() throws -> [(String, String)] {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/BeepbarApp")
+        let files = try #require(FileManager.default.enumerator(atPath: sources.path))
+        return try files.compactMap { $0 as? String }.filter { $0.hasSuffix(".swift") }.map { name in
+            let code = try String(contentsOf: sources.appendingPathComponent(name), encoding: .utf8)
+                .split(separator: "\n", omittingEmptySubsequences: false)
+                .map { line in line.range(of: "//").map { String(line[..<$0.lowerBound]) } ?? String(line) }
+                .joined(separator: "\n")
+            return (name, code)
+        }
+    }
 }

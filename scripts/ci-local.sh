@@ -15,7 +15,7 @@ cd "$(dirname "$0")/.."
 cmd=${1:-fast}
 shift || true
 
-# Compiles everything and compares the warnings with scripts/warnings-allowlist.txt.
+# Compiles everything; any compiler warning fails.
 build_tests() {
     build_log=$(mktemp)
     trap 'rm -f "$build_log"' EXIT
@@ -28,6 +28,7 @@ case "$cmd" in
         bash scripts/check-toolchain.sh
         bash scripts/test-check-warnings.sh
         build_tests
+        bash scripts/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
         ;;
     test)
         pass=${1:-}

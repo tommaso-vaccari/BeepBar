@@ -135,6 +135,7 @@
 		C4A7E0000000000000000001 /* RecordingsWatchProgressModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */; };
 		B14800000000000000000001 /* RecordingPlayerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14800000000000000000002 /* RecordingPlayerController.swift */; };
 		B14800000000000000000003 /* RecordingPlayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14800000000000000000004 /* RecordingPlayerControls.swift */; };
+		A43100000000000000000001 /* AppKitMainThread.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43100000000000000000002 /* AppKitMainThread.swift */; };
 		A0D10E000000000000000001 /* AudioEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10E000000000000000002 /* AudioEnhancer.swift */; };
 		A0D10E000000000000000003 /* LiveAudioSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10E000000000000000004 /* LiveAudioSession.swift */; };
 		A0D10E000000000000000005 /* VoiceIsolator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0D10E000000000000000006 /* VoiceIsolator.swift */; };
@@ -295,6 +296,7 @@
 		C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingsWatchProgressModel.swift; sourceTree = "<group>"; };
 		B14800000000000000000002 /* RecordingPlayerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPlayerController.swift; sourceTree = "<group>"; };
 		B14800000000000000000004 /* RecordingPlayerControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingPlayerControls.swift; sourceTree = "<group>"; };
+		A43100000000000000000002 /* AppKitMainThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKitMainThread.swift; sourceTree = "<group>"; };
 		A0D10E000000000000000002 /* AudioEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioEnhancer.swift; sourceTree = "<group>"; };
 		A0D10E000000000000000004 /* LiveAudioSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAudioSession.swift; sourceTree = "<group>"; };
 		A0D10E000000000000000006 /* VoiceIsolator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceIsolator.swift; sourceTree = "<group>"; };
@@ -512,6 +514,7 @@
 				C4A7E0000000000000000002 /* RecordingsWatchProgressModel.swift */,
 				B14800000000000000000002 /* RecordingPlayerController.swift */,
 				B14800000000000000000004 /* RecordingPlayerControls.swift */,
+				A43100000000000000000002 /* AppKitMainThread.swift */,
 				A0D10E000000000000000002 /* AudioEnhancer.swift */,
 				A0D10E000000000000000004 /* LiveAudioSession.swift */,
 				A0D10E000000000000000006 /* VoiceIsolator.swift */,
@@ -754,6 +757,7 @@
 				C4A7E0000000000000000001 /* RecordingsWatchProgressModel.swift in Sources */,
 				B14800000000000000000001 /* RecordingPlayerController.swift in Sources */,
 				B14800000000000000000003 /* RecordingPlayerControls.swift in Sources */,
+				A43100000000000000000001 /* AppKitMainThread.swift in Sources */,
 				A0D10E000000000000000001 /* AudioEnhancer.swift in Sources */,
 				A0D10E000000000000000003 /* LiveAudioSession.swift in Sources */,
 				A0D10E000000000000000005 /* VoiceIsolator.swift in Sources */,

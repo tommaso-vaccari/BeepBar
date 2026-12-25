@@ -9,6 +9,8 @@ import SwiftUI
 @testable import BeepbarCore
 @testable import BeepbarApp
 @testable import BeepbarEngine
+import enum BeepbarApp.LiveAudioFailure
+import class BeepbarApp.LiveAudioSession
 
 /// A Recman browser that answers from a script. An operation can be held at a gate, so a test can
 /// act while it is in flight (turn the feature off, close the window) and then let the answer

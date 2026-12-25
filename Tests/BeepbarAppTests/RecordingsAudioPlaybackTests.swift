@@ -3,6 +3,7 @@ import Foundation
 import Testing
 @testable import BeepbarApp
 @testable import BeepbarEngine
+import enum BeepbarApp.LiveAudioFailure
 
 /// The Mac's enhanced audio pipeline (player code, #488) against a scripted engine: it answers Play and failure
 /// reports with the playback snapshots the real engine would publish, so no archive, Webex or clock is involved.

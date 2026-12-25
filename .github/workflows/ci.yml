@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 jobs:
-  # TEMPORARY (#431): clean-build warnings, SIL of the candidate patterns, executor checks in the objects.
+  # TEMPORARY (#431): clean builds with zero warnings, and no executor check where the callbacks run.
   warnings-probe:
     name: Warnings probe
     if: github.event_name == 'workflow_dispatch'
@@ -26,29 +26,25 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
-      - name: Release app warnings
+      - name: Executor checks of the helper in a debug build (the assert included)
+        shell: bash
+        run: |
+          xcrun swiftc -swift-version 6 -Onone -sdk "$(xcrun --show-sdk-path)" -target arm64-apple-macos14.0 -module-name Probe -parse-as-library -emit-assembly Sources/BeepbarApp/AppKitMainThread.swift -o helper.s
+          echo "isMainThread calls: $(grep -c 'isMainThread' helper.s)"
+          echo "executor checks: $(grep -cE 'isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor|checkIsolated' helper.s || true)"
+      - name: Clean SwiftPM build
+        shell: bash
+        run: bash scripts/ci-local.sh build
+      - name: Release app, warnings and executor checks
         shell: bash
         run: |
           xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO > xcode.log 2>&1 || { tail -80 xcode.log; exit 1; }
-          echo "=== warnings"
-          { grep -a 'warning:' xcode.log || true; } | sed "s|$PWD/||" | LC_ALL=C sort | uniq -c
-      # The check is what crashed after a wake (#30, #241): list every function of the app that has one.
-      - name: Executor checks in the app binary
-        shell: bash
-        run: |
+          bash scripts/check-warnings.sh xcode.log
           app=build/Release/Beepbar.app/Contents/MacOS/Beepbar
           echo "symbols: $(nm "$app" | wc -l)"
           xcrun otool -tvV "$app" | awk '/^[^ \t0-9].*:$/{f=$0} /swift_task_isCurrentExecutor|checkExpectedExecutor|reportUnexpectedExecutor|checkIsolated/{print f}' | xcrun swift-demangle | LC_ALL=C sort | uniq -c > checks.txt
           wc -l checks.txt
           cat checks.txt
-      - name: Upload the logs
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: warnings-probe
-          path: |
-            xcode.log
-            checks.txt
 
   # Job-level path filter (not `on.paths`): a workflow skipped by `on.paths` never reports its
   # checks, so a required check would stay pending forever; a job skipped by `if` counts as passed.

@@ -178,6 +178,27 @@ struct EngineAccountTests {
         #expect(recorder.recorded.map(\.event) == [.settings, .account])
     }
 
+    /// "Allow agents" is a setting of the installation: another account finds it as it was left (#594).
+    @Test func agentAccessStaysOnForTheNextAccount() async {
+        let fakes = FakePlatform()
+        fakes.validator.answer("A", .success(FakeAccountValidator.info(userID: 1)))
+        fakes.validator.answer("B", .success(FakeAccountValidator.info(userID: 2)))
+        let recorder = EventRecorder()
+        let engine = makeEngine(fakes, recorder)
+        _ = engine.submit(.completeLogin(callbackURL: callback("A"), cookies: []))
+        await recorder.waitForGeneration(2)
+        _ = engine.submit(.updateSettings([.agentAccess(true)]))
+        await recorder.waitForGeneration(3)
+        _ = engine.submit(.signOut)
+        await recorder.waitForGeneration(4)
+        #expect(engine.snapshot().account.state == .notConnected && engine.snapshot().settings.agentAccess)
+        _ = engine.submit(.completeLogin(callbackURL: callback("B"), cookies: []))
+        await recorder.waitForGeneration(6)
+        #expect(engine.snapshot().account.userID == 2)
+        #expect(engine.snapshot().settings.agentAccess)
+        #expect(fakes.settings.value(EngineSettings.Key.agentAccess) == .bool(true))
+    }
+
     @Test func signOutFailureKeepsTheAccountConnected() async {
         let fakes = FakePlatform(token: "a-token")
         fakes.credentials.failDeletes(true)

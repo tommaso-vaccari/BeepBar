@@ -185,10 +185,11 @@ struct TerminalAPITests {
         browser.listResults[key.courseCode] = .success([archive])
         await controller.completeLoginForTesting(moodleLoginCallback(token: fixture.token),
             polimiCookies: [FakeRecmanBrowser.cookie("SSO_LOGIN")])
-        controller.recordings.refresh([key], selected: nil, showing: false)
-        for _ in 0..<100_000 where controller.recordings.listing(for: key)?.recordings == nil {
+        // The view model asks for lists only while a page is on screen.
+        controller.recordings.pageAppeared()
+        for _ in 0..<5_000 where controller.recordings.listing(for: key)?.recordings == nil {
+            controller.recordings.refresh([key], selected: nil, showing: false)
             await controller.recordings.engine.settleRecordings()
-            await Task.yield()
         }
         let calls = browser.listCalls
 

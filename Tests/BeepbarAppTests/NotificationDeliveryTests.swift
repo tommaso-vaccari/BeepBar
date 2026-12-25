@@ -73,7 +73,9 @@ import os
         defer { h.remove() }
         let engine = h.controller.engineHostForTesting
         let asked = OSAllocatedUnfairLock(initialState: false)
-        h.center.beforeAnswering {
+        h.center.beforeAnswering { [controller = h.controller] in
+            // The engine refuses a sign-out while the run that queued the notice is still active.
+            await controller.waitForSyncForTesting()
             asked.withLock { $0 = true }
             _ = engine.submit(.signOut)
             await engine.settle()

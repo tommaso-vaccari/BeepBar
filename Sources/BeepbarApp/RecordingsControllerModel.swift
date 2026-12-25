@@ -222,7 +222,9 @@ struct OpeningProblem: Equatable {
         if previous.isEnabled, !next.isEnabled, watchSummaries == next.summaries { onWatchSummaryChange?(next.summaries) }
         if watchSummaries != next.summaries {
             watchSummaries = next.summaries
-            onWatchSummaryChange?(next.summaries)
+            // An account that just arrived has no numbers in the engine yet: the menu keeps those it read from
+            // disk for it (`siteInfo`). Empty is a reset only within one account.
+            if !next.summaries.isEmpty || previous.ownerUserID == next.ownerUserID { onWatchSummaryChange?(next.summaries) }
         }
         applyPlayback(next, previous: previous)
     }

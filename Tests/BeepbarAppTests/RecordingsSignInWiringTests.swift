@@ -33,7 +33,7 @@ struct WebBeepLoginSessionHandoverTests {
     /// sign-in. Mutation: drop the delivery in `completeLogin`.
     @Test func aValidatedLoginHandsOverItsCookies() async throws {
         defer { try? FileManager.default.removeItem(at: root) }
-        let token = MoodleRecordingProtocol.register(courses: [(1, "Course")], userID: 7)
+        let token = MoodleRecordingProtocol.register(courses: [(1, "058167 - ANALISI 2 [2026-27]")], userID: 7)
         let browser = FakeRecmanBrowser()
         browser.listResults[course.courseCode] = .success([])
         let controller = makeController(token: token, browser: browser)
@@ -41,8 +41,8 @@ struct WebBeepLoginSessionHandoverTests {
         controller.recordings.pageAppeared()
         await controller.settleCoursesForTesting()
         for _ in 0..<10_000 where browser.openedWith.isEmpty {
+            controller.recordings.refresh([course], selected: course)
             await controller.recordings.engine.settleRecordings()
-            await Task.yield()
         }
         #expect(browser.openedWith == [["SSO_LOGIN"]])
         #expect(!browser.calls.contains("signIn"))

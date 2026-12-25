@@ -207,7 +207,10 @@ struct MaterialExporterTests {
 
         let mark = try #require(originMark(of: file))
 #if os(macOS)
-        #expect(mark.contains("BeepBar"))
+        // `flags;time;agent;uuid`. The flags are what make Gatekeeper ask; the agent name is BeepBar's
+        // request and macOS may leave it empty (27.3 does for this test process), so it is not asserted.
+        let fields = mark.split(separator: ";", omittingEmptySubsequences: false)
+        #expect(fields.count == 4 && UInt16(fields.first ?? "", radix: 16).map { $0 != 0 } == true, "\(mark)")
 #else
         #expect(mark == "[ZoneTransfer]\r\nZoneId=3\r\n")
 #endif

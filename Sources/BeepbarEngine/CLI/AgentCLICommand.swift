@@ -43,6 +43,8 @@ enum AgentCLICommand: Equatable {
     case listConflicts(AgentCLIPaging)
     /// Keep-both is the only way an agent can settle a conflict, so it is not a value here.
     case keepBoth(conflict: UUID, dryRun: Bool)
+    /// The lectures BeepBar has in memory, of one course or of all.
+    case listRecordings(courseID: Int64?, AgentCLIPaging)
     /// `id` as a listing gives it; `at` in seconds, nil to resume where the user stopped.
     case playRecording(id: String, at: Int?)
 
@@ -54,6 +56,9 @@ enum AgentCLICommand: Equatable {
     static let maximumSearchOffset = 100_000
     static let defaultConflictLimit = 50
     static let maximumConflictLimit = 200
+    /// Those of the Mac's own `recordings`.
+    static let defaultRecordingLimit = 50
+    static let maximumRecordingLimit = 200
     /// A day: longer than any lecture.
     static let maximumStartPosition = 86_400
 
@@ -216,9 +221,23 @@ enum AgentCLICommand: Equatable {
         }
     }
 
-    /// `play ID [--at SECONDS]`.
+    /// `[--course ID] [--offset N] [--limit N]`, or `play ID [--at SECONDS]`.
     private static func recordings(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        guard rest.popFirst() == "play" else { throw AgentCLIError.invalidArguments }
+        guard rest.first == "play" else {
+            var courseID: Int64?
+            var offset: Int?
+            var limit: Int?
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--course" where courseID == nil: courseID = try positiveID(rest.popFirst())
+                case "--offset" where offset == nil: offset = try number(rest.popFirst(), in: 0...maximumSearchOffset)
+                case "--limit" where limit == nil: limit = try number(rest.popFirst(), in: 1...maximumRecordingLimit)
+                default: throw AgentCLIError.invalidArguments
+                }
+            }
+            return .listRecordings(courseID: courseID, AgentCLIPaging(offset: offset ?? 0, limit: limit ?? defaultRecordingLimit))
+        }
+        rest.removeFirst()
         var id: String?
         var at: Int?
         while let argument = rest.popFirst() {

@@ -283,13 +283,18 @@ package enum EngineFactory {
         let engine = BeepbarEngine(config: config, platform: environment.platform(leasedBy: lease, pages: pages))
         let gate = EngineObserverGate()
         let enrolment = HostedEnrolment()
+        let player = engine.agentPlayer { gate.askForPlayer() }
         // It holds the leased settings, so the slot stays claimed while a command still runs.
         let cli = AgentCLI(
             engine: engine, database: environment.database,
             downloadsFolder: downloads,
             logFile: logFile, moodle: environment.agentMoodle, downloader: environment.agentDownloader,
             confirmationsChanged: { enrolment.refresh() }, openPage: { await enrolment.openPage($0) },
-            canConfirm: { enrolment.isAttached }, enrolment: environment.agentEnrolment)
+            canConfirm: { enrolment.isAttached }, enrolment: environment.agentEnrolment,
+            player: { id, at, accountEpoch in
+                guard gate.hasObserver else { throw AgentCLIError.playerUnavailable }
+                return try await player(id, at, accountEpoch)
+            })
         enrolment.serve(cli)
         // Weak: the CLI holds the leased settings, which must not live as long as the engine's observer.
         let forward = forwarding(to: gate) { [weak cli] in Task { await cli?.accountChanged() } }

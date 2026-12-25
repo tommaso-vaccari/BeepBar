@@ -32,6 +32,15 @@ private func makeWorld() -> World {
     world.openConflicts = [AgentCLIConflict(id: conflictUUID, courseID: 1, path: "C/a.pdf", detectedAt: Date(timeIntervalSince1970: 0))]
     world.keepBothAnswer = .success(KeepBothResult(outcome: .kept(copies: [try! RelativePath("C/a (1).pdf")]), path: "C/a.pdf"))
     world.player = { _, _, _ in AgentCLIPlayedRecording(lessonID: "2026:058167:a", courseID: 1, title: "Lezione") }
+    var courses = CoursesSnapshot()
+    courses.courses = [1, 2].map { CourseSnapshot(id: $0, shortName: "", displayName: "", folder: "", isEnabled: true, isVisible: true, startDate: nil, endDate: nil, imageURL: nil) }
+    courses.freshness = .current
+    let archive = EngineRecordingsTests.key
+    var recordings = RecordingsSnapshot()
+    (recordings.isEnabled, recordings.ownerUserID, recordings.keys) = (true, 1, [1: archive])
+    recordings.listings[archive] = CourseRecordings(recordings: [EngineRecordingsTests.lecture("a")], updatedAt: world.clock.now())
+    recordings.progress[EngineRecordingsTests.identity("a")] = RecordingWatchEntry(furthest: 0.5)
+    world.recordings = (courses, recordings)
     let clock = world.clock
     world.enrolmentHost = AgentCLIEnrolmentHost(
         api: { _ in Scripted() }, sleep: { try await clock.sleep(until: $0) }, confirmationsChanged: {}, enrolled: {}, openPage: { _ in true })
@@ -56,7 +65,7 @@ private func fileRow(_ name: String, id: String, ambiguous: Bool = false) -> Str
 
 /// One per case of `AgentCLICommand`.
 private enum Command: CaseIterable {
-    case searchCourses, courseInfo, enrol, leaveCourse, joinedCourses, selectCourse, materials, download, operations, listConflicts, keepBoth, playRecording, settings, setSetting, sync, cancelSync, status, runs
+    case searchCourses, courseInfo, enrol, leaveCourse, joinedCourses, selectCourse, materials, download, operations, listConflicts, keepBoth, listRecordings, playRecording, settings, setSetting, sync, cancelSync, status, runs
 
     init(_ command: AgentCLICommand) {
         switch command {
@@ -77,6 +86,7 @@ private enum Command: CaseIterable {
         case .settings: self = .settings
         case .setSetting: self = .setSetting
         case .keepBoth: self = .keepBoth
+        case .listRecordings: self = .listRecordings
         case .playRecording: self = .playRecording
         }
     }
@@ -125,6 +135,9 @@ private enum Command: CaseIterable {
         case .keepBoth:
             (["conflicts", "resolve", conflictID, "--keep-both"],
              #"{"alsoClosed":[],"changed":true,"copies":["C/a (1).pdf"],"id":"\#(conflictID)","path":"C/a.pdf","schemaVersion":1}"#)
+        case .listRecordings:
+            (["recordings"],
+             #"{"courseListAvailable":true,"items":[{"completed":false,"courseId":"1","duration":"1h 30m","freshness":"current","id":"a","kind":"Lezione","lessonId":"2026:058167:a","progress":0.5,"recordedAt":"2026-09-22T14:13:20Z","source":"archive","title":"Lezione a","updatedAt":"2001-01-01T00:00:00Z"}],"listingCoverage":[{"courseId":"1","freshness":"current","updatedAt":"2001-01-01T00:00:00Z"}],"nextOffset":null,"schemaVersion":1,"total":1,"unavailableCourseIds":["2"]}"#)
         case .playRecording:
             (["recordings", "play", "a", "--at", "90"],
              #"{"courseId":"1","lessonId":"2026:058167:a","outcome":"opening","schemaVersion":1,"startAt":90,"title":"Lezione"}"#)

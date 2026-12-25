@@ -49,9 +49,7 @@ public class RealCoreTests
         var home = Directory.CreateTempSubdirectory("beepbar-agents-");
         try
         {
-            string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = Path.Combine(home.FullName, "data"), logDir = Path.Combine(home.FullName, "logs"), language = "it", channel = "beta" });
-            using var engine = Engine.Create(new BeepbarNative(), new PoolDispatcher(), TimeProvider.System, config, out int created);
-            Assert.True(engine is not null, $"status {created}");
+            using var engine = Start(home);
             var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             engine.EventReceived += _ => { if (Allowed()) changed.TrySetResult(); };
             Assert.False(Allowed());
@@ -62,7 +60,7 @@ public class RealCoreTests
 
             bool Allowed() => engine.Read<SettingsModel>(0, out var settings) == Status.Ok && settings!.AgentAccess;
         }
-        finally { home.Delete(true); }
+        finally { Remove(home); }
     }
 
     /// <summary>The exports of the enrolment question and of the folder of the agents' downloads exist and take what the app sends.</summary>
@@ -72,9 +70,7 @@ public class RealCoreTests
         var home = Directory.CreateTempSubdirectory("beepbar-agents-");
         try
         {
-            string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = Path.Combine(home.FullName, "data"), logDir = Path.Combine(home.FullName, "logs"), language = "it", channel = "beta" });
-            using var engine = Engine.Create(new BeepbarNative(), new PoolDispatcher(), TimeProvider.System, config, out int created);
-            Assert.True(engine is not null, $"status {created}");
+            using var engine = Start(home);
             string chosen = Path.Combine(home.FullName, "Agenti è"), usual = Folder();
             var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             engine.EventReceived += _ => { if (Folder() == chosen) changed.TrySetResult(); };
@@ -91,7 +87,30 @@ public class RealCoreTests
 
             string Folder() => engine.Read<SettingsModel>(0, out var settings) == Status.Ok ? settings!.AgentDownloadsDir : "";
         }
-        finally { home.Delete(true); }
+        finally { Remove(home); }
+    }
+
+    // beepbar_engine_destroy does not wait for the last work: for a moment the database is still open and a new engine
+    // is refused with E_BUSY. The C ABI has no signal for the end of it, so both helpers try again.
+    private static readonly TimeSpan ReleaseLimit = TimeSpan.FromSeconds(30);
+
+    private static Engine Start(DirectoryInfo home)
+    {
+        string config = JsonSerializer.Serialize(new { schemaVersion = 1, appDataDir = Path.Combine(home.FullName, "data"), logDir = Path.Combine(home.FullName, "logs"), language = "it", channel = "beta" });
+        Engine? engine = null;
+        int status = Status.Busy;
+        SpinWait.SpinUntil(() => (engine = Engine.Create(new BeepbarNative(), new PoolDispatcher(), TimeProvider.System, config, out status)) is not null || status != Status.Busy, ReleaseLimit);
+        Assert.True(engine is not null, $"status {status}");
+        return engine;
+    }
+
+    private static void Remove(DirectoryInfo home)
+    {
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            try { home.Delete(true); return true; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        }, ReleaseLimit), $"{home.FullName} is still in use");
     }
 
     /// <summary>The Core refuses a read from inside its callback.</summary>

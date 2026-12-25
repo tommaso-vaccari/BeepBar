@@ -128,6 +128,8 @@ public struct AgentCLIDependencies: Sendable {
     /// The courses joined through the CLI, as the CLI itself wrote them.
     public var loadJoined: @Sendable () -> Data?
     public var saveJoined: @Sendable (Data) -> Void
+    /// The courses and the recordings as the engine last published them.
+    public var recordings: @Sendable () -> (courses: CoursesSnapshot, recordings: RecordingsSnapshot)?
     /// `nil`: the host has no player to open.
     public var player: AgentCLIPlayer?
 
@@ -153,6 +155,7 @@ public struct AgentCLIDependencies: Sendable {
         enrolmentHost: AgentCLIEnrolmentHost?,
         loadJoined: @escaping @Sendable () -> Data? = { nil },
         saveJoined: @escaping @Sendable (Data) -> Void = { _ in },
+        recordings: @escaping @Sendable () -> (courses: CoursesSnapshot, recordings: RecordingsSnapshot)? = { nil },
         player: AgentCLIPlayer? = nil
     ) {
         self.context = context
@@ -176,6 +179,7 @@ public struct AgentCLIDependencies: Sendable {
         registeredHost = enrolmentHost
         self.loadJoined = loadJoined
         self.saveJoined = saveJoined
+        self.recordings = recordings
         self.player = player
     }
 }
@@ -316,6 +320,7 @@ public actor AgentCLI {
             case .setSetting(let setting, let value, let dryRun):
                 response = try await setSetting(setting, to: value, dryRun: dryRun, in: current)
             case .listConflicts(let paging): response = try await conflictList(paging, in: current)
+            case .listRecordings(let courseID, let paging): response = try recordingList(courseID: courseID, paging)
             case .playRecording(let id, let at): response = try await play(id, at: at, in: current)
             case .keepBoth(let id, let dryRun): response = try await keepBoth(id, dryRun: dryRun, in: current)
             case .enrol(let id, let dryRun): response = try await enrol(id, dryRun: dryRun, in: current)

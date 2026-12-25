@@ -297,12 +297,25 @@ internal sealed partial class AppHost
         SetForegroundWindow(WindowNative.GetWindowHandle(window));
     }
 
-    /// <summary>The user is in a terminal, and Windows may leave the focus there: the window comes above it all the same.</summary>
     private void AskToEnrol()
     {
         if (_quitting || _enrolment.Dialog is null) return; // while quitting it would start BeepBar again
         OpenWindow();
         Shell?.EndTour(back: true); // the question would wait behind it
+        RaiseWindow();
+    }
+
+    /// <summary>An agent's <c>recordings play</c> (#595).</summary>
+    private void ShowAskedLecture()
+    {
+        if (_quitting) return;
+        OpenWindow(null, () => { if (_lecture?.TakeAsked() is { } page) _shell!.Go(page); });
+        RaiseWindow();
+    }
+
+    /// <summary>The user is in a terminal, and Windows may leave the focus there: the window comes above it all the same.</summary>
+    private void RaiseWindow()
+    {
         if (Current?.AppWindow.Presenter is not OverlappedPresenter presenter) return;
         presenter.IsAlwaysOnTop = true;
         presenter.IsAlwaysOnTop = false;
@@ -769,6 +782,7 @@ internal sealed partial class AppHost
         host.Published += kind => { if (kind is EngineEventKind.Recordings or EngineEventKind.Account) SignInToPolimi(); };
         host.Published += kind => _watchlist?.Published(kind);
         host.Published += kind => _lecture?.Published(kind);
+        host.Published += kind => { if (kind == EngineEventKind.PlayerAsked) ShowAskedLecture(); };
         host.Published += kind => _news?.Published(kind);
         host.Published += kind => _course?.Published(kind);
         host.Published += kind => _menus?.Published(kind);

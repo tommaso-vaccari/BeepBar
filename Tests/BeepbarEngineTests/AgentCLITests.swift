@@ -85,6 +85,7 @@ final class World: @unchecked Sendable {
     var settingChanges: [String] = []
     var enrolmentHost: AgentCLIEnrolmentHost?
     var player: AgentCLIPlayer?
+    var recordings: (courses: CoursesSnapshot, recordings: RecordingsSnapshot)?
     var openConflicts: [AgentCLIConflict] = []
     /// What the engine answers to `conflicts resolve`.
     var keepBothAnswer: Result<KeepBothResult, AgentCLIError> = .success(KeepBothResult(outcome: .kept(copies: [])))
@@ -169,7 +170,8 @@ final class World: @unchecked Sendable {
                 self.duringKeepBoth?()
                 return try answer.get()
             },
-            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 }, player: player))
+            enrolmentHost: enrolmentHost, loadJoined: { self.joinedRecords }, saveJoined: { self.joinedRecords = $0 },
+            recordings: { self.recordings }, player: player))
     }
 }
 
@@ -202,13 +204,33 @@ struct AgentCLITests {
         #expect(world.moodle.calls.isEmpty)
     }
 
+    /// Before Moodle has given the list of the courses, an unknown course is a gap and not an error.
+    @Test func recordingsOfACourseNotKnownYetAreUnavailable() async throws {
+        let world = World()
+        #expect(try cliCode(await world.makeCLI().execute(["recordings"])) == "not_ready")
+        var recordings = RecordingsSnapshot()
+        world.recordings = (CoursesSnapshot(), recordings)
+        #expect(try cliCode(await world.makeCLI().execute(["recordings"])) == "recordings_off")
+        recordings.isEnabled = true
+        world.recordings = (CoursesSnapshot(), recordings)
+        #expect(try cliCode(await world.makeCLI().execute(["recordings"])) == "not_ready")
+        recordings.ownerUserID = 1
+        world.recordings = (CoursesSnapshot(), recordings)
+        let document = try cliObject(await world.makeCLI().execute(["recordings", "--course", "7"]))
+        #expect(document["unavailableCourseIds"] as? [String] == ["7"] && document["courseListAvailable"] as? Bool == false)
+        #expect(document["total"] as? Int == 0)
+    }
+
     @Test func recordingsPlayNeedsAHostWithAPlayer() async throws {
+        #expect(try AgentCLICommand(["recordings", "--json"]) == .listRecordings(courseID: nil, .init(offset: 0, limit: 50)))
+        #expect(try AgentCLICommand(["recordings", "--limit", "200", "--course", "3", "--offset", "7"]) == .listRecordings(courseID: 3, .init(offset: 7, limit: 200)))
         #expect(try AgentCLICommand(["recordings", "play", "a"]) == .playRecording(id: "a", at: nil))
         #expect(try AgentCLICommand(["recordings", "play", "--at", "90", "a"]) == .playRecording(id: "a", at: 90))
         for arguments in [
-            ["recordings"], ["recordings", "play"], ["recordings", "play", "a", "b"], ["recordings", "play", "a", "--at"],
+            ["recordings", "play"], ["recordings", "play", "a", "b"], ["recordings", "play", "a", "--at"],
             ["recordings", "play", "a", "--at", "-1"], ["recordings", "play", "a", "--at", "86401"],
             ["recordings", "play", "a", "--at", "1", "--at", "1"], ["recordings", "play", ""], ["recordings", "stop", "a"],
+            ["recordings", "--course", "0"], ["recordings", "--course", "1", "--course", "2"], ["recordings", "--limit", "201"], ["recordings", "--offset", "-1"],
         ] {
             #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
         }

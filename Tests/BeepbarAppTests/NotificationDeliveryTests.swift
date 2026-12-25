@@ -74,6 +74,8 @@ import os
         let engine = h.controller.engineHostForTesting
         let asked = OSAllocatedUnfairLock(initialState: false)
         h.center.beforeAnswering { [controller = h.controller] in
+            // Not the read a run makes as it starts, with nothing queued yet: only the delivery's.
+            guard !engine.engine.snapshot().notifications.items.isEmpty, !asked.withLock({ $0 }) else { return }
             // The engine refuses a sign-out while the run that queued the notice is still active.
             await controller.waitForSyncForTesting()
             asked.withLock { $0 = true }
@@ -194,13 +196,10 @@ private final class GatedCenter: NotificationCenterClient, @unchecked Sendable {
     func release() { gate.continuation.yield() }
     func waitForSend() async { for await _ in started.stream { return } }
 
-    /// Run once, during the next permission read.
+    /// Run during every permission read.
     func beforeAnswering(_ body: @escaping @MainActor @Sendable () async -> Void) { state.withLock { $0.beforeAnswering = body } }
     func authorization() async -> NotificationAuthorization {
-        let body = state.withLock { state in
-            defer { state.beforeAnswering = nil }
-            return state.beforeAnswering
-        }
+        let body = state.withLock { $0.beforeAnswering }
         await body?()
         return .allowed
     }

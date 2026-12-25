@@ -157,7 +157,12 @@ extension BeepbarEngine {
         if let last = recordingsRuntime.lastOwner, last != owner {
             // The newcomer's own cookies are not part of what goes: that was not a sign-out of theirs.
             let kept = recordingsRuntime.candidate
+            // Nor are counts already saved under the newcomer's name (4.0.x removed another owner's only).
+            var counts = platform.settings.value(RecordingsKey.summaries)
+            if case .data(let data)? = counts,
+               (try? PropertyListDecoder().decode(StoredWatchSummaries.self, from: data))?.owner != owner { counts = nil }
             forgetRecordings(owner: last)
+            if let counts { platform.settings.set(counts, for: RecordingsKey.summaries) }
             if var kept, kept.owner == owner, let vault = recordingsVault() {
                 kept.epoch = vault.epoch
                 recordingsRuntime.candidate = kept

@@ -712,7 +712,7 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     nonisolated func containsControl(x: CGFloat, top: CGFloat) -> Bool {
         if menuOpen { return true }
         guard !controlFrames.isEmpty else {
-            return Self.containsControl(x: x, top: top, width: bounds.width, height: bounds.height, menuOpen: false)
+            return Self.containsControl(x: x, top: top, width: onMainThread.bounds.width, height: onMainThread.bounds.height, menuOpen: false)
         }
         return controlFrames.contains { $0.insetBy(dx: -Self.hitSlop, dy: -Self.hitSlop).contains(CGPoint(x: x, y: top)) }
     }
@@ -721,16 +721,19 @@ final class LectureFullscreenOverlay: NSHostingView<AnyView> {
     /// The fullscreen window may not be key right after the transition (observed in a synthetic
     /// run); the first click on a control must act, not just focus the window.
     nonisolated override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    nonisolated static var appKitSuperclass: AnyClass { NSHostingView<AnyView>.self }
+
+    // AppKit callback: no isolation or executor check (#30, #241), see AppKitMainThread.swift.
     nonisolated override func hitTest(_ point: NSPoint) -> NSView? {
         guard !chromeHidden else { return nil }
-        let local = convert(point, from: superview)
-        let top = isFlipped ? local.y : bounds.height - local.y
+        let local = onMainThread.convert(point, from: onMainThread.superview)
+        let top = onMainThread.isFlipped ? local.y : onMainThread.bounds.height - local.y
         guard containsControl(x: local.x, top: top) else { return nil }
         // The overlay itself, not SwiftUI's inner hit view: AppKit asks the view under the pointer
         // `acceptsFirstMouse`, and an inner view says no, so the first click after the Space
         // transition only focused the window and the controls looked dead (#335 bug 14). The
         // hosting view routes the event to the SwiftUI control either way.
-        return super.hitTest(point) == nil ? nil : self
+        return AppKitSuper.hitTest(self, point, superclass: Self.appKitSuperclass) == nil ? nil : self
     }
 
     /// Wires the idle timer to the player window's activity and the presentation's state.

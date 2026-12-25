@@ -520,16 +520,18 @@ final class LectureInlineEvents: @unchecked Sendable {
     }
     deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
 
+    // Runs inside AppKit's event monitor: AppKit state is read through AppKitMainThread.swift,
+    // never `@MainActor` or `assumeIsolated` here (crash after wake, #30, #241).
     func handle(_ event: NSEvent) -> NSEvent? {
-        guard let host, let window = host.window, window.isVisible,
-              event.windowNumber == window.windowNumber, !host.isHiddenOrHasHiddenAncestor else { return event }
+        guard let host, let window = host.onMainThread.window, window.onMainThread.isVisible,
+              event.windowNumber == window.onMainThread.windowNumber, !host.onMainThread.isHiddenOrHasHiddenAncestor else { return event }
         if event.type == .keyDown, event.keyCode == 53, controlsOpen, let dismissControls {
             Task { @MainActor in dismissControls() }
             return nil
         }
         if isLectureFullscreen {
             if let fullscreenActivity { Task { @MainActor in fullscreenActivity() } }
-            if event.type == .keyDown, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
+            if event.type == .keyDown, !(window.onMainThread.firstResponder is NSTextView), window.onMainThread.attachedSheet == nil,
                let fullscreenToggle,
                (!controlsOpen && RecordingPlayerWindow.isFullScreenEscape(event, fullScreen: true)) || RecordingPlayerPolicy.keyDecision(for: event)?.shortcut == .toggleFullScreen {
                 let dismiss = dismissControls
@@ -537,22 +539,23 @@ final class LectureInlineEvents: @unchecked Sendable {
                 return nil
             }
         }
-        guard !host.subviews.isEmpty else { return event }
+        guard !host.onMainThread.subviews.isEmpty else { return event }
         // Typing in search, sheets and text fields must retain normal editing shortcuts.
         if event.type == .keyDown {
-            guard !controlsOpen, !(window.firstResponder is NSTextView), window.attachedSheet == nil,
+            guard !controlsOpen, !(window.onMainThread.firstResponder is NSTextView), window.onMainThread.attachedSheet == nil,
                   let shortcut, let decision = RecordingPlayerPolicy.keyDecision(for: event) else { return event }
             if decision.perform { Task { @MainActor in shortcut(decision.shortcut) } }
             return nil
         }
         guard let pointer = PlayerPointerEvent(event), let zoom else { return event }
-        let local = host.convert(pointer.location, from: nil)
+        let local = host.onMainThread.convert(pointer.location, from: nil)
         // Custom controls float 12 pt above the bottom; gestures belong only to the slide.
-        let contentPoint = window.contentView?.convert(pointer.location, from: nil) ?? pointer.location
-        let topPoint = CGPoint(x: contentPoint.x, y: (window.contentView?.bounds.height ?? 0) - contentPoint.y)
+        let content = window.onMainThread.contentView
+        let contentPoint = content?.onMainThread.convert(pointer.location, from: nil) ?? pointer.location
+        let topPoint = CGPoint(x: contentPoint.x, y: (content?.onMainThread.bounds.height ?? 0) - contentPoint.y)
         let overControl = isLectureFullscreen && fullscreenControlFrames.contains { $0.contains(topPoint) }
-        let controlsHeight: CGFloat = !isLectureFullscreen && host.bounds.width < 524 ? 112 : 68
-        let overVideo = !controlsOpen && !overControl && host.visibleRect.contains(local) && local.y > controlsHeight
+        let controlsHeight: CGFloat = !isLectureFullscreen && host.onMainThread.bounds.width < 524 ? 112 : 68
+        let overVideo = !controlsOpen && !overControl && host.onMainThread.visibleRect.contains(local) && local.y > controlsHeight
         if case .take(let input) = gestures.handle(pointer, isZoomed: zoomed, isOverVideo: { overVideo }) {
             if let input { Task { @MainActor in zoom(input) } }
             return nil
@@ -660,13 +663,16 @@ final class LectureInlineHost: NSView {
         subviews.forEach { $0.removeFromSuperview() }
     }
 
+    nonisolated static var appKitSuperclass: AnyClass { NSView.self }
+
+    // AppKit callbacks: no isolation or executor check (#30, #241), see AppKitMainThread.swift.
     nonisolated override func layout() {
-        super.layout()
+        AppKitSuper.layout(self, superclass: Self.appKitSuperclass)
         Task { @MainActor [weak self] in self?.controller?.zoomGeometryChanged() }
     }
 
     nonisolated override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
+        AppKitSuper.viewDidMoveToWindow(self, superclass: Self.appKitSuperclass)
         Task { @MainActor [weak self] in
             guard let self, !self.isSuperseded, self.window != nil else { return }
             self.updateMouseWindow()

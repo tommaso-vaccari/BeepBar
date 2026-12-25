@@ -46,7 +46,7 @@ For a transport error or wait timeout after a request was sent, check `status` b
 
 # Agent commands
 
-The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
+The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. The switch belongs to this installation of BeepBar, not to the account: once on, it stays on after signing out and for another account that signs in. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
 
 **Shared names.** Where both sets have a command of the same name, the commands of the first table win: whatever their grammar accepts (`status`, `sync [--wait]`, `runs [RUN_ID]`, `courses [COURSE_ID]`, `conflicts [CONFLICT_ID]`, `recordings [--course COURSE_ID]`) answers exactly as documented above, with agents allowed or not, and is not counted in the agent limits below. Everything else goes to the engine: `courses search|info|enrol|leave|joined|enable|disable`, `conflicts list|resolve`, `recordings play`, `sync --course`, `sync cancel`, `materials`, `download`, `operations` and `settings`. The `status`, `runs` and `recordings` listing of the engine's set are therefore not reachable on the Mac.
 
@@ -59,7 +59,7 @@ Downloads go to `~/Downloads/BeepBar` unless another folder is chosen in Setting
 | `courses enrol COURSE_ID [--dry-run]` | Asks the user, in BeepBar, to confirm. Answers `awaiting_confirmation` and an `operationId`. `enrolment_unavailable` where the app cannot ask. See [Enrolling and leaving](#enrolling-and-leaving). |
 | `courses leave COURSE_ID [--dry-run]` | Opens in the browser the page where the user leaves the course. BeepBar never unenrols: `changed` is always `false`, `state` is `page_opened`, `url` is the page. |
 | `courses joined` | Courses enrolled through the CLI, newest first: `courseId`, `joinedAt`, `url`, `enrolled` (false once left) and `name` while enrolled. The last 200, per site and user. |
-| `courses enable COURSE_ID [--dry-run]`, `courses disable COURSE_ID [--dry-run]` | Selects or deselects a course for sync, by the rules of the menu. Disabling keeps the local files. |
+| `courses enable COURSE_ID [--dry-run]`, `courses disable COURSE_ID [--dry-run]` | Selects or deselects a course for sync, by the rules of the menu. Disabling keeps the local files. Unlike the menu, `disable` asks for no confirmation: nothing is deleted and `enable` undoes it (#386). |
 | `materials (--course ID... \| --all-enrolled) [--match TEXT]... [--ext EXT]... [--kind file\|link] [--since DATE] [--refresh] [--offset N] [--limit N]` | Files and links of enrolled courses, with `id`, `localPath` and `matchedIn`. |
 | `download ID... [--dry-run] [--wait]` | Downloads the listed files into the download folder, outside the sync. |
 | `operations [OPERATION_ID] [--wait]` | Downloads and enrolments of this run of the app. |

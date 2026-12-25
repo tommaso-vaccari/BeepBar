@@ -252,6 +252,36 @@ import Testing
         _ = controller
     }
 
+    // MARK: `recordings play` of the agent CLI (#603)
+
+    @Test func anAgentsPlayRaisesThePlayerItOpens() {
+        let controller = makeController()
+        ready()
+        // The engine has started looking the lecture up; no player exists yet.
+        playing(.opening)
+        controller.showAgentPlayback()
+        #expect(player.plays.isEmpty)
+
+        playing(.ready)
+        #expect(player.plays.count == 1 && player.raised == 1)
+
+        // A later stream of the same playback (a recovery) does not take the screen again.
+        playing(.ready, streamID: 2)
+        #expect(player.plays.count == 2 && player.raised == 1)
+    }
+
+    @Test func anAgentsPlayRaisesAPlayerAlreadyOpen() {
+        let controller = makeController()
+        ready()
+        controller.play(lecture)
+        playing(.ready)
+        #expect(player.raised == 0)
+
+        controller.showAgentPlayback()
+
+        #expect(player.raised == 1)
+    }
+
     // MARK: A click on a menu line
 
     @Test func aMenuPlayBringsTheOpenLectureForwardInsteadOfReplayingIt() {

@@ -8,6 +8,7 @@ Windows release workflow, which installs it, runs them all.
 import base64
 import importlib.util
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -291,6 +292,79 @@ class FeedMinimum(unittest.TestCase):
         # WinSparkle reads anything else as no minimum at all.
         for value in ("", "eleven", "10.", "10.0.22621\n"):
             self.assertIn("invalid Windows version", self.refusal("--download-base", "http://localhost", "--minimum-windows", value))
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class DevChannel(unittest.TestCase):
+    def test_versions_grow_with_the_run_number_fit_the_msi_and_stay_below_stable(self):
+        runs = [1, 2, 68, 65535, 65536, 65537, 254 * 65536 + 65535]
+        versions = [wr.numbers(wr.dev_version(run)) for run in runs]
+        self.assertEqual(versions, sorted(set(versions)))
+        for major, minor, patch in versions:
+            self.assertEqual(major, 0)
+            self.assertTrue(1 <= minor <= 255 and patch <= 65535)
+            self.assertGreater((major, minor, patch), (0, 0, 1))  # the upgrade smoke test's lower MSI
+        with self.assertRaises(SystemExit):
+            wr.dev_version(255 * 65536)
+
+    def test_a_dev_publication_only_touches_the_dev_feed(self):
+        self.assertEqual(wr.feed_targets("dev", "0.1.5", {}), ["windows-dev-feed"])
+        self.assertEqual(wr.feed_targets("dev", "0.1.10", {"windows-dev-feed": "0.1.9", "windows-feed": "4.1.0"}), ["windows-dev-feed"])
+
+    def test_a_stable_publication_also_reaches_the_testers(self):
+        self.assertEqual(wr.feed_targets("stable", "4.1.0", {"windows-dev-feed": "0.1.90"}), ["windows-feed", "windows-dev-feed"])
+
+    def test_no_feed_moves_down(self):
+        # A dev build must not take the testers back off a stable release, nor a re-run of an old run.
+        self.assertEqual(wr.feed_targets("dev", "0.1.91", {"windows-dev-feed": "4.1.0"}), [])
+        self.assertEqual(wr.feed_targets("dev", "0.1.8", {"windows-dev-feed": "0.1.9"}), [])
+        self.assertEqual(wr.feed_targets("stable", "4.1.0", {"windows-feed": "4.2.0", "windows-dev-feed": "4.1.0"}), [])
+
+    def test_reads_the_version_a_feed_offers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            feed = Path(tmp) / "appcast-windows.xml"
+            item = {"arch": "x64", "signature": "s", "length": 1, "url": "u", "installer_arguments": None}
+            feed.write_text(wr.appcast_xml("0.1.12", [item], "o/r", "now", notes="https://example.test/n"), encoding="utf-8")
+            self.assertEqual(wr.feed_version(feed), "0.1.12")
+            self.assertIn("<sparkle:releaseNotesLink>https://example.test/n<", feed.read_text(encoding="utf-8"))
+
+    def test_pruning_deletes_only_old_dev_releases(self):
+        tags = ["v4.0.2", "windows-v4.1.0", "windows-feed", "windows-dev-feed", "latest", "windows-dev-v4.1.0",
+                "windows-dev-v0.1.1-keep", *[f"windows-dev-v0.1.{n}" for n in (2, 3, 9, 10, 11, 12, 13)]]
+        releases = [{"id": i, "tag_name": tag, "draft": False} for i, tag in enumerate(tags)]
+        releases += [{"id": 100, "tag_name": "windows-dev-v0.1.4", "draft": True},
+                     {"id": 101, "tag_name": "windows-dev-v0.1.14", "draft": True},
+                     {"id": 102, "tag_name": "windows-v4.0.0", "draft": True}]
+        self.assertEqual(sorted(r["tag_name"] for r in wr.prunable(releases, "0.1.13")),
+                         ["windows-dev-v0.1.2", "windows-dev-v0.1.3", "windows-dev-v0.1.4"])
+
+    def test_the_app_and_the_release_check_agree_on_the_feeds(self):
+        repository = "tommaso-vaccari/BeepBar"
+        project = (ROOT / "windows/app/BeepBar.App/BeepBar.App.csproj").read_text(encoding="utf-8")
+        self.assertIn(f">{wr.feed_url(repository, 'stable')}<", project)
+        check = (ROOT / "scripts/windows/check-release-app.ps1").read_text(encoding="utf-8")
+        for name in wr.FEEDS.values():
+            self.assertIn(f"'{name}'", check)
+
+    def test_dev_tags_stay_out_of_the_stable_and_macos_lookups(self):
+        self.assertFalse(wr.TAG_PREFIXES["dev"].startswith((wr.TAG_PREFIXES["stable"], "v")))
+        self.assertFalse(wr.FEEDS["dev"].startswith(wr.TAG_PREFIXES["stable"]))
+
+    def test_dev_releases_are_never_tagged_on_the_dev_commit(self):
+        # GITHUB_TOKEN may not tag a commit whose workflows differ from the default branch's (#475).
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        self.assertIn('if [ "$CHANNEL" = dev ]; then TARGET=main; fi', text)
+        self.assertEqual(re.findall(r'--target "\$(\w+)"', text), ["TARGET", "TARGET"])
+        self.assertEqual(text.count("--target "), 2)
+
+    def test_a_push_to_dev_publishes_for_everything_the_installer_packages(self):
+        def push_paths(workflow):
+            text = (ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            block = text[text.index("\n  push:"):text.index("\n  workflow_dispatch:")]
+            return set(re.findall(r"^      - '([^']+)'$", block, re.M))
+        self.assertLessEqual(push_paths("windows-installer.yml"), push_paths("windows-release.yml"))
 
 
 if __name__ == "__main__":

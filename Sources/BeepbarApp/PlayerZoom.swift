@@ -364,8 +364,10 @@ enum PlayerVideoViews {
     /// layer tree lazily, so a view's player layer can exist before the parent lists it. A few
     /// hundred views and layers, and only when the cached view is gone.
     nonisolated static func videoHost(in playerView: NSView) -> NSView? {
-        if let layer = playerView.layer, holdsPlayerLayer(layer, owner: playerView) { return playerView }
-        for subview in playerView.subviews {
+        // Called inside AppKit's event callbacks: reads go through AppKitMainThread.swift, never
+        // `@MainActor` or `assumeIsolated` (crash after wake, #30, #241).
+        if let layer = playerView.onMainThread.layer, holdsPlayerLayer(layer, owner: playerView) { return playerView }
+        for subview in playerView.onMainThread.subviews {
             if let found = videoHost(in: subview) { return found }
         }
         return nil
@@ -386,10 +388,10 @@ enum PlayerVideoViews {
     /// its subviews exist). Without a video host only that holds, so on an AVKit whose layout
     /// this does not recognise the zoom stays off rather than stealing the controls' gestures.
     nonisolated static func isVideo(_ hit: NSView?, in playerView: NSView, videoHost: NSView?) -> Bool {
-        guard let hit, hit.isDescendant(of: playerView) else { return false }
+        guard let hit, hit.onMainThread.isDescendant(of: playerView) else { return false }
         if hit === playerView { return true }
         guard let videoHost else { return false }
-        return hit.isDescendant(of: videoHost) || videoHost.isDescendant(of: hit)
+        return hit.onMainThread.isDescendant(of: videoHost) || videoHost.onMainThread.isDescendant(of: hit)
     }
 
     /// The clip view of the scroll view `AVPlayerView` magnifies the video in (it builds one on

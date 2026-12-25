@@ -146,13 +146,14 @@ struct FileCredentialStoreTests {
     @Test func tokenAndExistingTokenAreExcludedFromBackups() throws {
         try with { directory, store in
             try store.save("synthetic-token")
-            var url = directory.appendingPathComponent("credential.token")
-            #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = false
-            try url.setResourceValues(values)
+            let url = directory.appendingPathComponent("credential.token")
+            // The attribute on disk, cleared with the system call: resource values can be stale, and a removal
+            // made through them can reach the disk late and undo what the store sets (macOS 27, under load).
+            let attribute = "com.apple.metadata:com_apple_backup_excludeItem"
+            #expect(getxattr(url.path, attribute, nil, 0, 0, 0) >= 0)
+            #expect(removexattr(url.path, attribute, 0) == 0)
             #expect(try store.load() == "synthetic-token")
-            #expect(try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true)
+            #expect(getxattr(url.path, attribute, nil, 0, 0, 0) >= 0)
         }
     }
     #endif

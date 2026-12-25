@@ -1,6 +1,6 @@
 # CI: what runs where, and how to run it locally
 
-Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `windows-release.yml` (Windows release pipeline, publishes only from `main`) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
+Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows Core), `windows-app.yml` (Windows app, C#), `windows-release.yml` (Windows release pipeline: stable from `main`, test builds from `dev`) and the Windows-only ones for screens, installer and measurements. The steps of the macOS and Windows Core jobs live in scripts, not in the YAML, so the same command runs on a dev machine.
 
 ## What runs when
 
@@ -12,6 +12,7 @@ Workflows in `.github/workflows/`: `ci.yml` (macOS), `windows-core.yml` (Windows
 | push to `windows` / `feature/new-ui` | none | x64 and arm64 (arm64 is informational). Other branches run on their PR, not on push |
 | PR `dev` → `main` | **`Test`**: the full release gate (`scripts/verify.sh --release`: every test pass, Release build, packaging checks). Never filtered | x64 + arm64 |
 | push to `main` | For production changes, `Test` runs the full release gate on the pushed commit. `Release DMG` requires it to pass. | none |
+| push to `dev` that changes the Windows package | none | `windows-release.yml` publishes a test build (x64, about 20 min; #475) |
 | tag `windows-v*` / manual | none | `windows-release.yml` |
 
 Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow skipped by `on.paths` reports no checks, so a required check would stay pending forever, while a job skipped by `if` counts as passed. Never rename a check that a ruleset requires (`Windows Core x64`, `Test`, `Test (dev)`).
@@ -32,7 +33,9 @@ macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.
 
 For macOS-relevant PRs into `dev`, the Ubuntu change-detection job first tests the wait checker and checks wait counts against the PR base. A PR must not increase counted real-time waits in any file, even if the allowlist is raised. Keep fast model tests separate from hosted tests while preserving coverage.
 
-Compiler warnings: `Build tests` (and `verify.sh`) fails when a Swift file prints more warnings than its entry in `scripts/warnings-allowlist.txt`; a file not listed has none allowed. The check reads the build log, so it adds no build, and it works on incremental builds because a recompiled file prints all its warnings again. The app's entries are the `nonisolated` AppKit callbacks of the lecture player and its windows, kept on purpose: isolating them brings back the crash after wake (#30, #241). Lower a count when you remove a warning; raising one needs a maintainer's decision. It covers the SwiftPM build on macOS, not the Xcode or Windows builds.
+Compiler warnings: zero. `Build tests` (and `verify.sh`, which also checks the Xcode Release build in the release gate) fails on any Swift warning in `Sources` or `Tests`. The check reads the build log, so it adds no build, and it works on incremental builds because a failing job saves no build products: the next run compiles the file again. A local incremental build only shows the warnings of what it recompiles. It does not cover the Windows build. In AppKit callbacks, never silence a warning with `@MainActor` or `MainActor.assumeIsolated` (crash after wake, #30, #241): see `Sources/BeepbarApp/AppKitMainThread.swift`.
+
+`Build tests` then runs `scripts/check-executor-checks.sh` on the built app: it fails if a guarded AppKit callback got a runtime executor check (#30, #241).
 
 Rules for tests: no sleeps or real timeouts (injectable clock/scheduler); pure Core suites stay parallel; a new suite that creates a web view or plays real media goes in the serial lists of `verify.sh`.
 
@@ -87,5 +90,5 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 
 Tom's Mac with the label `macOS-self` and a Windows machine would take jobs when online, with GitHub-hosted fallback: `runs-on: ${{ vars.CI_MAC_RUNNER || 'xcode-27' }}` (repository variable switches runners without a PR). Risks to settle first: a self-hosted runner executes PR code from branches (restrict to the repo's own branches, never fork PRs, run as an unprivileged user), and the test suite touches Keychain, Dock and app state on a personal machine (use a dedicated user or VM). No change until decided.
 
-`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`; the PR run builds and smoke-tests both MSIs), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag or manually.
+`windows-release.yml` runs on a PR only when a release file changes (`windows-release.yml`, `scripts/windows_release.py`, `scripts/test_windows_release.py`, `windows/release/**`; the PR run builds and smoke-tests both MSIs, x64 as a test build and arm64 as a stable one), so it no longer duplicates the Windows Core builds; otherwise it runs on a `windows-v*` tag, on a push to `dev` that changes the package, or manually. Its x64 test builds keep their own release build cache (`winbuild-v1-release-*`, saved on `dev` only); stable releases are built without cache.
 

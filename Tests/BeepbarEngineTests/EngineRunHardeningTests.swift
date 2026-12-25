@@ -353,6 +353,7 @@ struct EngineRunHardeningTests {
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        await h.until { $0.sync.summary != nil }  // the restore can still be decoding off the engine
         let settings = h.install.fakes.settings
         #expect(settings.value(EngineSettings.Key.savedResultRoots) == .strings([h.install.rootID.uuidString]), "the restored folder did not join the index")
 
@@ -418,6 +419,7 @@ struct EngineRunHardeningTests {
             EngineSettings.setLastSuccessfulReconciliation(Date(timeIntervalSince1970: 100), in: install.fakes.settings, root: install.rootID)
         }
         defer { h.remove() }
+        await h.until { $0.sync.summary != nil }  // the restore can end after the course list
         let settings = h.install.fakes.settings
         #expect(h.savedSummary?.completedAt == Date(timeIntervalSince1970: 100))
         await h.engine.restoreSyncResult()

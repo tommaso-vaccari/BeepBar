@@ -36,7 +36,7 @@ set -euo pipefail
 mode="${1:-}"
 state="${TMPDIR:-/tmp}/beepbar-recman-probe"
 case "$mode" in
-  cold|warm|play|lab|sync|webeep) ;;
+  cold|warm|play|lab|sync|webeep|typecheck) ;;
   clean) rm -rf "$state"; echo "deleted $state"; exit 0 ;;
   *) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
@@ -90,30 +90,18 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 
-# Core's Recordings folder is Foundation-only by design, so it compiles here without the rest of
-# Core; the one file that maps WeBeep courses (and needs Core's course type) is left out.
-core_files=()
-for file in "$root"/Sources/BeepbarCore/Recordings/*.swift; do
-  [ "$(basename "$file")" = "RecmanCourseKey+Course.swift" ] || core_files+=("$file")
-done
+. "$root/scripts/probe-sources.sh"
+build=(swiftc -swift-version 6 -package-name beepbar
+  "$here/recman-probe/main.swift"
+  "$here/recman-probe/webex.swift"
+  "$here/recman-probe/lab.swift"
+  "$here/recman-probe/sync.swift"
+  "$here/recman-probe/webeep.swift"
+  "${core_sources[@]}" "${session_sources[@]}"
+  -framework WebKit -framework AVFoundation)
+if [ "$mode" = typecheck ]; then "${build[@]}" -typecheck; exit 0; fi
 echo "building the probe…"
-swiftc -swift-version 6 -O \
-  "$here/recman-probe/main.swift" \
-  "$here/recman-probe/webex.swift" \
-  "$here/recman-probe/lab.swift" \
-  "$here/recman-probe/sync.swift" \
-  "$here/recman-probe/webeep.swift" \
-  "${core_files[@]}" \
-  "$root/Sources/BeepbarCore/Filesystem/PrivateFile.swift" "$root/scripts/playback-synthetic/RemoteContentLinkStub.swift" "$root/Sources/BeepbarCore/Localization/AppLanguage.swift" "$root/Sources/BeepbarCore/Performance/PlaybackTimeline.swift" "$root/Sources/BeepbarCore/Performance/PerformanceTrace.swift" \
-  "$root/Sources/BeepbarEngine/Platform/EngineClock.swift" \
-  "$root/Sources/BeepbarEngine/Platform/EngineLog.swift" \
-  "$root/Sources/BeepbarEngine/Recordings/RecmanSession.swift" \
-  "$root/Sources/BeepbarEngine/Recordings/RecordingsBrowser.swift" \
-  "$root/Sources/BeepbarEngine/Recordings/ScriptedPage.swift" \
-  "$root/Sources/BeepbarApp/SystemEngineClock.swift" \
-  "$root/Sources/BeepbarApp/RecmanWebSession.swift" \
-  "$root/Sources/BeepbarApp/WebexURLSessionTransport.swift" \
-  -framework WebKit -framework AVFoundation -o "$app/Contents/MacOS/RecmanProbe"
+"${build[@]}" -O -o "$app/Contents/MacOS/RecmanProbe"
 codesign --force --sign - "$app" >/dev/null 2>&1
 
 mkdir -p "$state"

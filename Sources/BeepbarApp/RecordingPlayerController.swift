@@ -49,6 +49,9 @@ import os
     /// open. A menu Play of the lecture already open uses this (issue #193): activating the app
     /// alone leaves a minimized window in the Dock, so the click looked dead.
     func bringToFront()
+    /// `bringToFront` for a request that did not come from a click in BeepBar (the agent CLI): macOS may
+    /// refuse to activate the app, so the window is also ordered over the other apps' windows.
+    func raise()
     /// Says in the window why the lecture on screen stopped and can't continue (`message`, already
     /// in the user's language), in place of the course name under the title, until the next
     /// `play` or the student resumes it. The caller uses it when a mid-lecture failure's recovery
@@ -890,6 +893,14 @@ enum RecordingPlayerError: Error {
         // itself must leave the Dock before it is ordered front.
         if window.isMiniaturized { window.deminiaturize(nil) }
         present(window)
+    }
+
+    func raise() {
+        guard isOpen, let window else { return }
+        bringToFront()
+        let shown = prefersInlinePlayback && playerView?.superview === inlineHost ? inlineHost?.window ?? window : window
+        // Not for a window a test's `present` never put on screen.
+        if shown.isVisible { shown.orderFrontRegardless() }
     }
 
     func showAudioEnhancement(_ state: AudioEnhancementState?, recordingID: String) {

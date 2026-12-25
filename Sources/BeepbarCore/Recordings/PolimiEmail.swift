@@ -10,7 +10,7 @@ import Foundation
 /// `xpolimi.it`), is rejected rather than "fixed", so a wrong identity is never submitted.
 ///
 /// Deliberately Foundation-only and free of app types: this folder is compiled on its own by
-/// `scripts/recman-probe.sh`. The address is personal data: never log `value`. `description`,
+/// `scripts/probes/recman-probe.sh`. The address is personal data: never log `value`. `description`,
 /// `debugDescription` and the reflection mirror are redacted so that string interpolation,
 /// `print`, `dump` or a debugger summary of the value cannot leak the mailbox name by accident.
 public struct PolimiEmail: Sendable, Equatable, Hashable {

@@ -7,14 +7,14 @@ The normal app build shares the installed app's data. The commands below use iso
 ## Core
 
 ```sh
-scripts/benchmark.sh --help
-scripts/benchmark.sh                                     # standard baseline
-scripts/benchmark.sh unchanged --files 15000
-scripts/benchmark.sh large-update --size-mb 512 --runs 5
-scripts/benchmark.sh cancel --fraction 0.5 --rate-mbps 100
-scripts/benchmark.sh startup --files 15000 --phase first   # later measures an already repaired DB
-scripts/benchmark.sh recordings-listing --courses 8 --rows 500
-scripts/measure-idle.sh                                    # 30 minutes, passive
+scripts/perf/benchmark.sh --help
+scripts/perf/benchmark.sh                                     # standard baseline
+scripts/perf/benchmark.sh unchanged --files 15000
+scripts/perf/benchmark.sh large-update --size-mb 512 --runs 5
+scripts/perf/benchmark.sh cancel --fraction 0.5 --rate-mbps 100
+scripts/perf/benchmark.sh startup --files 15000 --phase first   # later measures an already repaired DB
+scripts/perf/benchmark.sh recordings-listing --courses 8 --rows 500
+scripts/perf/measure-idle.sh                                    # 30 minutes, passive
 ```
 
 The Core harness measures local work against an in-memory upstream. Listing numbers measure the controller-independent listing logic and request counts. Network throughput and UI latency require their own measurements. The passive idle report samples sockets, so network bytes are a lower bound. Keep outputs under ignored `PerformanceReports/`.
@@ -24,7 +24,7 @@ For profiles, record the Release benchmark binary in Instruments with `Performan
 ## Reproducible ref comparisons (single agent command)
 
 ```sh
-scripts/benchmark.sh compare --main origin/main --base-dev origin/dev \
+scripts/perf/benchmark.sh compare --main origin/main --base-dev origin/dev \
   --candidate HEAD --out PerformanceReports/my-change --runs 5 --warmup 1
 ```
 
@@ -35,7 +35,7 @@ Incompatible native harnesses fail the comparison. If the scenario can be reprod
 ## Play to first frame
 
 ```sh
-scripts/playback-synthetic.sh --runs 9 --delays 0,80,200     # Webex lookup and AVPlayer start against a loopback stand-in
+scripts/probes/playback-synthetic.sh --runs 9 --delays 0,80,200     # Webex lookup and AVPlayer start against a loopback stand-in
 ```
 
 Needs ffmpeg for the clip and no account. It uses the app's own Webex resolver and transport, and AVPlayer with the clip served over loopback, adding `--delays` milliseconds to every answer to model a round trip. It reports the median and p95 of the Webex lookup (player link plus stream API, and the stream API alone) and of AVPlayer from item creation to a moving picture at a resume point (`fromStart`, `current` seek once ready, `preSeek` seek with the item). The Recman archive phase needs the real Polimi site and is only visible in the `play: timing` log line. The "stream API alone" row is what a Play costs when `WebexPlaybackPageMemory` already knows the playback page; the first row is a first lookup. Loopback has no TLS, so the saving of the shared Webex connection is not visible there. Record the power source: on battery the numbers are not comparable.
@@ -49,11 +49,11 @@ See [UI fixture](ui-benchmarks.md) for running window, list, Activity, recording
 ## Where the time goes: scripted Instruments profile
 
 ```sh
-scripts/profile-app.py --ref HEAD --scenarios session navigate idle     # build, record, analyse, rank
-scripts/profile-app.py --app PerformanceReports/profile-builds/<sha>/BeepbarUIFixture.app --scenarios navigate
-scripts/profile-trace.py PerformanceReports/<dir>/session/run-1/run.trace   # one trace -> .json and .md
-scripts/profile-app.py --rank-only PerformanceReports/<dir>                 # rebuild ranking.md
-python3 scripts/test_profile_trace.py && python3 scripts/test_profile_app.py
+scripts/perf/profile-app.py --ref HEAD --scenarios session navigate idle     # build, record, analyse, rank
+scripts/perf/profile-app.py --app PerformanceReports/profile-builds/<sha>/BeepbarUIFixture.app --scenarios navigate
+scripts/perf/profile-trace.py PerformanceReports/<dir>/session/run-1/run.trace   # one trace -> .json and .md
+scripts/perf/profile-app.py --rank-only PerformanceReports/<dir>                 # rebuild ranking.md
+python3 scripts/perf/test_profile_trace.py && python3 scripts/perf/test_profile_app.py
 ```
 
 `profile-app.py` builds the committed ref as the isolated UI fixture (synthetic account and data, never the installed app), runs its `profile-session` scenario under `xctrace` (Time Profiler, signposts, Hangs, Hitches, Network Connections; `--template SwiftUI` adds multi-GB SwiftUI data) and writes `ranking.md` and `ranking.json` plus one `report.md`/`report.json` per run. The scenario is cold launch to Home, Home and course round trips, the recordings listing arriving (300 synthetic recordings), scrolling Recordings, What's New and Home, then idle. Each phase is a `ui.profile.*` signpost interval, so CPU, hangs and symbols are attributed per phase. Use `--keep-traces` to retain the `.trace` bundles. The window needs an unlocked GUI session; a battery run is allowed but labelled not comparable.

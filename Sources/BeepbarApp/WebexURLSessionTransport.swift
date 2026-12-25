@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 #if canImport(BeepbarCore)
-// `scripts/recman-probe.sh` compiles this file together with Core's Recordings folder into one
+// `scripts/probes/recman-probe.sh` compiles this file together with Core's Recordings folder into one
 // module, where there is no BeepbarCore to import.
 import BeepbarCore
 #endif

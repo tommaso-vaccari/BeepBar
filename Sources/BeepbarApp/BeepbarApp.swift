@@ -115,7 +115,7 @@ struct BeepbarApp: App {
             return
         }
 #endif
-        // `--open-window` lets scripts/perf-baseline.sh time a cold launch up to the main window.
+        // `--open-window` lets scripts/perf/perf-baseline.sh time a cold launch up to the main window.
         // The first launch after the update that brought the Tour opens the window too, to start it (`TourFlag`).
         // Scripted launches (perf baseline, Terminal) never start it, so their timings stay comparable.
         TourController.autoStartAllowed = !CommandLine.arguments.contains("--open-window") && !CommandLine.arguments.contains("--terminal-launch")
@@ -128,7 +128,7 @@ struct BeepbarApp: App {
     }
 
     /// Benchmark only, inert without `--perf-cycle <settle>,<hold>` (seconds): lets
-    /// scripts/perf-baseline.sh sample each window state unattended. With `--open-window` it holds the
+    /// scripts/perf/perf-baseline.sh sample each window state unattended. With `--open-window` it holds the
     /// window open and then minimized (the close button only minimizes), without it the menu bar alone,
     /// and then quits the way the menu does. Each state is announced on stdout once it has settled.
     private func startPerformanceCycleIfRequested() {
@@ -171,7 +171,7 @@ struct BeepbarApp: App {
     /// here first and may wait for a sync with `.terminateLater`: AppKit keeps running main-actor
     /// work during that wait. "Esci" arrives here only after `prepareForMenuQuit()` has already
     /// wound everything down, and must get `.terminateNow`: `.terminateLater` on that path hangs
-    /// BeepBar for good (see `prepareForMenuQuit()` and `scripts/quit-probe`). The answer comes
+    /// BeepBar for good (see `prepareForMenuQuit()` and `scripts/probes/quit-probe`). The answer comes
     /// from `terminationReply`, which pins that rule.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let menuQuitDrained = authentication.menuQuitDrained
@@ -296,7 +296,7 @@ final class StatusItemController: NSObject {
     /// Inside it, the shutdown work comes first and `terminate` last, with nothing left pending.
     /// A bare `NSApp.terminate(nil)` here, while a sync is still winding down, hangs BeepBar for
     /// good (see `prepareForMenuQuit()`), and swapping the hop for `DispatchQueue.main.async`
-    /// hangs the same way. Rerun `scripts/quit-probe` after touching anything on this path.
+    /// hangs the same way. Rerun `scripts/probes/quit-probe` after touching anything on this path.
     @objc private func quit() {
         BeepbarLog.lifecycle.notice("Menu quit selected")
         let authentication = authentication

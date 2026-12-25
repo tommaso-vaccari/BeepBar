@@ -22,9 +22,9 @@ if [[ "$mode" == --release && ( "$pass" != all || ${#skip_build[@]} -gt 0 ) ]]; 
     exit 2
 fi
 
-bash scripts/check-toolchain.sh
-bash scripts/check-test-waits.sh
-bash scripts/check-engine-imports.sh
+bash scripts/checks/check-toolchain.sh
+bash scripts/checks/check-test-waits.sh
+bash scripts/checks/check-engine-imports.sh
 swift --version
 # The root lockfile is the macOS resolution and must pin the Sparkle the Xcode project ships
 # (#360 review): a Linux or newer-Sparkle lockfile makes every macOS build rewrite it.
@@ -39,10 +39,10 @@ if root is None or root != xcode:
     sys.exit(f"Package.resolved pins Sparkle {root}, the Xcode project {xcode}: commit the macOS resolution")
 PY
 if [[ "$mode" == --release ]]; then
-    python3 scripts/test_benchmark_compare.py
-    python3 scripts/test_ui_benchmark.py
+    python3 scripts/perf/test_benchmark_compare.py
+    python3 scripts/perf/test_ui_benchmark.py
     python3 scripts/test_windows_release.py
-    bash scripts/test-check-test-run-complete.sh
+    bash scripts/checks/test-check-test-run-complete.sh
 fi
 # The exit status of `swift test` does not show a test process that ended early (it exits 0), so
 # each log is checked too: every run that started must have printed its passing summary (#243).
@@ -87,25 +87,25 @@ metadata_socket_tests='^BeepbarCoreTests\.MetadataHTTPTests/'
 sb=${skip_build[@]+"${skip_build[@]}"}
 if [[ "$pass" == all || "$pass" == parallel ]]; then
     swift test $sb --skip "$serial_tests|$metadata_socket_tests" 2>&1 | tee "$test_log"
-    bash scripts/check-test-run-complete.sh "$test_log" "$test_targets"
-    bash scripts/check-warnings.sh "$test_log"
+    bash scripts/checks/check-test-run-complete.sh "$test_log" "$test_targets"
+    bash scripts/checks/check-warnings.sh "$test_log"
 fi
 if [[ "$pass" == all || "$pass" == serial ]]; then
     swift test $sb --no-parallel --filter "$metadata_socket_tests" 2>&1 | tee "$test_log"
-    bash scripts/check-test-run-complete.sh "$test_log" 1 3
-    bash scripts/check-warnings.sh "$test_log"
+    bash scripts/checks/check-test-run-complete.sh "$test_log" 1 3
+    bash scripts/checks/check-warnings.sh "$test_log"
     swift test $sb --no-parallel --filter "$serial_tests" 2>&1 | tee "$test_log"
-    bash scripts/check-test-run-complete.sh "$test_log" 1 308
+    bash scripts/checks/check-test-run-complete.sh "$test_log" 1 308
 fi
 [[ "$mode" == --release ]] || exit 0
-bash scripts/check-probes.sh
-bash scripts/test-release-notes.sh
-bash scripts/test-build-version.sh
+bash scripts/probes/check-probes.sh
+bash scripts/release/test-release-notes.sh
+bash scripts/release/test-build-version.sh
 xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$test_log"
-bash scripts/check-warnings.sh "$test_log"
+bash scripts/checks/check-warnings.sh "$test_log"
 file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'
 plutil -lint build/Release/Beepbar.app/Contents/Info.plist
 test -f build/Release/Beepbar.app/Contents/Resources/Assets.car
 test -d build/Release/Beepbar.app/Contents/Frameworks/Sparkle.framework
 bash scripts/build-ffmpeg.sh --output build/FFmpeg
-bash scripts/package-release-app.sh build/Release/Beepbar.app build/FFmpeg
+bash scripts/release/package-release-app.sh build/Release/Beepbar.app build/FFmpeg

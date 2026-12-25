@@ -20,13 +20,13 @@ build_tests() {
     build_log=$(mktemp)
     trap 'rm -f "$build_log"' EXIT
     swift build --build-tests 2>&1 | tee "$build_log"
-    bash scripts/check-warnings.sh "$build_log"
+    bash scripts/checks/check-warnings.sh "$build_log"
 }
 
 case "$cmd" in
     build)
-        bash scripts/check-toolchain.sh
-        bash scripts/test-check-warnings.sh
+        bash scripts/checks/check-toolchain.sh
+        bash scripts/checks/test-check-warnings.sh
         build_tests
         bash scripts/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
         ;;
@@ -52,8 +52,8 @@ case "$cmd" in
             echo "ci-local fast: no macOS-relevant file changed, nothing to run."
             exit 0
         fi
-        bash scripts/check-toolchain.sh
-        bash scripts/check-test-waits.sh
+        bash scripts/checks/check-toolchain.sh
+        bash scripts/checks/check-test-waits.sh
         build_tests
         # Core is pure logic and runs in parallel without a hosted UI: the quick signal. The App
         # suites (AppKit, web views, player) are what `full` is for.

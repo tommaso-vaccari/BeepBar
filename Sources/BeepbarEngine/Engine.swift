@@ -4,7 +4,7 @@ import Foundation
 // The engine's concurrency model is ARCHITECTURE §5.4: writes go through one actor fed by one
 // stream, reads copy a published snapshot under a lock, events follow publication. Nothing in
 // this file is process-global, so two engines in one process (parallel tests) never interfere.
-// No UI framework may be imported here (scripts/check-engine-imports.sh).
+// No UI framework may be imported here (scripts/checks/check-engine-imports.sh).
 
 /// Mirrors the C ABI 0.2 status codes (ARCHITECTURE §5.3). Append-only; an unknown negative code is
 /// treated as `.internalError` by readers.

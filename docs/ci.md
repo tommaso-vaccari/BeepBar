@@ -23,7 +23,7 @@ Path filters are **job-level** (`changes` jobs), never `on.paths`: a workflow sk
 
 **Windows measurements (`windows-measure.yml`, #467).** Runs `scripts/windows/measure.ps1 -Engine` alone on a runner and puts the report in the job summary (artifact `windows-measurements`). On PRs into `windows` that change the script or the workflow, and by hand. Informational, so no ruleset may require it and `on.paths` is safe; every push to such a PR measures again. The budgets and the numbers of a PC are in [performance-plan.md](performance-plan.md#budget-windows).
 
-macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `BeepbarEngine`, `Tests/BeepbarCoreTests`, `Tests/BeepbarEngineTests`, `scripts/check-engine-imports.sh`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
+macOS-relevant paths: `Sources/ App/ Tests/ Beepbar.xcodeproj/ scripts/ Package.swift Package.resolved .github/workflows/ci.yml`. Windows-relevant paths: Core, `CSQLite`, `CWin*`, `BeepbarHeadless*`, `BeepbarEngine`, `Tests/BeepbarCoreTests`, `Tests/BeepbarEngineTests`, `scripts/checks/check-engine-imports.sh`, `Tests/SyncOracle`, `windows/`, `scripts/windows/`, `scripts/ci-local.ps1`, `Package.*`, `windows-core.yml`. Docs-only changes run neither.
 
 ### How the macOS PR job is built
 
@@ -43,13 +43,13 @@ Dependabot (`.github/dependabot.yml`) opens one weekly PR into `dev` that bumps 
 
 ### Windows build cache
 
-`Windows Core x64` restores `.build`, vcpkg's `installed` tree (SQLite; `env.ps1` then skips `vcpkg install`) and clang's default module cache (Foundation and WinSDK, which SwiftPM needs to compile the `Package.swift` manifests) before building. The key holds the runner image and its version (MSVC, Windows SDK), the architecture, the Swift version (`SWIFT_VERSION` in the job, which also picks the installed toolchain), the hash of `Package.swift`, `Package.resolved`, `scripts/ci-local.ps1` and `scripts/windows/env.ps1`, and the commit. Anything that changes how `.build` is compiled belongs in those two scripts or in the key itself: `test.ps1` and the workflow are not hashed, so editing them keeps the cache. The restore falls back to the newest cache with the same key except the commit. `scripts/ci-swift-inputs.py` gives a tracked Swift or C input its old mtime only if its content and mode are those of the cached build, so a changed file is recompiled. Added Swift files keep that: the incremental Swift build compiles them and whatever they change. After a removed or renamed input, or an added file of another kind, no mtime is restored: our modules compile again and only the dependencies (BoringSSL) are reused. The macOS `Build tests` job follows the same rule; a file added to `BeepbarCore` still recompiles the targets that depend on it.
+`Windows Core x64` restores `.build`, vcpkg's `installed` tree (SQLite; `env.ps1` then skips `vcpkg install`) and clang's default module cache (Foundation and WinSDK, which SwiftPM needs to compile the `Package.swift` manifests) before building. The key holds the runner image and its version (MSVC, Windows SDK), the architecture, the Swift version (`SWIFT_VERSION` in the job, which also picks the installed toolchain), the hash of `Package.swift`, `Package.resolved`, `scripts/ci-local.ps1` and `scripts/windows/env.ps1`, and the commit. Anything that changes how `.build` is compiled belongs in those two scripts or in the key itself: `test.ps1` and the workflow are not hashed, so editing them keeps the cache. The restore falls back to the newest cache with the same key except the commit. `scripts/checks/ci-swift-inputs.py` gives a tracked Swift or C input its old mtime only if its content and mode are those of the cached build, so a changed file is recompiled. Added Swift files keep that: the incremental Swift build compiles them and whatever they change. After a removed or renamed input, or an added file of another kind, no mtime is restored: our modules compile again and only the dependencies (BoringSSL) are reused. The macOS `Build tests` job follows the same rule; a file added to `BeepbarCore` still recompiles the targets that depend on it.
 
 Only pushes (`dev`, `windows`, `feature/new-ui`) and manual runs save; pull requests only read, from their base branch. The repository's 10 GB cache limit is shared with the macOS caches and eviction is by last use, so a PR may find nothing and build from scratch. arm64 is not cached. To discard a bad cache, bump `winbuild-v2` in the workflow.
 
 ## Run the same thing locally
 
-macOS (Xcode 27, SDK 27.0/27.2/27.3, checked by `scripts/check-toolchain.sh`):
+macOS (Xcode 27, SDK 27.0/27.2/27.3, checked by `scripts/checks/check-toolchain.sh`):
 
 ```
 bash scripts/ci-local.sh fast      # what the pre-push hook runs: build + Core tests, only if macOS-relevant files changed vs origin/dev
@@ -81,7 +81,7 @@ It only writes `pre-push`. The existing pull/merge hook that runs `scripts/verif
 - **`Test shard` fails to download the build products**: the artifact is older than its one day; re-run all jobs, not only the failed one.
 - **Build is slow even with a cache**: SwiftPM compares file mtimes; the input manifest restores timestamps only when tracked input content and mode match the cached build. Compare the `Build tests` duration with a cold run before tuning.
 - **A serial-pass test times out**: reproduce with `scripts/ci-local.sh test serial`. Never raise a timeout: fix the wait (injectable clock).
-- **Unsupported macOS SDK**: edit the allowlist in `scripts/check-toolchain.sh` deliberately.
+- **Unsupported macOS SDK**: edit the allowlist in `scripts/checks/check-toolchain.sh` deliberately.
 - **Node 20 deprecation warnings**: all first-party actions are on Node 24 releases; `compnerd/gha-setup-swift` (SHA-pinned) still calls `actions/upload-artifact@v4` inside, which only upstream can fix.
 - **`Windows Core x64` builds from scratch**: no cache for this key (new runner image, changed manifest or script, or evicted). The next push to the base branch saves one.
 - Linux Core is not in CI. `bash scripts/linux-core-tests.sh` still works by hand.

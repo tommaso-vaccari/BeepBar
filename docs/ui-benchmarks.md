@@ -3,8 +3,8 @@
 On Apple Silicon, use an unlocked GUI session, Xcode with Instruments Time Profiler, AC power, Low Power Mode off and a stable thermal state. Commit the candidate and use a new output directory.
 
 ```sh
-scripts/ui-benchmark.py --ref HEAD --out PerformanceReports/ui --runs 5 --warmup 1
-scripts/ui-benchmark.py --ref HEAD --out PerformanceReports/ui-focused \
+scripts/perf/ui-benchmark.py --ref HEAD --out PerformanceReports/ui --runs 5 --warmup 1
+scripts/perf/ui-benchmark.py --ref HEAD --out PerformanceReports/ui-focused \
   --scenarios courses-100 launch-warm activity-1000 recordings-1000 --runs 5 --warmup 1
 ```
 

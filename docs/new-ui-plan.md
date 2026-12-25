@@ -45,7 +45,7 @@ This document is the shared source for agents (Claude and Codex): every task sta
 - **Pages:** `HomePage` (course table), `ActivityPage` + `PendingChoicesView`, `RecordingsPage` + `RecordingsTable`, `RecordingPlayerController` (AppKit window player) + `RecordingPlayerControls`, `OnboardingView`, `ModuleDestinationsSheet`, `DesignSystem.swift` (minimal components).
 - **Menu bar:** `StatusItemController` with a compact `NSMenu`, reading only `menuBarSnapshot` (SIGBUS hard rule #30/#31). The rich menu of #314 was **reverted** by #316.
 - **Giant controllers:** `WeBeepAuthenticationController` (~305 KB) and `RecordingsController` (~241 KB). The new UI does not rewrite them: it reads narrow presentation models.
-- **Existing UI harnesses:** `UIPerformanceHarness`, `UIContentReadiness`, `scripts/ui-benchmark.py`, `docs/ui-benchmarks.md`, `docs/reports/isolated-ui-harness.md`.
+- **Existing UI harnesses:** `UIPerformanceHarness`, `UIContentReadiness`, `scripts/perf/ui-benchmark.py`, `docs/ui-benchmarks.md`, `docs/reports/isolated-ui-harness.md`.
 
 ## 3. What changes: feature → work map
 
@@ -131,13 +131,13 @@ Recommended order, in pairs: (3a, 3h) → (3b, 3e) → (3c, 3f) → (3d, 3i) →
 
 ### Wave 4 — Menu bar panel (1 strong agent, level 1; depends on 3a)
 - «Tocco» icon with its states; SwiftUI panel from a snapshot; all 11 states; list/grid; actions «In aula», Riprendi, «3 file», Sync.
-- Mandatory: hard rules on AppKit callbacks, `scripts/quit-probe.sh`, menu budget (content immediately from the snapshot), tests of every state from a pure function.
+- Mandatory: hard rules on AppKit callbacks, `scripts/probes/quit-probe.sh`, menu budget (content immediately from the snapshot), tests of every state from a pure function.
 
 ### Wave 5 — New sync rules (level 1; mandatory before the final PR)
 - IT/EN spec first (it can be written during wave 1); then tracked rename and move, Trash = excluded + «Scarica di nuovo», Undo, Organize «per settimana»; mutation checks in a disposable copy. The engine work starts in parallel with waves 3–4 (it touches the Core, not page files); wiring the 3c and 3g buttons closes the wave.
 
 ### Wave 6 — Polish and delivery
-- Light/dark and accessibility audit (VoiceOver, contrast, keyboard), English copy pass, performance budgets (window ready ≤ 250 ms cold, no hitch with 100 courses, idle unchanged) with `scripts/benchmark.sh` and the UI harness, `docs/sync-behavior.{it,en}.md` §7 update, CHANGELOG `## Unreleased`, decisions on the open parity items, final review, PR `feature/new-ui` → `dev`.
+- Light/dark and accessibility audit (VoiceOver, contrast, keyboard), English copy pass, performance budgets (window ready ≤ 250 ms cold, no hitch with 100 courses, idle unchanged) with `scripts/perf/benchmark.sh` and the UI harness, `docs/sync-behavior.{it,en}.md` §7 update, CHANGELOG `## Unreleased`, decisions on the open parity items, final review, PR `feature/new-ui` → `dev`.
 
 ## 6. Agent and token coordination
 

@@ -26,19 +26,19 @@ codesign --force --sign - --identifier io.github.tvaccari.beepbar $app
 ```
 
 ```bash
-scripts/perf-baseline.sh --state all --app "$PWD/build/Release/Beepbar.app" --sha <sha>
+scripts/perf/perf-baseline.sh --state all --app "$PWD/build/Release/Beepbar.app" --sha <sha>
 ```
 
 Senza interventi, circa 9 minuti: backup di dati e preferenze in `~/Beepbar-backup-*-perf/`, poi 3 campioni, ognuno con un avvio con finestra (tempi di avvio, finestra aperta, ridotta a icona) e uno senza (solo barra dei menu). Alla fine riapre l'app installata. La build di prova usa i dati veri e parte senza aggiornamenti automatici. Non toccare il Mac durante la misura.
 
 In questa UI chiudere la finestra la riduce nel Dock: lo stato "solo barra dei menu" (`closed`) è quello di un avvio senza finestra.
 
-Per misurare a mano un solo stato dell'app installata: `scripts/perf-baseline.sh --state open|minimized|closed --sha <sha>`.
+Per misurare a mano un solo stato dell'app installata: `scripts/perf/perf-baseline.sh --state open|minimized|closed --sha <sha>`.
 
 Confronto fra due risultati (esce con 1 se qualcosa peggiora oltre il 15%):
 
 ```bash
-scripts/perf-compare.sh perf/baseline/<vecchio>.json perf/baseline/<nuovo>.json
+scripts/perf/perf-compare.sh perf/baseline/<vecchio>.json perf/baseline/<nuovo>.json
 ```
 
 ## Cosa viene misurato

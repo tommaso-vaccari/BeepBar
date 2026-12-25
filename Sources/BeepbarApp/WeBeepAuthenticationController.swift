@@ -599,7 +599,7 @@ enum AccountState: Equatable {
     func setLoadingCourses(_ loading: Bool) {
         guard isLoadingCourses != loading else { return }
         isLoadingCourses = loading
-        // Read by scripts/perf-baseline.sh: from asking Moodle to the confirmed list on screen.
+        // Read by scripts/perf/perf-baseline.sh: from asking Moodle to the confirmed list on screen.
         if loading {
             if isPreparingCourseList { isPreparingCourseList = false }
             coursesLoadTrace = PerformanceTrace.shared.begin("courses.refresh", category: .ui)

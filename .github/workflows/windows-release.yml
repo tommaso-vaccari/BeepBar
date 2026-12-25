@@ -237,8 +237,8 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           if (-not '${{ steps.restore.outputs.cache-matched-key }}' -and (Test-Path .build)) { Remove-Item .build -Recurse -Force }
-          python scripts/ci-swift-inputs.py restore --allow-added-swift
-          python scripts/ci-swift-inputs.py save
+          python scripts/checks/ci-swift-inputs.py restore --allow-added-swift
+          python scripts/checks/ci-swift-inputs.py save
       - name: Build the MSI
         shell: pwsh
         # 0.0.1 is the same payload under a lower version, only for the upgrade check below.

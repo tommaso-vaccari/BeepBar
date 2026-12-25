@@ -399,7 +399,7 @@ enum RecordingPlayerError: Error {
     private var pendingStartAt: TimeInterval?
     /// The resume seek issued before the item was ready (`play`), so the item loads at the resume
     /// point instead of at 0 and then loading it again after a seek: about half a second saved on a
-    /// local fixture, a round trip or two on a real stream (scripts/playback-synthetic.sh). Cleared
+    /// local fixture, a round trip or two on a real stream (scripts/probes/playback-synthetic.sh). Cleared
     /// with the generation; `target` is the position asked for, `landed` whether AVFoundation
     /// reported the seek done. Playback still starts only once the item is ready AND this has
     /// landed, so the progress observer never reads a time from before the jump.

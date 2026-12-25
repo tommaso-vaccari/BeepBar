@@ -48,6 +48,7 @@ on:
       - 'Sources/CSQLite/**'
       - 'Sources/CWinFilesystem/**'
       - 'Sources/CWinHTTP/**'
+      - '!**/*.md'
   workflow_dispatch:
     inputs:
       channel:
@@ -73,6 +74,7 @@ on:
       - 'scripts/test_windows_release.py'
       - 'windows/release/**'
       - 'scripts/windows/check-release-app.ps1'
+      - '!**/*.md'
 
 permissions:
   contents: read

@@ -44,7 +44,59 @@ The warm browser (`BrowserWarmPolicy`) saves WebKit's start, the Polimi single s
 
 ## Isolated UI and launch measurements
 
-See [UI fixture](ui-benchmarks.md) for running window, list, Activity, recordings and idle scenarios. Use Instruments to evaluate main-thread cost and scrolling separately from first-content timing.
+On Apple Silicon, use an unlocked GUI session, Xcode with Instruments Time Profiler, AC power, Low Power Mode off and a stable thermal state. Commit the candidate and use a new output directory.
+
+```sh
+scripts/perf/ui-benchmark.py --ref HEAD --out PerformanceReports/ui --runs 5 --warmup 1
+scripts/perf/ui-benchmark.py --ref HEAD --out PerformanceReports/ui-focused \
+  --scenarios courses-100 launch-warm activity-1000 recordings-1000 --runs 5 --warmup 1
+```
+
+The default also includes a 30-minute idle observation. The driver builds from the committed ref, uses a temporary app identity with synthetic data and keeps the reports and traces. Use `--help` for the full scenario list. Compare equivalent workloads and keep the power source and display conditions fixed.
+
+Window key time and first useful SwiftUI content are separate. Content markers measure hierarchy readiness. For scrolling smoothness and main-thread stalls, inspect the Time Profiler traces. The fixture skips the production bootstrap, credentials and updater, so icon timings cover construction only. Failed scenarios or traces invalidate the comparison.
+
+[Scenario details, interpretation and historical measurements](https://github.com/tommaso-vaccari/BeepBar/blob/b032996ef9d64093920b4a70de995f27f8cbbd4c/docs/ui-benchmarks.md)
+
+## App baseline on real data
+
+Compare these numbers before and after a change (#349). The measurement runs the real app on real data and needs no Accessibility or screen recording permission. Use the same Mac on mains power, with no build or test running (the script refuses to start otherwise); leave it alone while it measures, and do not measure right after waking it.
+
+It needs a Release build that contains `--perf-cycle`, with BeepBar closed. Take ffmpeg and the helpers from the installed app and sign ad hoc:
+
+```sh
+xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build CODE_SIGNING_ALLOWED=NO
+app=build/Release/Beepbar.app
+ditto /Applications/Beepbar.app/Contents/Helpers $app/Contents/Helpers
+ditto /Applications/Beepbar.app/Contents/Resources/FFmpeg $app/Contents/Resources/FFmpeg
+codesign --force --deep --sign - $app/Contents/Frameworks/Sparkle.framework
+codesign --force --sign - --identifier io.github.tvaccari.beepbar.ffmpeg $app/Contents/Helpers/ffmpeg
+codesign --force --sign - --identifier io.github.tvaccari.beepbar $app
+scripts/perf/perf-baseline.sh --state all --app "$PWD/$app" --sha <sha>
+```
+
+It takes about 9 minutes unattended: it backs up data and preferences in `~/Beepbar-backup-*-perf/`, takes 3 samples (each one launch with a window and one with the menu bar only), then reopens the installed app. The test build uses the real data and starts without automatic updates. Closing the window in this UI minimises it to the Dock, so the menu-bar-only state (`closed`) is a launch without a window. To measure one state of the installed app by hand: `scripts/perf/perf-baseline.sh --state open|minimized|closed --sha <sha>`.
+
+Compare two results (exit 1 if anything is more than 15% worse):
+
+```sh
+scripts/perf/perf-compare.sh perf/baseline/<old>.json perf/baseline/<new>.json
+```
+
+| Key | Meaning |
+|---|---|
+| `launch_to_menu_bar_ms` | from `open` to the menu bar icon |
+| `launch_to_window_requested_ms` | from `open` to the window request (needs `--open-window`); not the first frame |
+| `launch_to_saved_courses_ms` | saved course list restored |
+| `launch_to_first_recordings_ms` | first recordings listing received |
+| `launch_to_courses_ms` | course list confirmed by Moodle |
+| `launch_to_first_archive_request_ms` | start of the first RecMan archive entry |
+| `first_archive_entry_ms` | duration of that entry (30 s limit; outcome in `notes`) |
+| `idle_<state>_cpu_percent` | median of 5 s samples, percent of one core |
+| `idle_<state>_rss_mb`, `_footprint_mb` | medians of the same samples |
+| `idle_<state>_wakeups_per_s` | mean over the window |
+
+RSS covers the BeepBar process only, not WebKit processes. Launch times are medians of 3 new processes; "cold" means a new process with a warm disk cache. A build without the newer signposts leaves their keys empty. Each launch saves the archive-entry debug trace in `PerformanceReports/` (ignored by git).
 
 ## Where the time goes: scripted Instruments profile
 

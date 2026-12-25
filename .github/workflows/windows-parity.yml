@@ -9,6 +9,7 @@ on:
       - 'docs/windows/contract/home/**'
       - 'scripts/windows/*parity*'
       - '.github/workflows/windows-parity.yml'
+      - '!**/*.md'
   push:
     branches: [windows]
     paths:
@@ -18,6 +19,7 @@ on:
       - 'docs/windows/contract/home/**'
       - 'scripts/windows/*parity*'
       - '.github/workflows/windows-parity.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 concurrency:

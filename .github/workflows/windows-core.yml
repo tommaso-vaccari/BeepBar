@@ -33,6 +33,7 @@ jobs:
       - uses: dorny/paths-filter@v4
         id: filter
         with:
+          predicate-quantifier: some-with-excludes # a pattern with `!` excludes
           filters: |
             windows:
               - 'Sources/BeepbarCore/**'
@@ -52,6 +53,7 @@ jobs:
               - 'Package.swift'
               - 'Package.resolved'
               - '.github/workflows/windows-core.yml'
+              - '!**/*.md'
 
   windows-core:
     # A push to dev takes another name, so a build without tests never reports the required check.

@@ -2,7 +2,7 @@
 
 This file is the single source of truth for every contributor and every coding agent (Claude Code, Codex, others). `CLAUDE.md` only imports it. Local, uncommitted additions go in the override files described under "Instruction files". Start from current `dev` (or `windows` for Windows work, see "Windows") and check for overlapping work. Open the relevant GitHub issue when one exists. Keep decisions and handoff status in the issue or PR, with a link between them. The PR records the change, how it was verified and any material limits.
 
-Use a descriptive branch and target `dev` explicitly (Windows-only work targets `windows`). A dependent PR can target its predecessor until it merges. Close issues the merged PR fully resolves. Commit, push, open or merge a PR, install a beta, or release only with the user's authorization. Use short English commit messages and PR descriptions. An agent may sign its commits with a `Co-Authored-By` trailer (and PR descriptions with its session link when the harness provides one); use the exact trailer given in your local override file or by the harness. Commit small and often: a commit per coherent step, so interrupted work is never lost.
+Use a descriptive branch and target `dev` explicitly (Windows-only work targets `windows`). A dependent PR can target its predecessor until it merges. Close issues the merged PR fully resolves. Commit, push, open or merge a PR, install a beta, or release only with the user's authorization. Use short English commit messages and PR descriptions. An agent may sign its commits with a `Co-Authored-By` trailer (and PR descriptions with its session link when the harness provides one); use the exact trailer given in your local override file or by the harness. Commits made by `tommaso-vaccari`'s agents end with the agent's `Co-Authored-By` trailer and, unless Tom is already the author, `Co-Authored-By: Tommaso Vaccari <129394032+tommaso-vaccari@users.noreply.github.com>`. Commit small and often: a commit per coherent step, so interrupted work is never lost.
 
 ## Instruction files
 
@@ -82,11 +82,23 @@ await sleeper.waitForRequest()      // the model asked to wait 2 s
 sleeper.release()                   // let it continue
 ```
 
-## References by task
+## Documentation
 
-- Sync, conflicts, recovery and folder behavior: [Sync contract](docs/sync-behavior.en.md). Update it when behavior changes and mark changes as unreleased until publication.
-- Performance: [product goals, budgets and past decisions](docs/performance-plan.md) and [benchmark commands](docs/benchmarks.md). Windows Core: [C API](docs/windows-c-api.md). Linux Core (not in CI, manual): `bash scripts/linux-core-tests.sh` on Linux.
-- Keep private inputs and real account data outside shared evidence.
+[docs/README.md](docs/README.md) is the only index. If you touch one of these, read its document first:
+
+| If you touch | Read |
+|---|---|
+| Sync, conflicts, recovery, folders, recordings behaviour | [sync contract](docs/sync-behavior.en.md): update it when behaviour changes, marked unreleased until publication |
+| Anything that can cost CPU, memory, battery or disk | [budgets and past decisions](docs/performance-plan.md), [how to measure](docs/benchmarks.md) |
+| Playback of a lecture | [native playback](docs/recordings-native-playback.md) |
+| The `beepbar` command | [terminal API](docs/cli.md) |
+| The C ABI or the Windows app | [C API](docs/windows-c-api.md), [screen workflow](docs/windows/ui-workflow.md) |
+| Workflows or `scripts/` | [CI](docs/ci.md). Linux Core (not in CI, manual): `bash scripts/linux-core-tests.sh` on Linux |
+| What data the app stores or sends | [privacy notice](docs/privacy-notice.md) |
+
+Rules: one topic, one document, and every other place links to it. Plans and work notes live in GitHub issues and PRs; no screenshots or work logs in the repository. Write documents for an agent: the rule and where it applies, no background narrative (user-facing README, privacy notice and changelog stay written for people). A new document under `docs/` gets one line in the index; `scripts/checks/check-docs.py` (CI) fails on a broken link or an unlisted document.
+
+Keep private inputs and real account data outside shared evidence.
 
 ## Windows
 

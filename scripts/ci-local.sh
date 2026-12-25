@@ -28,7 +28,7 @@ case "$cmd" in
         bash scripts/checks/check-toolchain.sh
         bash scripts/checks/test-check-warnings.sh
         build_tests
-        bash scripts/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
+        bash scripts/checks/check-executor-checks.sh "$(swift build --show-bin-path)/Beepbar"
         ;;
     test)
         pass=${1:-}

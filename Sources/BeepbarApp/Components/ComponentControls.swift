@@ -54,7 +54,7 @@ final class KeyboardModality: @unchecked Sendable {
     /// WARNING (#30, #241, #793): AppKit runs this on every key press and click. Keep it `nonisolated`:
     /// a closure written inside `start()` would inherit the main actor and carry the runtime executor
     /// check that crashed the app after a wake from sleep. No `@MainActor` and no `assumeIsolated` in it.
-    /// Guards: `ExecutorCheckGuardTests` (source) and `scripts/check-executor-checks.sh` (binary).
+    /// Guards: `ExecutorCheckGuardTests` (source) and `scripts/checks/check-executor-checks.sh` (binary).
     nonisolated static func makeHandler(for modality: KeyboardModality) -> @Sendable (NSEvent) -> NSEvent? {
         { event in
             modality.lock.lock(); modality.keyboard = event.type == .keyDown; modality.lock.unlock()

@@ -975,7 +975,7 @@ enum RecordingPlayerError: Error {
     /// Still main-actor isolated, so its `@objc` thunk has the executor check: accepted (#793). The
     /// answer depends on the session, and a veto flag computed ahead could go stale and close the
     /// lecture, or leave a black video when PiP restores it: a real risk, to remove one check that
-    /// is not the cause of the wake crash. Listed in `scripts/executor-checks-allowlist.txt`.
+    /// is not the cause of the wake crash. Listed in `scripts/checks/executor-checks-allowlist.txt`.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard sender === window else { return true }
         // The session decides: with a lecture page to return to, the close is refused and the

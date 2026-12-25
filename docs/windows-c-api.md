@@ -114,7 +114,7 @@ The project needs `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>` for `LibraryImpo
 
 ## Not yet covered
 
-The calls planned in #260 arrive as minor bumps: richer progress events, conflict resolution, token and cookie handover, and account disconnection. Real sync arrives once #255 is done. The shell language decision and the idle-resource measurement in #257 remain open. The [0.2 engine contract](#02-engine-contract-462-not-yet-exported) below specifies these calls.
+The calls planned in #260 arrive as minor bumps: richer progress events, conflict resolution, token and cookie handover, and account disconnection. Real sync arrives once #255 is done. The shell language decision and the idle-resource measurement in #257 remain open. The [0.2 engine contract](#02-engine-contract-462-exported-since-463-slice-1) below specifies these calls.
 
 ---
 

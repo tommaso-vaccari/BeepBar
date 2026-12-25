@@ -23,7 +23,7 @@ import os
 /// those, and an `NSApplication` subclass would change the launch path (probe on #793).
 ///
 /// Nothing here may be main-actor isolated: it runs inside AppKit's exception handling, where an
-/// executor check must not happen (`scripts/check-executor-checks.sh`).
+/// executor check must not happen (`scripts/checks/check-executor-checks.sh`).
 nonisolated enum ExceptionLog {
     typealias Report = @convention(c) (AnyObject, Selector, NSException) -> Void
     /// AppKit's implementation. Written once by `install`, on the main thread before the app runs,

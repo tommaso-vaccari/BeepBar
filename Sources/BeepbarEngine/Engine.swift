@@ -1145,6 +1145,21 @@ public actor BeepbarEngine {
         let old = state.settings
         var new = old
         for change in changes { new.apply(change) }
+        let autoSyncKey = EngineSettings.Key.autoSync
+        // "Manual only" picked while the setting is already off changes no value, so it is stored here:
+        // a stored key is how the rule below knows that the user has chosen.
+        if new.autoSync == old.autoSync, changes.contains(where: { if case .autoSync = $0 { true } else { false } }),
+           platform.settings.value(autoSyncKey) == nil {
+            platform.settings.set(.bool(new.autoSync), for: autoSyncKey)
+        }
+        // A new installation starts with automatic sync on: finishing onboarding turns it on once, if
+        // nothing was ever stored. Not a default of the setting itself: an absent key still reads as off,
+        // because an installation that predates this rule (onboarding already completed) must not start
+        // downloading after an update. Nothing sets the flag back to false on sign-out or account change.
+        // No run starts here: the schedule's first one is a whole interval away.
+        if !old.onboardingCompleted, new.onboardingCompleted, platform.settings.value(autoSyncKey) == nil {
+            new.apply(.autoSync(true))
+        }
         guard new != old else { return false }
         new.write(to: platform.settings, since: old)
         state.settings = new

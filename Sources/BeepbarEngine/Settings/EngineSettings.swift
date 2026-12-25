@@ -75,6 +75,7 @@ public struct EngineSettings: Sendable, Equatable {
     public private(set) var rootPath: String?
     public private(set) var rootID: UUID?
     public private(set) var enabledCourses: Set<Int64> = []
+    /// Absent means off; a new installation stores it when onboarding completes (`BeepbarEngine.updateSettings`).
     public private(set) var autoSync = false
     public private(set) var autoSyncInterval = defaultAutomaticInterval
     public private(set) var dataSaver = false

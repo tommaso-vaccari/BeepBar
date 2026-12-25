@@ -91,4 +91,4 @@ The selectors for whole windows/pages (`win`, `side`, `main`, `tbar`, `content`,
 
 `ComponentPreviews.swift` has one DEBUG `#Preview` per catalogued primitive, containing light and dark examples. The isolated style gallery keeps pages 1–2 and adds pages 3–8. Select a single example with `--gallery-component=<ComponentSample case>`, e.g. `alert`, `segment`, `quickLook`.
 
-Fidelity/verification evidence and remaining runtime limits: [`screenshots/wave1b/NOTES.md`](screenshots/wave1b/NOTES.md). No existing semantic token was changed; no existing-token mismatch was identified. This local delivery is not integrated or released; the owner merges it into `feature/new-ui-wave2-shell` after review. No push or PR is part of this brief.
+Fidelity/verification evidence and remaining runtime limits: `docs/new-ui/screenshots/wave1b/NOTES.md` at `e62d743d`. No existing semantic token was changed; no existing-token mismatch was identified. This local delivery is not integrated or released; the owner merges it into `feature/new-ui-wave2-shell` after review. No push or PR is part of this brief.

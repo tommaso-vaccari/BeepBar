@@ -427,10 +427,7 @@ import BeepbarCore
         }
         RunLoop.main.add(timer, forMode: .common)
         let snapshot = Timer(timeInterval: 2, repeats: false) { _ in
-            // The menu's tracking loop runs on the main thread in event-tracking mode, where a
-            // `Task { @MainActor in }` hop would wait until the menu closes; the timer already
-            // runs on the main thread, so this DEBUG-only harness asserts that instead.
-            MainActor.assumeIsolated {
+            Task { @MainActor in
                 for other in NSApp.windows where other !== window && other.isVisible {
                     fputs("shell-preview-appwindow \(type(of: other)) level \(other.level.rawValue) \(other.frame)\n", stderr)
                     // Only the popup menu itself: other visible windows would overwrite the file.
@@ -444,7 +441,10 @@ import BeepbarCore
         let location = NSPoint(x: parts[0], y: content.bounds.height - parts[1])
         if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
-            window.sendEvent(event)
+            // From the run loop, not from this main-actor job: the menu's tracking loop nests inside
+            // whoever sends the click, and a main-actor job would hold back the snapshot's hop until
+            // the menu closes (it used to need an `assumeIsolated` instead, #767).
+            window.perform(#selector(NSWindow.sendEvent(_:)), with: event, afterDelay: 0, inModes: [.common])
         }
     }
 

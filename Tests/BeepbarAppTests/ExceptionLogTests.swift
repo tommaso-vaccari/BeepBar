@@ -2,8 +2,8 @@ import AppKit
 import Testing
 @testable import BeepbarApp
 
-/// The record of the exceptions AppKit swallows (#793). `@MainActor` for `NSApplication`; the only
-/// test that replaces `ExceptionLog.write`.
+/// The record of the exceptions AppKit swallows (#793). `@MainActor` for `NSApplication`, which also
+/// keeps these tests from overlapping: they are the only ones that touch `ExceptionLog`'s globals.
 @MainActor
 struct ExceptionLogTests {
     private final class Entries: @unchecked Sendable {
@@ -20,8 +20,34 @@ struct ExceptionLogTests {
         // Twice: a second install must not record the same exception twice, or call itself.
         ExceptionLog.install()
         ExceptionLog.install()
+        ExceptionLog.reported.withLock { $0 = 0 }
         NSApplication.shared.reportException(NSException(name: .init("BeepBarProbe"), reason: "why", userInfo: nil))
         #expect(entries.all.map(\.reason) == ["why"])
+    }
+
+    private nonisolated(unsafe) static var forwarded = 0
+
+    @Test func aRepeatingExceptionIsRecordedOnlyUpToTheLimit() {
+        let entries = Entries()
+        ExceptionLog.install()
+        let write = ExceptionLog.write
+        let original = ExceptionLog.original
+        defer {
+            ExceptionLog.write = write
+            ExceptionLog.original = original
+            ExceptionLog.reported.withLock { $0 = 0 }
+        }
+        ExceptionLog.reported.withLock { $0 = 0 }
+        Self.forwarded = 0
+        ExceptionLog.original = { _, _, _ in ExceptionLogTests.forwarded += 1 }
+        ExceptionLog.write = { name, reason, _ in entries.all.append((name, reason)) }
+        let exception = NSException(name: .init("BeepBarProbe"), reason: "again", userInfo: nil)
+        for _ in 0..<(ExceptionLog.limit + 5) { NSApplication.shared.reportException(exception) }
+        #expect(entries.all.count == ExceptionLog.limit + 1)
+        #expect(entries.all.filter { $0.name == "BeepBarProbe" }.count == ExceptionLog.limit)
+        #expect(entries.all.last?.name.hasSuffix("further exceptions are not logged") == true)
+        // AppKit's implementation runs for every one of them.
+        #expect(Self.forwarded == ExceptionLog.limit + 5)
     }
 
     @Test func theStackKeepsImageAndSymbolInPiecesThatFitOneEntry() {

@@ -1,6 +1,7 @@
 import AppKit
 import ObjectiveC
 import OSLog
+import os
 
 /// Names, in the unified log, the Objective-C exceptions that AppKit catches and then ignores (#793).
 ///
@@ -24,9 +25,14 @@ import OSLog
 /// Nothing here may be main-actor isolated: it runs inside AppKit's exception handling, where an
 /// executor check must not happen (`scripts/check-executor-checks.sh`).
 nonisolated enum ExceptionLog {
-    private typealias Report = @convention(c) (AnyObject, Selector, NSException) -> Void
-    /// Written once by `install`, on the main thread before the app runs; only read afterwards.
-    private nonisolated(unsafe) static var original: Report?
+    typealias Report = @convention(c) (AnyObject, Selector, NSException) -> Void
+    /// AppKit's implementation. Written once by `install`, on the main thread before the app runs,
+    /// and only read afterwards (the tests swap it to see that it is still called).
+    nonisolated(unsafe) static var original: Report?
+    /// An exception raised again on every layout pass or event would symbolicate a stack and write
+    /// persisted fault entries each time: only the first ones of a launch are recorded.
+    static let limit = 20
+    static let reported = OSAllocatedUnfairLock(initialState: 0)
     /// Where the entries go; tests replace it.
     nonisolated(unsafe) static var write: @Sendable (_ name: String, _ reason: String, _ stack: [String]) -> Void = { name, reason, stack in
         let log = Logger(subsystem: "io.github.tvaccari.beepbar", category: "exceptions")
@@ -38,13 +44,26 @@ nonisolated enum ExceptionLog {
         let selector = #selector(NSApplication.reportException(_:))
         guard original == nil, let method = class_getInstanceMethod(NSApplication.self, selector) else { return }
         let report: Report = { application, selector, exception in
-            ExceptionLog.write(exception.name.rawValue, exception.reason ?? "no reason",
-                               ExceptionLog.parts(of: exception.callStackSymbols))
+            ExceptionLog.record(exception)
+            // Always, also above the limit: AppKit's behaviour must not change.
             ExceptionLog.original?(application, selector, exception)
         }
         // Read before the swap: the replacement must find it from its first call.
         original = unsafeBitCast(method_getImplementation(method), to: Report.self)
         method_setImplementation(method, unsafeBitCast(report, to: IMP.self))
+    }
+
+    private static func record(_ exception: NSException) {
+        let number = reported.withLock { count in
+            count = min(count + 1, limit + 2)
+            return count
+        }
+        if number <= limit {
+            write(exception.name.rawValue, exception.reason ?? "no reason", parts(of: exception.callStackSymbols))
+        } else if number == limit + 1 {
+            // In the name, which is the public field.
+            write("limit of \(limit) reached, further exceptions are not logged", "", [])
+        }
     }
 
     /// The first frames as "image symbol + offset", joined into pieces short enough for one log

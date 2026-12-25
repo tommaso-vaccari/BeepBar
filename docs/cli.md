@@ -46,7 +46,7 @@ For a transport error or wait timeout after a request was sent, check `status` b
 
 # Agent commands
 
-The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
+The shared engine carries a second, wider command set for AI agents, and the same Mac CLI accepts it. Every command in the table below needs "Allow agents" turned on in Settings > Advanced > Terminal (off by default; otherwise `agent_access_disabled`) and a connected account. The switch belongs to this installation of BeepBar, not to the account: once on, it stays on after signing out and for another account that signs in. Commands that change something also need the sync folder confirmed for that account. Output is JSON as above, with `schemaVersion` `1`; `--json` is accepted.
 
 **Shared names.** Where both sets have a command of the same name, the commands of the first table win: whatever their grammar accepts (`status`, `sync [--wait]`, `runs [RUN_ID]`, `courses [COURSE_ID]`, `conflicts [CONFLICT_ID]`) answers exactly as documented above, with agents allowed or not, and is not counted in the agent limits below. Everything else goes to the engine: `courses search|info|enrol|leave|joined|enable|disable`, `conflicts list|resolve`, `recordings play`, `sync --course`, `sync cancel`, `materials`, `download`, `operations` and `settings`. The `status` and `runs` of the engine's set are therefore not reachable on the Mac.
 

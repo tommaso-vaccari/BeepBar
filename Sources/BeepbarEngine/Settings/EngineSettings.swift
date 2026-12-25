@@ -85,7 +85,8 @@ public struct EngineSettings: Sendable, Equatable {
     public private(set) var language: AppLanguage?
     /// Absent means on (`NotificationPolicy`).
     public private(set) var notificationsEnabled = true
-    /// Absent means off.
+    /// Absent means off. It belongs to the installation, not to the account: it deliberately survives a
+    /// sign-out and the sign-in of another account, so no account change may reset it (#594).
     public private(set) var agentAccess = false
     /// Never empty; nil is the host's default.
     public private(set) var agentDownloadsDir: String?

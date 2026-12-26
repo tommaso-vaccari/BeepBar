@@ -693,6 +693,7 @@ enum PreviewClock {
 #if DEBUG
 /// The harness's Organize service: answers nothing and moves nothing.
 @MainActor final class PreviewOrganizeService: CourseOrganizeService {
+    var platformName: String { "WeBeep" }
     var organizeSheet: OrganizeSnapshot? { nil }
     var organizeSheets: AnyPublisher<OrganizeSnapshot?, Never> { Empty().eraseToAnyPublisher() }
     func submitFolders(_ command: EngineCommand) -> EngineStatus { .state }

@@ -31,4 +31,59 @@ import Testing
         #expect(MoodleSite.unipd[0].isAuthenticatedLandingURL(URL(string: "https://stem.elearning.unipd.it/my/")!))
         #expect(!MoodleSite.unipd[0].isAuthenticatedLandingURL(URL(string: "https://evil.example/")!))
     }
+
+    /// Stored settings, credentials and folders name these ids: they must survive every change to the catalogue.
+    @Test func identifiersFromEarlierReleasesStillExist() {
+        #expect(MoodleSite.all.prefix(8).map(\.id) == ["polimi", "unipd-stem", "unipd-medicine", "unipd-psychology", "unipd-law",
+                                                        "unipd-economics", "unipd-humanities", "unipd-agriculture"])
+    }
+
+    @Test func catalogueIsWellFormed() {
+        #expect(Set(MoodleSite.all.map(\.id)).count == MoodleSite.all.count)
+        #expect(Set(MoodleSite.all.map(\.baseURL)).count == MoodleSite.all.count)
+        #expect(Set(MoodleUniversity.allCases.map(\.id)).count == MoodleUniversity.allCases.count)
+        #expect(Set(MoodleUniversity.allCases.map(\.displayName)).count == MoodleUniversity.allCases.count)
+        #expect(MoodleUniversity.allCases.flatMap(\.sites).count == MoodleSite.all.count)
+        #expect(MoodleUniversity.allCases.first == .polimi)
+        for site in MoodleSite.all {
+            let text = site.baseURL.absoluteString
+            // `validateToken` compares the address with the site's own `wwwroot`, which has no trailing slash.
+            #expect(site.baseURL.scheme == "https" && !text.hasSuffix("/") && site.baseURL.host == site.baseURL.host?.lowercased(), "\(text)")
+            #expect(site.university.sites.count == 1 || site.areaName != nil, "\(site.id) needs an area name")
+        }
+    }
+
+    /// Turin keeps many Moodles on one host, each in its folder: addresses, landing pages and the
+    /// token's reach stop at the folder.
+    @Test func aSiteInAFolderIsIsolatedFromItsNeighbours() throws {
+        let site = try #require(MoodleSite.all.first { $0.id == "unito-medicina" })
+        let root = "https://elearning.unito.it"
+        #expect(site.loginURL.absoluteString == "\(root)/medicina/login/index.php")
+        #expect(site.mobileLaunchURL.absoluteString.hasPrefix("\(root)/medicina/admin/tool/mobile/launch.php?service=moodle_mobile_app"))
+        #expect(site.serverPolicy.endpoint.absoluteString == "\(root)/medicina/webservice/rest/server.php")
+        for path in ["/medicina", "/medicina/", "/medicina/my/", "/medicina/my/courses.php", "/medicina/index.php", "/medicina/?redirect=0"] {
+            #expect(site.isAuthenticatedLandingURL(URL(string: root + path)!), "\(path)")
+        }
+        for path in ["", "/", "/my/", "/lingue/my/", "/medicina2/my/", "/medicina/login/index.php", "/medicina/auth/shibboleth/index.php"] {
+            #expect(!site.isAuthenticatedLandingURL(URL(string: root + path)!), "\(path)")
+        }
+        let policy = site.serverPolicy
+        #expect(policy.acceptsPluginURL(URL(string: "\(root)/medicina/pluginfile.php/1/a.pdf")!))
+        #expect(policy.acceptsPluginURL(URL(string: "\(root)/medicina/webservice/pluginfile.php/1/a.pdf")!))
+        for path in ["/pluginfile.php/1/a.pdf", "/lingue/pluginfile.php/1/a.pdf", "/medicina2/pluginfile.php/1/a.pdf", "/medicina/other.php/1"] {
+            let url = URL(string: root + path)!
+            #expect(!policy.acceptsPluginURL(url), "\(path)")
+            #expect(throws: RemoteDownloadError.unsafeURL) { try RemoteDownloader.request(url: url, token: "t", policy: policy) }
+        }
+        #expect(WeBeepCourseImage.acceptable("\(root)/medicina/pluginfile.php/1/c.png", policy: policy)?.absoluteString
+                == "\(root)/medicina/webservice/pluginfile.php/1/c.png")
+        #expect(WeBeepCourseImage.acceptable("\(root)/lingue/pluginfile.php/1/c.png", policy: policy) == nil)
+    }
+
+    @Test func onlyPolimiAndPadovaSkipMoodlesOwnLoginPage() {
+        for site in MoodleSite.all {
+            let own = site.university == .polimi || site.university == .unipd
+            #expect(site.loginURL.path.hasSuffix(own ? "/auth/shibboleth/index.php" : "/login/index.php"))
+        }
+    }
 }

@@ -72,12 +72,16 @@ struct OnboardingModelTests {
         #expect(OnboardingModel.initialLanguage(stored: "invalid") == .english)
     }
 
-    /// The other-site choice reaches every current Padova area, retains a previous area, and
+    /// Every listed university leads to its own sites, picking it again retains the area, and
     /// rejects an invalid ID instead of silently turning it into the default Polimi site.
     @Test func moodleChoicePreservesAllAreasAndRejectsUnknownSites() {
         #expect(OnboardingModel.site(for: .unipd, current: .polimi) == MoodleSite.unipd[0])
-        for site in MoodleSite.unipd {
-            #expect(OnboardingModel.site(for: .unipd, current: site) == site)
+        for university in OnboardingModel.otherUniversities {
+            #expect(OnboardingModel.site(for: university, current: .polimi) == university.sites.first)
+        }
+        #expect(OnboardingModel.otherUniversities.count == MoodleUniversity.allCases.count - 1)
+        for site in MoodleSite.all where site != .polimi {
+            #expect(OnboardingModel.site(for: site.university, current: site) == site)
             #expect(OnboardingModel.validatedSite(id: site.id) == site)
             #expect(OnboardingModel.site(for: .polimi, current: site) == .polimi)
         }
@@ -133,13 +137,13 @@ struct OnboardingModelTests {
 /// Checks the production child values directly; no hosting, static Text accessibility walk,
 /// controller language mutation or process-global language write is involved.
 @MainActor struct OnboardingChildInputTests {
-    /// The account row names WeBeep for Polimi (the board) and the selected Padova area otherwise.
+    /// The account row names WeBeep for Polimi (the board) and the selected site otherwise.
     @Test func accountRowNamesEveryMoodleArea() {
         for site in MoodleSite.all {
             let presentation = OnboardingPresentation(
                 model: OnboardingModel(step: .account, site: site, rootURL: nil), language: .italian
             ) { EmptyView() }
-            // Polimi's row is «WeBeep», as AppOnboarding3 draws it; every Padova area keeps its name.
+            // Polimi's row is «WeBeep», as AppOnboarding3 draws it; every other site keeps its name.
             let expected = site.university == .polimi ? "WeBeep" : tr("Accedi a \(site.displayName)", "Sign in to \(site.displayName)")
             #expect(presentation.accountTitle == expected)
         }

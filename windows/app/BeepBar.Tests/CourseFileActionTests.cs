@@ -267,6 +267,39 @@ public sealed class CourseFileActionTests : IDisposable
     }
 
     [Fact]
+    public void Undo_after_a_binned_file_came_back_is_the_engines()
+    {
+        Open();
+        _session.Trash(File(Adam));
+        Done("trash", 1, course => Of(course, Adam)["state"] = "excluded");
+        _session.Undo(); // download again
+        Publish(course => course["materials"]!["undo"] = null); // the engine drops the trash from the history
+        Publish(course => Of(course, Adam)["state"] = "synced"); // a sync brings it back
+        _session.Move(File("Lab 06 - Gradient descent.ipynb"), "Esami");
+        Done("moved", 1);
+        _sent.Clear();
+        _session.Undo();
+        Assert.Equal(["FileUndo()"], _sent);
+    }
+
+    [Fact]
+    public void Two_binned_files_come_back_one_after_the_other()
+    {
+        const string Other = "Lecture 24 - Graph neural networks.pdf";
+        Open();
+        string adam = File(Adam).Id!, other = File(Other).Id!;
+        _session.Trash(File(Adam));
+        Done("trash Adam", 1, course => Of(course, Adam)["state"] = "excluded");
+        _session.Trash(File(Other));
+        Done("trash other", 2, course => Of(course, Other)["state"] = "excluded");
+        _sent.Clear();
+        _session.Undo();
+        Done("trash Adam", 1, course => Of(course, Other)["state"] = "synced");
+        _session.Undo();
+        Assert.Equal([$"FileDownloadAgain(101, {other})", $"FileDownloadAgain(101, {adam})"], _sent);
+    }
+
+    [Fact]
     public void A_file_of_the_user_is_only_in_the_bin()
     {
         Open();

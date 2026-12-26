@@ -444,7 +444,7 @@ extension BeepbarEngine {
         if organizeOwnerIsCurrent {
             state.organize?.isLoading = false
             if applying { state.organize?.step = .preview }
-            if let message = OrganizeCopy.message(for: error, applying: applying) { state.organize?.problem = message }
+            if let message = OrganizeCopy.message(for: error, applying: applying, platform: courseSite.platformName) { state.organize?.problem = message }
         } else {
             rejectOrganize()
         }
@@ -461,7 +461,7 @@ extension BeepbarEngine {
 /// The sheet's messages (4.0.x `CourseOrganizeDecisions`).
 enum OrganizeCopy {
     /// `nil` for a cancellation, which is the student's choice.
-    static func message(for error: any Error, applying: Bool) -> BilingualText? {
+    static func message(for error: any Error, applying: Bool, platform: String) -> BilingualText? {
         switch error {
         case is CancellationError: return nil
         case let error as ModulePathMigrationError:
@@ -493,8 +493,8 @@ enum OrganizeCopy {
             return BilingualText("BeepBar sta già lavorando su questa cartella. Riprova tra poco.", "BeepBar is already working on this folder. Try again in a moment.")
         // The Mac tests for `URLError`, which its API client turns into this one before it gets there.
         case WeBeepAPIError.network, is URLError:
-            return BilingualText("Impossibile leggere il corso da WeBeep. Controlla la connessione e riprova.",
-                                 "Couldn't read the course from WeBeep. Check your connection and try again.")
+            return BilingualText("Impossibile leggere il corso da \(platform). Controlla la connessione e riprova.",
+                                 "Couldn't read the course from \(platform). Check your connection and try again.")
         default: break
         }
         return applying

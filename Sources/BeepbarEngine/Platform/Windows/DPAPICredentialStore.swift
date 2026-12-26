@@ -16,7 +16,7 @@ public struct DPAPICredentialStore: CredentialStore {
     private var url: URL { directory.appendingPathComponent(Self.fileName) }
 
     public func load() throws -> String? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do { if try FileCredentialStore.isAbsent(url) { return nil } } catch { throw CredentialStoreError.write }
         guard let blob = try? Data(contentsOf: url) else { throw CredentialStoreError.write }
         guard let plain = Self.unprotect(blob), let token = String(data: plain, encoding: .utf8), !token.isEmpty else {
             throw CredentialStoreError.corrupt

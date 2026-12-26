@@ -13,6 +13,7 @@ import Foundation
     var materialsUndoDepth: Int { get set }
     var courseMaterialsUpdates: [ExcludedUpdate] { get set }
     var courseMaterialsProblem: CourseMaterialsFailure? { get set }
+    var selectedSite: MoodleSite { get }
     var courseMaterialsBusy: Bool { get set }
     var courseMaterialsRevision: Int { get set }
     var activityItemProblems: [String: ActivityItemProblem] { get set }
@@ -162,7 +163,8 @@ import Foundation
                 return result
             }, mutate: mutate, busy: host.courseMaterialsBusy, failure: host.courseMaterialsProblem,
             undo: host.latestMaterialsUndo, undoDepth: host.materialsUndoDepth,
-            excludedUpdates: host.courseMaterialsUpdates.filter { $0.courseID == courseID })
+            excludedUpdates: host.courseMaterialsUpdates.filter { $0.courseID == courseID },
+            platformName: host.selectedSite.platformName)
     }
 
     /// The page of a course appeared, or asks to read its files again.

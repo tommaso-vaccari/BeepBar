@@ -47,8 +47,8 @@ public struct DPAPIRecordingsSession: Sendable {
 
     /// The session and every leftover temporary file, attempting all; throws the first failure.
     public func delete() throws {
-        guard FileManager.default.fileExists(atPath: directory.path) else { return }
-        let session = Result { if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) } }
+        if try FileCredentialStore.isAbsent(directory) { return }
+        let session = Result { if try !FileCredentialStore.isAbsent(url) { try FileManager.default.removeItem(at: url) } }
         try sweep()
         try session.get()
     }
@@ -58,7 +58,7 @@ public struct DPAPIRecordingsSession: Sendable {
     }
 
     private func read() throws -> Data? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        if try FileCredentialStore.isAbsent(url) { return nil }
         return try Data(contentsOf: url)
     }
 

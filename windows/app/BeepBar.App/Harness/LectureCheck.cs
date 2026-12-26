@@ -65,6 +65,7 @@ internal sealed class LectureCheck(ShellView view, ShellSession shell, LectureSe
         Expect(window.Presenter.Kind == AppWindowPresenterKind.FullScreen && stage.Size == LectureSize.Full && Find("page.header") is null, "the video takes the whole screen");
         Expect(Equals(FocusManagerElement(), stage), "and keeps the keyboard");
         Expect(Find("player.exit") is Button && Find("player.done") is Button && Find("lecture.pip") is null, "with its own controls");
+        Expect(Find("lecture.speed") is Button && Find("lecture.mute") is Button, "and those of the page that stay");
         Press("player.next.play");
         await QueueAsync();
         var next = Look.Below(view).OfType<LectureStage>().Single();

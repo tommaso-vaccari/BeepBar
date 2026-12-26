@@ -235,7 +235,7 @@ import Foundation
 
     func selectUniversity(_ university: MoodleUniversity) {
         guard !hasStoredCredential, !isAuthenticating, !isVerifying, !organizeMoveInProgress else { return }
-        selectSite(university == .polimi ? .polimi : MoodleSite.unipd[0])
+        selectSite(OnboardingModel.site(for: university, current: selectedSite))
     }
 
     func selectSite(_ site: MoodleSite) {
@@ -245,7 +245,8 @@ import Foundation
         guard engineHost.engine.snapshot().account.state == .notConnected,
               engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else {
             // The picker goes back to the old university: say why.
-            authenticationFeedback = WeBeepAuthenticationController.busyFolderMessage
+            authenticationFeedback = engineHost.engine.snapshot().account.credentialUnreadable
+                ? AppFailure.credentialUnavailable.bilingualDetail : WeBeepAuthenticationController.busyFolderMessage
             return
         }
         authenticationFeedback = nil

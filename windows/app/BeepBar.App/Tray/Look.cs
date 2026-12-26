@@ -105,6 +105,7 @@ internal sealed class Look
     }
 
     public static Look Of(FrameworkElement element) => new(element.ActualTheme);
+    public static Look Of(ElementTheme theme) => new(theme);
     /// <summary>For what is over a video, in both themes.</summary>
     public static Look Dark => new(ElementTheme.Dark);
 

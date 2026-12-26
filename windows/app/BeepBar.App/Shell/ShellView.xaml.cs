@@ -141,16 +141,19 @@ internal sealed partial class ShellView : UserControl
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
         window.SystemBackdrop = new MicaBackdrop();
-        view.ActualThemeChanged += (_, _) => ColourSystemButtons();
-        ColourSystemButtons();
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        var caption = window.AppWindow.TitleBar;
+        // The TitleBar template refreshes its native appearance while WinUI propagates the theme.
+        bar.ActualThemeChanged += (_, _) => QueueColour();
         view.Loaded += (_, _) =>
         {
-            FitSystemButtons();
             var root = view.XamlRoot;
+            QueueFit();
+            QueueColour();
             root.Changed += Fit;
             view.Unloaded += Leave;
 
-            void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => FitSystemButtons();
+            void Fit(XamlRoot sender, XamlRootChangedEventArgs e) => QueueFit();
             // Another view may take its place in the window, in another language.
             void Leave(object sender, RoutedEventArgs e)
             {
@@ -159,22 +162,45 @@ internal sealed partial class ShellView : UserControl
             }
         };
 
+        void QueueFit() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FitSystemButtons);
+        void QueueColour() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ColourSystemButtons);
+
         // Windows App SDK 2.7.2: the TitleBar control takes the width of the system buttons in physical pixels, so at 150%
         // it leaves half as much again beside them.
         void FitSystemButtons()
         {
-            if (VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
-                last.Width = new GridLength(window.AppWindow.TitleBar.RightInset / view.XamlRoot.RasterizationScale);
+            if (!view.IsLoaded || view.XamlRoot is not { } root) return;
+            double scale = root.RasterizationScale;
+            if (VisualTreeHelper.GetChildrenCount(bar) != 0 && VisualTreeHelper.GetChild(bar, 0) is Grid { ColumnDefinitions: [.., var last] })
+            {
+                var width = new GridLength(caption.RightInset / scale);
+                if (last.Width != width) last.Width = width;
+            }
+            // The 40-DIP app bar and the native button area can have different heights.
+            if (bar.RightHeader is FrameworkElement commands && caption.Height > 0)
+            {
+                var margin = new Thickness(0, CaptionChrome.CommandTop(caption, scale), CaptionChrome.SearchGap, 0);
+                if (commands.Margin != margin) commands.Margin = margin;
+            }
         }
 
-        // Windows draws them for its own theme, not for the one chosen in the app.
-        void ColourSystemButtons() => window.AppWindow.TitleBar.PreferredTheme = view.ActualTheme == ElementTheme.Dark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        void ColourSystemButtons()
+        {
+            if (view.IsLoaded) ColourCaption(caption, view);
+        }
+    }
+
+    private static void ColourCaption(AppWindowTitleBar caption, FrameworkElement view)
+    {
+        var theme = view.RequestedTheme == ElementTheme.Default ? view.ActualTheme : view.RequestedTheme;
+        CaptionChrome.ApplyColors(caption, theme, Look.Of(theme).Brush("Label").Color);
     }
 
     public void ShowTheme(ShellTheme theme)
     {
         _theme = theme;
         RequestedTheme = theme.ToElementTheme();
+        if (_window is { } window && AppWindowTitleBar.IsCustomizationSupported()) ColourCaption(window.AppWindow.TitleBar, this);
     }
 
     /// <summary>Another palette is in the resources: only a change of theme makes WinUI and the pages read them again.</summary>

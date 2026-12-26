@@ -233,7 +233,12 @@ internal sealed partial class CourseView : UserControl
             DrawSelection(redraw);
             if (redraw || fileLayoutChanged || folderChanged || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded))
                 _fileList.Show(FileRows(page), redraw || fileLayoutChanged, _session.IsActive);
-            if (fileLayoutChanged && _fileList.SelectedItem is { } selected) _fileList.ScrollIntoView(selected);
+            if (fileLayoutChanged && _fileList.SelectedItem is { } selected)
+            {
+                // Without a layout the list still has the panel of the other view, and the scroll is lost with it.
+                _fileList.UpdateLayout();
+                _fileList.ScrollIntoView(selected);
+            }
         }
         // The rows take as long as the rest of the page: the click shows the page first (B6, #440) and they follow.
         else if (before is null) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Fill);

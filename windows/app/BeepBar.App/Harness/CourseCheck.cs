@@ -13,7 +13,7 @@ using Windows.System;
 namespace BeepBar.App;
 
 /// <summary>Clicks around the real page of a course. Runs before the capture of a board with --check-preview and leaves the page as it was.</summary>
-internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, CourseSession session, ParityContext context, List<(string Path, bool Open)> opened)
+internal sealed partial class CourseCheck(FrameworkElement view, ShellSession shell, CourseSession session, ParityContext context, List<(string Path, bool Open)> opened)
 {
     private static readonly (int, long) Course = (Model.Course, 101);
     private readonly List<string> _failures = [];
@@ -268,6 +268,18 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
 
         session.ShowFileFolder("Slide");
         files.Go("file l22", focus: true);
+        files.PressFocused(VirtualKey.F2);
+        await Later();
+        if (Focused() is TextBox field)
+        {
+            field.Select(0, 0);
+            await Arrow(field, VirtualKey.Left);
+            field.Select(field.Text.Length, 0);
+            await Arrow(field, VirtualKey.Right);
+        }
+        else Expect(false, $"F2 opens the name of a tile, not {Focused()}");
+        session.CancelRename();
+        files.Go("file l22", focus: true);
         Trashes(true, "on the selected file");
         TakeAway("l22");
         Expect(files.SelectedItem is null, "a file that a sync took away leaves nothing selected");
@@ -339,7 +351,18 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         int made = Below(files).OfType<ListViewItem>().Count();
         Expect(files.Items.Count == 1240 && made < 150, $"of 1240 icons only those on screen are made, not {made}");
 
-        session.ShowFilesAs(CourseFileLayout.List);
+        files.Go("file f600", focus: false);
+        foreach (var layout in new[] { CourseFileLayout.List, CourseFileLayout.Icons, CourseFileLayout.List })
+        {
+            files.ScrollIntoView(files.Items[0]); // away from the selected file
+            view.UpdateLayout();
+            session.ShowFilesAs(layout, Shown("f600"));
+            view.UpdateLayout();
+            await Later();
+            view.UpdateLayout();
+            double? y = files.ContainerFromItem(files.SelectedItem) is ListViewItem chosen ? chosen.TransformToVisual(files).TransformPoint(new(0, 0)).Y : null;
+            Expect(y >= 0 && y < files.ActualHeight - 30, $"the selected file is in sight in the {layout} layout, not at {y?.ToString("0") ?? "no row"} of {files.ActualHeight:0}");
+        }
         context.Folders = folders;
 
         async Task Press(FrameworkElement control, string left)
@@ -351,6 +374,22 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             Expect(Focused() is ListViewItem on && Name(on).StartsWith(left, StringComparison.Ordinal) && ReferenceEquals(files.SelectedItem, files.ItemFromContainer(on)), $"the way up leaves the keyboard on «{left}», not on {(Focused() is DependencyObject other ? Name(other) : "nothing")}");
         }
 
+        // As Windows sends it to our own window: no key goes to the rest of the desktop.
+        async Task Arrow(TextBox field, VirtualKey key)
+        {
+            var arrived = new TaskCompletionSource();
+            KeyEventHandler seen = (_, e) => { if (e.Key == key) arrived.TrySetResult(); };
+            view.AddHandler(UIElement.KeyDownEvent, seen, handledEventsToo: true); // at the top: after the list
+            var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);
+            nint input = FindWindowEx(FindWindowEx(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null), 0, null, null);
+            PostMessage(input, 0x0100, (nuint)key, 1 | 1 << 24); // WM_KEYDOWN, an arrow
+            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            PostMessage(input, 0x0101, (nuint)key, unchecked((nint)0xC1000001)); // WM_KEYUP
+            await Later();
+            view.RemoveHandler(UIElement.KeyDownEvent, seen);
+            Expect(ReferenceEquals(Focused(), field), $"{key} at the end of a name stays in the field, not on {(Focused() is DependencyObject other ? Name(other) : "nothing")}");
+        }
+
         static JsonNode Numbered(JsonNode course, string id, string name)
         {
             var file = course["files"]![0]!.DeepClone();
@@ -358,6 +397,12 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
             return file;
         }
     }
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf16)]
+    private static partial nint FindWindowEx(nint parent, nint after, string? type, string? title);
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static partial int PostMessage(nint window, uint message, nuint wParam, nint lParam);
 
     /// <summary>The preview of a file (Space).</summary>
     private async Task PreviewAsync(CourseList files)

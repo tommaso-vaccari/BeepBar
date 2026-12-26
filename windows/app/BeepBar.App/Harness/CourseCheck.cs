@@ -465,13 +465,26 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         session.Published(EngineEventKind.Settings);
     }
 
+    /// <summary>Frames that are really drawn: a flyout is empty until one is, and turns of the queue alone can keep it waiting on a CI runner.</summary>
+    private static async Task FramesAsync(int count)
+    {
+        for (; count > 0; count--)
+        {
+            var drawn = new TaskCompletionSource();
+            EventHandler<object> next = (_, _) => drawn.TrySetResult();
+            CompositionTarget.Rendering += next;
+            await drawn.Task;
+            CompositionTarget.Rendering -= next;
+        }
+    }
+
     /// <summary>What WinUI does some frames later, on a machine as slow as it likes.</summary>
     private async Task Until(Func<bool> holds)
     {
         long started = Stopwatch.GetTimestamp();
         while (!holds() && Stopwatch.GetElapsedTime(started).TotalSeconds < 5)
         {
-            await Later();
+            await FramesAsync(1);
             view.UpdateLayout();
         }
     }

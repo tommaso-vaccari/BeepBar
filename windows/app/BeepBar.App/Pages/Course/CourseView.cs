@@ -202,7 +202,7 @@ internal sealed partial class CourseView : UserControl
         bool fileLayoutChanged = before?.Choices.ShowsFileIcons != page.Choices.ShowsFileIcons;
         bool folderChanged = before?.Choices.FileFolder != page.Choices.FileFolder;
         if (fileLayoutChanged) ShowMaterialLayout(page.Choices.ShowsFileIcons);
-        _fileList.UseTiles(page.Choices.ShowsFileIcons);
+        _fileList.UseTiles(page.Choices.ShowsFileIcons, _scale);
         if (folderChanged) _fileList.SelectedItem = null;
         if (_filled)
         {

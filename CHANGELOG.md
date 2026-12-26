@@ -9,6 +9,7 @@
 ### Fixed
 
 - When the Polimi sign-in for recordings runs out with a lecture open, the lecture keeps its position and is no longer marked as watched or removed from the Watchlist.
+- Command line answers about materials and played lectures strip hidden and text-reordering characters from names.
 
 ## 2026-12-26
 

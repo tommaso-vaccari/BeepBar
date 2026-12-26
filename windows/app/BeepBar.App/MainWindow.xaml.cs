@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     /// <summary>In another language everything in the window is made again.</summary>
     internal void Show(ShellView shell)
     {
+        (Content as ShellView)?.Detach();
         Content = shell;
         shell.Attach(this);
         if (!_isLimited) shell.Loaded += Limit;

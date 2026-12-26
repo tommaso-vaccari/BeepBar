@@ -128,27 +128,36 @@ internal sealed partial class ShellView : UserControl
     public void Attach(Window window)
     {
         _window = window;
-        window.Closed += (_, _) => _isClosed = true;
-        Attach(window, this, Bar);
+        _detach = Attach(window, this, Bar);
+        window.Closed += Closed;
+    }
+
+    private Action? _detach;
+
+    private void Closed(object sender, WindowEventArgs args) => _isClosed = true;
+
+    /// <summary>Another view takes its place: the window, which lives on, holds it no more.</summary>
+    public void Detach()
+    {
+        _isClosed = true;
+        _window!.Closed -= Closed;
+        _detach!();
     }
 
     /// <summary>Gives the window this title bar and lets the desktop colour through.</summary>
-    internal static void Attach(Window window, FrameworkElement view, TitleBar bar)
+    /// <returns>Takes the view out of the events of the window.</returns>
+    internal static Action Attach(Window window, FrameworkElement view, TitleBar bar)
     {
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
         window.SystemBackdrop = new MicaBackdrop();
-        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return () => { };
         var caption = window.AppWindow.TitleBar;
         // Lives as long as the window, through this handler. It says when a contrast theme comes or goes.
         var contrast = Microsoft.UI.System.ThemeSettings.CreateForWindowId(window.AppWindow.Id);
         double fitted = 0;
         bool isClosed = false; // the queued calls below can come after it
-        window.Closed += (_, _) =>
-        {
-            isClosed = true;
-            contrast.Changed -= Contrast;
-        };
+        window.Closed += Closed;
         ColourCaption(caption, view);
         // The TitleBar template refreshes its native appearance while WinUI propagates the theme.
         bar.ActualThemeChanged += (_, _) => QueueColour();
@@ -171,6 +180,18 @@ internal sealed partial class ShellView : UserControl
             }
         };
 
+        return () =>
+        {
+            window.Closed -= Closed;
+            End();
+        };
+
+        void Closed(object sender, WindowEventArgs args) => End();
+        void End()
+        {
+            isClosed = true;
+            contrast.Changed -= Contrast;
+        }
         void Contrast(Microsoft.UI.System.ThemeSettings sender, object e) => QueueColour();
         void QueueFit() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, FitSystemButtons);
         void QueueColour() => view.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ColourSystemButtons);

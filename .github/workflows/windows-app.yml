@@ -38,6 +38,7 @@ jobs:
               - 'Sources/BeepbarHeadless/**'
               - 'Sources/BeepbarHeadlessSwift/**'
               - 'docs/windows/contract/**'
+              - 'Tests/BeepbarCoreTests/ActivityFilePolicyTests.swift'
               - 'scripts/windows/gen-read-models.py'
               - 'scripts/windows/measure-cli.ps1'
               - '.github/workflows/windows-app.yml'

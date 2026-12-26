@@ -21,6 +21,7 @@
     <Content Include="..\BeepBar.App\Theme\Palette.*.xaml;Fixtures\custom-palettes.json" Link="Palettes\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\BeepBar.App\BeepBar.App.csproj" Link="UpdateConfig\BeepBar.App.csproj" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\App\Info.plist" Link="UpdateConfig\Info.plist" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\Tests\BeepbarCoreTests\ActivityFilePolicyTests.swift" Link="MacPolicy\ActivityFilePolicyTests.swift" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\BeepBar.App\Strings\it-IT\Resources.resw" Link="Resources.it.resw" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\BeepBar.App\Strings\en-US\Resources.resw" Link="Resources.en.resw" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\..\docs\windows\contract\**\*.json"

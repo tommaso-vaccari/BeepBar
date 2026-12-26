@@ -3,6 +3,39 @@ using BeepBar.Core.Interop.Contract;
 
 namespace BeepBar.App;
 
+/// <summary>
+/// When the icon is offered to Windows again. Explorer announces a new taskbar, but one that is only slow to answer at
+/// sign-in announces nothing: a few tries go by the clock, then one each time the icon would show something else (#823).
+/// </summary>
+/// <param name="listen">Offers the icon; false while Windows does not take it.</param>
+/// <param name="later">Calls <see cref="Try"/> again after a while.</param>
+internal sealed class IconRetry(Func<bool> listen, Action later)
+{
+    public const int Tries = 10;
+    private int _tries;
+    private (string Icon, string Tip) _shown;
+
+    public void Try()
+    {
+        if (!listen() && _tries < Tries && ++_tries < Tries) later();
+    }
+
+    /// <summary>Windows dropped the icon or refused a change to it: the tries by the clock start over.</summary>
+    public void Lost()
+    {
+        _tries = 0;
+        later();
+    }
+
+    /// <summary>No clock of its own, and nothing while the tries above still run.</summary>
+    public void Shows(string icon, string tip, bool isRegistered)
+    {
+        if (_shown == (icon, tip)) return;
+        _shown = (icon, tip);
+        if (!isRegistered && _tries >= Tries) Try();
+    }
+}
+
 /// <summary>What the notification area shows for the engine's TRAY model.</summary>
 internal static class TrayState
 {

@@ -232,7 +232,7 @@ struct AgentCLITests {
             ["recordings", "play", "a", "--at", "1", "--at", "1"], ["recordings", "play", ""], ["recordings", "stop", "a"],
             ["recordings", "--course", "0"], ["recordings", "--course", "1", "--course", "2"], ["recordings", "--limit", "201"], ["recordings", "--offset", "-1"],
         ] {
-            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
+            #expect(throws: CLIArgumentError.self, "\(arguments)") { try AgentCLICommand(arguments) }
         }
         let world = World()
         #expect(try cliCode(await world.makeCLI().execute(["recordings", "play", "a"])) == "player_unavailable")

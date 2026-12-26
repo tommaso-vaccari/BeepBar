@@ -72,94 +72,6 @@ enum AgentCLICommand: Equatable {
         return arguments
     }
 
-    init(_ arguments: [String]) throws {
-        // `--json` is accepted anywhere for explicit scripts: the output is always JSON.
-        var rest = arguments.filter { $0 != "--json" }[...]
-        switch rest.popFirst() {
-        case "materials": self = .materials(try Self.materials(&rest))
-        case "download": self = .download(try Self.download(&rest))
-        case "operations": self = try Self.operations(&rest)
-        case "conflicts": self = try Self.conflicts(&rest)
-        case "settings": self = try Self.settings(&rest)
-        case "recordings": self = try Self.recordings(&rest)
-        case "sync": self = try Self.sync(&rest)
-        case "status":
-            guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
-            self = .status
-        case "runs":
-            let id = try rest.popFirst().map(Self.uuid)
-            guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
-            self = .runs(id: id)
-        case "courses":
-            switch rest.popFirst() {
-            case "search": self = try Self.search(&rest)
-            case "info": self = .courseInfo(id: try Self.onlyID(&rest))
-            case "enrol":
-                let dryRun = Self.flag("--dry-run", &rest)
-                self = .enrol(id: try Self.onlyID(&rest), dryRun: dryRun)
-            case "leave":
-                let dryRun = Self.flag("--dry-run", &rest)
-                self = .leaveCourse(id: try Self.onlyID(&rest), dryRun: dryRun)
-            case "joined":
-                guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
-                self = .joinedCourses
-            case "enable":
-                let dryRun = Self.flag("--dry-run", &rest)
-                self = .selectCourse(id: try Self.onlyID(&rest), enabled: true, dryRun: dryRun)
-            case "disable":
-                let dryRun = Self.flag("--dry-run", &rest)
-                self = .selectCourse(id: try Self.onlyID(&rest), enabled: false, dryRun: dryRun)
-            default: throw AgentCLIError.invalidArguments
-            }
-        default: throw AgentCLIError.invalidArguments
-        }
-    }
-
-    /// Takes `name` out, once: a second one is left and refused with the rest.
-    private static func flag(_ name: String, _ rest: inout ArraySlice<String>) -> Bool {
-        guard let index = rest.firstIndex(of: name) else { return false }
-        rest.remove(at: index)
-        return true
-    }
-
-    private static func positiveID(_ text: String?) throws -> Int64 {
-        guard let text, let value = Int64(text), value > 0 else { throw AgentCLIError.invalidArguments }
-        return value
-    }
-
-    private static func number(_ text: String?, in range: ClosedRange<Int>) throws -> Int {
-        guard let text, let value = Int(text), range.contains(value) else { throw AgentCLIError.invalidArguments }
-        return value
-    }
-
-    private static func value(_ rest: inout ArraySlice<String>) throws -> String {
-        guard let value = rest.popFirst(), !value.hasPrefix("--") else { throw AgentCLIError.invalidArguments }
-        return value
-    }
-
-    private static func onlyID(_ rest: inout ArraySlice<String>) throws -> Int64 {
-        let id = try positiveID(rest.popFirst())
-        guard rest.isEmpty else { throw AgentCLIError.invalidArguments }
-        return id
-    }
-
-    private static func search(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        var text: String?
-        var offset: Int?
-        var limit: Int?
-        while let argument = rest.popFirst() {
-            switch argument {
-            case "--offset" where offset == nil: offset = try number(rest.popFirst(), in: 0...maximumSearchOffset)
-            case "--limit" where limit == nil: limit = try number(rest.popFirst(), in: 1...maximumSearchLimit)
-            default:
-                guard text == nil, !argument.hasPrefix("--") else { throw AgentCLIError.invalidArguments }
-                text = argument.trimmingCharacters(in: .whitespacesAndNewlines)
-            }
-        }
-        guard let text, !text.isEmpty, text.utf8.count <= 256 else { throw AgentCLIError.invalidArguments }
-        return .searchCourses(text: text, paging: AgentCLIPaging(offset: offset ?? 0, limit: limit ?? defaultSearchLimit))
-    }
-
     /// The course a material id belongs to: `m:<course>:<module>:<hash>`.
     static func courseID(ofMaterial id: String) -> Int64? {
         let parts = id.split(separator: ":", omittingEmptySubsequences: false)
@@ -167,157 +79,431 @@ enum AgentCLICommand: Equatable {
         return course
     }
 
-    private static func download(_ rest: inout ArraySlice<String>) throws -> AgentCLIDownloadRequest {
-        var request = AgentCLIDownloadRequest(ids: [])
-        var seen: Set<String> = []
-        while let argument = rest.popFirst() {
-            switch argument {
-            case "--dry-run" where !request.dryRun: request.dryRun = true
-            case "--wait" where !request.wait: request.wait = true
+    init(_ arguments: [String]) throws {
+        var parser = Parser(arguments)
+        self = try parser.parse()
+    }
+
+    /// The documented forms, shared by discovery and argument errors.
+    enum Form: String, CaseIterable {
+        case search = "courses search"
+        case info = "courses info"
+        case enrol = "courses enrol"
+        case leave = "courses leave"
+        case joined = "courses joined"
+        case enable = "courses enable"
+        case disable = "courses disable"
+        case sync
+        case cancel = "sync cancel"
+        case status
+        case runs
+        case settings
+        case set = "settings set"
+        case materials
+        case download
+        case operations
+        case listConflicts = "conflicts list"
+        case resolve = "conflicts resolve"
+        case recordings
+        case play = "recordings play"
+
+        var usage: String {
+            switch self {
+            case .search: "courses search TEXT [--offset N] [--limit N]"
+            case .info: "courses info COURSE_ID"
+            case .enrol, .leave, .enable, .disable: "\(rawValue) COURSE_ID [--dry-run]"
+            case .joined, .status, .settings: rawValue
+            case .sync: "sync [--course COURSE_ID] [--wait]"
+            case .cancel: "sync cancel RUN_ID"
+            case .runs: "runs [RUN_ID]"
+            case .set: "settings set KEY VALUE [--dry-run]"
+            case .materials:
+                "materials (--course COURSE_ID... | --all-enrolled) [--match TEXT]... [--ext EXT]... [--kind file|link] [--since DATE] [--refresh] [--offset N] [--limit N]"
+            case .download: "download ID... [--dry-run] [--wait]"
+            case .operations: "operations [OPERATION_ID [--wait]]"
+            case .listConflicts: "conflicts list [--offset N] [--limit N]"
+            case .resolve: "conflicts resolve CONFLICT_ID --keep-both [--dry-run]"
+            case .recordings: "recordings [--course COURSE_ID] [--offset N] [--limit N]"
+            case .play: "recordings play ID [--at SECONDS]"
+            }
+        }
+
+        var macAgentUsage: String? {
+            switch self {
+            case .status, .runs, .recordings: nil
+            case .sync: "sync --course COURSE_ID [--wait]"
+            default: usage
+            }
+        }
+    }
+
+    /// Each form owns its operands and options. A duplicate is rejected when its option is read.
+    private struct Parser {
+        var rest: ArraySlice<String>
+        var form: Form?
+        var options: Set<String> = []
+
+        init(_ arguments: [String]) {
+            // Output is always JSON. Keep accepting the explicit marker anywhere.
+            rest = arguments.filter { $0 != "--json" }[...]
+        }
+
+        mutating func parse() throws -> AgentCLICommand {
+            let verb = rest.popFirst()
+            let parsed: Form
+            switch verb {
+            case "courses":
+                parsed = try subcommand("courses", allowed: ["search", "info", "enrol", "leave", "joined", "enable", "disable"])
+            case "conflicts":
+                parsed = try subcommand("conflicts", allowed: ["list", "resolve"])
+            case "settings" where !rest.isEmpty:
+                parsed = try subcommand("settings", allowed: ["set"])
+            case "sync" where rest.first == "cancel":
+                rest.removeFirst()
+                parsed = .cancel
+            case "recordings" where rest.first == "play":
+                rest.removeFirst()
+                parsed = .play
             default:
-                guard courseID(ofMaterial: argument) != nil else { throw AgentCLIError.invalidArguments }
-                if seen.insert(argument).inserted { request.ids.append(argument) }
-            }
-        }
-        guard !request.ids.isEmpty else { throw AgentCLIError.invalidArguments }
-        return request
-    }
-
-    private static func operations(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        var id: UUID?
-        var wait = false
-        while let argument = rest.popFirst() {
-            if argument == "--wait", !wait { wait = true }
-            else if id == nil, let value = UUID(uuidString: argument) { id = value }
-            else { throw AgentCLIError.invalidArguments }
-        }
-        // There is nothing to wait for without naming the operation.
-        guard id != nil || !wait else { throw AgentCLIError.invalidArguments }
-        return .operations(id: id, wait: wait)
-    }
-
-    /// `list`, or `resolve ID --keep-both [--dry-run]`: without `--keep-both`, or with any other
-    /// choice, nothing is resolved.
-    private static func conflicts(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        switch rest.popFirst() {
-        case "list":
-            var offset: Int?
-            var limit: Int?
-            while let argument = rest.popFirst() {
-                switch argument {
-                case "--offset" where offset == nil: offset = try number(rest.popFirst(), in: 0...maximumSearchOffset)
-                case "--limit" where limit == nil: limit = try number(rest.popFirst(), in: 1...maximumConflictLimit)
-                default: throw AgentCLIError.invalidArguments
+                guard let verb else { throw error(.missingValue, "COMMAND") }
+                guard let value = Form(rawValue: verb), !verb.contains(" ") else {
+                    throw error(.unknownCommand, verb)
                 }
+                parsed = value
             }
-            return .listConflicts(AgentCLIPaging(offset: offset ?? 0, limit: limit ?? defaultConflictLimit))
-        case "resolve":
-            let dryRun = flag("--dry-run", &rest)
-            guard flag("--keep-both", &rest), let text = rest.popFirst(), rest.isEmpty,
-                  case .conflict(let id)? = PendingChoice(id: text, kind: .conflict, path: "", detectedAt: .distantPast, options: []).target
-            else { throw AgentCLIError.invalidArguments }
-            return .keepBoth(conflict: id, dryRun: dryRun)
-        default: throw AgentCLIError.invalidArguments
-        }
-    }
+            form = parsed
 
-    /// `[--course ID] [--offset N] [--limit N]`, or `play ID [--at SECONDS]`.
-    private static func recordings(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        guard rest.first == "play" else {
-            var courseID: Int64?
-            var offset: Int?
-            var limit: Int?
-            while let argument = rest.popFirst() {
-                switch argument {
-                case "--course" where courseID == nil: courseID = try positiveID(rest.popFirst())
-                case "--offset" where offset == nil: offset = try number(rest.popFirst(), in: 0...maximumSearchOffset)
-                case "--limit" where limit == nil: limit = try number(rest.popFirst(), in: 1...maximumRecordingLimit)
-                default: throw AgentCLIError.invalidArguments
+            switch parsed {
+            case .search: return try search()
+            case .info: return .courseInfo(id: try onlyCourseID())
+            case .enrol, .leave, .enable, .disable:
+                let dryRun = try takeFlag("--dry-run")
+                let id = try onlyCourseID()
+                switch parsed {
+                case .enrol: return .enrol(id: id, dryRun: dryRun)
+                case .leave: return .leaveCourse(id: id, dryRun: dryRun)
+                default: return .selectCourse(id: id, enabled: parsed == .enable, dryRun: dryRun)
                 }
+            case .joined:
+                try requireEnd()
+                return .joinedCourses
+            case .sync: return try sync()
+            case .cancel:
+                let text = try positional("RUN_ID")
+                let id = try uuid(text)
+                try requireEnd()
+                return .cancelSync(runID: id)
+            case .status:
+                try requireEnd()
+                return .status
+            case .runs:
+                let id = try rest.popFirst().map { argument in
+                    guard !argument.hasPrefix("--") else { throw unexpected(argument) }
+                    return try uuid(argument)
+                }
+                try requireEnd()
+                return .runs(id: id)
+            case .settings: return .settings
+            case .set: return try setting()
+            case .materials: return .materials(try materials())
+            case .download: return .download(try download())
+            case .operations: return try operations()
+            case .listConflicts:
+                return .listConflicts(try paging(defaultLimit: defaultConflictLimit, maxLimit: maximumConflictLimit))
+            case .resolve: return try resolveConflict()
+            case .recordings: return try recordings()
+            case .play: return try play()
             }
-            return .listRecordings(courseID: courseID, AgentCLIPaging(offset: offset ?? 0, limit: limit ?? defaultRecordingLimit))
         }
-        rest.removeFirst()
-        var id: String?
-        var at: Int?
-        while let argument = rest.popFirst() {
-            if argument == "--at", at == nil { at = try number(rest.popFirst(), in: 0...maximumStartPosition) }
-            else if id == nil, !argument.isEmpty, !argument.hasPrefix("--"), argument.utf8.count <= 256 { id = argument }
-            else { throw AgentCLIError.invalidArguments }
+
+        mutating func subcommand(_ verb: String, allowed: [String]) throws -> Form {
+            let argument = rest.popFirst()
+            if let argument, let value = Form(rawValue: "\(verb) \(argument)") { return value }
+            let usage = "\(verb) \(allowed.joined(separator: "|"))"
+            let reason: CLIArgumentError.Reason
+            if let argument { reason = argument.hasPrefix("--") ? .unknownOption : .invalidValue }
+            else { reason = .missingValue }
+            throw CLIArgumentError(reason, argument: argument ?? "SUBCOMMAND", usage: usage, allowed: allowed)
         }
-        guard let id else { throw AgentCLIError.invalidArguments }
-        return .playRecording(id: id, at: at)
-    }
 
-    /// Bare, or `set KEY VALUE [--dry-run]` with a key and a value of the allowlist.
-    private static func settings(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        guard let verb = rest.popFirst() else { return .settings }
-        let dryRun = flag("--dry-run", &rest)
-        guard verb == "set", let key = rest.popFirst(), let setting = AgentCLISetting(rawValue: key),
-              let value = rest.popFirst(), rest.isEmpty, setting.change(to: value) != nil
-        else { throw AgentCLIError.invalidArguments }
-        return .setSetting(setting, value: value, dryRun: dryRun)
-    }
+        func error(
+            _ reason: CLIArgumentError.Reason, _ argument: String, allowed: [String]? = nil, expected: BilingualText? = nil
+        ) -> CLIArgumentError {
+            CLIArgumentError(reason, argument: argument, usage: form?.usage, allowed: allowed, expected: expected)
+        }
 
-    private static func uuid(_ text: String) throws -> UUID {
-        guard let id = UUID(uuidString: text) else { throw AgentCLIError.invalidArguments }
-        return id
-    }
+        func unexpected(_ argument: String) -> CLIArgumentError {
+            error(argument.hasPrefix("--") ? .unknownOption : .unexpectedArgument, argument)
+        }
 
-    /// `[--course ID] [--wait]`, or `cancel RUN_ID`.
-    private static func sync(_ rest: inout ArraySlice<String>) throws -> AgentCLICommand {
-        if rest.first == "cancel" {
+        func requireEnd() throws {
+            if let argument = rest.first { throw unexpected(argument) }
+        }
+
+        mutating func value(_ name: String) throws -> String {
+            guard let argument = rest.first, !argument.hasPrefix("--") else { throw error(.missingValue, name) }
             rest.removeFirst()
-            guard let text = rest.popFirst(), rest.isEmpty else { throw AgentCLIError.invalidArguments }
-            return .cancelSync(runID: try uuid(text))
+            return argument
         }
-        var courseID: Int64?
-        var wait = false
-        while let argument = rest.popFirst() {
-            switch argument {
-            case "--course" where courseID == nil: courseID = try positiveID(rest.popFirst())
-            case "--wait" where !wait: wait = true
-            default: throw AgentCLIError.invalidArguments
-            }
-        }
-        return .sync(courseID: courseID, wait: wait)
-    }
 
-    private static func materials(_ rest: inout ArraySlice<String>) throws -> AgentCLIMaterialsRequest {
-        var request = AgentCLIMaterialsRequest()
-        var allEnrolled = false
-        var seenCourses: Set<Int64> = []
-        var seen: Set<String> = []
-        while let option = rest.popFirst() {
-            // `--course`, `--match` and `--ext` repeat; every other option is given once.
-            if !["--course", "--match", "--ext"].contains(option) {
-                guard seen.insert(option).inserted else { throw AgentCLIError.invalidArguments }
-            }
-            switch option {
-            case "--course":
-                // One or more ids: `--course 1 2` and `--course 1 --course 2` are the same.
-                repeat {
-                    let course = try positiveID(rest.popFirst())
-                    if seenCourses.insert(course).inserted { request.courseIDs.append(course) }
-                } while rest.first.map { !$0.hasPrefix("--") } ?? false
-            case "--all-enrolled": allEnrolled = true
-            case "--refresh": request.refresh = true
-            case "--match": request.query.terms.append(try value(&rest))
-            case "--ext": request.query.extensions.append(try value(&rest))
-            case "--since":
-                guard let date = date(try value(&rest)) else { throw AgentCLIError.invalidArguments }
-                request.query.since = date
-            case "--kind":
-                guard let kind = MaterialKind(rawValue: try value(&rest)) else { throw AgentCLIError.invalidArguments }
-                request.query.kind = kind
-            case "--offset": request.query.offset = try number(rest.popFirst(), in: 0...Int.max)
-            case "--limit": request.query.limit = try number(rest.popFirst(), in: 1...MaterialQuery.maximumLimit)
-            default: throw AgentCLIError.invalidArguments
-            }
+        mutating func positional(_ name: String) throws -> String {
+            guard let argument = rest.popFirst() else { throw error(.missingValue, name) }
+            guard !argument.hasPrefix("--") else { throw unexpected(argument) }
+            return argument
         }
-        // Exactly one of the two says which courses.
-        guard allEnrolled == request.courseIDs.isEmpty else { throw AgentCLIError.invalidArguments }
-        return request
+
+        mutating func markOption(_ option: String) throws {
+            guard options.insert(option).inserted else { throw error(.duplicateOption, option) }
+        }
+
+        /// Some flags can appear on either side of the positional arguments.
+        mutating func takeFlag(_ option: String) throws -> Bool {
+            guard let index = rest.firstIndex(of: option) else { return false }
+            rest.remove(at: index)
+            if rest.contains(option) { throw error(.duplicateOption, option) }
+            return true
+        }
+
+        func positiveID(_ text: String) throws -> Int64 {
+            guard let value = Int64(text), value > 0 else {
+                throw error(.invalidValue, text, expected: BilingualText("un intero positivo", "a positive integer"))
+            }
+            return value
+        }
+
+        mutating func number(_ option: String, in range: ClosedRange<Int>) throws -> Int {
+            try markOption(option)
+            let text = try value(option)
+            guard let number = Int(text), range.contains(number) else {
+                throw error(.invalidValue, text, expected: BilingualText(
+                    "un intero tra \(range.lowerBound) e \(range.upperBound)",
+                    "an integer from \(range.lowerBound) to \(range.upperBound)"))
+            }
+            return number
+        }
+
+        mutating func onlyCourseID() throws -> Int64 {
+            let text = try positional("COURSE_ID")
+            let id = try positiveID(text)
+            try requireEnd()
+            return id
+        }
+
+        func uuid(_ text: String) throws -> UUID {
+            guard let id = UUID(uuidString: text) else {
+                throw error(.invalidValue, text, expected: BilingualText("un UUID", "a UUID"))
+            }
+            return id
+        }
+
+        mutating func search() throws -> AgentCLICommand {
+            var text: String?
+            var page = AgentCLIPaging(limit: defaultSearchLimit)
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--offset": page.offset = try number(argument, in: 0...maximumSearchOffset)
+                case "--limit": page.limit = try number(argument, in: 1...maximumSearchLimit)
+                default:
+                    guard text == nil, !argument.hasPrefix("--") else { throw unexpected(argument) }
+                    let trimmed = argument.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !trimmed.isEmpty, trimmed.utf8.count <= 256 else {
+                        throw error(.invalidValue, argument, expected: BilingualText(
+                            "testo da 1 a 256 byte UTF-8", "text of 1 to 256 UTF-8 bytes"))
+                    }
+                    text = trimmed
+                }
+            }
+            guard let text else { throw error(.missingValue, "TEXT") }
+            return .searchCourses(text: text, paging: page)
+        }
+
+        mutating func download() throws -> AgentCLIDownloadRequest {
+            var request = AgentCLIDownloadRequest(ids: [])
+            var seen: Set<String> = []
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--dry-run":
+                    try markOption(argument)
+                    request.dryRun = true
+                case "--wait":
+                    try markOption(argument)
+                    request.wait = true
+                default:
+                    guard !argument.hasPrefix("--") else { throw unexpected(argument) }
+                    guard courseID(ofMaterial: argument) != nil else {
+                        throw error(.invalidValue, argument, expected: BilingualText(
+                            "un ID restituito da materials", "an ID returned by materials"))
+                    }
+                    if seen.insert(argument).inserted { request.ids.append(argument) }
+                }
+            }
+            guard !request.ids.isEmpty else { throw error(.missingValue, "ID") }
+            return request
+        }
+
+        mutating func operations() throws -> AgentCLICommand {
+            var id: UUID?
+            var wait = false
+            while let argument = rest.popFirst() {
+                if argument == "--wait" {
+                    try markOption(argument)
+                    wait = true
+                } else {
+                    guard id == nil, !argument.hasPrefix("--") else { throw unexpected(argument) }
+                    id = try uuid(argument)
+                }
+            }
+            guard id != nil || !wait else { throw error(.missingValue, "OPERATION_ID") }
+            return .operations(id: id, wait: wait)
+        }
+
+        mutating func paging(defaultLimit: Int, maxLimit: Int) throws -> AgentCLIPaging {
+            var page = AgentCLIPaging(limit: defaultLimit)
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--offset": page.offset = try number(argument, in: 0...maximumSearchOffset)
+                case "--limit": page.limit = try number(argument, in: 1...maxLimit)
+                default: throw unexpected(argument)
+                }
+            }
+            return page
+        }
+
+        mutating func resolveConflict() throws -> AgentCLICommand {
+            let dryRun = try takeFlag("--dry-run")
+            let keepBoth = try takeFlag("--keep-both")
+            let text = try positional("CONFLICT_ID")
+            try requireEnd()
+            guard keepBoth else { throw error(.missingValue, "--keep-both", allowed: ["--keep-both"]) }
+            guard case .conflict(let id)? = PendingChoice(
+                id: text, kind: .conflict, path: "", detectedAt: .distantPast, options: []).target
+            else {
+                throw error(.invalidValue, text, expected: BilingualText(
+                    "un ID restituito da conflicts list", "an ID returned by conflicts list"))
+            }
+            return .keepBoth(conflict: id, dryRun: dryRun)
+        }
+
+        mutating func recordings() throws -> AgentCLICommand {
+            var course: Int64?
+            var page = AgentCLIPaging(limit: defaultRecordingLimit)
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--course":
+                    try markOption(argument)
+                    let text = try value(argument)
+                    course = try positiveID(text)
+                case "--offset": page.offset = try number(argument, in: 0...maximumSearchOffset)
+                case "--limit": page.limit = try number(argument, in: 1...maximumRecordingLimit)
+                default: throw unexpected(argument)
+                }
+            }
+            return .listRecordings(courseID: course, page)
+        }
+
+        mutating func play() throws -> AgentCLICommand {
+            var id: String?
+            var at: Int?
+            while let argument = rest.popFirst() {
+                if argument == "--at" {
+                    at = try number(argument, in: 0...maximumStartPosition)
+                } else {
+                    guard id == nil, !argument.hasPrefix("--") else { throw unexpected(argument) }
+                    guard !argument.isEmpty, argument.utf8.count <= 256 else {
+                        throw error(.invalidValue, argument, expected: BilingualText(
+                            "un ID restituito da recordings", "an ID returned by recordings"))
+                    }
+                    id = argument
+                }
+            }
+            guard let id else { throw error(.missingValue, "ID") }
+            return .playRecording(id: id, at: at)
+        }
+
+        mutating func setting() throws -> AgentCLICommand {
+            let dryRun = try takeFlag("--dry-run")
+            let key = try positional("KEY")
+            guard let setting = AgentCLISetting(rawValue: key) else {
+                throw error(.invalidValue, key, allowed: AgentCLISetting.allCases.map(\.rawValue))
+            }
+            let value = try positional("VALUE")
+            guard setting.change(to: value) != nil else { throw error(.invalidValue, value, allowed: setting.values) }
+            try requireEnd()
+            return .setSetting(setting, value: value, dryRun: dryRun)
+        }
+
+        mutating func sync() throws -> AgentCLICommand {
+            var course: Int64?
+            var wait = false
+            while let argument = rest.popFirst() {
+                switch argument {
+                case "--course":
+                    try markOption(argument)
+                    let text = try value(argument)
+                    course = try positiveID(text)
+                case "--wait":
+                    try markOption(argument)
+                    wait = true
+                default: throw unexpected(argument)
+                }
+            }
+            return .sync(courseID: course, wait: wait)
+        }
+
+        mutating func materials() throws -> AgentCLIMaterialsRequest {
+            var request = AgentCLIMaterialsRequest()
+            var allEnrolled = false
+            var seenCourses: Set<Int64> = []
+            while let option = rest.popFirst() {
+                // `--course`, `--match` and `--ext` repeat; every other option is given once.
+                switch option {
+                case "--course":
+                    guard !allEnrolled else { throw conflictingCourseSelector(option) }
+                    // One or more ids: `--course 1 2` and `--course 1 --course 2` are the same.
+                    repeat {
+                        let text = try value(option)
+                        let course = try positiveID(text)
+                        if seenCourses.insert(course).inserted { request.courseIDs.append(course) }
+                    } while rest.first.map { !$0.hasPrefix("--") } ?? false
+                case "--all-enrolled":
+                    try markOption(option)
+                    guard request.courseIDs.isEmpty else { throw conflictingCourseSelector(option) }
+                    allEnrolled = true
+                case "--refresh":
+                    try markOption(option)
+                    request.refresh = true
+                case "--match": request.query.terms.append(try value(option))
+                case "--ext": request.query.extensions.append(try value(option))
+                case "--since":
+                    try markOption(option)
+                    let text = try value(option)
+                    guard let date = date(text) else {
+                        throw error(.invalidValue, text, expected: BilingualText(
+                            "una data ISO 8601", "an ISO 8601 date"))
+                    }
+                    request.query.since = date
+                case "--kind":
+                    try markOption(option)
+                    let text = try value(option)
+                    guard let kind = MaterialKind(rawValue: text) else {
+                        throw error(.invalidValue, text, allowed: MaterialKind.allCases.map(\.rawValue))
+                    }
+                    request.query.kind = kind
+                case "--offset": request.query.offset = try number(option, in: 0...Int.max)
+                case "--limit": request.query.limit = try number(option, in: 1...MaterialQuery.maximumLimit)
+                default: throw unexpected(option)
+                }
+            }
+            guard allEnrolled || !request.courseIDs.isEmpty else {
+                throw error(.missingValue, "COURSE", allowed: ["--course", "--all-enrolled"])
+            }
+            return request
+        }
+
+        func conflictingCourseSelector(_ option: String) -> CLIArgumentError {
+            error(.unexpectedArgument, option, expected: BilingualText(
+                "solo una tra --course e --all-enrolled", "only one of --course and --all-enrolled"))
+        }
     }
 
     /// `2026-09-01` (midnight UTC) or a full ISO 8601 instant.

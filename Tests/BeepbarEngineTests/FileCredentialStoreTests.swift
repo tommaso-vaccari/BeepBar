@@ -29,6 +29,14 @@ struct FileCredentialStoreTests {
         }
     }
 
+    /// The first launch: not even the data folder's parent is there (on Windows ERROR_PATH_NOT_FOUND,
+    /// not ERROR_FILE_NOT_FOUND). That is absent, never "unreadable".
+    @Test func aMissingParentFolderIsSignedOut() throws {
+        let store = FileCredentialStore(directory: makeDirectory().appendingPathComponent("Beepbar", isDirectory: true))
+        #expect(try store.load() == nil)
+        try store.delete()
+    }
+
     @Test func saveThenLoadRoundTrips() throws {
         try with { _, store in
             try store.save("a-token")

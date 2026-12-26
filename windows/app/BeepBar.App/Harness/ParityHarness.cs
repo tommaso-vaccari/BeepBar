@@ -218,6 +218,9 @@ internal static partial class ParityHarness
         ["TourEndDark"] = Shell(dark: true, state: "WinHome", tour: 8),
         ["WinQuickLookUnavailable"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => LookAsync(view, course, context, withSample: false)),
         ["WinQuickLookUnavailableDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => LookAsync(view, course, context, withSample: false)),
+        ["WinCourseIcons"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) => ShowFileIcons(view, course, insideFolder: false)),
+        ["WinCourseIconsDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) => ShowFileIcons(view, course, insideFolder: false)),
+        ["WinCourseIconsFolder"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) => ShowFileIcons(view, course, insideFolder: true)),
     };
 
     private static Page Shell(bool dark = false, string? state = null, ShellPage? page = null, bool shortcuts = false, HomeLayout layout = HomeLayout.Column, Palette palette = default, bool excluded = false, bool sheet = false, CustomPalette? draft = null, SettingsTab tab = SettingsTab.General, LectureSize size = LectureSize.Page, (long Course, double X, double Y)? menu = null, string? root = null, EnrolmentRequest? enrol = null, Action<ShellView>? question = null, Func<ShellView, CourseSession, ParityContext, Task>? files = null, int? tour = null) => new(context =>
@@ -402,6 +405,20 @@ internal static partial class ParityHarness
         Grid.SetRowSpan(over, 2);
         ((Panel)view.Content).Children.Add(over);
         view.UpdateLayout();
+    }
+
+    private static Task ShowFileIcons(ShellView view, CourseSession course, bool insideFolder)
+    {
+        course.ShowFilesAs(CourseFileLayout.Icons);
+        if (insideFolder)
+        {
+            var grid = Look.Below(view).OfType<CourseList>().Single(list => AutomationProperties.GetAutomationId(list) == "course.materials.list");
+            var folder = course.Shown!.Files.First(file => file.Id is null);
+            grid.Enter(folder);
+            if (course.Shown.Choices.FileFolder != folder.Path) throw new InvalidOperationException("Enter did not open the materials folder.");
+        }
+        view.UpdateLayout();
+        return Task.CompletedTask;
     }
 
     private static Page Onboarding(int step, bool dark = false, bool refused = false, string language = "it") => new(context =>

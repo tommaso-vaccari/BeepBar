@@ -39,6 +39,7 @@ internal sealed partial class CourseList : ListView
     private Line? _dragged;
     private Border? _target;
     private ObservableCollection<Line> _lines = [];
+    private bool _tiles;
 
     public event Action<object>? Clicked;
     public event Action<object>? DoubleClicked;
@@ -71,15 +72,7 @@ internal sealed partial class CourseList : ListView
         // A title is not dimmed because it cannot be selected.
         Resources["ListViewItemDisabledThemeOpacity"] = 1.0;
         ItemContainerTransitions = null;
-        ItemContainerStyle = new Style(typeof(ListViewItem))
-        {
-            BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
-            Setters =
-            {
-                new Setter(PaddingProperty, new Thickness(4, 0, 4, 0)), new Setter(MinHeightProperty, 0.0),
-                new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch), new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
-            },
-        };
+        ItemContainerStyle = RowStyle(tiles: false);
         // The list writes the item itself over the Content of a container; what is inside its template stays.
         ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border/></DataTemplate>");
         ItemsSource = _lines;
@@ -89,7 +82,11 @@ internal sealed partial class CourseList : ListView
             Fill(e.ItemContainer, ((Line)e.Item).Row);
             e.Handled = true;
         };
-        Tapped += (_, e) => { if (Under(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data); };
+        Tapped += (_, e) =>
+        {
+            if (Under(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data);
+            else if (_tiles && Of(e.OriginalSource) is null) SelectedItem = null;
+        };
         DoubleTapped += (_, e) => { if (Under(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
         // Before the row gets the key: some selection modes take Enter for themselves.
         PreviewKeyDown += (_, e) =>
@@ -135,6 +132,53 @@ internal sealed partial class CourseList : ListView
             e.Handled = true;
             drop?.Take();
         };
+    }
+
+    public void UseTiles(bool enabled)
+    {
+        if (_tiles == enabled) return;
+        _tiles = enabled;
+        ItemContainerStyle = RowStyle(enabled);
+        if (enabled)
+        {
+            ItemsPanel = (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<ItemsPanelTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><ItemsWrapGrid Orientation=\"Horizontal\" ItemWidth=\"112\" ItemHeight=\"122\"/></ItemsPanelTemplate>");
+            SizeChanged += FitTiles;
+            LayoutUpdated += FitInitialTiles;
+        }
+        else
+        {
+            ClearValue(ItemsPanelProperty);
+            SizeChanged -= FitTiles;
+            LayoutUpdated -= FitInitialTiles;
+        }
+    }
+
+    private static Style RowStyle(bool tiles) => new(typeof(ListViewItem))
+    {
+        BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
+        Setters =
+        {
+            new Setter(PaddingProperty, tiles ? new Thickness(2) : new Thickness(4, 0, 4, 0)), new Setter(MinHeightProperty, 0.0),
+            new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch), new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
+        },
+    };
+
+    private void FitInitialTiles(object? sender, object args)
+    {
+        if (ItemsPanelRoot is not ItemsWrapGrid) return;
+        LayoutUpdated -= FitInitialTiles;
+        ResizeTiles();
+    }
+
+    private void FitTiles(object sender, SizeChangedEventArgs args) => ResizeTiles();
+
+    private void ResizeTiles()
+    {
+        if (ItemsPanelRoot is not ItemsWrapGrid panel) return;
+        const double minimum = 112, maximum = 126;
+        double width = Math.Max(1, ActualWidth - Padding.Left - Padding.Right - 12); // Leave room for the vertical scrollbar.
+        int columns = Math.Max(1, (int)(width / minimum));
+        panel.ItemWidth = Math.Clamp(Math.Floor(width / columns), minimum, maximum);
     }
 
     /// <summary>Selects a row, if it is in the list, and can give it the keyboard.</summary>

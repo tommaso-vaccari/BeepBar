@@ -82,6 +82,42 @@ public sealed class CourseSessionTests : IDisposable
     }
 
     [Fact]
+    public void File_icons_show_one_folder_and_return_to_the_root_when_it_disappears()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        Assert.All(Shown.Files, row => Assert.DoesNotContain('/', row.Path));
+        var folder = Shown.Files.First(row => row.Id is null);
+        string prefix = folder.Path + "/";
+        session.ShowFileFolder(folder.Path);
+        Assert.Equal(folder.Path, Shown.Choices.FileFolder);
+        Assert.NotEmpty(Shown.Files);
+        Assert.All(Shown.Files, row => Assert.DoesNotContain('/', row.Path[prefix.Length..]));
+
+        Change(Model.Course, course =>
+        {
+            var files = course["files"]!.AsArray();
+            foreach (var removed in files.Where(row => ((string)row!["path"]!).StartsWith(prefix, StringComparison.Ordinal)).ToArray()) files.Remove(removed);
+        });
+        session.Published(EngineEventKind.Courses);
+        Assert.Empty(Shown.Choices.FileFolder);
+        Assert.All(Shown.Files, row => Assert.DoesNotContain('/', row.Path));
+    }
+
+    [Fact]
+    public void Excluded_files_use_the_list_and_keep_the_icons_preference()
+    {
+        var session = Session();
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        session.ToggleExcluded();
+        Assert.False(Shown.Choices.ShowsFileIcons);
+        Assert.Equal(CourseFileLayout.Icons, Shown.Choices.FileLayout);
+        Assert.NotEmpty(Shown.Excluded);
+        session.ToggleExcluded();
+        Assert.True(Shown.Choices.ShowsFileIcons);
+    }
+
+    [Fact]
     public void Lessons_to_do_go_by_week_from_the_oldest()
     {
         Session();

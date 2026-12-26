@@ -35,8 +35,8 @@ internal static class CourseArtwork
         {
             var label = new TextBlock
             {
-                Text = abbreviation, CharacterSpacing = 20, FontWeight = FontWeights.Bold,
-                Foreground = look.OnFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Text = abbreviation, CharacterSpacing = 20, FontWeight = FontWeights.Bold, IsTextScaleFactorEnabled = false,
+                Foreground = look.Brush("OnAccent"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             };
             AutomationProperties.SetAccessibilityView(label, AccessibilityView.Raw);
             for (double points = 10.5; points >= 7; points -= .5)
@@ -66,18 +66,49 @@ internal static class CourseArtwork
         Color fill = look.Course(hue).Color;
         Color neighbour = look.Course(hue + 1).Color;
         ulong seed = CourseCoverGeometry.Seed(id, abbreviation);
-        element.Loaded += async (_, _) =>
+        XamlRoot? root = null;
+        int shown = 0;
+        element.Loaded += (_, _) =>
         {
-            if (element.XamlRoot is not { } root) return;
-            int pixels = Math.Clamp((int)Math.Ceiling(size * root.RasterizationScale), 1, 200);
+            if (root is not null) root.Changed -= Rescale;
+            root = element.XamlRoot;
+            if (root is null) return;
+            root.Changed += Rescale;
+            Draw();
+        };
+        // The root outlives its tiles. Moving a tile raises Unloaded after Loaded.
+        element.Unloaded += (_, _) =>
+        {
+            if (element.IsLoaded || root is null) return;
+            root.Changed -= Rescale;
+            root = null;
+        };
+
+        void Rescale(XamlRoot sender, XamlRootChangedEventArgs args) => Draw();
+
+        async void Draw()
+        {
+            int pixels = Math.Clamp((int)Math.Ceiling(size * root!.RasterizationScale), 1, 200);
+            if (pixels == shown) return; // the root also changes with every size of the window
+            shown = pixels;
             var key = new ArtworkKey(seed, fill, neighbour, pixels, radius / size);
             if (!Pictures.TryGetValue(key, out var picture))
             {
-                if (Pictures.Count >= CacheCapacity) Pictures.Remove(Pictures.Keys.First());
+                if (Pictures.Count >= CacheCapacity) Pictures.Clear();
                 Pictures[key] = picture = CreateBitmap(key);
             }
-            display(await picture);
-        };
+            try
+            {
+                var bitmap = await picture;
+                if (pixels == shown) display(bitmap);
+            }
+            catch (Exception error) when (error is not OutOfMemoryException)
+            {
+                // Only a decoration: the plain colour stays, and the next tile tries again.
+                Pictures.Remove(key);
+                shown = 0;
+            }
+        }
     }
 
 #if DEBUG

@@ -109,7 +109,7 @@ internal sealed partial class HomeView
 
     private Grid ColumnContent(HomeCard card, int index)
     {
-        var header = Look.Row(12, Cover(card.Hue, 44),
+        var header = Look.Row(12, CourseArtwork.Tile(_look, card.Id, card.ShortName, card.Hue, 34, 9, showLabel: true),
             new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { _look.Text(card.Title, "BodyStrongLarge"), _look.Text(card.Meta, "Caption", "Secondary") } },
             Look.Line(12, New(card), Chevron()));
         var state = Look.Line(8, Status(card), Files(card));
@@ -151,7 +151,7 @@ internal sealed partial class HomeView
 
     private Grid RowContent(HomeCard card, int index)
     {
-        var cover = new Grid { Children = { Cover(card.Hue, 40) }, VerticalAlignment = VerticalAlignment.Center };
+        var cover = new Grid { Children = { CourseArtwork.Tile(_look, card.Id, card.ShortName, card.Hue, 40, 9, showLabel: true) }, VerticalAlignment = VerticalAlignment.Center };
         if (card.Unseen > 0) cover.Children.Add(_look.CountBadge(card.Unseen));
         var graph = card.Histogram.Count > 0 ? _look.Histogram(card.Histogram, _look.Course(card.Hue), 12, 1) : null;
         if (graph is not null) graph.Width = 80;
@@ -211,7 +211,7 @@ internal sealed partial class HomeView
 
     // ----- Parts of a card -----
 
-    private Border Cover(long hue, double size = double.NaN) => new() { Width = size, Height = size, CornerRadius = Look.Radius, Background = _look.CourseFill(hue) };
+    private Border Cover(long hue) => new() { CornerRadius = Look.Radius, Background = _look.CourseFill(hue) };
 
     private Border? New(HomeCard card, bool onCover = false)
     {

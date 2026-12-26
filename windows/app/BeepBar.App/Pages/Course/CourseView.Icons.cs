@@ -87,8 +87,14 @@ internal sealed partial class CourseView
         _path.Resources["BreadcrumbBarItemThemeFontSize"] = Application.Current.Resources["BbTypeCaptionStrongSize"];
         _path.Resources["BreadcrumbBarForegroundBrush"] = _path.Resources["BreadcrumbBarNormalForegroundBrush"] = _look.Brush("Secondary"); // the names, the arrows between them
         _path.Resources["BreadcrumbBarCurrentNormalForegroundBrush"] = _look.Brush("Label");
-        _path.ItemClicked += (_, e) => GoUp(string.Join('/', _shown!.Choices.FileFolder.Split('/').Take(e.Index)));
+        _path.ItemClicked += (_, e) =>
+        {
+            string folder = string.Join('/', _shown!.Choices.FileFolder.Split('/').Take(e.Index));
+            // The menu of the hidden folders is still closing, and would take the keyboard back.
+            DispatcherQueue.TryEnqueue(() => { if (_shown is not null) GoUp(folder); });
+        };
         AutomationProperties.SetAutomationId(_path, "course.materials.breadcrumb");
+        AutomationProperties.SetName(_path, _text("course_folder_b6afcc"));
 
         var menu = new MenuFlyout();
         foreach (var (kind, key) in order)

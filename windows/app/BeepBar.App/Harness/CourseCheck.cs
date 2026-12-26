@@ -295,6 +295,21 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         await Press(parent, "Slide");
         Expect(Open().Length == 0 && !parent.IsEnabled, "the arrow ends at the course");
 
+        // The folders that do not fit are in the menu of «…», which closes while the page goes up.
+        Expect(Name(path) == "Cartella del corso", $"the path has a name, not «{Name(path)}»");
+        session.ShowFileFolder(deep);
+        await Later();
+        view.UpdateLayout();
+        var more = Below(path).OfType<BreadcrumbBarItem>().First(item => item.ActualWidth > 0);
+        more.Focus(FocusState.Keyboard);
+        ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(more).GetPattern(PatternInterface.Invoke)).Invoke();
+        await Later();
+        var hidden = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Below(popup.Child)).OfType<BreadcrumbBarItem>()
+            .FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == "Corso"));
+        if (hidden is null) Expect(false, "the menu of «…» has the folders that do not fit");
+        else await Press(hidden, "Slide");
+        Expect(Open().Length == 0, $"a folder of that menu opens, not {Open()}");
+
         var order = (DropDownButton)Find("course.materials.sort")!;
         order.Focus(FocusState.Keyboard);
         session.Sort(FileSort.Name);

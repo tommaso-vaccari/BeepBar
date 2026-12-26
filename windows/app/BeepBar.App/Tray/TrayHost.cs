@@ -26,7 +26,7 @@ internal sealed partial class TrayHost : IDisposable
     private readonly Action _open, _sync, _quit, _ask;
     private readonly Func<string?> _notice;
     private readonly IconClicks _clicks = new(TimeProvider.System);
-    private int _attempts;
+    private readonly IconRetry _registration;
     private TrayModel? _model;
     private Window? _panel;
     private TaskbarEdge _edge;
@@ -50,22 +50,17 @@ internal sealed partial class TrayHost : IDisposable
         (_text, _content, _open, _sync, _quit, _notice, _ask) = (text, content, open, sync, quit, notice, ask);
         _icon = new NativeTrayIcon(window, "BeepBar", () => Queue(Clicked), () => _queue.TryEnqueue(ShowMenu), TrayState.IconFile(TrayIcon.Idle, null))
         {
-            Lost = () => { _attempts = 0; _retry!.Start(); },
+            Lost = () => _registration!.Lost(),
             Hover = Prepare,
             Press = () => _queue.TryEnqueue(_clicks.Pressed),
             Key = () => Queue(started => { if (_clicks.Key()) Open(started); }),
         };
-        // Explorer announces a new taskbar, but one that is only slow to answer at sign-in announces nothing.
         _retry = _queue.CreateTimer();
         _retry.Interval = TimeSpan.FromSeconds(2);
         _retry.IsRepeating = false;
-        _retry.Tick += (_, _) => Register();
-        Register();
-    }
-
-    private void Register()
-    {
-        if (!_disposed && !_icon.Listen() && ++_attempts < 10) _retry.Start();
+        _registration = new(() => _disposed || _icon.Listen(), _retry.Start);
+        _retry.Tick += (_, _) => _registration.Try();
+        _registration.Try();
     }
 
     private void Queue(Action<long> action)
@@ -77,7 +72,9 @@ internal sealed partial class TrayHost : IDisposable
     public void Update(TrayModel? model)
     {
         _model = model;
-        _icon.Show(TrayState.IconFile(model?.Icon ?? TrayIcon.Idle, model?.Progress), TrayState.Tooltip(model, _text));
+        string icon = TrayState.IconFile(model?.Icon ?? TrayIcon.Idle, model?.Progress), tip = TrayState.Tooltip(model, _text);
+        _icon.Show(icon, tip);
+        _registration.Shows(icon, tip, _icon.IsRegistered);
     }
 
     public void OpenMain() { Hide(); _open(); }

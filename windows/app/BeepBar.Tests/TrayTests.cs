@@ -245,4 +245,31 @@ public sealed class TrayTests
         Assert.Equal(Status.Ok, engine.SyncAll());
         Assert.Equal(["sync scope=0 course=0"], native.Signals);
     }
+
+    [Fact]
+    public void A_refused_icon_is_offered_a_few_times_by_the_clock_and_then_when_it_would_change()
+    {
+        int offers = 0, waits = 0;
+        bool takes = false;
+        var retry = new IconRetry(() => { offers++; return takes; }, () => waits++);
+        retry.Try();
+        retry.Shows("idle", "BeepBar", isRegistered: false); // the clock is still on it
+        for (int i = 1; i < IconRetry.Tries; i++) retry.Try();
+        Assert.Equal((IconRetry.Tries, IconRetry.Tries - 1), (offers, waits));
+
+        retry.Shows("idle", "BeepBar", isRegistered: false); // nothing new
+        Assert.Equal(IconRetry.Tries, offers);
+        retry.Shows("offline", "BeepBar", isRegistered: false);
+        Assert.Equal((IconRetry.Tries + 1, IconRetry.Tries - 1), (offers, waits)); // no more clock
+
+        takes = true;
+        retry.Shows("idle", "BeepBar", isRegistered: false);
+        retry.Shows("offline", "BeepBar", isRegistered: true);
+        Assert.Equal(IconRetry.Tries + 2, offers);
+
+        retry.Lost();
+        takes = false;
+        retry.Try();
+        Assert.Equal(IconRetry.Tries + 1, waits); // the clock starts over
+    }
 }

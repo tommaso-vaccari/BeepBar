@@ -506,6 +506,8 @@ internal static partial class ParityHarness
             if (Environment.GetCommandLineArgs().Contains("--check-preview") && context.Check is { } check) await check();
             if (context.Ready is { } ready) await ready();
             await ImagesAsync(content);
+            await Task.Yield();  // Let each loaded tile queue its background draw before awaiting the cache.
+            await CourseArtwork.ReadyForCapture();
         });
         window.Activate();
         return window;

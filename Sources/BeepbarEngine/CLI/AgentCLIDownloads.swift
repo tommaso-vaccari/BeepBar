@@ -128,7 +128,7 @@ extension AgentCLI {
         }
         let synced: [String: Baseline]
         var store: FileStore?
-        if let root = session.context.root, let records = try? await dependencies.syncedFiles(root) {
+        if let root = session.context.readableRoot, let records = try? await dependencies.syncedFiles(root) {
             synced = records
             store = try? FileStore(root: URL(fileURLWithPath: root.path, isDirectory: true))
         } else {
@@ -141,7 +141,7 @@ extension AgentCLI {
             guard let row = rows[id] else { throw AgentCLIError.notFound }
             var item = Item(id: id, status: "failed", path: nil, size: row.size ?? 0, error: "not_downloadable")
             if row.downloadable, let remoteID = row.remoteID, let file = listings[row.courseID]?.files[remoteID] {
-                if let store, let root = session.context.root, let baseline = synced[remoteID],
+                if let store, let root = session.context.readableRoot, let baseline = synced[remoteID],
                    baseline.remoteRevision == file.observedRevision,
                    (try? await store.inspect(baseline.relativePath)) == .present(sha256: baseline.sha256) {
                     item.status = "already_present"
@@ -185,7 +185,7 @@ extension AgentCLI {
             mayInstall: {
                 let now = current()
                 guard now.isAllowed, now.account == .connected, now.siteID == started.siteID,
-                      now.accountEpoch == started.accountEpoch, now.root == started.root,
+                      now.accountEpoch == started.accountEpoch, now.readableRoot == started.readableRoot,
                       now.configuredRootPath == started.configuredRootPath else {
                     // Ends the whole operation, not only this file.
                     withUnsafeCurrentTask { $0?.cancel() }

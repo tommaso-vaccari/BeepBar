@@ -14,7 +14,6 @@ internal sealed partial class HomePreview
 {
     private const double CaptionHeight = 40;
     private const double CaptionWidth = 46;
-    private const double SearchCaptionGap = 6;
     private Button? searchTrigger;
     private Flyout? searchFlyout;
     private Action? refreshNativeCaption;
@@ -26,8 +25,8 @@ internal sealed partial class HomePreview
         string label = S("search_courses_lessons_and_files_fdc523");
         searchTrigger = new Button
         {
-            Width = 36, Height = 32, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
-            Margin = new Thickness(0, (CaptionHeight - 32) / 2, CaptionWidth * 3 + SearchCaptionGap, 0), BorderThickness = new Thickness(0),
+            Width = 36, Height = CaptionChrome.CommandHeight, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0),
+            Margin = new Thickness(0, (CaptionHeight - CaptionChrome.CommandHeight) / 2, CaptionWidth * 3 + CaptionChrome.SearchGap, 0), BorderThickness = new Thickness(0),
             VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Right,
             VerticalContentAlignment = VerticalAlignment.Center,
             HorizontalContentAlignment = HorizontalAlignment.Center,
@@ -47,7 +46,7 @@ internal sealed partial class HomePreview
         var titleBar = window.AppWindow.TitleBar;
         refreshNativeCaption = UpdateCaptionInk;
         UpdateCaptionInk();
-        window.Activated += (_, _) => UpdateCaptionInk();
+        window.Activated += (_, _) => { if (ReferenceEquals(window.Content, root)) UpdateCaptionInk(); };
 
         if (!capturing && searchTrigger is { } trigger)
         {
@@ -62,8 +61,8 @@ internal sealed partial class HomePreview
             {
                 if (trigger.XamlRoot is not { } xamlRoot || root.ActualWidth <= 0 || titleBar.Height <= 0 || titleBar.RightInset <= 0) return;
                 double scale = xamlRoot.RasterizationScale;
-                double right = titleBar.RightInset / scale + SearchCaptionGap;
-                double top = Math.Max(0, (titleBar.Height / scale - trigger.Height) / 2);
+                double right = titleBar.RightInset / scale + CaptionChrome.SearchGap;
+                double top = CaptionChrome.CommandTop(titleBar, scale);
                 trigger.Margin = new Thickness(0, top, right, 0);
                 int x = (int)Math.Round((root.ActualWidth - right - trigger.Width) * scale);
                 input.SetRegionRects(NonClientRegionKind.Passthrough,
@@ -71,17 +70,7 @@ internal sealed partial class HomePreview
             }
         }
 
-        void UpdateCaptionInk()
-        {
-            var ink = Brush("BbLabelBrush").Color;
-            ink.A = byte.MaxValue;
-            titleBar.ButtonForegroundColor = ink;
-            titleBar.ButtonHoverForegroundColor = ink;
-            titleBar.ButtonPressedForegroundColor = ink;
-            titleBar.ButtonInactiveForegroundColor = Brush("BbSecondaryBrush").Color;
-            titleBar.ButtonBackgroundColor = Colors.Transparent;
-            titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        }
+        void UpdateCaptionInk() => CaptionChrome.ApplyColors(titleBar, navigation.RequestedTheme, Brush("BbLabelBrush").Color);
     }
 
     private void OpenSearch()

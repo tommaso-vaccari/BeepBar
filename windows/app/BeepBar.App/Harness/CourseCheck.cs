@@ -315,9 +315,13 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         var more = Below(path).OfType<BreadcrumbBarItem>().First(item => item.ActualWidth > 0);
         more.Focus(FocusState.Keyboard);
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(more).GetPattern(PatternInterface.Invoke)).Invoke();
-        await Later();
-        var hidden = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Below(popup.Child)).OfType<BreadcrumbBarItem>()
-            .FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == "Corso"));
+        BreadcrumbBarItem? hidden = null;
+        for (int i = 0; i < 50 && hidden is null; i++) // the menu opens some frames later
+        {
+            await Later();
+            hidden = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Below(popup.Child)).OfType<BreadcrumbBarItem>()
+                .FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == "Corso"));
+        }
         if (hidden is null) Expect(false, "the menu of «…» has the folders that do not fit");
         else await Press(hidden, "Slide");
         Expect(Open().Length == 0, $"a folder of that menu opens, not {Open()}");

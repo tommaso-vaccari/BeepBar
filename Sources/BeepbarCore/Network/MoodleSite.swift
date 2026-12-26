@@ -46,7 +46,8 @@ public struct MoodleSite: Sendable, Equatable, Hashable, Identifiable {
     /// The site can live in a folder of its host, next to other Moodles (elearning.unito.it).
     public var landingPaths: [String] {
         if university == .polimi { return ["/my"] }
-        return ["", "/index.php", "/my", "/my/index.php", "/my/courses.php"].map { serverPolicy.basePath + $0 }
+        let base = serverPolicy.basePath
+        return ["", "/index.php", "/my", "/my/index.php", "/my/courses.php"].map { base + $0 }
     }
     /// Whether a sign-in that starts over has to forget the web session first. Many catalogue sites give the
     /// token only right after a sign-in, so with the session still open Moodle would only answer "you are

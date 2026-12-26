@@ -9,7 +9,8 @@ namespace BeepBar.App;
 /// <summary>«Arretrato»: a tile per course, as large as the hours that are left.</summary>
 internal sealed partial class HomeView
 {
-    private const double ShortestMosaic = 300, TileGap = 3;
+    /// <summary>The box the plan is made in: in a lower one the tiles would have no room for the words their size promises.</summary>
+    private const double ShortestMosaic = 420, TileGap = 3;
 
     private Grid Mosaic(HomePage page, HomeMosaicPlan plan)
     {
@@ -58,7 +59,7 @@ internal sealed partial class HomeView
         double inset = size <= HomeTileSize.Medium ? 9 : 11;
         var cover = new CoverPicture(_look, card.Id, card.ShortName, card.Hue);
         var picture = new Grid { CornerRadius = Look.Radius, Children = { cover, new Border { Background = CoverPicture.Shade() } } };
-        var open = Look.Filled(picture, Said(card.Name, tile.Amount, hasLessons ? tile.Lessons.Length > 0 ? tile.Lessons : card.ToWatch : tile.Unit, card.StatusText ?? card.PendingNote, card.New), $"home.mosaic.tile[{index}]",
+        var open = Look.Filled(picture, Said(card.Name, tile.IsHot ? _text("start_here_b20cae") : null, tile.Amount, hasLessons ? tile.Lessons.Length > 0 ? tile.Lessons : card.ToWatch : tile.Unit, card.StatusText ?? card.PendingNote, card.New), $"home.mosaic.tile[{index}]",
             _look.CourseFill(card.Hue), () => _session.OpenCourse(card.Id));
         (open.HorizontalAlignment, open.VerticalAlignment, open.CornerRadius) = (HorizontalAlignment.Stretch, VerticalAlignment.Stretch, Look.Radius);
         (open.HorizontalContentAlignment, open.VerticalContentAlignment, open.Tag) = (HorizontalAlignment.Stretch, VerticalAlignment.Stretch, $"open {card.Id}");
@@ -104,7 +105,7 @@ internal sealed partial class HomeView
             mark = Look.Filled(Look.Check(11, _look.Brush("OkInk")), $"{card.MarkLabel}, {card.Name}", $"home.course.attendance[{index}]", _look.Brush("LayerSolid"), () => _session.Mark(card), _look.Brush("OkBackground"));
             Look.Round(mark, 28);
             Corner(mark, HorizontalAlignment.Right, VerticalAlignment.Top);
-            (mark.Tag, mark.Opacity) = ($"mark {card.Id}", 0);
+            (mark.Tag, mark.Opacity, mark.IsHitTestVisible) = ($"mark {card.Id}", 0, false); // a tap must not find what is not seen
             ToolTipService.SetToolTip(mark, card.MarkLabel);
             view.Children.Add(mark);
         }
@@ -133,7 +134,7 @@ internal sealed partial class HomeView
 
         void Lift()
         {
-            if (mark is not null) mark.Opacity = hover || focus ? 1 : 0;
+            if (mark is not null) (mark.Opacity, mark.IsHitTestVisible) = (hover || focus ? 1 : 0, hover || focus);
             if (!moves) return;
             cover.CenterPoint = new((float)cover.ActualWidth / 2, (float)cover.ActualHeight / 2, 0);
             cover.Scale = new(hover ? 1.05f : 1);

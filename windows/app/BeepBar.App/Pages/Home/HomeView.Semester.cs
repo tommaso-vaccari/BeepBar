@@ -96,10 +96,15 @@ internal sealed partial class HomeView
                 line.Y1 = line.Y2 = height * (1 - share);
                 Canvas.SetTop(label, line.Y1 - 8 * _scale);
             }
-            foreach (var (label, week) in months)
+            double free = double.PositiveInfinity;
+            foreach (var (label, week) in months.Reverse())
             {
-                Canvas.SetLeft(label, left + step * week);
+                double start = left + step * week;
+                Canvas.SetLeft(label, start);
                 Canvas.SetTop(label, height + 4);
+                bool fits = start + label.DesiredSize.Width + 4 <= free; // with larger text a month of one week would run into the next
+                label.Opacity = fits ? 1 : 0;
+                if (fits) free = start;
             }
             (now.Width, now.Height) = (Math.Max(0, step - WeekGap), height);
             Canvas.SetLeft(now, left + step * (plan.Weeks.Count - 1));
@@ -139,7 +144,7 @@ internal sealed partial class HomeView
         AutomationProperties.SetName(button, box.Label);
         AutomationProperties.SetAutomationId(button, $"home.semester.box[{index}]");
         ToolTipService.SetToolTip(button, box.Label);
-        button.Tag = box.LessonId is { } id ? $"lesson {id}" : $"day {box.CourseId} {index}";
+        button.Tag = box.LessonId is { } id ? $"box {id}" : $"day {box.CourseId} {index}"; // not «lesson»: the same one may be in the list too
         button.PointerEntered += (_, _) => button.Opacity = .8;
         button.PointerExited += (_, _) => button.Opacity = 1;
         button.Click += (_, _) => { if (box.LessonId is { } lesson) _session.Play(lesson, box.CourseId); else _session.OpenCourse(box.CourseId); };

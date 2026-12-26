@@ -60,7 +60,8 @@ internal sealed partial class HomeView : UserControl
     private readonly Grid _page = new() { Margin = new Thickness(20, 4, 20, 20), RowDefinitions = { new() { Height = GridLength.Auto }, new() } };
     private readonly ScrollViewer _scroll;
     private readonly Toast _toast;
-    private readonly HomeLayoutSwitch _layouts;
+    private readonly Action<HomeLayout> _choose;
+    private HomeLayoutSwitch? _layouts;
     private Look _look;
     /// <summary>The user's text size, 1 to 2.25: what has a height of its own grows with it.</summary>
     private double _scale = 1;
@@ -69,9 +70,8 @@ internal sealed partial class HomeView : UserControl
     /// <param name="choose">The user chose another layout, which comes back with <see cref="SetLayout"/>.</param>
     public HomeView(HomeSession session, Func<string, string> text, HomeLayout layout, Action<HomeLayout> choose)
     {
-        (_session, _text, _look) = (session, text, Look.Of(this));
+        (_session, _text, _look, _choose) = (session, text, Look.Of(this), choose);
         session.Layout = layout;
-        _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(text, choose);
         _courses.Trailing.Margin = new Thickness(0, 0, -6, 0);
         foreach (var pane in new[] { _courses, _lessons, _files }) _panes.Children.Add(pane.Root);
         AutomationProperties.SetAutomationId(_page, "home");
@@ -155,10 +155,11 @@ internal sealed partial class HomeView : UserControl
             _look = Look.Of(this);
             _scale = new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
             foreach (var pane in new[] { _courses, _lessons, _files }) pane.Color(_look);
+            _courses.Trailing.Content = _layouts = new HomeLayoutSwitch(_text, _choose); // WinUI reads the brushes of a button once
         }
         if (redraw || !before!.Notices.Equals(page.Notices)) DrawNotices(page);
         if (redraw || !before!.HasCoursesOf(page)) DrawCourses(page);
-        if (redraw || before!.Layout != page.Layout) _layouts.Show(_look, page.Layout);
+        if (redraw || before!.Layout != page.Layout) _layouts!.Show(_look, page.Layout);
         (_courses.Title.Text, _courses.Note.Text, _lessons.Title.Text, _lessons.Note.Text) = (page.CoursesTitle, page.CoursesNote, page.LessonsTitle, page.LessonsNote);
         if (redraw || !before!.Lessons.Equals(page.Lessons) || before.LessonsEmpty != page.LessonsEmpty || before.MoreLessons != page.MoreLessons) DrawLessons(page);
         if (redraw || !before!.Files.Equals(page.Files) || !before.OtherFiles.Equals(page.OtherFiles) || before.ToResolve != page.ToResolve

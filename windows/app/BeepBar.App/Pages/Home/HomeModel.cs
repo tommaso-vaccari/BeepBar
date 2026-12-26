@@ -66,7 +66,7 @@ internal sealed record HomePage(string CoursesNote, Values<HomeNotice> Notices, 
     public HomeSemesterPlan? Semester { get; init; }
 
     /// <summary>The pane of the courses would look the same.</summary>
-    public bool HasCoursesOf(HomePage other) => Layout == other.Layout && Cards.Equals(other.Cards) && CoursesEmpty == other.CoursesEmpty && ShowsLessons == other.ShowsLessons
+    public bool HasCoursesOf(HomePage other) => Layout == other.Layout && (Week is not null || Cards.Equals(other.Cards)) // the week shows no card && CoursesEmpty == other.CoursesEmpty && ShowsLessons == other.ShowsLessons
         && Go == other.Go && Week == other.Week && Mosaic == other.Mosaic && Semester == other.Semester;
 
     /// <summary>The read models the page draws from.</summary>

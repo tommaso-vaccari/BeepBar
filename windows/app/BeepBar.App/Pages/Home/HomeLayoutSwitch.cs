@@ -71,7 +71,7 @@ internal sealed partial class HomeLayoutSwitch : UserControl
         PointerCanceled += (_, _) => { _hover = false; Spread(); };
         GotFocus += (_, e) =>
         {
-            _keyboard = e.OriginalSource is Control { FocusState: FocusState.Keyboard };
+            _keyboard = e.OriginalSource is Control { FocusState: not FocusState.Pointer }; // a screen reader moves it from the program
             Spread();
         };
         LostFocus += (_, _) =>

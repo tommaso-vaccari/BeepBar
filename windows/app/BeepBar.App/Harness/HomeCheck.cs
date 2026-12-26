@@ -43,6 +43,14 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         Expect(Find("home.toast") is not FrameworkElement { Visibility: Visibility.Visible }, "the message goes when the lesson is taken back");
 
         await SwitchAsync();
+        if (layout == HomeLayout.Mosaic)
+        {
+            var mark = (Button)Find("home.course.attendance[0]")!;
+            Expect(!mark.IsHitTestVisible && mark.Opacity == 0, "a tap does not find «In aula» where it is not seen");
+            await FocusAsync((Control)Find("home.mosaic.tile[0]")!, FocusState.Keyboard);
+            Expect(mark.IsHitTestVisible && mark.Opacity == 1, "the keyboard shows «In aula»");
+            await FocusAsync((Control)Find("home.newFiles.row[0]")!, FocusState.Programmatic);
+        }
         foreach (var other in Enum.GetValues<HomeLayout>().Where(other => other != layout).Append(layout))
         {
             Page().SetLayout(other);
@@ -79,7 +87,11 @@ internal sealed class HomeCheck(FrameworkElement view, ShellSession shell, HomeS
         session.Published(EngineEventKind.Courses);
         Expect(ReferenceEquals(first, Find($"{course}[0]")), "an event without news draws nothing");
         ((Control)first!).Focus(FocusState.Keyboard);
-        Change(home => home["cards"]![0]!["toWatch"] = 9);
+        Change(home =>
+        {
+            home["cards"]![0]!["toWatch"] = 9;
+            foreach (var lesson in home["cards"]![0]!["lessons"]!.AsArray()) lesson!["title"] = "Altro"; // the week shows the lessons and not the card
+        });
         Expect(!ReferenceEquals(first, Find($"{course}[0]")) && ReferenceEquals(file, Find("home.newFiles.row[0]")), "only the pane that changed is drawn again");
         Expect(ReferenceEquals(FocusManager.GetFocusedElement(view.XamlRoot), Find($"{course}[0]")), "the card keeps the keyboard when it is drawn again");
         ((Control)Find("home.newFiles.row[0]")!).Focus(FocusState.Keyboard);

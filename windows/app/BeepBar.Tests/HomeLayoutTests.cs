@@ -167,7 +167,32 @@ public sealed class HomeLayoutTests
         Assert.Equal("1 lezione più indietro · ~1 h", Plans(Course(1, [Lesson(1, 1, Day(11, 9), minutes: 60)])).Week([]).Older!.Text);
     }
 
+    [Fact]
+    public void A_slot_says_its_day()
+    {
+        var slots = Plans(Course(1, TwoAWeek())).Week([]).Current.Days.SelectMany(day => day.Slots);
+        Assert.Equal(["Course 1, T5, lun 30 nov, L5 · 1 h 30", "Course 1, mer 2 dic, Oggi in aula"], slots.Select(slot => slot.Label));
+    }
+
+    /// <summary>What the grid has no place for stays in the list on the right.</summary>
+    [Fact]
+    public void Only_the_lessons_in_the_grid_leave_the_list()
+    {
+        var featured = new HashSet<string>();
+        var plan = Plans(Course(1, [Lesson(1, 1, Day(11, 30)), Lesson(1, 2, Day(11, 30, 18)), Lesson(1, 3, Day(12, 5))])).Week(featured);
+        Assert.Equal(["1:1"], featured);
+        Assert.Equal(["1:1"], plan.Current.Days.SelectMany(day => day.Slots).Select(slot => slot.Lesson?.Id).OfType<string>());
+    }
+
     // ----- Semester -----
+
+    [Fact]
+    public void The_weekend_counts_and_the_weeks_to_come_do_not()
+    {
+        var plan = Plans(Course(1, [Lesson(1, 1, Day(12, 1)), Lesson(1, 2, Day(12, 5), minutes: null), Lesson(1, 3, Day(12, 7))])).Semester();
+        Assert.Equal(["1:1", "1:2"], Assert.Single(plan.Weeks).Boxes.Select(box => box.LessonId).OfType<string>());
+        Assert.Equal(1.5 / plan.MaxHours, plan.Weeks[0].Boxes[^1].Share, 3); // as long as the others when nobody knows
+    }
 
     [Fact]
     public void The_chart_ends_at_the_next_five_hours()

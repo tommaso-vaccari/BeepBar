@@ -160,7 +160,8 @@ internal enum HomeSlotKind { Done, Part, ToDo, Wait, Today, Next, Past }
 
 /// <summary>A course on one of its days.</summary>
 /// <param name="Line">«L24 · Fatta», empty for a day that is still to come.</param>
-internal sealed record HomeSlot(long CourseId, string ShortName, string CourseName, long Hue, HomeSlotKind Kind, HomeLesson? Lesson, string Line, bool IsNew);
+/// <param name="Label">With the day, which the page shows only above the column.</param>
+internal sealed record HomeSlot(long CourseId, string ShortName, string CourseName, long Hue, HomeSlotKind Kind, HomeLesson? Lesson, string Line, bool IsNew, string Label);
 
 /// <param name="Name">«LUN».</param>
 internal sealed record HomeDay(DateOnly Date, string Name, bool IsToday, Values<HomeSlot> Slots);
@@ -294,7 +295,8 @@ internal sealed class HomePlans(EngineText text, IReadOnlyList<HomeCourse> cours
                 HomeSlotKind.Today => text["in_class_today_947ce0"],
                 _ => "",
             };
-            return new(course.Id, course.Card.ShortName, course.Card.Name, course.Card.HueIndex, kind, lesson, line, lesson is { IsNew: true, IsDone: false });
+            return new(course.Id, course.Card.ShortName, course.Card.Name, course.Card.HueIndex, kind, lesson, line, lesson is { IsNew: true, IsDone: false },
+                string.Join(", ", new[] { course.Card.Name, lesson?.Title.Trim() ?? "", text.Weekday(day), line }.Where(part => part.Length > 0)));
         }
     }
 

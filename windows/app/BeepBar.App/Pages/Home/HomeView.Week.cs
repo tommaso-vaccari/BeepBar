@@ -11,13 +11,16 @@ namespace BeepBar.App;
 internal sealed partial class HomeView
 {
     private const double DaySpacing = 6, DayHeader = 22, DayPadding = 6, ShortestSlot = 68, TallestSlot = 128, LastSlot = 64;
-    /// <summary>Below it the line of a new lesson would be under its «Nuova».</summary>
-    private const double RoomForNew = 104, RoomForLine = 78, RoomForTwoLines = 96;
+    /// <summary>In a narrower day the number goes under the name.</summary>
+    private const double RoomForHeader = 58;
+    /// <summary>Below the first the line of a new lesson would be under its «Nuova», below the second its name too: a dot says it there.</summary>
+    private const double RoomForNew = 104, RoomForPill = 82, RoomForLine = 78, RoomForTwoLines = 96;
 
     private Grid Week(HomeWeekPlan plan)
     {
         int index = 0;
-        var slots = new List<(FrameworkElement View, TextBlock? Line, double Room)>();
+        var slots = new List<(FrameworkElement View, TextBlock? Line, double Room, FrameworkElement? Pill, FrameworkElement? Dot)>();
+        var headers = new List<StackPanel>();
         var current = Days(plan.Current, isLast: false);
         var title = Look.Line(8, _look.Text(_text("last_week_b988f9"), "CaptionStrong"), _look.Text(plan.Last.Range, "Caption", "Secondary"));
         title.Margin = new Thickness(4, 0, 4, 0);
@@ -29,14 +32,17 @@ internal sealed partial class HomeView
         Grid.SetRow(before, 1);
         int most = plan.Current.Days.Max(day => day.Slots.Count);
         // This week takes the room that is left, with slots that stay readable; past that the pane scrolls.
-        _fit = (_, height) =>
+        _fit = (width, height) =>
         {
+            bool narrow = (width - weeks.Padding.Left - weeks.Padding.Right) / 5 - 9 < RoomForHeader * _scale; // the gap between two days and the padding of one
+            foreach (var header in headers) (header.Orientation, header.Spacing) = narrow ? (Orientation.Vertical, 0) : (Orientation.Horizontal, 4);
             double free = height - before.ActualHeight - weeks.RowSpacing - weeks.Padding.Top - weeks.Padding.Bottom;
-            double slot = Math.Clamp((free - 2 * DayPadding - DayHeader * _scale) / Math.Max(1, most) - DaySpacing, ShortestSlot * _scale, TallestSlot * _scale);
+            double slot = Math.Clamp((free - 2 * DayPadding - DayHeader * (narrow ? 2 : 1) * _scale) / Math.Max(1, most) - DaySpacing, ShortestSlot * _scale, TallestSlot * _scale);
             current.MinHeight = Math.Max(0, free);
-            foreach (var (view, line, room) in slots)
+            foreach (var (view, line, room, pill, dot) in slots)
             {
                 view.Height = slot;
+                if (pill is not null && dot is not null) (pill.Visibility, dot.Visibility) = slot < RoomForPill * _scale ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
                 if (line is null) continue;
                 line.Visibility = slot < room * _scale ? Visibility.Collapsed : Visibility.Visible;
                 line.MaxLines = slot < RoomForTwoLines * _scale ? 1 : 2;
@@ -56,12 +62,13 @@ internal sealed partial class HomeView
                 var header = Look.Line(4, _look.Text(day.Name, "CaptionStrong", day.IsToday ? "Label" : "Secondary"),
                     new Border { Child = number, MinWidth = 24, Padding = new Thickness(3, 0, 3, 0), CornerRadius = Look.Radius, Background = day.IsToday ? _look.Brush("Accent") : null });
                 (header.HorizontalAlignment, header.MinHeight) = (HorizontalAlignment.Center, DayHeader * _scale);
+                headers.Add(header);
                 var column = new StackPanel { Spacing = isLast ? 4 : DaySpacing, Children = { header } };
                 foreach (var slot in day.Slots)
                 {
-                    var view = Slot(slot, index++, week.IsDense, isLast, out var line);
+                    var view = Slot(slot, index++, week.IsDense, isLast, out var line, out var pill, out var dot);
                     if (isLast) view.Height = LastSlot * _scale;
-                    else slots.Add((view, line, slot.IsNew && !week.IsDense ? RoomForNew : RoomForLine));
+                    else slots.Add((view, line, slot.IsNew && !week.IsDense ? RoomForNew : RoomForLine, pill, dot));
                     column.Children.Add(view);
                 }
                 var box = new Border { Child = column, Padding = new Thickness(3, isLast ? 2 : DayPadding, 3, isLast ? 2 : DayPadding), CornerRadius = Look.Radius };
@@ -75,14 +82,16 @@ internal sealed partial class HomeView
     }
 
     /// <summary>A course on a day. A click plays the lesson, or opens the course where there is none.</summary>
-    private Grid Slot(HomeSlot slot, int index, bool isDense, bool isLast, out TextBlock? line)
+    private Grid Slot(HomeSlot slot, int index, bool isDense, bool isLast, out TextBlock? line, out FrameworkElement? pill, out FrameworkElement? dot)
     {
         bool bare = slot.Kind is HomeSlotKind.Wait or HomeSlotKind.Next or HomeSlotKind.Past, isToday = slot.Kind == HomeSlotKind.Today;
         double side = isLast ? 22 : 26, inset = isLast ? 6 : 7;
         var tile = CourseArtwork.Tile(_look, slot.CourseId, slot.ShortName, slot.Hue, side, 6);
-        (tile.HorizontalAlignment, tile.Margin, tile.Opacity) = (HorizontalAlignment.Left, new Thickness(0, 0, 0, 2), bare ? .7 : 1);
-        var words = new StackPanel { Margin = new Thickness(inset), VerticalAlignment = VerticalAlignment.Top, Opacity = slot.Kind == HomeSlotKind.Done ? .5 : 1, Children = { tile, _look.Text(slot.ShortName, "CaptionStrong") } };
-        line = null;
+        bool done = slot.Kind == HomeSlotKind.Done;
+        // Only the cover fades: half transparent words could not be read.
+        (tile.HorizontalAlignment, tile.Margin, tile.Opacity) = (HorizontalAlignment.Left, new Thickness(0, 0, 0, 2), done ? .5 : bare ? .7 : 1);
+        var words = new StackPanel { Margin = new Thickness(inset), VerticalAlignment = VerticalAlignment.Top, Children = { tile, _look.Text(slot.ShortName, "CaptionStrong", done ? "Secondary" : "Label") } };
+        (line, pill, dot) = (null, null, null);
         if (slot.Line.Length > 0 && !isLast) 
         {
             var text = _look.Text(slot.Line, isToday ? "CaptionStrong" : "Caption", isToday ? "Label" : "Secondary");
@@ -92,7 +101,7 @@ internal sealed partial class HomeView
 
         string fresh = _text("new_d7294b");
         var fill = bare ? new SolidColorBrush(Microsoft.UI.Colors.Transparent) : (Brush)_look.Tint(slot.Hue, .22);
-        var open = Stretch(Look.Filled(words, Said(slot.CourseName, slot.Lesson?.Title, slot.Line, slot.IsNew ? fresh : null), $"home.week.slot[{index}]", fill,
+        var open = Stretch(Look.Filled(words, Said(slot.Label, slot.IsNew ? fresh : null), $"home.week.slot[{index}]", fill,
             () => { if (slot.Lesson is { } lesson) _session.Play(lesson.Id, slot.CourseId); else _session.OpenCourse(slot.CourseId); },
             bare ? _look.Brush("RowHover") : _look.Tint(slot.Hue, .3), bare ? _look.Brush("RowSelected") : _look.Tint(slot.Hue, .38)));
         (open.VerticalAlignment, open.VerticalContentAlignment, open.CornerRadius) = (VerticalAlignment.Stretch, VerticalAlignment.Stretch, Look.Radius);
@@ -115,11 +124,15 @@ internal sealed partial class HomeView
         }
         if (slot.IsNew)
         {
-            bool small = isLast || isDense;
-            FrameworkElement mark = small ? Look.Dot(7, _look.Brush("New")) : _look.Pill(fresh, _look.Brush("New"), _look.OnFill);
-            (mark.HorizontalAlignment, mark.VerticalAlignment, mark.IsHitTestVisible) = (HorizontalAlignment.Left, small ? VerticalAlignment.Top : VerticalAlignment.Bottom, false);
-            mark.Margin = small ? new Thickness(inset + side + 4, inset + 7, 0, 0) : new Thickness(inset, 0, 0, inset);
-            view.Children.Add(mark);
+            dot = Look.Dot(7, _look.Brush("New"));
+            (dot.HorizontalAlignment, dot.VerticalAlignment, dot.IsHitTestVisible, dot.Margin) = (HorizontalAlignment.Right, VerticalAlignment.Bottom, false, new Thickness(0, 0, inset + 2, inset + 6)); // over the track of a started one
+            view.Children.Add(dot);
+            if (!isLast && !isDense)
+            {
+                pill = _look.Pill(fresh, _look.Brush("New"), _look.OnFill);
+                (pill.HorizontalAlignment, pill.VerticalAlignment, pill.IsHitTestVisible, pill.Margin) = (HorizontalAlignment.Left, VerticalAlignment.Bottom, false, new Thickness(inset, 0, 0, inset));
+                view.Children.Add(pill);
+            }
         }
         if (slot.Lesson is { CheckboxVisible: true } known)
         {

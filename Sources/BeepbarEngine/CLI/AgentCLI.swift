@@ -285,6 +285,12 @@ public actor AgentCLI {
         dropEnrolments()
     }
 
+    /// All forms accepted by the engine grammar.
+    public static let commandSyntax = AgentCLICommand.Form.allCases.map(\.usage)
+
+    /// Forms reached through the Mac's agent access switch.
+    public static let agentCommandSyntax = AgentCLICommand.Form.allCases.compactMap(\.macAgentUsage)
+
     /// For a host that already has a command set of its own (the Mac's 4.0 one): whether these
     /// arguments name something only the agent grammar has. Arguments the host's grammar accepts
     /// stay the host's, so it asks this after refusing them. Malformed ones count too: the engine
@@ -361,6 +367,8 @@ public actor AgentCLI {
             }
             log(command, outcome: "exit \(response.exitCode)", context: context)
             return response
+        } catch let error as CLIArgumentError {
+            return .failure(error, language: context.language)
         } catch {
             var failure = AgentCLIError(error)
             if let session {

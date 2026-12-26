@@ -381,7 +381,7 @@ struct AgentCLIGoldenTests {
         let off = golden(await cli.execute(["settings"]))
         #expect(off.contains(#"{"key":"notifications","value":"off","values":["on"]}"#))
         #expect(golden(await cli.execute(["settings", "set", "notifications", "off"]))
-            == #"{"error":{"code":"invalid_arguments","message":"Invalid command or arguments."},"schemaVersion":1}"#)
+            == #"{"error":{"allowed":["on"],"argument":"off","code":"invalid_arguments","message":"Invalid value ‘off’. Allowed values: on. Usage: settings set KEY VALUE [--dry-run].","reason":"invalid_value","usage":"settings set KEY VALUE [--dry-run]"},"schemaVersion":1}"#)
     }
 
     @Test func keepBothDryRunAndAConflictWithoutACourse() async {

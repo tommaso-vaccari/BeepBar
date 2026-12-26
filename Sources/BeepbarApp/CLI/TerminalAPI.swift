@@ -4,12 +4,16 @@ import BeepbarCore
 
 /// Versioned arguments and JSON output shared by the terminal commands.
 struct TerminalCommand {
-    static let syntax = [
-        "capabilities", "doctor", "status", "sync [--wait]",
-        "runs [RUN_ID]", "changes (--since RUN_ID | --run RUN_ID) [--course COURSE_ID]",
-        "courses [COURSE_ID]", "conflicts [CONFLICT_ID]", "recordings [--course COURSE_ID]"
+    private static let pagination = " [--offset N] [--limit N]"
+    private static let forms: [(name: String, usage: String)] = [
+        ("capabilities", "capabilities"), ("doctor", "doctor"), ("status", "status"),
+        ("sync", "sync [--wait]"), ("runs", "runs [RUN_ID]" + pagination),
+        ("changes", "changes (--since RUN_ID | --run RUN_ID) [--course COURSE_ID]" + pagination),
+        ("courses", "courses [COURSE_ID]" + pagination), ("conflicts", "conflicts [CONFLICT_ID]" + pagination),
+        ("recordings", "recordings [--course COURSE_ID]" + pagination)
     ]
-    static let names: Set<String> = ["capabilities", "doctor", "status", "sync", "runs", "changes", "courses", "conflicts", "recordings"]
+    static let syntax = forms.map { $0.usage }
+    static let names = Set(forms.map { $0.name })
 
     let name: String
     var id: String?
@@ -19,45 +23,89 @@ struct TerminalCommand {
     var offset = 0
     var limit = 50
 
-    init?(_ arguments: [String]) {
-        guard let command = arguments.first, Self.names.contains(command) else { return nil }
+    init(_ arguments: [String]) throws(CLIArgumentError) {
+        guard let command = arguments.first, let form = Self.forms.first(where: { $0.name == command }) else {
+            throw CLIArgumentError(.unknownCommand, argument: arguments.first)
+        }
         name = command
-        var args = arguments.dropFirst().makeIterator()
+        let usage = form.usage
+        var args = arguments.dropFirst()
         var seen: Set<String> = []
         let list = ["runs", "changes", "courses", "conflicts", "recordings"].contains(command)
-        while let arg = args.next() {
-            guard seen.insert(arg).inserted else { return nil }
+        let positiveID = BilingualText("un ID intero positivo", "a positive integer ID")
+        let uuid = BilingualText("un UUID", "a UUID")
+
+        func value(for option: String) throws(CLIArgumentError) -> String {
+            guard let raw = args.first, !raw.hasPrefix("--") else {
+                throw CLIArgumentError(.missingValue, argument: option, usage: usage)
+            }
+            return args.removeFirst()
+        }
+
+        func number(for option: String, in range: ClosedRange<Int>) throws(CLIArgumentError) -> Int {
+            let raw = try value(for: option)
+            guard let number = Int(raw), range.contains(number) else {
+                let expected = range.upperBound == Int.max
+                    ? BilingualText("un intero non negativo", "a nonnegative integer")
+                    : BilingualText("un intero da \(range.lowerBound) a \(range.upperBound)",
+                                    "an integer from \(range.lowerBound) to \(range.upperBound)")
+                throw CLIArgumentError(.invalidValue, argument: raw, usage: usage, expected: expected)
+            }
+            return number
+        }
+
+        while let arg = args.popFirst() {
+            if arg.hasPrefix("--"), !seen.insert(arg).inserted {
+                throw CLIArgumentError(.duplicateOption, argument: arg, usage: usage)
+            }
             switch arg {
             case "--json": break
             case "--wait" where command == "sync": wait = true
-            case "--offset" where list:
-                guard let raw = args.next(), let value = Int(raw), value >= 0 else { return nil }
-                offset = value
-            case "--limit" where list:
-                guard let raw = args.next(), let value = Int(raw), (1...200).contains(value) else { return nil }
-                limit = value
+            case "--offset" where list: offset = try number(for: arg, in: 0...Int.max)
+            case "--limit" where list: limit = try number(for: arg, in: 1...200)
             case "--course" where command == "recordings" || command == "changes":
-                guard let raw = args.next(), let value = Int64(raw), value > 0 else { return nil }
+                let raw = try value(for: arg)
+                guard let value = Int64(raw), value > 0 else {
+                    throw CLIArgumentError(.invalidValue, argument: raw, usage: usage, expected: positiveID)
+                }
                 courseID = value
-            case "--since", "--run":
-                guard command == "changes", id == nil, let value = args.next(), let uuid = UUID(uuidString: value) else { return nil }
-                id = uuid.uuidString
+            case "--since" where command == "changes", "--run" where command == "changes":
+                guard id == nil else {
+                    throw CLIArgumentError(.unexpectedArgument, argument: arg, usage: usage)
+                }
+                let raw = try value(for: arg)
+                guard let value = UUID(uuidString: raw) else {
+                    throw CLIArgumentError(.invalidValue, argument: raw, usage: usage, expected: uuid)
+                }
+                id = value.uuidString
                 includeRun = arg == "--run"
             default:
-                guard id == nil else { return nil }
+                if arg.hasPrefix("--") {
+                    throw CLIArgumentError(.unknownOption, argument: arg, usage: usage)
+                }
+                guard id == nil else {
+                    throw CLIArgumentError(.unexpectedArgument, argument: arg, usage: usage)
+                }
                 switch command {
                 case "courses":
-                    guard let value = Int64(arg), value > 0 else { return nil }
+                    guard let value = Int64(arg), value > 0 else {
+                        throw CLIArgumentError(.invalidValue, argument: arg, usage: usage, expected: positiveID)
+                    }
                     id = String(value)
                 case "runs", "conflicts":
-                    guard let value = UUID(uuidString: arg) else { return nil }
+                    guard let value = UUID(uuidString: arg) else {
+                        throw CLIArgumentError(.invalidValue, argument: arg, usage: usage, expected: uuid)
+                    }
                     id = value.uuidString
-                default: return nil
+                default: throw CLIArgumentError(.unexpectedArgument, argument: arg, usage: usage)
                 }
             }
         }
-        if command == "changes", id == nil { return nil }
+        if command == "changes", id == nil {
+            throw CLIArgumentError(.missingValue, argument: "RUN_ID", usage: usage, allowed: ["--since", "--run"])
+        }
     }
+
 }
 
 enum TerminalOutput {

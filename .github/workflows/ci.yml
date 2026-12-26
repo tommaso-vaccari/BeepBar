@@ -330,7 +330,10 @@ jobs:
           echo "Releasing $FULL_VERSION (previous: $PREVIOUS_TAG)"
           echo "FULL_VERSION=$FULL_VERSION" >> "$GITHUB_ENV"
       - name: Build arm64 Release app
-        run: xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build CODE_SIGNING_ALLOWED=NO MARKETING_VERSION=$FULL_VERSION CURRENT_PROJECT_VERSION=$FULL_VERSION
+        run: |
+          xcodebuild -project Beepbar.xcodeproj -target Beepbar -configuration Release build \
+            CODE_SIGNING_ALLOWED=NO "MARKETING_VERSION=$FULL_VERSION" "CURRENT_PROJECT_VERSION=$FULL_VERSION" \
+            "BEEPBAR_COMMIT=$(git rev-parse --short=8 HEAD)"
       - name: Verify app
         run: |
           file build/Release/Beepbar.app/Contents/MacOS/Beepbar | grep -q 'arm64'

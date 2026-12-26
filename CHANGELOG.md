@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Mac command line lists its agent commands, shows whether agents are allowed and identifies the build. Its readiness check explains when a folder needs attention, and argument errors show what to correct.
+
 ## 2026-12-26
 
 ### Release highlights

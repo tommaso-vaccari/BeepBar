@@ -427,4 +427,36 @@ struct LiveAudioFoldersTests {
         #expect(exists("playing"))
         #expect(!exists("unlocked"))
     }
+
+    @Test func aSessionStoppedWhileItsPlaylistArrivesTouchesNothing() async throws {
+        defer { try? FileManager.default.removeItem(at: parent) }
+        close(try #require(LiveAudioFolders.lock(try folder("ended"))))
+        let fetcher = StoppingFetcher()
+        let pipeline = LiveAudioPipeline(
+            stream: try #require(URL(string: "https://example.invalid/lecture/index.m3u8")), ffmpeg: URL(fileURLWithPath: "/usr/bin/false"),
+            folder: parent.appendingPathComponent("own", isDirectory: true), parent: parent, fetcher: fetcher, runner: FFmpegRunner(),
+            isolator: nil, kind: .isolated, report: { _ in })
+        fetcher.beforeAnswering = { await pipeline.stop() }
+        await #expect(throws: (any Error).self) { _ = try await pipeline.playlist() }
+        #expect(exists("ended"))
+        #expect(!exists("own"))
+    }
+}
+
+/// Answers a one-segment playlist, after `beforeAnswering`.
+private final class StoppingFetcher: LiveAudioFetching, @unchecked Sendable {
+    var beforeAnswering: (@Sendable () async -> Void)?
+    func fetch(_ url: URL, range: AudioEnhancement.ByteRangeLecture.Span?) async throws -> (data: Data, url: URL) {
+        await beforeAnswering?()
+        let playlist = """
+            #EXTM3U
+            #EXT-X-MAP:URI="media.m4s",BYTERANGE="100@0"
+            #EXTINF:30.0,
+            #EXT-X-BYTERANGE:1000@100
+            media.m4s
+            #EXT-X-ENDLIST
+            """
+        return (Data(playlist.utf8), url)
+    }
+    func close() {}
 }

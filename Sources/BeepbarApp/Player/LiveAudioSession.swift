@@ -691,6 +691,9 @@ actor LiveAudioPipeline {
 
     /// A fresh, private folder for this session; earlier sessions' leftovers (a crash) go.
     private func prepareFolder() throws {
+        // First: a session stopped while its playlist was on the way must leave the disk alone, or it
+        // would make a folder that nothing removes and clean up after its replacement started (#823).
+        try checkRunning()
         LiveAudioFolders.removeLeftovers(in: parent, keeping: folder.lastPathComponent)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if folderLock == nil { folderLock = LiveAudioFolders.lock(folder) }

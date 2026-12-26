@@ -2,8 +2,6 @@
 
 ## Unreleased
 
-- The Mac command line lists its agent commands, shows whether agents are allowed and identifies the build. Its readiness check explains when a folder needs attention, and argument errors show what to correct.
-
 ## 2026-12-26
 
 ### Release highlights
@@ -31,6 +29,7 @@
 - Lesson progress and time left now follow where you stopped, also after going back. Closing the player at 90% or later can mark a lesson as watched; closing it at 98% or later can remove its bookmark from the Watchlist. You can also mark a lesson as watched with its checkbox.
 - Files you excluded stay excluded in that folder after you sign out, change account or change university.
 - The notice that an excluded file changed on WeBeep is no longer marked as seen while BeepBar is hidden, covered or on another Space.
+- The Mac command line lists its agent commands, shows whether agents are allowed and identifies the build. Its readiness check explains when a folder needs attention, and argument errors show what to correct.
 
 ### Fixed
 

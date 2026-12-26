@@ -447,6 +447,7 @@ import Testing
 
 /// The engine's sheet, played by the test: every answer is released by it, in the order it chooses.
 @MainActor private final class FakeOrganizeService: CourseOrganizeService {
+    let platformName = "WeBeep"
     var rootID: UUID? = UUID()
     var accountID: Int? = 7
     var applied: [OrganizePlan] = []

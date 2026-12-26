@@ -18,11 +18,11 @@ enum CourseOrganizeScreen {
         base.appending(path: "course/view.php").appending(queryItems: [URLQueryItem(name: "id", value: String(courseID))])
     }
 
-    /// `~/…` for a folder in the home directory, as the unsync alert names it.
     nonisolated static func openOnSiteTitle(_ platform: String) -> String {
         platform == "WeBeep" ? tr("Apri su WeBeep", "Open on WeBeep") : tr("Apri su \(platform)", "Open on \(platform)")
     }
 
+    /// `~/…` for a folder in the home directory, as the unsync alert names it.
     nonisolated static func displayPath(_ url: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
         let path = url.standardizedFileURL.path
         let homePath = home.standardizedFileURL.path
@@ -319,7 +319,7 @@ enum CourseOrganizeDecisions {
             return platform == "WeBeep" ? BilingualText("\(abbreviation) segue di nuovo WeBeep", "\(abbreviation) follows WeBeep again")
                 : BilingualText("\(abbreviation) segue di nuovo \(platform)", "\(abbreviation) follows \(platform) again")
         }
-        let mode = modeName(layout)
+        let mode = modeName(layout, platform: platform)
         return BilingualText("\(moved) file organizzati \(mode.italian)", "\(englishCount(moved, "file", "files")) organized \(mode.english)")
     }
 
@@ -352,10 +352,6 @@ enum CourseOrganizeDecisions {
     func settleFolders() async
     /// The site's `platformName`.
     var platformName: String { get }
-}
-
-extension CourseOrganizeService {
-    var platformName: String { "WeBeep" }
 }
 
 extension WeBeepAuthenticationController: CourseOrganizeService {

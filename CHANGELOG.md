@@ -38,6 +38,7 @@
 - The first-launch screen no longer mentions the Mac's Keychain: the sign-in token is kept in a file on your Mac only.
 - Command line answers strip hidden characters from course and material names and lecture titles.
 - On Mac, temporary files that enhanced audio left after a quit or a crash are removed when BeepBar opens.
+- On Mac, the last step of Organize Folders names how to go back to the site's layout.
 
 ## 2026-12-20
 

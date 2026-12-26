@@ -17,7 +17,8 @@ internal sealed record CourseChoices(LessonFilter Lessons = LessonFilter.ToDo, F
     public Values<string> Folded { get; init; } = new(["Esami"]);
     public CourseFileLayout FileLayout { get; init; }
     public string FileFolder { get; init; } = "";
-    public bool ShowsFileIcons => FileLayout == CourseFileLayout.Icons && !Excluded;
+    /// <summary>What is on screen: the excluded files are always in the list.</summary>
+    public CourseFileLayout ShownLayout => Excluded ? CourseFileLayout.List : FileLayout;
     /// <summary>The lessons that were ticked here, which stay in sight.</summary>
     public Values<string> Ticked { get; init; } = new([]);
 }
@@ -114,7 +115,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
             FileFilter.Mine => file.State is CourseMaterialState.Modified or CourseMaterialState.Personal,
             _ => true,
         }).ToArray();
-        string prefix = choices.ShowsFileIcons && choices.FileFolder.Length > 0 ? choices.FileFolder + "/" : "";
+        string prefix = choices.ShownLayout == CourseFileLayout.Icons && choices.FileFolder.Length > 0 ? choices.FileFolder + "/" : "";
         if (prefix.Length > 0)
         {
             var inside = shown.Where(file => file.Path.StartsWith(prefix, StringComparison.Ordinal)).ToArray();
@@ -266,7 +267,7 @@ internal sealed class CourseBuilder(EngineText text, string home)
         foreach (var inside in files.Where(file => file.Path.IndexOf('/', folder.Length) > folder.Length).GroupBy(file => file.Path[folder.Length..file.Path.IndexOf('/', folder.Length)]))
         {
             string path = folder + inside.Key;
-            bool open = !choices.ShowsFileIcons && (choices.Files != FileFilter.All || !choices.Folded.Contains(path));
+            bool open = choices.ShownLayout == CourseFileLayout.List && (choices.Files != FileFilter.All || !choices.Folded.Contains(path));
             yield return new CourseFileRow(null, path, inside.Key, depth, open, "", CourseMaterialState.Synced, text.Plural("file_de516f_one", "file_de516f_other", inside.Count()), "", "");
             if (!open) continue;
             foreach (var row in Rows([.. inside], choices, renaming, path + "/", depth + 1)) yield return row;

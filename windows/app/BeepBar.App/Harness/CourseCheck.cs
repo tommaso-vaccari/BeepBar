@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using BeepBar.Core.Interop;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -86,6 +88,9 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
         await PreviewAsync(files);
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
+        await IconsAsync(files);
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
 
@@ -203,6 +208,113 @@ internal sealed class CourseCheck(FrameworkElement view, ShellSession shell, Cou
         Expect(page.IsToastRunning, "and goes some time after");
         session.HideToast();
         Expect(Find("course.toast") is not FrameworkElement { Visibility: Visibility.Visible } && !page.IsToastRunning, "the message goes");
+    }
+
+    /// <summary>One folder at a time: what the keys act on, where the keyboard goes, and what stays in sight.</summary>
+    private async Task IconsAsync(CourseList files)
+    {
+        const string module = "Materiale del secondo modulo di laboratorio", deep = "Slide/" + module + "/Esercizi svolti in aula/Settimana del gradiente";
+        var (sent, folders) = (new List<string>(), context.Folders);
+        context.Folders = (name, _) => { sent.Add(name); return Status.Ok; };
+        CourseFileRow Shown(string id) => session.Shown!.Files.First(file => file.Id == id);
+        string Open() => session.Shown!.Choices.FileFolder;
+        void Trashes(bool does, string when)
+        {
+            sent.Clear();
+            files.PressFocused(VirtualKey.Delete);
+            Expect(Focused() is ListViewItem && sent.Contains("FileTrash") == does, $"{when}, Canc {(does ? "trashes the selected file" : "trashes nothing")}, not {string.Join(", ", sent)}");
+        }
+
+        Change(course =>
+        {
+            var file = course["files"]!.AsArray().First(file => (string)file!["id"]! == "l5")!.DeepClone();
+            (file["id"], file["folder"], file["path"]) = ("deep", deep, $"{deep}/{file["name"]}");
+            course["files"]!.AsArray().Add(file);
+        });
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        await Later();
+        files.Go("folder Esercitazioni", focus: true);
+        files.Enter(session.Shown!.Files.First(file => file.Path == "Esercitazioni"));
+        await Later();
+        Expect(Open() == "Esercitazioni" && files.SelectedItem is null && session.Shown!.Files[0].Id is not null, "a folder opens with nothing selected");
+        Trashes(false, "in a folder just opened, with the keyboard on its first file");
+
+        session.ShowFileFolder("Slide");
+        files.Go("file l22", focus: true);
+        Trashes(true, "on the selected file");
+        Change(course => course["files"]!.AsArray().Remove(course["files"]!.AsArray().First(file => (string)file!["id"]! == "l22")));
+        Expect(files.SelectedItem is null, "a file that a sync took away leaves nothing selected");
+        Trashes(false, "after a sync took the selected file away");
+
+        var tile = (ListViewItem)files.ContainerFromIndex(0);
+        var name = Below(tile).OfType<TextBlock>().First(text => text.Text.Contains('…'));
+        var count = Below(tile).OfType<TextBlock>().Last();
+        double bottom = count.TransformToVisual(tile).TransformPoint(new(0, count.ActualHeight)).Y;
+        Expect(name.ActualHeight >= 30 && count.Text == "1 file" && bottom <= tile.ActualHeight, $"a folder with a name on two lines shows its count: it ends at {bottom:0} of {tile.ActualHeight:0}");
+
+        session.ShowFileFolder(deep);
+        await Later();
+        var path = (BreadcrumbBar)Find("course.materials.breadcrumb")!;
+        BreadcrumbBarItem? Crumb(string says) => Below(path).OfType<BreadcrumbBarItem>().FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == says && text.ActualWidth > 0));
+        Expect(Crumb("Settimana del gradiente") is { } last && last.TransformToVisual(path).TransformPoint(new(0, 0)) is { X: >= 0 } at && at.X < path.ActualWidth, "the open folder is in sight at the end of a long path");
+        var parent = (Button)Find("course.materials.parent")!;
+        Expect(Name(parent) == "Cartella superiore", $"the arrow says where it goes, not {Name(parent)}");
+        await Press(parent, "Settimana del gradiente");
+        await Press(parent, "Esercizi svolti in aula");
+        Expect(Open() == $"Slide/{module}" && ReferenceEquals(parent, Find("course.materials.parent")) && ReferenceEquals(path, Find("course.materials.breadcrumb")), $"the controls over the icons stay, now for {Open()}");
+        if (Crumb("Slide") is { } slide) await Press(slide, module);
+        else Expect(false, "every folder of the path is a link");
+        Expect(Open() == "Slide", $"a name of the path leads to its folder, not to {Open()}");
+        await Press(parent, "Slide");
+        Expect(Open().Length == 0 && !parent.IsEnabled, "the arrow ends at the course");
+
+        var order = (DropDownButton)Find("course.materials.sort")!;
+        order.Focus(FocusState.Keyboard);
+        session.Sort(FileSort.Name);
+        Expect(ReferenceEquals(Focused(), order) && AutomationProperties.GetItemStatus(order).Length > 0, "the order keeps the keyboard when it turns round");
+        session.Sort(FileSort.Name);
+
+        session.ShowFilesAs(CourseFileLayout.List);
+        files.Go("file l24", focus: false);
+        session.ShowFilesAs(CourseFileLayout.Icons, Shown("l24"));
+        view.UpdateLayout();
+        Expect(Open() == "Slide" && files.Selected.OfType<CourseFileRow>().SingleOrDefault() is { Id: "l24" }, "the icons open on the selected file");
+        session.ShowFilesAs(CourseFileLayout.List, Shown("l24"));
+        view.UpdateLayout();
+        Expect(files.Selected.OfType<CourseFileRow>().SingleOrDefault() is { Id: "l24" }, "and the list keeps it");
+
+        session.ShowFilesAs(CourseFileLayout.Icons);
+        Change(course => course["files"] = new JsonArray([.. Enumerable.Range(0, 1000).Select(i => Numbered(course, $"f{i}", $"{i:0000}.pdf"))]));
+        view.UpdateLayout();
+        var first = files.Items[600];
+        files.ScrollIntoView(first, ScrollIntoViewAlignment.Leading);
+        view.UpdateLayout();
+        string top = Name(files.ContainerFromItem(first));
+        Change(course => { foreach (int i in Enumerable.Range(0, 240)) course["files"]!.AsArray().Add(Numbered(course, $"a{i}", $"0000 {i}.pdf")); });
+        view.UpdateLayout();
+        int now = ((ItemsWrapGrid)files.ItemsPanelRoot).FirstVisibleIndex;
+        Expect(Name(files.ContainerFromIndex(now)) == top, $"240 files more keep the place of the icons («{top}», then «{Name(files.ContainerFromIndex(now))}»)");
+        int made = Below(files).OfType<ListViewItem>().Count();
+        Expect(files.Items.Count == 1240 && made < 150, $"of 1240 icons only those on screen are made, not {made}");
+
+        session.ShowFilesAs(CourseFileLayout.List);
+        context.Folders = folders;
+
+        async Task Press(FrameworkElement control, string left)
+        {
+            ((Control)control).Focus(FocusState.Keyboard);
+            ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(control).GetPattern(PatternInterface.Invoke)).Invoke();
+            await Later();
+            await Later();
+            Expect(Focused() is ListViewItem on && Name(on).StartsWith(left, StringComparison.Ordinal) && ReferenceEquals(files.SelectedItem, files.ItemFromContainer(on)), $"the way up leaves the keyboard on «{left}», not on {(Focused() is DependencyObject other ? Name(other) : "nothing")}");
+        }
+
+        static JsonNode Numbered(JsonNode course, string id, string name)
+        {
+            var file = course["files"]![0]!.DeepClone();
+            (file["id"], file["name"], file["folder"], file["path"]) = (id, name, "", name);
+            return file;
+        }
     }
 
     /// <summary>The preview of a file (Space).</summary>

@@ -76,6 +76,7 @@ internal sealed partial class CourseView : UserControl
     private long _hue;
     private CoursePage? _shown;
     private bool _opened, _filled;
+    private bool ShowsIcons => _shown?.Choices.ShownLayout == CourseFileLayout.Icons;
 
     /// <param name="add">Asks for the link of a lesson to add.</param>
     public CourseView(CourseSession session, long course, Func<string, string> text, Action add)
@@ -88,13 +89,13 @@ internal sealed partial class CourseView : UserControl
 
         _lessonList = new CourseList("course.lessons.list", text("lessons_fd7e5a"), row => Lesson((CourseLessonRow)row));
         _fileList = new CourseList("course.materials.list", text("materials_c1d7e8"), row => row is Excluded title ? Title(title.Title, title.Note)
-            : _shown?.Choices.ShowsFileIcons == true ? FileTile((CourseFileRow)row) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu };
+            : ShowsIcons ? FileTile((CourseFileRow)row) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu };
         // As in Explorer: a click selects a file, a double click or Enter opens it. A folder opens and closes with one click.
-        _fileList.Clicked += row => { if (row is CourseFileRow { Id: null } folder && _shown?.Choices.ShowsFileIcons != true) _session.Fold(folder); };
+        _fileList.Clicked += row => { if (row is CourseFileRow { Id: null } folder && !ShowsIcons) _session.Fold(folder); };
         _fileList.DoubleClicked += row =>
         {
             if (row is not CourseFileRow file) return;
-            if (_shown?.Choices.ShowsFileIcons == true)
+            if (ShowsIcons)
             {
                 if (file.Id is null) _session.ShowFileFolder(file.Path);
                 else Preview(file);
@@ -105,7 +106,7 @@ internal sealed partial class CourseView : UserControl
         {
             if (row is CourseFileRow { Id: null } folder)
             {
-                if (_shown?.Choices.ShowsFileIcons == true) _session.ShowFileFolder(folder.Path);
+                if (ShowsIcons) _session.ShowFileFolder(folder.Path);
                 else _session.Fold(folder);
             }
             else if (row is CourseFileRow file) _session.OpenFile(file);
@@ -199,17 +200,19 @@ internal sealed partial class CourseView : UserControl
         _files.Note.Text = page.FilesNote;
         Select(_lessonFilter, page.Choices.Lessons);
         Select(_fileFilter, page.Choices.Files);
-        bool fileLayoutChanged = before?.Choices.ShowsFileIcons != page.Choices.ShowsFileIcons;
+        bool fileLayoutChanged = before?.Choices.ShownLayout != page.Choices.ShownLayout;
         bool folderChanged = before?.Choices.FileFolder != page.Choices.FileFolder;
-        if (fileLayoutChanged) ShowMaterialLayout(page.Choices.ShowsFileIcons);
-        _fileList.UseTiles(page.Choices.ShowsFileIcons, _scale);
-        if (folderChanged) _fileList.SelectedItem = null;
+        if (fileLayoutChanged) ShowMaterialLayout(page.Choices.ShownLayout);
+        _fileList.UseTiles(ShowsIcons, _scale);
+        // Another view opens on the folder of the selected file, which stays selected.
+        if (folderChanged && !fileLayoutChanged) _fileList.SelectedItem = null;
         if (_filled)
         {
             if (redraw || !before!.Lessons.Equals(page.Lessons)) _lessonList.Show(LessonRows(page), redraw, _session.IsActive);
             DrawSelection(redraw);
             if (redraw || fileLayoutChanged || folderChanged || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded))
                 _fileList.Show(FileRows(page), redraw || fileLayoutChanged, _session.IsActive);
+            if (fileLayoutChanged && _fileList.SelectedItem is { } selected) _fileList.ScrollIntoView(selected);
         }
         // The rows take as long as the rest of the page: the click shows the page first (B6, #440) and they follow.
         else if (before is null) DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Fill);
@@ -222,7 +225,7 @@ internal sealed partial class CourseView : UserControl
         if (redraw || before!.Toast != page.Toast) DrawToast(page.Toast, before?.Toast?.Text != page.Toast?.Text);
         if (redraw || fileLayoutChanged || folderChanged || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending)
         {
-            if (page.Choices.ShowsFileIcons) DrawIconToolbar(page.Choices);
+            if (ShowsIcons) DrawIconToolbar(page.Choices, redraw || fileLayoutChanged);
             else DrawColumns(page.Choices);
         }
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);

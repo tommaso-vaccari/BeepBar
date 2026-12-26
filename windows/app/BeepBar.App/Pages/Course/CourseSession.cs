@@ -124,23 +124,29 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     public void Show(LessonFilter filter) => Choose(_choices with { Lessons = filter });
     public void Show(FileFilter filter) => Choose(_choices with { Files = filter });
 
-    public void ShowFilesAs(CourseFileLayout layout)
+    /// <param name="selected">The view opens on its folder, as on the Mac.</param>
+    public void ShowFilesAs(CourseFileLayout layout, CourseFileRow? selected = null)
     {
-        if (_choices.FileLayout == layout && !_choices.Excluded) return;
+        if (_choices.FileLayout == layout && _choices.ShownLayout == layout) return;
         if (_fileLayout != layout)
         {
             _fileLayout = layout;
             saveFileLayout?.Invoke(layout);
         }
-        Choose(_choices with { FileLayout = layout, FileFolder = "", Excluded = false });
+        Choose(_choices with
+        {
+            FileLayout = layout, FileFolder = selected is { Id: not null, IsAway: false } ? CourseFiles.Folder(selected.Path) : "",
+            Excluded = _choices.Excluded && layout == CourseFileLayout.List,
+        });
     }
 
     public void ShowFileFolder(string folder)
     {
-        if (!_choices.ShowsFileIcons || folder == _choices.FileFolder) return;
+        if (_choices.ShownLayout != CourseFileLayout.Icons || folder == _choices.FileFolder) return;
         _edits = _edits with { Renaming = null };
         Choose(_choices with { FileFolder = folder });
     }
+
     /// <summary>For a page that may not be open yet: it opens itself later, with the first layout.</summary>
     public void ShowExcluded(long course)
     {
@@ -155,7 +161,7 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>Opens the folders that a file is in, so that it has a row.</summary>
     public void Unfold(CourseFileRow file)
     {
-        if (_choices.ShowsFileIcons)
+        if (_choices.ShownLayout == CourseFileLayout.Icons)
         {
             ShowFileFolder(CourseFiles.Folder(file.Path));
             return;

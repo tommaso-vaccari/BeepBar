@@ -11,7 +11,13 @@ namespace BeepBar.App;
 internal sealed partial class CourseView
 {
     private const string ListGlyph = "\uE700", IconsGlyph = "\uF0E2";
+    /// <summary>The width of the text in the narrowest tile. A wider one leaves the rest empty: a name keeps its cut while the window is resized.</summary>
+    private const double TileText = 96;
+    private static readonly Dictionary<(string Name, string Style, double Scale), string> Cuts = [];
     private DropDownButton? _materialLayout;
+    private Button? _parentFolder;
+    private BreadcrumbBar? _path;
+    private DropDownButton? _iconOrder;
 
     private DropDownButton MaterialLayoutPicker()
     {
@@ -27,74 +33,86 @@ internal sealed partial class CourseView
         menu.Items.Add(list);
         menu.Opening += (_, _) =>
         {
-            icons.IsChecked = _shown?.Choices.ShowsFileIcons == true;
+            icons.IsChecked = ShowsIcons;
             list.IsChecked = !icons.IsChecked;
         };
         picker.Flyout = menu;
         _materialLayout = picker;
-        ShowMaterialLayout(icons: false);
+        ShowMaterialLayout(CourseFileLayout.List);
         return picker;
 
         RadioMenuFlyoutItem Choice(CourseFileLayout layout, string key, string glyph)
         {
             var item = new RadioMenuFlyoutItem { GroupName = "MaterialsLayout", Text = _text(key), Icon = new FontIcon { Glyph = glyph } };
             AutomationProperties.SetAutomationId(item, $"course.materials.layout.{layout.ToString().ToLowerInvariant()}");
-            item.Click += (_, _) => _session.ShowFilesAs(layout);
+            item.Click += (_, _) => _session.ShowFilesAs(layout, _fileList.Selected.OfType<CourseFileRow>().FirstOrDefault());
             return item;
         }
     }
 
-    private void ShowMaterialLayout(bool icons)
+    private void ShowMaterialLayout(CourseFileLayout layout)
     {
+        bool icons = layout == CourseFileLayout.Icons;
         if (_materialLayout is not { } picker) return;
         picker.Content = new FontIcon { Glyph = icons ? IconsGlyph : ListGlyph, FontSize = (double)Application.Current.Resources["BbTypeBodySize"] };
         AutomationProperties.SetItemStatus(picker, _text(icons ? "icons_f90942" : "list_ead496"));
     }
 
-    private void DrawIconToolbar(CourseChoices choices)
+    /// <summary>The path and the order over the icons. The controls stay when the folder changes, so that the keyboard does too.</summary>
+    private void DrawIconToolbar(CourseChoices choices, bool redraw)
     {
-        string folder = choices.FileFolder;
-        string backLabel = _text("back_bb3730");
-        var back = _look.Plain(new FontIcon { Glyph = "\uE72B" }, backLabel, "course.materials.parent", () => _session.ShowFileFolder(CourseFiles.Folder(folder)));
-        back.IsEnabled = folder.Length > 0;
-        back.Padding = new Thickness(4);
-        ToolTipService.SetToolTip(back, backLabel);
-
-        string course = _text("course_ca73fc");
-        FrameworkElement breadcrumb = _look.Text(course, "CaptionStrong");
-        if (folder.Length > 0)
-        {
-            var root = _look.Plain(_look.Text(course, "CaptionStrong"), course, "course.materials.root", () => _session.ShowFileFolder(""));
-            root.Padding = new Thickness(3);
-            breadcrumb = Look.Row(5, root, _look.Text("/ " + folder.Replace("/", " / ", StringComparison.Ordinal), "Caption", "Secondary"), null);
-        }
-        AutomationProperties.SetAutomationId(breadcrumb, "course.materials.breadcrumb");
-
         (FileSort Kind, string Key)[] order =
         [
             (FileSort.Name, "name_aa7f99"),
             (FileSort.Date, "modified_e62fac"),
             (FileSort.Size, "size_378b8a"),
         ];
+        if (redraw) MakeIconToolbar(order);
+        string folder = choices.FileFolder;
+        _parentFolder!.IsEnabled = folder.Length > 0;
+        _path!.ItemsSource = folder.Length == 0 ? new[] { _text("course_ca73fc") } : [_text("course_ca73fc"), .. folder.Split('/')];
+        ToolTipService.SetToolTip(_path, folder.Length == 0 ? null : folder);
+        _iconOrder!.Content = Look.Line(5, _look.Text(_text(order[(int)choices.Sort].Key), "CaptionStrong"), Look.Icon(choices.Descending ? "\uE70E" : "\uE70D", 9, _look.Brush("Secondary")));
+        AutomationProperties.SetItemStatus(_iconOrder, _text(choices.Descending ? "CourseSortedDescending" : "CourseSortedAscending"));
+    }
+
+    private void MakeIconToolbar((FileSort Kind, string Key)[] order)
+    {
+        string backLabel = _text("enclosing_folder_62926e");
+        _parentFolder = _look.Plain(new FontIcon { Glyph = "\uE72B" }, backLabel, "course.materials.parent", () => GoUp(CourseFiles.Folder(_shown!.Choices.FileFolder)));
+        _parentFolder.Padding = new Thickness(4);
+        ToolTipService.SetToolTip(_parentFolder, backLabel);
+
+        _path = new BreadcrumbBar();
+        _path.Resources["BreadcrumbBarItemThemeFontSize"] = Application.Current.Resources["BbTypeCaptionStrongSize"];
+        _path.Resources["BreadcrumbBarForegroundBrush"] = _path.Resources["BreadcrumbBarNormalForegroundBrush"] = _look.Brush("Secondary"); // the names, the arrows between them
+        _path.Resources["BreadcrumbBarCurrentNormalForegroundBrush"] = _look.Brush("Label");
+        _path.ItemClicked += (_, e) => GoUp(string.Join('/', _shown!.Choices.FileFolder.Split('/').Take(e.Index)));
+        AutomationProperties.SetAutomationId(_path, "course.materials.breadcrumb");
+
         var menu = new MenuFlyout();
         foreach (var (kind, key) in order)
         {
-            var option = new RadioMenuFlyoutItem { GroupName = "MaterialSort", Text = _text(key), IsChecked = kind == choices.Sort };
+            var option = new RadioMenuFlyoutItem { GroupName = "MaterialSort", Text = _text(key), Tag = kind };
             option.Click += (_, _) => _session.Sort(kind);
             menu.Items.Add(option);
         }
-        string sortedBy = _text(order[(int)choices.Sort].Key);
-        var sort = new DropDownButton
-        {
-            Content = Look.Line(5, _look.Text(sortedBy, "CaptionStrong"), Look.Icon(choices.Descending ? "\uE70E" : "\uE70D", 9, _look.Brush("Secondary"))),
-            Flyout = menu, Padding = new Thickness(6, 2, 6, 2), MinHeight = 28,
-        };
-        AutomationProperties.SetAutomationId(sort, "course.materials.sort");
-        AutomationProperties.SetItemStatus(sort, _text(choices.Descending ? "CourseSortedDescending" : "CourseSortedAscending"));
+        menu.Opening += (_, _) => { foreach (var option in menu.Items.OfType<RadioMenuFlyoutItem>()) option.IsChecked = Equals(option.Tag, _shown?.Choices.Sort); };
+        _iconOrder = new DropDownButton { Flyout = menu, Padding = new Thickness(6, 2, 6, 2), MinHeight = 28 };
+        AutomationProperties.SetAutomationId(_iconOrder, "course.materials.sort");
 
-        var toolbar = Look.Row(6, back, breadcrumb, sort);
+        var toolbar = Look.Row(6, _parentFolder, _path, _iconOrder);
         (toolbar.MinHeight, toolbar.Padding) = (BarHeight - 2, new Thickness(8, 0, 8, 0));
         Replace(_columns, toolbar);
+    }
+
+    /// <summary>To a folder that the open one is in. The keyboard goes to the folder just left: the control that was used may be gone or disabled.</summary>
+    private void GoUp(string folder)
+    {
+        string left = _shown!.Choices.FileFolder;
+        if (folder == left) return;
+        _session.ShowFileFolder(folder);
+        _fileList.Go($"folder {CourseFiles.Child(left, folder)}", focus: _session.IsActive);
     }
 
     private FrameworkElement FileTile(CourseFileRow file)
@@ -126,25 +144,26 @@ internal sealed partial class CourseView
 
     private TextBlock IconLabel(string name, string style, string ink = "Label")
     {
-        var label = _look.Text(name, style, ink);
-        (label.TextWrapping, label.TextAlignment, label.MaxLines) = (TextWrapping.Wrap, TextAlignment.Center, 2);
-        if (name.Length <= 10) return label;
+        var label = _look.Text(name.Length <= 10 ? name : Cut(name, style), style, ink);
+        (label.TextWrapping, label.TextAlignment, label.MaxLines, label.MaxWidth) = (TextWrapping.Wrap, TextAlignment.Center, 2, TileText);
+        return label;
+    }
 
-        // Keep both ends of a long name, including its extension, without splitting a text element.
-        double lastWidth = 0;
-        label.SizeChanged += (_, e) =>
+    /// <summary>Two lines with both ends of a long name, including its extension, without splitting a text element.</summary>
+    private string Cut(string name, string style)
+    {
+        if (Cuts.TryGetValue((name, style, _scale), out string? known)) return known;
+        var probe = _look.Text("M", style);
+        probe.TextWrapping = TextWrapping.Wrap;
+        var available = new Size(TileText, double.PositiveInfinity);
+        probe.Measure(available);
+        double twoLines = probe.DesiredSize.Height * 2 + 1;
+        string best = name;
+        if (!Fits(name))
         {
-            double width = e.NewSize.Width;
-            if (width <= 0 || Math.Abs(width - lastWidth) < .5) return;
-            lastWidth = width;
-            var probe = new TextBlock { Style = label.Style, TextWrapping = TextWrapping.Wrap, Text = "M" };
-            var available = new Size(width, double.PositiveInfinity);
-            probe.Measure(available);
-            double twoLines = probe.DesiredSize.Height * 2 + 1;
-            if (Fits(name)) { label.Text = name; return; }
             int[] elements = StringInfo.ParseCombiningCharacters(name);
             int low = 0, high = elements.Length - 1;
-            string best = "…";
+            best = "…";
             while (low <= high)
             {
                 int keep = (low + high) / 2;
@@ -153,15 +172,15 @@ internal sealed partial class CourseView
                 if (Fits(candidate)) { best = candidate; low = keep + 1; }
                 else high = keep - 1;
             }
-            label.Text = best;
+        }
+        if (Cuts.Count >= 1000) Cuts.Clear();
+        return Cuts[(name, style, _scale)] = best;
 
-            bool Fits(string value)
-            {
-                probe.Text = value;
-                probe.Measure(available);
-                return probe.DesiredSize.Height <= twoLines;
-            }
-        };
-        return label;
+        bool Fits(string value)
+        {
+            probe.Text = value;
+            probe.Measure(available);
+            return probe.DesiredSize.Height <= twoLines;
+        }
     }
 }

@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
     CHECK(beepbar_engine_read(engine, 99, 0, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 0, &json) == BEEPBAR_E_INVALID_ARGUMENT && json == NULL);
     CHECK(beepbar_engine_read(engine, BEEPBAR_MODEL_COURSE, 1, &json) == BEEPBAR_E_NOT_FOUND && json == NULL);
-    const int32_t presentation[] = {BEEPBAR_MODEL_HOME, BEEPBAR_MODEL_NEWS, BEEPBAR_MODEL_TRAY, BEEPBAR_MODEL_TOUR};
+    const int32_t presentation[] = {BEEPBAR_MODEL_HOME, BEEPBAR_MODEL_NEWS, BEEPBAR_MODEL_TRAY, BEEPBAR_MODEL_TOUR, BEEPBAR_MODEL_SITES};
     for (size_t i = 0; i < sizeof presentation / sizeof presentation[0]; ++i) {
         CHECK(beepbar_engine_read(engine, presentation[i], 0, &json) == BEEPBAR_OK && json != NULL);
         CHECK(strstr(json, "\"schemaVersion\":1") != NULL);

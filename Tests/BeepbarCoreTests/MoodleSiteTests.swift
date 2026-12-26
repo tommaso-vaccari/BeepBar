@@ -80,6 +80,19 @@ import Testing
         #expect(WeBeepCourseImage.acceptable("\(root)/lingue/pluginfile.php/1/c.png", policy: policy) == nil)
     }
 
+    /// Windows recognises a sign-in from the exported paths: they must say what the function here says.
+    @Test func everySiteLandsOnThePathsItExports() throws {
+        for site in MoodleSite.all {
+            let host = try #require(site.baseURL.host)
+            for path in site.landingPaths {
+                #expect(site.isAuthenticatedLandingURL(URL(string: "https://\(host)\(path)")!), "\(site.id) \(path)")
+                #expect(site.isAuthenticatedLandingURL(URL(string: "https://\(host.uppercased())\(path)/?lang=it")!), "\(site.id) \(path)/")
+                #expect(!site.isAuthenticatedLandingURL(URL(string: "http://\(host)\(path)")!), "\(site.id) \(path)")
+                #expect(!site.isAuthenticatedLandingURL(URL(string: "https://\(host).example.com\(path)")!), "\(site.id) \(path)")
+            }
+        }
+    }
+
     @Test func onlyPolimiAndPadovaSkipMoodlesOwnLoginPage() {
         for site in MoodleSite.all {
             let own = site.university == .polimi || site.university == .unipd

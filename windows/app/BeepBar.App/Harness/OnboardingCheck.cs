@@ -122,7 +122,9 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         Expect(ReferenceEquals(Focused(), Find<Button>("onboarding.button[1]")), "Enter after Enter goes on, and never back");
 
         Expect(view.Step == 3 && Find<Button>("onboarding.button[1]").IsEnabled, "the account can wait");
-        Expect(Offers("onboarding.privacy") && await ReadsNoticeAsync(Find<HyperlinkButton>("onboarding.privacy")), "before signing in the privacy notice opens and closes");
+        Expect(Offers("onboarding.privacy"), "the privacy notice is offered before signing in");
+        string? unread = await ReadNoticeAsync(Find<HyperlinkButton>("onboarding.privacy"));
+        Expect(unread is null, $"the privacy notice opens and closes: {unread}");
         var signIn = Find<Button>("onboarding.account.signIn");
         signIn.Focus(FocusState.Keyboard);
         Press("onboarding.account.signIn");
@@ -157,8 +159,8 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         }
     }
 
-    /// <summary>Opens the privacy notice from its link and closes it again. False when the dialog does not hold the Italian text.</summary>
-    internal static async Task<bool> ReadsNoticeAsync(HyperlinkButton link)
+    /// <summary>Opens the privacy notice from its link and closes it again. Says what is wrong with it, or null.</summary>
+    internal static async Task<string?> ReadNoticeAsync(HyperlinkButton link)
     {
         var opened = new TaskCompletionSource<ContentDialog>();
         PrivacyNoticeDialog.Opened = dialog => opened.TrySetResult(dialog);
@@ -168,10 +170,19 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         bool isRead = dialog.Content is ScrollViewer { Content: TextBlock words } && words.Text == PrivacyNotice.Read("it");
         var closed = new TaskCompletionSource();
         dialog.Closed += (_, _) => closed.TrySetResult();
-        ((IInvokeProvider)new ButtonAutomationPeer(Look.Below(dialog).OfType<Button>().First(button => button.Name == "CloseButton"))).Invoke();
+        // The first dialog of the process says it is open before its buttons are made.
+        Button? close = null;
+        for (int turn = 0; close is null && turn < 100; turn++)
+        {
+            await Later();
+            dialog.UpdateLayout();
+            close = Look.Below(dialog).OfType<Button>().FirstOrDefault(button => button.Name == "CloseButton");
+        }
+        if (close is null) dialog.Hide();
+        else ((IInvokeProvider)new ButtonAutomationPeer(close)).Invoke();
         await closed.Task;
         await Later();
-        return isRead;
+        return close is null ? "it has no button to close it" : isRead ? null : "it does not show the Italian text";
     }
 
     private void Expect(bool isRight, string what) { if (!isRight) _failures.Add(what); }

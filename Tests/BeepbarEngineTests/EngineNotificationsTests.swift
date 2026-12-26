@@ -148,6 +148,20 @@ struct EngineNotificationsTests {
         #expect(h.items.first?.body == BilingualText("Apri BeepBar e accedi di nuovo per riprendere la sincronizzazione.", "Open BeepBar and sign in again to resume syncing."))
     }
 
+    /// The run's own course refresh is where an expiry is usually found: publishing it turns the
+    /// schedule off, and that must not cancel the run before it tells the user (#823).
+    @Test func anExpiryFoundByTheRunsOwnRefreshNotifies() async throws {
+        let h = try await RunHarness.make()
+        defer { h.remove() }
+        await h.enableAutomaticSync()
+        h.install.api.answer(RunHarness.token, .failure(WeBeepAPIError.invalidToken))
+        await h.automaticRun(ends: 1)
+        #expect(h.snapshot.account.state == .expired)
+        #expect(!h.snapshot.sync.schedule.isWanted)
+        #expect(h.snapshot.sync.recentRuns.last?.outcome == .serviceFailure(.authenticationExpired))
+        #expect(h.items.map(\.kind) == [.authenticationExpired])
+    }
+
     @Test func aManualFailureAndAConnectionFailureQueueNothing() async throws {
         let h = try await RunHarness.make()
         defer { h.remove() }

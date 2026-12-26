@@ -15,6 +15,7 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
     var lastRunCourses: [RemoteCourseSummary] { get }
     var rootURL: URL? { get }
     var rootID: UUID? { get }
+    var rootAuthorization: RootAuthorization { get }
     var selectedSite: MoodleSite { get }
     var syncState: AppSyncState { get }
     var dataSaverPause: DataSaverPause? { get }
@@ -65,17 +66,32 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
     func response(_ arguments: [String]) async -> TerminalResponse {
         let owner = host
         defer { withExtendedLifetime(owner) {} }
-        guard let command = TerminalCommand(arguments) else {
-            // What the commands above refuse may be an agent command; they keep what they accept.
+        let command: TerminalCommand
+        do {
+            command = try TerminalCommand(arguments)
+        } catch {
+            // The original grammar keeps everything it accepts. Only forward forms owned by
+            // the agent grammar so a refusal gives the usage for the right command (#838).
             if AgentCLI.isAgentOnly(arguments) { return await agentResponse(arguments) }
-            return TerminalOutput.success(["error": ["code": "invalid_arguments", "message": tr("Usa uno dei comandi documentati.", "Use one of the documented commands.")],
-                                           "commands": TerminalCommand.syntax], exitCode: 2)
+            var fields: [String: Any] = ["error": error.errorBody(language: .current)]
+            if error.reason == .unknownCommand {
+                fields["commands"] = TerminalCommand.syntax + AgentCLI.agentCommandSyntax
+            }
+            return TerminalOutput.success(fields, exitCode: 2)
         }
         if command.name == "capabilities" {
-            return TerminalOutput.success([
-                "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
-                "commands": TerminalCommand.syntax, "defaultLimit": 50, "maximumLimit": 200
-            ])
+            let bundle = Bundle.main
+            var fields: [String: Any] = [
+                "version": bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development",
+                "build": bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "development",
+                "commands": TerminalCommand.syntax, "agentCommands": AgentCLI.agentCommandSyntax,
+                "agentAccess": host.engineHost.engine.snapshot().settings.agentAccess,
+                "defaultLimit": 50, "maximumLimit": 200
+            ]
+            if let commit = bundle.object(forInfoDictionaryKey: "BeepBarCommit") as? String, !commit.isEmpty {
+                fields["commit"] = commit
+            }
+            return TerminalOutput.success(fields)
         }
         await host.waitForBootstrap()
         if command.name == "status" { return TerminalOutput.success(terminalStatus()) }
@@ -172,7 +188,14 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         guard host.accountState != .expired else { return ("sign_in_expired", tr("Accedi di nuovo in BeepBar.", "Sign in again in BeepBar.")) }
         guard host.accountState == .connected, host.hasStoredCredential else { return ("sign_in_required", tr("Collega il tuo account in BeepBar.", "Connect your account in BeepBar.")) }
         guard !host.recoveryBlocked else { return ("recovery_required", tr("Apri BeepBar per riprovare il recupero locale.", "Open BeepBar to retry local recovery.")) }
-        guard host.rootURL != nil, host.rootID != nil else { return ("folder_required", tr("Scegli una cartella dei materiali in BeepBar.", "Choose a materials folder in BeepBar.")) }
+        // Match engine admission (#838). An unverified folder may not have an ID yet, and
+        // the app hides the URL of an unreachable folder that the engine can still retry.
+        let authorization = host.rootAuthorization
+        let chooseFolder = BilingualText("Scegli una cartella dei materiali in BeepBar.", "Choose a materials folder in BeepBar.")
+        guard authorization != .noRoot else { return ("folder_required", chooseFolder.text) }
+        guard authorization.mayBeUsable else {
+            return ("folder_not_authorized", authorization.ownershipMessage?.text ?? chooseFolder.text)
+        }
         guard host.database != nil else { return ("database_unavailable", tr("Riapri BeepBar per riprovare a preparare lo stato locale.", "Reopen BeepBar to retry preparing local storage.")) }
         guard host.activeOperationID == nil else { return ("already_running", tr("Attendi il termine della sincronizzazione in corso.", "Wait for the active sync.")) }
         guard !host.isLoadingCourses else { return ("courses_loading", tr("Attendi che BeepBar finisca di caricare i corsi.", "Wait for BeepBar to finish loading courses.")) }
@@ -201,7 +224,8 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
         }
         var fields: [String: Any] = ["state": host.dataSaverPause == nil ? state : "paused", "message": host.syncState.detail,
                                       "account": host.accountState == .connected ? "connected" : host.accountState == .expired ? "expired" : "signed_out",
-                                      "folderConfigured": host.rootURL != nil, "automaticSyncEnabled": host.automaticSyncEnabled]
+                                      "folderConfigured": host.rootURL != nil, "folderState": host.rootAuthorization.terminalState,
+                                      "automaticSyncEnabled": host.automaticSyncEnabled]
         if let pause = host.dataSaverPause { fields["pauseReason"] = TerminalRun.pauseReason(pause) }
         if let activeOperationID = host.activeOperationID {
             fields["activeRunId"] = activeOperationID.uuidString
@@ -265,5 +289,21 @@ struct SavedCourseListRead { let snapshot: CourseListSnapshot? }
                                       uniquingKeysWith: { first, _ in first })
         let folders = CourseFolders.defaultFolders(for: snapshot.summaries, saved: savedFolders).merging(savedFolders) { _, saved in saved }
         return (snapshot.summaries, .saved(snapshot.savedAt), folders)
+    }
+}
+
+private extension RootAuthorization {
+    /// Stable CLI values independent of Swift case names and localized folder messages (#838).
+    var terminalState: String {
+        switch self {
+        case .noRoot: "no_root"
+        case .unverified: "unverified"
+        case .authorized: "authorized"
+        case .needsConfirmation: "needs_confirmation"
+        case .differentOwner: "different_owner"
+        case .conflictingEvidence: "conflicting_evidence"
+        case .unusable: "unusable"
+        case .unavailable: "unavailable"
+        }
     }
 }

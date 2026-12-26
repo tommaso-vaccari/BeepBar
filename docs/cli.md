@@ -21,7 +21,7 @@ The CLI asks the matching BeepBar copy to handle the request. If it has quit, ma
 
 | Command | Result |
 | --- | --- |
-| `beepbar capabilities` | App version, available command syntax, and pagination limits. |
+| `beepbar capabilities` | App version, build identity, command syntax, agent access, and pagination limits. |
 | `beepbar doctor` | Current state, readiness to start, and the first known prerequisite or next action. |
 | `beepbar status` | Current state, active run ID and progress when available, known pause or failure reason, and last result. |
 | `beepbar sync [--wait]` | Starts a manual sync and returns its run ID. With `--wait`, returns the outcome and available counts of that specific run. An already running sync is reported separately with its ID. |
@@ -33,6 +33,12 @@ The CLI asks the matching BeepBar copy to handle the request. If it has quit, ma
 | `beepbar recordings [--course COURSE_ID]` | Available archive entries and linked lessons already known to the app, with per-course listing coverage and watch progress when known. |
 
 Every response is a JSON object on standard output with `schemaVersion` (currently `1`). `--json` is accepted for explicit scripts. Machine-readable error codes appear under `error.code`. IDs are strings and dates are UTC ISO 8601. List input accepts `--offset` and `--limit` (50 by default, 200 maximum). List results return `items`, `total`, and `nextOffset`. A null `nextOffset` is the last page. If BeepBar’s state changes between requests, fetched pages can reflect different snapshots.
+
+`capabilities` returns the app's original syntax in `commands` and the additional agent forms in `agentCommands`. Both lists are available when `agentAccess` is false. Use `agentAccess` to check the “Allow agents” setting. `version` is the app version and `build` is its bundle build number. `commit` is the short source SHA when the build supplies it. When building a beta with Xcode, pass `BEEPBAR_COMMIT="$(git rev-parse --short=8 HEAD)"` to `xcodebuild`.
+
+`status` and `doctor` report the last known `folderState`, which can be `no_root`, `unverified`, `authorized`, `needs_confirmation`, `different_owner`, `conflicting_evidence`, `unusable`, or `unavailable`. `doctor` reads that state without checking the folder or contacting Moodle. `unverified` and `unavailable` allow sync to try opening the folder if the other prerequisites are met. A folder requiring confirmation, belonging to another account, containing conflicting ownership evidence, or known to be unusable gives `doctor` and `sync` the code `folder_not_authorized`. Read `nextAction` in the doctor response or `error.message` in the sync response for the folder's guidance.
+
+Invalid commands and arguments return `error.code` = `invalid_arguments` and exit code 2. `error.reason` is `unknown_command`, `unknown_option`, `missing_value`, `invalid_value`, `duplicate_option`, or `unexpected_argument`. When applicable, `error.argument` identifies the rejected argument or missing value, `error.usage` shows the command form, and `error.allowed` lists the accepted values when they form a closed set. An unknown command includes the available syntax in `commands`. Argument echoes are shortened and hidden characters are replaced.
 
 Archive listings are held in memory. After a restart, recordings may be unavailable until BeepBar has loaded the course listing again. An available listing with no rows is an empty result. `unavailableCourseIds` identifies coverage gaps in a partial recordings response. Only sync initiates a refresh. If a run ends without a completed materials summary, `changes` includes its ID in `incompleteRunIds`; it may still have applied changes before ending. After an app restart, `status` can show BeepBar’s saved summary when available, without a session run ID.
 

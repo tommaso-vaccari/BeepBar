@@ -384,15 +384,25 @@ jobs:
 
           Uninstalling removes your sign-in from this PC and keeps your settings and your files.
           EOF
-          # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
-          # failed earlier attempt has no tag yet and the same name: delete it first, so the edit
-          # below cannot publish an incomplete one.
-          releases | jq -r --arg tag "$TAG" 'select(.draft and .tag_name == $tag) | .id' |
-            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --draft \
-            --title "$TITLE" --notes-file notes.md --prerelease --latest=false \
-            dist/BeepBar-*.msi dist/appcast-windows.xml dist/ffmpeg-source.tar.gz
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          # A re-run after a failure past publication finds the release already public: its assets are
+          # left as they are, and only the feeds are finished, if it holds exactly the files this run's
+          # appcast signs (#823). Listed into a file first: a listing that fails must stop the job.
+          releases > existing.jsonl
+          if jq -e --arg tag "$TAG" -s 'any(.[]; .tag_name == $tag and (.draft | not))' existing.jsonl >/dev/null; then
+            echo "::notice::$TAG is already public: only the feeds are updated"
+            gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir published
+            python3 scripts/windows_release.py check-published --published published --built dist
+          else
+            # Created as a draft, so nobody sees it until every asset is attached. A draft left by a
+            # failed earlier attempt has no tag yet and the same name: delete it first, so the edit
+            # below cannot publish an incomplete one.
+            releases | jq -r --arg tag "$TAG" 'select(.draft and .tag_name == $tag) | .id' |
+              while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$TARGET" --draft \
+              --title "$TITLE" --notes-file notes.md --prerelease --latest=false \
+              dist/BeepBar-*.msi dist/appcast-windows.xml dist/ffmpeg-source.tar.gz
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          fi
           # The feeds move only now that the files they point at are public, and never to an older version
           # (scripts/windows_release.py). A feed that cannot be read stops the job rather than count as absent.
           releases > releases.jsonl

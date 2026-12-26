@@ -359,6 +359,30 @@ class DevChannel(unittest.TestCase):
         self.assertEqual(re.findall(r'--target "\$(\w+)"', text), ["TARGET", "TARGET"])
         self.assertEqual(text.count("--target "), 2)
 
+    def test_a_public_release_must_hold_exactly_the_built_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            built, published = Path(directory, "dist"), Path(directory, "published")
+            for folder in (built, published):
+                folder.mkdir()
+                (folder / "BeepBar.msi").write_bytes(b"installer")
+                (folder / "appcast-windows.xml").write_bytes(b"feed")
+            arguments = ["check-published", "--published", str(published), "--built", str(built)]
+            wr.main(arguments)
+            # Same length, other bytes: a rebuilt installer the appcast would sign differently.
+            (published / "BeepBar.msi").write_bytes(b"INSTALLER")
+            self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
+            with self.assertRaises(SystemExit):
+                wr.main(arguments)
+            (published / "BeepBar.msi").unlink()
+            self.assertEqual(wr.published_differences(published, built), ["BeepBar.msi"])
+
+    def test_a_re_run_never_writes_to_a_public_release(self):
+        text = (ROOT / ".github/workflows/windows-release.yml").read_text(encoding="utf-8")
+        public = text.split("already public: only the feeds", 1)[1].split("\n          else\n", 1)[0]
+        self.assertIn("check-published", public)
+        for write in ("gh release create", "gh release upload", "gh release edit", "gh api -X"):
+            self.assertNotIn(write, public)
+
     def test_every_release_artifact_can_be_uploaded_again(self):
         # Artifacts are immutable within a run: without `overwrite` a re-run stops at the upload (#823).
         for workflow, only in (("ci.yml", "Beepbar-dmg"), ("windows-release.yml", None), ("windows-ffmpeg.yml", None)):

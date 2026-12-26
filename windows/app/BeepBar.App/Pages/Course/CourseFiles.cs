@@ -17,12 +17,18 @@ internal interface IFilePreviews
 
 internal static class CourseFiles
 {
-    /// <summary>What a teacher can upload and a double click can only read. Anything else could run with the user's rights.</summary>
+    /// <summary>
+    /// What a teacher can upload and a double click can only read. Anything else could run with the user's rights.
+    /// Never more than the Mac opens (ActivityFilePolicy.swift): an extension added here goes in its test
+    /// documentsOpenDirectly too, which BeepBar.Tests reads (#823). TeX is out, as it can run commands.
+    /// </summary>
     private static readonly HashSet<string> Documents = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".pdf", ".txt", ".md", ".csv", ".tsv", ".rtf", ".tex", ".bib", ".epub", ".ipynb", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".pps", ".ppsx", ".odp",
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".mp3", ".m4a", ".wav", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".zip", ".7z", ".rar", ".gz", ".tar",
+        ".pdf", ".txt", ".md", ".csv", ".tsv", ".rtf", ".epub", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".pps", ".ppsx", ".odp",
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".mp3", ".m4a", ".wav", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".zip",
     };
+
+    internal static IEnumerable<string> Opened => Documents;
 
     public static bool Opens(string path) => Documents.Contains(Path.GetExtension(path));
 

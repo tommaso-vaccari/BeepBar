@@ -542,7 +542,7 @@ private final class RedirectingProtocol: FixtureHTTPProtocol, @unchecked Sendabl
     @Test func anHTTPRedirectIsRefusedBeforeTheSecondRequest() async throws {
         let server = try LocalRedirectServer()
         defer { server.stop() }
-        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
+        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: URL(string: "/", relativeTo: server.url)!.absoluteURL, scheme: "http", host: "127.0.0.1", port: server.port)
         let downloader = RemoteDownloader(policy: policy)
         let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
         await #expect(throws: RemoteDownloadError.transport(302)) {
@@ -558,7 +558,7 @@ private final class RedirectingProtocol: FixtureHTTPProtocol, @unchecked Sendabl
     @Test func invalidLengthRejectsBeforeTheBodyArrives() async throws {
         let server = try LocalRedirectServer(streaming: true, withholdBody: true)
         defer { server.stop() }
-        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
+        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: URL(string: "/", relativeTo: server.url)!.absoluteURL, scheme: "http", host: "127.0.0.1", port: server.port)
         let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 1, modifiedAt: nil, observedRevision: "1", isSupported: true)
         await #expect(throws: RemoteDownloadError.invalidResponse) {
             try await RemoteDownloader(policy: policy).download(file, token: "fixture", access: .unrestricted, into: fixture.store)
@@ -573,7 +573,7 @@ private final class RedirectingProtocol: FixtureHTTPProtocol, @unchecked Sendabl
     @Test func cancellingAnActiveTransferDiscardsTheStage() async throws {
         let server = try LocalRedirectServer(streaming: true)
         defer { server.stop() }
-        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: server.url, scheme: "http", host: "127.0.0.1", port: server.port)
+        let policy = WeBeepServerPolicy(endpoint: server.url, siteURL: URL(string: "/", relativeTo: server.url)!.absoluteURL, scheme: "http", host: "127.0.0.1", port: server.port)
         let downloader = RemoteDownloader(policy: policy)
         let file = RemoteFileCandidate(id: "file", courseID: 1, sectionID: 1, moduleID: 1, sectionName: "", moduleName: "", filename: "file.txt", remoteFilePath: "/", canonicalPluginPath: "/pluginfile.php/file", downloadURL: server.url, size: 100_000, modifiedAt: nil, observedRevision: "1", isSupported: true)
         let received = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))

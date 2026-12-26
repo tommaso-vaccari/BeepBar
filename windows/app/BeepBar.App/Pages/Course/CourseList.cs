@@ -18,6 +18,9 @@ namespace BeepBar.App;
 /// </summary>
 internal sealed partial class CourseList : ListView
 {
+    /// <summary>One under the other, a grid of tiles, or small tiles side by side.</summary>
+    internal enum Shape { Rows, Tiles, Strip }
+
     /// <summary>More rows than this in one change are a new list: each one is an event of its own.</summary>
     private const int Most = 200;
 
@@ -36,10 +39,11 @@ internal sealed partial class CourseList : ListView
     internal sealed record Landing(string Key, string Caption, Action Take);
 
     private readonly Func<object, FrameworkElement> _draw;
-    private Line? _dragged;
+    /// <summary>There is one drag at a time, and it can end in another list: a column next to its own.</summary>
+    private static Line? _dragged;
     private Border? _target;
     private ObservableCollection<Line> _lines = [];
-    private bool _tiles;
+    private Shape _shape;
     private double _scale = 1;
 
     public event Action<object>? Clicked;
@@ -75,20 +79,25 @@ internal sealed partial class CourseList : ListView
         // A title is not dimmed because it cannot be selected.
         Resources["ListViewItemDisabledThemeOpacity"] = 1.0;
         ItemContainerTransitions = null;
-        ItemContainerStyle = RowStyle(tiles: false);
+        ItemContainerStyle = RowStyle(Shape.Rows);
         // The list writes the item itself over the Content of a container; what is inside its template stays.
         ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<DataTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><Border/></DataTemplate>");
         ItemsSource = _lines;
         ContainerContentChanging += (_, e) =>
         {
-            if (e.InRecycleQueue) return;
+            if (e.InRecycleQueue)
+            {
+                // A row that is out of sight keeps nothing, and reads nothing.
+                if (e.ItemContainer.ContentTemplateRoot is Border empty) empty.Child = null;
+                return;
+            }
             Fill(e.ItemContainer, ((Line)e.Item).Row);
             e.Handled = true;
         };
         Tapped += (_, e) =>
         {
             if (Under(e.OriginalSource) is { } line) Clicked?.Invoke(line.Row.Data);
-            else if (_tiles && Of(e.OriginalSource) is null) SelectedItem = null;
+            else if (_shape != Shape.Rows && Of(e.OriginalSource) is null) SelectedItem = null;
         };
         DoubleTapped += (_, e) => { if (Under(e.OriginalSource) is { } line) DoubleClicked?.Invoke(line.Row.Data); };
         // Before the row gets the key: some selection modes take Enter for themselves.
@@ -144,36 +153,42 @@ internal sealed partial class CourseList : ListView
     internal bool PressFocused(VirtualKey key) => Under(FocusManager.GetFocusedElement(XamlRoot)) is { } line && Pressed(line, key, VirtualKeyModifiers.None);
 
     /// <param name="scale">The user's text size.</param>
-    public void UseTiles(bool enabled, double scale)
+    public void Use(Shape shape, double scale)
     {
         if (_scale != scale)
         {
             _scale = scale;
             ResizeTiles();
         }
-        if (_tiles == enabled) return;
-        _tiles = enabled;
-        ItemContainerStyle = RowStyle(enabled);
-        if (enabled)
+        if (_shape == shape) return;
+        if (_shape == Shape.Tiles)
+        {
+            SizeChanged -= FitTiles;
+            LayoutUpdated -= FitInitialTiles;
+        }
+        _shape = shape;
+        ItemContainerStyle = RowStyle(shape);
+        bool strip = shape == Shape.Strip;
+        ScrollViewer.SetHorizontalScrollMode(this, strip ? ScrollMode.Enabled : ScrollMode.Disabled);
+        ScrollViewer.SetHorizontalScrollBarVisibility(this, strip ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+        ScrollViewer.SetVerticalScrollMode(this, strip ? ScrollMode.Disabled : ScrollMode.Enabled);
+        ScrollViewer.SetVerticalScrollBarVisibility(this, strip ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+        if (shape == Shape.Tiles)
         {
             ItemsPanel = (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<ItemsPanelTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><ItemsWrapGrid Orientation=\"Horizontal\" ItemWidth=\"112\" ItemHeight=\"135\"/></ItemsPanelTemplate>");
             SizeChanged += FitTiles;
             LayoutUpdated += FitInitialTiles;
         }
-        else
-        {
-            ClearValue(ItemsPanelProperty);
-            SizeChanged -= FitTiles;
-            LayoutUpdated -= FitInitialTiles;
-        }
+        else if (strip) ItemsPanel = (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load("<ItemsPanelTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><ItemsStackPanel Orientation=\"Horizontal\"/></ItemsPanelTemplate>");
+        else ClearValue(ItemsPanelProperty);
     }
 
-    private static Style RowStyle(bool tiles) => new(typeof(ListViewItem))
+    private static Style RowStyle(Shape shape) => new(typeof(ListViewItem))
     {
         BasedOn = (Style)Application.Current.Resources["DefaultListViewItemStyle"],
         Setters =
         {
-            new Setter(PaddingProperty, tiles ? new Thickness(2) : new Thickness(4, 0, 4, 0)), new Setter(MinHeightProperty, 0.0),
+            new Setter(PaddingProperty, shape == Shape.Rows ? new Thickness(4, 0, 4, 0) : new Thickness(2)), new Setter(MinHeightProperty, 0.0), new Setter(MinWidthProperty, 0.0),
             new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch), new Setter(VerticalContentAlignmentProperty, VerticalAlignment.Stretch),
         },
     };

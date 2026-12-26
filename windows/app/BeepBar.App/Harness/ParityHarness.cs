@@ -222,6 +222,10 @@ internal static partial class ParityHarness
         ["WinCourseIconsDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) => ShowFileIcons(view, course, insideFolder: false)),
         ["WinCourseIconsFolder"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, _) => ShowFileIcons(view, course, insideFolder: true)),
         // No boards: the time and the memory of a long course, on stderr with --check-preview.
+        ["WinCourseColumns"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => ShowPicturesAsync(view, course, context, CourseFileLayout.Columns)),
+        ["WinCourseColumnsDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => ShowPicturesAsync(view, course, context, CourseFileLayout.Columns)),
+        ["WinCourseGallery"] = Shell(state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => ShowPicturesAsync(view, course, context, CourseFileLayout.Gallery)),
+        ["WinCourseGalleryDark"] = Shell(dark: true, state: "WinCourse", page: ShellPage.Course(101), files: (view, course, context) => ShowPicturesAsync(view, course, context, CourseFileLayout.Gallery)),
         ["CourseManyList"] = Shell(state: "WinCourse", page: ShellPage.Course(101), many: CourseFileLayout.List),
         ["CourseManyIcons"] = Shell(state: "WinCourse", page: ShellPage.Course(101), many: CourseFileLayout.Icons),
     };
@@ -423,6 +427,27 @@ internal static partial class ParityHarness
         }
         view.UpdateLayout();
         return Task.CompletedTask;
+    }
+
+    /// <summary>A view with the pictures of real files, and one of them selected.</summary>
+    private static async Task ShowPicturesAsync(ShellView view, CourseSession course, ParityContext context, CourseFileLayout layout)
+    {
+        string settings = context.Documents[(Model.Settings, 0)];
+        using var samples = new PreviewSamples(context);
+        course.Published(EngineEventKind.Settings);
+        var page = Look.Below(view).OfType<CourseView>().Single();
+        Look.Below(view).OfType<CourseList>().Single(list => AutomationProperties.GetAutomationId(list) == "course.materials.list").Go("file l15", focus: false);
+        course.ShowFilesAs(layout, course.Shown!.Files.First(file => file.Id == "l15"));
+        view.UpdateLayout();
+        var loaded = new TaskCompletionSource();
+        view.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, loaded.SetResult);
+        await loaded.Task;
+        await page.Pictures.Settled;
+        if (page.Pictures.Read == 0) throw new InvalidOperationException("No file was read for a picture.");
+        // The cover names the folder of the fixture, not the one of the samples. The pictures are made.
+        context.Documents[(Model.Settings, 0)] = settings;
+        course.Published(EngineEventKind.Settings);
+        view.UpdateLayout();
     }
 
     private static Page Onboarding(int step, bool dark = false, bool refused = false, string language = "it") => new(context =>

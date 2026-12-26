@@ -93,6 +93,14 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         await IconsAsync(files);
         context.Documents[Course] = before;
         session.Published(EngineEventKind.Courses);
+        await ColumnsAsync();
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
+        await GalleryAsync(files);
+        context.Documents[Course] = before;
+        session.Published(EngineEventKind.Courses);
+        session.ShowFilesAs(CourseFileLayout.List);
+        await Later();
 
         ((Button)Find("course.materials.sort[2]")!).Focus(FocusState.Keyboard);
         session.Sort(FileSort.Size);
@@ -315,9 +323,13 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         var more = Below(path).OfType<BreadcrumbBarItem>().First(item => item.ActualWidth > 0);
         more.Focus(FocusState.Keyboard);
         ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(more).GetPattern(PatternInterface.Invoke)).Invoke();
-        await Later();
-        var hidden = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Below(popup.Child)).OfType<BreadcrumbBarItem>()
-            .FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == "Corso"));
+        BreadcrumbBarItem? hidden = null;
+        for (int i = 0; i < 50 && hidden is null; i++) // the menu opens some frames later
+        {
+            await Later();
+            hidden = VisualTreeHelper.GetOpenPopupsForXamlRoot(view.XamlRoot).SelectMany(popup => Below(popup.Child)).OfType<BreadcrumbBarItem>()
+                .FirstOrDefault(item => Below(item).OfType<TextBlock>().Any(text => text.Text == "Corso"));
+        }
         if (hidden is null) Expect(false, "the menu of «…» has the folders that do not fit");
         else await Press(hidden, "Slide");
         Expect(Open().Length == 0, $"a folder of that menu opens, not {Open()}");
@@ -377,16 +389,8 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         // As Windows sends it to our own window: no key goes to the rest of the desktop.
         async Task Arrow(TextBox field, VirtualKey key)
         {
-            var arrived = new TaskCompletionSource();
-            KeyEventHandler seen = (_, e) => { if (e.Key == key) arrived.TrySetResult(); };
-            view.AddHandler(UIElement.KeyDownEvent, seen, handledEventsToo: true); // at the top: after the list
-            var window = Microsoft.UI.Win32Interop.GetWindowFromWindowId(view.XamlRoot.ContentIslandEnvironment.AppWindowId);
-            nint input = FindWindowEx(FindWindowEx(window, 0, "Microsoft.UI.Content.DesktopChildSiteBridge", null), 0, null, null);
-            PostMessage(input, 0x0100, (nuint)key, 1 | 1 << 24); // WM_KEYDOWN, an arrow
-            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            PostMessage(input, 0x0101, (nuint)key, unchecked((nint)0xC1000001)); // WM_KEYUP
+            await Keyboard.PressAsync(view, key);
             await Later();
-            view.RemoveHandler(UIElement.KeyDownEvent, seen);
             Expect(ReferenceEquals(Focused(), field), $"{key} at the end of a name stays in the field, not on {(Focused() is DependencyObject other ? Name(other) : "nothing")}");
         }
 
@@ -398,11 +402,138 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
         }
     }
 
-    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "FindWindowExW", StringMarshalling = System.Runtime.InteropServices.StringMarshalling.Utf16)]
-    private static partial nint FindWindowEx(nint parent, nint after, string? type, string? title);
+    /// <summary>The columns: what opens beside what, and the keys. A real arrow goes through the list first.</summary>
+    private async Task ColumnsAsync()
+    {
+        var (sent, folders) = (new List<string>(), context.Folders);
+        context.Folders = (name, _) => { sent.Add(name); return Status.Ok; };
+        CourseList Column(int index) => (CourseList)Find($"course.materials.column[{index}]")!;
+        int Columns() => Below(view).OfType<CourseList>().Count(list => AutomationProperties.GetAutomationId(list).StartsWith("course.materials.column[", StringComparison.Ordinal));
+        string[] Selected() => [.. Enumerable.Range(0, Columns()).SelectMany(index => Column(index).Selected).OfType<CourseFileRow>().Select(row => row.Path)];
+        string About() => Find("course.materials.info") is ScrollViewer { ActualWidth: > 0, Content: StackPanel about } ? about.Children.OfType<TextBlock>().First().Text : "";
+        string Keys() => Focused() is ListViewItem row ? Name(row) : $"{Focused()}";
+        async Task Arrow(VirtualKey key) { await Keyboard.PressAsync(view, key); await Later(); }
 
-    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
-    private static partial int PostMessage(nint window, uint message, nuint wParam, nint lParam);
+        session.ShowFilesAs(CourseFileLayout.Columns);
+        await Later();
+        Expect(Columns() == 1 && About().Length == 0 && Find("course.materials.list") is not CourseList { Visibility: Visibility.Visible }, $"the columns start from the course, not from {Columns()}");
+        Column(0).Go("folder Esercitazioni", focus: true);
+        await Later();
+        Expect(Columns() == 2 && session.Shown!.Choices.FileFolder == "Esercitazioni", "a folder opens beside its column");
+        Column(0).Go("folder Slide", focus: true);
+        await Later();
+        Expect(Columns() == 2 && Column(1).Items.Count == session.Shown!.Files.Count && session.Shown.Files[0].Path.StartsWith("Slide/", StringComparison.Ordinal), "another one takes its place");
+        await Arrow(VirtualKey.Right);
+        string first = session.Shown!.Files[0].Name, second = session.Shown.Files[1].Name;
+        Expect(Selected() is [var one] && one == "Slide/" + first && Keys().StartsWith(first, StringComparison.Ordinal) && About() == first, $"Right goes into the folder and shows the file: {string.Join(", ", Selected())}; {Keys()}; {About()}");
+        await Arrow(VirtualKey.Down);
+        Expect(Selected() is [var two] && two == "Slide/" + second && About() == second, $"Down goes to the next file, not to {string.Join(", ", Selected())}");
+        var scroll = (ScrollViewer)Find("course.materials.columns")!;
+        Expect(Math.Abs(scroll.HorizontalOffset - scroll.ScrollableWidth) < 2, $"the end of the columns is in sight: at {scroll.HorizontalOffset:0} of {scroll.ScrollableWidth:0}");
+        opened.Clear();
+        Column(1).Enter(session.Shown.Files[1]);
+        Expect(opened.Count == 1, "Enter opens the file");
+
+        sent.Clear();
+        Column(1).PressFocused(VirtualKey.F2);
+        await Later();
+        Expect(Focused() is TextBox, $"F2 opens the name in its row, not on {Focused()}");
+        session.CancelRename();
+        await Later();
+        Expect(Keys().StartsWith(second, StringComparison.Ordinal), $"Esc leaves the keyboard on the file, not on {Keys()}");
+        Column(1).PressFocused(VirtualKey.Delete);
+        Expect(sent.SequenceEqual(["FileTrash"]), $"Canc trashes the selected file, not {string.Join(", ", sent)}");
+        Change(course => course["files"]!.AsArray().Remove(course["files"]!.AsArray().First(file => (string)file!["name"]! == second)));
+        await Later();
+        sent.Clear();
+        Column(1).PressFocused(VirtualKey.Delete);
+        Expect(Selected().Length == 0 && About().Length == 0 && sent.Count == 0, "a file that a sync took away leaves nothing selected, and nothing beside");
+        var slide = session.Shown!.Files.First(file => file.Id is not null);
+        Expect(Below(view).OfType<CourseView>().Single().DropOn(slide, session.Shown.Columns[0].Files.First(row => row.Name == "Esercitazioni")) is { Key: "folder Esercitazioni" }, "a file can be dropped on a folder of the column before");
+
+        Column(1).Go($"file {slide.Id}", focus: true);
+        await Arrow(VirtualKey.Left);
+        Expect(Selected() is ["Slide"] && Keys().StartsWith("Slide", StringComparison.Ordinal) && Columns() == 2 && About().Length == 0, $"Left goes back to the folder: {string.Join(", ", Selected())}; {Keys()}; {Columns()}");
+        await Arrow(VirtualKey.Left);
+        Expect(Selected().Length == 0 && Columns() == 1, "and at the course closes it");
+
+        Column(0).Go("folder Slide", focus: true);
+        await Arrow(VirtualKey.Right);
+        Change(course => { foreach (var file in course["files"]!.AsArray().Where(file => (string)file!["folder"]! == "Slide").ToArray()) course["files"]!.AsArray().Remove(file); });
+        await Later();
+        Expect(Columns() == 1 && Focused() is DependencyObject still && Below(Column(0)).Contains(still), $"a folder that is gone closes its column and leaves the keyboard in the one before, not on {Keys()}");
+
+        Change(course => course["files"] = new JsonArray([.. Enumerable.Range(0, 1000).Select(i => { var file = course["files"]![0]!.DeepClone(); (file["id"], file["name"], file["folder"], file["path"]) = ($"c{i}", $"{i:0000}.pdf", "Tanti", $"Tanti/{i:0000}.pdf"); return file; })]));
+        session.ShowFileFolder("Tanti");
+        view.UpdateLayout();
+        int made = Below(Column(1)).OfType<ListViewItem>().Count();
+        Expect(Column(1).Items.Count == 1000 && made < 100, $"of a column of 1000 rows only those on screen are made, not {made}");
+        context.Folders = folders;
+    }
+
+    /// <summary>The gallery, and the pictures of the files in every view.</summary>
+    private async Task GalleryAsync(CourseList files)
+    {
+        string settings = context.Documents[(Model.Settings, 0)];
+        var page = Below(view).OfType<CourseView>().Single();
+        Grid Stage() => (Grid)Find("course.materials.stage")!;
+        string Large() => Below(Stage()).OfType<TextBlock>().Select(text => text.Text).FirstOrDefault(text => text.Length > 4) ?? "";
+        bool HasPicture(DependencyObject place) => Below(place).OfType<Border>().Any(part => part.Background is ImageBrush && part.ActualWidth > 20);
+        async Task DrawnAsync()
+        {
+            view.UpdateLayout();
+            for (int i = 0; i < 3; i++) await Later(); // the tiles are loaded a frame later
+            await page.Pictures.Settled;
+            view.UpdateLayout();
+        }
+
+        session.ShowFilesAs(CourseFileLayout.Gallery);
+        session.ShowFileFolder("Slide");
+        await Later();
+        var rows = session.Shown!.Files;
+        Expect(Large() == rows[0].Name && files.SelectedItem is null, $"the gallery shows the first file and selects none, not {Large()}");
+        files.Go($"file {rows[0].Id}", focus: true);
+        await Keyboard.PressAsync(view, VirtualKey.Right);
+        await Later();
+        Expect(Large() == rows[1].Name && files.Selected.OfType<CourseFileRow>().Single().Id == rows[1].Id, $"Right shows the next file, not {Large()}");
+        files.PressFocused(VirtualKey.F2);
+        await Later();
+        Expect(Focused() is TextBox field && ReferenceEquals(field, Find("course.materials.rename")) && Below(Stage()).Contains(field), $"F2 opens the name under the file, not on {Focused()}");
+        session.CancelRename();
+        await Later();
+        Expect(Focused() is ListViewItem tile && Name(tile).StartsWith(rows[1].Name, StringComparison.Ordinal), $"Esc gives the keyboard back to the strip, not to {Focused()}");
+        session.ShowFileFolder("");
+        files.Go("folder Slide", focus: true);
+        Expect(Large() == "Slide", $"a selected folder is shown large too, not {Large()}");
+        files.Enter(session.Shown!.Files.First(row => row.Name == "Slide"));
+        Expect(session.Shown!.Choices.FileFolder == "Slide" && files.SelectedItem is null, "Enter opens it");
+
+        using (var samples = new PreviewSamples(context))
+        {
+            File.WriteAllText(samples.Path("Slide/Lecture 22 - Convolutional networks.pdf"), "not a PDF");
+            session.Published(EngineEventKind.Settings);
+            page.Redraw();
+            files.Go("file l15", focus: false);
+            await DrawnAsync();
+            Expect(HasPicture(Stage()) && HasPicture(files), "a PDF shows its first page, large and in the strip");
+            Expect(!HasPicture(files.ContainerFromItem(files.Items[Row("l22")])) && !HasPicture(files.ContainerFromItem(files.Items[Row("l5")])), "a file that is damaged or not here keeps its glyph");
+            int read = page.Pictures.Read;
+            page.Redraw();
+            await DrawnAsync();
+            Expect(HasPicture(Stage()) && page.Pictures.Read == read, $"drawn again, no file is read again: {page.Pictures.Read - read}");
+            session.ShowFilesAs(CourseFileLayout.Icons, rows.First(row => row.Id == "l15"));
+            await DrawnAsync();
+            Expect(HasPicture(files), "the icons have the pictures too");
+            read = page.Pictures.Read;
+            Change(course => course["files"]!.AsArray().First(file => (string)file!["id"]! == "l15")!["bytes"] = 7);
+            await DrawnAsync();
+            Expect(page.Pictures.Read == read + 1, $"a file that changed is read once more, not {page.Pictures.Read - read} times");
+        } // deletes the files: none is held open
+
+        context.Documents[(Model.Settings, 0)] = settings;
+        session.Published(EngineEventKind.Settings);
+        int Row(string id) => session.Shown!.Files.Select((row, at) => (row, at)).First(each => each.row.Id == id).at;
+    }
 
     /// <summary>The preview of a file (Space).</summary>
     private async Task PreviewAsync(CourseList files)

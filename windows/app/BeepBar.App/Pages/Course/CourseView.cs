@@ -80,7 +80,7 @@ internal sealed partial class CourseView : UserControl
     private long _hue;
     private CoursePage? _shown;
     private bool _opened, _filled;
-    private bool ShowsIcons => _shown?.Choices.ShownLayout == CourseFileLayout.Icons;
+    private CourseFileLayout Layout => _shown?.Choices.ShownLayout ?? CourseFileLayout.List;
 
     /// <param name="add">Asks for the link of a lesson to add.</param>
     public CourseView(CourseSession session, long course, Func<string, string> text, Action add)
@@ -93,13 +93,13 @@ internal sealed partial class CourseView : UserControl
 
         _lessonList = new CourseList("course.lessons.list", text("lessons_fd7e5a"), row => Lesson((CourseLessonRow)row));
         _fileList = new CourseList("course.materials.list", text("materials_c1d7e8"), row => row is Excluded title ? Title(title.Title, title.Note)
-            : ShowsIcons ? FileTile((CourseFileRow)row) : File((CourseFileRow)row)) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu, KeysNeedSelection = true };
+            : Layout switch { CourseFileLayout.Icons => FileTile((CourseFileRow)row), CourseFileLayout.Gallery => StripTile((CourseFileRow)row), _ => File((CourseFileRow)row) }) { SelectionMode = ListViewSelectionMode.Single, Menu = Menu, KeysNeedSelection = true };
         // As in Explorer: a click selects a file, a double click or Enter opens it. A folder opens and closes with one click.
-        _fileList.Clicked += row => { if (row is CourseFileRow { Id: null } folder && !ShowsIcons) _session.Fold(folder); };
+        _fileList.Clicked += row => { if (row is CourseFileRow { Id: null } folder && Layout == CourseFileLayout.List) _session.Fold(folder); };
         _fileList.DoubleClicked += row =>
         {
             if (row is not CourseFileRow file) return;
-            if (ShowsIcons)
+            if (Layout != CourseFileLayout.List)
             {
                 if (file.Id is null) _session.ShowFileFolder(file.Path);
                 else Preview(file);
@@ -110,7 +110,7 @@ internal sealed partial class CourseView : UserControl
         {
             if (row is CourseFileRow { Id: null } folder)
             {
-                if (ShowsIcons) _session.ShowFileFolder(folder.Path);
+                if (Layout != CourseFileLayout.List) _session.ShowFileFolder(folder.Path);
                 else _session.Fold(folder);
             }
             else if (row is CourseFileRow file) _session.OpenFile(file);
@@ -122,6 +122,8 @@ internal sealed partial class CourseView : UserControl
         _files = new Pane("course.materials", text("materials_c1d7e8"), Look.Line(6, MaterialLayoutPicker(), _fileFilter), _fileList);
         _files.Add(_columns, 1);
         _files.Add(_footer, 3);
+        _files.Add(_stage, 2);
+        _files.Add(_columnScroll, 2);
         _split.Children.Add(_lessons.Root);
         _split.Children.Add(_files.Root);
         foreach (var part in new FrameworkElement[] { _cover, _problem, _split })
@@ -135,9 +137,10 @@ internal sealed partial class CourseView : UserControl
         AutomationProperties.SetAutomationId(_footer, "course.materials.footer");
         AutomationProperties.SetAutomationId(_problem, "course.problem");
         _scroll = new ScrollViewer { Content = _page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-        _toast = new Toast("course.toast", _fileList, session.HideToast);
+        _toast = new Toast("course.toast", _materialLayout!, session.HideToast);
         Content = new Grid { Children = { _scroll, _toast } };
         SetUpFiles();
+        SetUpViews();
 
         foreach (var part in new FrameworkElement[] { _scroll, _cover, _problem }) part.SizeChanged += (_, _) => Arrange();
         ActualThemeChanged += (_, _) => { if (_opened) Draw(_shown, redraw: true); };
@@ -212,6 +215,7 @@ internal sealed partial class CourseView : UserControl
         _hue = page.Cover.Hue;
         _fileList.DropFill = new SolidColorBrush(_look.Course(_hue).Color) { Opacity = .18 };
         _fileList.DropLine = _look.Course(_hue);
+        var kept = SelectedFile;
         if (redraw || before!.Cover != page.Cover) DrawCover(page);
         (_problem.IsOpen, _problem.Message) = (page.Problem is not null, page.Problem ?? "");
         _problem.Visibility = page.Problem is null ? Visibility.Collapsed : Visibility.Visible;
@@ -223,16 +227,21 @@ internal sealed partial class CourseView : UserControl
         Select(_fileFilter, page.Choices.Files);
         bool fileLayoutChanged = before?.Choices.ShownLayout != page.Choices.ShownLayout;
         bool folderChanged = before?.Choices.FileFolder != page.Choices.FileFolder;
-        if (fileLayoutChanged) ShowMaterialLayout(page.Choices.ShownLayout);
-        _fileList.UseTiles(ShowsIcons, _scale);
+        if (fileLayoutChanged)
+        {
+            ShowMaterialLayout(Layout);
+            PlaceFiles();
+        }
+        _fileList.Use(Layout switch { CourseFileLayout.Icons => CourseList.Shape.Tiles, CourseFileLayout.Gallery => CourseList.Shape.Strip, _ => CourseList.Shape.Rows }, _scale);
         // Another view opens on the folder of the selected file. The file stays selected where it has a row: in the list it has none inside a closed folder, as on the Mac.
         if (folderChanged && !fileLayoutChanged) _fileList.SelectedItem = null;
         if (_filled)
         {
             if (redraw || !before!.Lessons.Equals(page.Lessons)) _lessonList.Show(LessonRows(page), redraw, _session.IsActive);
             DrawSelection(redraw);
-            if (redraw || fileLayoutChanged || folderChanged || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded))
-                _fileList.Show(FileRows(page), redraw || fileLayoutChanged, _session.IsActive);
+            if (redraw || fileLayoutChanged || folderChanged || !before!.Files.Equals(page.Files) || !before.Excluded.Equals(page.Excluded) || !before.Columns.Equals(page.Columns))
+                DrawFiles(page, redraw || fileLayoutChanged, _session.IsActive);
+            if (fileLayoutChanged && kept is not null && SelectedFile is null) Keep(kept);
             if (fileLayoutChanged && _fileList.SelectedItem is { } selected)
             {
                 // Without a layout the list still has the panel of the other view, and the scroll is lost with it.
@@ -251,7 +260,7 @@ internal sealed partial class CourseView : UserControl
         if (redraw || before!.Toast != page.Toast) DrawToast(page.Toast, before?.Toast?.Text != page.Toast?.Text);
         if (redraw || fileLayoutChanged || folderChanged || before!.Choices.Sort != page.Choices.Sort || before.Choices.Descending != page.Choices.Descending)
         {
-            if (ShowsIcons) DrawIconToolbar(page.Choices, redraw || fileLayoutChanged);
+            if (Layout != CourseFileLayout.List) DrawIconToolbar(page.Choices, redraw || fileLayoutChanged);
             else DrawColumns(page.Choices);
         }
         if (redraw || before!.Footer != page.Footer || before.ExcludedLink != page.ExcludedLink || before.Choices.Excluded != page.Choices.Excluded) DrawFooter(page);
@@ -264,7 +273,7 @@ internal sealed partial class CourseView : UserControl
         if (_filled || _shown is not { } page) return;
         _filled = true;
         _lessonList.Show(LessonRows(page), redraw: false, keepFocus: false);
-        _fileList.Show(FileRows(page), redraw: false, keepFocus: false);
+        DrawFiles(page, redraw: false, keepFocus: false);
     }
 
     private void DrawCover(CoursePage page)
@@ -390,6 +399,7 @@ internal sealed partial class CourseView : UserControl
     private List<CourseList.Row> FileRows(CoursePage page)
     {
         var rows = new List<CourseList.Row>(page.Files.Count + page.Excluded.Count + 1);
+        if (Layout == CourseFileLayout.Columns) return rows; // each column has its own
         foreach (var row in page.Files) Add(row);
         if (page.Excluded.Count == 0) return rows;
         var title = new Excluded(_text("excluded_6da3b0"), _text("no_longer_downloaded_31a62d"));
@@ -397,9 +407,11 @@ internal sealed partial class CourseView : UserControl
         foreach (var row in page.Excluded) Add(row);
         return rows;
 
-        void Add(CourseFileRow row) => rows.Add(new(row.Id is { } id ? $"file {id}" : $"folder {row.Path}", $"course.materials.row[{rows.Count}]", row,
-            Said(row.Name, row.Id is not null ? "" : _text(row.IsOpen ? "CourseFolderOpen" : "CourseFolderClosed"), row.Badge, row.Note, row.Detail, row.Time, row.Size)));
+        void Add(CourseFileRow row) => rows.Add(FileRow(row, $"course.materials.row[{rows.Count}]"));
     }
+
+    private CourseList.Row FileRow(CourseFileRow row, string automationId) => new(row.Id is { } id ? $"file {id}" : $"folder {row.Path}", automationId, row,
+        Said(row.Name, row.Id is not null ? "" : _text(row.IsOpen ? "CourseFolderOpen" : "CourseFolderClosed"), row.Badge, row.Note, row.Detail, row.Time, row.Size));
 
     private FrameworkElement Lesson(CourseLessonRow lesson)
     {

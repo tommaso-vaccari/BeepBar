@@ -116,4 +116,4 @@ final class ManualEngineClock: EngineClock {
 func engineModuleFolderMessage(_ error: any Error) -> String { BeepbarEngine.moduleFoldersMessage(error).text }
 
 /// The message «Organizza le cartelle» shows for an error.
-func engineOrganizeMessage(_ error: any Error, applying: Bool) -> BilingualText? { OrganizeCopy.message(for: error, applying: applying) }
+func engineOrganizeMessage(_ error: any Error, applying: Bool) -> BilingualText? { OrganizeCopy.message(for: error, applying: applying, platform: "WeBeep") }

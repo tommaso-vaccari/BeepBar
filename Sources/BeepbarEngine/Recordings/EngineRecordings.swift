@@ -890,7 +890,8 @@ extension BeepbarEngine {
     private func savedSessionEnded(vaultEpoch: Int) {
         // Signed out, or somebody else, since it was armed.
         guard !Task.isCancelled, recordingsVault()?.epoch == vaultEpoch, recordingsRuntime.identity != nil else { return }
-        leavePlayback(closes: true)
+        // Not the student's close: the place is kept, but the lecture is not completed (#823).
+        leavePlayback(closes: false)
         stopRecordingsWork()
         sessionLapsed()
         forgetAddress() // it lived in the file

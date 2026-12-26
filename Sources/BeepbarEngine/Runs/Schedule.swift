@@ -198,11 +198,15 @@ extension BeepbarEngine {
             // A run that finds its own folder blocked (recovery waits for the confirmed account) ends
             // itself as unconfigured; it is not cancelled.
             let blocksNow = configuration.recoveryBlocked && scheduleRuntime.configuration?.recoveryBlocked == false
+            // Same for an expired sign-in, which an automatic run finds in its own course refresh: cancelled
+            // here, it would end as `.cancelled`, queue no notification and, with the schedule off, never be
+            // retried. Only the publish that expires it: a later change while expired still drops the run.
+            let expiresNow = state.account.state == .expired && scheduleRuntime.configuration?.connected == true
             scheduleRuntime.configuration = configuration
             scheduleRuntime.generation += 1
             stopNetworkWatch()
             // The rebuilt schedule drops a running automatic run (#188); a manual run is never its business.
-            if state.sync.activeOperationID != nil, runtime.trigger == .automatic, !blocksNow { runtime.task?.cancel() }
+            if state.sync.activeOperationID != nil, runtime.trigger == .automatic, !blocksNow, !expiresNow { runtime.task?.cancel() }
             Self.apply(configuration, to: &state.sync, now: platform.clock.now())
         }
         return scheduleBefore != state.sync.schedule || nextBefore != state.sync.nextAutomaticRun

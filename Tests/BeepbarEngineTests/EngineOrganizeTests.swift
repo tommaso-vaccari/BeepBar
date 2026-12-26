@@ -471,7 +471,7 @@ struct EngineOrganizeTests {
         s.folders.set { $0.afterAdmission = { throw ModulePathMigrationError.unresolvedMove } }
         try await s.apply()
         #expect(s.sheet?.step == .preview && s.sheet?.isLoading == false && s.sheet?.isCommitted == false)
-        #expect(s.sheet?.problem == OrganizeCopy.message(for: ModulePathMigrationError.unresolvedMove, applying: true))
+        #expect(s.sheet?.problem == OrganizeCopy.message(for: ModulePathMigrationError.unresolvedMove, applying: true, platform: "WeBeep"))
         #expect(await s.h.run(.signOut) == .ok)
         #expect(s.h.snapshot.account.state == .notConnected)
     }
@@ -508,7 +508,7 @@ struct EngineOrganizeTests {
         try await s.apply()
         #expect(s.files == before)
         #expect(s.sheet?.step == .preview && s.sheet?.isLoading == false && s.sheet?.plan?.files.count == 1)
-        #expect(s.sheet?.problem == OrganizeCopy.message(for: ModulePathMigrationError.planChanged, applying: true))
+        #expect(s.sheet?.problem == OrganizeCopy.message(for: ModulePathMigrationError.planChanged, applying: true, platform: "WeBeep"))
         #expect(s.h.engine.submit(.applyOrganize(planID: old)) == .state)
         try await s.apply()
         #expect(s.sheet?.step == .done && s.files["Lezioni/Dispense/file0.txt"] != nil && s.files["Lezioni/Dispense/file1.txt"] == nil)

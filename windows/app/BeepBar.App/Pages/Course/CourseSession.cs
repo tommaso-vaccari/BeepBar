@@ -21,8 +21,12 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     /// <summary>The rename that waits for the user to accept another extension.</summary>
     private Rename? _question;
     private bool _asks;
-    /// <summary>The last file that went to the Recycle Bin, and how many actions could be undone then: with as many, it is the last action.</summary>
-    private (long Course, string File, long Depth)? _bin;
+    /// <summary>
+    /// The synced files that this page sent to the Recycle Bin, with what the engine said of each action: the next one
+    /// to be undone is one of them when the engine says the same again. Not the depth of the history, which other
+    /// actions reach again after an undo (#823).
+    /// </summary>
+    private readonly List<(long Course, string File, string Text)> _binned = [];
     private bool _isReading;
     private long _wantsExcluded;
     /// <summary>How many actions could be undone at the last look. More means that one has just succeeded.</summary>
@@ -303,12 +307,20 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
     {
         if (Shown?.CanEdit != true || _source.Course?.Materials.Undo is not { } last) return;
         // Windows does not say where a file went in the bin, so the engine cannot take it back: a synced one is downloaded again.
-        if (_bin is { } bin && bin.Course == Id && bin.Depth == last.Depth && Material(bin.File) is { } file)
+        bool isUnread = false;
+        for (int i = _binned.Count - 1; i >= 0; i--) // two files of one name say the same: the later one goes first
         {
-            if (file.State == CourseMaterialState.Excluded) Send(engine => engine.DownloadFileAgain(Id, file.Id));
-            return; // or its new state is not read yet
+            if (_binned[i] is var bin && (bin.Course != Id || bin.Text != last.Text) || Material(bin.File) is not { } file) continue;
+            if (file.State != CourseMaterialState.Excluded)
+            {
+                isUnread = true;
+                continue;
+            }
+            Send(engine => engine.DownloadFileAgain(Id, file.Id));
+            return;
         }
-        Send(engine => engine.UndoFileChange());
+        // A file that is still here may be one whose new state is not read yet: the engine could only refuse, and forget it.
+        if (!isUnread) Send(engine => engine.UndoFileChange());
     }
 
     public void HideToast()
@@ -355,7 +367,11 @@ internal sealed class CourseSession(Func<Engine?> engine, CourseBuilder builder,
         {
             _doing = null;
             _edits = _edits with { Last = new(files.Undo!.Text, doing.Trashed) };
-            if (doing.Trashed is { } trashed) _bin = (Id, trashed, depth);
+            if (doing.Trashed is { } trashed)
+            {
+                _binned.RemoveAll(bin => bin.File == trashed);
+                _binned.Add((Id, trashed, files.Undo.Text));
+            }
             return;
         }
         // Until the engine begins, it still says how the action before this one went.

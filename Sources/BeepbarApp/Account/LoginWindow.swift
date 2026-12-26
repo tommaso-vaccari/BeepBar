@@ -6,9 +6,33 @@ import WebKit
 
 enum LoginWindowError: Error { case cancelled }
 
-@MainActor final class LoginWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+/// What the sign-in window does with a navigation, apart from the window (#823).
+enum LoginNavigation: Equatable {
     /// `collecting`: the token arrived and the cookies are being read; the result is not final yet.
-    private enum Phase { case signingIn, launchingMobile, collecting, finished }
+    enum Phase: CaseIterable { case signingIn, launchingMobile, collecting, finished }
+    /// `launch`: the student is in, ask Moodle for the token instead of loading the page. `token`: it arrived.
+    case allow, cancel, launch, token
+
+    /// `isMainFrame` nil: a request for a new window, which `createWebViewWith` loads in the main frame.
+    static func decide(_ url: URL, isMainFrame: Bool?, phase: Phase, site: MoodleSite) -> LoginNavigation {
+        switch isMainFrame {
+        case true:
+            // `launch.php` sends the token by a redirect, or by a link it clicks itself: the main frame both times.
+            if url.scheme == "moodlemobile" { return phase == .launchingMobile ? .token : .cancel }
+            guard url.scheme == "https" else { return .cancel }
+            return phase == .signingIn && site.isAuthenticatedLandingURL(url) ? .launch : .allow
+        case false:
+            // Captcha and consent widgets start from an empty frame. No subframe signs anyone in.
+            let page = url.absoluteString.prefix { $0 != "#" && $0 != "?" }
+            return url.scheme == "https" || page == "about:blank" || page == "about:srcdoc" ? .allow : .cancel
+        default:
+            return url.scheme == "https" ? .allow : .cancel
+        }
+    }
+}
+
+@MainActor final class LoginWindowController: NSWindowController, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate {
+    private typealias Phase = LoginNavigation.Phase
     private static let maximumAutomaticRetries = 2
     private let site: MoodleSite
     private var phase: Phase = .signingIn
@@ -186,15 +210,15 @@ enum LoginWindowError: Error { case cancelled }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
-        if url.scheme == "moodlemobile" {
-            decisionHandler(.cancel); guard phase == .launchingMobile else { return }; webView.stopLoading(); finishWithToken(url); return
-        }
-        guard url.scheme == "https" else { decisionHandler(.cancel); return }
-        if phase == .signingIn, site.isAuthenticatedLandingURL(url) {
+        switch LoginNavigation.decide(url, isMainFrame: action.targetFrame?.isMainFrame, phase: phase, site: site) {
+        case .allow: decisionHandler(.allow)
+        case .cancel: decisionHandler(.cancel)
+        case .launch:
             phase = .launchingMobile; decisionHandler(.cancel)
-            webView.load(URLRequest(url: site.mobileLaunchURL)); return
+            webView.load(URLRequest(url: site.mobileLaunchURL))
+        case .token:
+            decisionHandler(.cancel); webView.stopLoading(); finishWithToken(url)
         }
-        decisionHandler(.allow)
     }
 
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {

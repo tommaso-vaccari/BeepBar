@@ -22,6 +22,8 @@ import BeepbarCore
     var undo: CourseMaterialsUndo? = nil
     var undoDepth = 0
     var excludedUpdates: [ExcludedUpdate] = []
+    /// The site's `platformName`.
+    var platformName = "WeBeep"
 }
 
 /// The materials slot hosted unchanged by CourseScreen / CourseLessonsScreen. Live rendering
@@ -340,7 +342,7 @@ struct CourseMaterialsContent: View {
                 }
                 }
                 ForEach(source.excludedUpdates, id: \.remoteID) { update in
-                    ComponentTableFooter(text: tr("«\(update.fileName)» (escluso) è stato aggiornato su WeBeep", "“\(update.fileName)” (excluded) was updated on WeBeep"))
+                    ComponentTableFooter(text: tr("«\(update.fileName)» (escluso) è stato aggiornato su \(source.platformName)", "“\(update.fileName)” (excluded) was updated on \(source.platformName)"))
                 }
                 if source.busy { ComponentTableFooter(text: tr("Operazione in attesa o in corso…", "Operation waiting or in progress…")) }
                 if let problem = renameProblem { ComponentTableFooter(text: problem.errorDescription ?? "") }
@@ -608,9 +610,10 @@ struct CourseMaterialsContent: View {
     private func excludedUpdateSubtitle(_ file: CourseMaterialsFile) -> String {
         if file.updatedOnMoodle {
             if let date = file.remoteUpdatedAt {
-                return tr("Aggiornato su WeBeep il \(Self.date(date, relativeTo: nil))", "Updated on WeBeep on \(Self.date(date, relativeTo: nil))")
+                let day = Self.date(date, relativeTo: nil)
+                return tr("Aggiornato su \(source.platformName) il \(day)", "Updated on \(source.platformName) on \(day)")
             }
-            return tr("Aggiornato su WeBeep", "Updated on WeBeep")
+            return source.platformName == "WeBeep" ? tr("Aggiornato su WeBeep", "Updated on WeBeep") : tr("Aggiornato su \(source.platformName)", "Updated on \(source.platformName)")
         }
         return tr("Escluso · torna alla prossima sincronizzazione con «Scarica di nuovo»", "Excluded · returns at the next sync with “Download again”")
     }

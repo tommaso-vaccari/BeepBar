@@ -117,7 +117,7 @@ enum NotificationCopy {
         }
     }
 
-    static func body(_ kind: EngineNotificationKind, count: Int = 1, excluded: [ExcludedUpdate] = []) -> BilingualText {
+    static func body(_ kind: EngineNotificationKind, platform: String, count: Int = 1, excluded: [ExcludedUpdate] = []) -> BilingualText {
         switch kind {
         case .authenticationExpired:
             BilingualText("Apri BeepBar e accedi di nuovo per riprendere la sincronizzazione.", "Open BeepBar and sign in again to resume syncing.")
@@ -137,7 +137,7 @@ enum NotificationCopy {
             // (`CourseMaterialsScreen`, `tr("«\(name)» (escluso) è stato aggiornato su WeBeep", ...)`). The
             // Activity has no plural, so several files keep a plain count (new text, #410).
             count == 1
-                ? BilingualText("«\(excluded.first?.fileName ?? "")» (escluso) è stato aggiornato su WeBeep", "“\(excluded.first?.fileName ?? "")” (excluded) was updated on WeBeep")
+                ? BilingualText("«\(excluded.first?.fileName ?? "")» (escluso) è stato aggiornato su \(platform)", "“\(excluded.first?.fileName ?? "")” (excluded) was updated on \(platform)")
                 : BilingualText("Moodle ha nuove versioni di \(count) file che hai escluso.", "Moodle has new versions of \(count) files you excluded.")
         case .newRecordings, .recordingsSignInExpired: recordings(kind, count: count).body
         }
@@ -219,7 +219,7 @@ extension BeepbarEngine {
     ) {
         state.notifications.lastID += 1
         state.notifications.items.append(EngineNotificationItem(
-            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: body ?? NotificationCopy.body(kind, count: count, excluded: excluded),
+            id: state.notifications.lastID, kind: kind, title: NotificationCopy.title(kind, count: count), body: body ?? NotificationCopy.body(kind, platform: courseSite.platformName, count: count, excluded: excluded),
             actionIds: ["open"], destination: NotificationCopy.destination(kind), createdAt: platform.clock.now(), excluded: excluded,
             siteID: excluded.isEmpty ? nil : courseSite.id, rootID: excluded.isEmpty ? nil : state.settings.rootID))
         while state.notifications.items.count > Self.notificationCap {

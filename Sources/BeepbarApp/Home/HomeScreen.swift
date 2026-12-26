@@ -640,7 +640,8 @@ private struct HomeContent: View {
                     if model.cards.isEmpty {
                         emptyNote(authentication.accountState == .connected
                                   ? tr("Nessun corso sincronizzato. Scegli quali sincronizzare dai corsi «Non sincronizzati» nella barra laterale.", "No synced courses. Choose which to sync from «Not synced» in the sidebar.")
-                                  : tr("Accedi a WeBeep per vedere i tuoi corsi.", "Sign in to WeBeep to see your courses."))
+                                  : authentication.selectedSite.platformName == "WeBeep" ? tr("Accedi a WeBeep per vedere i tuoi corsi.", "Sign in to WeBeep to see your courses.")
+                                    : tr("Accedi a \(authentication.selectedSite.platformName) per vedere i tuoi corsi.", "Sign in to \(authentication.selectedSite.platformName) to see your courses."))
                     }
                     // `.pcards > .pcard { animation: bb-in .34s }`, 35 ms apart after `--k0: 30ms`;
                     // the histogram wipe and pie fill follow 120 ms after their card.

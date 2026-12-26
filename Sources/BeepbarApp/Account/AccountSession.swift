@@ -245,7 +245,8 @@ import Foundation
         guard engineHost.engine.snapshot().account.state == .notConnected,
               engineHost.submit(.updateSettings([.moodleSite(site.id)])) == .ok else {
             // The picker goes back to the old university: say why.
-            authenticationFeedback = WeBeepAuthenticationController.busyFolderMessage
+            authenticationFeedback = engineHost.engine.snapshot().account.credentialUnreadable
+                ? AppFailure.credentialUnavailable.bilingualDetail : WeBeepAuthenticationController.busyFolderMessage
             return
         }
         authenticationFeedback = nil

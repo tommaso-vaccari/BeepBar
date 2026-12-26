@@ -22,8 +22,19 @@ public struct FileCredentialStore: CredentialStore {
 
     private var url: URL { directory.appendingPathComponent(Self.fileName) }
 
+    /// Only "no such file" is absent. `fileExists` is also false when the path cannot be examined, and
+    /// reading that as signed out would clear the account's saved results: it throws instead.
+    static func isAbsent(_ url: URL) throws -> Bool {
+        do {
+            _ = try FileManager.default.attributesOfItem(atPath: url.path)
+            return false
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return true
+        }
+    }
+
     public func load() throws -> String? {
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        do { if try Self.isAbsent(url) { return nil } } catch { throw CredentialStoreError.write }
         excludeFromBackup()  // best effort: an older file may predate the flag
         guard let data = try? Data(contentsOf: url) else { throw CredentialStoreError.write }
         guard let token = String(data: data, encoding: .utf8), !token.isEmpty else { throw CredentialStoreError.corrupt }
@@ -59,9 +70,7 @@ public struct FileCredentialStore: CredentialStore {
 
     static func delete(file: URL, in directory: URL, remove: (URL) throws -> Void) throws {
         var failure: (any Error)?
-        if FileManager.default.fileExists(atPath: file.path) {
-            do { try remove(file) } catch { failure = error }
-        }
+        do { if try !isAbsent(file) { try remove(file) } } catch { failure = error }
         do { try sweepTemporaries(in: directory, remove) } catch { failure = failure ?? error }
         if let failure { throw failure }
     }

@@ -96,6 +96,17 @@ struct FileCredentialStoreTests {
         }
     }
 
+    /// A path that cannot be examined is not a missing token: signed out would clear the saved results.
+    /// A name longer than any file system takes is one such path, without permissions or links.
+    @Test func aPathThatCannotBeExaminedIsNotSignedOut() throws {
+        try with { directory, _ in
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let store = FileCredentialStore(directory: directory.appendingPathComponent(String(repeating: "a", count: 300)))
+            #expect(throws: CredentialStoreError.write) { try store.load() }
+            #expect(throws: (any Error).self) { try store.delete() }
+        }
+    }
+
     @Test func emptyFileContentsAreCorrupt() throws {
         try with { directory, store in
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

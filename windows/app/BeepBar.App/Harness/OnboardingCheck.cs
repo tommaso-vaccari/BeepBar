@@ -58,6 +58,7 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         Tell(session);
 
         Expect(view.Step == 1 && !Has("onboarding.area"), "it starts at the university, and Polimi has no areas");
+        Expect(!Offers("onboarding.privacy"), "the privacy notice is not on the first step");
         Press("onboarding.university[1]");
         await Later();
         Expect(_left == 1, "a choice goes to the engine, and ends a sign-in to the university before");
@@ -75,6 +76,7 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         long took = clock.ElapsedMilliseconds;
         await Later();
         Expect(view.Step == 2 && !Find<Button>("onboarding.button[1]").IsEnabled, "without a folder there is no going on");
+        Expect(!Offers("onboarding.privacy"), "nor on the second");
         Expect(ReferenceEquals(Focused(), Find<Button>("onboarding.folder.choose")), $"the keyboard is on the button that chooses the folder, not on {Focused()}");
         Press("onboarding.folder.choose");
         await Later();
@@ -120,6 +122,7 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
         Expect(ReferenceEquals(Focused(), Find<Button>("onboarding.button[1]")), "Enter after Enter goes on, and never back");
 
         Expect(view.Step == 3 && Find<Button>("onboarding.button[1]").IsEnabled, "the account can wait");
+        Expect(Offers("onboarding.privacy") && await ReadsNoticeAsync(Find<HyperlinkButton>("onboarding.privacy")), "before signing in the privacy notice opens and closes");
         var signIn = Find<Button>("onboarding.account.signIn");
         signIn.Focus(FocusState.Keyboard);
         Press("onboarding.account.signIn");
@@ -142,6 +145,7 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
 
         T Find<T>(string id) where T : FrameworkElement => All<T>(id).First();
         bool Has(string id) => All<FrameworkElement>(id).Any();
+        bool Offers(string id) => All<HyperlinkButton>(id).Any(link => link.Visibility == Visibility.Visible);
         IEnumerable<T> All<T>(string id) where T : FrameworkElement => Look.Below(view).OfType<T>().Where(element => AutomationProperties.GetAutomationId(element) == id);
         bool IsOn(string id) => Find<RadioButton>(id).IsChecked == true;
         object? Focused() => FocusManager.GetFocusedElement(view.XamlRoot);
@@ -151,6 +155,23 @@ internal sealed class OnboardingCheck(ParityContext context, AppText strings)
             if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider button) button.Invoke();
             else ((ISelectionItemProvider)peer.GetPattern(PatternInterface.SelectionItem)).Select();
         }
+    }
+
+    /// <summary>Opens the privacy notice from its link and closes it again. False when the dialog does not hold the Italian text.</summary>
+    internal static async Task<bool> ReadsNoticeAsync(HyperlinkButton link)
+    {
+        var opened = new TaskCompletionSource<ContentDialog>();
+        PrivacyNoticeDialog.Opened = dialog => opened.TrySetResult(dialog);
+        ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(link).GetPattern(PatternInterface.Invoke)).Invoke();
+        var dialog = await opened.Task;
+        PrivacyNoticeDialog.Opened = null;
+        bool isRead = dialog.Content is ScrollViewer { Content: TextBlock words } && words.Text == PrivacyNotice.Read("it");
+        var closed = new TaskCompletionSource();
+        dialog.Closed += (_, _) => closed.TrySetResult();
+        ((IInvokeProvider)new ButtonAutomationPeer(Look.Below(dialog).OfType<Button>().First(button => button.Name == "CloseButton"))).Invoke();
+        await closed.Task;
+        await Later();
+        return isRead;
     }
 
     private void Expect(bool isRight, string what) { if (!isRight) _failures.Add(what); }

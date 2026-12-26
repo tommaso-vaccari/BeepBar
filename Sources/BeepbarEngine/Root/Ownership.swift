@@ -634,10 +634,15 @@ extension BeepbarEngine {
     /// would enable, rename and exclude another course's files (#823).
     func contradicts(rootID: UUID, _ identity: ValidatedIdentity) -> Bool {
         guard let record = ownership.legacy, record.rootID == rootID.uuidString else { return false }
-        // The university selected when the folder was found configured, before it had an owner.
-        if record.siteID != identity.owner.siteID { return true }
-        guard let site = record.priorSiteID, let account = record.priorAccountID else { return false }
-        return site != identity.owner.siteID || account != identity.owner.userID
+        // What 4.0.x really accepted decides alone when it is known: it wrote the site and account at
+        // every sign-in and kept them at sign-out. `record.siteID` is only what the picker showed at
+        // the first launch of this build, and 4.0.x let it change while signed out: read first, it
+        // refused a folder to its own university for good (#823).
+        if let site = record.priorSiteID, let account = record.priorAccountID {
+            return site != identity.owner.siteID || account != identity.owner.userID
+        }
+        // Without that, the university selected when the folder was found configured, without an owner.
+        return record.siteID != identity.owner.siteID
     }
 
     /// The credential may no longer bind silently. The evidence against other accounts stays until the

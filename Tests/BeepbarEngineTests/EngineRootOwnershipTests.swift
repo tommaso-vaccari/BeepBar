@@ -226,6 +226,30 @@ struct EngineRootOwnershipTests {
         #expect(try await install.database.rootOwner(id: install.rootID) == nil)
     }
 
+    /// Signed out at the update with the picker left on another university than the one 4.0.x had accepted:
+    /// that account, not the picker, is the evidence about the folder (#823).
+    @Test(arguments: [
+        (accepted: true, user: 1, back: true), (accepted: true, user: 2, back: true),
+        (accepted: true, user: 1, back: false), (accepted: false, user: 1, back: true),
+    ])
+    func theAcceptedAccountDecidesOverThePickerAtTheUpdate(accepted: Bool, user: Int, back: Bool) async throws {
+        let install = try await Install.make(token: nil, owned: false)
+        defer { install.remove() }
+        install.fakes.settings.set(.string("unipd-stem"), for: EngineSettings.Key.moodleSite)
+        let prior = accepted ? PriorAccount(siteID: MoodleSite.site(id: nil).id, accountID: 1) : nil
+        let app = await start(install) { $0.priorAccount = { prior } }
+        if back { #expect(await app.run(.updateSettings([.moodleSite(nil)])) == .ok) }
+        await app.signIn("A", user: user)
+
+        // Only its own account, at its own university, may still be asked.
+        if accepted && user == 1 && back {
+            #expect(app.snapshot.root.state == .needsConfirmation(.unownedRecords))
+        } else {
+            #expect(app.snapshot.root.state == .conflictingEvidence && app.snapshot.root.confirmation == nil)
+        }
+        #expect(try await install.database.rootOwner(id: install.rootID) == nil)
+    }
+
     /// A match is not enough for an account that signed in after the upgrade.
     @Test func matchingEvidenceDoesNotBindALaterSignIn() async throws {
         let install = try await Install.make(token: nil, owned: false)

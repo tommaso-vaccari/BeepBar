@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.System;
 
 namespace BeepBar.App;
@@ -599,6 +600,16 @@ internal sealed partial class CourseCheck(FrameworkElement view, ShellSession sh
             await DrawnAsync();
             Expect(page.Pictures.Read == read + 1, $"a file that changed is read once more, not {page.Pictures.Read - read} times");
         } // deletes the files: none is held open
+
+        // A file that never ends gives its turn to the others.
+        int asked = 0;
+        var stuck = new Thumbnails(_ => Task.CompletedTask, (_, _) => { asked++; return new TaskCompletionSource<BitmapImage?>().Task; }, TimeSpan.Zero);
+        var tiles = new StackPanel();
+        foreach (var row in rows.Take(3)) tiles.Children.Add(stuck.Of(row, @"C:\never read.pdf", new TextBlock(), 20, 1, new SolidColorBrush()));
+        Stage().Children.Add(tiles);
+        await Until(() => asked == 3);
+        Expect(asked == 3, $"three files that never end are all tried, not {asked}");
+        await stuck.Settled;
 
         context.Documents[(Model.Settings, 0)] = settings;
         session.Published(EngineEventKind.Settings);

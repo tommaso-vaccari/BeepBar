@@ -19,7 +19,9 @@ namespace BeepBar.App;
 /// keeps its glyph until there is one, and for ever when there is none. UI thread only; the reading is done elsewhere.
 /// </summary>
 /// <param name="settle">Waits before a file is read: a list that scrolls fast reads nothing of what it passes.</param>
-internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
+/// <param name="draw">Makes the picture of a file, that many pixels wide.</param>
+/// <param name="limit">How long a file can take. Windows and the programs that draw for it can stay on a damaged file for ever.</param>
+internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null, Func<string, uint, Task<BitmapImage?>>? draw = null, TimeSpan? limit = null)
 {
     /// <summary>A file, one state of it and how many pixels wide. A file that changed never shows its old picture.</summary>
     private readonly record struct Key(string Path, DateTimeOffset Modified, long Bytes, int Pixels);
@@ -28,6 +30,8 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
     private const FileAttributes Away = FileAttributes.Offline | (FileAttributes)0x40000 /* recall on open */ | (FileAttributes)0x400000 /* recall on data access */;
 
     private readonly Func<CancellationToken, Task> _settle = settle ?? (stop => Task.Delay(120, stop));
+    private readonly Func<string, uint, Task<BitmapImage?>> _draw = draw ?? DrawAsync;
+    private readonly TimeSpan _limit = limit ?? TimeSpan.FromSeconds(10);
     /// <summary>Null for a file without a picture: it is not asked again.</summary>
     private readonly BoundedCache<Key, BitmapImage?> _made = new(600, 48 * 1024 * 1024);
     private readonly SemaphoreSlim _atOnce = new(2);
@@ -101,14 +105,14 @@ internal sealed class Thumbnails(Func<CancellationToken, Task>? settle = null)
         try
         {
             if (_made.TryGet(key, out var known)) return known; // another tile of the same file
-            var picture = await DrawAsync(key.Path, (uint)key.Pixels);
+            var picture = await _draw(key.Path, (uint)key.Pixels).WaitAsync(_limit); // after that the others get its turn
             Read++;
             _made.Add(key, picture, picture is null ? 0 : 4L * picture.PixelWidth * picture.PixelHeight);
             return picture;
         }
         // It is away, or another program has it now: the next time it can be there.
         catch (IOException) { return null; }
-        // A file that is damaged or protected: whatever it is, its glyph stays.
+        // A file that is damaged, protected or takes too long: whatever it is, its glyph stays.
         catch (Exception error)
         {
             Debug.WriteLine(error);

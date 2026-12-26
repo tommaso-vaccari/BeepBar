@@ -13,7 +13,7 @@ struct ActivityFilePolicyTests {
     /// zip, ebooks, whatever the case of the extension.
     ///
     /// The Windows app may open only extensions listed here: its test reads these arguments (#823).
-    @Test(arguments: ["Slide 1.pdf", "Esercizi.DOCX", "vecchio.doc", "lab.pptx", "voti.xlsx", "tesi.odt", "relazione.pages", "dati.numbers", "talk.key", "note.txt", "appunti.md", "dati.csv", "testo.rtf", "foto.png", "scan.HEIC", "grafico.tiff", "lezione.mp4", "audio.m4a", "codice.zip", "libro.epub", "dati.tsv", "vecchio.xls", "vecchio.ppt", "show.pps", "show.ppsx", "foglio.ods", "slide.odp", "foto.jpg", "foto.jpeg", "anim.gif", "foto.bmp", "foto.tif", "foto.webp", "audio.mp3", "audio.wav", "clip.m4v", "clip.mov", "clip.mkv", "clip.webm", "clip.avi"])
+    @Test(arguments: ["Slide 1.pdf", "Esercizi.DOCX", "vecchio.doc", "lab.pptx", "voti.xlsx", "tesi.odt", "relazione.pages", "dati.numbers", "talk.key", "note.txt", "appunti.md", "dati.csv", "testo.rtf", "foto.png", "scan.HEIC", "grafico.tiff", "lezione.mp4", "audio.m4a", "codice.zip", "libro.epub", "dati.tsv", "vecchio.xls", "vecchio.ppt", "show.pps", "show.ppsx", "foglio.ods", "slide.odp", "foto.jpg", "foto.jpeg", "anim.gif", "foto.bmp", "foto.tif", "foto.webp", "audio.mp3", "audio.wav", "clip.m4v", "clip.mov", "clip.webm", "clip.avi"])
     func documentsOpenDirectly(filename: String) {
         #expect(ActivityFilePolicy.opensDirectly(filename: filename))
     }

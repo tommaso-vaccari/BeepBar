@@ -25,7 +25,7 @@ internal static class CourseFiles
     private static readonly HashSet<string> Documents = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".txt", ".md", ".csv", ".tsv", ".rtf", ".epub", ".doc", ".docx", ".odt", ".xls", ".xlsx", ".ods", ".ppt", ".pptx", ".pps", ".ppsx", ".odp",
-        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".mp3", ".m4a", ".wav", ".mp4", ".m4v", ".mov", ".mkv", ".webm", ".avi", ".zip",
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".mp3", ".m4a", ".wav", ".mp4", ".m4v", ".mov", ".webm", ".avi", ".zip",
     };
 
     internal static IEnumerable<string> Opened => Documents;

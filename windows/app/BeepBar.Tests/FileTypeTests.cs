@@ -24,5 +24,6 @@ public class FileTypeTests
     [InlineData("dati.7z")]
     [InlineData("dati.rar")]
     [InlineData("dati.tar.gz")]
+    [InlineData("lezione.mkv")]
     public void What_the_Mac_only_shows_is_only_shown(string name) => Assert.False(CourseFiles.Opens(name));
 }

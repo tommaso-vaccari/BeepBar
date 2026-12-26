@@ -232,7 +232,8 @@ public struct CoreSyncRunner: SyncRunner {
 
     public func abandonPendingModuleMoves(rootID: UUID, rootPath: String) async throws {
         let database = try await lazyDatabase.database()
-        try await gate.withLease(.recovering) {
+        // Waits for the listing on screen, as `recover` does: busy here would be reported nowhere.
+        try await gate.withLease(.recovering, waitingForMaterialsListing: true) {
             let fileStore = try FileStore(root: URL(fileURLWithPath: rootPath))
             for move in try await database.pendingModuleMoves(rootID: rootID) {
                 try await ModuleMoveRecovery.abandon(move, database: database, fileStore: fileStore)

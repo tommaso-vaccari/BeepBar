@@ -28,7 +28,7 @@ struct AgentCLIConflictsTests {
             ["conflicts", "resolve", name, name, "--keep-both"], ["conflicts", "resolve", "change-\(id.uuidString)", "--keep-both"],
             ["conflicts", "resolve", "1", "--keep-both"],
         ] {
-            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(arguments) }
+            #expect(throws: CLIArgumentError.self, "\(arguments)") { try AgentCLICommand(arguments) }
         }
     }
 
@@ -87,7 +87,7 @@ struct AgentCLIConflictsTests {
         #expect(last.paths == ["2.pdf"] && last.total == 3 && last.next == nil)
         #expect(try await page(["--offset", "9"]).paths.isEmpty)
         for arguments in [["--limit", "0"], ["--limit", "201"], ["--offset", "-1"], ["--limit", "1", "--limit", "1"], ["--offset"]] {
-            #expect(throws: AgentCLIError.invalidArguments, "\(arguments)") { try AgentCLICommand(["conflicts", "list"] + arguments) }
+            #expect(throws: CLIArgumentError.self, "\(arguments)") { try AgentCLICommand(["conflicts", "list"] + arguments) }
         }
     }
 

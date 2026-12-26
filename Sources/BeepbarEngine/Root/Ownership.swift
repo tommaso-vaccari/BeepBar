@@ -21,12 +21,14 @@ public enum RootAuthorization: Sendable, Equatable {
     case unavailable(RootUnavailableReason)
 
     /// A run is accepted: it checks the folder itself, and says why it cannot use it.
-    var mayBeUsable: Bool {
+    public var mayBeUsable: Bool {
         switch self {
         case .authorized, .unverified, .unavailable: true
         case .noRoot, .needsConfirmation, .differentOwner, .conflictingEvidence, .unusable: false
         }
     }
+
+    public var ownershipMessage: BilingualText? { RootOwnershipMessages.message(self) }
 
     var isUnavailable: Bool { if case .unavailable = self { true } else { false } }
 }
@@ -361,7 +363,7 @@ extension BeepbarEngine {
         let authorization = rootAuthorization
         return RootSnapshot(
             state: authorization, path: state.settings.rootPath, confirmation: currentConfirmation,
-            message: RootOwnershipMessages.message(authorization),
+            message: authorization.ownershipMessage,
             readOnlyUserID: readOnlyRoot != nil ? ownership.readGrant?.owner.userID : nil)
     }
 

@@ -148,6 +148,85 @@ struct TerminalAPITests {
         #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)
     }
 
+    @Test @MainActor func macArgumentErrorsUseTheOwningGrammar() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.remove() }
+        let cases: [([String], String, String, String?)] = [
+            (["status --json"], "unknown_command", "status --json", nil),
+            (["sync", "--bogus"], "unknown_option", "--bogus", "sync [--wait]"),
+            (["courses", "--limit"], "missing_value", "--limit", "courses [COURSE_ID] [--offset N] [--limit N]"),
+            (["runs", "NOPE"], "invalid_value", "NOPE", "runs [RUN_ID] [--offset N] [--limit N]"),
+            (["sync", "--wait", "--wait"], "duplicate_option", "--wait", "sync [--wait]"),
+            (["status", "extra"], "unexpected_argument", "extra", "status"),
+            (["courses", "search"], "missing_value", "TEXT", "courses search TEXT [--offset N] [--limit N]")
+        ]
+        for (command, reason, argument, usage) in cases {
+            let response = await fixture.controller.terminalResponse(command)
+            #expect(response.exitCode == 2, "\(command)")
+            let json = try payload(response)
+            let error = try #require(json["error"] as? [String: Any])
+            #expect(error["code"] as? String == "invalid_arguments", "\(command)")
+            #expect(error["reason"] as? String == reason, "\(command)")
+            #expect(error["argument"] as? String == argument, "\(command)")
+            #expect(error["usage"] as? String == usage, "\(command)")
+            if reason == "unknown_command" {
+                #expect(json["commands"] as? [String] == TerminalCommand.syntax + AgentCLI.agentCommandSyntax)
+            } else {
+                #expect(json["commands"] == nil, "\(command)")
+            }
+        }
+        #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)
+    }
+
+    /// #838. Doctor reports the remembered authorization without checking Moodle. Sync applies
+    /// the same admission rule and can still try to open an unverified or unavailable folder.
+    @Test @MainActor func folderAuthorizationControlsDoctorAndSyncAdmission() async throws {
+        let cases: [(RootAuthorization, String, String?)] = [
+            (.noRoot, "no_root", "folder_required"),
+            (.unverified, "unverified", nil),
+            (.authorized, "authorized", nil),
+            (.needsConfirmation(.folderNotEmpty), "needs_confirmation", "folder_not_authorized"),
+            (.differentOwner, "different_owner", "folder_not_authorized"),
+            (.conflictingEvidence, "conflicting_evidence", "folder_not_authorized"),
+            (.unusable, "unusable", "folder_not_authorized"),
+            (.unavailable(.folderNotReachable), "unavailable", nil)
+        ]
+        for (authorization, state, blocker) in cases {
+            let fixture = try await Fixture()
+            defer { fixture.remove() }
+            let controller = fixture.controller
+            let host = controller.engineHostForTesting
+            // Feed the controller its engine read model. The real engine still handles any
+            // admitted sync, using the fixture's Moodle stub and its disposable directory.
+            var snapshot = host.engine.snapshot()
+            snapshot.root.state = authorization
+            if authorization == .unverified {
+                snapshot.settings.apply(.rootID(nil))
+            }
+            host.apply(snapshot)
+            if authorization == .unverified { #expect(controller.rootID == nil) }
+            if authorization == .unavailable(.folderNotReachable) { #expect(controller.rootURL == nil) }
+            let status = try await payload(controller.terminalResponse(["status"]))
+            let doctor = try await payload(controller.terminalResponse(["doctor"]))
+            #expect(status["folderState"] as? String == state)
+            #expect(doctor["folderState"] as? String == state)
+            #expect(doctor["ready"] as? Bool == (blocker == nil))
+            #expect(doctor["blocker"] as? String == blocker)
+            #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)
+            let sync = await controller.terminalResponse(["sync", "--wait"])
+            let result = try payload(sync)
+            if let blocker {
+                let error = try #require(result["error"] as? [String: String])
+                #expect(sync.exitCode == 1, "\(state)")
+                #expect(error["code"] == blocker, "\(state)")
+                #expect(error["message"] == doctor["nextAction"] as? String, "\(state)")
+                #expect(MoodleRecordingProtocol.requests(token: fixture.token).isEmpty)
+            } else {
+                #expect(result["runId"] is String, "\(state)")
+            }
+        }
+    }
+
     /// An otherwise successful run still needs the user's attention when choices remain open.
     @Test func existingPendingChoicesProduceTheIssuesExitCode() throws {
         let summary = SyncCompletionSummary(completedAt: Date(), added: 0, updated: 0,
@@ -174,7 +253,7 @@ struct TerminalAPITests {
         let summary = SyncCompletionSummary(completedAt: Date(), added: 1, updated: 0,
             unchanged: 0, preservedLocal: 0, conflicts: 0, failures: 1, perCourse: [course])
         let run = TerminalRun(id: UUID(), end: .completed(conflicts: 0, failures: 1), summary: summary)
-        let command = try #require(TerminalCommand(["changes", "--since", run.id.uuidString]))
+        let command = try TerminalCommand(["changes", "--since", run.id.uuidString])
         let items = try #require(try payload(TerminalRun.changes([run], command: command))["items"] as? [[String: Any]])
         #expect(items.compactMap { $0["name"] as? String } == ["notes fdp.exe", "lab .pdf", "slides 2.pdf"])
         #expect(items.first?["id"] as? String == "a\u{200B}1")
@@ -253,14 +332,24 @@ struct TerminalAPITests {
         }
     }
 
-    /// With agents allowed the engine answers, and the 4.0 commands answer byte for byte as before:
-    /// where both sets have a name, the 4.0 grammar wins.
+    /// #838. Capabilities report the switch in both states. Where both grammars have a name,
+    /// the existing 4.0 commands keep their answers.
     @Test @MainActor func allowingAgentsChangesNoneOfTheExistingAnswers() async throws {
         let fixture = try await Fixture()
         defer { fixture.remove() }
         let controller = fixture.controller
         await controller.loadEngineCoursesForTesting()
-        let existing = [["capabilities"], ["status"], ["doctor"], ["runs"], ["courses"], ["courses", "1"], ["conflicts"], ["bogus"]]
+        let existing = [["status"], ["doctor"], ["runs"], ["courses"], ["courses", "1"], ["conflicts"], ["bogus"]]
+        let disabled = try await payload(controller.terminalResponse(["capabilities"]))
+        #expect(disabled["agentAccess"] as? Bool == false)
+        #expect(disabled["commands"] as? [String] == [
+            "capabilities", "doctor", "status", "sync [--wait]", "runs [RUN_ID] [--offset N] [--limit N]",
+            "changes (--since RUN_ID | --run RUN_ID) [--course COURSE_ID] [--offset N] [--limit N]",
+            "courses [COURSE_ID] [--offset N] [--limit N]", "conflicts [CONFLICT_ID] [--offset N] [--limit N]",
+            "recordings [--course COURSE_ID] [--offset N] [--limit N]"
+        ])
+        #expect(disabled["agentCommands"] as? [String] == AgentCLI.agentCommandSyntax)
+        #expect(disabled["build"] is String)
         var before: [TerminalResponse] = []
         for command in existing { before.append(await controller.terminalResponse(command)) }
 
@@ -273,6 +362,9 @@ struct TerminalAPITests {
             // Key order is not promised by the refusal of an unknown command.
             #expect(try payload(new) as NSDictionary == payload(old) as NSDictionary, "\(command)")
         }
+        let enabled = try await payload(controller.terminalResponse(["capabilities"]))
+        #expect(enabled["agentAccess"] as? Bool == true)
+        #expect(enabled["agentCommands"] as? [String] == disabled["agentCommands"] as? [String])
         let settings = try await payload(controller.terminalResponse(["settings", "--json"]))
         #expect((settings["items"] as? [[String: Any]])?.isEmpty == false)
         let materials = await controller.terminalResponse(["materials", "--course", "1"])

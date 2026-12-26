@@ -99,4 +99,26 @@ struct ReadModelCacheTests {
         print("READMODEL-BENCHMARK course(500 files): \(bytes) bytes, build+encode median \(median) ms, p95 \(p95) ms, build-only median \(build[build.count / 2]) ms (budget B4: 2 ms)")
         #expect(median <= 2, "B4 missed: median \(median) ms")
     }
+
+    /// `HOME` carries every lesson of every card (#810), so it grows with the archives; no budget of its own.
+    /// `BEEPBAR_READMODEL_BENCHMARK=1 swift test --filter ReadModelCacheTests/homeModelEncodeBenchmark` (docs/benchmarks.md).
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["BEEPBAR_READMODEL_BENCHMARK"] == "1"))
+    func homeModelEncodeBenchmark() {
+        let clock = ContinuousClock()
+        func ms(_ d: Duration) -> Double { Double(d.components.seconds) * 1_000 + Double(d.components.attoseconds) / 1e15 }
+        for (courses, perCourse) in [(6, 60), (20, 150)] {
+            let (snapshot, inputs) = Fx.largeHome(courses: courses, lessonsPerCourse: perCourse)
+            var bytes = 0
+            for _ in 0..<20 { bytes = ReadModels.build(.home, snapshot: snapshot, inputs: inputs)!.compact().utf8.count }  // warm-up
+            var total: [Double] = [], build: [Double] = []
+            for _ in 0..<101 {
+                var json: ReadModelJSON?
+                let built = clock.measure { json = ReadModels.build(.home, snapshot: snapshot, inputs: inputs) }
+                let encoded = clock.measure { bytes = json!.compact().utf8.count }
+                build.append(ms(built)); total.append(ms(built) + ms(encoded))
+            }
+            total.sort(); build.sort()
+            print("READMODEL-BENCHMARK home(\(courses) courses x \(perCourse) lessons): \(bytes) bytes, build+encode median \(total[total.count / 2]) ms, p95 \(total[Int(Double(total.count) * 0.95)]) ms, build-only median \(build[build.count / 2]) ms")
+        }
+    }
 }

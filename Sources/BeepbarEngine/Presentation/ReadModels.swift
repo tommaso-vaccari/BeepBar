@@ -416,6 +416,7 @@ public enum ReadModels {
                 ("lessonsState", .string(state.rawValue)), ("isPending", .bool(state != .loaded)),
                 ("needsPlaySignIn", .bool(needsSignIn)), ("playAction", .string(playAction)),
                 ("histogram", .array(ordered.map { .object([("watched", .number($0.isDone ? 1 : min(max($0.fraction, 0), 1))), ("isNew", .bool($0.isNew && !$0.isDone))]) })),
+                ("lessons", .array(ordered.map { lessonJSON($0, gated: false) })),
             ]))
         }
         f.rows.sort { (lessonOrder($1, $0)) }

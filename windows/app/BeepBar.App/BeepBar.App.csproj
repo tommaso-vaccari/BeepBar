@@ -54,6 +54,10 @@
     <Content Include="Assets\AppIcon\BeepBar.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\AppIcon\BeepBar.ico" />
     <Content Include="Assets\Tray\Icons\*.ico" CopyToOutputDirectory="PreserveNewest" Link="Assets\Tray\Icons\%(Filename)%(Extension)" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The privacy notice (#480, #486): the Mac app's own file, linked so there is no copy to fall behind. -->
+    <EmbeddedResource Include="..\..\..\Sources\BeepbarApp\Resources\privacy-notice.md" LogicalName="BeepBar.PrivacyNotice.md" />
+  </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Content Include="Assets\AppIcon\Tiles\OnboardingHero.png" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\AppIcon\Tiles\Square44x44Logo.targetsize-16.png" CopyToOutputDirectory="PreserveNewest" />

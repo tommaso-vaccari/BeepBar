@@ -52,7 +52,8 @@
           "lessonsState",
           "isPending",
           "needsPlaySignIn",
-          "playAction"
+          "playAction",
+          "lessons"
         ],
         "properties": {
           "courseId": {
@@ -157,6 +158,12 @@
               "play",
               null
             ]
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/lesson"
+            }
           }
         }
       }

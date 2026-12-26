@@ -34,6 +34,59 @@
           "watched": 0.0,
           "isNew": true
         }
+      ],
+      "lessons": [
+        {
+          "id": "2026:058167:a",
+          "courseId": 101,
+          "number": 1,
+          "title": "Introduction",
+          "kind": "Lezione",
+          "date": "2026-12-01T21:20:00Z",
+          "minutes": 90,
+          "progress": null,
+          "isDone": true,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": false,
+          "isAdded": false,
+          "fraction": 0.0
+        },
+        {
+          "id": "2026:058167:b",
+          "courseId": 101,
+          "number": 2,
+          "title": "Gradient descent",
+          "kind": "Lezione",
+          "date": "2026-12-06T01:20:00Z",
+          "minutes": 90,
+          "progress": 0.4,
+          "isDone": false,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": true,
+          "isAdded": false,
+          "fraction": 0.4
+        },
+        {
+          "id": "2026:058167:c",
+          "courseId": 101,
+          "number": 3,
+          "title": "Graph neural networks",
+          "kind": "Lezione",
+          "date": "2026-12-14T09:20:00Z",
+          "minutes": 90,
+          "progress": null,
+          "isDone": false,
+          "isNew": true,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": true,
+          "isAdded": false,
+          "fraction": 0.0
+        }
       ]
     },
     {
@@ -60,6 +113,25 @@
           "watched": 0.0,
           "isNew": false
         }
+      ],
+      "lessons": [
+        {
+          "id": "0:manual:manual-1",
+          "courseId": 102,
+          "number": null,
+          "title": "Recovery lecture",
+          "kind": "Webex",
+          "date": "2026-12-17T17:20:00Z",
+          "minutes": null,
+          "progress": null,
+          "isDone": false,
+          "isNew": false,
+          "checkboxVisible": true,
+          "checkboxEnabled": true,
+          "inWatchlist": true,
+          "isAdded": true,
+          "fraction": 0.0
+        }
       ]
     },
     {
@@ -81,7 +153,8 @@
       "isPending": false,
       "needsPlaySignIn": false,
       "playAction": null,
-      "histogram": []
+      "histogram": [],
+      "lessons": []
     }
   ],
   "toWatchTotal": 3,

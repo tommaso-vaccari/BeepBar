@@ -22,6 +22,7 @@ internal sealed partial class OnboardingView : UserControl
     private readonly Func<string, string> _text;
     private readonly TitleBar _bar;
     private readonly HyperlinkButton _guide = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0) };
+    private readonly HyperlinkButton _privacy = new() { Height = ButtonHeight, Padding = new Thickness(8, 0, 8, 0), Visibility = Visibility.Collapsed };
     private readonly SelectorBar _language = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _body = new() { Spacing = 14 };
     private readonly ScrollViewer _scroll;
@@ -43,6 +44,8 @@ internal sealed partial class OnboardingView : UserControl
 
         AutomationProperties.SetAutomationId(_guide, "onboarding.guide");
         _guide.Click += (_, _) => ShowGuide();
+        AutomationProperties.SetAutomationId(_privacy, "onboarding.privacy");
+        _privacy.Click += (_, _) => PrivacyNoticeDialog.Show(this, _text);
         // Beside the guide, in the order of the Mac.
         // Tighter than by default, or the title bar cuts the mark under the chosen one.
         var tight = new Thickness(10, 4, 10, 1);
@@ -50,7 +53,7 @@ internal sealed partial class OnboardingView : UserControl
         _language.Items.Add(new SelectorBarItem { Tag = SettingsLanguage.It, Padding = tight });
         AutomationProperties.SetAutomationId(_language, "onboarding.language");
         _language.SelectionChanged += (_, _) => { if (_language.SelectedItem?.Tag is SettingsLanguage chosen && !_session.SetLanguage(chosen)) SelectLanguage(); };
-        _bar = new TitleBar { Title = "BeepBar", Height = BarHeight, IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) }, RightHeader = Look.Line(8, _guide, _language) };
+        _bar = new TitleBar { Title = "BeepBar", Height = BarHeight, IconSource = new ImageIconSource { ImageSource = new BitmapImage(new Uri("ms-appx:///Assets/AppIcon/BeepBar.ico")) }, RightHeader = Look.Line(8, _privacy, _guide, _language) };
         // As in ShellView.xaml.
         foreach (var (key, value) in new (string, object)[] { ("TitleBarCompactHeight", BarHeight), ("TitleBarExpandedHeight", BarHeight), ("TitleBarMinDragRegionWidth", 0d), ("TitleBarLeftHeaderPaddingWidth", 16d), ("TitleBarIconMaxWidth", 18d), ("TitleBarIconMaxHeight", 18d), ("TitleBarIconMargin", new Thickness(0, 0, 8, 0)) })
             _bar.Resources[key] = value;
@@ -94,6 +97,8 @@ internal sealed partial class OnboardingView : UserControl
 
         // The title bar is not made again: only its words and the choice change.
         _guide.Content = _text("how_it_works_5db941");
+        _privacy.Content = _text("privacy_notice_5c4e33");
+        _privacy.Visibility = page.Step == OnboardingPage.Steps ? Visibility.Visible : Visibility.Collapsed; // before signing in, as on the Mac
         AutomationProperties.SetName(_language, _text("lingua_language_cc91af"));
         ((SelectorBarItem)_language.Items[0]).Text = _text("en_8c4e02");
         ((SelectorBarItem)_language.Items[1]).Text = _text("it_783ee5");

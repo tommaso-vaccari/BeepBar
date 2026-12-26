@@ -12,6 +12,7 @@
 - Command line answers about materials and played lectures strip hidden and text-reordering characters from names.
 - The first-launch screen no longer says that the sign-in is kept in the Mac's Keychain: the sign-in token stays on the Mac, in a file only you can read.
 - On Mac, students of universities other than Politecnico di Milano now read “Moodle” instead of “WeBeep”.
+- On Mac, a frame inside a university's sign-in page can no longer count as signed in, and the empty frames that captcha and consent widgets use now load.
 
 ## 2026-12-26
 

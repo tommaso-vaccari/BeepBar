@@ -182,6 +182,20 @@ public sealed class HomeSessionTests : IDisposable
         Assert.False(Shown.HasCoursesOf(before));
     }
 
+    [Fact]
+    public void The_courses_pane_follows_its_empty_sentence()
+    {
+        Change(Model.Home, home => home["cards"] = new JsonArray());
+        Change(Model.Account, account => account["state"] = "notConnected");
+        var session = Session();
+        var before = Shown;
+        Assert.NotNull(before.CoursesEmpty);
+        Change(Model.Account, account => account["state"] = "connected");
+        session.Published(EngineEventKind.Account);
+        Assert.NotEqual(before.CoursesEmpty, Shown.CoursesEmpty);
+        Assert.False(Shown.HasCoursesOf(before));
+    }
+
     [Theory]
     [InlineData("loading", true, "10 da guardare · ~15 h", "Caricamento…")]
     [InlineData("loading", false, "Caricamento…", null)]
